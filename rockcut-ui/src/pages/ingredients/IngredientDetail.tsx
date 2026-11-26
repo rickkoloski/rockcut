@@ -51,7 +51,7 @@ export default function IngredientDetail() {
   // D65: and every managed category (fruits, spices, sugars, other consumables).
   const isGrain = isManagedKey(key)
   const productsLabel = `${productLabel(key)}s`
-  const { data: products = [] } = useApiList<IngredientProduct>(
+  const { data: products = [], isSuccess: productsLoaded } = useApiList<IngredientProduct>(
     ['ingredient_products', { ingredient_id: ingredientId }],
     '/api/ingredient_products',
     { ingredient_id: ingredientId },
@@ -223,7 +223,7 @@ export default function IngredientDetail() {
             )}
           </Paper>
           {/* D63 §4.4: which lot is used next. */}
-          {key === 'hops' && <UseOrderSection ingredientId={ingredientId} />}
+          {key === 'hops' && <UseOrderSection ingredientId={ingredientId} ready={productsLoaded} />}
         </>
       ) : (
       <>

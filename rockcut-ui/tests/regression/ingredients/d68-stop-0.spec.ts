@@ -1,0 +1,110 @@
+import { test, expect, type Page } from '@playwright/test'
+import { authFile } from '../../config/test-env'
+import { pick } from './helpers'
+
+// D68 Stop 0, item 1 (spec §3, §13 "Stop 0"; Matt: first). A hop product's
+// page has a Use order button that opens the hop's page at its Use order, and
+// every product page's ingredient name opens the ingredient's page. Reached by
+// tapping through from Home, never by URL. Reads the hop and grain reference
+// seed only (Citra, Rahr 2-Row); writes nothing.
+
+test.use({ storageState: authFile('brewer1') })
+
+/** Home → Brewery → Ingredient Library → a Category, by tapping. */
+async function library(page: Page, category: RegExp, phone = false) {
+  await page.goto('/')
+  if (phone) await page.getByRole('button', { name: 'Open navigation' }).click()
+  const nav = page.locator('.MuiDrawer-paper:visible')
+  const item = nav.getByText('Ingredient Library', { exact: true })
+  if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
+  await item.click()
+  await expect(page).toHaveURL(/\/ingredients(\?|$)/)
+  await pick(page, page.locator('body'), 'Category', category)
+}
+
+/** The first product (row or card) of `ingredient`, by `maker` when given. */
+async function openProduct(page: Page, item: 'hop' | 'grain', ingredient: string, phone = false, maker?: string) {
+  let rows = page.locator(`[data-testid^="${item}-${phone ? 'card' : 'row'}-"]`).filter({ hasText: ingredient })
+  if (maker) rows = rows.filter({ hasText: maker })
+  await rows.first().click()
+  await expect(page).toHaveURL(/\/ingredients\/products\/\d+$/)
+  await expect(page.getByTestId('product-ingredient-link')).toHaveText(ingredient)
+}
+
+async function expectUseOrderInView(page: Page) {
+  await expect(page).toHaveURL(/\/ingredients\/\d+#use-order$/)
+  const section = page.getByTestId('use-order')
+  await expect(section.getByRole('heading', { name: 'Use order' })).toBeInViewport()
+  // Scrolled to it: its top under the app bar, or the page as far down as it goes.
+  // (Citra's page is short: at desktop width it doesn't scroll; at 360 px it does.)
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const top = document.getElementById('use-order')!.getBoundingClientRect().top
+        const max = document.documentElement.scrollHeight - window.innerHeight
+        return top <= 80 || window.scrollY >= max - 1
+      }),
+    )
+    .toBe(true)
+  // Citra's seeded lots: the use order list shows, not "No lots yet".
+  await expect(section.locator('[data-testid^="use-order-place-"]').first()).toBeVisible()
+}
+
+for (const phone of [false, true]) {
+  test.describe(phone ? 'at 360 px' : 'desktop', () => {
+    if (phone) test.use({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true })
+
+    test('Hops → Citra product → Use order opens the hop page at its use order; back, the ingredient name opens it too', async ({ page }) => {
+      await library(page, /^Hops$/, phone)
+      await openProduct(page, 'hop', 'Citra', phone)
+      const productUrl = page.url()
+
+      await page.getByTestId('product-use-order').click()
+      await expectUseOrderInView(page)
+      const hopUrl = page.url().replace(/#use-order$/, '')
+
+      await page.goBack()
+      await expect(page).toHaveURL(productUrl)
+      const name = page.getByTestId('product-ingredient-link')
+      await expect(name).toHaveText('Citra')
+      await name.click()
+      await expect(page).toHaveURL(hopUrl)
+      await expect(page.getByRole('heading', { name: 'Citra' }).first()).toBeVisible()
+      await expect(page.getByTestId('use-order')).toBeVisible()
+    })
+
+    test("a grain product's ingredient name opens the grain's page; no Use order button", async ({ page }) => {
+      await library(page, /^Grains$/, phone)
+      await openProduct(page, 'grain', '2-Row', phone, 'Rahr')
+      await expect(page.getByTestId('product-use-order')).toHaveCount(0)
+      const name = page.getByTestId('product-ingredient-link')
+      const grain = (await name.textContent())!
+      await name.click()
+      await expect(page).toHaveURL(/\/ingredients\/\d+$/)
+      await expect(page.getByRole('heading', { name: grain }).first()).toBeVisible()
+      await expect(page.getByTestId('grain-add-product')).toBeVisible()
+      await expect(page.getByTestId('use-order')).toHaveCount(0)
+    })
+  })
+}
+
+test('keyboard: Tab reaches Use order and the ingredient name; Enter follows each', async ({ page }) => {
+  await library(page, /^Hops$/)
+  await openProduct(page, 'hop', 'Citra')
+  const productUrl = page.url()
+
+  const useOrder = page.getByTestId('product-use-order')
+  for (let i = 0; i < 40 && !(await useOrder.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab')
+  await expect(useOrder).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expectUseOrderInView(page)
+
+  await page.goBack()
+  await expect(page).toHaveURL(productUrl)
+  const name = page.getByTestId('product-ingredient-link')
+  for (let i = 0; i < 60 && !(await name.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab')
+  await expect(name).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/ingredients\/\d+$/)
+})
+

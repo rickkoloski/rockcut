@@ -184,6 +184,12 @@ export default function ProductPage() {
                 Pitch
               </Button>
             )}
+            {/* D68 Stop 0: a hop's use order is on the hop's page, across makers. */}
+            {hops && (
+              <Button variant="outlined" component={RouterLink} to={`/ingredients/${product.ingredient_id}#use-order`} data-testid="product-use-order">
+                Use order
+              </Button>
+            )}
             <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setOpen('lot')} data-testid="product-add-lot">
               Add lot
             </Button>
@@ -236,12 +242,22 @@ export default function ProductPage() {
             <Typography variant="subtitle2" color="text.secondary">
               {itemLabel(key)}
             </Typography>
+            {/* D68 Stop 0: the ingredient's name opens its page (a hop's has the Use order). */}
             <Typography data-testid="product-item">
-              {hops
-                ? [product.ingredient?.name, product.form, product.origin].filter(Boolean).join(' · ')
+              {product.ingredient ? (
+                <Link component={RouterLink} to={`/ingredients/${product.ingredient_id}`} data-testid="product-ingredient-link">
+                  {product.ingredient.name}
+                </Link>
+              ) : null}
+              {(hops
+                ? [product.form, product.origin]
                 : d65
-                  ? [product.ingredient?.name, product.form, unit, product.category?.name, ...headerSpecs].filter(Boolean).join(' · ')
-                  : `${product.ingredient?.name} · ${product.category?.name}`}
+                  ? [product.form, unit, product.category?.name, ...headerSpecs]
+                  : [product.category?.name]
+              )
+                .filter(Boolean)
+                .map((part) => ` · ${part}`)
+                .join('')}
             </Typography>
           </Grid>
           <Grid size={{ xs: 6, sm: 4 }}>
