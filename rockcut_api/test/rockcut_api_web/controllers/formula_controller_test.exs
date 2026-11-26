@@ -254,6 +254,45 @@ defmodule RockcutApiWeb.FormulaControllerTest do
       assert inv_result["status"] == "ok"
     end
 
+    # D68 Stop 0: a deleted (or never-made) recipe was a raised Ecto error
+    # (`Ecto.NoResultsError` and its stack trace) in the call's message.
+    test "a deleted or missing recipe is that call's not_found with a sentence; the batch is still 200",
+         %{conn: conn, ingredient: ingredient, recipe: recipe} do
+      {:ok, gone} =
+        Brewing.create_recipe(%{
+          brand_id: recipe.brand_id,
+          batch_size: Decimal.new("5.0"),
+          batch_size_unit: "gallons",
+          version_major: 2
+        })
+
+      {:ok, _} = Brewing.delete_recipe(gone)
+
+      conn =
+        conn
+        |> auth_conn()
+        |> post(~p"/api/formulas/execute", %{
+          "calls" => [
+            %{"function" => "est_og", "args" => %{"recipe_id" => gone.id}},
+            %{"function" => "est_ibu", "args" => %{"recipe_id" => gone.id}},
+            %{"function" => "est_og", "args" => %{"recipe_id" => 999_999_999}},
+            %{"function" => "inventory_on_hand", "args" => %{"ingredient_id" => ingredient.id}}
+          ]
+        })
+
+      assert %{"results" => [og, ibu, missing, inv]} = json_response(conn, 200)
+
+      for r <- [og, ibu, missing] do
+        assert r == %{
+                 "status" => "error",
+                 "error" => "not_found",
+                 "message" => "Recipe not found"
+               }
+      end
+
+      assert inv["status"] == "ok"
+    end
+
     test "returns empty results for empty calls array", %{conn: conn} do
       conn =
         conn

@@ -28,17 +28,18 @@ defmodule RockcutApi.Formulas.Functions.BrewingCalcs do
     recipe_id = params["recipe_id"] || params[:recipe_id]
     repo = context.repo
 
-    recipe = repo.get!(Recipe, recipe_id)
-    batch_volume_gallons = batch_volume_gallons(recipe)
+    with {:ok, recipe} <- fetch_recipe(repo, recipe_id) do
+      batch_volume_gallons = batch_volume_gallons(recipe)
 
-    hop_additions = load_hop_additions(repo, recipe_id)
+      hop_additions = load_hop_additions(repo, recipe_id)
 
-    total_ibu =
-      hop_additions
-      |> Enum.map(fn ri -> ibu_contribution(ri, batch_volume_gallons) end)
-      |> Enum.sum()
+      total_ibu =
+        hop_additions
+        |> Enum.map(fn ri -> ibu_contribution(ri, batch_volume_gallons) end)
+        |> Enum.sum()
 
-    {:ok, %{value: Float.round(total_ibu + 0.0, 1)}}
+      {:ok, %{value: Float.round(total_ibu + 0.0, 1)}}
+    end
   end
 
   @doc """
@@ -55,28 +56,38 @@ defmodule RockcutApi.Formulas.Functions.BrewingCalcs do
     recipe_id = params["recipe_id"] || params[:recipe_id]
     repo = context.repo
 
-    recipe = repo.get!(Recipe, recipe_id)
-    batch_volume_gallons = batch_volume_gallons(recipe)
-    efficiency = efficiency(recipe.efficiency_target)
+    with {:ok, recipe} <- fetch_recipe(repo, recipe_id) do
+      batch_volume_gallons = batch_volume_gallons(recipe)
+      efficiency = efficiency(recipe.efficiency_target)
 
-    grain_additions = load_grain_additions(repo, recipe_id)
+      grain_additions = load_grain_additions(repo, recipe_id)
 
-    total_points =
-      grain_additions
-      |> Enum.map(fn ri -> gravity_points(ri, efficiency) end)
-      |> Enum.sum()
+      total_points =
+        grain_additions
+        |> Enum.map(fn ri -> gravity_points(ri, efficiency) end)
+        |> Enum.sum()
 
-    og =
-      if batch_volume_gallons > 0 do
-        1.0 + total_points / batch_volume_gallons / 1000.0
-      else
-        1.0
-      end
+      og =
+        if batch_volume_gallons > 0 do
+          1.0 + total_points / batch_volume_gallons / 1000.0
+        else
+          1.0
+        end
 
-    {:ok, %{value: Float.round(og, 4)}}
+      {:ok, %{value: Float.round(og, 4)}}
+    end
   end
 
   # -- Private helpers --
+
+  # D68 Stop 0: a deleted (or missing) recipe is that call's error with a
+  # sentence, not a raised Ecto error in the batch.
+  defp fetch_recipe(repo, recipe_id) do
+    case repo.get(Recipe, recipe_id) do
+      nil -> {:error, :not_found, "Recipe not found"}
+      recipe -> {:ok, recipe}
+    end
+  end
 
   defp load_hop_additions(repo, recipe_id) do
     hop_category_ids = get_category_ids(repo, ["hops"])
