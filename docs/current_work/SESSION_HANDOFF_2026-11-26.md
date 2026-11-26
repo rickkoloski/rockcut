@@ -40,3 +40,15 @@
   has the history. New standing rule: **Oxford comma** in all copy, specs and briefs.
 - Builder (w1:p4): `/clear`ed at the end of this session. Pane names survive `/clear`.
 - `fly` session expired this session; `! fly auth login` before any prod/DEV read.
+
+## Update, 2026-11-26 ~02:15 (lead, before a usage-limit stop)
+
+- Full local Playwright after Stop 0/0b: **green** (557 passed + production-chain rerun 766/766; the
+  first pass's 2 Gantt failures were seed dates across midnight → reseeded).
+- **Stop 1 brief** committed `7c9a663` (lead decisions: retire old recipe API+UI now; brew turn
+  `recipe_version_id` nullable; all brands → Ale, import places lagers; one IBU equation select).
+- Builder **finished Stop 1** (~02:13): dev DB migrated, API restarted. Its report and **16 LEAD notes**
+  are in the builder pane (w1:p4). **Next: review them.** Key: note 1 (RC 2026 is a guess, check vs
+  Galactic 22.7), note 5 (whirlpool hops with a hop stand: followed decision 31, not §5.3's wording),
+  note 9 (Amylo 5 g/bbl, aids found by ingredient name), note 16 (tsc e2e error in d68-stop-0.spec.ts:168
+  from Stop 0). Lint 8 → 3. Then the full Playwright run, then Stop 2.
