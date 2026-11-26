@@ -330,6 +330,15 @@ defmodule RockcutApi.Seeds.SyntheticTest do
                    Enum.map(want.lines, & &1.auto_amount) |> Enum.reject(&is_nil/1)
 
           assert got.knockout_temp_f == want.knockout_temp_f
+
+          # Stop 2 fixes (3): every grist and hop line has a stocked lot, not "short".
+          log = RockcutApi.Recipes.BrewLog.build(Recipes.get_version(published.id), 1)
+
+          for row <- log.grist ++ log.hops do
+            assert row.lot =~ "[SEED] Sample ", inspect(row)
+            refute row.lot =~ "short", inspect(row)
+          end
+
           assert Repo.get!(Version, published.id).published_by_id
         end
       end

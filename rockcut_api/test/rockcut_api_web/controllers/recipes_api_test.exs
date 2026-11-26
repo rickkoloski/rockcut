@@ -865,7 +865,15 @@ defmodule RockcutApiWeb.RecipesApiTest do
                "DH day 3"
              ]
 
-      assert Enum.at(log["hops"], 0)["lot"] == "13.0% AA · short"
+      # Stop 2 fixes (3): each grain and hop has a stocked lot.
+      magnum = Enum.at(log["hops"], 0)["lot"]
+      assert magnum == "[TEST] Sample Magnum T90 Pellet · 13.0% AA"
+
+      assert Enum.map(log["grist"], & &1["lot"]) == [
+               "[TEST] Sample Pilsner",
+               "[TEST] Sample Munich"
+             ]
+
       assert log["kettle_fill"] == Enum.to_list(3..9)
       assert log["total_grist"] == "390.0"
 
@@ -880,6 +888,32 @@ defmodule RockcutApiWeb.RecipesApiTest do
 
       assert log["salts"] == []
       assert length(log["water"]) == 7
+    end
+
+    test "Max temp is the lauter step's temperature, Mash temp the last rest's (Stop 2 fixes 1)",
+         c do
+      {201, %{"data" => d}} =
+        req(c.p["brewer1"], :post, "/api/recipe_versions/#{c.b.published.id}/drafts")
+
+      id = d["id"]
+      lauter = Enum.find(d["steps"], &(&1["type"] == "lauter"))
+
+      {200, _} =
+        write(c.p["brewer1"], :patch, "/api/recipe_versions/#{id}/steps/#{lauter["id"]}", id, %{
+          "temp_f" => "168"
+        })
+
+      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/recipe_versions/#{id}/brew_log")
+      target = fn label -> Enum.find(log["steps"], &(&1["label"] == label))["target"] end
+      assert target.("Max temp") == "168 °F"
+      assert target.("Mash temp") == "162 °F"
+      assert target.("Strike temp / pH") == nil
+
+      # Without a temperature on the lauter step, Max temp is blank (B as published).
+      {200, %{"data" => log}} =
+        req(c.p["brewer1"], :get, "/api/recipe_versions/#{c.b.published.id}/brew_log")
+
+      assert Enum.find(log["steps"], &(&1["label"] == "Max temp"))["target"] == nil
     end
 
     test "a draft prints its name and base; turn outside 1–3 is 422", c do

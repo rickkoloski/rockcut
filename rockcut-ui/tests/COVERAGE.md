@@ -1774,3 +1774,11 @@ ExUnit unless named. `RecipesApiTest` = `controllers/recipes_api_test`; A and B 
 | Every new route in the router suites | `device_route_matrix_test` (classified), `wrong_type_ids_sweep_test` (generated from the router), `missing_parent_test` (5 recipe cases + salts) |
 | `recipe_versions.updated_by_id` (migration, additive) | `RecipesApiTest` "values…", "show…"; migrated, rolled back and migrated on the test DB |
 | Playwright B10: a lot a recipe line prefers shows Delete disabled with "A recipe prefers this lot, so it can't be deleted" (the line made through the API) | `brewer` B10 |
+
+**Stop 2 fixes**
+
+| Item | Coverage |
+|---|---|
+| 1 Brew Log: Max temp = the lauter step's temperature (blank without one), Mash temp = the last rest's, Strike temp blank | `RecipesApiTest` "Max temp is the lauter step's temperature…" |
+| 2 `based_on_published`: the nearest published version up the `based_on` chain (version and recipe JSON); 1.0 → Draft 1 → Draft 2, another draft published as 1.1: Draft 2 says based on Draft 1, published base 1.0, latest 1.1; a blank recipe's draft has none | `RecipesApiTest` "stale base through a draft…" |
+| 3 `[SEED]` (and `[TEST]`) sample grain and hop products each have one stocked lot with the samples' specs: Calc's numbers unchanged, the Brew Log's grist and hop lines name a lot, never "short" (and no stray "· false" after the alpha, fixed) | `seeds/synthetic_test` "[SEED] recipes" (exact numbers + lots); `RecipesApiTest` "B: header…" (Magnum "[TEST] Sample Magnum T90 Pellet · 13.0% AA", both grist rows; lots are named after their ingredient and form, never an id, so `D63CatalogTest`'s snapshots stay equal) |
