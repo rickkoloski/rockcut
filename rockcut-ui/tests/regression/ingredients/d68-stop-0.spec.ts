@@ -149,7 +149,7 @@ test.describe('item 5: Edit offer waits for its Pack list', () => {
   test('Save is disabled and the Pack empty until the categories arrive; then brick, and Save goes', async ({ page }) => {
     const ingredient = await post('/api/ingredients', { name: tempTag('D68 offer'), category_id: await categoryId('yeast') })
     adoptIngredient(ingredient.id)
-    const lab = await post('/api/parties', { name: tempTag('D68 Labs'), roles: ['manufacturer', 'supplier'] }, 'owner')
+    const lab = await post<{ id: number; name: string }>('/api/parties', { name: tempTag('D68 Labs'), roles: ['manufacturer', 'supplier'] }, 'owner')
     adoptParty(lab.id)
     const product = await post('/api/ingredient_products', { ingredient_id: ingredient.id, manufacturer_party_id: lab.id, name: tempTag('D68 offer'), form: 'Dry', unit: 'each' })
     adoptProduct(product.id)
