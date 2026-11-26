@@ -22,7 +22,11 @@ defmodule RockcutApi.Authz.Device do
       production schedule (D50): `:read` and `:write` on `:production`, each
       write with a person's staff code. Never `:setup` (tanks, phases, step
       types, templates). It also reads the brewery's settings (D63), with no
-      staff code, and never changes them.
+      staff code, and never changes them;
+    * if it's the brewhouse device, read the Ingredient Library (D68 Stop 0b):
+      ingredients, products, lots, movements, offers, prices, the use order,
+      brinks, Strain Types and purchasing, view only, with no staff code; and
+      save its own packs/total and Hide used-up lots settings.
 
   When roles become data (RBAC roadmap Phases 2–6), this list becomes the
   system role for device accounts; `authz_device_test.exs` pins it.
@@ -93,6 +97,19 @@ defmodule RockcutApi.Authz.Device do
   # D63 §6.2 (A7): the brewhouse device reads the brewery's settings, view
   # only: `:manage` falls through to the catch-all.
   def can?(%User{} = device, :read, :brewery_settings), do: home_key(device) == "brewery"
+
+  # D68 Stop 0b (Matt): the brewhouse device sees the Ingredient Library,
+  # view only: the library, ingredient and product pages, lots, movements,
+  # offers and prices, the use order, brinks, the Strain Type list and
+  # purchasing. `:write` on `:ingredients` and `:contracts` and `:manage` on
+  # `:yeast_settings` fall through to the catch-all.
+  def can?(%User{} = device, :read, resource)
+      when resource in [:ingredients, :contracts, :yeast_settings],
+      do: home_key(device) == "brewery"
+
+  # D68 Stop 0b: its own packs/total and Hide used-up lots, as its Gantt view.
+  def can?(%User{} = device, :save, {:board_settings, :ingredients}),
+    do: can?(device, :read, :ingredients)
 
   def can?(_device, _action, _resource), do: false
 
