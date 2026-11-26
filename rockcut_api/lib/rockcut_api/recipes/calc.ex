@@ -155,7 +155,7 @@ defmodule RockcutApi.Recipes.Calc do
 
   @doc """
   `amount` from one unit to another of the same kind (weights: lb, oz, g,
-  kg; volumes: mL, L; each/tablets only to itself). nil when they don't
+  kg; volumes: mL, L, fl oz, gal; each/tablets only to itself). nil when they don't
   convert.
   """
   def convert(nil, _from, _to), do: nil
@@ -173,6 +173,8 @@ defmodule RockcutApi.Recipes.Calc do
 
   defp volume_ml(n, "mL"), do: n
   defp volume_ml(n, "L"), do: n * 1000
+  defp volume_ml(n, "fl oz"), do: n * 29.5735295625
+  defp volume_ml(n, "gal"), do: n * @l_per_gal * 1000
   defp volume_ml(_n, _unit), do: nil
 
   ## Gravity (§5.2)

@@ -26,7 +26,7 @@ defmodule RockcutApi.Recipes.Line do
 
   @sections ~w(grist sugar hop_brew_day hop_dry process_aid spice yeast)
   @hop_sections ~w(hop_brew_day hop_dry)
-  @units ~w(lb oz g kg mL L each)
+  @units ["lb", "oz", "g", "kg", "mL", "L", "fl oz", "gal", "each"]
 
   schema "recipe_lines" do
     field :section, :string
