@@ -362,10 +362,24 @@ defmodule RockcutApi.Recipes.Calc do
       mg_per_l = alpha / 100 * lb * @mg_per_lb / (gal * @l_per_gal)
       pellet = if l.form in ["T90 Pellet", "Cryo"], do: s.pellet_factor, else: 1.0
       d = dilution(vol)
-      {rc, tinseth, modified} = utilization(l, grav, s, v, timeline)
+      {tinseth, modified} = utilization(l, grav, s, v, timeline)
+
+      rc =
+        if l.use == "boil",
+          do:
+            rc_2026_ibu(
+              lb,
+              alpha / 100,
+              min(l.minutes || 0, v.boil_min),
+              vol.end_of_boil,
+              s.evaporation_bbl_per_hr,
+              sg(grav.og),
+              pellet
+            ),
+          else: 0.0
 
       %{
-        rc_2026: mg_per_l * rc * pellet * d,
+        rc_2026: rc * d,
         tinseth: mg_per_l * tinseth * pellet * d,
         modified_tinseth: mg_per_l * modified * pellet * d
       }
@@ -374,23 +388,37 @@ defmodule RockcutApi.Recipes.Calc do
     end
   end
 
-  # {RC 2026, Tinseth, Modified Tinseth} utilization, before the pellet factor.
+  @doc """
+  RC 2026, the workbook's (D68 Stop 1 fixes, read from the workbook by the
+  lead): one boil hop's IBU for `lb` at `alpha` (a fraction), `t` boil
+  minutes, `v` the hot end-of-boil bbl, `evap` bbl/hr, `og_sg` and the pellet
+  factor `pellet` (1 for whole cone). The whole SG is scaled by volume and
+  averaged with OG: G = ½ × OG_SG × (1 + V ÷ (V + evap × t ÷ 60));
+  util = P × (1 − e^(−0.04t)) ÷ 4.15 × 1.65 × 0.000125^(G − 1);
+  IBU = 7489 × 16 × lb × alpha × util ÷ (V × 31).
+  """
+  def rc_2026_ibu(lb, alpha, t, v, evap, og_sg, pellet) do
+    g = 0.5 * og_sg * (1 + v / (v + evap * t / 60))
+    util = pellet * (1 - :math.exp(-0.04 * t)) / 4.15 * 1.65 * :math.pow(0.000125, g - 1)
+    7489 * 16 * lb * alpha * util / (v * 31)
+  end
+
+  # {Tinseth, Modified Tinseth} utilization, before the pellet factor.
   defp utilization(%{use: "boil"} = l, grav, s, v, timeline) do
     t = min(l.minutes || 0, v.boil_min)
     g = boil_gravity(t, grav, v.boil_min)
     tinseth = bigness(g) * (1 - :math.exp(-0.04 * t)) / 4.15
-    rc = (18.11 + 13.86 * :math.tanh((t - 31.32) / 18.27)) / 100 / g
     effective = malowicki(s.boil_temp_f) * t + timeline.after_flame_out
-    {rc, tinseth, bigness(g) * (1 - :math.exp(-0.04 * effective)) / 4.15}
+    {tinseth, bigness(g) * (1 - :math.exp(-0.04 * effective)) / 4.15}
   end
 
   defp utilization(%{use: use}, grav, _s, _v, timeline) when use in ["whirlpool", "hop_stand"] do
     effective = if use == "whirlpool", do: timeline.after_flame_out, else: timeline.hop_stand
     g = sg(grav.end_of_boil)
-    {0.0, 0.0, bigness(g) * (1 - :math.exp(-0.04 * effective)) / 4.15}
+    {0.0, bigness(g) * (1 - :math.exp(-0.04 * effective)) / 4.15}
   end
 
-  defp utilization(_line, _grav, _s, _v, _timeline), do: {0.0, 0.0, 0.0}
+  defp utilization(_line, _grav, _s, _v, _timeline), do: {0.0, 0.0}
 
   # §5.3: the gravity averaged over the hop's own boil time: a straight line
   # (in SG) from preboil to the end of the boil, averaged from the hop's

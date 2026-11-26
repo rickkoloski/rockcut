@@ -46,6 +46,16 @@ defmodule RockcutApi.Recipes.CalcTest do
       assert_in_delta Calc.malowicki(212), 1.0, 1.0e-9
     end
 
+    test "RC 2026: 1.0 lb, alpha 0.154, pellet, 90 min, V 8.00, evap 0.23, OG SG 1.058954396 → 22.685" do
+      # G = ½ × 1.058954396 × (1 + 8 ÷ (8 + 0.23 × 1.5)) = 1.037065
+      # util = 1.1 × ((1 − e^−3.6) ÷ 4.15) × 1.65 × 0.000125^0.037065 = 0.304881
+      # IBU = 7489 × 16 × 1.0 × 0.154 × 0.304881 ÷ (8 × 31) = 22.685215
+      assert_in_delta Calc.rc_2026_ibu(1.0, 0.154, 90, 8.0, 0.23, 1.058954396, 1.1), 22.685215, @d
+
+      assert Float.round(Calc.rc_2026_ibu(1.0, 0.154, 90, 8.0, 0.23, 1.058954396, 1.1), 3) ==
+               22.685
+    end
+
     test "the 7 bbl chain: 7.50 → 7.71 → shrinkage 0.29 → 8.00 → 8.34" do
       # Wort to fermenter = 7 + 0.5 − 0 = 7.50; knockout = 7.50 + 0.21 = 7.71
       # shrink = ρ(202 °F) ÷ ρ(68 °F) = 0.962084 ÷ 0.998234 = 0.963786 (0.964)
@@ -107,22 +117,28 @@ defmodule RockcutApi.Recipes.CalcTest do
       #   gravity over its 60 min (all the boil): (SG pre 1.041565 + SG end 1.047859) ÷ 2 = 1.044712
       #   bigness = 1.65 × 0.000125^0.044712 = 1.104000; time (1 − e^−2.4) ÷ 4.15 = 0.219104
       #   Tinseth U = 1.104000 × 0.219104 = 0.241891 × 1.1 pellet = 0.266080 → 108.717596 × 0.266080 = 28.927580
-      #   RC 2026 U = (18.11 + 13.86·tanh((60 − 31.32)/18.27)) % ÷ 1.044712 × 1.1 = 0.324505 → 35.279436
+      #   RC 2026 (the workbook's; OG SG 1.047859, evaporation 0.23):
+      #     G = ½ × 1.047859 × (1 + 7.999698 ÷ (7.999698 + 0.23 × 60/60)) = 1.033217
+      #     util = 1.1 × 0.219104 × 1.65 × 0.000125^0.033217 = 0.295039
+      #     IBU = 7489 × 16 × 1.5 × 0.15 × 0.295039 ÷ (7.999698 × 31) = 32.075244
       #   Modified: t = 0.673125 × 60 + 0.673125 × (20 + 20) = 40.387477 + 26.924984 = 67.312461
       #     U = bigness × (1 − e^(−0.04 × 67.312461)) ÷ 4.15 × 1.1 = 0.272812 → 29.659498
       # Cascade 2 lb 6 % at 10 min: mg/L 57.982718; gravity at addition
       #   1.047859 − (1.047859 − 1.041565) × 10/60 = 1.046810, average with 1.047859 = 1.047335
-      #   Tinseth U 0.094226 → 5.463458; RC U 0.070361 → 4.079714
+      #   Tinseth U 0.094226 → 5.463458
+      #   RC: G = ½ × 1.047859 × (1 + 7.999698 ÷ (7.999698 + 0.23 × 10/60)) = 1.045361,
+      #     util = 1.1 × 0.079441 × 1.65 × 0.000125^0.045361 = 0.095912,
+      #     IBU = 7489 × 16 × 2 × 0.06 × 0.095912 ÷ 247.990640 = 5.561139
       #   Modified t = 6.731246 + 26.924984 = 33.656231, U 0.211438 → 12.259731
-      # Totals: RC 39.359150, Tinseth 34.391038, Modified 41.919229 (the default)
+      # Totals: RC 37.636383, Tinseth 34.391038, Modified 41.919229 (the default)
       lines = Map.new(c.lines, &{&1.id, &1.ibu})
       assert_in_delta lines[4].tinseth, 28.927580, @d
-      assert_in_delta lines[4].rc_2026, 35.279436, @d
+      assert_in_delta lines[4].rc_2026, 32.075244, @d
       assert_in_delta lines[4].modified_tinseth, 29.659498, @d
       assert_in_delta lines[5].tinseth, 5.463458, @d
-      assert_in_delta lines[5].rc_2026, 4.079714, @d
+      assert_in_delta lines[5].rc_2026, 5.561139, @d
       assert_in_delta lines[5].modified_tinseth, 12.259731, @d
-      assert_in_delta c.ibu.rc_2026, 39.359150, @d
+      assert_in_delta c.ibu.rc_2026, 37.636383, @d
       assert_in_delta c.ibu.tinseth, 34.391038, @d
       assert_in_delta c.ibu.modified_tinseth, 41.919229, @d
       assert c.ibu.equation == "modified_tinseth"
@@ -209,23 +225,27 @@ defmodule RockcutApi.Recipes.CalcTest do
       # Magnum 1 lb 13 % pellet, 60 of 90 min: mg/L 64.487437
       #   gravity at addition 1.043321 − (1.043321 − 1.039998) × 60/90 = 1.041106,
       #   average (1.041106 + 1.043321) ÷ 2 = 1.042214
-      #   Tinseth U 0.272122 × 0.973333 → 17.080487; RC U 0.325283 → 20.417301
+      #   Tinseth U 0.272122 × 0.973333 → 17.080487
+      #   RC (OG SG of the diluted 10.517038 °P = 1.042172):
+      #     G = ½ × 1.042172 × (1 + 7.792183 ÷ (7.792183 + 0.23)) = 1.027232
+      #     util = 1.1 × 0.219104 × 1.65 × 0.000125^0.027232 = 0.311341
+      #     IBU = 7489 × 16 × 0.13 × 0.311341 ÷ (7.792183 × 31) × 0.973333 = 19.541813
       #   Modified t = 0.673125 × 60 + 12.570217 = 52.957693, U 0.263288 → 16.526023
       # Citra Cryo 1.5 lb 24 % whirlpool: mg/L 178.580594, gravity 1.043321,
       #   t 12.570217, U 0.117092 (pellet factor) → 20.352703; RC and Tinseth 0
       # Mosaic whole leaf 2 lb 12 % hop stand: mg/L 119.053729, t 6.972183,
       #   U 0.065558 (no pellet factor) → 7.596776
-      # Modified total 44.475503; Tinseth 17.080487; RC 20.417301
+      # Modified total 44.475503; Tinseth 17.080487; RC 19.541813
       lines = Map.new(c.lines, &{&1.id, &1.ibu})
       assert_in_delta lines[4].tinseth, 17.080487, @d
-      assert_in_delta lines[4].rc_2026, 20.417301, @d
+      assert_in_delta lines[4].rc_2026, 19.541813, @d
       assert_in_delta lines[4].modified_tinseth, 16.526023, @d
       assert_in_delta lines[5].modified_tinseth, 20.352703, @d
       assert lines[5].tinseth == 0.0 and lines[5].rc_2026 == 0.0
       assert_in_delta lines[6].modified_tinseth, 7.596776, @d
       assert_in_delta c.ibu.modified_tinseth, 44.475503, @d
       assert_in_delta c.ibu.tinseth, 17.080487, @d
-      assert_in_delta c.ibu.rc_2026, 20.417301, @d
+      assert_in_delta c.ibu.rc_2026, 19.541813, @d
       assert c.hop_stand
       # The dry hop has no IBU.
       assert Enum.find(c.lines, &(&1.id == 7)).ibu == nil
