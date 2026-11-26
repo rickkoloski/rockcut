@@ -1,0 +1,43 @@
+# Session handoff, 2026-11-26 (written 2026-11-25, ~23:50)
+
+## Where things stand
+
+- **Prod:** `v2026.11.25` (D63), unchanged. Rollback refs in `SESSION_HANDOFF_2026-11-25.md`.
+- **D68 recipes is in build.** Branch **`d68-recipes`** (from `develop` @ `78756c0`), **local, not
+  pushed**. Commits:
+  - `9d8fd37` spec (approved), `ab0b9d7` plan, `5e7e9e8` Stop 0 brief, `bda5772` spec update +
+    Stop 0b brief.
+  - **Stop 0** `3c394d2`..`0e4647a` (8): Use order button + ingredient-name links, db_connection
+    2.10.3 (+ telemetry 1.4.3), formulas "Recipe not found" (per call, 200 batch kept), "Product not
+    found", OfferDialog waits for categories, T9 and P26 waits, d63-stop-2 180 s limit, COVERAGE.
+  - **Stop 0b** `0d0bf55`..`03705b9` (4): the brewhouse device **views** the Ingredient Library, Use
+    order, brinks / Strain Types and purchasing; every write still 403; other devices refused.
+  - Both reviewed by the lead and accepted. ExUnit 3,160 (two seeds), builds clean, lint 8 old.
+- **Local API** was restarted for the dependency change (it's running, :4002; UI :5174).
+
+## Next
+
+1. **Full local Playwright run** in its own herdr tab (`2>&1 | tee` + pwwatch split; not before a
+   midnight crossing). Stop 0/0b only ran their own specs.
+2. If green: write **Stop 1** (data + `Recipes.Calc`, plan "Shape" and "Stops") as a new section of
+   `docs/current_work/prompts/d68_builder_brief.md`, prompt the builder, watch it.
+3. **Matt, on DEV later:** the Use order long-press drag on a phone.
+
+## Key files
+
+- Spec `docs/current_work/specs/d68_recipes_spec.md` (§2 decisions, §4.7 UDM mapping, §14 answers).
+- Plan `docs/current_work/planning/d68_recipes_plan.md`.
+- Brief `docs/current_work/prompts/d68_builder_brief.md` (Stop 0, Stop 0b).
+- **Local only, never commit:** `docs/current_work/reference/` — `Recipes Current.xlsx`,
+  `recipe_editor_mockup.html` (published privately: https://claude.ai/artifact/NFYr5wC8jFM2rGwx69B8hT,
+  shows Galactic, opens on Brew Log layout B), later `d68_recipes_import.json`.
+- PortableMind: **Recipe Calculator Equations (D68)**, file #6044 in `/rockcut/specs` (mirrors spec §5;
+  update both together).
+
+## Notes
+
+- Matt's decisions from this session are all in the spec; the memory note `rockcut-d63-recipes-scoping`
+  has the history. New standing rule: **Oxford comma** in all copy, specs and briefs.
+- Builder (w1:p4): `/clear`ed at the end of this session; after any `/clear`, rename it
+  (`herdr agent rename w1:p4 builder`). The lead pane is named `lead` (rename after `/clear` too).
+- `fly` session expired this session; `! fly auth login` before any prod/DEV read.
