@@ -3,6 +3,7 @@ import { authFile } from '../../config/test-env'
 import {
   SACK,
   adoptProduct,
+  apiAs,
   cleanupIngredients,
   denverToday,
   expectLotOnHand,
@@ -286,10 +287,45 @@ test('B8: Delete on a lot asks first, naming its stock; Cancel keeps it. The sac
   await lotDialog.getByRole('button', { name: 'Cancel' }).click()
 })
 
-// B10 (a lot a recipe uses: Delete disabled with the reason) is in ExUnit
-// until Stop 2 adds the recipe line routes: a lot a recipe line *prefers*
-// (D68 §14 A6) is refused, "A recipe prefers this lot, so it can't be
-// deleted" (IngredientsApiTest). Stop 2 brings this tap-through back.
+// D68 Stop 2: B10 is back on the new recipe lines: a lot a recipe line
+// prefers (§14 A6) can't be deleted. The line is made through the API.
+test('B10: a lot a recipe line prefers shows Delete disabled with the reason (gap 15)', async ({ page }) => {
+  const api = await apiAs('brewer1')
+  type Res = { status(): number; text(): Promise<string>; json(): Promise<{ data: Data }> }
+  type Data = { id: number; lock_version: number; drafts: { id: number; lock_version: number }[]; lines: { id: number; preferred_lot_id: number | null }[] }
+  const ok = async (res: Res, want: number): Promise<Data> => {
+    expect(res.status(), await res.text()).toBe(want)
+    return (await res.json()).data
+  }
+  const brand = await ok(await api.post('/api/brands', { data: { name: tempTag('B10 brand') } }), 201)
+  const recipe = await ok(await api.post('/api/recipes', { data: { brand_id: brand.id } }), 201)
+  const draft = recipe.drafts[0]
+  const product = await makeProduct('B10 used')
+  const lot = await makeLot(product, 2, 3)
+  const v = await ok(
+    await api.post(`/api/recipe_versions/${draft.id}/lines`, {
+      data: { section: 'grist', product_id: product.id, amount_text: '100', preferred_lot_id: lot.id, lock_version: draft.lock_version },
+    }),
+    200,
+  )
+  const line = v.lines.find((l) => l.preferred_lot_id === lot.id)!
+  try {
+    await page.goto(`/ingredients/products/${product.id}`)
+    await page.getByTestId(`lot-row-${lot.id}`).click()
+    const lotDialog = dialog(page, 'grain-lot-dialog')
+    await expect(lotDialog.getByTestId('lot-delete')).toBeDisabled()
+    await expect(lotDialog.getByTestId('lot-delete-reason')).toHaveText("A recipe prefers this lot, so it can't be deleted")
+    // Only its first movement: the sack size can still change.
+    await expect(lotDialog.getByTestId('grain-lot-pack-size')).toBeEnabled()
+    await lotDialog.getByRole('button', { name: 'Cancel' }).click()
+  } finally {
+    // The line goes (so the lot can go with its product); the draft is the
+    // recipe's only version, so the recipe is retired and its [TEST-TEMP]
+    // brand left for the synthetic clean-up.
+    await ok(await api.delete(`/api/recipe_versions/${draft.id}/lines/${line.id}`, { data: { lock_version: v.lock_version } }), 200)
+    await ok(await api.patch(`/api/recipes/${recipe.id}`, { data: { status: 'retired' } }), 200)
+  }
+})
 
 test('B9: a count that matches on-hand is recorded as "Counted, no change"; dates stop at today', async ({ page }) => {
   const product = await makeProduct('B9 count')

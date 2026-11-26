@@ -1737,3 +1737,40 @@ ExUnit unless named. Calc's fixtures are worked by hand (`Recipes.Samples` A and
 | Old recipe UI gone: route, pages, dialogs, estimates hook; BrandDetail's list, the Dashboard's Recipes count and Recent Recipes, BatchDetail's Recipe column, BrewTurnDialog's Recipe select | `tsc`, `vite build`; `brand-ranges`, `d52`, `task-board-dashboard`, `d64-local-qa` (batch page). Removed with the pages: T9 `recipe_sort_order`, `brewer` B7, `d65-fix-1` Q13, and the recipe rows of `d63-fix-1` and `d63-stop-0` (the new pages join those lists in Stop 3). Stop 0 item 3 (T9) and item 4 (`recipe_id`) are superseded by these rows |
 | `tsc -p tsconfig.e2e.json` clean (Stop 1 fixes: `d68-stop-0` item 5's party typed with its `name`); in the gate list from now on | `tsc -p tsconfig.e2e.json` |
 | `pnpm lint` 8 → 3: 4084's five recipe-dialog errors went with the dialogs; the 3 left (`BatchLogEntryDialog`, `BrewTurnDialog`, …: setState in an effect) were there before | `pnpm lint` |
+
+**Stop 2 (the recipe API, Authz, `[SEED]` recipes)**
+
+ExUnit unless named. `RecipesApiTest` = `controllers/recipes_api_test`; A and B are built by `Recipes.Samples.build!/3` (the `[SEED]` code path) under "[TEST]".
+
+| Item | Coverage |
+|---|---|
+| Authz `:recipes`: `:read` and `:write` for Brewery members of any role and owners; nobody else | `authz_parity/recipes_test` (every persona, reads and writes, 24 tests) |
+| The brewhouse device reads recipes, a version, the Brew Log and the categories; every write is the router gate's 403; a Taproom device gets the `:brewery` plug's 403 | `device_route_matrix_test` `@brewery_device_recipe_reads` (2xx with real rows), `@denied` (16 writes), "every production route is the module plug's 403"; `RecipesApiTest` "permissions (§9)" (2) |
+| Category knockout: read like the settings (device too), changed only by Brewery managers and owners, 32–100 °F; a brand's recipe fields need `:recipes :write` | `authz_parity/recipes_test` "changes a category's knockout" (8); `RecipesApiTest` "categories…", "brand recipe fields…" |
+| `GET /api/recipes` (brand filter, version in use, drafts, last changed); `GET /api/recipes/:id` (drafts first with base and last changed by, then published newest first); 404 | `RecipesApiTest` "recipes" (the list; show) |
+| New blank recipe: the brand's first named after it, "Draft 1" with rest 45 / vorlauf 15 / lauter 90 and the kept boil and whirlpool; a second needs a name; names unique ignoring case; unknown brand | `RecipesApiTest` "new blank…" |
+| New from a version: "<recipe> 1.0", its draft based on it with the same lines and numbers; unknown `from_version_id` | `RecipesApiTest` "new from a version…"; `missing_parent_test` |
+| Rename and retire; bad status; taken name | `RecipesApiTest` "rename and retire…" |
+| A version: lines by section and position, steps (kept marked), salts, `calc`; 404 | `RecipesApiTest` "lines by section…" |
+| A published version refuses all 12 writes: "Version 1.0 is published. Make a new draft to change it."; nothing changes | `RecipesApiTest` "a published version refuses every write…" |
+| Values and name saved with `calc` in the answer and "last changed by"; `lock_version` required; ranges | `RecipesApiTest` "values…" |
+| Two people on one draft: the stale save is 409 "Someone else changed this draft. Here is the current one." with the current draft and its `calc`, on every kind of draft write | `RecipesApiTest` "two people on one draft…" |
+| Amounts: the parser's table (math, units, blank, refusals, negatives; `5 5` and `5.` refused) | `recipes/amount_test` (5); `RecipesApiTest` "amounts…" (kept as typed, stored in the line's unit, a client's `amount` ignored) |
+| Lines: a section's end, reorder (bad ids 422), delete, another version's line 404 | `RecipesApiTest` "a new line goes at its section's end…" |
+| A product must fit its section; a hop must be an active variety + form | `RecipesApiTest` "a product must fit the section…" |
+| A lot preference must be the line's product's (grain) or hop + form's; `calc` shows it used | `RecipesApiTest` "a lot preference must be…"; `missing_parent_test` (`preferred_lot_id`, `product_id`) |
+| Bittering only on a Boil hop and one per version: sentences, not 500s | `RecipesApiTest` "bittering…" |
+| Defaults: whirlpool / hop stand minutes from the version, brand, settings; mash minutes by type; Whirlfloc starts auto with its calculated amount, typing makes it not auto, clearing makes it auto again | `RecipesApiTest` "defaults…", "mash steps…" |
+| App-kept steps: boil, then hop stand (cooling, at its temperature) and whirlpool (its whirl + rest at the hop stand temperature) with a hop stand line, else whirlpool at the boil temperature; rewritten when boil minutes or hop uses change; can't be typed or changed | `RecipesApiTest` "defaults…" (hop stand), "mash steps…" (boil 75) |
+| Salts: water salts only, each once, empty rows dropped, ranges, a missing ingredient | `RecipesApiTest` "salts…"; `missing_parent_test` "a salt's ingredient…" |
+| Versions (§13): Citra short and Try 152 °F from 1.0; minor → 1.1; Try is "based on 1.0", latest 1.1; major → 2.0; draft names unique ignoring case; bad kind | `RecipesApiTest` "Citra short and Try 152 °F…" |
+| A draft from a draft keeps its lines, steps and salts; the next free "Draft n" | `RecipesApiTest` "a draft from a draft…" |
+| Two publishes at once through the API take 1.1 and 1.2 | `RecipesApiTest` "two publishes at once…" (and Stop 1's real-connection `publish_test`) |
+| Discard: a draft goes, the published version unchanged; the only never-published version can't ("Retire the recipe instead"); once there's another draft it can | `RecipesApiTest` "discard…" |
+| Brew Log for B: header (yield, efficiency, OG, eOG, IBU with the equation's name and the target, SRM), the steps in order with targets (three-step mash, Mash temp = the last rest, boil hops and kettle aids, flame out, hop stand then whirlpool, knockout, pitch lb, fermenter additions, Ferm temp = knockout, Set temp), hops with When and lot / AA, grist, additions, kettle fill rows | `RecipesApiTest` "B: header…" |
+| Brew Log for a draft: its name and base, salts; turn outside 1–3 is 422; 404 | `RecipesApiTest` "a draft prints its name and base…" |
+| Brand fields: category, attenuation (low ≤ typical ≤ high), knockout, an active template (a retired one 422; a missing one 422); FG and knockout follow | `RecipesApiTest` "brand recipe fields…"; `missing_parent_test` (`process_template_id`) |
+| `[SEED]` recipes: A and B on `[SEED]` brands, published 1.0 through `Recipes`, A with "Draft 1"; Calc gives the samples' numbers; setup again rebuilds them; `[TEST-TEMP]` recipes cleaned up | `seeds/synthetic_test` "[SEED] recipes (D68 Stop 2)"; the D64/D65/grain seed counts leave the "[SEED] Sample" rows out (grain: + 16 products, + 21 feature values) |
+| Every new route in the router suites | `device_route_matrix_test` (classified), `wrong_type_ids_sweep_test` (generated from the router), `missing_parent_test` (5 recipe cases + salts) |
+| `recipe_versions.updated_by_id` (migration, additive) | `RecipesApiTest` "values…", "show…"; migrated, rolled back and migrated on the test DB |
+| Playwright B10: a lot a recipe line prefers shows Delete disabled with "A recipe prefers this lot, so it can't be deleted" (the line made through the API) | `brewer` B10 |
