@@ -21,7 +21,7 @@ import {
 // disabled with the reason (gap 13); a refusal is scrolled into view (gaps
 // 1, 10); the spice fl oz pack (gap 3); one place for ions and Brix (gap 4);
 // "1 tablet" and "tablets" on sums (gaps 6, 8); Totals' None (gap 9); the
-// form fixed once there are lots; the recipe lot picker on a D65 lot (Q13).
+// form fixed once there are lots. (Q13, the old recipe lot picker, went in D68 Stop 1.)
 // Every row is `[TEST-TEMP]`; Totals filter to the spec's own supplier.
 
 test.use({ storageState: authFile('brewer1') })
@@ -263,32 +263,6 @@ test('the form is fixed once a product has a lot, as the unit is', async ({ page
   await expect(d.getByText('This product has lots, so its form stays Tablet')).toBeVisible()
 })
 
-async function recipeFor(page: Page) {
-  const owner = await apiAs('owner')
-  const brand = await ok<{ id: number }>(await owner.post('/api/brands', { data: { name: tempTag('Q13 brand') } }))
-  const recipe = await ok<{ id: number }>(await owner.post('/api/recipes', { data: { brand_id: brand.id, batch_size: 10, batch_size_unit: 'bbls' } }))
-  await page.goto(`/brands/${brand.id}/recipes/${recipe.id}`)
-  return async () => {
-    await owner.delete(`/api/recipes/${recipe.id}`)
-    await owner.delete(`/api/brands/${brand.id}`)
-  }
-}
-
-test('Q13: the recipe lot picker labels a fruit lot "… · lot # · 8.5 °Bx"', async ({ page }) => {
-  const mango = await makeD65Ingredient('Mango', 'fruits')
-  const puree = await makeD65Product(mango.id, 'Purée', 'gal')
-  const supplier = await makeSupplier('Q13 supplier', null)
-  const brix = await lot(puree.id, supplier.id, 'pail', '5', '10', { brix: '8.5' })
-  const cleanup = await recipeFor(page)
-  try {
-    await page.getByRole('tab', { name: 'Grain Bill' }).click()
-    await page.getByRole('button', { name: 'Add Ingredient' }).click()
-    const d = page.getByRole('dialog')
-    await pick(page, d, 'Category', /^Fruits$/)
-    await pick(page, d, 'Ingredient', re(mango.name))
-    await d.getByLabel('Lot').click()
-    await expect(page.getByRole('option', { name: re(`${mango.name} Purée · None · ${brix.lot_number} · 8.5 °Bx · 2 pails · Available`) })).toBeVisible()
-  } finally {
-    await cleanup()
-  }
-})
+// Q13 (the old recipe lot picker's fruit label) went with the old recipe
+// pages in D68 Stop 1; the label itself is ExUnit's (D65Stop2Test, "the
+// recipe lot label (A11)"). The lot preference picker comes in Stop 3.

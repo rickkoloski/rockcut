@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { useApiQuery } from '../../hooks/useApiQuery'
 import StatusChip from '../../components/StatusChip'
 import PageHeader from '../../components/PageHeader'
-import type { Brand, Batch, Recipe } from '../../lib/types'
+import type { Brand, Batch } from '../../lib/types'
 import useAuth from '../../hooks/useAuth'
 import TodaysTasksCard from './TodaysTasksCard'
 
@@ -16,7 +16,6 @@ export default function BreweryDashboard() {
   const hasBoard = taskBoards.some((b) => b.key === 'brewery')
   const { data: brands } = useApiQuery<Brand[]>(['brands'], '/api/brands')
   const { data: batches } = useApiQuery<Batch[]>(['batches'], '/api/batches')
-  const { data: recipes } = useApiQuery<Recipe[]>(['recipes'], '/api/recipes')
 
   const activeBatches = batches?.filter(b => b.status !== 'completed' && b.status !== 'dumped') ?? []
 
@@ -28,16 +27,10 @@ export default function BreweryDashboard() {
     { field: 'ferm_start_date', headerName: 'Ferm Start', width: 120 },
   ]
 
-  const recipeColumns: GridColDef[] = [
-    { field: 'brand_name', headerName: 'Brand', flex: 1, valueGetter: (_value: unknown, row: Recipe) => row.brand?.name ?? '' },
-    { field: 'version', headerName: 'Version', width: 100 },
-    { field: 'status', headerName: 'Status', width: 110, renderCell: (params) => <StatusChip status={params.value} domain="recipe" /> },
-    { field: 'batch_size', headerName: 'Batch Size', width: 110 },
-  ]
-
+  // D68 Stop 1 (lead decisions 1): no Recipes count or Recent Recipes card
+  // until the new recipes (Stop 3).
   const stats = [
     { label: 'Brands', value: brands?.length ?? 0, path: '/brands' },
-    { label: 'Recipes', value: recipes?.length ?? 0, path: '/brands' },
     { label: 'Active Batches', value: activeBatches.length, path: '/batches' },
     { label: 'Completed', value: batches?.filter(b => b.status === 'completed').length ?? 0, path: '/batches' },
   ]
@@ -48,7 +41,7 @@ export default function BreweryDashboard() {
 
       <Grid container spacing={2} sx={{ mb: 4 }}>
         {stats.map(s => (
-          <Grid key={s.label} size={{ xs: 6, sm: 3 }}>
+          <Grid key={s.label} size={{ xs: 6, sm: 4 }}>
             <Card
               onClick={() => navigate(s.path)}
               sx={{ cursor: 'pointer', '&:hover': { boxShadow: 3 }, transition: 'box-shadow 0.2s' }}
@@ -65,7 +58,7 @@ export default function BreweryDashboard() {
       {hasBoard && <TodaysTasksCard />}
 
       <Typography variant="h5" gutterBottom>Active Batches</Typography>
-      <Paper elevation={0} sx={{ border: '1px solid', borderColor: 'divider', mb: 4 }}>
+      <Paper elevation={0} sx={{ border: '1px solid', borderColor: 'divider' }}>
         <DataGridExtended
           rows={activeBatches}
           columns={batchColumns}
@@ -79,23 +72,6 @@ export default function BreweryDashboard() {
         />
       </Paper>
 
-      <Typography variant="h5" gutterBottom>Recent Recipes</Typography>
-      <Paper elevation={0} sx={{ border: '1px solid', borderColor: 'divider' }}>
-        <DataGridExtended
-          rows={recipes?.slice(0, 10) ?? []}
-          columns={recipeColumns}
-          columnVisibilityToggle={{ storageKey: 'rockcut:brewery:recent-recipes' }}
-          autoHeight
-          disableRowSelectionOnClick
-          onRowClick={(params) => {
-            const recipe = recipes?.find(r => r.id === params.id)
-            if (recipe) navigate(`/brands/${recipe.brand_id}/recipes/${recipe.id}`)
-          }}
-          pageSizeOptions={[5, 10, 25]}
-          initialState={{ pagination: { paginationModel: { pageSize: 5 } } }}
-          sx={{ cursor: 'pointer' }}
-        />
-      </Paper>
     </Box>
   )
 }

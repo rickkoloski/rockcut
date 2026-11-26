@@ -192,7 +192,8 @@ test.describe('6260: phone Back at 360 px', () => {
   })
 
   // Every confirm on a page of its own that deletes it and goes to the list.
-  const NAV = ['batch', 'brand', 'recipe', 'ingredient', 'product', 'category'] as const
+  // D68 Stop 1: the old recipe page is gone; the new one (Stop 3) joins this list.
+  const NAV = ['batch', 'brand', 'ingredient', 'product', 'category'] as const
   for (const what of NAV) {
     test(`as breweryMgr: deleting (${what}) lands where it should and stays there`, async ({ browser }) => {
       const brands: number[] = []
@@ -204,14 +205,11 @@ test.describe('6260: phone Back at 360 px', () => {
         let path = ''
         let button = ''
         let lands = /./
-        if (what === 'batch' || what === 'brand' || what === 'recipe') {
+        if (what === 'batch' || what === 'brand') {
           const brand = await post('/api/brands', { name: tempTag(`D63 ${what}`) }, 'breweryMgr')
           brands.push(brand.id)
           if (what === 'brand') [path, button, lands] = [`/brands/${brand.id}`, 'Delete Brand', /\/brands$/]
-          else if (what === 'recipe') {
-            const r = await post('/api/recipes', { brand_id: brand.id, batch_size: 10, batch_size_unit: 'bbls' }, 'breweryMgr')
-            ;[path, button, lands] = [`/brands/${brand.id}/recipes/${r.id}`, 'Delete Recipe', new RegExp(`/brands/${brand.id}$`)]
-          } else {
+          else {
             const b = await post('/api/batches', { brand_id: brand.id, batch_number: tempTag('b'), status: 'fermenting' }, 'breweryMgr')
             ;[path, button, lands] = [`/batches/${b.id}`, 'Delete Batch', /\/batches$/]
           }

@@ -28,7 +28,7 @@ interface GrainLotDialogProps {
  * D60 §3.7: change a grain lot: number, dates, supplier, pack size, its own
  * specs, and Expired (a brewer's call; oldest first skips it). Its stock
  * changes only through movements and counts. Delete only while it has just
- * its first movement and no recipe uses it: otherwise it's disabled with the
+ * its first movement and no recipe line prefers it (D68): otherwise it's disabled with the
  * reason (gap 15, `lotDeleteBlocked`); else a confirm names that stock (gap 9). The pack size is fixed once the lot has
  * a movement after its first (gap 14). D62 §3.4: a hop lot's crop year and
  * alpha can change but not go blank; its box is fixed; the product's typical

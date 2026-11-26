@@ -11,84 +11,15 @@ export interface Brand {
   target_ibu: number | null
   target_srm: number | null
   status: string
-  inserted_at: string
-  updated_at: string
-}
-
-export interface Recipe {
-  id: number
-  brand_id: number
-  brand: Brand | null
-  version_major: number
-  version_minor: number
-  version: string
-  batch_size: number
-  batch_size_unit: string
-  boil_time: number
-  efficiency_target: number | null
-  status: string
-  notes: string | null
-  recipe_ingredients: RecipeIngredient[] | null
-  mash_steps: MashStep[] | null
-  process_steps: ProcessStep[] | null
-  water_profile: WaterProfile | null
-  inserted_at: string
-  updated_at: string
-}
-
-export interface RecipeIngredient {
-  id: number
-  recipe_id: number
-  lot_id: number
-  lot: IngredientLot | null
-  amount: number
-  unit: string
-  use: string | null
-  time_minutes: number | null
-  sort_order: number
-  notes: string | null
-  inserted_at: string
-  updated_at: string
-}
-
-export interface MashStep {
-  id: number
-  recipe_id: number
-  step_number: number
-  name: string
-  temperature: number
-  duration: number
-  type: string
-  notes: string | null
-  inserted_at: string
-  updated_at: string
-}
-
-export interface ProcessStep {
-  id: number
-  recipe_id: number
-  step_number: number
-  name: string
-  day: number | null
-  temperature: number | null
-  duration: number | null
-  duration_unit: string
-  notes: string | null
-  inserted_at: string
-  updated_at: string
-}
-
-export interface WaterProfile {
-  id: number
-  recipe_id: number
-  calcium: number | null
-  magnesium: number | null
-  sodium: number | null
-  sulfate: number | null
-  chloride: number | null
-  bicarbonate: number | null
-  ph_target: number | null
-  notes: string | null
+  /** D68 §4.5: Ale or Lager (a brand category), attenuation (may pass 100), overrides, default template. */
+  category_id?: number
+  attenuation_low_pct?: string | null
+  attenuation_typical_pct?: string | null
+  attenuation_high_pct?: string | null
+  knockout_temp_f?: string | null
+  whirlpool_min?: number | null
+  hop_stand_min?: number | null
+  process_template_id?: number | null
   inserted_at: string
   updated_at: string
 }
@@ -221,11 +152,11 @@ export interface IngredientLot {
   features: FeatureValues | null
   /** D62 §3.4: the feature keys whose value is outside the product's typical range. */
   outside_range?: string[]
-  /** D62 §4.8: a hop lot's label for the recipe's lot picker ("YCH Citra T90 Pellet · L-1 · 2025 · 12.4% AA"); null otherwise. */
+  /** D62 §4.8: a hop lot's label for a lot picker ("YCH Citra T90 Pellet · L-1 · 2025 · 12.4% AA"); null otherwise. */
   label?: string | null
   /** The sum of its movements, in the product's unit (decimal string). */
   on_hand: string | null
-  /** Why the lot can't be deleted (later movements, or a recipe uses it), or null (lead decisions 3, gap 15). */
+  /** Why the lot can't be deleted (later movements, or a recipe line prefers it, D68), or null (lead decisions 3, gap 15). */
   delete_blocked?: string | null
   /** D61 §3.4: $ per unit (its latest costed receipt, else the offer price: `estimated`), value of the on-hand; `unvalued` with no price. */
   unit_cost?: string | null
@@ -684,8 +615,8 @@ export interface Batch {
 export interface BrewTurn {
   id: number
   batch_id: number
-  recipe_id: number
-  recipe: { id: number; version: string; brand: Brand | null } | null
+  /** D68 §4.1: the recipe version brewed (null until D66). */
+  recipe_version_id: number | null
   turn_number: number
   brew_date: string | null
   actual_og: number | null

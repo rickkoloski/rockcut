@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Box,
-  Button,
   Alert,
   CircularProgress,
   Grid,
@@ -13,40 +12,19 @@ import {
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
-import { DataGridExtended } from 'datagrid-extended';
-import type { ExtendedGridColDef } from 'datagrid-extended';
 import PageHeader from '../../components/PageHeader';
 import StatusChip from '../../components/StatusChip';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useApiQuery } from '../../hooks/useApiQuery';
 import { useApiDelete } from '../../hooks/useApiMutation';
-import { useRecipeEstimates } from '../../hooks/useRecipeEstimates';
-import { formatIbu, formatOg, type RecipeEstimate } from '../../lib/recipeEstimates';
 import BrandFormDialog from './BrandFormDialog';
-import RecipeFormDialog from '../recipes/RecipeFormDialog';
-import type { Brand, Recipe } from '../../lib/types';
+import type { Brand } from '../../lib/types';
 import ItemNotFound from '../../components/ItemNotFound';
 import { httpStatus, retryUnless404 } from '../../lib/notFound';
 import parseApiError from '../../lib/parseApiError';
 
-type RecipeRow = Recipe & { estimate?: RecipeEstimate };
-
-// D60 gap 7: Est. IBU / Est. OG come from `useRecipeEstimates` (the grid stub ignores formulas).
-const recipeColumns: ExtendedGridColDef[] = [
-  { field: 'version', headerName: 'Version', width: 100, valueGetter: (_value: unknown, row: Recipe) => `${row.version_major}.${row.version_minor}` },
-  { field: 'batch_size', headerName: 'Batch Size', flex: 1 },
-  { field: 'boil_time', headerName: 'Boil Time', flex: 1 },
-  { field: 'efficiency_target', headerName: 'Efficiency', flex: 1 },
-  { field: 'est_ibu', headerName: 'Est. IBU', width: 110, valueGetter: (_value: unknown, row: RecipeRow) => formatIbu(row.estimate?.ibu) },
-  { field: 'est_og', headerName: 'Est. OG', width: 110, valueGetter: (_value: unknown, row: RecipeRow) => formatOg(row.estimate?.og) },
-  {
-    field: 'status',
-    headerName: 'Status',
-    width: 120,
-    renderCell: (params) => <StatusChip status={params.value} domain="recipe" />,
-  },
-];
-
+// D68 Stop 1 (lead decisions 1): the old recipe list is gone; Stop 3 brings
+// the new recipes (Brewery → Recipes).
 export default function BrandDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -59,22 +37,12 @@ export default function BrandDetail() {
     { retry: retryUnless404 },
   );
 
-  const { data: recipes = [], isLoading: recipesLoading } = useApiQuery<Recipe[]>(
-    ['recipes', { brand_id: id }],
-    '/api/recipes',
-    { brand_id: id! },
-  );
-
   const deleteMutation = useApiDelete(
     (delId) => `/api/brands/${delId}`,
     { invalidateKeys: [['brands']], rowKey: (rowId) => ['brand', rowId] },
   );
 
-  const { data: estimates } = useRecipeEstimates(['recipes', 'estimates'], recipes.map((r) => r.id));
-  const rows: RecipeRow[] = recipes.map((r) => ({ ...r, estimate: estimates?.[r.id] }));
-
   const [editOpen, setEditOpen] = useState(false);
-  const [recipeDialogOpen, setRecipeDialogOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -146,32 +114,7 @@ export default function BrandDetail() {
 
       </Paper>
 
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-        <Typography variant="h6">Recipes</Typography>
-        <Button variant="contained" onClick={() => setRecipeDialogOpen(true)}>
-          Add Recipe
-        </Button>
-      </Box>
-
-      <Paper sx={{ border: '1px solid', borderColor: 'divider' }}>
-        <DataGridExtended
-          rows={rows}
-          columns={recipeColumns}
-          columnVisibilityToggle={{ storageKey: 'rockcut:brand:recipes' }}
-          loading={recipesLoading}
-          autoHeight
-          disableRowSelectionOnClick
-          sx={{ cursor: 'pointer' }}
-          onRowClick={(params) => navigate(`/brands/${id}/recipes/${params.id}`)}
-        />
-      </Paper>
-
       <BrandFormDialog open={editOpen} onClose={() => setEditOpen(false)} brand={brand} />
-      <RecipeFormDialog
-        open={recipeDialogOpen}
-        onClose={() => setRecipeDialogOpen(false)}
-        brandId={brandId}
-      />
       <ConfirmDialog
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}

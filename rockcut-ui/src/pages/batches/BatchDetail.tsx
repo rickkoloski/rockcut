@@ -39,15 +39,10 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+// D68 Stop 1 (lead decisions 2): no Recipe column until a turn has a recipe version (D66).
 const turnColumns: GridColDef[] = [
   { field: 'turn_number', headerName: 'Turn #', width: 90 },
-  {
-    field: 'recipe_version',
-    headerName: 'Recipe',
-    flex: 1,
-    valueGetter: (_value: unknown, row: BrewTurn) => row.recipe?.version ?? '',
-  },
-  { field: 'brew_date', headerName: 'Brew Date', width: 120 },
+  { field: 'brew_date', headerName: 'Brew Date', flex: 1, minWidth: 120 },
   { field: 'actual_og', headerName: 'OG', width: 90 },
   { field: 'actual_volume', headerName: 'Volume', width: 100 },
   { field: 'actual_efficiency', headerName: 'Efficiency', width: 110 },
@@ -255,7 +250,6 @@ export default function BatchDetail() {
         open={turnDialogOpen}
         onClose={() => setTurnDialogOpen(false)}
         batchId={batch.id}
-        brandId={batch.brand_id}
         turn={selectedTurn}
       />
 

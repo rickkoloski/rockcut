@@ -21,7 +21,7 @@ import {
 
 // D60 spec §9, as `brewer1` (Brewery employee): conversions on a new
 // product, offers and prices, movements with the sacks/lb toggle, loans,
-// over on-hand, oldest first (and expired lots), and the recipe lot picker.
+// over on-hand, oldest first (and expired lots). (D68 Stop 1: the old recipe lot picker is gone.)
 
 test.use({ storageState: authFile('brewer1') })
 test.beforeEach(async () => setQuantityDisplay('brewer1', 'packs'))
@@ -243,66 +243,9 @@ test('B6: oldest first skips an expired lot; the expired lot picked by hand work
   await expect(page.getByTestId(`grain-on-hand-${product.id}`)).toHaveText('8 sacks usable · 2 sacks expired')
 })
 
-test('B7: Recipe Grain Bill: a grain lot is labelled "Rahr · lot # · on hand · status" and can be added; depleted and expired lots are left out; Est. OG shows', async ({ page }) => {
-  const owner = await apiAs('owner')
-  const tag = tempTag('B7 recipe')
-  const post = async (path: string, data: Record<string, unknown>) => {
-    const res = await owner.post(path, { data })
-    expect(res.status(), await res.text()).toBe(201)
-    return (await res.json()).data as { id: number }
-  }
-  const brand = await post('/api/brands', { name: tag })
-  // Gap 7: 10 bbl at 75 %, 500 lb at 81.5 % FGDB → 1.0456.
-  const recipe = await post('/api/recipes', { brand_id: brand.id, batch_size: 10, batch_size_unit: 'bbls', efficiency_target: 75 })
-  const product = await makeProduct('B7 lot')
-  const lot = await makeLot(product, 2, 3)
-  const empty = await makeLot(product, 1, 10)
-  const use = await (await apiAs('brewer1')).post('/api/inventory_movements', { data: { kind: 'used', quantity: String(SACK), occurred_on: denverToday(), lot_id: empty.id } })
-  expect(use.status(), await use.text()).toBe(201)
-  const expired = await makeLot(product, 1, 20)
-  const expire = await (await apiAs('brewer1')).put(`/api/ingredient_lots/${expired.id}`, { data: { status: 'expired' } })
-  expect(expire.status(), await expire.text()).toBe(200)
-  try {
-    await page.goto(`/brands/${brand.id}/recipes/${recipe.id}`)
-    await page.getByRole('tab', { name: 'Grain Bill' }).click()
-    await page.getByRole('button', { name: 'Add Ingredient' }).click()
-    const d = page.getByRole('dialog')
-    // The dialog opens on Grains, which lists its children's grains (2-Row is Base, Special B Crystal/Caramel).
-    await expect(d.getByRole('combobox', { name: 'Category' })).toHaveText('Grains')
-    await d.getByRole('combobox', { name: 'Ingredient' }).click()
-    await expect(page.getByRole('option', { name: 'Special B', exact: true })).toBeVisible()
-    await page.keyboard.press('Escape')
-    // Picking Base narrows it to Base's grains.
-    await pick(page, d, 'Category', /^Base$/)
-    await d.getByRole('combobox', { name: 'Ingredient' }).click()
-    await expect(page.getByRole('option', { name: '2-Row', exact: true })).toBeVisible()
-    await expect(page.getByRole('option', { name: 'Special B', exact: true })).toHaveCount(0)
-    await page.keyboard.press('Escape')
-    await pick(page, d, 'Category', /^Grains$/)
-    await pick(page, d, 'Ingredient', /^2-Row$/)
-    await d.getByLabel('Lot').click()
-    const option = page.getByRole('option', { name: `Rahr · ${lot.lot_number} · 2 sacks · Available`, exact: true })
-    await expect(option).toBeVisible()
-    // Gap 8: the depleted lot isn't offered; D61 carry-over 5: nor the expired one.
-    await expect(page.getByRole('option', { name: new RegExp(escape(empty.lot_number!)) })).toHaveCount(0)
-    await expect(page.getByRole('option', { name: new RegExp(escape(expired.lot_number!)) })).toHaveCount(0)
-    await option.click()
-    await d.getByLabel('Amount').fill('500')
-    await d.getByLabel('Unit').fill('lb')
-    const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/recipe_ingredients'))
-    await d.getByRole('button', { name: 'Save' }).click()
-    expect((await created).status()).toBe(201)
-    await expect(d).toHaveCount(0)
-    await expect(page.getByTestId('recipe-est-og')).toHaveText('Est. OG: 1.046')
-    await page.goto(`/brands/${brand.id}`)
-    await expect(page.getByRole('row').filter({ hasText: '1.046' })).toHaveCount(1)
-  } finally {
-    // The recipe (its lines go with it) and the brand; the lot goes with the product.
-    await owner.delete(`/api/recipes/${recipe.id}`)
-    await owner.delete(`/api/brands/${brand.id}`)
-  }
-  expect((await lotsOf(product.id)).map((l) => l.id).sort()).toEqual([lot.id, empty.id, expired.id].sort())
-})
+// B7 (the old Recipe Grain Bill's lot picker and Est. OG) went with the old
+// recipe pages in D68 Stop 1. A lot preference picker comes with the new
+// editor (Stop 3).
 
 test('B8: Delete on a lot asks first, naming its stock; Cancel keeps it. The sack size is fixed after its first movement', async ({ page }) => {
   const product = await makeProduct('B8 delete')
@@ -344,32 +287,10 @@ test('B8: Delete on a lot asks first, naming its stock; Cancel keeps it. The sac
   await lotDialog.getByRole('button', { name: 'Cancel' }).click()
 })
 
-test('B10: a lot a recipe uses shows Delete disabled with the reason (gap 15)', async ({ page }) => {
-  const owner = await apiAs('owner')
-  const post = async (path: string, data: object) => {
-    const res = await owner.post(path, { data })
-    expect(res.status(), await res.text()).toBe(201)
-    return (await res.json()).data as { id: number }
-  }
-  const brand = await post('/api/brands', { name: tempTag('B10 brand') })
-  const recipe = await post('/api/recipes', { brand_id: brand.id, batch_size: 10, batch_size_unit: 'bbls' })
-  const product = await makeProduct('B10 used')
-  const lot = await makeLot(product, 2, 3)
-  await post('/api/recipe_ingredients', { recipe_id: recipe.id, lot_id: lot.id, amount: 100, unit: 'lb' })
-  try {
-    await page.goto(`/ingredients/products/${product.id}`)
-    await page.getByTestId(`lot-row-${lot.id}`).click()
-    const lotDialog = dialog(page, 'grain-lot-dialog')
-    await expect(lotDialog.getByTestId('lot-delete')).toBeDisabled()
-    await expect(lotDialog.getByTestId('lot-delete-reason')).toHaveText("A recipe uses this lot, so it can't be deleted")
-    // Only its first movement: the sack size can still change.
-    await expect(lotDialog.getByTestId('grain-lot-pack-size')).toBeEnabled()
-    await lotDialog.getByRole('button', { name: 'Cancel' }).click()
-  } finally {
-    await owner.delete(`/api/recipes/${recipe.id}`)
-    await owner.delete(`/api/brands/${brand.id}`)
-  }
-})
+// B10 (a lot a recipe uses: Delete disabled with the reason) is in ExUnit
+// until Stop 2 adds the recipe line routes: a lot a recipe line *prefers*
+// (D68 §14 A6) is refused, "A recipe prefers this lot, so it can't be
+// deleted" (IngredientsApiTest). Stop 2 brings this tap-through back.
 
 test('B9: a count that matches on-hand is recorded as "Counted, no change"; dates stop at today', async ({ page }) => {
   const product = await makeProduct('B9 count')

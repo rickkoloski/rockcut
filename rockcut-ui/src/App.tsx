@@ -90,7 +90,6 @@ import { OldTaskBoardRedirect, TaskBoardPage, TasksIndex } from './pages/tasks/T
 import { IdeaBoardPage, IdeasIndex } from './pages/ideas/IdeaBoardRoutes'
 import BrandsList from './pages/brands/BrandsList'
 import BrandDetail from './pages/brands/BrandDetail'
-import RecipeDetail from './pages/recipes/RecipeDetail'
 import IngredientsList from './pages/ingredients/IngredientsList'
 import IngredientDetail from './pages/ingredients/IngredientDetail'
 import ProductPage from './pages/ingredients/ProductPage'
@@ -284,7 +283,6 @@ function personRoutes({ hasBrewery, hasTaproom, canManageSchedule, canManageUser
           <Route path="/brewery/settings" element={<BrewerySettingsPage />} />
           <Route path="/brands" element={<BrandsList />} />
           <Route path="/brands/:id" element={<BrandDetail />} />
-          <Route path="/brands/:brandId/recipes/:id" element={<RecipeDetail />} />
           <Route path="/ingredients" element={<IngredientsList />} />
           {/* D52: the categories moved from Brewery → Settings into the library's settings menu. */}
           <Route path="/ingredients/categories" element={<SettingsPage />} />
