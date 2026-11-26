@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { apiAs, cleanupIngredients, makeHopProduct, makeProduct, pick, type ApiProduct } from './helpers'
+import { adoptIngredient, adoptParty, adoptProduct, apiAs, categoryId, cleanupIngredients, makeHopProduct, makeProduct, pick, tempTag, type ApiProduct } from './helpers'
 
 // D68 Stop 0, item 1 (spec §3, §13 "Stop 0"; Matt: first). A hop product's
 // page has a Use order button that opens the hop's page at its Use order, and
@@ -133,3 +133,48 @@ test.describe('item 6: a deleted product', () => {
   }
 })
 
+// Item 5: Edit offer let Save go before its Pack list (the categories) was in,
+// so the Pack select was empty under the button (the intermittent
+// d63-fix-2 "an offer"). The categories are held until the test lets them go.
+test.describe('item 5: Edit offer waits for its Pack list', () => {
+  test.use({ storageState: authFile('breweryMgr') })
+  test.afterEach(cleanupIngredients)
+
+  async function post<T = { id: number }>(path: string, data: Record<string, unknown>, as: 'owner' | 'breweryMgr' = 'breweryMgr'): Promise<T> {
+    const res = await (await apiAs(as)).post(path, { data })
+    expect(res.status(), await res.text()).toBe(201)
+    return (await res.json()).data
+  }
+
+  test('Save is disabled and the Pack empty until the categories arrive; then brick, and Save goes', async ({ page }) => {
+    const ingredient = await post('/api/ingredients', { name: tempTag('D68 offer'), category_id: await categoryId('yeast') })
+    adoptIngredient(ingredient.id)
+    const lab = await post('/api/parties', { name: tempTag('D68 Labs'), roles: ['manufacturer', 'supplier'] }, 'owner')
+    adoptParty(lab.id)
+    const product = await post('/api/ingredient_products', { ingredient_id: ingredient.id, manufacturer_party_id: lab.id, name: tempTag('D68 offer'), form: 'Dry', unit: 'each' })
+    adoptProduct(product.id)
+    const offer = await post('/api/supplier_offers', { product_id: product.id, supplier_party_id: lab.id, pack_name: 'brick', pack_size: '1' })
+
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    await page.route('**/api/ingredient_categories*', async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.goto(`/ingredients/products/${product.id}`)
+    await page.getByTestId(`offer-row-${offer.id}`).getByRole('button', { name: 'Edit offer' }).click()
+    const d = page.getByTestId('offer-dialog')
+    const save = d.getByRole('button', { name: /^(Save|Update)/ })
+    await expect(d.getByTestId('offer-supplier')).toContainText(lab.name)
+    await expect(save).toBeDisabled()
+    await expect(d.getByTestId('offer-pack-name')).not.toContainText('brick')
+
+    release()
+    await expect(d.getByTestId('offer-pack-name')).toContainText('brick')
+    await expect(save).toBeEnabled()
+    const put = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes(`/api/supplier_offers/${offer.id}`))
+    await save.click()
+    expect((await put).status()).toBe(200)
+    await expect(d).toHaveCount(0)
+  })
+})

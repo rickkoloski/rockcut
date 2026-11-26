@@ -43,14 +43,15 @@ export default function OfferDialog(props: OfferDialogProps) {
 function OfferForm({ onClose, productId, unit = 'lb', categoryKey, categoryId, storedUnit, productForm: form, offer }: OfferDialogProps) {
   const hops = categoryKey === 'hops'
   const d65 = isD65Key(categoryKey)
-  const { data: categories = [] } = useApiList<IngredientCategory>(['ingredient_categories'], '/api/ingredient_categories')
+  const { data: categories = [], isLoading: categoriesLoading } = useApiList<IngredientCategory>(['ingredient_categories'], '/api/ingredient_categories')
   const catalog = categories.find((c) => c.id === categoryId)?.catalog
   // D64 §4.1: a yeast offer's packs follow the product's form (Dry brick or case, Liquid pitchable or case).
   const formPack = form ? catalog?.form_packs?.[form] : undefined
   const packNames = formPack ? [formPack, 'case'] : (catalog?.pack_names ?? [])
   const { data: parties = [], isLoading: partiesLoading } = useApiList<Party>(['parties'], '/api/parties')
   // Lead decisions 2 (item 4): Save waits for the lists; until they're in, the selects are empty.
-  const listsLoading = partiesLoading
+  // D68 Stop 0: the categories too (they hold the Pack names).
+  const listsLoading = partiesLoading || categoriesLoading
   const [supplierId, setSupplierId] = useState<number | ''>(offer?.supplier_party_id ?? '')
   const [orderName, setOrderName] = useState(offer?.order_name ?? '')
   const [packSize, setPackSize] = useState(offer?.pack_size ?? (hops ? '11' : categoryKey === 'yeast' ? '1' : d65 ? '' : '55'))
