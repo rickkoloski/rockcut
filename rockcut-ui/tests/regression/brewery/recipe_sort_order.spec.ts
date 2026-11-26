@@ -37,12 +37,22 @@ test('T9: an ingredient with Sort Order empty is saved at the end of the grain b
     await api.delete(`/api/ingredient_categories/${category.id}`)
   }
 
+  // D68 Stop 0 (the T9 flake): the Add Ingredient dialog is mounted with the
+  // Grain Bill tab and loads the categories and every lot; when either
+  // arrives it sets Category back to Grains (its open effect depends on
+  // both). The lots are a long list, so a pick made before they arrived was
+  // undone and the Ingredient options were Grains'. Wait for both first.
+  const listed = (path: string) =>
+    page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === path && r.ok())
+  const lists = Promise.all([listed('/api/ingredient_categories'), listed('/api/ingredient_lots')])
   await page.goto(`/brands/${brand.id}/recipes/${recipe.id}`)
   await page.getByRole('tab', { name: 'Grain Bill' }).click()
+  await lists
   await page.getByRole('button', { name: 'Add Ingredient' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Category').click()
   await page.getByRole('option', { name: tag, exact: true }).click()
+  await expect(dialog.getByLabel('Category')).toHaveText(tag)
   await dialog.getByLabel('Ingredient').click()
   await page.getByRole('option', { name: `${tag} Pils` }).click()
   await dialog.getByLabel('Lot').click()
