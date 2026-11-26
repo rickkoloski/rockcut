@@ -165,7 +165,10 @@ defmodule RockcutApi.Seeds.D64SeedsTest do
         Repo.all(
           from p in Product,
             join: i in assoc(p, :ingredient),
-            where: like(i.name, "[SEED]%") and i.category_id in ^Catalog.category_ids(["yeast"]),
+            # D68 Stop 2: not the [SEED] recipes' sample yeast.
+            where:
+              like(i.name, "[SEED]%") and not like(i.name, "[SEED] Sample %") and
+                i.category_id in ^Catalog.category_ids(["yeast"]),
             order_by: i.name,
             preload: [:lots, :feature_values, offers: :prices],
             select: {i.name, p}

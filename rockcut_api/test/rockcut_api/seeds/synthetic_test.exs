@@ -273,6 +273,69 @@ defmodule RockcutApi.Seeds.SyntheticTest do
     end
   end
 
+  describe "[SEED] recipes (D68 Stop 2)" do
+    test "A and B on [SEED] brands, published 1.0 through Recipes; A has Draft 1; Calc gives the samples' numbers; setup again rebuilds them" do
+      alias RockcutApi.Recipes
+      alias RockcutApi.Recipes.{Calc, Recipe, Samples, Version}
+
+      c = RockcutApi.IngredientFixtures.grain_catalog!()
+      _ = c
+      RockcutApi.IngredientFixtures.d65_catalog!()
+      RockcutApi.IngredientFixtures.yeast_catalog!()
+
+      for round <- 1..2 do
+        {:ok, _} = Synthetic.setup()
+
+        recipes =
+          Repo.all(
+            from(r in Recipe,
+              join: b in assoc(r, :brand),
+              where: like(b.name, "[SEED]%"),
+              order_by: r.name,
+              preload: [:brand, :versions]
+            )
+          )
+
+        assert Enum.map(recipes, & &1.name) == [
+                 "[SEED] Sample Bramble IPA",
+                 "[SEED] Sample Trail Pale"
+               ],
+               "round #{round}"
+
+        for {r, which} <- Enum.zip(recipes, [:b, :a]) do
+          [published] = Enum.filter(r.versions, &(&1.status == "published"))
+          assert {published.major, published.minor} == {1, 0}
+
+          drafts = for v <- r.versions, v.status == "draft", do: v.name
+          assert drafts == if(which == :a, do: ["Draft 1"], else: [])
+
+          got = Recipes.calc(published)
+          want = Calc.calculate(Samples.calc_input(which))
+
+          for {label, g, w} <- [
+                {"og", got.gravity.og, want.gravity.og},
+                {"eog", got.gravity.eog, want.gravity.eog},
+                {"rc", got.ibu.rc_2026, want.ibu.rc_2026},
+                {"tinseth", got.ibu.tinseth, want.ibu.tinseth},
+                {"modified", got.ibu.modified_tinseth, want.ibu.modified_tinseth},
+                {"srm", got.srm, want.srm},
+                {"abv", got.abv, want.abv},
+                {"slurry", got.yeast.slurry_lb, want.yeast.slurry_lb},
+                {"ca", got.ions["ca"], want.ions["ca"]}
+              ] do
+            assert_in_delta g, w, 1.0e-6, "#{which} #{label}"
+          end
+
+          assert Enum.map(got.lines, & &1.auto_amount) |> Enum.reject(&is_nil/1) ==
+                   Enum.map(want.lines, & &1.auto_amount) |> Enum.reject(&is_nil/1)
+
+          assert got.knockout_temp_f == want.knockout_temp_f
+          assert Repo.get!(Version, published.id).published_by_id
+        end
+      end
+    end
+  end
+
   describe "reset/0" do
     test "removes persona-owned data and restores the canonical set" do
       {:ok, _} = Synthetic.setup()

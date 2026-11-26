@@ -54,7 +54,8 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
       from i in Ingredient,
         join: c in IngredientCategory,
         on: c.id == i.category_id,
-        where: c.parent_id == ^grains().id,
+        # D68 Stop 2: not the [SEED] recipes' sample grains.
+        where: c.parent_id == ^grains().id and not like(i.name, "[SEED] Sample %"),
         group_by: c.name,
         select: {c.name, count(i.id)}
     )
@@ -134,11 +135,13 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
     # offer each, the Liquid one with its 7 bbl pitch size.
     # D63 §5: plus Pink Boots '24 (a hop), EKG, four process aids and seven
     # spices (no offers), and the synthetic setup's [SEED] hop's two (none).
-    assert first[Product] == 44 + 27 + 29 + 3 + 11 + 2 + 1 + 1 + 4 + 7 + 2
+    # D68 Stop 2: + 16 products of the [SEED] recipes' samples (6 for A, 10 for B).
+    assert first[Product] == 44 + 27 + 29 + 3 + 11 + 2 + 1 + 1 + 4 + 7 + 2 + 16
     assert first[SupplierOffer] == 44 + 27 + 30 + 3 + 11 + 2 + 1 + 1 + 4
     # Blanks stay blank (21 of them, mostly protein; D63 gave Acidulated and
     # the flaked oats an extract, and SoNature's lime a Brix), so fewer than 44 × 5.
-    assert first[ProductFeatureValue] == 44 * 5 - 21 + 26 * 3 + 6 + 16 + 1
+    # D68 Stop 2: + 21 for the samples (4 grains × 3, Dextrose 2, 6 hops' alpha, Brix).
+    assert first[ProductFeatureValue] == 44 * 5 - 21 + 26 * 3 + 6 + 16 + 1 + 21
 
     # D62: BSG is a hop manufacturer too, and the hop companies both.
     # D65: the sugar and fruit companies.

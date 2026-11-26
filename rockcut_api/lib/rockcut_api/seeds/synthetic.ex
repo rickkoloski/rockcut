@@ -315,7 +315,15 @@ defmodule RockcutApi.Seeds.Synthetic do
     # restrict a brand's delete; brew turns restrict a recipe version's, and
     # a recipe's versions, lines, steps and salts cascade with it, D68).
     brand_ids = Repo.all(from(b in Brand, where: like(b.name, ^"#{@temp_tag}%"), select: b.id))
-    recipe_ids = Repo.all(from(r in Recipe, where: r.brand_id in ^brand_ids, select: r.id))
+    # D68 Stop 2: and [TEST-TEMP] recipes on any brand.
+    recipe_ids =
+      Repo.all(
+        from(r in Recipe,
+          where: r.brand_id in ^brand_ids or like(r.name, ^"#{@temp_tag}%"),
+          select: r.id
+        )
+      )
+
     version_ids = from(v in Version, where: v.recipe_id in ^recipe_ids, select: v.id)
     Repo.delete_all(from(t in BrewTurn, where: t.recipe_version_id in subquery(version_ids)))
 
@@ -894,6 +902,7 @@ defmodule RockcutApi.Seeds.Synthetic do
     seed_d65_inventory(u, today)
     seed_d64_yeast(u, today)
     seed_d63_hop(u, today)
+    seed_recipes(u)
 
     # One notification per persona so the bell has something in it (no push/email).
     for {_key, user} <- u do
@@ -1699,6 +1708,37 @@ defmodule RockcutApi.Seeds.Synthetic do
     )
 
     Tasks.compact_lists(Repo.get_by!(Department, key: "brewery"))
+  end
+
+  ## Recipes (D68 Stop 2)
+
+  # Rebuilt on every setup, as the other [SEED] rows: the [SEED] brands go
+  # with their recipes (versions, lines, steps and salts cascade), the
+  # [SEED] ingredients they name are made again, and recipes A and B
+  # (`Recipes.Samples`, made up) are built through `Recipes` (the API's
+  # code path) and published 1.0; A also gets a draft "Draft 1". Products
+  # carry the samples' specs as standards and have no lots (a hop's alpha is
+  # its range, low = high), so Calc gives the samples' numbers.
+  defp seed_recipes(u) do
+    alias RockcutApi.Recipes.Samples
+
+    brand_ids =
+      Repo.all(from(b in Brand, where: like(b.name, ^"#{@seed_tag}%"), select: b.id))
+
+    recipe_ids = from(r in Recipe, where: r.brand_id in ^brand_ids, select: r.id)
+    version_ids = from(v in Version, where: v.recipe_id in subquery(recipe_ids), select: v.id)
+    Repo.delete_all(from(t in BrewTurn, where: t.recipe_version_id in subquery(version_ids)))
+    Repo.delete_all(from(r in Recipe, where: r.brand_id in ^brand_ids))
+    Repo.delete_all(from(b in Brand, where: b.id in ^brand_ids))
+
+    if Samples.categories_ready?() do
+      maker = seed_party!("#{@seed_tag} Sample Maltster", "manufacturer")
+
+      for which <- [:a, :b],
+          do: Samples.build!(which, u["breweryMgr"], tag: @seed_tag, maker: maker)
+    else
+      Logger.info("Synthetic setup: a recipe category is missing; no [SEED] recipes.")
+    end
   end
 
   defp seed_party!(name, role) do
