@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test'
 
 /**
  * D52: the page settings gear (task boards, View Schedule, the Scheduler, the
- * Gantt, Brands & Recipes, the Ingredient Library, the Buy-a-Beer Board). Its
+ * Gantt, Brands, the Ingredient Library, the Buy-a-Beer Board). Its
  * menu holds choices (a heading that opens its options), switches and plain
  * items. These helpers open the gear when it's closed and leave it as the app
  * does: choices and switches keep the menu open, so `closeSettings` ends a run.

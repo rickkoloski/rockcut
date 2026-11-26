@@ -1782,3 +1782,47 @@ ExUnit unless named. `RecipesApiTest` = `controllers/recipes_api_test`; A and B 
 | 1 Brew Log: Max temp = the lauter step's temperature (blank without one), Mash temp = the last rest's, Strike temp blank | `RecipesApiTest` "Max temp is the lauter step's temperature…" |
 | 2 `based_on_published`: the nearest published version up the `based_on` chain (version and recipe JSON); 1.0 → Draft 1 → Draft 2, another draft published as 1.1: Draft 2 says based on Draft 1, published base 1.0, latest 1.1; a blank recipe's draft has none | `RecipesApiTest` "stale base through a draft…" |
 | 3 `[SEED]` (and `[TEST]`) sample grain and hop products each have one stocked lot with the samples' specs: Calc's numbers unchanged, the Brew Log's grist and hop lines name a lot, never "short" (and no stray "· false" after the alpha, fixed) | `seeds/synthetic_test` "[SEED] recipes" (exact numbers + lots); `RecipesApiTest` "B: header…" (Magnum "[TEST] Sample Magnum T90 Pellet · 13.0% AA", both grist rows; lots are named after their ingredient and form, never an id, so `D63CatalogTest`'s snapshots stay equal) |
+
+**Stop 3 (the recipe editor)**
+
+Playwright `regression/recipes/` (project `recipes`: one worker, after `ingredients`, because the specs change the shared Brewery settings, Ale's knockout and the [SEED] brands, each put back after; they change no lot). Every screen is reached from the nav; tests that change a recipe work on a `[TEST-TEMP]` copy made through the app's New recipe bar, retired after (there is no recipe delete). "E" = `editor.spec`, "V" = `versions.spec`, "BS" = `brands-settings.spec`, "R" = `refusals.spec`, "L" = `list.spec`.
+
+§13 scenarios:
+
+| §13 scenario | Test |
+|---|---|
+| Editor: `55 x 1.5` in a grain line, Tab: 82.5, OG changes; reload: 82.5, the cell shows `55 x 1.5` | E "55 x 1.5 in a grain line…" (also the live preview "= 82.5 lb") |
+| Editor: add a grain from the empty line, a new empty line appears; reorder by drag and arrows; reload: order holds | E "a grain from the empty line…" (drag, ▲, Alt+↑) |
+| Editor: Esc puts back the old value; Enter keeps the new one | E "Esc puts back the old value…" (amount and a typed cell) |
+| Editor: mark a boil hop bittering: the suggestion under it, gold; "Use x lb" sets it; the hint says within tolerance | E "bittering…" (on B: Use 1.64 lb → "IBU is within 2 of the 55 target.") |
+| Editor: IBU pull-down to RC 2026: the summary changes, the suggestion doesn't | E "bittering…" |
+| Editor: yield 7 → 3.5: the bar offers to scale; Keep: OG rises; Scale: OG returns | E "yield 7 → 3.5…" (×0.546) |
+| Editor: 50 lb fruit in the fermenter: eOG beside OG; ABV uses eOG | E "50 lb of fruit…" (ABV equals calc's, from eOG; "10 °Bx (typical)") |
+| Editor: fold every section and the top bar; the summaries show | E "every section and the top bar fold…" |
+| Editor: at 360 px every section reachable, no page sideways scroll | E "at 360 px…" (grids scroll in their own box) |
+| Versions: drafts "Citra short" and "Try 152 °F" from 1.0; minor → 1.1; Try "Based on 1.0; 1.1 has been published since"; major → 2.0 | V "from 1.0, drafts…" |
+| Versions: a draft copied from another draft has its lines; two drafts can't share a name | V "a draft copied from a draft…" |
+| Versions: 1.0 opens read-only and prints; a draft prints with its name | V "version 1.0 opens read-only…" (Show Brew Log opens the Stop 4 placeholder) |
+| Versions: brewer1 and brewer2 on one draft: the stale save gets the sentence and the current draft | `two-people.spec` (two contexts; ×10) |
+| Versions: discard a draft: the published version unchanged | V "discard a draft…" (and the never-published refusal sentence) |
+| Brands and settings: brand attenuation 82: FG changes; brand knockout 66, recipe's 64 | BS "the brand page…" (the Brew Log's Ferm temp target is Stop 4) |
+| Brands and settings: IBU equation default to Tinseth: the suggestion follows | BS "the IBU equation default to Tinseth…" |
+| Refusals: the brewhouse device sees recipes, no edit cells; API writes 403 | R "the brewhouse device…" |
+| Refusals: `bartender1`, `office1`, a Taproom device: no Recipes nav; URL goes Home; API 403 | R (the Taproom tablet gets the app's "Not available on a shared device", D36) |
+| Refusals: a bad amount (`5 x`), a negative, a comma decimal: refused with a sentence | R "bad amounts…"; vitest `amountExpr.test` (every API table case) |
+| Brew Log scenarios | Stop 4 |
+
+Other items:
+
+| Item | Coverage |
+|---|---|
+| Nav: Brewery → Recipes after Production; "Brands & Recipes" → "Brands"; the device's Recipes, read-only | R, L; `d52` "Brands: Add Brand…" |
+| Recipe list by brand with version in use, draft badge, last changed; New recipe inline (blank: the brand's name; a copy: "<recipe> 1.0"); retired hidden until Show retired; the dashboard's Recipes count | L (2), every `tempCopy` |
+| A brand's recipes on its page; its brewing values (Ale/Lager, attenuation, knockout, rests, template) by Brewery members | BS "the brand page…" |
+| Ale and Lager on Brewery → Settings: managers change the knockout (32–100), others view | BS "Ale and Lager…", "as brewer1…" |
+| Save queue: one write in flight, the newest lock_version; a 409 takes the server's draft and drops the queue; a refusal drops one write; a network failure waits for Retry | vitest `draftQueue.test` (4); `slow-network.spec` (Saving… → Saved, Not saved → Retry; ×10); `two-people.spec` |
+| `amountExpr.ts` agrees with `Recipes.Amount` on every case of its table | vitest `amountExpr.test` (43) |
+| Number display: volumes 2 decimals, efficiency 1, lb at least 1 and more when typed, decimal-aligned | vitest `recipeFormat.test` (4); E "number display…" |
+| ✕ with a 10-second Undo that puts the line back in its place | E "✕ removes a line…" |
+| Key-stat columns (§2.12) | ExUnit `recipes_api_test` "each line's key stats…"; seen in E |
+| The unrouted `pages/Recipes.tsx` demo removed | `tsc`, `vite build` |
