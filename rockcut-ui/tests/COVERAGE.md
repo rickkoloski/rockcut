@@ -1668,3 +1668,24 @@ Spec `docs/current_work/specs/d63_foundations_spec.md`. Playwright `regression/i
 |---|---|
 | Saving a product (1366 and 360 px), ingredient, offer or lot (both lot dialogs) someone else deleted says "This … was deleted, so it can't be saved."; the dialog and the typing stay | F2 (6) **(revert)** |
 | A missing supplier, maker, ingredient, category, strain type or product named in those saves is a 422, so it never reads as the row being deleted | F2 "a missing supplier…" (the API's own answers; nothing to revert) |
+
+## D68: Recipes
+
+Spec `docs/current_work/specs/d68_recipes_spec.md`; plan `docs/current_work/planning/d68_recipes_plan.md`. Playwright `regression/ingredients/d68-stop-0.spec.ts` ("S0") unless named; rows marked **(revert)** were run with the fix reverted and failed.
+
+**Stop 0 (carry-ins, §3)**
+
+| Item | Coverage |
+|---|---|
+| 1 Use order button on a hop product page opens the hop's page scrolled to Use order; the ingredient name on the product page opens the same page; reached by tapping from Home → Brewery → Ingredient Library → Hops → a Citra product (desktop and 360 px) | S0 "Hops → Citra product → Use order…" (2) **(revert** of all three files; and of the scroll alone, which fails at 360 px, the only width where Citra's page scrolls**)** |
+| 1 a grain product's ingredient name opens the grain's page; no Use order button there | S0 "a grain product's ingredient name…" (2) **(revert)** |
+| 1 keyboard: Tab reaches Use order and the ingredient name; Enter follows each | S0 "keyboard…" **(revert)** |
+| 1 the brewhouse device | not reachable: the device has no Ingredient Library (403 on every ingredient route, `refusals` R2, `hops-edges` E8) |
+| 1 a real phone's long-press drag in Use order | **manual-only** (Matt, on DEV) |
+| 2 db_connection 2.10.3 | `mix hex.audit` clean; full ExUnit |
+| 3 T9: the Add Ingredient dialog resets Category to Grains when its lists arrive; the test waits for both | `brewery/recipe_sort_order` T9 **(revert**: with the lots answer slowed by 1.5 s, the old test fails and the new one passes**)**; 5 runs |
+| 4 `/api/formulas/execute` for a deleted or missing recipe: that call is `not_found`, "Recipe not found"; the batch stays 200 | ExUnit `formula_controller_test` "a deleted or missing recipe…" **(revert)** |
+| 5 Edit offer: Save disabled and Pack empty until the categories arrive | S0 "item 5: Save is disabled…" (categories held) **(revert)**; `d63-fix-2` "an offer" 5 runs |
+| 6 a deleted product's page says "Product not found" (grain and hop) | S0 "item 6: a … product's page says…" (2) **(revert)** |
+| 7 `d63-stop-2` clean-up: an explicit 180 s limit on its `afterAll` | the whole file locally (33 with `d63-fix-2` and S0) |
+| 7 P26 waits for the move's POST answer and the snack, not the prompt closing | `production/steps` P26 **(revert**: with the move slowed by 1.5 s, the old test fails and the new one passes**)**; 5 runs |
