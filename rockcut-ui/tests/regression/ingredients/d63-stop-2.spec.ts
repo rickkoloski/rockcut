@@ -40,7 +40,14 @@ test.beforeEach(async () => {
     await setHide(who, true)
   }
 })
-test.afterAll(cleanupIngredients)
+// D68 Stop 0: every test makes its own hop (two or three products and their
+// lots), so the clean-up is several calls per row for the whole file and ran
+// past the 30 s hook limit on DEV. The API has no batch delete; it gets its
+// own limit instead.
+test.afterAll(async () => {
+  test.setTimeout(180_000)
+  await cleanupIngredients()
+})
 
 // ── The hop: two makers' T90 of one variety, and lots A, B (the other maker's), C, oldest first ──
 
