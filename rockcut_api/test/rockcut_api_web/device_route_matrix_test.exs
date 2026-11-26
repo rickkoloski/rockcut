@@ -223,6 +223,23 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/purchase_orders/:id/cancel"},
     {:post, "/api/purchase_orders/:id/receive"},
     {:get, "/api/brands/:id"},
+    # D68 Stop 2: recipe writes are people's.
+    {:post, "/api/recipes"},
+    {:patch, "/api/recipes/:id"},
+    {:patch, "/api/recipe_versions/:id"},
+    {:delete, "/api/recipe_versions/:id"},
+    {:post, "/api/recipe_versions/:id/drafts"},
+    {:post, "/api/recipe_versions/:id/publish"},
+    {:post, "/api/recipe_versions/:id/lines"},
+    {:put, "/api/recipe_versions/:id/lines/order"},
+    {:patch, "/api/recipe_versions/:id/lines/:line_id"},
+    {:delete, "/api/recipe_versions/:id/lines/:line_id"},
+    {:post, "/api/recipe_versions/:id/steps"},
+    {:put, "/api/recipe_versions/:id/steps/order"},
+    {:patch, "/api/recipe_versions/:id/steps/:step_id"},
+    {:delete, "/api/recipe_versions/:id/steps/:step_id"},
+    {:put, "/api/recipe_versions/:id/salts"},
+    {:patch, "/api/brand_categories/:id"},
     {:post, "/api/brands"},
     {:patch, "/api/brands/:id"},
     {:put, "/api/brands/:id"},
@@ -374,6 +391,17 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/ingredient_reorder"}
   ]
 
+  # D68 §9 (Stop 2): recipes, versions, the Brew Log and the brand
+  # categories, view only for the brewhouse device; any other device gets
+  # the `:brewery` plug's 403. Their writes are in `@denied`.
+  @brewery_device_recipe_reads [
+    {:get, "/api/recipes"},
+    {:get, "/api/recipes/:id"},
+    {:get, "/api/recipe_versions/:id"},
+    {:get, "/api/recipe_versions/:id/brew_log"},
+    {:get, "/api/brand_categories"}
+  ]
+
   # D50: every schedule write, from the brewhouse device with a person's staff
   # code (production_device_test with one). Without one: 422
   # `staff_code_required`; any other device: 403.
@@ -433,7 +461,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
         @device_ok ++
         @device_with_code ++
         @brewery_device_ok ++
-        @brewery_device_ingredient_reads ++ @brewery_device_with_code ++ @denied
+        @brewery_device_ingredient_reads ++
+        @brewery_device_recipe_reads ++ @brewery_device_with_code ++ @denied
 
     assert length(classified) == length(Enum.uniq(classified))
 
@@ -483,7 +512,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     test "every production route is the module plug's 403 (D50, P107)", %{token: token} do
       failures =
         for {verb, path} <-
-              @brewery_device_ok ++ @brewery_device_ingredient_reads ++ @brewery_device_with_code,
+              @brewery_device_ok ++
+                @brewery_device_ingredient_reads ++
+                @brewery_device_recipe_reads ++ @brewery_device_with_code,
             conn = call_device(token, verb, fill(path), %{staff_code: "1111"}),
             conn.status != 403 or Jason.decode!(conn.resp_body)["error"] != "Forbidden" do
           {verb, path, conn.status}
@@ -555,6 +586,23 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
         for {verb, path} <- @brewery_device_ingredient_reads,
             conn =
               call_device(token, verb, fill_ingredient(path, ids), ingredient_query(path, ids)),
+            conn.status not in 200..299 do
+          {verb, path, conn.status}
+        end
+
+      assert failures == []
+    end
+
+    # D68 Stop 2: real rows (a draft of a recipe), so each read is a 2xx.
+    test "every recipe read answers 2xx (D68 Stop 2)", %{token: token, mgr: mgr} do
+      version = RockcutApi.RecipeFixtures.version!()
+      RockcutApi.Recipes.sync_kept_steps!(version)
+      _ = mgr
+
+      failures =
+        for {verb, path} <- @brewery_device_recipe_reads,
+            path = fill_recipe(path, version),
+            conn = call_device(token, verb, path),
             conn.status not in 200..299 do
           {verb, path, conn.status}
         end
@@ -643,6 +691,21 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
       assert call(p["brewer1"], verb, filled, query).status in 200..299, "#{verb} #{path}"
       assert call(p["bartender1"], verb, filled, query).status == 403, "#{verb} #{path}"
     end
+  end
+
+  test "the recipe reads still work for people; someone outside the Brewery gets 403 (D68 Stop 2)" do
+    p = personas(~w(brewer1 bartender1))
+    version = RockcutApi.RecipeFixtures.version!()
+
+    for {verb, path} <- @brewery_device_recipe_reads, filled = fill_recipe(path, version) do
+      assert call(p["brewer1"], verb, filled).status in 200..299, "#{verb} #{path}"
+      assert call(p["bartender1"], verb, filled).status == 403, "#{verb} #{path}"
+    end
+  end
+
+  defp fill_recipe(path, version) do
+    id = if path =~ "/recipes/", do: version.recipe_id, else: version.id
+    String.replace(path, ":id", to_string(id))
   end
 
   # D68 Stop 0b: one row of each kind the ingredient reads name by id.

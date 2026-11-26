@@ -148,7 +148,8 @@ defmodule RockcutApi.Recipes.CalcInput do
   defp by_section(_line), do: %{}
 
   @doc """
-  §5.10: which rate a process aid follows, by its ingredient's name:
+  §5.10: which rate a process aid follows, by its ingredient's name (any
+  case, anywhere in it: "[SEED] Whirlfloc" too):
   `"whirlfloc"`, `"clarity_ferm"`, `"zinc"`, `"amylo"`, or nil.
   """
   def aid(nil), do: nil
@@ -157,10 +158,10 @@ defmodule RockcutApi.Recipes.CalcInput do
     name = String.downcase(name)
 
     cond do
-      String.starts_with?(name, "whirlfloc") -> "whirlfloc"
+      String.contains?(name, "whirlfloc") -> "whirlfloc"
       String.contains?(name, "clarity ferm") -> "clarity_ferm"
-      String.starts_with?(name, "zinc") -> "zinc"
-      String.starts_with?(name, "amylo") -> "amylo"
+      String.contains?(name, "zinc") -> "zinc"
+      String.contains?(name, "amylo") -> "amylo"
       true -> nil
     end
   end

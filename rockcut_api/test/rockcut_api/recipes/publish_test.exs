@@ -55,7 +55,8 @@ defmodule RockcutApi.Recipes.PublishTest do
       assert {:ok, published} = Recipes.publish(citra.id, "minor", u)
       assert %{status: "draft", name: "Try 152 °F", major: nil} = Repo.get!(Version, try.id)
 
-      assert {:error, {:invalid, %{base: ["This version is published already"]}}} =
+      assert {:error,
+              {:invalid, %{base: ["Version 1.0 is published. Make a new draft to change it."]}}} =
                Recipes.publish(published.id, "minor", u)
 
       assert {:error, {:invalid, %{kind: ["must be minor or major"]}}} =

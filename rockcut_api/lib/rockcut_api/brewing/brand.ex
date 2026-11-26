@@ -63,6 +63,18 @@ defmodule RockcutApi.Brewing.Brand do
     |> foreign_key_constraint(:category_id)
     |> foreign_key_constraint(:process_template_id)
     |> RockcutApi.Changeset.validate_parents([:category_id, :process_template_id])
+    |> validate_active_template()
+  end
+
+  # D68 Stop 2: a brand's default process template is an active one.
+  defp validate_active_template(changeset) do
+    validate_change(changeset, :process_template_id, fn _, id ->
+      case RockcutApi.Repo.get(RockcutApi.Production.Template, id) do
+        %{retired_at: nil} -> []
+        nil -> []
+        _ -> [process_template_id: "must be an active process template"]
+      end
+    end)
   end
 
   # Low ≤ typical ≤ high, where given.

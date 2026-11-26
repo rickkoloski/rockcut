@@ -26,7 +26,9 @@ defmodule RockcutApi.Authz.Device do
     * if it's the brewhouse device, read the Ingredient Library (D68 Stop 0b):
       ingredients, products, lots, movements, offers, prices, the use order,
       brinks, Strain Types and purchasing, view only, with no staff code; and
-      save its own packs/total and Hide used-up lots settings.
+      save its own packs/total and Hide used-up lots settings;
+    * if it's the brewhouse device, read recipes, versions and the Brew Log
+      (D68 §9), view only, and the brand categories (as the settings).
 
   When roles become data (RBAC roadmap Phases 2–6), this list becomes the
   system role for device accounts; `authz_device_test.exs` pins it.
@@ -110,6 +112,10 @@ defmodule RockcutApi.Authz.Device do
   # D68 Stop 0b: its own packs/total and Hide used-up lots, as its Gantt view.
   def can?(%User{} = device, :save, {:board_settings, :ingredients}),
     do: can?(device, :read, :ingredients)
+
+  # D68 §9: the brewhouse device sees recipes, versions and the Brew Log,
+  # view only; `:write` falls through to the catch-all.
+  def can?(%User{} = device, :read, :recipes), do: home_key(device) == "brewery"
 
   def can?(_device, _action, _resource), do: false
 

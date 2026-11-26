@@ -19,7 +19,20 @@ defmodule RockcutApiWeb.MissingParentTest do
     {:ok, ing} = Brewing.create_ingredient(%{name: "Pils", category_id: cat.id})
     {:ok, lot} = Brewing.create_ingredient_lot(%{ingredient_id: ing.id, lot_number: "P-1"})
     pos = RockcutApi.SchedulingFixtures.position_fixture()
-    %{owner: p["owner"], batch: batch, lot: lot, cat: cat, ing: ing, pos: pos}
+    # D68 Stop 2: a draft and a grain product for the recipe cases.
+    draft = RockcutApi.RecipeFixtures.version!()
+    grain = RockcutApi.IngredientFixtures.grain_catalog!().product
+
+    %{
+      owner: p["owner"],
+      batch: batch,
+      lot: lot,
+      cat: cat,
+      ing: ing,
+      pos: pos,
+      draft: draft,
+      grain: grain
+    }
   end
 
   defp req(user, verb, path, body) do
@@ -37,6 +50,26 @@ defmodule RockcutApiWeb.MissingParentTest do
        RockcutApi.Brewing.Ingredient},
       {"/api/ingredient_lots", %{ingredient_id: v, lot_number: "L"}, "ingredient_id",
        RockcutApi.Brewing.IngredientLot},
+      # D68 Stop 2: recipes, from a version, lines, lot preferences, salts, brand templates.
+      {"/api/recipes", %{brand_id: v}, "brand_id", RockcutApi.Recipes.Recipe},
+      {"/api/recipes",
+       %{
+         brand_id: c.draft |> RockcutApi.Repo.preload(:recipe) |> then(& &1.recipe.brand_id),
+         from_version_id: v,
+         name: "X#{v}"
+       }, "from_version_id", RockcutApi.Recipes.Recipe},
+      {"/api/recipe_versions/#{c.draft.id}/lines",
+       %{section: "grist", product_id: v, lock_version: lock(c.draft)}, "product_id",
+       RockcutApi.Recipes.Line},
+      {"/api/recipe_versions/#{c.draft.id}/lines",
+       %{
+         section: "grist",
+         product_id: c.grain.id,
+         preferred_lot_id: v,
+         lock_version: lock(c.draft)
+       }, "preferred_lot_id", RockcutApi.Recipes.Line},
+      {"/api/brands", %{name: "P#{v}", process_template_id: v}, "process_template_id",
+       RockcutApi.Brewing.Brand},
       # D68: a brew turn's recipe version.
       {"/api/brew_turns", %{batch_id: c.batch.id, turn_number: 1, recipe_version_id: v},
        "recipe_version_id", RockcutApi.Brewing.BrewTurn},
@@ -87,6 +120,20 @@ defmodule RockcutApiWeb.MissingParentTest do
 
       assert Repo.aggregate(schema, :count) == before, "#{path} saved a row"
     end
+  end
+
+  defp lock(v), do: Repo.get!(RockcutApi.Recipes.Version, v.id).lock_version
+
+  test "D68 Stop 2: a salt's ingredient that doesn't exist is 422 on it; nothing saved", c do
+    for v <- [12_345, 0, -1] do
+      assert {422, %{"errors" => %{"ingredient_id" => ["does not exist"]}}} =
+               req(c.owner, :put, "/api/recipe_versions/#{c.draft.id}/salts", %{
+                 salts: [%{ingredient_id: v, mash_oz: "1"}],
+                 lock_version: lock(c.draft)
+               })
+    end
+
+    assert Repo.aggregate(RockcutApi.Recipes.Salt, :count) == 0
   end
 
   test "a route that looks the parent up first keeps its answer (shift position: 403)", c do

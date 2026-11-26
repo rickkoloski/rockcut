@@ -265,6 +265,25 @@ defmodule RockcutApiWeb.Router do
     # recipe routes are gone; the new ones come in Stop 2.
     resources "/brands", BrandController, except: [:new, :edit, :index]
 
+    # D68 Stop 2: recipe writes, people only (`Authz` `:recipes` :write).
+    post "/recipes", RecipeController, :create
+    patch "/recipes/:id", RecipeController, :update
+    patch "/recipe_versions/:id", RecipeVersionController, :update
+    delete "/recipe_versions/:id", RecipeVersionController, :delete
+    post "/recipe_versions/:id/drafts", RecipeVersionController, :draft
+    post "/recipe_versions/:id/publish", RecipeVersionController, :publish
+    post "/recipe_versions/:id/lines", RecipeVersionController, :create_line
+    put "/recipe_versions/:id/lines/order", RecipeVersionController, :order_lines
+    patch "/recipe_versions/:id/lines/:line_id", RecipeVersionController, :update_line
+    delete "/recipe_versions/:id/lines/:line_id", RecipeVersionController, :delete_line
+    post "/recipe_versions/:id/steps", RecipeVersionController, :create_step
+    put "/recipe_versions/:id/steps/order", RecipeVersionController, :order_steps
+    patch "/recipe_versions/:id/steps/:step_id", RecipeVersionController, :update_step
+    delete "/recipe_versions/:id/steps/:step_id", RecipeVersionController, :delete_step
+    put "/recipe_versions/:id/salts", RecipeVersionController, :salts
+    # D68 §4.5: a category's knockout default (`:brewery_settings` :manage).
+    patch "/brand_categories/:id", BrandCategoryController, :update
+
     # Batch tracking
     resources "/batches", BatchController, except: [:new, :edit]
     resources "/brew_turns", BrewTurnController, except: [:new, :edit]
@@ -459,6 +478,15 @@ defmodule RockcutApiWeb.Router do
     get "/brands", BrandController, :index
     # D63 §6.2: the brewery's settings, view only there (the PUT is people's).
     get "/brewery_settings", BrewerySettingsController, :show
+
+    # D68 §9: recipes, versions and the Brew Log, view only for the
+    # brewhouse device (`Authz.Device` :read on `:recipes`); the brand
+    # categories as the settings. Every write is in the people-only scope.
+    get "/recipes", RecipeController, :index
+    get "/recipes/:id", RecipeController, :show
+    get "/recipe_versions/:id", RecipeVersionController, :show
+    get "/recipe_versions/:id/brew_log", RecipeVersionController, :brew_log
+    get "/brand_categories", BrandCategoryController, :index
 
     # D68 Stop 0b (Matt): the brewhouse device sees the Ingredient Library,
     # view only. Every read here is a Brewery member's too; every write is in

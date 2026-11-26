@@ -14,8 +14,17 @@ defmodule RockcutApi.Recipes.Samples do
       fermenter, a recipe knockout override.
 
   `calc_input/1` is Calc's input for one, with the Brewery settings at the
-  values they start at (`settings/0`).
+  values they start at (`settings/0`). `build!/3` makes one in the database
+  (brand, catalog rows with the samples' specs, the recipe through
+  `Recipes`, published 1.0; A also gets a draft "Draft 1"): `Seeds.Synthetic`
+  makes the `[SEED]` recipes with it, and the API tests their own.
   """
+  import Ecto.Query
+
+  alias RockcutApi.{Recipes, Repo}
+  alias RockcutApi.Brewing.{Ingredient, IngredientCategory}
+  alias RockcutApi.Ingredients.{FeatureType, IngredientFeatureValue, Product, ProductFeatureValue}
+  alias RockcutApi.Recipes.{Step, Version}
 
   @doc "The Brewery settings' starting values (D63 + D68), as Calc's `settings`."
   def settings do
@@ -143,8 +152,8 @@ defmodule RockcutApi.Recipes.Samples do
           day: 3,
           alpha_pct: 12.0
         },
-        aid(8, "Whirlfloc", "each", "kettle", "whirlfloc"),
-        aid(9, "Clarity Ferm", "mL", "fermenter", "clarity_ferm"),
+        aid(8, "Sample Whirlfloc", "each", "kettle", "whirlfloc"),
+        aid(9, "Sample Clarity Ferm", "mL", "fermenter", "clarity_ferm"),
         %{id: 10, section: "yeast", product: "Sample IPA Yeast", use: "pitch", pitch_rate: 1.0}
       ],
       steps: [
@@ -213,4 +222,239 @@ defmodule RockcutApi.Recipes.Samples do
 
   defp salt(ingredient, mash_oz, ions),
     do: %{ingredient: ingredient, mash_oz: mash_oz, lauter_oz: 0, kettle_oz: 0, ions: ions}
+
+  ## Building one in the database
+
+  @doc "Whether the catalog has every category the samples' lines need."
+  def categories_ready?, do: Enum.all?(Map.values(category_ids()))
+
+  @doc """
+  Recipe `which` in the database, as `user`: a seasonal brand "<tag>
+  <brand>", ingredients "<tag> <name>" with the samples' specs as product
+  standards (no lots: a hop's alpha range is low = high), and the recipe built
+  and published 1.0 through `Recipes`. Recipe A also gets a draft "Draft 1".
+  Options: `tag` (default "[SEED]"), `maker` (the manufacturer party grain,
+  hops and yeast need). Answers `%{brand, recipe, published, draft}`.
+  """
+  def build!(which, user, opts) do
+    tag = Keyword.get(opts, :tag, "[SEED]")
+    maker = Keyword.fetch!(opts, :maker)
+    keys = category_ids()
+    r = recipe(which)
+
+    {:ok, brand} =
+      RockcutApi.Brewing.create_brand(
+        r.brand
+        |> Map.drop([:category])
+        |> stringify()
+        |> Map.merge(%{"name" => "#{tag} #{r.brand.name}", "status" => "seasonal"})
+      )
+
+    {:ok, recipe} = Recipes.create_recipe(%{"brand_id" => brand.id}, user)
+    [draft] = recipe.versions
+    id = draft.id
+    lock = fn -> Repo.get!(Version, id).lock_version end
+    w = fn fun -> {:ok, _} = fun.(%{"lock_version" => lock.()}) end
+
+    w.(&Recipes.update_version(id, Map.merge(&1, stringify(r.version)), user))
+
+    for step <- Repo.all(from(x in Step, where: x.version_id == ^id)),
+        step.type in Step.mash_types(),
+        do: w.(&Recipes.delete_step(id, step.id, &1, user))
+
+    for step <- r.steps, do: w.(&Recipes.create_step(id, Map.merge(&1, stringify(step)), user))
+
+    cache = :ets.new(:sample_ingredients, [:set, :private])
+
+    for line <- r.lines do
+      attrs =
+        line
+        |> Map.take([:section, :use, :minutes, :day, :bittering, :pitch_rate])
+        |> Map.reject(fn {_, v} -> is_nil(v) end)
+        |> stringify()
+        |> Map.merge(line_names(line, keys, maker, tag, cache))
+        |> then(fn a ->
+          if line[:amount], do: Map.put(a, "amount_text", to_string(line.amount)), else: a
+        end)
+
+      w.(&Recipes.create_line(id, Map.merge(&1, attrs), user))
+    end
+
+    salts =
+      for salt <- r.salts do
+        ingredient = ingredient(salt.ingredient, keys["salt"], tag, cache)
+        put_ions(ingredient, salt.ions)
+
+        %{
+          "ingredient_id" => ingredient.id,
+          "mash_oz" => to_string(salt.mash_oz),
+          "lauter_oz" => to_string(salt.lauter_oz),
+          "kettle_oz" => to_string(salt.kettle_oz)
+        }
+      end
+
+    if salts != [], do: w.(&Recipes.put_salts(id, Map.put(&1, "salts", salts), user))
+    :ets.delete(cache)
+
+    {:ok, published} = Recipes.publish(id, "minor", user, lock.())
+
+    new_draft =
+      if which == :a do
+        {:ok, d} = Recipes.new_draft(published.id, %{"name" => "Draft 1"}, user)
+        d
+      end
+
+    %{brand: brand, recipe: Recipes.get_recipe(recipe.id), published: published, draft: new_draft}
+  end
+
+  defp category_ids do
+    top = fn key ->
+      Repo.one(from(c in IngredientCategory, where: c.key == ^key, select: c.id))
+    end
+
+    consumables = top.("consumables")
+
+    child = fn name ->
+      consumables &&
+        Repo.one(
+          from(c in IngredientCategory,
+            where: c.parent_id == ^consumables and fragment("lower(?)", c.name) == ^name,
+            select: c.id,
+            limit: 1
+          )
+        )
+    end
+
+    grains = top.("grains")
+
+    grain_child =
+      grains &&
+        (Repo.one(
+           from(c in IngredientCategory,
+             where: c.parent_id == ^grains,
+             order_by: c.sort_order,
+             select: c.id,
+             limit: 1
+           )
+         ) || grains)
+
+    %{
+      "grist" => grain_child,
+      "sugar" => top.("sugars"),
+      "fruit" => top.("fruits"),
+      "hops" => top.("hops"),
+      "process_aid" => child.("process aids"),
+      "salt" => child.("water salts"),
+      "yeast" => top.("yeast")
+    }
+  end
+
+  defp stringify(map),
+    do: Map.new(map, fn {k, v} -> {to_string(k), if(is_number(v), do: to_string(v), else: v)} end)
+
+  # The line's product (or hop ingredient + form), made with the sample's specs.
+  defp line_names(%{section: section} = line, keys, maker, tag, cache)
+       when section in ["hop_brew_day", "hop_dry"] do
+    hop = ingredient(line.ingredient, keys["hops"], tag, cache)
+    alpha = dec(line.alpha_pct)
+    product(hop, line.form, "lb", maker, [{"alpha_acid_pct", alpha, alpha}], cache)
+    %{"ingredient_id" => hop.id, "form" => line.form}
+  end
+
+  defp line_names(line, keys, maker, tag, cache) do
+    {category, form, unit, made_by, features} =
+      case line.section do
+        "grist" ->
+          {keys["grist"], nil, "lb", maker,
+           [
+             {"extract_fgdb", line.extract_fgdb, nil},
+             {"moisture_pct", line.moisture_pct, nil},
+             {"color_lovibond", line.color_lovibond, nil}
+           ]}
+
+        "sugar" ->
+          if match?(%{kind: "fruit"}, line),
+            do: {keys["fruit"], "Purée", "lb", nil, [{"brix", 8, 12}]},
+            else:
+              {keys["sugar"], "Dry", "lb", nil,
+               [
+                 {"extract_fgdb", line.extract_pct, nil},
+                 {"color_lovibond", line.color_lovibond, nil}
+               ]}
+
+        "process_aid" ->
+          {keys["process_aid"], if(line.unit == "each", do: "Tablet", else: "Liquid"), line.unit,
+           nil, []}
+
+        "yeast" ->
+          {keys["yeast"], "Dry", "each", maker, []}
+      end
+
+    ingredient = ingredient(line.product, category, tag, cache)
+
+    product =
+      product(
+        ingredient,
+        form,
+        unit,
+        made_by,
+        for({key, low, high} <- features, low != nil, do: {key, dec(low), high && dec(high)}),
+        cache
+      )
+
+    %{"product_id" => product.id}
+  end
+
+  defp dec(n) when is_float(n), do: Decimal.from_float(n)
+  defp dec(n) when is_integer(n), do: Decimal.new(n)
+
+  defp ingredient(name, category_id, tag, cache) do
+    case :ets.lookup(cache, {:ingredient, name}) do
+      [{_, i}] ->
+        i
+
+      [] ->
+        i = Repo.insert!(%Ingredient{name: "#{tag} #{name}", category_id: category_id})
+        :ets.insert(cache, {{:ingredient, name}, i})
+        i
+    end
+  end
+
+  defp product(ingredient, form, unit, maker, features, cache) do
+    case :ets.lookup(cache, {:product, ingredient.id, form}) do
+      [{_, p}] ->
+        p
+
+      [] ->
+        p =
+          Repo.insert!(%Product{
+            ingredient_id: ingredient.id,
+            manufacturer_party_id: maker && maker.id,
+            form: form,
+            unit: unit
+          })
+
+        for {key, value, high} <- features do
+          Repo.insert!(%ProductFeatureValue{
+            product_id: p.id,
+            feature_type_id: Repo.get_by!(FeatureType, key: key).id,
+            value: value,
+            value_high: high
+          })
+        end
+
+        :ets.insert(cache, {{:product, ingredient.id, form}, p})
+        p
+    end
+  end
+
+  defp put_ions(ingredient, ions) do
+    for {ion, value} <- ions do
+      Repo.insert!(%IngredientFeatureValue{
+        ingredient_id: ingredient.id,
+        feature_type_id: Repo.get_by!(FeatureType, key: "#{ion}_ppm_per_g_gal").id,
+        value: dec(value)
+      })
+    end
+  end
 end

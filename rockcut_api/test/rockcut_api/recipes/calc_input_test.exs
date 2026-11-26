@@ -254,6 +254,7 @@ defmodule RockcutApi.Recipes.CalcInputTest do
       assert CalcInput.aid("Zinc Sulfate Heptahydrate") == "zinc"
       assert CalcInput.aid("Amylo300") == "amylo"
       assert CalcInput.aid("Gypsum") == nil
+      assert CalcInput.aid("[SEED] Whirlfloc") == "whirlfloc"
 
       for {key, value} <- [{"ca_ppm_per_g_gal", "61.5"}, {"so4_ppm_per_g_gal", "147.4"}] do
         Repo.insert!(%RockcutApi.Ingredients.IngredientFeatureValue{

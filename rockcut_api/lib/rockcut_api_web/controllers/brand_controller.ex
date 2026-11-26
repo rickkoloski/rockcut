@@ -24,12 +24,25 @@ defmodule RockcutApiWeb.BrandController do
     json(conn, %{data: brand(b)})
   end
 
+  # D68 §9: a brand's recipe fields are a recipe writer's (Brewery members
+  # and owners: the same people as the rest of the brand, by `Authz`).
+  @recipe_fields ~w(category_id attenuation_low_pct attenuation_typical_pct attenuation_high_pct
+                    knockout_temp_f whirlpool_min hop_stand_min process_template_id)
+
   def update(conn, %{"id" => id} = params) do
     b = Brewing.get_brand!(id)
 
-    with {:ok, b} <- Brewing.update_brand(b, params) do
+    with :ok <- recipe_fields(conn, params),
+         {:ok, b} <- Brewing.update_brand(b, params) do
       json(conn, %{data: brand(b)})
     end
+  end
+
+  defp recipe_fields(conn, params) do
+    if Enum.any?(@recipe_fields, &Map.has_key?(params, &1)) and
+         not RockcutApi.Authz.can?(conn.assigns.current_user, :write, :recipes),
+       do: {:error, :forbidden},
+       else: :ok
   end
 
   def delete(conn, %{"id" => id}) do
