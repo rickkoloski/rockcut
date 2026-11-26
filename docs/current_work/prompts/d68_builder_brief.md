@@ -362,3 +362,29 @@ As Stop 1 (ExUnit twice with seeds, compile clean, `hex.audit` clean, vitest, `t
 `vite build` clean, lint 3, your specs pass; I run the full suite). Ask me before any dev-DB
 migration (none expected). **Reply with:** commits, counts, the route list with who may call each,
 item → test, and `LEAD:` notes.
+
+---
+
+# Stop 2 fixes
+
+2026-11-26 · lead. **Stop 2 reviewed** (`c63fd5d` … `c5c872d`), accepted with three fixes. LEAD notes
+1, 2, 4–7, and 10–12 accepted. Note 8 accepted except Max temp (fix 1). Note 3 → fix 2. Note 9 → fix 3.
+
+## Do
+
+1. **Max temp target** (note 8): spec §7 defines it: Lauter end's **Max temp = the lauter step's
+   temperature** when the Lauter step has one (blank otherwise). Likewise **Mash temp** at Lauter start
+   = the last rest's temperature, if it isn't already. Strike temp stays blank (nothing defines it).
+   ExUnit on B's brew_log.
+2. **Stale base for a draft copied from a draft** (note 3): keep `based_on` as you have it, and add
+   `based_on_published` = the nearest published version up the `based_on` chain ("1.0"). The stale test
+   is `based_on_published != latest_published`. ExUnit: 1.0 → Draft 1 → Draft 2; publish another draft
+   as 1.1; Draft 2 is stale against 1.0.
+3. **`[SEED]` lots** (note 9): give each `[SEED] Sample` grain and hop product **one lot** with stock
+   (enough for both recipes) whose own specs equal the samples' (alpha, FGDB, moisture), so `calc`
+   still gives exactly the samples' numbers **and** the Brew Log shows lot numbers, not "short". The
+   `synthetic_test` "exact numbers" case must still pass; add an assertion that B's brew_log hop and
+   grist lines carry a lot.
+4. COVERAGE rows.
+
+Done when: as Stop 2 (gates, `brewer` spec). Reply with commits and counts.
