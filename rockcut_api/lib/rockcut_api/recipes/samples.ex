@@ -231,7 +231,8 @@ defmodule RockcutApi.Recipes.Samples do
   @doc """
   Recipe `which` in the database, as `user`: a seasonal brand "<tag>
   <brand>", ingredients "<tag> <name>" with the samples' specs as product
-  standards (no lots: a hop's alpha range is low = high), and the recipe built
+  standards, one stocked lot per grain and hop product with the same specs
+  (a hop's alpha range is low = high), and the recipe built
   and published 1.0 through `Recipes`. Recipe A also gets a draft "Draft 1".
   Options: `tag` (default "[SEED]"), `maker` (the manufacturer party grain,
   hops and yeast need). Answers `%{brand, recipe, published, draft}`.
@@ -357,7 +358,8 @@ defmodule RockcutApi.Recipes.Samples do
        when section in ["hop_brew_day", "hop_dry"] do
     hop = ingredient(line.ingredient, keys["hops"], tag, cache)
     alpha = dec(line.alpha_pct)
-    product(hop, line.form, "lb", maker, [{"alpha_acid_pct", alpha, alpha}], cache)
+    p = product(hop, line.form, "lb", maker, [{"alpha_acid_pct", alpha, alpha}], cache)
+    stock!(p, tag, [{"alpha_acid_pct", alpha}], {"box", 11, 55}, cache)
     %{"ingredient_id" => hop.id, "form" => line.form}
   end
 
@@ -402,7 +404,65 @@ defmodule RockcutApi.Recipes.Samples do
         cache
       )
 
+    if line.section == "grist" do
+      stock!(
+        product,
+        tag,
+        for({key, value, _} <- features, value != nil, do: {key, dec(value)}),
+        {"sack", 55, 2200},
+        cache
+      )
+    end
+
     %{"product_id" => product.id}
+  end
+
+  # Stop 2 fixes (3): one lot with stock for each grain and hop product,
+  # its own specs the samples' (as the product's standard), so Calc's numbers
+  # don't change and the Brew Log names a lot. Enough for both recipes.
+  defp lot_ingredient_name(product), do: Repo.get!(Ingredient, product.ingredient_id).name
+
+  defp stock!(product, tag, features, {pack, size, quantity}, cache) do
+    case :ets.lookup(cache, {:lot, product.id}) do
+      [{_, lot}] ->
+        lot
+
+      [] ->
+        today = Date.utc_today()
+
+        lot =
+          RockcutApi.Ingredients.UseOrder.insert_lot!(%RockcutApi.Brewing.IngredientLot{
+            ingredient_id: product.ingredient_id,
+            product_id: product.id,
+            # Named after the ingredient and form, never an id (stable across rebuilds).
+            lot_number:
+              Enum.join(Enum.reject([lot_ingredient_name(product), product.form], &is_nil/1), " "),
+            received_date: today,
+            crop_year: if(pack == "box", do: today.year - 1),
+            pack_name: pack,
+            pack_size: Decimal.new(size),
+            status: "available"
+          })
+
+        for {key, value} <- features do
+          Repo.insert!(%RockcutApi.Ingredients.LotFeatureValue{
+            lot_id: lot.id,
+            feature_type_id: Repo.get_by!(FeatureType, key: key).id,
+            value: value
+          })
+        end
+
+        Repo.insert!(%RockcutApi.Ingredients.Movement{
+          lot_id: lot.id,
+          kind: "opening",
+          quantity: Decimal.new(quantity),
+          occurred_on: today,
+          note: "#{tag} Opening amount"
+        })
+
+        :ets.insert(cache, {{:lot, product.id}, lot})
+        lot
+    end
   end
 
   defp dec(n) when is_float(n), do: Decimal.from_float(n)

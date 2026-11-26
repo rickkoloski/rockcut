@@ -168,7 +168,7 @@ defmodule RockcutApi.Recipes.BrewLog do
     lots = lots(input)
     alpha = input[:alpha_pct] && "#{fixed(input.alpha_pct, 1)}% AA"
     short = input[:expected] && input.expected.short && "short"
-    [lots, alpha, short] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
+    [lots, alpha, short] |> Enum.reject(&(&1 in [nil, false, ""])) |> Enum.join(" · ")
   end
 
   defp lots(%{expected: %{lots: lots}}) when is_list(lots),

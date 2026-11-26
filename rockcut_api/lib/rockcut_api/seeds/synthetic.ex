@@ -1717,8 +1717,10 @@ defmodule RockcutApi.Seeds.Synthetic do
   # [SEED] ingredients they name are made again, and recipes A and B
   # (`Recipes.Samples`, made up) are built through `Recipes` (the API's
   # code path) and published 1.0; A also gets a draft "Draft 1". Products
-  # carry the samples' specs as standards and have no lots (a hop's alpha is
-  # its range, low = high), so Calc gives the samples' numbers.
+  # carry the samples' specs as standards, and each grain and hop product
+  # one stocked [SEED] lot with the same specs (a hop's alpha range is
+  # low = high), so Calc gives the samples' numbers and the Brew Log names
+  # a lot.
   defp seed_recipes(u) do
     alias RockcutApi.Recipes.Samples
 
