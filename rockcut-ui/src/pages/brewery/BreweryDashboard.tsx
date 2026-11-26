@@ -6,6 +6,7 @@ import { useApiQuery } from '../../hooks/useApiQuery'
 import StatusChip from '../../components/StatusChip'
 import PageHeader from '../../components/PageHeader'
 import type { Brand, Batch } from '../../lib/types'
+import type { RecipeListItem } from '../../lib/recipes'
 import useAuth from '../../hooks/useAuth'
 import TodaysTasksCard from './TodaysTasksCard'
 
@@ -16,6 +17,7 @@ export default function BreweryDashboard() {
   const hasBoard = taskBoards.some((b) => b.key === 'brewery')
   const { data: brands } = useApiQuery<Brand[]>(['brands'], '/api/brands')
   const { data: batches } = useApiQuery<Batch[]>(['batches'], '/api/batches')
+  const { data: recipes } = useApiQuery<RecipeListItem[]>(['recipes'], '/api/recipes')
 
   const activeBatches = batches?.filter(b => b.status !== 'completed' && b.status !== 'dumped') ?? []
 
@@ -27,10 +29,10 @@ export default function BreweryDashboard() {
     { field: 'ferm_start_date', headerName: 'Ferm Start', width: 120 },
   ]
 
-  // D68 Stop 1 (lead decisions 1): no Recipes count or Recent Recipes card
-  // until the new recipes (Stop 3).
+  // D68 Stop 3: the Recipes count again, to Brewery → Recipes.
   const stats = [
     { label: 'Brands', value: brands?.length ?? 0, path: '/brands' },
+    { label: 'Recipes', value: recipes?.length ?? 0, path: '/recipes' },
     { label: 'Active Batches', value: activeBatches.length, path: '/batches' },
     { label: 'Completed', value: batches?.filter(b => b.status === 'completed').length ?? 0, path: '/batches' },
   ]
@@ -41,7 +43,7 @@ export default function BreweryDashboard() {
 
       <Grid container spacing={2} sx={{ mb: 4 }}>
         {stats.map(s => (
-          <Grid key={s.label} size={{ xs: 6, sm: 4 }}>
+          <Grid key={s.label} size={{ xs: 6, sm: 3 }}>
             <Card
               onClick={() => navigate(s.path)}
               sx={{ cursor: 'pointer', '&:hover': { boxShadow: 3 }, transition: 'box-shadow 0.2s' }}

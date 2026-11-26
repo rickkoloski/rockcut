@@ -18,13 +18,13 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useApiQuery } from '../../hooks/useApiQuery';
 import { useApiDelete } from '../../hooks/useApiMutation';
 import BrandFormDialog from './BrandFormDialog';
+import BrandBrewing from './BrandBrewing';
 import type { Brand } from '../../lib/types';
 import ItemNotFound from '../../components/ItemNotFound';
 import { httpStatus, retryUnless404 } from '../../lib/notFound';
 import parseApiError from '../../lib/parseApiError';
 
-// D68 Stop 1 (lead decisions 1): the old recipe list is gone; Stop 3 brings
-// the new recipes (Brewery → Recipes).
+// D68 Stop 3: the brand's brewing values and its recipes (`BrandBrewing`).
 export default function BrandDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -113,6 +113,8 @@ export default function BrandDetail() {
         </Grid>
 
       </Paper>
+
+      <BrandBrewing brand={brand} />
 
       <BrandFormDialog open={editOpen} onClose={() => setEditOpen(false)} brand={brand} />
       <ConfirmDialog

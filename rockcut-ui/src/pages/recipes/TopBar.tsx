@@ -1,0 +1,164 @@
+import type { ReactNode } from 'react'
+import { Box, Typography } from '@mui/material'
+import { STEP_TYPES, stepLabel, type Step, type Version } from '../../lib/recipes'
+import { fmtEfficiency, fmtVolume } from '../../lib/recipeFormat'
+import { SelectCell, Shown, TextCell } from './cells'
+import RecipeGrid from './RecipeGrid'
+import Fold from './Fold'
+
+// D68 §2.13–2.14, §2.19, §2.24–2.26 (Stop 3): the top bar, three tables
+// that fold as one: Volumes (worked backward from the yield; cooling
+// shrinkage shown, the cold knockout not), Process values (evaporation is
+// the settings', shown, not editable) and Mash (rests, mash steps, vorlauf,
+// lauter in any order). Folded: "Volumes, process values, and mash" and a
+// one-line summary.
+
+interface Props {
+  version: Version
+  readOnly: boolean
+  open: boolean
+  onToggle: () => void
+  setValue: (attrs: Record<string, unknown>) => void
+  step: {
+    add: (attrs: Record<string, unknown>) => void
+    update: (s: Step, attrs: Record<string, unknown>) => void
+    remove: (s: Step) => void
+    order: (ids: number[]) => Promise<unknown>
+  }
+}
+
+function Row({ label, children, testId }: { label: string; children: ReactNode; testId: string }) {
+  return (
+    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 96px', alignItems: 'center', borderBottom: '1px solid', borderColor: 'divider', minHeight: 32 }} data-testid={testId}>
+      <Typography variant="body2" sx={{ px: 1 }}>
+        {label}
+      </Typography>
+      {children}
+    </Box>
+  )
+}
+
+export default function TopBar({ version: v, readOnly, open, onToggle, setValue, step }: Props) {
+  const c = v.calc
+  const mash = v.steps.filter((s) => !s.kept)
+
+  const editable = (field: keyof Version, label: string, shown: string, placeholder?: string) => (
+    <Row label={label} testId={`value-${String(field)}`}>
+      {readOnly ? (
+        <Shown text={shown} align="right" testId={`value-${String(field)}-input`} />
+      ) : (
+        <TextCell
+          value={v[field] == null ? '' : shown}
+          placeholder={placeholder}
+          onCommit={(text) => setValue({ [field]: text === '' ? null : text })}
+          testId={`value-${String(field)}-input`}
+          label={label}
+          align="right"
+          inputMode="decimal"
+        />
+      )}
+    </Row>
+  )
+  const computed = (key: string, label: string, shown: string) => (
+    <Row label={label} testId={`value-${key}`}>
+      <Shown text={shown} align="right" testId={`value-${key}-shown`} />
+    </Row>
+  )
+
+  const summary = [
+    `${fmtVolume(c.volumes.target_yield)} bbl`,
+    `${fmtVolume(c.volumes.end_of_boil)} bbl hot`,
+    `${fmtEfficiency(v.mash_efficiency_pct)}%`,
+    `${v.boil_min} min boil`,
+    mash.length ? `mash ${mash.map((s) => `${stepLabel(s.type)}${s.minutes ? ` ${Number(s.minutes)}` : ''}`).join(', ')}` : 'no mash steps',
+  ].join(' · ')
+
+  const heading = (text: string) => (
+    <Typography variant="subtitle2" sx={{ px: 1, py: 0.5, bgcolor: 'action.hover' }}>
+      {text}
+    </Typography>
+  )
+
+  return (
+    <Fold title={open ? 'Volumes, process values, and mash' : 'Volumes, process values, and mash'} summary={summary} open={open} onToggle={onToggle} testId="recipe-topbar">
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr 2fr' }, gap: 0, '& > *': { borderRight: { md: '1px solid' }, borderColor: 'divider' } }}>
+        <Box data-testid="recipe-volumes">
+          {heading('Volumes')}
+          {editable('target_yield_bbl', 'Target yield (bbl)', fmtVolume(v.target_yield_bbl))}
+          {editable('fermenter_loss_bbl', 'Fermenter loss (bbl)', fmtVolume(v.fermenter_loss_bbl))}
+          {editable('water_to_fermenter_bbl', 'Water to fermenter (bbl)', fmtVolume(v.water_to_fermenter_bbl))}
+          {computed('wort_to_fermenter', 'Wort to fermenter (bbl)', fmtVolume(c.volumes.wort_to_fermenter))}
+          {editable('kettle_loss_bbl', 'Kettle loss (bbl)', fmtVolume(v.kettle_loss_bbl))}
+          {computed('shrinkage', 'Cooling shrinkage (bbl)', fmtVolume(c.volumes.shrinkage))}
+          {computed('end_of_boil', 'End of boil, hot (bbl)', fmtVolume(c.volumes.end_of_boil))}
+          {computed('preboil', 'Preboil, hot (bbl)', fmtVolume(c.volumes.preboil))}
+        </Box>
+        <Box data-testid="recipe-process">
+          {heading('Process values')}
+          {editable('mash_efficiency_pct', 'Mash efficiency (%)', fmtEfficiency(v.mash_efficiency_pct))}
+          {computed('evaporation', 'Evaporation (bbl/hr)', fmtVolume(c.volumes.evaporation_bbl_per_hr))}
+          {editable('boil_min', 'Boil time (min)', String(v.boil_min))}
+          {editable('knockout_temp_f', 'Knockout temp (°F)', v.knockout_temp_f ?? '', c.knockout_temp_f == null ? '' : String(c.knockout_temp_f))}
+          {editable('ferm_temp_f', 'Fermentation temp (°F)', v.ferm_temp_f ?? '')}
+          {editable('whirlpool_min', 'Whirlpool rest (min)', v.whirlpool_min == null ? '' : String(v.whirlpool_min), String(c.whirlpool_rest_min))}
+          {editable('hop_stand_min', 'Hop stand rest (min)', v.hop_stand_min == null ? '' : String(v.hop_stand_min), String(c.hop_stand_rest_min))}
+        </Box>
+        <Box data-testid="recipe-mash" sx={{ minWidth: 0 }}>
+          {heading('Mash')}
+          <RecipeGrid<Step>
+            testId="mash"
+            rows={mash}
+            readOnly={readOnly}
+            label={(s) => stepLabel(s.type)}
+            onReorder={step.order}
+            onRemove={step.remove}
+            columns={[
+              {
+                key: 'type',
+                header: 'Step',
+                width: 'minmax(130px, 1.5fr)',
+                cell: (s) =>
+                  readOnly ? (
+                    <Shown text={stepLabel(s.type)} testId={`mash-${s.id}-type`} />
+                  ) : (
+                    <SelectCell value={s.type} options={STEP_TYPES} onChange={(type) => step.update(s, { type })} testId={`mash-${s.id}-type`} label={`Step, ${stepLabel(s.type)}`} />
+                  ),
+                empty: () => <SelectCell value={null} blank="Add mash step" options={STEP_TYPES} onChange={(type) => type && step.add({ type })} testId="mash-new-type" label="Add mash step" />,
+              },
+              ...(['temp_f', 'minutes'] as const).map((field) => ({
+                key: field,
+                header: field === 'temp_f' ? '°F' : 'Min',
+                width: '72px',
+                align: 'right' as const,
+                cell: (s: Step) =>
+                  readOnly ? (
+                    <Shown text={s[field] ?? ''} align="right" testId={`mash-${s.id}-${field}`} />
+                  ) : (
+                    <TextCell
+                      value={s[field] ?? ''}
+                      onCommit={(text) => step.update(s, { [field]: text === '' ? null : text })}
+                      testId={`mash-${s.id}-${field}`}
+                      label={`${field === 'temp_f' ? 'Temperature' : 'Minutes'}, ${stepLabel(s.type)}`}
+                      align="right"
+                      inputMode="decimal"
+                    />
+                  ),
+              })),
+              {
+                key: 'note',
+                header: 'Note',
+                width: 'minmax(100px, 1fr)',
+                cell: (s) =>
+                  readOnly ? (
+                    <Shown text={s.note} testId={`mash-${s.id}-note`} />
+                  ) : (
+                    <TextCell value={s.note ?? ''} onCommit={(text) => step.update(s, { note: text || null })} testId={`mash-${s.id}-note`} label={`Note, ${stepLabel(s.type)}`} />
+                  ),
+              },
+            ]}
+          />
+        </Box>
+      </Box>
+    </Fold>
+  )
+}

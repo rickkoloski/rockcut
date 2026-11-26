@@ -41,6 +41,7 @@ import DashboardIcon from '@mui/icons-material/DashboardOutlined'
 import ChecklistIcon from '@mui/icons-material/ChecklistOutlined'
 import ViewKanbanIcon from '@mui/icons-material/ViewKanbanOutlined'
 import ScienceIcon from '@mui/icons-material/ScienceOutlined'
+import RecipeIcon from '@mui/icons-material/MenuBookOutlined'
 import PeopleIcon from '@mui/icons-material/PeopleOutlined'
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined'
 import EventBusyIcon from '@mui/icons-material/EventBusyOutlined'
@@ -90,6 +91,9 @@ import { OldTaskBoardRedirect, TaskBoardPage, TasksIndex } from './pages/tasks/T
 import { IdeaBoardPage, IdeasIndex } from './pages/ideas/IdeaBoardRoutes'
 import BrandsList from './pages/brands/BrandsList'
 import BrandDetail from './pages/brands/BrandDetail'
+import RecipesPage from './pages/recipes/RecipesPage'
+import RecipeEditorPage from './pages/recipes/RecipeEditorPage'
+import BrewLogPlaceholder from './pages/recipes/BrewLogPlaceholder'
 import IngredientsList from './pages/ingredients/IngredientsList'
 import IngredientDetail from './pages/ingredients/IngredientDetail'
 import ProductPage from './pages/ingredients/ProductPage'
@@ -160,7 +164,9 @@ interface NavSection {
 const BREWERY_PAGES: NavLeaf[] = [
   { label: 'Dashboard', path: '/brewery', icon: <DashboardIcon /> },
   { label: 'Production', path: '/brewery/production', icon: <FermentersIcon /> },
-  { label: 'Brands & Recipes', path: '/brands', icon: <ScienceIcon /> },
+  // D68 Stop 3 (lead decisions 1): Recipes after Production; Brands keeps its page.
+  { label: 'Recipes', path: '/recipes', icon: <RecipeIcon /> },
+  { label: 'Brands', path: '/brands', icon: <ScienceIcon /> },
   { label: 'Ingredient Library', path: '/ingredients', icon: <BarleyIcon /> },
   { label: 'Settings', path: '/brewery/settings', icon: <TuneIcon /> },
 ]
@@ -175,8 +181,9 @@ const TAPROOM_PAGES: NavLeaf[] = [
 // D40: the department pages a shared tablet can open (its Tasks board is the
 // top-level Tasks). D50: the brewhouse device's Production (D63: and Settings,
 // view only; D68 Stop 0b: and the Ingredient Library, view only); only a device
-// at home in the Brewery has the Brewery heading at all.
-const DEVICE_PAGES = ['/taproom/beer-board', '/brewery/production', '/ingredients', '/brewery/settings']
+// at home in the Brewery has the Brewery heading at all. D68 Stop 3: and
+// Recipes, view only.
+const DEVICE_PAGES = ['/taproom/beer-board', '/brewery/production', '/recipes', '/ingredients', '/brewery/settings']
 
 // No `owners` entry on purpose (D59 §4.4): Owners has no nav heading; its board
 // and channel are reached through Tasks, Boards and Messages.
@@ -281,6 +288,10 @@ function personRoutes({ hasBrewery, hasTaproom, canManageSchedule, canManageUser
           <Route path="/brewery/production/templates" element={<TemplatesPage />} />
           <Route path="/brewery/production/templates/:id" element={<TemplateEditor />} />
           <Route path="/brewery/settings" element={<BrewerySettingsPage />} />
+          <Route path="/recipes" element={<RecipesPage />} />
+          <Route path="/recipes/:id" element={<RecipeEditorPage />} />
+          <Route path="/recipes/:id/versions/:vid" element={<RecipeEditorPage />} />
+          <Route path="/recipes/:id/versions/:vid/brew-log" element={<BrewLogPlaceholder />} />
           <Route path="/brands" element={<BrandsList />} />
           <Route path="/brands/:id" element={<BrandDetail />} />
           <Route path="/ingredients" element={<IngredientsList />} />
@@ -1004,6 +1015,11 @@ function App() {
                   <Route path="/brewery/production/lists" element={<ListsPage />} />
                   <Route path="/brewery/production/templates" element={<TemplatesPage />} />
                   <Route path="/brewery/production/templates/:id" element={<TemplateEditor />} />
+                  {/* D68 Stop 3: recipes and versions, view only. */}
+                  <Route path="/recipes" element={<RecipesPage />} />
+                  <Route path="/recipes/:id" element={<RecipeEditorPage />} />
+                  <Route path="/recipes/:id/versions/:vid" element={<RecipeEditorPage />} />
+                  <Route path="/recipes/:id/versions/:vid/brew-log" element={<BrewLogPlaceholder />} />
                   {/* D63: the brewery's settings, view only. */}
                   <Route path="/brewery/settings" element={<BrewerySettingsPage />} />
                   {/* D68 Stop 0b: the Ingredient Library, view only (no categories or companies setup). */}

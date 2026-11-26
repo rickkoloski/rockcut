@@ -7,6 +7,7 @@ import PageHeader from '../../components/PageHeader'
 import parseApiError from '../../lib/parseApiError'
 import { SETTING_GROUPS, fieldShown, fieldText, lastChanged, type BrewerySettingsReply } from '../../lib/brewerySettings'
 import BrewerySettingsDialog from './BrewerySettingsDialog'
+import AleLagerSection from './AleLagerSection'
 import { BREWERY_SETTINGS_KEY } from './brewerySettingsKey'
 
 /**
@@ -74,6 +75,7 @@ export default function BrewerySettingsPage() {
                 ))}
               </Paper>
             ))}
+            <AleLagerSection canManage={!!reply?.can_manage} />
           </Box>
         </>
       )}
