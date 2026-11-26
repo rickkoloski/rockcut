@@ -1702,3 +1702,36 @@ Spec `docs/current_work/specs/d68_recipes_spec.md`; plan `docs/current_work/plan
 | Purchasing view only: no New order, New contract, Start an order (or its checkboxes), Receive/Edit/Cancel order | S0 "Stop 0b: Purchasing is view only…" **(revert)** |
 | Brinks: Actions shows History only; no Yeast settings gear | not covered by a test (code only) |
 | `/ingredients/categories` and `/ingredients/companies` on the device: "Not available on a shared device" | not covered by a test (code only) |
+
+**Stop 1 (data and `Recipes.Calc`, §4, §5)**
+
+ExUnit unless named. Calc's fixtures are worked by hand (`Recipes.Samples` A and B, made up; the arithmetic is in `calc_test`'s comments).
+
+| Item | Coverage |
+|---|---|
+| M1 refuses, naming the table, while `recipe_ingredients`, `mash_steps`, `recipe_process_steps`, `water_profiles`, `recipes` or `brew_turns` has a row; nothing changes | `migrations/d68_recipe_tables_test` "M1 refuses old rows" (2) |
+| M1 database checks: section and use, bittering only on a Boil hop and one per version, published numbered and unnamed / draft named and unnumbered, unique (recipe, major, minor), draft names and recipe names unique ignoring case, step types | `d68_recipe_tables_test` "the database's checks" |
+| M2: Ale 68 °F / Lager 53 °F; every brand in Ale with its fields kept; `category_id` required; batches still point at their brands | `d68_recipe_tables_test` "every brand is in Ale…" |
+| M3: one `ibu_equation` (Modified Tinseth), the D63 two dropped; 45 / 15 / 90, 1.0, 8.8 | `d68_recipe_tables_test` "settings…" |
+| `brew_turns.recipe_version_id` nullable, `recipe_id` gone; a missing version is 422 "does not exist" | `d68_recipe_tables_test` "brew turns…"; `missing_parent_test` (brew_turns row) |
+| The three roll back on an empty database and migrate again (also run by hand: `MIX_ENV=test mix ecto.rollback --step 3`, then migrate) | `d68_recipe_tables_test` "the three roll back…"; `d63_brewery_settings_test` (migration) down/up |
+| Range checks on versions, lines, steps, salts and the brand fields (attenuation may pass 100, to 150) | `brewing/ranges_test` (16 new rows) |
+| Publish numbering: first 1.0, x.(y+1), (x+1).0; the name goes, other drafts stay; a published version, another kind or a missing id is refused | `recipes/publish_test` "the rule" (2) |
+| Two publishes at once take different numbers (`BEGIN IMMEDIATE`, six at once over real connections, 5 rounds) | `publish_test` "six drafts published at once…" **(revert** of `mode: :immediate`**)** |
+| The spec's published checks: the 7 bbl chain 7.50 / 7.71 / 0.29 / 8.00 / 8.34; ABV 10.63 % and 5.36 %; the °P cubic both ways; Malowicki 0.673 / 0.174 | `recipes/calc_test` "the spec's published checks" (4) |
+| Recipe A (single infusion, boil hops, a kettle sugar): volumes, extract, OG / preboil / eOG / FG / ABV, IBU per line in the three equations, SRM, ions, yeast, knockout from the category | `calc_test` "recipe A" (5) |
+| Recipe B (three-step mash, whirlpool and hop stand, fermenter fruit with typical Brix, water to fermenter, bittering, auto Whirlfloc and Clarity Ferm, recipe knockout override): the same, plus eOG below OG, dilution, the suggestion | `calc_test` "recipe B" (5) |
+| Bittering within / still over / no target; the default equation follows the settings; knockout brand and recipe overrides; attenuation over 100 %; target tolerances; whirlpool rest override; units; blank amount or alpha; Amylo300 and zinc | `calc_test` "rules" (10) |
+| Expected lots: grain oldest received with stock, its specs over the product's; expired skipped; a preference used / used up; no stock | `recipes/calc_input_test` "grain" (5) |
+| Hops: use order across makers, spill with a weighted alpha, short, oz converted, used-up and expired skipped, preference first and used up, no-stock alpha fallbacks; `est_ibu` reads it | `calc_input_test` "hops" (8) |
+| Fruit's typical Brix (flagged) and a lot's own; process aids by name; salts' ions; settings; category knockout | `calc_input_test` "the rest of the input" (2) |
+| Read-only: no movement made, on-hand unchanged | `calc_input_test` "read-only…" |
+| `est_og` / `est_ibu` take `recipe_version_id`: Calc's OG (°P) and default IBU; "Recipe version not found" for a deleted or missing one | `formula_controller_test`, `formula_runtime_test`, `formula_catalog_test` |
+| The 19 recipes against the workbook (OG ±0.1 °P, IBU ±0.5) | `recipes/workbook_test`, tagged `:workbook`, **local only** (skipped without `d68_recipes_import.json`; the lead runs it after Stop 5) |
+| Old recipe API gone (schemas, controllers, routes, context, JSON); the route lists follow | `device_route_matrix_test` (30 routes out), `authz_parity/brewing_test`, `wrong_type_ids_sweep_test` and `param_ids_test` (now on `/api/batches`), `missing_parent_test`; old `recipe_ingredient_sort_order_test` and `brewing_calcs_parity_test` removed with the code |
+| A lot delete is refused while a recipe line prefers it: "A recipe prefers this lot, so it can't be deleted" (the lot JSON's `delete_blocked` too) | `ingredients_api_test` "delete: only with just its first movement and no recipe line preferring it" **(revert)**; vitest `inventory.test` (wording). Playwright B10 returns in Stop 2 with the line routes |
+| `Seeds.Synthetic` clean-up: a tagged brand's recipes, versions and brew turns go; a line naming a tagged product goes; a line preferring a tagged lot loses the preference | `seeds/synthetic_test` "removes [TEST-TEMP] … brands…", `seeds/grain_seeds_test` (a real recipe's preferred tagged lot) |
+| Brands made without a category go in Ale | `brewing/brand_test`; every brand fixture (`RockcutApi.Brewing.ale_id/0`) |
+| Settings: one IBU equation and the five new numbers, their limits and refusals | `d63_brewery_settings_test` (5 rows added, "the equation is one of the three"); vitest `d63Stop3.test` "D68 §4.6…" (2); Playwright `d63-stop-3` "the equation, the slurry density, and zinc…" and every value with a Mash heading |
+| Old recipe UI gone: route, pages, dialogs, estimates hook; BrandDetail's list, the Dashboard's Recipes count and Recent Recipes, BatchDetail's Recipe column, BrewTurnDialog's Recipe select | `tsc`, `vite build`; `brand-ranges`, `d52`, `task-board-dashboard`, `d64-local-qa` (batch page). Removed with the pages: T9 `recipe_sort_order`, `brewer` B7, `d65-fix-1` Q13, and the recipe rows of `d63-fix-1` and `d63-stop-0` (the new pages join those lists in Stop 3). Stop 0 item 3 (T9) and item 4 (`recipe_id`) are superseded by these rows |
+| `pnpm lint` 8 → 3: 4084's five recipe-dialog errors went with the dialogs; the 3 left (`BatchLogEntryDialog`, `BrewTurnDialog`, …: setState in an effect) were there before | `pnpm lint` |

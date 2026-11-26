@@ -3,7 +3,6 @@ import { authFile } from '../../config/test-env'
 import {
   SACK,
   adoptProduct,
-  apiAs,
   cleanupIngredients,
   denverToday,
   expectLotOnHand,
