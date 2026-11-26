@@ -238,3 +238,33 @@ import (Stop 5).
   **I run the full suite**.
 - **Reply with:** commits; test counts before and after; the Calc output keys; item → test; any spec
   reading you had to choose (formula detail, rounding, units) as `LEAD:` notes, never silently.
+
+---
+
+# Stop 1 fixes
+
+2026-11-26 · lead. **Stop 1 reviewed** (`42c0925` … `89e4bdc`), accepted with the fixes below. LEAD notes
+2–15 accepted as written (5: decision 31 is right; §5.3's wording will be aligned). The commit-order
+problem is accepted (the branch lands as one PR). The four reformatted files are restored by the lead.
+
+## Do
+
+1. **RC 2026, exactly (LEAD note 1).** The lead read the workbook's formula. Per boil hop line, with
+   `t` its boil minutes, `V` the hot end-of-boil volume (bbl), `evap` the settings' bbl/hr, `OG_SG`
+   Calc's `og_sg`, `alpha` as a fraction:
+   - `G = 0.5 × OG_SG × (1 + V ÷ (V + evap × t ÷ 60))` (the whole SG scaled by volume, averaged
+     with OG: that's "whole-SG scaling")
+   - `util = P × ((1 − e^(−0.04·t)) ÷ 4.15) × 1.65 × 0.000125^(G − 1)`, `P` = the pellet factor
+     on pellets and cryo, else 1
+   - `IBU = 7489 × 16 × lb × alpha × util ÷ (V × 31)`
+   - Whirlpool and hop stand lines count 0 (as you had). Water to fermenter dilutes it as in note 7.
+   - **Check (spec §5.3, the published number):** 1.0 lb, alpha 0.154, pellet, 90 min, V = 8.00,
+     evap 0.23, OG_SG 1.058954396 → util 0.304881, IBU **22.685**. Put that in `calc_test` as a
+     published check, and redo A's and B's RC numbers by hand.
+   - Tinseth and Modified Tinseth stay as you built them.
+2. **`tsc -p tsconfig.e2e.json`** (LEAD note 16): fix `d68-stop-0.spec.ts:168` (`.name` on `{ id }`).
+   It's ours. Then `tsc -p tsconfig.e2e.json` must be clean; add it to your gate list from now on.
+3. COVERAGE: the RC check row.
+
+Done when: as Stop 1 (ExUnit twice, compile clean, vitest/tsc app **and e2e**/build clean, lint 3).
+Reply with commits, counts, and the A/B RC numbers before → after.
