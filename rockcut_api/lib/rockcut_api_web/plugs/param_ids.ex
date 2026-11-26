@@ -6,7 +6,7 @@ defmodule RockcutApiWeb.Plugs.ParamIds do
 
     * a number past SQLite's range (an integer, or a string of digits):
       "is out of range". The database driver refuses it, which was a 500
-      (shifts, time off, devices, recipes, …).
+      (shifts, time off, devices, the pre-D68 recipes, …).
     * the wrong type (lead decisions 6, gap 11): `"abc"`, `"12abc"`, `1.5`,
       `true`, a list or a map (or, under `ids`/`*_ids`, anything but a list
       of ids): "is invalid". Controllers read some ids before any changeset

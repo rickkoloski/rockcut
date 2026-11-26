@@ -261,13 +261,9 @@ defmodule RockcutApiWeb.Router do
     post "/purchase_orders/:id/cancel", PurchaseOrderController, :cancel
     post "/purchase_orders/:id/receive", PurchaseOrderController, :receive
 
-    # Recipe management (D50: the brands list is in the scope below)
+    # Brands (D50: the list is in the scope below). D68 Stop 1: the old
+    # recipe routes are gone; the new ones come in Stop 2.
     resources "/brands", BrandController, except: [:new, :edit, :index]
-    resources "/recipes", RecipeController, except: [:new, :edit]
-    resources "/recipe_ingredients", RecipeIngredientController, except: [:new, :edit]
-    resources "/mash_steps", MashStepController, except: [:new, :edit]
-    resources "/recipe_process_steps", RecipeProcessStepController, except: [:new, :edit]
-    resources "/water_profiles", WaterProfileController, except: [:new, :edit]
 
     # Batch tracking
     resources "/batches", BatchController, except: [:new, :edit]

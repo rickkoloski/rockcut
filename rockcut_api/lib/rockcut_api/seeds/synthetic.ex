@@ -88,10 +88,10 @@ defmodule RockcutApi.Seeds.Synthetic do
     BrewTurn,
     Ingredient,
     IngredientCategory,
-    IngredientLot,
-    Recipe,
-    RecipeIngredient
+    IngredientLot
   }
+
+  alias RockcutApi.Recipes.{Line, Recipe, Salt, Version}
 
   alias RockcutApi.Ingredients.{
     Contract,
@@ -312,10 +312,12 @@ defmodule RockcutApi.Seeds.Synthetic do
     Repo.delete_all(from(s in ScheduleEventSeries, where: s.id in ^series_ids))
 
     # Brands agents created, with what hangs off them (recipes and batches
-    # restrict a brand's delete; brew turns restrict a recipe's).
+    # restrict a brand's delete; brew turns restrict a recipe version's, and
+    # a recipe's versions, lines, steps and salts cascade with it, D68).
     brand_ids = Repo.all(from(b in Brand, where: like(b.name, ^"#{@temp_tag}%"), select: b.id))
     recipe_ids = Repo.all(from(r in Recipe, where: r.brand_id in ^brand_ids, select: r.id))
-    Repo.delete_all(from(t in BrewTurn, where: t.recipe_id in ^recipe_ids))
+    version_ids = from(v in Version, where: v.recipe_id in ^recipe_ids, select: v.id)
+    Repo.delete_all(from(t in BrewTurn, where: t.recipe_version_id in subquery(version_ids)))
 
     # D64 Stop 4: yeast rows outside the tagged ones (a pitch from a reference
     # lot, a harvest into a seeded brink) that name a tagged batch lose the
@@ -967,10 +969,11 @@ defmodule RockcutApi.Seeds.Synthetic do
 
     # D60: tagged grains, products (on the product name, or under a tagged
     # grain or manufacturer) and their offers (prices cascade); every lot
-    # of those, or tagged on the lot number, with the recipe lines that use
-    # it (feature values and movements cascade: the API refuses to delete a
-    # lot with movements, this doesn't); then tagged companies nothing else
-    # points at (their roles cascade).
+    # of those, or tagged on the lot number (feature values and movements
+    # cascade: the API refuses to delete a lot with movements, this doesn't);
+    # recipe lines and salts that name one of those go, and a line that
+    # prefers such a lot loses the preference (D68); then tagged companies
+    # nothing else points at (their roles cascade).
     grain_ids = from(i in Ingredient, where: like(i.name, ^pattern), select: i.id)
     party_ids = from(p in Party, where: like(p.name, ^pattern), select: p.id)
 
@@ -992,7 +995,18 @@ defmodule RockcutApi.Seeds.Synthetic do
         select: l.id
       )
 
-    Repo.delete_all(from(r in RecipeIngredient, where: r.lot_id in subquery(lot_ids)))
+    Repo.delete_all(
+      from(l in Line,
+        where: l.product_id in ^product_ids or l.ingredient_id in subquery(grain_ids)
+      )
+    )
+
+    Repo.delete_all(from(s in Salt, where: s.ingredient_id in subquery(grain_ids)))
+
+    Repo.update_all(from(l in Line, where: l.preferred_lot_id in subquery(lot_ids)),
+      set: [preferred_lot_id: nil]
+    )
+
     Repo.delete_all(from(l in IngredientLot, where: l.id in subquery(lot_ids)))
 
     # D61: orders and contracts of a tagged supplier or with a line of a
@@ -1957,7 +1971,7 @@ defmodule RockcutApi.Seeds.Synthetic do
     lowered = String.downcase(name)
 
     Repo.one(from(b in Brand, where: fragment("lower(?)", b.name) == ^lowered, limit: 1)) ||
-      Repo.insert!(%Brand{name: name, status: "active"})
+      Repo.insert!(%Brand{category_id: RockcutApi.Brewing.ale_id(), name: name, status: "active"})
   end
 
   # The nine tanks with their canonical fields, first in display order and

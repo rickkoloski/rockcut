@@ -9,18 +9,13 @@ defmodule RockcutApi.Brewing do
     Ingredient,
     IngredientLot,
     Brand,
-    Recipe,
-    RecipeIngredient,
-    MashStep,
-    RecipeProcessStep,
-    WaterProfile,
     Batch,
     BrewTurn,
     BatchLogEntry
   }
 
   # D60: a lot's specs are feature values, rendered as a map by feature key;
-  # its product names it ("Rahr · lot #" in the recipe lot picker).
+  # its product names it ("Rahr · lot #").
   @lot_features [feature_values: :feature_type, product: [:manufacturer, :ingredient]]
   @lot_with_category [{:ingredient, :category} | @lot_features]
 
@@ -158,7 +153,7 @@ defmodule RockcutApi.Brewing do
   end
 
   # D55 §2.10: a `sort_order` that is null (or missing on create) puts the
-  # field at the end of its category's list, as for recipe ingredients.
+  # field at the end of its category's list.
   def create_category_field_definition(attrs) do
     %CategoryFieldDefinition{sort_order: nil}
     |> CategoryFieldDefinition.changeset(attrs)
@@ -319,11 +314,24 @@ defmodule RockcutApi.Brewing do
     Repo.get!(Brand, id)
   end
 
+  @doc """
+  D68 Stop 1: a brand made without a category goes in Ale, as the migration
+  put every brand (the brand page chooses one from Stop 3).
+  """
   def create_brand(attrs) do
-    %Brand{}
+    %Brand{category_id: default_category_id(attrs)}
     |> Brand.changeset(attrs)
     |> Repo.insert()
   end
+
+  defp default_category_id(attrs) do
+    if is_nil(attrs[:category_id] || attrs["category_id"]), do: ale_id()
+  end
+
+  @doc "The Ale brand category's id (D68 §4.5): where a brand goes unless told otherwise."
+  def ale_id,
+    do:
+      Repo.one(from(c in RockcutApi.Brewing.BrandCategory, where: c.name == "Ale", select: c.id))
 
   def update_brand(%Brand{} = brand, attrs) do
     # D49: a rename retitles its batches' Brewery board tasks.
@@ -340,7 +348,7 @@ defmodule RockcutApi.Brewing do
   """
   def delete_brand(%Brand{} = brand) do
     uses =
-      for {schema, word} <- [{Batch, "batch"}, {Recipe, "recipe"}],
+      for {schema, word} <- [{Batch, "batch"}, {RockcutApi.Recipes.Recipe, "recipe"}],
           n = Repo.aggregate(from(x in schema, where: x.brand_id == ^brand.id), :count),
           n > 0,
           do: "#{n} #{plural(word, n)}"
@@ -359,83 +367,6 @@ defmodule RockcutApi.Brewing do
   defp plural(word, 1), do: word
   defp plural("batch", _), do: "batches"
   defp plural(word, _), do: word <> "s"
-
-  # ── Recipes ────────────────────────────────────────────────────────
-
-  def list_recipes(params \\ %{}) do
-    Recipe
-    |> maybe_filter_by(:brand_id, params)
-    |> maybe_filter_by(:status, params)
-    |> order_by([r], desc: r.version_major, desc: r.version_minor)
-    |> preload(:brand)
-    |> Repo.all()
-  end
-
-  def get_recipe!(id) do
-    Recipe
-    |> Repo.get!(id)
-    |> Repo.preload([
-      :brand,
-      :water_profile,
-      recipe_ingredients:
-        {from(ri in RecipeIngredient, order_by: ri.sort_order),
-         lot: {from(l in IngredientLot), @lot_with_category}},
-      mash_steps: from(ms in MashStep, order_by: ms.step_number),
-      process_steps: from(ps in RecipeProcessStep, order_by: ps.step_number)
-    ])
-  end
-
-  def create_recipe(attrs) do
-    %Recipe{}
-    |> Recipe.changeset(attrs)
-    |> Repo.insert()
-    |> preload_on_ok(:brand)
-  end
-
-  def update_recipe(%Recipe{} = recipe, attrs) do
-    recipe
-    |> Recipe.changeset(attrs)
-    |> Repo.update()
-    |> preload_on_ok(:brand)
-  end
-
-  def delete_recipe(%Recipe{} = recipe) do
-    Repo.delete(recipe)
-  end
-
-  # ── Recipe Ingredients ─────────────────────────────────────────────
-
-  def list_recipe_ingredients(recipe_id) do
-    RecipeIngredient
-    |> where(recipe_id: ^recipe_id)
-    |> order_by(:sort_order)
-    |> preload(^[lot: @lot_with_category])
-    |> Repo.all()
-  end
-
-  def get_recipe_ingredient!(id) do
-    RecipeIngredient
-    |> Repo.get!(id)
-    |> Repo.preload(lot: @lot_with_category)
-  end
-
-  # D55 §2.5 (task 4981): a `sort_order` that is null (or missing on create)
-  # puts the ingredient at the end of its recipe's list.
-  def create_recipe_ingredient(attrs) do
-    %RecipeIngredient{sort_order: nil}
-    |> RecipeIngredient.changeset(attrs)
-    |> put_end_sort_order(RecipeIngredient, :recipe_id)
-    |> Repo.insert()
-    |> preload_on_ok(lot: @lot_with_category)
-  end
-
-  def update_recipe_ingredient(%RecipeIngredient{} = ri, attrs) do
-    ri
-    |> RecipeIngredient.changeset(attrs)
-    |> put_end_sort_order(RecipeIngredient, :recipe_id)
-    |> Repo.update()
-    |> preload_on_ok(lot: @lot_with_category)
-  end
 
   # A nil `sort_order` becomes one after the last row with the same `parent`
   # (not counting the row itself), or 0 for the first. A nil `parent` means
@@ -461,87 +392,11 @@ defmodule RockcutApi.Brewing do
     end
   end
 
-  def delete_recipe_ingredient(%RecipeIngredient{} = ri) do
-    Repo.delete(ri)
-  end
-
-  # ── Mash Steps ─────────────────────────────────────────────────────
-
-  def list_mash_steps(recipe_id) do
-    MashStep
-    |> where(recipe_id: ^recipe_id)
-    |> order_by(:step_number)
-    |> Repo.all()
-  end
-
-  def get_mash_step!(id), do: Repo.get!(MashStep, id)
-
-  def create_mash_step(attrs) do
-    %MashStep{}
-    |> MashStep.changeset(attrs)
-    |> Repo.insert()
-  end
-
-  def update_mash_step(%MashStep{} = step, attrs) do
-    step
-    |> MashStep.changeset(attrs)
-    |> Repo.update()
-  end
-
-  def delete_mash_step(%MashStep{} = step), do: Repo.delete(step)
-
-  # ── Recipe Process Steps ───────────────────────────────────────────
-
-  def list_recipe_process_steps(recipe_id) do
-    RecipeProcessStep
-    |> where(recipe_id: ^recipe_id)
-    |> order_by(:step_number)
-    |> Repo.all()
-  end
-
-  def get_recipe_process_step!(id), do: Repo.get!(RecipeProcessStep, id)
-
-  def create_recipe_process_step(attrs) do
-    %RecipeProcessStep{}
-    |> RecipeProcessStep.changeset(attrs)
-    |> Repo.insert()
-  end
-
-  def update_recipe_process_step(%RecipeProcessStep{} = step, attrs) do
-    step
-    |> RecipeProcessStep.changeset(attrs)
-    |> Repo.update()
-  end
-
-  def delete_recipe_process_step(%RecipeProcessStep{} = step), do: Repo.delete(step)
-
-  # ── Water Profiles ─────────────────────────────────────────────────
-
-  def get_water_profile_by_recipe(recipe_id) do
-    Repo.get_by(WaterProfile, recipe_id: recipe_id)
-  end
-
-  def get_water_profile!(id), do: Repo.get!(WaterProfile, id)
-
-  def create_water_profile(attrs) do
-    %WaterProfile{}
-    |> WaterProfile.changeset(attrs)
-    |> Repo.insert()
-  end
-
-  def update_water_profile(%WaterProfile{} = profile, attrs) do
-    profile
-    |> WaterProfile.changeset(attrs)
-    |> Repo.update()
-  end
-
-  def delete_water_profile(%WaterProfile{} = profile), do: Repo.delete(profile)
-
   # ── Batches ────────────────────────────────────────────────────────
 
   @batch_preloads [
     :brand,
-    brew_turns: {from(t in BrewTurn, order_by: t.turn_number), recipe: :brand}
+    brew_turns: from(t in BrewTurn, order_by: t.turn_number)
   ]
 
   @doc """
@@ -618,28 +473,23 @@ defmodule RockcutApi.Brewing do
     BrewTurn
     |> where(batch_id: ^batch_id)
     |> order_by(:turn_number)
-    |> preload(recipe: :brand)
     |> Repo.all()
   end
 
   def get_brew_turn!(id) do
-    BrewTurn
-    |> Repo.get!(id)
-    |> Repo.preload(recipe: :brand)
+    Repo.get!(BrewTurn, id)
   end
 
   def create_brew_turn(attrs) do
     %BrewTurn{}
     |> BrewTurn.changeset(attrs)
     |> Repo.insert()
-    |> preload_on_ok(recipe: :brand)
   end
 
   def update_brew_turn(%BrewTurn{} = turn, attrs) do
     turn
     |> BrewTurn.changeset(attrs)
     |> Repo.update()
-    |> preload_on_ok(recipe: :brand)
   end
 
   def delete_brew_turn(%BrewTurn{} = turn), do: Repo.delete(turn)

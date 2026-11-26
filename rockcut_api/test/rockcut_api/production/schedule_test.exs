@@ -23,7 +23,7 @@ defmodule RockcutApi.Production.ScheduleTest do
   defp type!(name), do: Repo.get_by!(StepType, name: name)
 
   defp brand!(name) do
-    Repo.insert!(%Brand{name: name, status: "active"})
+    Repo.insert!(%Brand{category_id: RockcutApi.Brewing.ale_id(), name: name, status: "active"})
   end
 
   defp tank!(name, capacity \\ "20") do
@@ -203,7 +203,12 @@ defmodule RockcutApi.Production.ScheduleTest do
       assert {:error, :tank_invalid} =
                Batches.plan(base |> Map.put("volume_bbl", 20) |> Map.put("tank_ids", [nil, nil]))
 
-      retired = Repo.insert!(%Brand{name: "Gone", status: "retired"})
+      retired =
+        Repo.insert!(%Brand{
+          category_id: RockcutApi.Brewing.ale_id(),
+          name: "Gone",
+          status: "retired"
+        })
 
       assert {:error, cs} =
                Batches.plan(base |> Map.put("volume_bbl", 20) |> Map.put("brand_id", retired.id))

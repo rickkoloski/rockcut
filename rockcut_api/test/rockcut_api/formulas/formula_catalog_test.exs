@@ -48,7 +48,7 @@ defmodule RockcutApi.Formulas.FormulaCatalogTest do
 
       assert op != nil
       assert op.name == "est_ibu"
-      assert [%{name: "recipe_id", type: :integer, required: true}] = op.params
+      assert [%{name: "recipe_version_id", type: :integer, required: true}] = op.params
     end
 
     test "returns est_og by name" do
@@ -56,7 +56,7 @@ defmodule RockcutApi.Formulas.FormulaCatalogTest do
 
       assert op != nil
       assert op.name == "est_og"
-      assert [%{name: "recipe_id", type: :integer, required: true}] = op.params
+      assert [%{name: "recipe_version_id", type: :integer, required: true}] = op.params
     end
 
     test "returns nil for unknown function name" do
@@ -78,14 +78,14 @@ defmodule RockcutApi.Formulas.FormulaCatalogTest do
              ] = op.params
     end
 
-    test "est_ibu requires recipe_id as integer" do
+    test "est_ibu requires recipe_version_id as integer" do
       op = FormulaCatalog.get("est_ibu")
-      assert [%{name: "recipe_id", type: :integer, required: true}] = op.params
+      assert [%{name: "recipe_version_id", type: :integer, required: true}] = op.params
     end
 
-    test "est_og requires recipe_id as integer" do
+    test "est_og requires recipe_version_id as integer" do
       op = FormulaCatalog.get("est_og")
-      assert [%{name: "recipe_id", type: :integer, required: true}] = op.params
+      assert [%{name: "recipe_version_id", type: :integer, required: true}] = op.params
     end
   end
 end

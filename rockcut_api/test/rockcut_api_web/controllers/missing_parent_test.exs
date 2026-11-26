@@ -14,12 +14,12 @@ defmodule RockcutApiWeb.MissingParentTest do
   setup do
     p = personas(~w(owner))
     {:ok, brand} = Brewing.create_brand(%{name: "[TEST] Parents"})
-    {:ok, recipe} = Brewing.create_recipe(%{brand_id: brand.id, batch_size: 15})
+    {:ok, batch} = Brewing.create_batch(%{brand_id: brand.id})
     {:ok, cat} = Brewing.create_ingredient_category(%{name: "Parents"})
     {:ok, ing} = Brewing.create_ingredient(%{name: "Pils", category_id: cat.id})
     {:ok, lot} = Brewing.create_ingredient_lot(%{ingredient_id: ing.id, lot_number: "P-1"})
     pos = RockcutApi.SchedulingFixtures.position_fixture()
-    %{owner: p["owner"], recipe: recipe, lot: lot, cat: cat, ing: ing, pos: pos}
+    %{owner: p["owner"], batch: batch, lot: lot, cat: cat, ing: ing, pos: pos}
   end
 
   defp req(user, verb, path, body) do
@@ -33,22 +33,13 @@ defmodule RockcutApiWeb.MissingParentTest do
 
   defp cases(c, v) do
     [
-      {"/api/recipes", %{brand_id: v, batch_size: 15}, "brand_id", RockcutApi.Brewing.Recipe},
       {"/api/ingredients", %{name: "X#{v}", category_id: v}, "category_id",
        RockcutApi.Brewing.Ingredient},
       {"/api/ingredient_lots", %{ingredient_id: v, lot_number: "L"}, "ingredient_id",
        RockcutApi.Brewing.IngredientLot},
-      {"/api/recipe_ingredients", %{recipe_id: c.recipe.id, lot_id: v, amount: 1, unit: "lb"},
-       "lot_id", RockcutApi.Brewing.RecipeIngredient},
-      {"/api/mash_steps",
-       %{
-         recipe_id: v,
-         name: "Mash",
-         step_number: 1,
-         type: "infusion",
-         temperature: 150,
-         duration: 60
-       }, "recipe_id", RockcutApi.Brewing.MashStep},
+      # D68: a brew turn's recipe version.
+      {"/api/brew_turns", %{batch_id: c.batch.id, turn_number: 1, recipe_version_id: v},
+       "recipe_version_id", RockcutApi.Brewing.BrewTurn},
       {"/api/category_field_definitions", %{category_id: v, field_name: "F", field_type: "text"},
        "category_id", RockcutApi.Brewing.CategoryFieldDefinition},
       {"/api/batches", %{brand_id: v}, "brand_id", RockcutApi.Brewing.Batch},

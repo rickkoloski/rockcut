@@ -10,7 +10,14 @@ defmodule RockcutApiWeb.ProductionScheduleControllerTest do
 
   setup do
     people = personas(~w(brewer1 brewer2 owner floater bartender1 barMgr office1))
-    brand = Repo.insert!(%Brand{name: "Galactic", status: "active"})
+
+    brand =
+      Repo.insert!(%Brand{
+        category_id: RockcutApi.Brewing.ale_id(),
+        name: "Galactic",
+        status: "active"
+      })
+
     {:ok, t} = Production.create_template(%{"name" => "Ale"})
     type_id = fn name -> Enum.find(Production.list_step_types(), &(&1.name == name)).id end
     [brew] = t.steps

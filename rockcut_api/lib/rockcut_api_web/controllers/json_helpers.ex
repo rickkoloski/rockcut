@@ -1065,7 +1065,7 @@ defmodule RockcutApiWeb.JSONHelpers do
       status: lot.status,
       features: lot_features(lot),
       outside_range: lot.outside_range,
-      # D62 §4.8: the recipe's lot picker label for a hop lot, else nil.
+      # D62 §4.8: a hop lot's picker label, else nil.
       label: RockcutApi.Ingredients.Inventory.lot_label(lot),
       on_hand: lot.on_hand,
       unit_cost: lot.unit_cost,
@@ -1371,100 +1371,17 @@ defmodule RockcutApiWeb.JSONHelpers do
       target_ibu: b.target_ibu,
       target_srm: b.target_srm,
       status: b.status,
+      # D68 §4.5
+      category_id: b.category_id,
+      attenuation_low_pct: b.attenuation_low_pct,
+      attenuation_typical_pct: b.attenuation_typical_pct,
+      attenuation_high_pct: b.attenuation_high_pct,
+      knockout_temp_f: b.knockout_temp_f,
+      whirlpool_min: b.whirlpool_min,
+      hop_stand_min: b.hop_stand_min,
+      process_template_id: b.process_template_id,
       inserted_at: b.inserted_at,
       updated_at: b.updated_at
-    }
-  end
-
-  def recipe(r) do
-    %{
-      id: r.id,
-      brand_id: r.brand_id,
-      brand: maybe_render(r, :brand, &brand/1),
-      version_major: r.version_major,
-      version_minor: r.version_minor,
-      version: "v#{r.version_major}.#{r.version_minor}",
-      batch_size: r.batch_size,
-      batch_size_unit: r.batch_size_unit,
-      boil_time: r.boil_time,
-      efficiency_target: r.efficiency_target,
-      status: r.status,
-      notes: r.notes,
-      recipe_ingredients:
-        maybe_render(r, :recipe_ingredients, &Enum.map(&1, fn ri -> recipe_ingredient(ri) end)),
-      mash_steps: maybe_render(r, :mash_steps, &Enum.map(&1, fn ms -> mash_step(ms) end)),
-      process_steps:
-        maybe_render(r, :process_steps, &Enum.map(&1, fn ps -> recipe_process_step(ps) end)),
-      water_profile: maybe_render(r, :water_profile, &water_profile/1),
-      inserted_at: r.inserted_at,
-      updated_at: r.updated_at
-    }
-  end
-
-  def recipe_ingredient(ri) do
-    %{
-      id: ri.id,
-      recipe_id: ri.recipe_id,
-      lot_id: ri.lot_id,
-      lot: maybe_render(ri, :lot, &ingredient_lot/1),
-      amount: ri.amount,
-      unit: ri.unit,
-      use: ri.use,
-      time_minutes: ri.time_minutes,
-      sort_order: ri.sort_order,
-      notes: ri.notes,
-      inserted_at: ri.inserted_at,
-      updated_at: ri.updated_at
-    }
-  end
-
-  def mash_step(ms) do
-    %{
-      id: ms.id,
-      recipe_id: ms.recipe_id,
-      step_number: ms.step_number,
-      name: ms.name,
-      temperature: ms.temperature,
-      duration: ms.duration,
-      type: ms.type,
-      notes: ms.notes,
-      inserted_at: ms.inserted_at,
-      updated_at: ms.updated_at
-    }
-  end
-
-  def recipe_process_step(ps) do
-    %{
-      id: ps.id,
-      recipe_id: ps.recipe_id,
-      step_number: ps.step_number,
-      name: ps.name,
-      day: ps.day,
-      temperature: ps.temperature,
-      duration: ps.duration,
-      duration_unit: ps.duration_unit,
-      notes: ps.notes,
-      inserted_at: ps.inserted_at,
-      updated_at: ps.updated_at
-    }
-  end
-
-  def water_profile(nil), do: nil
-
-  def water_profile(wp) do
-    %{
-      id: wp.id,
-      recipe_id: wp.recipe_id,
-      calcium: wp.calcium,
-      magnesium: wp.magnesium,
-      sodium: wp.sodium,
-      sulfate: wp.sulfate,
-      chloride: wp.chloride,
-      bicarbonate: wp.bicarbonate,
-      ph_target: wp.ph_target,
-      notes: wp.notes,
-      inserted_at: wp.inserted_at,
-      updated_at: wp.updated_at
     }
   end
 
@@ -1497,8 +1414,8 @@ defmodule RockcutApiWeb.JSONHelpers do
     %{
       id: t.id,
       batch_id: t.batch_id,
-      recipe_id: t.recipe_id,
-      recipe: maybe_render(t, :recipe, &recipe_summary/1),
+      # D68 §4.1: the recipe version brewed (nil until D66).
+      recipe_version_id: t.recipe_version_id,
       turn_number: t.turn_number,
       brew_date: t.brew_date,
       actual_og: t.actual_og,
@@ -1573,14 +1490,6 @@ defmodule RockcutApiWeb.JSONHelpers do
       unit_label: RockcutApi.Ingredients.Products.unit_label(p),
       form: p.form,
       manufacturer: maybe_render(p, :manufacturer, &party_summary/1)
-    }
-  end
-
-  defp recipe_summary(r) do
-    %{
-      id: r.id,
-      version: "v#{r.version_major}.#{r.version_minor}",
-      brand: maybe_render(r, :brand, &brand/1)
     }
   end
 

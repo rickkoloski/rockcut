@@ -588,7 +588,7 @@ defmodule RockcutApiWeb.IngredientsApiTest do
       assert lot["status"] == "available"
     end
 
-    test "delete: only with just its first movement and no recipe", c do
+    test "delete: only with just its first movement and no recipe line preferring it", c do
       {201, %{"data" => %{"id" => id, "delete_blocked" => nil}}} =
         req(c.brewer, :post, "/api/ingredient_lots", lot_body(c, %{}))
 
@@ -610,18 +610,19 @@ defmodule RockcutApiWeb.IngredientsApiTest do
       assert {200, %{"data" => %{"delete_blocked" => ^later}}} =
                req(c.brewer, :get, "/api/ingredient_lots/#{id}")
 
-      {:ok, brand} = RockcutApi.Brewing.create_brand(%{name: "Lot user"})
-      {:ok, recipe} = RockcutApi.Brewing.create_recipe(%{brand_id: brand.id, batch_size: "15"})
+      # D68 §14 A6: a recipe line's lot preference (any version, a draft too).
+      version = RockcutApi.RecipeFixtures.version!()
 
-      {:ok, ri} =
-        RockcutApi.Brewing.create_recipe_ingredient(%{
-          recipe_id: recipe.id,
-          lot_id: id2,
+      ri =
+        RockcutApi.RecipeFixtures.line!(version, %{
+          section: "grist",
+          product_id: c.product.id,
           amount: 1,
-          unit: "lb"
+          unit: "lb",
+          preferred_lot_id: id2
         })
 
-      assert %{"base" => ["A recipe uses this lot, so it can't be deleted"]} =
+      assert %{"base" => ["A recipe prefers this lot, so it can't be deleted"]} =
                errors(req(c.brewer, :delete, "/api/ingredient_lots/#{id2}"))
 
       blocked =
@@ -633,7 +634,7 @@ defmodule RockcutApiWeb.IngredientsApiTest do
             do: {l["id"], l["delete_blocked"]}
 
       assert blocked[id] == later
-      assert blocked[id2] == "A recipe uses this lot, so it can't be deleted"
+      assert blocked[id2] == "A recipe prefers this lot, so it can't be deleted"
 
       Repo.delete!(ri)
       assert {204, _} = req(c.brewer, :delete, "/api/ingredient_lots/#{id2}")

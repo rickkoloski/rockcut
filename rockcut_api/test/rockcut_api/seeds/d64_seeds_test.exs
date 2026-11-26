@@ -284,7 +284,11 @@ defmodule RockcutApi.Seeds.D64SeedsTest do
       {:ok, _} = RockcutApi.Seeds.Synthetic.setup()
 
       brand =
-        Repo.insert!(%RockcutApi.Brewing.Brand{name: "[TEST-TEMP] Galactic x", status: "active"})
+        Repo.insert!(%RockcutApi.Brewing.Brand{
+          category_id: RockcutApi.Brewing.ale_id(),
+          name: "[TEST-TEMP] Galactic x",
+          status: "active"
+        })
 
       batch = Repo.insert!(%Batch{brand_id: brand.id, status: "planned"})
       us05 = Repo.get_by!(Product, name: "US-05")

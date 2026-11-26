@@ -352,7 +352,10 @@ defmodule RockcutApi.IngredientFixtures do
   def batch!(number, status \\ "fermenting") do
     brand =
       Repo.get_by(RockcutApi.Brewing.Brand, name: "Galactic") ||
-        Repo.insert!(%RockcutApi.Brewing.Brand{name: "Galactic"})
+        Repo.insert!(%RockcutApi.Brewing.Brand{
+          category_id: RockcutApi.Brewing.ale_id(),
+          name: "Galactic"
+        })
 
     Repo.insert!(%RockcutApi.Brewing.Batch{
       batch_number: number,

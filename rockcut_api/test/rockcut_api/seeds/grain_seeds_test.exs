@@ -18,10 +18,10 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
     CategoryFieldDefinition,
     Ingredient,
     IngredientCategory,
-    IngredientLot,
-    Recipe,
-    RecipeIngredient
+    IngredientLot
   }
+
+  alias RockcutApi.Recipes.Recipe
 
   alias RockcutApi.Ingredients.{
     CategoryFeatureType,
@@ -381,7 +381,7 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
       })
     end
 
-    # A tagged lot of the reference product, used in a recipe.
+    # A tagged lot of the reference product, preferred by a real recipe's line (D68).
     tagged_lot =
       Repo.insert!(%IngredientLot{
         ingredient_id: two_row.id,
@@ -397,15 +397,18 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
       occurred_on: ~D[2026-11-01]
     })
 
-    brand = Repo.insert!(%Brand{name: "Real brand"})
-    recipe = Repo.insert!(%Recipe{brand_id: brand.id, batch_size: Decimal.new(10)})
+    brand = Repo.insert!(%Brand{category_id: RockcutApi.Brewing.ale_id(), name: "Real brand"})
+    recipe = Repo.insert!(%Recipe{brand_id: brand.id, name: "Real brand"})
+    version = RockcutApi.RecipeFixtures.version!(recipe)
 
-    Repo.insert!(%RecipeIngredient{
-      recipe_id: recipe.id,
-      lot_id: tagged_lot.id,
-      amount: Decimal.new(10),
-      unit: "lb"
-    })
+    line =
+      RockcutApi.RecipeFixtures.line!(version, %{
+        section: "grist",
+        product_id: reference.id,
+        amount: 10,
+        unit: "lb",
+        preferred_lot_id: tagged_lot.id
+      })
 
     {:ok, _} = Synthetic.setup()
 
@@ -416,6 +419,8 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
     refute Repo.get(Party, partner.id)
     refute Repo.get(IngredientLot, tagged_lot.id)
     assert Repo.reload(recipe)
+    # The line stays (its product is real) and loses the preference.
+    assert %{preferred_lot_id: nil} = Repo.reload(line)
     assert Repo.reload(reference)
     assert Repo.exists?(from l in IngredientLot, where: like(l.lot_number, "[SEED]%"))
   end

@@ -409,13 +409,7 @@ defmodule RockcutApiWeb.D64LocalQaTest do
       assert base(req(c.brewer, :delete, "/api/brands/#{brand.id}")) ==
                "Oktoberfest has 1 batch, so it can't be deleted."
 
-      Repo.insert!(%RockcutApi.Brewing.Recipe{
-        brand_id: brand.id,
-        version_major: 1,
-        version_minor: 0,
-        batch_size: Decimal.new(10),
-        batch_size_unit: "bbls"
-      })
+      Repo.insert!(%RockcutApi.Recipes.Recipe{brand_id: brand.id, name: "Oktoberfest"})
 
       Repo.insert!(%Batch{brand_id: brand.id, batch_number: "9", status: "planned"})
 
