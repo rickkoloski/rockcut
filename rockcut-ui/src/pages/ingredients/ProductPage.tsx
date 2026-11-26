@@ -47,6 +47,7 @@ import MovementDialog from './MovementDialog'
 import CountDialog from './CountDialog'
 import PitchDialog from './PitchDialog'
 import { libraryHref } from '../../lib/libraryView'
+import useIsDevice from '../../hooks/useIsDevice'
 
 const money = (v: string | number | null | undefined, digits = 2) => (v == null ? '—' : `$${Number(v).toFixed(digits)}`)
 
@@ -67,6 +68,7 @@ export default function ProductPage() {
   const productId = Number(id)
   const navigate = useNavigate()
   const { mode } = useQuantityDisplay()
+  const readOnly = useIsDevice()
   const [open, setOpen] = useState<Open>(null)
   const [offer, setOffer] = useState<SupplierOffer | null>(null)
   const [lotId, setLotId] = useState<number | null>(null)
@@ -172,14 +174,19 @@ export default function ProductPage() {
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
             {/* Gap 1: no toggle when every pack is the unit ("Bricks + bricks"). */}
             {!unitPacks && <QuantityToggle {...toggleLabels(minimumPack, unit)} />}
-            <Button variant="contained" onClick={() => setOpen('movement')} disabled={lots.length === 0} data-testid="product-record-movement">
-              Record movement
-            </Button>
-            <Button variant="outlined" onClick={() => setOpen('count')} disabled={lots.length === 0} data-testid="product-count">
-              Count
-            </Button>
+            {/* D68 Stop 0b: the brewhouse device views; no writes on this page. */}
+            {!readOnly && (
+              <Button variant="contained" onClick={() => setOpen('movement')} disabled={lots.length === 0} data-testid="product-record-movement">
+                Record movement
+              </Button>
+            )}
+            {!readOnly && (
+              <Button variant="outlined" onClick={() => setOpen('count')} disabled={lots.length === 0} data-testid="product-count">
+                Count
+              </Button>
+            )}
             {/* D64 §6.4: pitch bricks or pitchables into a batch. */}
-            {yeastProduct && (
+            {yeastProduct && !readOnly && (
               <Button variant="outlined" onClick={() => setOpen('pitch')} disabled={!(Number(product.on_hand) > 0)} data-testid="product-pitch">
                 Pitch
               </Button>
@@ -190,6 +197,8 @@ export default function ProductPage() {
                 Use order
               </Button>
             )}
+            {!readOnly && (
+            <>
             <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setOpen('lot')} data-testid="product-add-lot">
               Add lot
             </Button>
@@ -203,6 +212,8 @@ export default function ProductPage() {
                 <DeleteIcon />
               </IconButton>
             </Tooltip>
+            </>
+            )}
           </Box>
         }
       />
@@ -233,9 +244,11 @@ export default function ProductPage() {
               <Typography variant="body2" color="text.secondary" data-testid="product-minimum-text">
                 Minimum: {product.min_on_hand_packs != null ? `${product.min_on_hand_packs} ${packWord(minimumPack, product.min_on_hand_packs)}` : 'none'}
               </Typography>
-              <Button size="small" onClick={() => setOpen('edit')} data-testid="product-minimum-edit">
-                {product.min_on_hand_packs != null ? 'Change' : 'Set'}
-              </Button>
+              {!readOnly && (
+                <Button size="small" onClick={() => setOpen('edit')} data-testid="product-minimum-edit">
+                  {product.min_on_hand_packs != null ? 'Change' : 'Set'}
+                </Button>
+              )}
             </Box>
           </Grid>
           <Grid size={{ xs: 6, sm: 4 }}>
@@ -290,7 +303,7 @@ export default function ProductPage() {
 
       {/* D65: no features until Stop 2, so no empty section. */}
       {(!d65 || featureTypes.length > 0) && (
-      <Section title={hops || (d65 && featureTypes.every(ranged)) ? 'Typical ranges' : 'Standard specs'} action={<Button onClick={() => setOpen('edit')}>Edit</Button>}>
+      <Section title={hops || (d65 && featureTypes.every(ranged)) ? 'Typical ranges' : 'Standard specs'} action={readOnly ? undefined : <Button onClick={() => setOpen('edit')}>Edit</Button>}>
         <Grid container spacing={2} sx={{ p: 2 }} data-testid="product-specs">
           {featureTypes.map((t) => {
             const v = product.features?.[t.key]
@@ -317,9 +330,11 @@ export default function ProductPage() {
       <Section
         title="Supplier offers"
         action={
-          <Button startIcon={<AddIcon />} onClick={() => setOpen('offer')} data-testid="product-add-offer">
-            Add offer
-          </Button>
+          readOnly ? undefined : (
+            <Button startIcon={<AddIcon />} onClick={() => setOpen('offer')} data-testid="product-add-offer">
+              Add offer
+            </Button>
+          )
         }
       >
         <Table size="small" data-testid="product-offers">
@@ -358,33 +373,37 @@ export default function ProductPage() {
                   </TableCell>
                   {!unitOffers && <TableCell align="right">{money(o.current_price?.price_per_unit, 4)}</TableCell>}
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    <Button
-                      size="small"
-                      onClick={() => {
-                        setOffer(o)
-                        setOpen('price')
-                      }}
-                      data-testid={`offer-add-price-${o.id}`}
-                    >
-                      Add price
-                    </Button>
+                    {!readOnly && (
+                      <Button
+                        size="small"
+                        onClick={() => {
+                          setOffer(o)
+                          setOpen('price')
+                        }}
+                        data-testid={`offer-add-price-${o.id}`}
+                      >
+                        Add price
+                      </Button>
+                    )}
                     <Tooltip title="Price history">
                       <IconButton size="small" onClick={() => toggleHistory(o.id)} aria-label="Price history" data-testid={`offer-history-${o.id}`}>
                         <HistoryIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Edit offer">
-                      <IconButton
-                        size="small"
-                        aria-label="Edit offer"
-                        onClick={() => {
-                          setOffer(o)
-                          setOpen('offer')
-                        }}
-                      >
-                        <EditIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
+                    {!readOnly && (
+                      <Tooltip title="Edit offer">
+                        <IconButton
+                          size="small"
+                          aria-label="Edit offer"
+                          onClick={() => {
+                            setOffer(o)
+                            setOpen('offer')
+                          }}
+                        >
+                          <EditIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                   </TableCell>
                 </TableRow>
                 {history.has(o.id) && (
@@ -435,12 +454,16 @@ export default function ProductPage() {
               return (
                 <TableRow
                   key={l.id}
-                  hover
-                  sx={{ cursor: 'pointer' }}
-                  onClick={() => {
-                    setLotId(l.id)
-                    setOpen('lot')
-                  }}
+                  hover={!readOnly}
+                  sx={readOnly ? undefined : { cursor: 'pointer' }}
+                  onClick={
+                    readOnly
+                      ? undefined
+                      : () => {
+                          setLotId(l.id)
+                          setOpen('lot')
+                        }
+                  }
                   data-testid={`lot-row-${l.id}`}
                 >
                   <TableCell>{l.lot_number ?? '—'}</TableCell>
@@ -580,7 +603,7 @@ export default function ProductPage() {
                 </TableCell>
                 <TableCell>
                   {m.entered_by?.name ?? ''}
-                  {m.can_remove && (
+                  {m.can_remove && !readOnly && (
                     <Button size="small" color="error" sx={{ ml: 1, minWidth: 0, py: 0 }} onClick={() => setRemovingPitch(m)} data-testid={`movement-remove-${m.id}`}>
                       Remove
                     </Button>

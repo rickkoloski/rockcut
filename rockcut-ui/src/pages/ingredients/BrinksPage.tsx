@@ -26,6 +26,7 @@ import {
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import PageHeader from '../../components/PageHeader'
 import { PageToolbar, SettingsGear } from '../../components/SettingsMenu'
+import useIsDevice from '../../hooks/useIsDevice'
 import api from '../../lib/api'
 import { useApiList } from '../../hooks/useApiQuery'
 import { brinkStateText, countText, emptyWeightText, lbText, shortDate, sourcesText, strainsText } from '../../lib/yeast'
@@ -59,6 +60,7 @@ export function YeastTabs({ value, strainsHref }: { value: 'strains' | 'brinks';
  */
 export default function BrinksPage() {
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'))
+  const readOnly = useIsDevice()
   const { data: reply, isLoading } = useQuery<BrinksReply>({
     queryKey: ['yeast_brinks'],
     queryFn: async () => (await api.get<BrinksReply>('/api/yeast/brinks')).data,
@@ -78,6 +80,8 @@ export default function BrinksPage() {
       <YeastTabs value="brinks" strainsHref={strainsHref} />
       <PageToolbar
         end={
+          // D68 Stop 0b: no settings on the brewhouse device.
+          !readOnly && (
           <SettingsGear label="Yeast settings" testid="brinks-settings">
             {(closeMenu) => (
               <MenuItem
@@ -91,6 +95,7 @@ export default function BrinksPage() {
               </MenuItem>
             )}
           </SettingsGear>
+          )
         }
       >
         <Typography variant="body2" color="text.secondary">
@@ -209,7 +214,9 @@ function BrinkDetails({ brink: b }: { brink: YeastBrink }) {
 function Actions({ brink: b, onPick }: { brink: YeastBrink; onPick: (a: Action) => void }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const has = !!b.yeast
-  const items: { action: Action; label: string; enabled: boolean }[] = [
+  // D68 Stop 0b: the brewhouse device sees History only.
+  const readOnly = useIsDevice()
+  const all: { action: Action; label: string; enabled: boolean }[] = [
     { action: 'pitch', label: 'Pitch', enabled: has },
     { action: 'count', label: 'Add count', enabled: has },
     { action: 'adjust', label: 'Adjust weight', enabled: has },
@@ -217,6 +224,7 @@ function Actions({ brink: b, onPick }: { brink: YeastBrink; onPick: (a: Action) 
     { action: 'clean', label: 'Mark clean', enabled: b.dirty },
     { action: 'history', label: 'History', enabled: true },
   ]
+  const items = readOnly ? all.filter((i) => i.action === 'history') : all
   return (
     <>
       <Button size="small" endIcon={<MoreVertIcon />} onClick={(e) => setAnchor(e.currentTarget)} aria-label={`${b.name} actions`} data-testid={`brink-actions-${b.id}`}>

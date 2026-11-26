@@ -29,6 +29,7 @@ import GrainsList, { NONE, type GrainFilters } from './GrainsList'
 import YeastSettingsDialog from './YeastSettingsDialog'
 import { YeastTabs } from './BrinksPage'
 import { useStrainTypes } from '../../hooks/useStrainTypes'
+import useIsDevice from '../../hooks/useIsDevice'
 import ScienceIcon from '@mui/icons-material/ScienceOutlined'
 
 /** D65 lead decisions 3 (gap 5): the Notes column is dropped on a phone (the notes go under the name). */
@@ -140,6 +141,7 @@ function IngredientRow({
 
 export default function IngredientsList() {
   const navigate = useNavigate()
+  const readOnly = useIsDevice()
   const [formOpen, setFormOpen] = useState<'ingredient' | 'grain' | 'product' | 'hop' | 'hop-product' | 'd65' | 'd65-product' | null>(null)
   const [addAnchor, setAddAnchor] = useState<HTMLElement | null>(null)
   const [search, setSearch] = useState('')
@@ -261,6 +263,9 @@ export default function IngredientsList() {
             <Button variant="outlined" startIcon={<ShoppingCartIcon />} component={RouterLink} to="/ingredients/orders" data-testid="ingredients-purchasing">
               Purchasing
             </Button>
+            {/* D68 Stop 0b: the brewhouse device views; no Add and no settings. */}
+            {!readOnly && (
+            <>
             <Button
               variant="contained"
               startIcon={<AddIcon />}
@@ -321,6 +326,8 @@ export default function IngredientsList() {
                 </>
               )}
             </SettingsGear>
+            </>
+            )}
           </>
         }
       >

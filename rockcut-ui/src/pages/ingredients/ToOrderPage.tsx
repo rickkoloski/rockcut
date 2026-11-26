@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react'
+import useIsDevice from '../../hooks/useIsDevice'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink } from 'react-router-dom'
 import {
@@ -63,6 +64,7 @@ interface Start {
 const CHECK = { '&&': { pl: { xs: 0 } } }
 
 export default function ToOrderPage() {
+  const readOnly = useIsDevice()
   const { data: rows = [], isLoading } = useApiList<ReorderRow>(['ingredient_reorder'], '/api/ingredient_reorder')
   const { data: products = [] } = useApiList<IngredientProduct>(['ingredient_products'], '/api/ingredient_products')
   const [offerFor, setOfferFor] = useState<Record<number, number>>({})
@@ -191,9 +193,12 @@ export default function ToOrderPage() {
       <PurchasingTabs />
       <PageToolbar
         end={
-          <Button variant="contained" disabled={chosen.length === 0} onClick={start} data-testid="to-order-start">
-            Start an order{chosen.length > 0 ? ` (${chosen.length})` : ''}
-          </Button>
+          // D68 Stop 0b: the brewhouse device starts no orders (and picks none).
+          !readOnly && (
+            <Button variant="contained" disabled={chosen.length === 0} onClick={start} data-testid="to-order-start">
+              Start an order{chosen.length > 0 ? ` (${chosen.length})` : ''}
+            </Button>
+          )
         }
       >
         <Typography variant="body2" color="text.secondary">
@@ -238,7 +243,7 @@ export default function ToOrderPage() {
               <Fragment key={r.product_id}>
                 <TableRow data-testid={`to-order-${r.product_id}`} sx={narrow ? { '& td': { borderBottom: 0 } } : undefined}>
                   <TableCell padding="checkbox" sx={CHECK}>
-                    {figures && figures.toOrder > 0 && (
+                    {figures && figures.toOrder > 0 && !readOnly && (
                       <Checkbox
                         checked={picked.has(r.product_id)}
                         onChange={(e) =>

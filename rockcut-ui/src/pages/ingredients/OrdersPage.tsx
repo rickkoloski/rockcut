@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import useIsDevice from '../../hooks/useIsDevice'
 import { useNavigate } from 'react-router-dom'
 import {
   Box,
@@ -44,6 +45,7 @@ const orderPacks = (o: PurchaseOrder) => `${o.total_packs.toLocaleString('en-US'
  * supplier and status. A row opens the order. At phone width, cards.
  */
 export default function OrdersPage() {
+  const readOnly = useIsDevice()
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'))
   const navigate = useNavigate()
   const [supplierId, setSupplierId] = useState<number | ''>('')
@@ -62,7 +64,8 @@ export default function OrdersPage() {
       <PageHeader
         breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Ingredient Library', to: libraryHref() }, { label: 'Purchasing' }]}
         title="Purchasing"
-        action={{ label: 'New order', onClick: () => setAdding(true), testId: 'orders-new' }}
+        // D68 Stop 0b: the brewhouse device views the orders.
+        action={readOnly ? undefined : { label: 'New order', onClick: () => setAdding(true), testId: 'orders-new' }}
       />
       <PurchasingTabs />
       <PageToolbar>

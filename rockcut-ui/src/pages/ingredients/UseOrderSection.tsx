@@ -27,7 +27,7 @@ const lotName = (l: HopUseLot) => `Lot ${l.lot_number ?? `#${l.id}`}`
  * makers. Brewing takes the first lot with stock that isn't expired ("In
  * use"). Drag by the handle, or the arrows; saved at once.
  */
-export default function UseOrderSection({ ingredientId, ready = true }: { ingredientId: number; ready?: boolean }) {
+export default function UseOrderSection({ ingredientId, ready = true, readOnly = false }: { ingredientId: number; ready?: boolean; readOnly?: boolean }) {
   const key = ['hop_use_lists', ingredientId]
   // Read again each time the page opens: an order someone changed is a 409 to move.
   const { data: lists = [], isLoading, error, refetch } = useApiList<HopUseList>(key, '/api/hop_use_lists', { ingredient_id: ingredientId }, { staleTime: 0 })
@@ -65,13 +65,14 @@ export default function UseOrderSection({ ingredientId, ready = true }: { ingred
           No lots yet.
         </Typography>
       ) : (
-        lists.map((list) => <UseList key={list.form ?? ''} ingredientId={ingredientId} list={list} />)
+        lists.map((list) => <UseList key={list.form ?? ''} ingredientId={ingredientId} list={list} readOnly={readOnly} />)
       )}
     </Box>
   )
 }
 
-function UseList({ ingredientId, list }: { ingredientId: number; list: HopUseList }) {
+// D68 Stop 0b: `readOnly` (the brewhouse device): the order shown, no handles or arrows.
+function UseList({ ingredientId, list, readOnly }: { ingredientId: number; list: HopUseList; readOnly: boolean }) {
   const qc = useQueryClient()
   const { mode } = useQuantityDisplay()
   const { hide } = useHideUsedUpLots()
@@ -121,6 +122,7 @@ function UseList({ ingredientId, list }: { ingredientId: number; list: HopUseLis
         render={(lot, ids) => <LotRow lot={lot} place={ids.indexOf(lot.id) + 1} inUse={inUseId(ids, items) === lot.id} mode={mode} />}
         errorText={reorderError}
         testId={testId}
+        readOnly={readOnly}
       />
       {items.length === 0 && (
         <Typography variant="body2" color="text.secondary">

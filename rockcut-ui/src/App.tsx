@@ -175,8 +175,9 @@ const TAPROOM_PAGES: NavLeaf[] = [
 
 // D40: the department pages a shared tablet can open (its Tasks board is the
 // top-level Tasks). D50: the brewhouse device's Production (D63: and Settings,
-// view only); only a device at home in the Brewery has the Brewery heading at all.
-const DEVICE_PAGES = ['/taproom/beer-board', '/brewery/production', '/brewery/settings']
+// view only; D68 Stop 0b: and the Ingredient Library, view only); only a device
+// at home in the Brewery has the Brewery heading at all.
+const DEVICE_PAGES = ['/taproom/beer-board', '/brewery/production', '/ingredients', '/brewery/settings']
 
 // No `owners` entry on purpose (D59 §4.4): Owners has no nav heading; its board
 // and channel are reached through Tasks, Boards and Messages.
@@ -1007,6 +1008,19 @@ function App() {
                   <Route path="/brewery/production/templates/:id" element={<TemplateEditor />} />
                   {/* D63: the brewery's settings, view only. */}
                   <Route path="/brewery/settings" element={<BrewerySettingsPage />} />
+                  {/* D68 Stop 0b: the Ingredient Library, view only (no categories or companies setup). */}
+                  <Route path="/ingredients" element={<IngredientsList />} />
+                  <Route path="/ingredients/products/:id" element={<ProductPage />} />
+                  <Route path="/ingredients/orders" element={<OrdersPage />} />
+                  <Route path="/ingredients/orders/:id" element={<OrderPage />} />
+                  <Route path="/ingredients/contracts" element={<ContractsPage />} />
+                  <Route path="/ingredients/to-order" element={<ToOrderPage />} />
+                  <Route path="/ingredients/totals" element={<TotalsPage />} />
+                  <Route path="/ingredients/brinks" element={<BrinksPage />} />
+                  {/* People's setup pages: "Not available", not an ingredient called "categories". */}
+                  <Route path="/ingredients/categories/*" element={<DeviceNotAvailable />} />
+                  <Route path="/ingredients/companies" element={<DeviceNotAvailable />} />
+                  <Route path="/ingredients/:id" element={<IngredientDetail />} />
                 </>
               )}
               {/* D40: its home board only (/api/me lists just that one; any other goes there). */}
