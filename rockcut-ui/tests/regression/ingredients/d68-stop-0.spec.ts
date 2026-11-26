@@ -24,7 +24,11 @@ async function library(page: Page, category: RegExp, phone = false) {
 
 /** The first product (row or card) of `ingredient`, by `maker` when given. */
 async function openProduct(page: Page, item: 'hop' | 'grain', ingredient: string, phone = false, maker?: string) {
-  let rows = page.locator(`[data-testid^="${item}-${phone ? 'card' : 'row'}-"]`).filter({ hasText: ingredient })
+  // The reference seed's row, never a tagged one ([SEED] Sample Citra, D68 Stop 2's recipes).
+  let rows = page
+    .locator(`[data-testid^="${item}-${phone ? 'card' : 'row'}-"]`)
+    .filter({ hasText: ingredient })
+    .filter({ hasNotText: /\[(SEED|TEST|TEST-TEMP)\]/ })
   if (maker) rows = rows.filter({ hasText: maker })
   await rows.first().click()
   await expect(page).toHaveURL(/\/ingredients\/products\/\d+$/)
