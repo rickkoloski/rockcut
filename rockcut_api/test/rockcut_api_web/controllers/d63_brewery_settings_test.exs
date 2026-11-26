@@ -31,6 +31,12 @@ defmodule RockcutApiWeb.D63BrewerySettingsTest do
     {"clarity_ferm_ml_per_plato_bbl", "1.3333", "0", "20", "-0.0001", "20.0001", "Clarity Ferm"},
     {"zinc_g_per_bbl", "0.09375", "0", "5", "-0.00001", "5.00001", "Zinc"},
     {"pitch_rate", "1.5", "0.1", "5", "0.09", "5.01", "Pitch rate"},
+    # D68 §4.6
+    {"mash_rest_min", "45", "0", "600", "-1", "601", "Mash rest"},
+    {"vorlauf_min", "15", "0", "600", "-1", "601", "Vorlauf"},
+    {"lauter_min", "90", "0", "600", "-1", "601", "Lauter"},
+    {"slurry_billion_cells_per_ml", "1", "0.1", "10", "0.09", "10.01", "Yeast slurry cell count"},
+    {"slurry_density_lb_per_gal", "8.8", "8", "10", "7.99", "10.01", "Yeast slurry density"},
     {"water_ca_ppm", "20", "0", "2000", "-0.01", "2000.01", "Calcium"},
     {"water_mg_ppm", "3", "0", "2000", "-0.01", "2000.01", "Magnesium"},
     {"water_na_ppm", "4", "0", "2000", "-0.01", "2000.01", "Sodium"},
@@ -68,7 +74,9 @@ defmodule RockcutApiWeb.D63BrewerySettingsTest do
           do: assert({field, data[field]} == {field, start})
 
       assert length(@numbers) == length(Settings.number_fields())
-      assert %{"ibu_equation_hold" => "rc_2026", "ibu_equation_print" => "rc_2026"} = data
+      # D68 §4.6: one equation, Modified Tinseth; D63's two are gone.
+      assert %{"ibu_equation" => "modified_tinseth"} = data
+      refute Map.has_key?(data, "ibu_equation_hold") or Map.has_key?(data, "ibu_equation_print")
       assert %{"source_water_name" => "Estes Summer", "lock_version" => 1} = data
       assert data["updated_by"] == nil
     end
@@ -159,8 +167,8 @@ defmodule RockcutApiWeb.D63BrewerySettingsTest do
       assert {200, _} = save(c.mgr, %{"zinc_g_per_bbl" => "0.09376", "boil_temp_f" => "202.5"})
     end
 
-    test "the equations are the three", c do
-      for field <- ~w(ibu_equation_hold ibu_equation_print) do
+    test "the equation is one of the three", c do
+      for field <- ~w(ibu_equation) do
         for value <- ~w(tinseth modified_tinseth rc_2026) do
           assert {200, %{"data" => %{^field => ^value}}} = save(c.mgr, %{field => value})
         end

@@ -3,7 +3,8 @@ import { localDayKey } from './datetime'
 import parseApiError from './parseApiError'
 
 // D63 §6: the brewery's settings (Brewery → Settings). The API
-// (`BrewerySettings.Settings`) holds the same limits and decimals.
+// (`BrewerySettings.Settings`) holds the same limits and decimals. D68 §4.6:
+// one IBU equation (hold and print), mash minutes, and the yeast slurry.
 
 export type IbuEquation = 'rc_2026' | 'tinseth' | 'modified_tinseth'
 
@@ -16,8 +17,7 @@ export const IBU_EQUATIONS: { value: IbuEquation; label: string }[] = [
 /** The numbers are strings, as stored ("0.09375"). */
 export interface BrewerySettings {
   [key: string]: unknown
-  ibu_equation_hold: IbuEquation
-  ibu_equation_print: IbuEquation
+  ibu_equation: IbuEquation
   source_water_name: string
   lock_version: number
   updated_by: { id: number; name: string } | null
@@ -43,7 +43,7 @@ export interface NumberField {
 }
 
 export interface EquationField {
-  key: 'ibu_equation_hold' | 'ibu_equation_print'
+  key: 'ibu_equation'
   label: string
   equation: true
 }
@@ -55,15 +55,20 @@ export const isEquation = (f: SettingField): f is EquationField => 'equation' in
 const minutes = (key: string, label: string): NumberField => ({ key, label, unit: 'min', min: 0, max: 120, decimals: 0 })
 const ppm = (key: string, label: string): NumberField => ({ key, label, unit: 'ppm', min: 0, max: 2000, decimals: 2 })
 const bbl = (key: string, label: string): NumberField => ({ key, label, unit: 'bbl', min: 0, max: 5, decimals: 2 })
+const mash = (key: string, label: string): NumberField => ({ key, label, unit: 'min', min: 0, max: 600, decimals: 0 })
 
 export const SETTING_GROUPS: { title: string; testId: string; fields: SettingField[] }[] = [
+  {
+    title: 'Mash',
+    testId: 'mash',
+    fields: [mash('mash_rest_min', 'Mash rest'), mash('vorlauf_min', 'Vorlauf'), mash('lauter_min', 'Lauter')],
+  },
   {
     title: 'Boil and hops',
     testId: 'boil',
     fields: [
       { key: 'boil_temp_f', label: 'Boil temperature', unit: '°F', min: 180, max: 212, decimals: 1 },
-      { key: 'ibu_equation_hold', label: 'IBU equation to hold', equation: true },
-      { key: 'ibu_equation_print', label: 'IBU equation to print', equation: true },
+      { key: 'ibu_equation', label: 'IBU equation', equation: true },
       { key: 'ibu_tolerance', label: 'IBU tolerance', unit: 'IBU', min: 0, max: 20, decimals: 2 },
       { key: 'pellet_factor', label: 'Pellet factor (T90, Cryo)', min: 1, max: 1.5, decimals: 2 },
       { key: 'hop_stand_temp_f', label: 'Hop stand temperature', unit: '°F', min: 100, max: 212, decimals: 1 },
@@ -95,7 +100,11 @@ export const SETTING_GROUPS: { title: string; testId: string; fields: SettingFie
   {
     title: 'Yeast',
     testId: 'yeast',
-    fields: [{ key: 'pitch_rate', label: 'Pitch rate', unit: 'M cells/mL/°P', min: 0.1, max: 5, decimals: 2 }],
+    fields: [
+      { key: 'pitch_rate', label: 'Pitch rate', unit: 'M cells/mL/°P', min: 0.1, max: 5, decimals: 2 },
+      { key: 'slurry_billion_cells_per_ml', label: 'Yeast slurry cell count', unit: 'billion cells/mL', min: 0.1, max: 10, decimals: 2 },
+      { key: 'slurry_density_lb_per_gal', label: 'Yeast slurry density', unit: 'lb/gal', min: 8, max: 10, decimals: 2 },
+    ],
   },
   {
     title: 'Source water',
