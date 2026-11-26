@@ -268,3 +268,97 @@ problem is accepted (the branch lands as one PR). The four reformatted files are
 
 Done when: as Stop 1 (ExUnit twice, compile clean, vitest/tsc app **and e2e**/build clean, lint 3).
 Reply with commits, counts, and the A/B RC numbers before → after.
+
+---
+
+# Stop 2: the recipe API
+
+2026-11-26 · lead. **Stop 1 accepted** with its fixes (`8bdedda`, `c5b46a4`, `eee96e2`: RC 2026 is the
+workbook's formula on the kettle OG). Full local Playwright on Stop 1: see my prompt.
+
+## Read first
+
+- **Spec:** §4 (the data you built), §6.1, §6.3–6.6 (what the editor will need from you), §7 (the
+  Brew Log's contents), §9 (permissions), §13 (Versions, Refusals).
+- **Plan:** "Shape" → "API" (the route list is there); "Risks" (autosave races, publish numbering).
+- This brief covers **Stop 2 only**: API, Authz, `[SEED]` recipes. No new UI (Stop 3).
+
+## Lead decisions for this stop
+
+1. **"Version in use"** = the recipe's latest published version. `/recipes/:id` (Stop 3) opens it.
+2. **Stale base:** a draft answers `based_on` ("1.0") and `latest_published` ("1.1") so the UI can say
+   "Based on 1.0; 1.1 has been published since". No sentence from the server for this one.
+3. **Discarding the only version** of a recipe that has never been published is refused: "This
+   recipe has no published version yet. Retire the recipe instead." (422).
+4. **Server-side defaults on a new line** (§6.3): mash-step minutes from settings by type; whirlpool /
+   hop-stand minutes from the version, then the brand, then settings; an auto process aid (Whirlfloc,
+   Clarity Ferm, Zinc, Amylo300, as Calc recognises them) starts `auto: true` with no typed amount.
+   Typing an amount on an auto line sets `auto: false`. Clearing it sets it back to auto.
+5. **Amounts:** the API parses `amount_text` itself (spec §2.9, §6.3): numbers with `+ − x × * / ( )`,
+   an optional unit (lb, oz, g, kg, mL, L, and the product's own unit, e.g. tablets) converted to the
+   line's unit. Refuse with "Use numbers with + − x / ( ), such as 55 x 1.5" (bad expression, a comma
+   decimal, a unit that doesn't fit the line) and "Amounts can't be negative." Keep `amount_text` as
+   typed; store `amount` in the line's unit. One parser module with its own unit tests (Stop 3's
+   `amountExpr.ts` must agree; leave a table of cases in the moduledoc for it).
+
+## Do
+
+1. **Authz** (`:recipes`): `:read` Brewery members (managers, owners as elsewhere) and the brewhouse
+   device; `:write` Brewery members, never a device. Brand recipe fields (attenuation, knockout
+   override, whirlpool / hop stand overrides, template, category): Brewery members. Category knockout
+   defaults: `:brewery_settings :manage`; categories readable like Brewery settings (device too).
+   Through `Authz` only (the boundary test enforces it).
+2. **Routes** (plan "API", flat params, the usual `PathIds` / `ParamIds` / `validate_parents`):
+   - `GET /api/recipes` (`brand_id` optional): name, brand, status, version in use, draft count, last
+     changed. `POST /api/recipes`: blank (one draft "Draft 1", recipe named after the brand if it's
+     the brand's first, else a name is required) or from a version (`from_version_id`; name defaults to
+     "<recipe name> <x.y>"). Names unique within a brand, case-insensitive (422 sentence).
+     `PATCH /api/recipes/:id` (name, status in use / retired). `GET /api/recipes/:id` (versions: drafts
+     first with name, based on, last changed by; then published, newest first).
+   - `GET /api/recipe_versions/:id` → version, lines (by section and position), steps, salts, `calc`.
+   - Draft writes, each taking `lock_version` and answering the whole draft + `calc`:
+     `PATCH /api/recipe_versions/:id` (values, name), `POST/PATCH/DELETE …/lines`,
+     `PUT …/lines/order` (section + ids), `POST/PATCH/DELETE …/steps`, `PUT …/steps/order`,
+     `PUT …/salts`. Stale → **409** with "Someone else changed this draft. Here is the current one."
+     and the current draft + `calc` in the body. A published version refuses every write: 422 "Version
+     x.y is published. Make a new draft to change it."
+   - `POST /api/recipe_versions/:id/drafts` (`name`, default the next "Draft n"; copies lines, steps,
+     salts, values), `POST …/publish` (`kind: minor | major`; Stop 1's numbering under
+     `BEGIN IMMEDIATE`), `DELETE /api/recipe_versions/:id` (drafts only; decision 3).
+   - App-kept steps (spec §4.4): boil / whirlpool / hop_stand rows rewritten in the same transaction
+     whenever boil minutes, whirlpool or hop-stand values, or hop uses change.
+   - Validation: a hop line's ingredient + form exist among active hop products; a lot preference
+     belongs to the line's product (grain) or ingredient + form (hops), else 422; bittering only on a
+     Boil `hop_brew_day` line (the DB check stays the backstop; answer a sentence, not a 500).
+   - `GET /api/recipe_versions/:id/brew_log?turn=1..3` (turn outside 1–3 → 422): everything spec §7
+     prints, computed by `Calc` (header, salts with ions, grist with expected lots and % extract,
+     additions, hops with lot / AA and When, kettle fill rows from bbl 3 to ceil(preboil), the brew
+     steps in order with their targets, the draft's name and base when it's a draft). No math left
+     for the UI. The default IBU equation's name is in the header.
+   - Brands: `PATCH /api/brands/:id` takes the new fields (`category_id`, `process_template_id` must
+     be an active template). `GET /api/brand_categories`, `PATCH /api/brand_categories/:id`
+     (knockout °F, 32–100).
+3. **`[SEED]` recipes** in `Seeds.Synthetic` from `Recipes.Samples` (A and B) on `[SEED]` brands, each
+   published 1.0 by the same code path as the API; A also has one draft "Draft 1". Idempotent like the
+   other seeds; cleanup handles `[TEST-TEMP]` recipes.
+4. **Suites:** every new route in the D31 parity suite, `device_route_matrix_test.exs` (brewhouse
+   device: reads 200, writes 403; Taproom device: all 403), `wrong_type_ids_sweep_test.exs`,
+   `missing_parent_test.exs`. ExUnit per route: happy path, 403s, 404s, 422 sentences, 409 with the
+   current draft (two connections), concurrent publish through the API, discard rules, copy-from-draft
+   keeps the lines, published read-only, brew_log for B (three-step mash, whirlpool and hop stand:
+   step order and targets) and for a draft (name, base).
+5. **Playwright:** bring back **B10** (a lot a recipe line prefers can't be deleted) using the API to
+   make the line. No other new UI specs this stop.
+6. **COVERAGE:** extend the D68 section.
+
+## Not in Stop 2
+
+The editor, the recipe list page, brand and category UI (Stop 3); the Brew Log page (Stop 4); the
+import (Stop 5).
+
+## Done when
+
+As Stop 1 (ExUnit twice with seeds, compile clean, `hex.audit` clean, vitest, `tsc` app **and e2e**,
+`vite build` clean, lint 3, your specs pass; I run the full suite). Ask me before any dev-DB
+migration (none expected). **Reply with:** commits, counts, the route list with who may call each,
+item → test, and `LEAD:` notes.
