@@ -52,3 +52,13 @@
   Galactic 22.7), note 5 (whirlpool hops with a hop stand: followed decision 31, not §5.3's wording),
   note 9 (Amylo 5 g/bbl, aids found by ingredient name), note 16 (tsc e2e error in d68-stop-0.spec.ts:168
   from Stop 0). Lint 8 → 3. Then the full Playwright run, then Stop 2.
+
+## Update, 2026-11-26 ~10:55 (lead)
+
+- Stops 1, 2, and 3 done and accepted, each with a fix round; full local Playwright after Stop 3:
+  **1123 passed, 1 skipped**. Briefs in `prompts/d68_builder_brief.md` (Stop 1 … Stop 4).
+- **Stop 4 brief committed (`c25cc9c`), NOT sent: Matt said "ask before sending stop 4".** Plan when he
+  says go: `/clear` the builder (its context is very large), then prompt it with the Stop 4 section
+  (written to stand alone).
+- Then Stop 5 (import, the `:workbook` check: verifies RC 2026, Tinseth, Modified against the 19
+  recipes), Stop 6 (COVERAGE, gates, QA).
