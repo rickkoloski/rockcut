@@ -97,7 +97,7 @@ export default function ProductPage() {
   const batchLabel = new Map(batches.map((b) => [b.id, b.label]))
 
   if (!product && httpStatus(error) === 404) {
-    return <ItemNotFound what="Maltster product" backTo={libraryHref()} backLabel="Back to Ingredients" testId="product-not-found" />
+    return <ItemNotFound what="Product" backTo={libraryHref()} backLabel="Back to Ingredients" testId="product-not-found" />
   }
   if (!product && error) return <Alert severity="error">{parseApiError(error)}</Alert>
   if (!product) return <CircularProgress />

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { pick } from './helpers'
+import { apiAs, cleanupIngredients, makeHopProduct, makeProduct, pick, type ApiProduct } from './helpers'
 
 // D68 Stop 0, item 1 (spec §3, §13 "Stop 0"; Matt: first). A hop product's
 // page has a Use order button that opens the hop's page at its Use order, and
@@ -106,5 +106,30 @@ test('keyboard: Tab reaches Use order and the ingredient name; Enter follows eac
   await expect(name).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/\/ingredients\/\d+$/)
+})
+
+// Item 6: a deleted product's page said "Maltster product not found" for every
+// category. [TEST-TEMP] products, deleted by exact id.
+test.describe('item 6: a deleted product', () => {
+  test.afterAll(cleanupIngredients)
+
+  async function remove(product: ApiProduct & { offers?: { id: number }[] }) {
+    const owner = await apiAs('owner')
+    for (const o of product.offers ?? []) expect((await owner.delete(`/api/supplier_offers/${o.id}`)).status()).toBe(204)
+    expect((await owner.delete(`/api/ingredient_products/${product.id}`)).status()).toBe(204)
+  }
+
+  for (const kind of ['grain', 'hop'] as const) {
+    test(`a ${kind} product's page says "Product not found"`, async ({ page }) => {
+      const product = kind === 'grain' ? await makeProduct('D68 gone') : await makeHopProduct('D68 gone')
+      await page.goto(`/ingredients/products/${product.id}`)
+      await expect(page.getByTestId('product-on-hand')).toBeVisible()
+      await remove(product)
+      await page.reload()
+      const missing = page.getByTestId('product-not-found')
+      await expect(missing.getByRole('heading')).toHaveText('Product not found')
+      await expect(missing).not.toContainText('Maltster')
+    })
+  }
 })
 
