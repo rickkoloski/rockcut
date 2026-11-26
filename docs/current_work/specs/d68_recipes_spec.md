@@ -126,6 +126,7 @@ Before any recipe work. From the D63 closeout and Matt.
 | Item | Fix |
 |---|---|
 | **Use order link (Matt, must be first)** | Nothing in the app links to a hop's page (`/ingredients/:id`, Use order) when the hop has products. Add a **Use order** button on hop product pages, and make the **ingredient name a link** to its page on every product page (all categories). Tests reach it by tapping through from the Hops list, never by URL |
+| **Brewhouse device sees ingredients** (Matt, 2026-11-25) | The brewhouse device (home Brewery) can **see** the Ingredient Library, product pages, lots and a hop's Use order, but **not edit** anything there: no Add, Edit, Delete, Record movement, Count, Receive, reorder or settings, and every ingredient write is 403. Today it gets 403 on every ingredient route. Other devices stay refused |
 | Long-press drag | Matt checks the Use order long-press drag on a phone (not done in D63) |
 | **db_connection** | 2.10.2 → 2.10.3 or later (EEF-CVE-2026-133555, HIGH). `mix.lock` only; full ExUnit |
 | **T9** | `recipe_sort_order` flake: the category select still says "Grains" when the list opens. (The old recipe pages go away in Stage 2; the fix moves to the new editor's tests if so) |
@@ -400,6 +401,7 @@ The save's answer carries the calculated values (§5), so the editor shows them 
 | New recipe, retire a recipe | ✓ | ✓ | ✓ | – | – | – |
 | Brand recipe fields (attenuation, knockout, template, Ale/Lager) | ✓ | ✓ | ✓ | – | – | – |
 | Category knockout defaults (Ale, Lager) | – | ✓ | ✓ | – | view | – |
+| Ingredient Library, products, lots, Use order (D68 Stop 0) | ✓ | ✓ | ✓ | – | **view** | – |
 | Brewery settings additions | – | ✓ | ✓ | – | view | – |
 
 ## 10. Replaced and not in D68

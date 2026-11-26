@@ -78,3 +78,36 @@ proved. Item 1 is first and gets its own commits.
   own tab.
 - **Reply with:** your commits; test counts before and after; item → test, saying which you proved by
   revert; for T9 and P26 the cause you found; and `LEAD:` notes for anything open or that didn't fit.
+
+---
+
+# Stop 0b: the brewhouse device sees ingredients
+
+2026-11-25 · lead. **Stop 0 reviewed** (`3c394d2` … `0e4647a`), accepted. Your LEAD notes: 2 (per-call
+"Recipe not found" in the 200 batch) and 3 (180 s limit) accepted; 5 noted for Stage 3; 6 is Matt's.
+**Note 1, decided by Matt:** the brewhouse device should **see** the ingredient pages but **not edit**.
+Spec §3 and §9 are updated.
+
+## Do
+
+1. **Authz:** the brewhouse device (a device whose home is Brewery) gets `:read` on ingredients:
+   the Ingredient Library lists, ingredient and product pages, lots, movements history, offers and
+   prices as shown to a Brewery member, and `GET /api/hop_use_lists`. **Every ingredient write stays
+   refused** (403) for it: add/edit/delete of ingredients, products, offers, prices and lots; record
+   movement, count, receive, orders, contracts, `PUT /api/hop_use_lists/order`, ingredient settings
+   (hide used-up lots, packs/total toggle: the device may keep these per device if that already works
+   for its other pages; otherwise leave them off and tell me). Other devices stay refused on all of it.
+   Purchasing (orders, contracts, To order, Totals): **read only too** unless a route is plainly an
+   office-only page; list what you chose.
+2. **UI:** the device gets the Ingredient Library in its menu (`DEVICE_PAGES` and the nav), and every
+   page renders **without** edit controls (buttons hidden, not just disabled; drag handles and arrows
+   off on Use order). No staff code is needed to view (as with Brewery settings).
+3. **Tests:** update the D31 parity suite, `device_route_matrix_test.exs` and the device allowlist
+   tests: the brewhouse device's ingredient reads allowed, every write 403; a Taproom device still 403
+   on all. Playwright as the brewhouse device (`breweryDevice` persona): Ingredient Library → Hops →
+   a `[SEED]` hop product → **Use order** → the list shows with no handles or arrows; no Add/Edit
+   buttons anywhere on those pages.
+4. COVERAGE: extend the D68 section.
+
+Done when: as Stop 0 (ExUnit twice, compile clean, vitest/tsc/build clean, lint no new errors, your
+specs pass). Reply with commits, counts, the route list you opened for read, and LEAD notes.
