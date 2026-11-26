@@ -66,6 +66,8 @@ defmodule RockcutApiWeb.RecipeJSON do
   @doc "A version, everything on it, and `calc`."
   def version(v) do
     brand = v.recipe.brand
+    input = RockcutApi.Recipes.CalcInput.build(v)
+    inputs = Map.new(input.lines, &{&1.id, &1})
 
     %{
       id: v.id,
@@ -110,14 +112,14 @@ defmodule RockcutApiWeb.RecipeJSON do
       published_by: person(v.published_by),
       updated_at: v.updated_at,
       updated_by: person(v.updated_by),
-      lines: Enum.map(v.lines, &line/1),
+      lines: Enum.map(v.lines, &line(&1, Map.get(inputs, &1.id))),
       steps: Enum.map(v.steps, &step/1),
       salts: Enum.map(v.salts, &salt/1),
-      calc: Recipes.calc(v)
+      calc: RockcutApi.Recipes.Calc.calculate(input)
     }
   end
 
-  defp line(l) do
+  defp line(l, input) do
     %{
       id: l.id,
       section: l.section,
@@ -127,6 +129,8 @@ defmodule RockcutApiWeb.RecipeJSON do
           %{
             id: l.product.id,
             name: Products.display_name(l.product),
+            # Stop 3: the editor's line name (the maker has its own column).
+            short_name: Products.short_name(l.product),
             unit: l.product.unit,
             unit_label: Products.unit_label(l.product),
             form: l.product.form,
@@ -144,9 +148,52 @@ defmodule RockcutApiWeb.RecipeJSON do
       bittering: l.bittering,
       auto: l.auto,
       pitch_rate: l.pitch_rate,
-      preferred_lot_id: l.preferred_lot_id
+      preferred_lot_id: l.preferred_lot_id,
+      stats: stats(l, input)
     }
   end
+
+  # D68 §2.12 (Stop 3): the key stats beside a line, from its expected lot
+  # (else the product's standard): grain = maker, extract %, °L, °Lintner;
+  # hops = lots, alpha %; sugar and fruit = maker, sugar content; yeast =
+  # fermentation temperature. Data shown as stored, not calculated.
+  defp stats(l, input) do
+    input = input || %{}
+    expected = input[:expected]
+
+    %{
+      maker: l.product && l.product.manufacturer && l.product.manufacturer.name,
+      extract_pct: input[:extract_fgdb] || input[:extract_pct],
+      lovibond: input[:color_lovibond],
+      lintner: feature(l.product, "diastatic_power_lintner"),
+      alpha_pct: input[:alpha_pct],
+      brix: input[:brix],
+      brix_typical: input[:brix_typical] || false,
+      kind: input[:kind],
+      ferm_temp_f: feature_range(l.product, "ferm_temp_f"),
+      lots: expected && Enum.map(expected.lots, & &1.lot_number),
+      short: (expected && expected.short) || false,
+      preference: expected && expected.preference
+    }
+  end
+
+  defp feature(%{feature_values: values}, key) when is_list(values) do
+    case Enum.find(values, &(&1.feature_type.key == key)) do
+      %{value: %Decimal{} = v} -> v
+      _ -> nil
+    end
+  end
+
+  defp feature(_, _), do: nil
+
+  defp feature_range(%{feature_values: values}, key) when is_list(values) do
+    case Enum.find(values, &(&1.feature_type.key == key)) do
+      nil -> nil
+      v -> %{low: v.value, high: v.value_high}
+    end
+  end
+
+  defp feature_range(_, _), do: nil
 
   defp step(s) do
     %{

@@ -216,6 +216,30 @@ defmodule RockcutApiWeb.RecipesApiTest do
   end
 
   describe "a version" do
+    test "each line's key stats (§2.12): grain maker, extract, °L; hop lots and alpha; fruit Brix; yeast",
+         c do
+      v = version(c.p["brewer1"], c.b.published.id)
+      by = fn section -> Enum.filter(v["lines"], &(&1["section"] == section)) end
+      [pils, _] = by.("grist")
+
+      assert %{"maker" => "[TEST] Maker", "extract_pct" => 81.0, "lovibond" => 1.6} =
+               pils["stats"]
+
+      assert pils["stats"]["lots"] == ["[TEST] Sample Pilsner"]
+      magnum = hd(by.("hop_brew_day"))
+
+      assert %{
+               "alpha_pct" => 13.0,
+               "short" => false,
+               "lots" => ["[TEST] Sample Magnum T90 Pellet"]
+             } = magnum["stats"]
+
+      [fruit] = by.("sugar")
+      assert %{"brix" => 10.0, "brix_typical" => true, "kind" => "fruit"} = fruit["stats"]
+      [yeast] = by.("yeast")
+      assert yeast["stats"]["ferm_temp_f"] == nil
+    end
+
     test "lines by section and position, steps, salts and calc", c do
       v = version(c.p["brewer1"], c.a.published.id)
       assert v["label"] == "1.0" and v["status"] == "published"

@@ -257,7 +257,10 @@ defmodule RockcutApi.Recipes do
         recipe: [brand: :category, versions: []],
         lines:
           {from(l in Line, order_by: [l.section, l.position, l.id]),
-           [:ingredient, product: [:manufacturer, ingredient: :category]]},
+           [
+             :ingredient,
+             product: [:manufacturer, feature_values: :feature_type, ingredient: :category]
+           ]},
         steps: from(s in Step, order_by: [s.position, s.id]),
         salts: {from(s in Salt, order_by: s.id), [:ingredient]}
       ],
