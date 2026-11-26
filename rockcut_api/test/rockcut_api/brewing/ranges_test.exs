@@ -9,13 +9,10 @@ defmodule RockcutApi.Brewing.RangesTest do
     BatchLogEntry,
     Brand,
     BrewTurn,
-    IngredientLot,
-    MashStep,
-    Recipe,
-    RecipeIngredient,
-    RecipeProcessStep,
-    WaterProfile
+    IngredientLot
   }
+
+  alias RockcutApi.Recipes.{Line, Salt, Step, Version}
 
   @sg "must be a specific gravity between 0.950 and 1.200"
 
@@ -37,20 +34,25 @@ defmodule RockcutApi.Brewing.RangesTest do
     {BatchLogEntry, :ph, "0", "14", "-0.1", "14.1", "must be between 0 and 14"},
     {IngredientLot, :pack_size, "0.01", "10000", "0", "10000.5",
      "must be more than 0 and at most 10,000"},
-    {MashStep, :temperature, "32", "212", "31", "213", "must be between 32 and 212"},
-    {RecipeProcessStep, :temperature, "20", "212", "19", "213", "must be between 20 and 212"},
-    {Recipe, :batch_size, "0.01", "10000", "0", "10000.5",
-     "must be more than 0 and at most 10,000"},
-    {Recipe, :efficiency_target, "0", "100", "-1", "101", "must be between 0 and 100"},
-    {RecipeIngredient, :amount, "0.001", "1000000", "0", "1000001",
-     "must be more than 0 and at most 1,000,000"},
-    {WaterProfile, :calcium, "0", "2000", "-1", "2001", "must be between 0 and 2,000"},
-    {WaterProfile, :magnesium, "0", "2000", "-1", "2001", "must be between 0 and 2,000"},
-    {WaterProfile, :sodium, "0", "2000", "-1", "2001", "must be between 0 and 2,000"},
-    {WaterProfile, :sulfate, "0", "2000", "-1", "2001", "must be between 0 and 2,000"},
-    {WaterProfile, :chloride, "0", "2000", "-1", "2001", "must be between 0 and 2,000"},
-    {WaterProfile, :bicarbonate, "0", "2000", "-1", "2001", "must be between 0 and 2,000"},
-    {WaterProfile, :ph_target, "0", "14", "-1", "15", "must be between 0 and 14"}
+    # D68 §4.2–4.5 (Stop 1)
+    {Brand, :attenuation_typical_pct, "0", "150", "-0.1", "150.1", "must be between 0 and 150"},
+    {Brand, :knockout_temp_f, "32", "100", "31.9", "100.1", "must be between 32 and 100"},
+    {Brand, :whirlpool_min, "0", "600", "-1", "601", "must be between 0 and 600"},
+    {Version, :target_yield_bbl, "0.01", "100", "0", "100.01",
+     "must be more than 0 and at most 100"},
+    {Version, :mash_efficiency_pct, "0.1", "100", "0", "100.1",
+     "must be more than 0 and at most 100"},
+    {Version, :kettle_loss_bbl, "0", "20", "-0.01", "20.01", "must be between 0 and 20"},
+    {Version, :water_to_fermenter_bbl, "0", "20", "-0.01", "20.01", "must be between 0 and 20"},
+    {Version, :boil_min, "0", "600", "-1", "601", "must be between 0 and 600"},
+    {Version, :knockout_temp_f, "32", "212", "31.9", "212.1", "must be between 32 and 212"},
+    {Line, :amount, "0", "100000", "-0.0001", "100000.0001", "must be between 0 and 100,000"},
+    {Line, :minutes, "0", "600", "-0.1", "600.1", "must be between 0 and 600"},
+    {Line, :day, "0", "365", "-1", "366", "must be between 0 and 365"},
+    {Line, :pitch_rate, "0.1", "5", "0.09", "5.01", "must be between 0.1 and 5"},
+    {Step, :temp_f, "32", "212", "31.9", "212.1", "must be between 32 and 212"},
+    {Step, :minutes, "0", "600", "-0.1", "600.1", "must be between 0 and 600"},
+    {Salt, :mash_oz, "0", "1000", "-0.001", "1000.001", "must be between 0 and 1,000"}
   ]
 
   defp error(schema, field, value) do

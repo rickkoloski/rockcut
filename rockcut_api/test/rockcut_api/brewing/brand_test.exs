@@ -7,7 +7,8 @@ defmodule RockcutApi.Brewing.BrandTest do
   alias RockcutApi.Brewing.Brand
 
   test "a normal decimal casts" do
-    cs = Brand.changeset(%Brand{}, %{"name" => "Pale", "target_abv" => "5.25"})
+    # D68: a brand is in a category (Ale or Lager).
+    cs = Brand.changeset(%Brand{category_id: 1}, %{"name" => "Pale", "target_abv" => "5.25"})
     assert cs.valid?
     assert Decimal.equal?(Ecto.Changeset.get_change(cs, :target_abv), Decimal.new("5.25"))
   end
