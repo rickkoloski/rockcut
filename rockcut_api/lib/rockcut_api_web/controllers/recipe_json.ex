@@ -2,8 +2,11 @@ defmodule RockcutApiWeb.RecipeJSON do
   @moduledoc """
   D68 Stop 2: recipes, versions, lines, steps and salts as the API answers
   them. A version carries `calc` (spec §6.6, `Recipes.Calc`'s output),
-  `based_on` and `latest_published` (lead decisions 2: the UI says "Based on
-  1.0; 1.1 has been published since" when they differ).
+  `based_on` (the version it was copied from, a draft's name or "1.0"),
+  `based_on_published` (the nearest published version up that chain) and
+  `latest_published` (lead decisions 2, Stop 2 fixes 2: the UI says "Based
+  on 1.0; 1.1 has been published since" when `based_on_published` isn't
+  `latest_published`).
   """
   alias RockcutApi.Ingredients.Products
   alias RockcutApi.Recipes
@@ -38,6 +41,7 @@ defmodule RockcutApiWeb.RecipeJSON do
             id: v.id,
             name: v.name,
             based_on: ref(v.based_on),
+            based_on_published: ref(Recipes.based_on_published(v)),
             lock_version: v.lock_version,
             updated_at: v.updated_at,
             updated_by: person(v.updated_by)
@@ -88,6 +92,7 @@ defmodule RockcutApiWeb.RecipeJSON do
       major: v.major,
       minor: v.minor,
       based_on: ref(v.based_on),
+      based_on_published: ref(Recipes.based_on_published(v)),
       latest_published: ref(Recipes.in_use(v.recipe.versions)),
       lock_version: v.lock_version,
       target_yield_bbl: v.target_yield_bbl,

@@ -103,6 +103,27 @@ defmodule RockcutApi.Recipes do
       Enum.sort_by(published, &{&1.major, &1.minor}, :desc)
   end
 
+  @doc """
+  Stop 2 fixes (2): the nearest published version up the `based_on` chain
+  of `version` (itself excluded): a draft copied from a draft copied from
+  1.0 answers 1.0. nil when the chain reaches no published version (a
+  blank recipe, or a base since discarded). A draft is stale when this
+  isn't the recipe's latest published version.
+  """
+  def based_on_published(%Version{based_on_version_id: nil}), do: nil
+  def based_on_published(%Version{based_on_version_id: id}), do: nearest_published(id, 0)
+
+  defp nearest_published(_id, 100), do: nil
+
+  defp nearest_published(id, depth) do
+    case Repo.get(Version, id) do
+      nil -> nil
+      %Version{status: "published"} = v -> v
+      %Version{based_on_version_id: nil} -> nil
+      %Version{based_on_version_id: next} -> nearest_published(next, depth + 1)
+    end
+  end
+
   @doc "The latest published version among `versions`, or nil."
   def in_use(versions) do
     versions
