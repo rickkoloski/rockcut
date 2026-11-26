@@ -38,6 +38,5 @@
 
 - Matt's decisions from this session are all in the spec; the memory note `rockcut-d63-recipes-scoping`
   has the history. New standing rule: **Oxford comma** in all copy, specs and briefs.
-- Builder (w1:p4): `/clear`ed at the end of this session; after any `/clear`, rename it
-  (`herdr agent rename w1:p4 builder`). The lead pane is named `lead` (rename after `/clear` too).
+- Builder (w1:p4): `/clear`ed at the end of this session. Pane names survive `/clear`.
 - `fly` session expired this session; `! fly auth login` before any prod/DEV read.

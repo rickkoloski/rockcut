@@ -111,3 +111,130 @@ Spec §3 and §9 are updated.
 
 Done when: as Stop 0 (ExUnit twice, compile clean, vitest/tsc/build clean, lint no new errors, your
 specs pass). Reply with commits, counts, the route list you opened for read, and LEAD notes.
+
+---
+
+# Stop 1: data and `Recipes.Calc`
+
+2026-11-26 · lead. **Stop 0b reviewed** (`0d0bf55` … `03705b9`), accepted. Full local Playwright after
+Stop 0/0b: green (the first pass's two Gantt failures were seed dates across midnight; reseeded, the
+production chain reran 766/766).
+
+## Read first
+
+- **Spec:** §4 (all), §5 (all), §11, §14 A1, A3, A6. §2 decisions 19–33 for what the numbers mean.
+- **Plan:** "Shape" → "Calculations first, and alone" and "Data"; "Stops"; "Risks".
+- This brief covers **Stop 1 only**. The new API (controllers, routes, `[SEED]` recipes) is Stop 2.
+
+## Lead findings (checked 2026-11-26, so you needn't)
+
+- **`production/flags.ex` is unrelated.** Its "recipe version" is the sign-off *signature* format
+  (`@signature_version "v1"`), not brewing recipes. Nothing to change; the plan's risk is closed.
+- **Brewery settings** (`brewery_settings/settings.ex`): `ibu_equation_hold` and `ibu_equation_print`
+  (both `"rc_2026"`) become one `ibu_equation`, default `"modified_tinseth"`. There is no Ale/Lager
+  knockout in settings today; it starts life on `brand_categories`.
+- **`brew_turns.recipe_id`** is required in `BrewTurn.changeset`; `batch_log_entries` has no recipe
+  column (leave it alone).
+- **Formulas:** `formula_catalog.ex` `est_og` / `est_ibu` take `recipe_id`. The only UI caller is the old
+  `useRecipeEstimates` / `recipeEstimates.ts` (D60's grain Est. OG is a different call: check, don't
+  assume).
+- **Old recipe UI that breaks when the tables go:** `pages/recipes/*`, the `App.tsx` route ~287,
+  `BrandDetail` (recipe list, estimates, `RecipeFormDialog`), `BreweryDashboard` (Recent Recipes card
+  and the Recipes count), `BatchDetail` (Recipe column), `BrewTurnDialog` (Recipe select),
+  `useRecipeEstimates`, `lib/recipeEstimates*`, `Recipe` in `lib/types.ts`, `inventory.ts` /
+  `GrainLotDialog` (recipe lot picker), and the T9 spec `tests/regression/brewery/recipe_sort_order.spec.ts`.
+
+## Lead decisions for this stop
+
+1. **Retire the old recipe code now, API and UI**, not in Stop 3: once the tables drop, the old pages
+   can't work and the suites must stay green. Remove the old schemas, context functions, controllers,
+   routes, pages, dialogs, hooks, estimates, their unit tests, and the T9 spec. `BrandDetail` loses its
+   recipe list for now; `BreweryDashboard` loses the Recent Recipes card and the Recipes count. Leave
+   the nav label "Brands & Recipes" as is (Stop 3 adds Brewery → Recipes). Note in COVERAGE that the
+   4084 lint errors go with them; tell me the new lint count.
+2. **Brew turns:** `recipe_id` → `recipe_version_id`, **nullable** until D66. `BrewTurnDialog` drops its
+   Recipe select; `BatchDetail` drops the Recipe column. No other brew-turn change.
+3. **Ale / Lager backfill:** the migration puts **every existing brand in Ale**. The import (Stop 5)
+   places the 19 recipes' brands by the yeast rule and sets their templates, so at release every brand
+   is placed as the spec says. No brand-name matching in a migration.
+4. **est_og / est_ibu:** take `recipe_version_id` and return `Recipes.Calc`'s OG (°P) and default-equation
+   IBU (DR-2). Keep the "not found" sentence from Stop 0 (now "Recipe version not found").
+5. **Settings UI:** `BrewerySettingsPage` shows one **IBU equation** select instead of two, and the new
+   numbers (mash rest / vorlauf / lauter minutes, slurry cell count, slurry density) wherever the page
+   already lists numbers. Nothing else on that page.
+
+## Where and how
+
+As Stop 0 (branch `d68-recipes`, small commits staged by name, the `Co-Authored-By` line, no push /
+merge / rebase / stash / branch switch, format only files you touch, no token printing, Oxford comma).
+Plus:
+- **Migrations:** this stop has them. **Ask me before you migrate the dev database**; I'll stop the API
+  and restart it after. Test DB: as you like.
+- **Local-only files:** never open, copy, or quote `docs/current_work/reference/`. The fixtures use
+  made-up recipes and the spec's published check numbers only.
+
+## Do
+
+1. **Migrations** (plan "Data"):
+   - **M1:** refuse with a sentence naming the table if any of `recipe_ingredients`, `mash_steps`,
+     `recipe_process_steps`, `water_profiles`, `recipes`, or `brew_turns` (with a recipe) has rows; drop
+     the old tables; `brew_turns.recipe_version_id` (nullable); create `recipes`, `recipe_versions`,
+     `recipe_lines`, `recipe_steps`, `recipe_salts` (spec §4.1–4.4). DB checks: section and use values;
+     bittering only on a `hop_brew_day` Boil line; at most one bittering line per version (partial
+     unique index); unique (recipe, major, minor); draft names unique within a recipe (published
+     versions have none); recipe names unique within a brand (case-insensitive, like D65 products).
+   - **M2:** brand fields (attenuation low / typical / high, knockout override, whirlpool and hop stand
+     minute overrides, `process_template_id`), `brand_categories` (Ale 68 °F, Lager 53 °F),
+     `brands.category_id` (all → Ale, then required).
+   - **M3:** settings: `ibu_equation` (copy nothing; set `modified_tinseth`), drop the two D63 columns;
+     mash rest 45, vorlauf 15, lauter 90 (0–600); slurry cell count 1.0 (0.1–10, billion cells/mL);
+     slurry density 8.8 (8.0–10.0, lb/gal).
+   - Each migration rolls back cleanly on an empty DB (`mix ecto.rollback --step 3` then migrate). Say
+     you ran it.
+2. **Schemas and changesets** for the new tables and fields, with `Brewing.Ranges` style checks
+   (attenuation may exceed 100; amounts ≥ 0; `.`-only decimals as elsewhere), `lock_version` on
+   versions, and the publish numbering rule as a context function inside `BEGIN IMMEDIATE` (no route
+   yet; ExUnit with two concurrent publishes taking different numbers).
+3. **`Recipes.Calc`** (pure; no Repo) and **`Recipes.CalcInput`** (builds Calc's map from the DB):
+   - Every number in spec §5: volumes (§5.1), extract, OG, preboil gravity, eOG, FG, ABV (§5.2), the
+     three IBUs per line and in total plus the bittering suggestion (§5.3), SRM (§5.4), ions (§5.5),
+     yeast cells / slurry volume / slurry lb (§5.6), auto process-aid amounts (§5.10), and unit
+     conversion (§5.9). Document the output map's keys in the moduledoc; Stop 2 serves it as `calc`.
+   - `CalcInput`: a lot's own FGDB / moisture over the product's standard specs; hop alpha from the
+     first use-order lot with stock, spilling into the next with a weighted alpha, "short" when none is
+     left; grain: oldest received lot with stock; a line's **lot preference** wins while it has stock,
+     else back to use order with a flag saying so (A6). Read-only: no lot is reserved or moved.
+   - **Fixtures, worked by hand, not by running Calc:** the spec's published checks (7 bbl chain 7.50 /
+     7.71 / 0.29 / 8.00 / 8.34; ABV 21.44 / 2.5 → 10.63 %, 12.45 / 2.4 → 5.36 %; the °P cubic both ways;
+     Malowicki 0.673 at 202 °F and 0.174 at 170 °F), plus two **made-up** recipes (call them A and B;
+     A: single infusion, boil hops only, one kettle sugar; B: three-step mash, whirlpool and hop stand,
+     a fermenter fruit, an auto Whirlfloc and Clarity Ferm, a bittering line). Show the arithmetic in the
+     test's comments so I can check it. These two become Stop 2's `[SEED]` recipes, so keep their
+     values in one fixture module.
+   - The local `:workbook` check (plan) is a test tagged `:workbook`, excluded by default, that reads
+     `docs/current_work/reference/d68_recipes_import.json` **only if it exists** and is skipped
+     otherwise. Write it against the import file's shape as you'd expect it (Stop 5 makes the file);
+     don't open the reference folder.
+4. **Retire the old recipe code** (decision 1 and 2) and update every list that names old routes:
+   `authz_parity/brewing_test.exs`, `device_route_matrix_test.exs`, `wrong_type_ids_sweep_test.exs`,
+   `param_ids.ex`, `missing_parent_test.exs`, `Seeds.Synthetic` (cleanup ~314–341, ~970), the
+   `Inventory` lot-delete refusal ("A recipe uses this lot") and lot picker label. A lot delete is now
+   refused when a **recipe line prefers** it (sentence: "A recipe prefers this lot"). ExUnit for that.
+5. **Settings** (decision 5): validation, the page, its existing tests updated.
+6. **COVERAGE:** extend the D68 section (each item → its test).
+
+## Not in Stop 1
+
+Controllers and routes for the new tables, `brew_log`, `[SEED]` recipes in `Seeds.Synthetic`, Authz
+`:recipes` (Stop 2); the editor, brand fields and categories in the UI (Stop 3); Brew Log (Stop 4);
+import (Stop 5).
+
+## Done when
+
+- `mix test` twice (note seeds), `MIX_ENV=test mix compile --warnings-as-errors --force` clean,
+  `mix hex.audit` clean.
+- vitest, `tsc -p tsconfig.app.json`, `vite build` clean; `pnpm lint`: say the count (expected to drop).
+- The Playwright specs you touched pass locally (settings page, brand page, dashboard, batch page);
+  **I run the full suite**.
+- **Reply with:** commits; test counts before and after; the Calc output keys; item → test; any spec
+  reading you had to choose (formula detail, rounding, units) as `LEAD:` notes, never silently.
