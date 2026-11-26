@@ -388,3 +388,92 @@ item → test, and `LEAD:` notes.
 4. COVERAGE rows.
 
 Done when: as Stop 2 (gates, `brewer` spec). Reply with commits and counts.
+
+---
+
+# Stop 3: the recipe editor
+
+2026-11-26 · lead. **Stop 2 accepted** with its fixes (`f04a452`, `f5959b2`, `11a6702`). Full local
+Playwright on Stop 2: see my prompt.
+
+## Read first
+
+- **Spec:** §2 decisions 4, 6–18, 20 (the editor's behavior), §6 (all), §9, §13 "Editor", "Versions",
+  "Brands and settings", "Refusals".
+- **Plan:** "Shape" → "Editor".
+- **The mockup:** `docs/current_work/reference/recipe_editor_mockup.html` (local only, git-excluded).
+  **You may open it in a browser** (Playwright MCP, `file://`) to see the layout and behavior. Its data
+  is a real Rockcut recipe: **never copy any of its names, amounts, or numbers** into code, tests,
+  fixtures, commits, or your reply. Build from its behavior, not its code. Use `[SEED]` A and B for
+  every test.
+- This brief covers **Stop 3 only**. The Brew Log page is Stop 4 (the editor's **Show Brew Log**
+  button can open `/recipes/:id/versions/:vid/brew-log?turn=1` as a placeholder route that says "Brew
+  Log comes next" until then).
+
+## Lead decisions for this stop
+
+1. **Nav:** Brewery → **Recipes** (`/recipes`) after Production. The brewhouse device gets it
+   (`DEVICE_PAGES`), read-only. The top-level "Brands & Recipes" label becomes **"Brands"**.
+2. **Recipe list** (`/recipes`): grouped by brand (name, version in use, a draft badge with the count,
+   last changed), a filter for retired recipes (hidden by default), **New recipe** (inline, no dialog
+   over another screen: a bar or a small page asking brand, blank or from a version, and the name with
+   the §14 A5 default). A brand's page lists its recipes and links to them.
+   `BreweryDashboard` gets back a Recipes count linking to `/recipes`.
+3. **Editor route:** `/recipes/:id` (latest published; a never-published recipe: its draft) and
+   `/recipes/:id/versions/:vid`. The version picker changes the URL.
+4. **One `RecipeGrid`** with a per-section config (columns, catalog, units, defaults), as the plan says.
+   Every section uses it. Reorder uses the shared `components/dnd` layer (drag handle, ▲/▼, Alt+↑/↓),
+   like `OrderedList`.
+5. **`lib/amountExpr.ts`** must agree with the API parser on every case in its moduledoc table: a
+   Vitest table test with the same cases. The client shows the parsed value at once (and the red
+   sentence on a bad entry, without saving); the server's answer wins.
+6. **Save queue:** one write in flight per draft; later commits queue and send with the newest
+   `lock_version`. A 409 shows the server's sentence in a bar, replaces the draft with the one in the
+   409 body, and keeps no queued writes. A failed save (network) keeps the cell and says "Not saved.
+   Retry" with Retry.
+
+## Do
+
+1. **Pages and nav** (decisions 1–3), with the device read-only (no editable cells, no Publish / New
+   draft / New recipe, no handles or arrows; buttons hidden, not disabled).
+2. **The editor** (§6.2–6.6 and decisions 6–18, 20): title bar (name, draft name and "based on",
+   or "Version x.y"; Show Brew Log; Publish or New draft, each an inline bar); summary bar (Brand and
+   This recipe lines, gold outside tolerance, the IBU pull-down for viewing only); the top bar (Volumes
+   | Process values | Mash) folding as one; Grist, Sugar and fruit, Hops brew day, Hops dry hop,
+   Process aids, Spices, Yeast, Water (salts as rows for every water-salt ingredient, ions beside);
+   chevrons with one-line folded summaries; the bittering row under the bittering hop with **Use x lb**;
+   the key-stat columns (§2.12); the yield scale bar (§6.5); ✕ with a 10-second Undo; "Based on 1.0;
+   1.1 has been published since" from `based_on_published` / `latest_published`; number display
+   (§2.18, decimal-aligned); keyboard (§2.10). Every number on screen comes from `calc`; no math in
+   the UI except the amount preview.
+3. **Brand page:** the new fields (attenuation low / typical / high, knockout override, whirlpool and
+   hop stand overrides, default process template, Ale / Lager), editable by Brewery members.
+   **Brewery settings page:** an "Ale and Lager" section with the two knockout defaults (managers;
+   view for others and the device).
+4. **Retire** whatever of the old recipe UI is left (Stop 1 took most of it), and `pages/Recipes.tsx`
+   (the unrouted demo) if nothing uses it.
+5. **Playwright** (new `tests/regression/recipes/`), every screen **reached by tapping through** from
+   the nav, never by URL (except the device's URL-goes-Home refusal): all of §13 "Editor" and
+   "Versions" on `[SEED]` A and B (use `[TEST-TEMP]` copies made through the app when a test changes a
+   recipe, so A and B stay as seeded; delete them after by exact id); "Brands and settings" (restore
+   what you change); "Refusals" (brewhouse device sees and has no edit controls; `bartender1`,
+   `office1`, a Taproom device: no Recipes nav, URL goes Home); two people on one draft (two browser
+   contexts: the second's stale save shows the sentence and the current draft); 360 px (every section
+   reachable, no page sideways scroll); a slow-network save (throttled: the indicator, then saved).
+   Put them in a project that runs with the `ingredients` chain if they touch lots, otherwise
+   `chromium`; say which and why.
+6. **Vitest:** `amountExpr` table; the save queue (one in flight, 409 drops the queue); number display
+   (2-decimal volumes, 1-decimal efficiency, lb at least 1 decimal and more when typed).
+7. **COVERAGE:** the Stop 3 section; mark which §13 scenarios are covered and by which test.
+
+## Not in Stop 3
+
+The Brew Log page and print layout (Stop 4); the import (Stop 5); any batch screen (D67/D66).
+
+## Done when
+
+As Stop 2 (gates incl. `tsc` e2e, lint: say the count; it should not rise). Your new specs pass five
+times in a row locally (`--repeat-each 5`), and the two-person and slow-network specs ten. Ask me
+before any dev-DB migration (none expected). **Reply with:** commits, counts, the §13 scenario →
+test table, screenshots at 360 px and desktop of A's editor (save them under
+`/private/tmp/claude-501/` and give the paths), and `LEAD:` notes.
