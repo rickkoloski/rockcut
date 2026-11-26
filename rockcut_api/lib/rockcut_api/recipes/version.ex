@@ -38,6 +38,8 @@ defmodule RockcutApi.Recipes.Version do
     belongs_to :recipe, RockcutApi.Recipes.Recipe
     belongs_to :based_on, __MODULE__, foreign_key: :based_on_version_id
     belongs_to :published_by, RockcutApi.Accounts.User
+    # D68 Stop 2: who last changed it ("last changed by").
+    belongs_to :updated_by, RockcutApi.Accounts.User
     has_many :lines, RockcutApi.Recipes.Line
     has_many :steps, RockcutApi.Recipes.Step
     has_many :salts, RockcutApi.Recipes.Salt
