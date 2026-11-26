@@ -47,8 +47,10 @@ defmodule RockcutApi.Recipes.Calc do
       `shrink` (the ratio), `shrinkage` (hot − cold), `end_of_boil` (hot),
       `preboil` (hot), `evaporation_bbl_per_hr`.
     * `gravity` (°P): `og`, `preboil`, `eog`, `fg`, `end_of_boil` (grain and
-      Kettle sugars at knockout: the IBU gravity), and `og_sg`, `preboil_sg`,
-      `eog_sg`, `fg_sg`.
+      Kettle sugars at knockout: the IBU gravity), `og_kettle` (the wort at
+      knockout before any water to fermenter: the gravity the hops boil in,
+      RC 2026's OG; equal to `og` without water), and `og_sg`, `preboil_sg`,
+      `eog_sg`, `fg_sg`, `og_kettle_sg`.
     * `attenuation_pct` (the brand's typical), `abv` (%).
     * `ibu`: `rc_2026`, `tinseth`, `modified_tinseth`, `equation` (the
       Brewery settings default) and `default` (that equation's value).
@@ -117,6 +119,7 @@ defmodule RockcutApi.Recipes.Calc do
         Map.merge(grav, %{
           fg: fg,
           og_sg: sg(grav.og),
+          og_kettle_sg: sg(grav.og_kettle),
           preboil_sg: sg(grav.preboil),
           eog_sg: sg(grav.eog),
           fg_sg: fg && sg(fg)
@@ -278,6 +281,7 @@ defmodule RockcutApi.Recipes.Calc do
 
     %{
       og: ratio(wort_extract, wort_lb + water_lb, p_knockout),
+      og_kettle: p_knockout,
       eog: ratio(wort_extract + added_extract, wort_lb + water_lb + added_lb, p_knockout),
       preboil: plato_of(grain, vol.preboil * @gal_per_bbl),
       end_of_boil: plato_of(kettle, knockout_gal)
@@ -373,7 +377,7 @@ defmodule RockcutApi.Recipes.Calc do
               min(l.minutes || 0, v.boil_min),
               vol.end_of_boil,
               s.evaporation_bbl_per_hr,
-              sg(grav.og),
+              sg(grav.og_kettle),
               pellet
             ),
           else: 0.0
@@ -391,7 +395,8 @@ defmodule RockcutApi.Recipes.Calc do
   @doc """
   RC 2026, the workbook's (D68 Stop 1 fixes, read from the workbook by the
   lead): one boil hop's IBU for `lb` at `alpha` (a fraction), `t` boil
-  minutes, `v` the hot end-of-boil bbl, `evap` bbl/hr, `og_sg` and the pellet
+  minutes, `v` the hot end-of-boil bbl, `evap` bbl/hr, `og_sg` (the kettle's,
+  undiluted: `og_kettle_sg`) and the pellet
   factor `pellet` (1 for whole cone). The whole SG is scaled by volume and
   averaged with OG: G = ½ × OG_SG × (1 + V ÷ (V + evap × t ÷ 60));
   util = P × (1 − e^(−0.04t)) ÷ 4.15 × 1.65 × 0.000125^(G − 1);

@@ -103,6 +103,8 @@ defmodule RockcutApi.Recipes.CalcTest do
       # ABV = 3.875555 × SG(2.613288) 1.010207 ÷ 0.794 = 4.930870
       assert_in_delta c.gravity.og, 11.878581, @d
       assert_in_delta c.gravity.og_sg, 1.047859, @d
+      # No water to fermenter: the kettle OG is the OG.
+      assert c.gravity.og_kettle == c.gravity.og
       assert_in_delta c.gravity.preboil, 10.370812, @d
       assert_in_delta c.gravity.eog, 11.878581, @d
       assert_in_delta c.gravity.fg, 2.613288, @d
@@ -226,26 +228,31 @@ defmodule RockcutApi.Recipes.CalcTest do
       #   gravity at addition 1.043321 − (1.043321 − 1.039998) × 60/90 = 1.041106,
       #   average (1.041106 + 1.043321) ÷ 2 = 1.042214
       #   Tinseth U 0.272122 × 0.973333 → 17.080487
-      #   RC (OG SG of the diluted 10.517038 °P = 1.042172):
-      #     G = ½ × 1.042172 × (1 + 7.792183 ÷ (7.792183 + 0.23)) = 1.027232
-      #     util = 1.1 × 0.219104 × 1.65 × 0.000125^0.027232 = 0.311341
-      #     IBU = 7489 × 16 × 0.13 × 0.311341 ÷ (7.792183 × 31) × 0.973333 = 19.541813
+      #   RC (the kettle OG, undiluted: 10.793211 °P, SG 1.043321; the water
+      #   dilutes the IBU once, after):
+      #     G = ½ × 1.043321 × (1 + 7.792183 ÷ (7.792183 + 0.23)) = 1.028365
+      #     util = 1.1 × 0.219104 × 1.65 × 0.000125^0.028365 = 0.308188
+      #     IBU = 7489 × 16 × 0.13 × 0.308188 ÷ (7.792183 × 31) = 19.873865
+      #         × 0.973333 = 19.343896
       #   Modified t = 0.673125 × 60 + 12.570217 = 52.957693, U 0.263288 → 16.526023
       # Citra Cryo 1.5 lb 24 % whirlpool: mg/L 178.580594, gravity 1.043321,
       #   t 12.570217, U 0.117092 (pellet factor) → 20.352703; RC and Tinseth 0
       # Mosaic whole leaf 2 lb 12 % hop stand: mg/L 119.053729, t 6.972183,
       #   U 0.065558 (no pellet factor) → 7.596776
-      # Modified total 44.475503; Tinseth 17.080487; RC 19.541813
+      # Modified total 44.475503; Tinseth 17.080487; RC 19.343896
       lines = Map.new(c.lines, &{&1.id, &1.ibu})
       assert_in_delta lines[4].tinseth, 17.080487, @d
-      assert_in_delta lines[4].rc_2026, 19.541813, @d
+      assert_in_delta lines[4].rc_2026, 19.343896, @d
       assert_in_delta lines[4].modified_tinseth, 16.526023, @d
       assert_in_delta lines[5].modified_tinseth, 20.352703, @d
       assert lines[5].tinseth == 0.0 and lines[5].rc_2026 == 0.0
       assert_in_delta lines[6].modified_tinseth, 7.596776, @d
       assert_in_delta c.ibu.modified_tinseth, 44.475503, @d
       assert_in_delta c.ibu.tinseth, 17.080487, @d
-      assert_in_delta c.ibu.rc_2026, 19.541813, @d
+      assert_in_delta c.ibu.rc_2026, 19.343896, @d
+      # The kettle OG, before the water: RC's gravity.
+      assert_in_delta c.gravity.og_kettle, 10.793211, @d
+      assert_in_delta c.gravity.og_kettle_sg, 1.043321, @d
       assert c.hop_stand
       # The dry hop has no IBU.
       assert Enum.find(c.lines, &(&1.id == 7)).ibu == nil
