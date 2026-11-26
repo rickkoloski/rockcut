@@ -281,7 +281,8 @@ test.describe('bartender1 (Taproom employee)', () => {
   })
 })
 
-test('E8: breweryDevice and bartender1 get 403 on every hop route, reads and writes', async () => {
+// D68 Stop 0b (Matt): the brewhouse device reads (200) and writes nothing (403).
+test('E8: bartender1 gets 403 on every hop route; breweryDevice reads them and gets 403 on every write', async () => {
   // Reads name a seeded hop (Galaxy); writes name a [TEST-TEMP] one, so a
   // gate that let one through could never change the real cooler data.
   const galaxy = await seeded('Lupulin Exchange Galaxy T90 Pellet')
@@ -314,7 +315,7 @@ test('E8: breweryDevice and bartender1 get 403 on every hop route, reads and wri
     const api = await apiAs(who)
     for (const [method, path, data] of calls) {
       const res = await api.fetch(path, { method, data })
-      expect(res.status(), `${who} ${method} ${path}`).toBe(403)
+      expect(res.status(), `${who} ${method} ${path}`).toBe(who === 'breweryDevice' && method === 'GET' ? 200 : 403)
     }
   }
   const after = (await (await brewer.get(`/api/ingredient_products/${temp.id}`)).json()).data as { on_hand: string; origin: string }

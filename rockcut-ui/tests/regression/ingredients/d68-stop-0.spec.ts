@@ -178,3 +178,60 @@ test.describe('item 5: Edit offer waits for its Pack list', () => {
     await expect(d).toHaveCount(0)
   })
 })
+
+// D68 Stop 0b (Matt): the brewhouse device sees the Ingredient Library, view
+// only. Tapped through from its home screen; the hop reference seed (Citra)
+// is read, nothing is written. No staff code is asked.
+test.describe('Stop 0b: the brewhouse device', () => {
+  test.use({ storageState: authFile('breweryDevice') })
+
+  const absent = async (page: Page, testIds: string[], names: string[] = []) => {
+    for (const id of testIds) await expect(page.getByTestId(id), id).toHaveCount(0)
+    for (const name of names) await expect(page.getByRole('button', { name, exact: true }), name).toHaveCount(0)
+  }
+
+  test('Ingredient Library → Hops → a Citra product → Use order: the list shows with no handles or arrows; no Add or Edit anywhere', async ({ page }) => {
+    await library(page, /^Hops$/)
+    await expect(page.getByTestId('acting-code-dialog')).toHaveCount(0)
+    await absent(page, ['ingredients-add-button'], ['Ingredient settings'])
+    await expect(page.getByTestId('ingredients-purchasing')).toBeVisible()
+
+    await openProduct(page, 'hop', 'Citra')
+    await expect(page.getByTestId('product-lots')).toBeVisible()
+    await absent(
+      page,
+      ['product-record-movement', 'product-count', 'product-pitch', 'product-add-lot', 'product-edit', 'product-minimum-edit', 'product-add-offer'],
+      ['Edit hop product', 'Delete hop product', 'Edit offer', 'Edit'],
+    )
+    await expect(page.locator('[data-testid^="offer-add-price-"]')).toHaveCount(0)
+    // A lot row opens no dialog.
+    await page.locator('[data-testid^="lot-row-"]').first().click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    await page.getByTestId('product-use-order').click()
+    await expect(page).toHaveURL(/\/ingredients\/\d+#use-order$/)
+    const section = page.getByTestId('use-order')
+    await expect(section.locator('[data-testid^="use-order-place-"]').first()).toBeVisible()
+    await expect(section.locator('[data-testid*="-handle-"], [data-testid*="-up-"], [data-testid*="-down-"]')).toHaveCount(0)
+    await absent(page, ['ingredient-delete', 'grain-add-product'], ['Edit Ingredient', 'Add Lot'])
+  })
+
+  test('Purchasing is view only: no New order, Start an order, New contract, Receive or Edit', async ({ page }) => {
+    await library(page, /^Grains$/)
+    await page.getByTestId('ingredients-purchasing').click()
+    await expect(page).toHaveURL(/\/ingredients\/orders$/)
+    await expect(page.getByTestId('purchasing-tabs')).toBeVisible()
+    await absent(page, ['orders-new'])
+    for (const [tab, url, gone] of [
+      ['Contracts', /contracts/, 'contracts-new'],
+      ['To order', /to-order/, 'to-order-start'],
+      ['Totals', /totals/, 'orders-new'],
+    ] as const) {
+      await page.getByTestId('purchasing-tabs').getByRole('tab', { name: tab }).click()
+      await expect(page).toHaveURL(url)
+      await expect(page.getByTestId('device-not-available')).toHaveCount(0)
+      await absent(page, [gone])
+    }
+    await expect(page.locator('[data-testid^="contract-"][data-testid$="-edit"]')).toHaveCount(0)
+  })
+})

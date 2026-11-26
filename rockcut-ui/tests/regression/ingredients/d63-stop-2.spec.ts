@@ -520,12 +520,13 @@ test.describe('two brewers, and a slow or broken network', () => {
   })
 })
 
-test('office1 and the brewhouse device: 403 reading and reordering, through the API', async () => {
+// D68 Stop 0b (Matt): the brewhouse device reads the use order; no device reorders.
+test('office1 and the Taproom device: 403 reading and reordering; the brewhouse device reads, 403 reordering', async () => {
   const hop = await makeHop('who')
   const [list] = await listsOf(hop.id)
   for (const who of ['office1', 'breweryDevice', 'taproomDevice'] as PersonaKey[]) {
     const api = await apiAs(who)
-    expect((await api.get('/api/hop_use_lists', { params: { ingredient_id: hop.id } })).status(), who).toBe(403)
+    expect((await api.get('/api/hop_use_lists', { params: { ingredient_id: hop.id } })).status(), who).toBe(who === 'breweryDevice' ? 200 : 403)
     expect((await api.put('/api/hop_use_lists/order', { data: { ingredient_id: hop.id, form: list.form, lot_ids: ids(hop), version: list.version } })).status(), who).toBe(403)
   }
   for (const who of ['breweryMgr', 'owner'] as PersonaKey[]) await putOrder(hop.id, [...ids(hop)].reverse(), who)

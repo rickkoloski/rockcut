@@ -1689,3 +1689,16 @@ Spec `docs/current_work/specs/d68_recipes_spec.md`; plan `docs/current_work/plan
 | 6 a deleted product's page says "Product not found" (grain and hop) | S0 "item 6: a … product's page says…" (2) **(revert)** |
 | 7 `d63-stop-2` clean-up: an explicit 180 s limit on its `afterAll` | the whole file locally (33 with `d63-fix-2` and S0) |
 | 7 P26 waits for the move's POST answer and the snack, not the prompt closing | `production/steps` P26 **(revert**: with the move slowed by 1.5 s, the old test fails and the new one passes**)**; 5 runs |
+
+**Stop 0b (the brewhouse device sees ingredients, Matt)**
+
+| Item | Coverage |
+|---|---|
+| Brewhouse device: `:read` on `:ingredients`, `:contracts`, `:yeast_settings`, and saving its own `ingredients` board settings; never `:write`/`:manage`; a Taproom or Office device none of it | ExUnit `authz_device_test` "D68 Stop 0b ingredients" (2), `authz_contracts_test`, `authz_yeast_settings_test` **(revert** of `Authz.Device` and the router**)** |
+| Every ingredient, brink, Strain Type and purchasing GET answers the brewhouse device 2xx (real rows); a Taproom device gets the `:brewery` plug's 403; people unchanged | ExUnit `device_route_matrix_test` `@brewery_device_ingredient_reads` (3 tests) **(revert)** |
+| Every write (everything in `@denied`) is the router gate's 403 for the brewhouse device too, with a staff code or without | ExUnit `device_route_matrix_test` "every denied route, the ingredient writes among them…" |
+| Older device refusals now read-allowed, write-refused | ExUnit `ingredients_api_test`, `purchasing_api_test`, `d64_stop1_test`, `d64_stop2_test`, `d63_use_order_test`; Playwright `refusals` R2 (with `taproomDevice` 403 on all), `hops-edges` E8, `d63-stop-2` "office1 and the Taproom device…", `d65-stop2` "…breweryDevice on every write" |
+| Tapped through as `breweryDevice`: Ingredient Library → Hops → a Citra product → Use order; the list shows with no handles or arrows; no Add, Edit, Delete, Record movement, Count, Add lot, Add offer, Add price, minimum Change; a lot row opens nothing; no staff code asked | S0 "Stop 0b: … Use order…" **(revert** of the pages**)** |
+| Purchasing view only: no New order, New contract, Start an order (or its checkboxes), Receive/Edit/Cancel order | S0 "Stop 0b: Purchasing is view only…" **(revert)** |
+| Brinks: Actions shows History only; no Yeast settings gear | not covered by a test (code only) |
+| `/ingredients/categories` and `/ingredients/companies` on the device: "Not available on a shared device" | not covered by a test (code only) |
