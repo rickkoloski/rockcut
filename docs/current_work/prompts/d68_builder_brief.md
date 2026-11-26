@@ -477,3 +477,80 @@ times in a row locally (`--repeat-each 5`), and the two-person and slow-network 
 before any dev-DB migration (none expected). **Reply with:** commits, counts, the §13 scenario →
 test table, screenshots at 360 px and desktop of A's editor (save them under
 `/private/tmp/claude-501/` and give the paths), and `LEAD:` notes.
+
+---
+
+# Stop 4: the Brew Log (and Stop 3 carry-ins)
+
+2026-11-26 · lead. **Stop 3 accepted** (`8d4dcf9` … `6a43c9f`; LEAD notes 1–11 accepted). Your context
+was cleared before this stop: everything you need is in this section and the files it names.
+
+## Where things are
+
+- Branch `d68-recipes` in `~/src/rockcut`; Stops 0–3 done (this file, sections above, for history).
+- API: `lib/rockcut_api/recipes.ex`, `recipes/{calc,calc_input,brew_log,samples,…}.ex`;
+  `GET /api/recipe_versions/:id/brew_log?turn=1..3` already returns everything the sheet prints
+  (Stop 2): header, salts with ions, grist with expected lots, additions, hops, kettle fill rows, brew
+  steps with targets as display strings, and a draft's name and base.
+- UI: the editor under `rockcut-ui/src/pages/recipes/` (Stop 3); **Show Brew Log** opens the placeholder
+  route `/recipes/:id/versions/:vid/brew-log?turn=` ("Brew Log comes next").
+- Tests: Playwright project `recipes` (`tests/regression/recipes/`), one worker after `ingredients`.
+  `[SEED]` recipes A ("[SEED] Sample Trail Pale") and B (three-step mash, whirlpool and hop stand).
+- Rules as before: small commits staged by name with the `Co-Authored-By` line; no push / merge /
+  rebase / stash / branch switch / `git checkout`; format only files you touch; never print tokens;
+  Oxford comma; ask me before a dev-DB migration or server restart.
+
+## Read first
+
+- **Spec** `docs/current_work/specs/d68_recipes_spec.md`: §2 decisions 34–37, §7 (all), §13 "Brew Log".
+- **Plan** `docs/current_work/planning/d68_recipes_plan.md`: "Brew Log".
+- **The mockup's Brew Log, layout B:** `docs/current_work/reference/recipe_editor_mockup.html` (local
+  only). As in Stop 3: serve only that folder on 127.0.0.1 briefly to look, delete any screenshots or
+  snapshots after, and **never copy its names, amounts, or numbers** anywhere.
+
+## Do
+
+1. **The Brew Log page** at the existing route: renders the `brew_log` answer as layout B (§2.35–36):
+   left 57 % (header, salts with Water ppm beside them, grist, kettle / fermenter additions, hops,
+   notes), right 43 % (kettle fill readings with the four equal columns G-pH, G-grav, K-pH, K-grav, and
+   the brew steps: bold time rows at the left, indented reading rows, targets at the right, split boxes
+   for gravity / pH). No column headers on the steps. Blank boxes stay blank. No math in the UI.
+   - A turn picker (1–3) and a version picker (default: the one the editor had open); the header says
+     the turn, and a draft prints its name and "based on x.y".
+   - **Print:** `@page { size: letter portrait; margin: 0.5in }`; a Print button; the app chrome
+     (nav, top bar, pickers) hidden in print.
+   - **Fit to one page** (§2.34, plan): on load and before print (`beforeprint`), shrink row height
+     from 24 px toward 14 px, then shrink text per cell, never wrapping, until the sheet fits one
+     Letter page. Put the fit logic in a pure function with Vitest where you can.
+   - Reached from the editor's **Show Brew Log** (new tab is fine), from the recipe list (a row
+     action), and on the brewhouse device (it can view and print).
+2. **Stop 3 carry-ins** (lead's look at your screenshots):
+   a. **Inherited values aren't blank:** Knockout temp, Whirlpool rest, and Hop stand rest show the
+      value in effect, greyed, with where it comes from ("68 · Ale", "20 · settings") when the version
+      doesn't override it; typing sets the override, clearing returns to inherited.
+   b. **Hop Lot column** is cut off at desktop width: give it room or ellipsis with the full text on
+      hover/focus.
+   c. **Yeast row:** the slurry lb (36.5 on A) sits between columns; pitch rate (M cells/mL/°P) and
+      ferm temp are empty. Align each value under its header and show pitch rate (the line's, else
+      the settings' default, greyed) and ferm temp from the product.
+   d. **360 px summary bar:** only OG, eOG, and FG show; IBU, ABV, SRM, attenuation, and yield must
+      wrap onto further rows, not hide.
+   e. **Brewery settings** page: drop "Recipes start using these in an upcoming release."
+   f. **Water:** list **active** water-salt ingredients only (a salt the version already has stays,
+      marked inactive).
+3. **Playwright** (in `recipes`), reached by tapping through:
+   - §13 "Brew Log": from `[SEED]` A, Show Brew Log → one Letter page; steps and targets as §7; turn 2
+     says Turn 2; a draft prints its name and "based on x.y".
+   - **The longest shape fits one page** at Letter (`page.pdf({ format: 'Letter' })` page count = 1,
+     and no cell's `scrollWidth > clientWidth`): a `[TEST-TEMP]` copy of B grown through the app to
+     three mash rests, a hop stand, 10 hop lines, 6 grains, and 4 additions.
+   - The brewhouse device opens and prints it; no edit controls.
+   - Each carry-in (a–f) has a check.
+4. **COVERAGE:** the Stop 4 section, and §13 "Brew Log" rows filled in.
+
+## Done when
+
+As before: ExUnit twice (seeds), compile with warnings as errors, `hex.audit`, vitest, `tsc` app and
+e2e, `vite build`, lint (say the count; not above 3). Your new specs pass five times in a row.
+**Reply with:** commits, counts, the scenario → test rows, PDFs or screenshots of A's and the longest
+copy's Brew Log (under `/private/tmp/claude-501/d68s4/`), and `LEAD:` notes.
