@@ -262,11 +262,15 @@ returns (§6.6). Every number below is checked against the workbook in tests (§
   the hot end-of-boil volume. Pellet factor on pellets and cryo.
 - **RC 2026:** the workbook's (whole-SG scaling); whirlpool and hop stand count 0.
 - **Tinseth:** standard, with the pellet factor; whirlpool and hop stand count 0.
-- **Modified Tinseth:** the mIBU integral with Malowicki's factor `exp(−9773·(1/T − 1/373.15))`
-  (0.673 at 202 °F, 0.174 at 170 °F) on the boil; boil hops keep isomerizing after flame out —
-  whirl + rest at the boil temperature, or, with a hop stand, the cooling ramp then whirl + rest at
-  the hop stand temperature. Whirlpool hops: whirl + rest at the boil temperature. Hop stand hops:
-  whirl + rest at the hop stand temperature.
+- **Modified Tinseth:** the mIBU integral in **clock time**: utilization = bigness(G) ÷ 4.15 ×
+  ∫ 0.04·e^(−0.04·t)·M(T(t)) dt, t = minutes since the hop went in, M = Malowicki's factor
+  `exp(−9773·(1/T − 1/373.15))` (0.673 at 202 °F, 0.174 at 170 °F); M scales the rate, the decay runs
+  in clock time (at a constant T, t₀ → t₁ gives M × (e^(−0.04·t₀) − e^(−0.04·t₁))). Boil hops: their
+  boil minutes at the boil temperature (G averaged over their own boil time), then, clock continuing,
+  the post–flame-out part at the end-of-boil gravity: whirl + rest at the boil temperature, or, with a
+  hop stand, the cooling ramp then whirl + rest at the hop stand temperature. Whirlpool hops go in at
+  flame out (decision 31) and take that same post–flame-out path from t = 0. Hop stand hops: whirl +
+  rest at the hop stand temperature from t = 0. (2026-11-30: clarified after the `:workbook` check.)
 - **Bittering suggestion:** the bittering line's weight that brings the default equation's IBU to the
   brand target; nothing within the tolerance; never below 0 ("still over" if 0 isn't enough).
 - Check: Galactic gives RC 22.7, Tinseth 18.8, Modified 21.3 (workbook 22.7 for RC).
