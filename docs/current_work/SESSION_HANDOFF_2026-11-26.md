@@ -71,3 +71,26 @@
   The Brew Log reads the effective values from Calc instead (Stop 4 fix 1). When D66 builds a brew
   turn's actual steps from `recipe_steps`, split whirl and rest (or read Calc) first.
 - **Stop 5 (import) brief: ask Matt before sending** (as for Stop 4).
+
+## Update, 2026-11-30 ~11:55 (lead)
+
+- Stop 4 fully green: production-chain rerun 798/798 after `fb22686` (d47-qa-fixes "1 day" plural).
+- Matt OK'd Stop 5; builder `/clear`ed and prompted with the Stop 5 section (`75a83da`). Next: review,
+  then the lead's workbook → JSON script and the `:workbook` check.
+
+## Update, 2026-11-30 ~12:30 (lead)
+
+- Stop 5 done (`062f05c` … `b0b1b5f`), importer tests 11/11. Lead's local scripts (git-excluded, in
+  `reference/`): `xlsx_read.py`, `d68_workbook_to_json.py` (name mapping; refuses unmapped names),
+  `d68_calc_copy.exs` (imports into a dev-DB copy, dumps Calc), `d68_solve_eff.py` (efficiency so OG
+  matches the sheet), `d68_expected_ibu.py` (independent clock-time Modified Tinseth). The import JSON
+  is written; every name resolved; all 19 OGs match (≤ 0.03 °P; Crusher target yield 14 = 7 wort + 7
+  water, diluted OG 7.47).
+- **`:workbook` check found a Calc bug:** Modified Tinseth used stretched time, 30–55 % high on all 19
+  (Galactic 33 vs the spec's 21.3). Stop 5 fixes brief `e1670fc` + `e50b374` (clock-time integral;
+  whirlpool hops with a hop stand per decision 31); spec §5.3 `63216b8`; PortableMind #6044 updated.
+  Builder working on it. Then rerun `mix test --only workbook`.
+- **Before DEV/prod import:** the 11 existing brand names in the JSON are guesses from the workbook
+  (Altruism, Controlled Burn, CCY, Chaos Canyon, Canyon Crusher, Galactic Portal, Goblin Forest, Munich
+  Helles, Interference IPA, Enos Pils, Tyndall Porter): check against prod (`fly auth login`), or the
+  importer creates duplicates.
