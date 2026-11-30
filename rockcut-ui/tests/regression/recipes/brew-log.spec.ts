@@ -87,8 +87,9 @@ test.describe('brewer1', () => {
       ['reading', '[SEED] Sample Cascade T90 Pellet', '2.0 lb', 'false'],
       ['time', 'Flame out', '', 'false'],
       ['reading', 'Kettle vol', expect.stringMatching(/^\d+\.\d{2} bbl$/), 'false'],
-      ['time', 'Whirlpool', '', 'false'],
-      ['time', 'Whirl rest', expect.stringMatching(/^\d+ min$/), 'false'],
+      // Stop 4 fix 1: the whirl minutes and the rest in effect (settings 20 and 20), never their sum.
+      ['time', 'Whirlpool', '20 min', 'false'],
+      ['time', 'Whirl rest', '20 min', 'false'],
       ['time', 'Knockout start', '', 'false'],
       ['reading', 'OG / Knockout pH', expect.stringMatching(/^\d+\.\d °P$/), 'true'],
       ['time', 'Knockout end', '', 'false'],
@@ -162,9 +163,19 @@ test.describe('brewer1', () => {
       await expect(page.getByTestId('brew-log-grist').locator('tr')).toHaveCount(1 + 6 + 1)
       await expect(page.getByTestId('brew-log-hops').locator('tr')).toHaveCount(1 + 10)
       await expect(page.getByTestId('brew-log-additions').locator('tr')).toHaveCount(1 + 4)
-      const labels = (await steps(page)).map((s) => s[1])
+      const all = await steps(page)
+      const labels = all.map((s) => s[1])
       expect(labels.filter((l) => l === 'Rest' || l === 'Mash step')).toHaveLength(3)
-      expect(labels).toContain('Hop stand')
+      // With a hop stand (Stop 4 fix 1): the cooling minutes, then the hop stand's whirl and rest.
+      const target = (label: string) => all.find((s) => s[1] === label)![2]
+      expect([target('Hop stand'), target('Whirlpool'), target('Whirl rest')]).toEqual(['15 min', '20 min', '20 min'])
+      // Fix 3: an `each` product prints its pack word, in the additions and the steps.
+      await expect(page.getByTestId('brew-log-additions').locator('tr', { hasText: 'Whirlfloc' }).locator('td').nth(1)).toHaveText('tablets')
+      expect(target('[SEED] Sample Whirlfloc')).toBe('16 tablets')
+      // Fix 2: the hops added without minutes have a blank When, never "0 min".
+      const whens = await page.getByTestId('brew-log-hops').locator('tr td:nth-child(4)').allTextContents()
+      expect(whens.filter((w) => w === '')).toHaveLength(6)
+      expect(whens).not.toContain('0 min')
       const pdf = await printsOnePage(page)
       await info.attach('longest brew log', { body: pdf, contentType: 'application/pdf' })
       savePdf('longest', pdf)

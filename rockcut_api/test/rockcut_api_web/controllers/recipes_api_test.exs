@@ -854,14 +854,14 @@ defmodule RockcutApiWeb.RecipesApiTest do
                {"reading", "Kettle vol", "8.14 bbl"},
                {"reading", "Preboil gravity / pH", "10.0 °P"},
                {"reading", "[TEST] Sample Magnum T90 Pellet", "1.0 lb"},
-               {"reading", "[TEST] Sample Whirlfloc", "16 each"},
+               {"reading", "[TEST] Sample Whirlfloc", "16 tablets"},
                {"time", "Flame out", nil},
                {"reading", "Kettle vol", "7.79 bbl"},
                {"time", "Hop stand", "15 min"},
                {"reading", "Hop stand temp", "170 °F"},
                {"reading", "[TEST] Sample Mosaic Whole leaf", "2.0 lb"},
-               {"time", "Whirlpool", nil},
-               {"time", "Whirl rest", "40 min"},
+               {"time", "Whirlpool", "20 min"},
+               {"time", "Whirl rest", "20 min"},
                {"reading", "[TEST] Sample Citra Cryo", "1.5 lb"},
                {"time", "Knockout start", nil},
                {"reading", "OG / Knockout pH", "10.5 °P"},
@@ -938,6 +938,68 @@ defmodule RockcutApiWeb.RecipesApiTest do
         req(c.p["brewer1"], :get, "/api/recipe_versions/#{c.b.published.id}/brew_log")
 
       assert Enum.find(log["steps"], &(&1["label"] == "Max temp"))["target"] == nil
+    end
+
+    test "Whirlpool is the whirl minutes and Whirl rest the rest in effect, never their sum (Stop 4 fix 1)",
+         c do
+      target = fn log, label -> Enum.find(log["steps"], &(&1["label"] == label))["target"] end
+      settings = RockcutApi.BrewerySettings.get()
+
+      {:ok, _} =
+        RockcutApi.BrewerySettings.update(
+          %{
+            "whirlpool_whirl_min" => "10",
+            "hop_stand_whirl_min" => "5",
+            "hop_stand_cooling_min" => "12",
+            "lock_version" => settings.lock_version
+          },
+          c.p["breweryMgr"]
+        )
+
+      # A (no hop stand): the whirlpool's whirl, then the version's rest (30).
+      id = a_draft(c)
+
+      {200, _} =
+        write(c.p["brewer1"], :patch, "/api/recipe_versions/#{id}", id, %{"whirlpool_min" => "30"})
+
+      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/recipe_versions/#{id}/brew_log")
+      assert {target.(log, "Whirlpool"), target.(log, "Whirl rest")} == {"10 min", "30 min"}
+
+      # B (a hop stand): the cooling minutes, the hop stand's whirl, then its rest (25).
+      {201, %{"data" => b}} =
+        req(c.p["brewer1"], :post, "/api/recipe_versions/#{c.b.published.id}/drafts")
+
+      {200, _} =
+        write(c.p["brewer1"], :patch, "/api/recipe_versions/#{b["id"]}", b["id"], %{
+          "hop_stand_min" => "25"
+        })
+
+      {200, %{"data" => log}} =
+        req(c.p["brewer1"], :get, "/api/recipe_versions/#{b["id"]}/brew_log")
+
+      assert {target.(log, "Hop stand"), target.(log, "Whirlpool"), target.(log, "Whirl rest")} ==
+               {"12 min", "5 min", "25 min"}
+    end
+
+    test "a hop with no minutes has a blank When; a real 0 prints 0 min (Stop 4 fix 2)", c do
+      id = a_draft(c)
+      path = "/api/recipe_versions/#{id}/lines"
+
+      for minutes <- [nil, "0"] do
+        {200, _} =
+          write(c.p["brewer1"], :post, path, id, %{
+            "section" => "hop_brew_day",
+            "ingredient_id" => c.h.citra.id,
+            "form" => "T90 Pellet",
+            "use" => "boil",
+            "minutes" => minutes,
+            "amount_text" => "1"
+          })
+      end
+
+      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/recipe_versions/#{id}/brew_log")
+      whens = for h <- log["hops"], h["hop"] =~ "Citra", do: h["when"]
+      assert whens == [nil, "0 min"]
     end
 
     test "a hop line with no amount yet has a blank target, not a bare unit (Stop 4)", c do

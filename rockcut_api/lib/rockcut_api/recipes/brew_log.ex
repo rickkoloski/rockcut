@@ -133,7 +133,7 @@ defmodule RockcutApi.Recipes.BrewLog do
           true -> nil
         end
 
-      %{item: product_name(l), unit: l.unit, amount: amount, when: addition_when(l)}
+      %{item: product_name(l), unit: unit_word(l), amount: amount, when: addition_when(l)}
     end
   end
 
@@ -160,7 +160,9 @@ defmodule RockcutApi.Recipes.BrewLog do
 
   defp hop_when(%{section: "hop_dry", day: d}) when not is_nil(d), do: "DH day #{d}"
   defp hop_when(%{section: "hop_dry"}), do: "DH"
-  defp hop_when(%{use: "boil", minutes: m}), do: "#{plain(num(m || 0), 1)} min"
+  # Stop 4 fix 2: no minutes yet is a blank When; a real 0 prints "0 min".
+  defp hop_when(%{use: "boil", minutes: nil}), do: nil
+  defp hop_when(%{use: "boil", minutes: m}), do: "#{plain(num(m), 1)} min"
   defp hop_when(%{use: "whirlpool"}), do: "Whirlpool"
   defp hop_when(%{use: "hop_stand"}), do: "Hop stand"
 
@@ -186,10 +188,11 @@ defmodule RockcutApi.Recipes.BrewLog do
     lauter = Enum.find(v.steps, &(&1.type == "lauter"))
     last_rest = List.last(mash)
     hop_stand? = c.hop_stand
-    whirlpool = Enum.find(v.steps, &(&1.type == "whirlpool"))
-    hop_stand = Enum.find(v.steps, &(&1.type == "hop_stand"))
     at = fn uses -> additions_at(lines, uses) end
 
+    # Stop 4 fix 1: the values the editor and Calc use, never the kept
+    # step's whirl + rest sum: the whirl minutes (the hop stand's with a
+    # hop stand) and the rest in effect (version → brand → settings).
     [
       time("Mash-in"),
       reading("Strike temp / pH", nil, true)
@@ -219,14 +222,20 @@ defmodule RockcutApi.Recipes.BrewLog do
       if(hop_stand?,
         do:
           [
-            time("Hop stand", hop_stand && minutes(hop_stand.minutes)),
+            time("Hop stand", minutes(s.hop_stand_cooling_min)),
             reading("Hop stand temp", temp(s.hop_stand_temp_f))
           ] ++ at.(["hop_stand"]),
         else: []
       ) ++
       [
-        time("Whirlpool"),
-        time("Whirl rest", whirlpool && minutes(whirlpool.minutes))
+        time(
+          "Whirlpool",
+          minutes(if hop_stand?, do: s.hop_stand_whirl_min, else: s.whirlpool_whirl_min)
+        ),
+        time(
+          "Whirl rest",
+          minutes(if hop_stand?, do: c.hop_stand_rest_min, else: c.whirlpool_rest_min)
+        )
       ] ++
       at.(["whirlpool"]) ++
       [
@@ -249,9 +258,9 @@ defmodule RockcutApi.Recipes.BrewLog do
         l.use in uses do
       amount =
         cond do
-          l.auto and out.auto_amount -> "#{plain(out.auto_amount, 2)} #{l.unit}"
+          l.auto and out.auto_amount -> "#{plain(out.auto_amount, 2)} #{unit_word(l)}"
           l.section in ["sugar", "hop_brew_day"] -> with_unit(lb(out.lb, l.amount), "lb")
-          l.amount -> "#{plain(num(l.amount), 4)} #{l.unit}"
+          l.amount -> "#{plain(num(l.amount), 4)} #{unit_word(l)}"
           true -> nil
         end
 
@@ -263,6 +272,13 @@ defmodule RockcutApi.Recipes.BrewLog do
       reading(name, amount)
     end
   end
+
+  # Stop 4 fix 3: an `each` product prints its pack word ("tablets"), as
+  # D65's screens do (`Products.unit_label/1`).
+  defp unit_word(%{unit: "each", product: %RockcutApi.Ingredients.Product{} = p}),
+    do: RockcutApi.Ingredients.Products.unit_label(p)
+
+  defp unit_word(%{unit: unit}), do: unit
 
   # A line with no amount yet prints a blank target, not a bare unit.
   defp with_unit(nil, _unit), do: nil
