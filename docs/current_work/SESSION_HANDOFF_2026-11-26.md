@@ -62,3 +62,12 @@
   (written to stand alone).
 - Then Stop 5 (import, the `:workbook` check: verifies RC 2026, Tinseth, Modified against the 19
   recipes), Stop 6 (COVERAGE, gates, QA).
+
+## Update, 2026-11-30 ~10:25 (lead)
+
+- Matt OK'd Stop 4; builder `/clear`ed, then Stop 4 done + fixes (`f8f2298` … `c034d15`), accepted.
+  Full local Playwright on Stop 4 running (tab "D68 S4 PW full").
+- **D66 carry-in:** the app-kept `whirlpool` recipe step stores whirl + rest as one sum (20 + 20 = 40).
+  The Brew Log reads the effective values from Calc instead (Stop 4 fix 1). When D66 builds a brew
+  turn's actual steps from `recipe_steps`, split whirl and rest (or read Calc) first.
+- **Stop 5 (import) brief: ask Matt before sending** (as for Stop 4).
