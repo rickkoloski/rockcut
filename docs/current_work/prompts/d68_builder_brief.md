@@ -643,3 +643,50 @@ migration is expected; ask if one is.
 Gates as Stop 4 (ExUnit twice, compile, `hex.audit`, vitest, `tsc` app and e2e, build, lint ≤ 3).
 **Reply with:** commits, counts, the format's moduledoc path, and `LEAD:` notes, including anything the
 lead's script must know (key spellings, units, how mash steps and salts are listed).
+
+# Stop 5 fixes
+
+2026-11-30 · lead. **Stop 5 reviewed** (`062f05c` … `b0b1b5f`), accepted with one fix, which the
+`:workbook` check found. LEAD notes 1–10 accepted (the lead's file uses your spellings; every name
+resolved first try). The lead's check: **OG passes for all 19 recipes; Modified Tinseth fails for all
+19, 30–55 % high.** RC 2026 and Tinseth match. The spec's own check (§5.3: Galactic Modified 21.3) is
+missed too (the app gives 33).
+
+1. **Modified Tinseth: integrate in clock time, not stretched time** (spec §5.3, "the mIBU integral").
+   `Calc` now turns temperature into "effective minutes" and uses `1 − e^(−0.04 × effective)`. The spec
+   means the integral, where Malowicki's factor scales the **rate**, and the decay runs in clock time:
+
+   `util = bigness(G) ÷ 4.15 × ∫ 0.04 · e^(−0.04·t) · M(T(t)) dt`, t = minutes since the hop went in.
+
+   - At a constant temperature the integral from t₀ to t₁ is `M(T) × (e^(−0.04·t₀) − e^(−0.04·t₁))`.
+     The cooling ramp (boil → hop stand temperature, straight line) stays numeric (your Simpson's rule
+     is fine), with the `e^(−0.04·t)` inside it.
+   - **Boil hop** (`t` boil minutes): the boil part, t = 0 → t at the boil temperature, with G = the
+     gravity averaged over its own boil time (as now); then, **clock continuing from t**, the
+     post–flame-out part at the end-of-boil gravity: whirl + rest at the boil temperature, or, with a
+     hop stand in the recipe, the cooling ramp, then the hop stand whirl + rest at its temperature.
+   - **Whirlpool hop:** t = 0 → whirl + rest at the boil temperature, end-of-boil gravity.
+   - **Hop stand hop:** t = 0 → hop stand whirl + rest at the hop stand temperature, end-of-boil gravity.
+   - Tinseth and RC 2026 unchanged. The bittering suggestion follows on its own.
+
+   **Check (made-up, put it in `calc_test`):** settings as seeded (boil 202 °F, hop stand 170 °F,
+   cooling 15, whirl 20 + rest 20 for both, pellet 1.1); 1 lb, 10.0 % alpha, T90 Pellet; 60-minute boil;
+   preboil 11.0 °P, end of boil 12.0 °P; hot end of boil 8.00 bbl; no water to fermenter.
+   M(202) = 0.673125, M(170) = 0.174305.
+
+   | Line | No hop stand | With a hop stand |
+   |---|---|---|
+   | Boil 60 min | 9.1998 | 8.8505 |
+   | Boil 15 min | 8.2086 | 6.0955 |
+   | Boil 0 min (flame out) | 7.3501 | 3.4997 |
+   | Whirlpool | 7.3501 | 7.3501 |
+   | Hop stand line | (none) | 1.9033 |
+
+   (to ±0.001; the gravity is the cubic's SG, the volume 8.00 × 31 gal.) The hand-worked samples A
+   and B, the Brew Log's IBU box, the import fixture's report numbers, and any e2e that reads a
+   Modified value change with it. Rework them, and say in the reply which numbers moved and by how
+   much.
+2. **Spec wording:** none needed from you (the lead aligns §5.3).
+
+Done when: gates as Stop 5 (ExUnit twice, compile, `hex.audit`, vitest, `tsc` app and e2e, build,
+lint ≤ 3, the `recipes` project). Reply with commits and counts. The lead reruns the `:workbook` check.
