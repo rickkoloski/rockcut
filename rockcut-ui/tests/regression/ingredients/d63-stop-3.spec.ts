@@ -57,7 +57,8 @@ async function expectEveryValue(page: Page) {
   for (const [key, text] of Object.entries(shown)) await expect(value(page, key), key).toHaveText(text)
   for (const title of ['Mash', 'Boil and hops', 'Volumes', 'Additions', 'Yeast', 'Source water: Estes Summer']) await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
   await expect(page.getByTestId('brewery-settings-notes')).toContainText('Used by recipes.')
-  await expect(page.getByTestId('brewery-settings-notes')).toContainText('Recipes start using these in an upcoming release.')
+  // D68 Stop 4 carry-in e: the "upcoming release" sentence is gone.
+  await expect(page.getByTestId('brewery-settings-notes')).toHaveText('Used by recipes.')
 }
 
 test.describe('Settings', () => {

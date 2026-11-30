@@ -1802,15 +1802,15 @@ Playwright `regression/recipes/` (project `recipes`: one worker, after `ingredie
 | Editor: at 360 px every section reachable, no page sideways scroll | E "at 360 px…" (grids scroll in their own box) |
 | Versions: drafts "Citra short" and "Try 152 °F" from 1.0; minor → 1.1; Try "Based on 1.0; 1.1 has been published since"; major → 2.0 | V "from 1.0, drafts…" |
 | Versions: a draft copied from another draft has its lines; two drafts can't share a name | V "a draft copied from a draft…" |
-| Versions: 1.0 opens read-only and prints; a draft prints with its name | V "version 1.0 opens read-only…" (Show Brew Log opens the Stop 4 placeholder) |
+| Versions: 1.0 opens read-only and prints; a draft prints with its name | V "version 1.0 opens read-only…" (Show Brew Log opens the sheet, "Version 1.0 · Turn 1"); BL "from [SEED] A…" (the draft prints) |
 | Versions: brewer1 and brewer2 on one draft: the stale save gets the sentence and the current draft | `two-people.spec` (two contexts; ×10) |
 | Versions: discard a draft: the published version unchanged | V "discard a draft…" (and the never-published refusal sentence) |
-| Brands and settings: brand attenuation 82: FG changes; brand knockout 66, recipe's 64 | BS "the brand page…" (the Brew Log's Ferm temp target is Stop 4) |
+| Brands and settings: brand attenuation 82: FG changes; brand knockout 66, recipe's 64 | BS "the brand page…"; CI "a: …" (the recipe's 64 is the Brew Log's Ferm temp target) |
 | Brands and settings: IBU equation default to Tinseth: the suggestion follows | BS "the IBU equation default to Tinseth…" |
 | Refusals: the brewhouse device sees recipes, no edit cells; API writes 403 | R "the brewhouse device…" |
 | Refusals: `bartender1`, `office1`, a Taproom device: no Recipes nav; URL goes Home; API 403 | R (the Taproom tablet gets the app's "Not available on a shared device", D36) |
 | Refusals: a bad amount (`5 x`), a negative, a comma decimal: refused with a sentence | R "bad amounts…"; vitest `amountExpr.test` (every API table case) |
-| Brew Log scenarios | Stop 4 |
+| Brew Log scenarios | Stop 4, below |
 
 Other items:
 
@@ -1826,3 +1826,31 @@ Other items:
 | ✕ with a 10-second Undo that puts the line back in its place | E "✕ removes a line…" |
 | Key-stat columns (§2.12) | ExUnit `recipes_api_test` "each line's key stats…"; seen in E |
 | The unrouted `pages/Recipes.tsx` demo removed | `tsc`, `vite build` |
+
+**Stop 4 (the Brew Log, and Stop 3 carry-ins)**
+
+Playwright in the same `recipes` project. "BL" = `brew-log.spec`, "CI" = `carry-ins.spec`. "One Letter page" = Chromium's PDF (`page.pdf({ format: 'Letter' })`, the page's `@page letter portrait` with 0.5 in margins) has one page, the sheet says it fits (`data-fits`), nothing is taller than the sheet, and no cell has `scrollWidth > clientWidth`; in print media the nav and the pickers are hidden. With `BREW_LOG_PDF_DIR` set, BL writes A's and the longest copy's PDFs there.
+
+§13 "Brew Log":
+
+| §13 scenario | Test |
+|---|---|
+| From `[SEED]` A (DEV) / Galactic (prod): Show Brew Log → one Letter page; the steps and targets as §7; turn 2 says Turn 2; a draft prints its name and "based on x.y" | BL "from [SEED] A, Show Brew Log…" (every step row: kind, label, target, split; time rows bold, readings indented, no step headers; kettle fill from bbl 3 with four equal columns; Batch #, Date, Brewer blank; the turn picker; the version picker to Draft 1: "Draft 1 · based on 1.0 · Turn 2", one page; Back to the recipe). Galactic is Matt's prod check |
+| A recipe with a three-step mash and a hop stand still fits one page | BL "the longest shape…": a `[TEST-TEMP]` copy of B (three mash rests, a hop stand) grown through the app to 10 hop lines, 6 grains, 4 additions: one Letter page, nothing cut off |
+
+Other items:
+
+| Item | Coverage |
+|---|---|
+| Layout B (§2.35): left 57 % header, salts with Water ppm, grist with Total grist, additions, hops, notes; right 43 % kettle fill and steps | BL "from [SEED] A…" (header lines as the server words them); the PDFs |
+| Fit to one page (§2.34): rows 24 → 14 px, then each cell's text, never wrapping; on load, on fonts ready, and on `beforeprint` | vitest `brewLogFit.test` (8); BL (every printed case) |
+| Print: `@page { size: letter portrait; margin: 0.5in }`, a Print button, the app chrome hidden | BL `printsOnePage` (print media), "the brewhouse device…" (Print calls `window.print`) |
+| Reached from the editor, the recipe list's row action (the version in use), the brewhouse device | BL "from [SEED] A…", "the recipe list has a Brew Log row action…", "the brewhouse device opens the Brew Log and prints it; no edit controls" |
+| The version's notes in the Notes box | `RecipesApiTest` "the version's notes print in the Notes box" |
+| A hop line with no amount: blank target, not a bare "lb" (seen in the longest copy) | `RecipesApiTest` "a hop line with no amount yet…" |
+| Carry-in a: knockout, whirlpool rest, hop stand rest show the value in effect, greyed, with where it comes from ("68 · Ale", "20 · settings", "66 · brand"); typing overrides, clearing inherits | ExUnit `calc_test` "inherited…"; CI "a: …" (published and draft; the Brew Log follows the override); BS "the brand page…", "Ale and Lager…" |
+| Carry-in b: the hop Lot column has room (≥ 200 px at 1280) and a long lot shows in full on hover and keyboard focus | CI "b: …" |
+| Carry-in c: the yeast row's values under their headers (right edges within 2 px); pitch rate in effect ("1.5 · settings", greyed); ferm temp: the product's range, else the recipe's ("66 °F · recipe", greyed) | CI "c: …" |
+| Carry-in d: at 360 px all eight summary values show, wrapping onto further rows; no sideways scroll | CI "d: …" |
+| Carry-in e: Brewery settings drops "Recipes start using these in an upcoming release." | CI "e: …"; `d63-stop-3` "every value…" |
+| Carry-in f: Water lists active salts only (an active product); a salt the version has that isn't active stays, marked "inactive" | CI "f: …" (Hydrous calcium chloride gone; A's two `[SEED]` salts marked) |

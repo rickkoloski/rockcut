@@ -56,12 +56,13 @@ test('the brand page: attenuation 82 changes the recipe FG; knockout 66 then the
   await page.getByTestId('brand-recipe-' + (await recipeIdOf(A))).click()
   await expect(summary(page, 'fg')).not.toHaveText(fg)
   await expect(summary(page, 'att')).toHaveText('82')
-  await expect(page.getByTestId('value-knockout_temp_f-input')).toHaveText('')
+  // Stop 4 carry-in a: the inherited value shows with where it comes from.
+  await expect(page.getByTestId('value-knockout_temp_f-input')).toHaveText('66 · brand')
 
   // The recipe's own knockout (a [TEST-TEMP] copy's draft) wins: 64.
   const c = await tempCopy(page, A, 'BS1 knockout')
   made.push(c.id)
-  await expect(page.getByTestId('value-knockout_temp_f-input')).toHaveAttribute('placeholder', '66')
+  await expect(page.getByTestId('value-knockout_temp_f-input')).toHaveAttribute('placeholder', '66 · brand')
   await page.getByTestId('value-knockout_temp_f-input').fill('64')
   await page.getByTestId('value-knockout_temp_f-input').press('Enter')
   await saved(page)
@@ -108,7 +109,8 @@ test('Ale and Lager on Brewery → Settings: a manager changes Ale’s knockout;
   await page.getByTestId('knockout-save-Ale').click()
   await expect(page.getByTestId('knockout-save-Ale')).toBeDisabled()
   await openRecipe(page, A)
-  await expect(page.getByTestId('value-knockout_temp_f-input')).toHaveText('')
+  // Stop 4 carry-in a: A has no knockout of its own; the category's shows.
+  await expect(page.getByTestId('value-knockout_temp_f-input')).toHaveText('67 · Ale')
 })
 
 test.describe('as brewer1', () => {

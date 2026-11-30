@@ -90,7 +90,7 @@ test('version 1.0 opens read-only and offers Show Brew Log; a draft shows its na
   await expect(page.getByTestId('recipe-publish')).toHaveCount(0)
   await expect(page.getByTestId('recipe-new-draft')).toBeVisible()
   await page.getByTestId('recipe-show-brew-log').click()
-  await expect(page.getByTestId('brew-log-placeholder')).toHaveText(/Brew Log comes next\./)
+  await expect(page.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')
   await page.goBack()
   await openVersion(page, /^Draft 1/)
   await expect(label(page)).toHaveText('Draft 1 · based on 1.0')
