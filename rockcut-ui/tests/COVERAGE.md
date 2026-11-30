@@ -1854,3 +1854,22 @@ Other items:
 | Carry-in d: at 360 px all eight summary values show, wrapping onto further rows; no sideways scroll | CI "d: …" |
 | Carry-in e: Brewery settings drops "Recipes start using these in an upcoming release." | CI "e: …"; `d63-stop-3` "every value…" |
 | Carry-in f: Water lists active salts only (an active product); a salt the version has that isn't active stays, marked "inactive" | CI "f: …" (Hydrous calcium chloride gone; A's two `[SEED]` salts marked) |
+
+**Stop 5 (the recipe import, the importer only)**
+
+ExUnit only (no screen): "IMP" = `rockcut_api/recipes/import_test.exs` against the made-up fixture `test/support/fixtures/d68_import/recipes.json` (two new brands and one existing; an ale with recipe A's values, a lager with a three-step mash, an IPA with a whirlpool, a hop stand, a fermenter fruit, and a lot preference). "WB" = `rockcut_api/recipes/workbook_test.exs` (`:workbook`, local only). The format is `RockcutApi.Recipes.Import`'s moduledoc.
+
+| Item | Coverage |
+|---|---|
+| Create: missing brands made with the file's status; every listed brand's category, template, target IBU, and attenuation set (typical alone → ∓ 3); each recipe one version, published 1.0 through `Recipes`, by the first active owner (not an inactive owner, a later owner, or a device) | IMP "brands made and updated; each recipe published 1.0…" |
+| Lines, mash steps, salts, and notes as the file has them: names resolved case-insensitively, a bare amount stored as its text, `amount_text` kept ("8 oz"), an auto process aid, the bittering line, whirlpool minutes defaulted, a lot preference | IMP "brands made and updated…" |
+| The report's numbers: OG °P, Modified Tinseth IBU, SRM, and ABV per recipe, worked by hand for the ale (recipe A's working: 11.88, 41.9, 5.1, 4.93); `expected` beside them | IMP "the report's numbers…" |
+| Run again: every recipe skipped, brands unchanged, nothing new | IMP "every recipe is skipped…" |
+| `replace: true`: the old recipe retired and renamed "(replaced <date>)", its 1.0 kept; the new one 1.0; a second replace the same day numbers the name | IMP "replace: …" |
+| An unresolved name (product, hop + form, salt, lot, brand): nothing written; the whole list, grouped by kind, with where each is used | IMP "names that don't resolve…" |
+| A missing (retired) template: nothing written; listed under template | IMP "a missing template" |
+| A write the app refuses (amount vs `amount_text`, a changeset refusal) rolls everything back, brands included, naming the recipe and line | IMP "a write the app refuses…" |
+| The file's shape: unknown keys, missing names, duplicates, an unreadable path; no active owner | IMP "the file's shape…", "no active owner: refused" |
+| `--dry-run`: resolves and computes, writes nothing, the same numbers as the real run | IMP "resolves and computes…" |
+| `Release.import_recipes(path, opts)` and `mix rockcut.import_recipes PATH [--replace] [--dry-run]` print the report | IMP "Release.import_recipes and the mix task…" |
+| The workbook check: the real file imported into the test DB after `seeds.exs`; OG ±0.1 °P and Modified Tinseth IBU ±0.5 against the file's own `expected`; skipped when the file isn't there, never in CI | WB (the lead runs it) |
