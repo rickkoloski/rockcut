@@ -25,47 +25,34 @@ export default function SummaryBar({ version, equation, onEquation }: { version:
   ]
   return (
     <Paper variant="outlined" sx={{ p: 1.5, mb: 2, display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'flex-start' }} data-testid="recipe-summary">
-      <Box sx={{ overflowX: 'auto', maxWidth: '100%' }}>
-        <Box component="table" sx={{ borderCollapse: 'collapse', '& td, & th': { px: 1, py: 0.25, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } }}>
-          <thead>
-            <tr>
-              <th />
-              {cols.map((col) => (
-                <Typography component="th" key={col.key} variant="caption" color="text.secondary">
-                  {col.label}
-                </Typography>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <Typography component="th" variant="body2" sx={{ textAlign: 'left !important' }}>
-                Brand
-              </Typography>
-              {cols.map((col) => (
-                <td key={col.key} data-testid={`summary-brand-${col.key}`}>
-                  {col.brand}
-                </td>
-              ))}
-            </tr>
-            <tr>
-              <Typography component="th" variant="body2" sx={{ textAlign: 'left !important' }}>
-                This recipe
-              </Typography>
-              {cols.map((col) => (
-                <Box
-                  component="td"
-                  key={col.key}
-                  data-testid={`summary-recipe-${col.key}`}
-                  data-off={col.gold ? 'true' : 'false'}
-                  sx={{ fontWeight: 700, fontSize: 18, color: col.gold ? GOLD : undefined }}
-                >
-                  {col.recipe}
-                </Box>
-              ))}
-            </tr>
-          </tbody>
+      {/* Stop 4 carry-in d: tiles that wrap onto further rows at phone
+          width (nothing hides or scrolls sideways); the row labels lead
+          at wider widths, and each tile says "Brand" at phone width. */}
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 2, rowGap: 1, flex: '1 1 auto', minWidth: 0 }} data-testid="recipe-summary-tiles">
+        <Box sx={{ display: { xs: 'none', sm: 'flex' }, flexDirection: 'column', justifyContent: 'flex-end', gap: 0.25 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            Brand
+          </Typography>
+          <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: '27px' }}>
+            This recipe
+          </Typography>
         </Box>
+        {cols.map((col) => (
+          <Box key={col.key} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.25, minWidth: 72, fontVariantNumeric: 'tabular-nums' }} data-testid={`summary-tile-${col.key}`}>
+            <Typography variant="caption" color="text.secondary" noWrap>
+              {col.label}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" noWrap>
+              <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>
+                Brand{' '}
+              </Box>
+              <span data-testid={`summary-brand-${col.key}`}>{col.brand}</span>
+            </Typography>
+            <Box data-testid={`summary-recipe-${col.key}`} data-off={col.gold ? 'true' : 'false'} sx={{ fontWeight: 700, fontSize: 18, lineHeight: '27px', whiteSpace: 'nowrap', color: col.gold ? GOLD : undefined }}>
+              {col.recipe}
+            </Box>
+          </Box>
+        ))}
       </Box>
       <Box sx={{ minWidth: 220 }}>
         <TextField

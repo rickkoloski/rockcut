@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Box, Typography } from '@mui/material'
 import { STEP_TYPES, stepLabel, type Step, type Version } from '../../lib/recipes'
-import { fmtEfficiency, fmtVolume } from '../../lib/recipeFormat'
+import { fmtEfficiency, fmtPlain, fmtVolume } from '../../lib/recipeFormat'
 import { SelectCell, Shown, TextCell } from './cells'
 import RecipeGrid from './RecipeGrid'
 import Fold from './Fold'
@@ -27,6 +27,9 @@ interface Props {
   }
 }
 
+/** "68 · Ale": the value in effect and where it comes from (calc's `inherited`). */
+const inheritedText = (value: number | string | null | undefined, from: string | null | undefined) => (value == null || !from ? undefined : `${fmtPlain(value)} · ${from}`)
+
 function Row({ label, children, testId }: { label: string; children: ReactNode; testId: string }) {
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 96px', alignItems: 'center', borderBottom: '1px solid', borderColor: 'divider', minHeight: 32 }} data-testid={testId}>
@@ -42,14 +45,20 @@ export default function TopBar({ version: v, readOnly, open, onToggle, setValue,
   const c = v.calc
   const mash = v.steps.filter((s) => !s.kept)
 
-  const editable = (field: keyof Version, label: string, shown: string, placeholder?: string) => (
+  // Stop 4 carry-in a: a value the version doesn't set shows the one in
+  // effect, greyed, with where it comes from ("68 · Ale", "20 · settings").
+  const editable = (field: keyof Version, label: string, shown: string, inherited?: string) => (
     <Row label={label} testId={`value-${String(field)}`}>
       {readOnly ? (
-        <Shown text={shown} align="right" testId={`value-${String(field)}-input`} />
+        v[field] == null && inherited ? (
+          <Shown text={inherited} align="right" muted testId={`value-${String(field)}-input`} />
+        ) : (
+          <Shown text={shown} align="right" testId={`value-${String(field)}-input`} />
+        )
       ) : (
         <TextCell
           value={v[field] == null ? '' : shown}
-          placeholder={placeholder}
+          placeholder={inherited}
           onCommit={(text) => setValue({ [field]: text === '' ? null : text })}
           testId={`value-${String(field)}-input`}
           label={label}
@@ -98,10 +107,10 @@ export default function TopBar({ version: v, readOnly, open, onToggle, setValue,
           {editable('mash_efficiency_pct', 'Mash efficiency (%)', fmtEfficiency(v.mash_efficiency_pct))}
           {computed('evaporation', 'Evaporation (bbl/hr)', fmtVolume(c.volumes.evaporation_bbl_per_hr))}
           {editable('boil_min', 'Boil time (min)', String(v.boil_min))}
-          {editable('knockout_temp_f', 'Knockout temp (°F)', v.knockout_temp_f ?? '', c.knockout_temp_f == null ? '' : String(c.knockout_temp_f))}
+          {editable('knockout_temp_f', 'Knockout temp (°F)', v.knockout_temp_f ?? '', inheritedText(c.knockout_temp_f, c.inherited?.knockout_temp_f))}
           {editable('ferm_temp_f', 'Fermentation temp (°F)', v.ferm_temp_f ?? '')}
-          {editable('whirlpool_min', 'Whirlpool rest (min)', v.whirlpool_min == null ? '' : String(v.whirlpool_min), String(c.whirlpool_rest_min))}
-          {editable('hop_stand_min', 'Hop stand rest (min)', v.hop_stand_min == null ? '' : String(v.hop_stand_min), String(c.hop_stand_rest_min))}
+          {editable('whirlpool_min', 'Whirlpool rest (min)', v.whirlpool_min == null ? '' : String(v.whirlpool_min), inheritedText(c.whirlpool_rest_min, c.inherited?.whirlpool_min))}
+          {editable('hop_stand_min', 'Hop stand rest (min)', v.hop_stand_min == null ? '' : String(v.hop_stand_min), inheritedText(c.hop_stand_rest_min, c.inherited?.hop_stand_min))}
         </Box>
         <Box data-testid="recipe-mash" sx={{ minWidth: 0 }}>
           {heading('Mash')}

@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Autocomplete, Box, TextField, Typography } from '@mui/material'
+import { Autocomplete, Box, TextField, Tooltip, Typography } from '@mui/material'
 import { parseAmount } from '../../lib/amountExpr'
 import { splitDecimal } from '../../lib/recipeFormat'
 
@@ -10,11 +10,13 @@ import { splitDecimal } from '../../lib/recipeFormat'
 const cellSx = {
   '& .MuiInputBase-root': { fontSize: 14, borderRadius: 0, bgcolor: 'action.hover' },
   '& .MuiInputBase-input': { py: 0.5, px: 0.75 },
+  // Stop 4 carry-in a: an inherited value reads greyed, not faint.
+  '& .MuiInputBase-input::placeholder': { color: 'text.secondary', opacity: 1 },
   '& fieldset': { border: 'none' },
 }
 
 /** A number or text shown in a cell; `align` "decimal" lines it up on the point. */
-export function Shown({ text, align = 'left', testId, muted }: { text: string | null | undefined; align?: 'left' | 'right' | 'decimal'; testId?: string; muted?: boolean }) {
+export function Shown({ text, align = 'left', testId, muted, tip }: { text: string | null | undefined; align?: 'left' | 'right' | 'decimal'; testId?: string; muted?: boolean; tip?: boolean }) {
   const value = text ?? ''
   if (align === 'decimal') {
     const [whole, frac] = splitDecimal(value)
@@ -29,6 +31,22 @@ export function Shown({ text, align = 'left', testId, muted }: { text: string | 
       </Box>
     )
   }
+  // Stop 4 carry-in b: a long value (a hop's lots) ends in an ellipsis and
+  // shows in full on hover or focus.
+  if (tip && value)
+    return (
+      <Tooltip title={value} describeChild>
+        <Typography
+          data-testid={testId}
+          variant="body2"
+          noWrap
+          tabIndex={0}
+          sx={{ px: 0.75, textAlign: align, fontVariantNumeric: 'tabular-nums', color: muted ? 'text.secondary' : undefined, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}
+        >
+          {value}
+        </Typography>
+      </Tooltip>
+    )
   return (
     <Typography
       data-testid={testId}

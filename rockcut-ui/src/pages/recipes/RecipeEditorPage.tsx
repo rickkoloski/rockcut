@@ -467,6 +467,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
           options: catalog.options[key],
           calc: draft.calc,
           equation,
+          fermTempF: draft.ferm_temp_f,
           update: (l: Line, attrs: Record<string, unknown>) => commit(draftCalls.updateLine(vid, l.id, attrs)),
           add: (attrs: Record<string, unknown>) => commit(draftCalls.addLine(vid, attrs)),
         }

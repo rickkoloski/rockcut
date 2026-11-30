@@ -7,8 +7,9 @@ import type { PickOption } from './cells'
 
 // D68 §6.3 (Stop 3): what each section's pull-down lists: the section's
 // catalog, active products only; hops as variety + form ("Citra T90
-// Pellet", one entry across makers). And every water-salt ingredient, a
-// row each in Water (§4.4).
+// Pellet", one entry across makers). And every active water-salt
+// ingredient (one with an active product; Stop 4 carry-in f), a row each in
+// Water (§4.4).
 
 export interface CatalogOption extends PickOption {
   /** The maker, shown under the name in the pull-down. */
@@ -61,7 +62,10 @@ export default function useRecipeCatalog(): RecipeCatalog {
         (['grains', 'sugars', 'fruits', 'spices', 'yeast', 'hops', 'aids'] as const).map(async (k) => [k, ids[k] ? await get<IngredientProduct[]>('/api/ingredient_products', { category_id: ids[k]! }) : []] as const),
       )
       const salts = ids.salts ? await get<Ingredient[]>('/api/ingredients', { category_id: ids.salts }) : []
-      return { lists: Object.fromEntries(lists) as Record<string, IngredientProduct[]>, salts }
+      // Stop 4 carry-in f: a salt is active when it has an active product.
+      const saltProducts = ids.salts ? await get<IngredientProduct[]>('/api/ingredient_products', { category_id: ids.salts }) : []
+      const activeSalts = new Set(saltProducts.filter((p) => p.active).map((p) => p.ingredient_id))
+      return { lists: Object.fromEntries(lists) as Record<string, IngredientProduct[]>, salts: salts.filter((i) => activeSalts.has(i.id)) }
     },
   })
 

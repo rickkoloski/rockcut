@@ -16,6 +16,8 @@ export interface SectionCtx {
   options: CatalogOption[]
   calc: Calc
   equation: Equation
+  /** The version's fermentation temp, for a yeast without its own range. */
+  fermTempF: string | null
   update: (line: Line, attrs: Record<string, unknown>) => void
   add: (attrs: Record<string, unknown>) => void
 }
@@ -107,7 +109,7 @@ function whenColumn(c: SectionCtx, header = 'When'): GridColumn<Line> {
   }
 }
 
-function textColumn(c: SectionCtx, key: 'minutes' | 'day' | 'note' | 'pitch_rate', header: string, width: string, align: 'left' | 'right' = 'right'): GridColumn<Line> {
+function textColumn(c: SectionCtx, key: 'minutes' | 'day' | 'note' | 'pitch_rate', header: string, width: string, align: 'left' | 'right' = 'right', inherited?: (l: Line) => string | undefined): GridColumn<Line> {
   return {
     key,
     header,
@@ -115,10 +117,15 @@ function textColumn(c: SectionCtx, key: 'minutes' | 'day' | 'note' | 'pitch_rate
     align,
     cell: (l) =>
       c.readOnly ? (
-        <Shown text={l[key] == null ? '' : String(l[key])} align={align} testId={tid(c, l, key)} />
+        l[key] == null && inherited?.(l) ? (
+          <Shown text={inherited(l)} align={align} muted testId={tid(c, l, key)} />
+        ) : (
+          <Shown text={l[key] == null ? '' : String(l[key])} align={align} testId={tid(c, l, key)} />
+        )
       ) : (
         <TextCell
           value={l[key] == null ? '' : String(l[key])}
+          placeholder={inherited?.(l)}
           onCommit={(text) => c.update(l, { [key]: text === '' ? null : text })}
           testId={tid(c, l, key)}
           label={`${header}, ${lineName(l)}`}
@@ -139,12 +146,12 @@ function minOrDayColumn(c: SectionCtx): GridColumn<Line> {
   }
 }
 
-const stat = (c: SectionCtx, key: string, header: string, width: string, value: (l: Line) => string | null | undefined, align: 'left' | 'right' | 'decimal' = 'right'): GridColumn<Line> => ({
+const stat = (c: SectionCtx, key: string, header: string, width: string, value: (l: Line) => string | null | undefined, align: 'left' | 'right' | 'decimal' = 'right', tip = false): GridColumn<Line> => ({
   key,
   header,
   width,
   align: align === 'decimal' ? 'right' : align,
-  cell: (l) => <Shown text={value(l)} align={align} muted testId={tid(c, l, key)} />,
+  cell: (l) => <Shown text={value(l)} align={align} muted tip={tip} testId={tid(c, l, key)} />,
 })
 
 const lots = (l: Line) => {
@@ -167,7 +174,7 @@ export function sectionColumns(c: SectionCtx): GridColumn<Line>[] {
         stat(c, 'extract', 'Extract %', '80px', (l) => num1(l.stats.extract_pct)),
         stat(c, 'lovibond', '°L', '64px', (l) => num1(l.stats.lovibond)),
         stat(c, 'lintner', '°Lintner', '74px', (l) => num1(l.stats.lintner)),
-        stat(c, 'lot', 'Lot', 'minmax(120px, 1fr)', lots, 'left'),
+        stat(c, 'lot', 'Lot', 'minmax(140px, 1fr)', lots, 'left', true),
       ]
     case 'sugar':
       return [
@@ -221,7 +228,7 @@ export function sectionColumns(c: SectionCtx): GridColumn<Line>[] {
           const ibu = calcLine(c, l)?.ibu
           return ibu ? fmtOne(ibu[c.equation]) : ''
         }),
-        stat(c, 'lot', 'Lot', 'minmax(140px, 1fr)', lots, 'left'),
+        stat(c, 'lot', 'Lot', 'minmax(220px, 2fr)', lots, 'left', true),
         stat(c, 'alpha', 'Alpha %', '70px', (l) => num1(l.stats.alpha_pct)),
       ]
     case 'hop_dry':
@@ -230,7 +237,7 @@ export function sectionColumns(c: SectionCtx): GridColumn<Line>[] {
         amountColumn(c, 'lb', true),
         textColumn(c, 'day', 'Day', '64px'),
         textColumn(c, 'note', 'When, in words', 'minmax(140px, 1fr)', 'left'),
-        stat(c, 'lot', 'Lot', 'minmax(140px, 1fr)', lots, 'left'),
+        stat(c, 'lot', 'Lot', 'minmax(220px, 2fr)', lots, 'left', true),
         stat(c, 'alpha', 'Alpha %', '70px', (l) => num1(l.stats.alpha_pct)),
       ]
     case 'process_aid':
@@ -254,13 +261,26 @@ export function sectionColumns(c: SectionCtx): GridColumn<Line>[] {
     case 'yeast':
       return [
         nameColumn(c, 'Strain', 'minmax(220px, 2fr)'),
-        textColumn(c, 'pitch_rate', 'M cells/mL/°P', '120px'),
-        stat(c, 'slurry', 'Slurry lb', '90px', () => fmtOne(c.calc.yeast.slurry_lb), 'decimal'),
-        stat(c, 'ferm', 'Ferm temp', '110px', (l) => {
-          const t = l.stats.ferm_temp_f
-          if (!t || (t.low == null && t.high == null)) return ''
-          return t.low && t.high ? `${t.low}–${t.high} °F` : `${t.low ?? t.high} °F`
-        }),
+        // Stop 4 carry-in c: each value under its header (right-aligned
+        // with it); the pitch rate in effect (the line's, else the
+        // settings' default, greyed); the product's fermentation range,
+        // else the recipe's fermentation temp, greyed.
+        textColumn(c, 'pitch_rate', 'M cells/mL/°P', '120px', 'right', () => (c.calc.yeast.pitch_rate == null ? undefined : `${fmtPlain(c.calc.yeast.pitch_rate)} · settings`)),
+        stat(c, 'slurry', 'Slurry lb', '90px', () => fmtOne(c.calc.yeast.slurry_lb)),
+        {
+          key: 'ferm',
+          header: 'Ferm temp',
+          width: '130px',
+          align: 'right',
+          cell: (l) => {
+            const t = l.stats.ferm_temp_f
+            if (t && (t.low != null || t.high != null)) {
+              const text = t.low && t.high ? `${fmtPlain(t.low)}–${fmtPlain(t.high)} °F` : `${fmtPlain(t.low ?? t.high)} °F`
+              return <Shown text={text} align="right" testId={tid(c, l, 'ferm')} />
+            }
+            return <Shown text={c.fermTempF ? `${fmtPlain(c.fermTempF)} °F · recipe` : ''} align="right" muted testId={tid(c, l, 'ferm')} />
+          },
+        },
       ]
   }
 }

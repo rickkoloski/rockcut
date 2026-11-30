@@ -12,7 +12,9 @@ type Spot = 'mash_oz' | 'lauter_oz' | 'kettle_oz'
 
 export default function WaterSection({ version: v, salts, readOnly, onSalts }: { version: Version; salts: { id: number; name: string }[]; readOnly: boolean; onSalts: (rows: Record<string, unknown>[]) => void }) {
   const amounts = new Map(v.salts.map((s) => [s.ingredient.id, s]))
-  const rows = [...salts, ...v.salts.filter((s) => !salts.some((x) => x.id === s.ingredient.id)).map((s) => ({ id: s.ingredient.id, name: s.ingredient.name }))]
+  // Active salts, then any the version has that aren't active any more
+  // (kept, marked; Stop 4 carry-in f).
+  const rows = [...salts.map((x) => ({ ...x, inactive: false })), ...v.salts.filter((s) => !salts.some((x) => x.id === s.ingredient.id)).map((s) => ({ id: s.ingredient.id, name: s.ingredient.name, inactive: true }))]
 
   const change = (ingredientId: number, spot: Spot, text: string) => {
     const next = rows
@@ -40,9 +42,19 @@ export default function WaterSection({ version: v, salts, readOnly, onSalts }: {
             ))}
           </Box>
           {rows.map((r) => (
-            <Box key={r.id} sx={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 2fr) repeat(3, 96px)', alignItems: 'center', gap: '1px', borderBottom: '1px solid', borderColor: 'divider', minHeight: 32 }} data-testid={`salt-row-${r.id}`}>
-              <Typography variant="body2" sx={{ px: 0.75 }} noWrap title={r.name}>
+            <Box
+              key={r.id}
+              sx={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 2fr) repeat(3, 96px)', alignItems: 'center', gap: '1px', borderBottom: '1px solid', borderColor: 'divider', minHeight: 32 }}
+              data-testid={`salt-row-${r.id}`}
+              data-inactive={r.inactive ? 'true' : 'false'}
+            >
+              <Typography variant="body2" sx={{ px: 0.75 }} noWrap title={r.inactive ? `${r.name} (inactive)` : r.name}>
                 {r.name}
+                {r.inactive && (
+                  <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 0.75 }} data-testid={`salt-${r.id}-inactive`}>
+                    inactive
+                  </Typography>
+                )}
               </Typography>
               {(['mash_oz', 'lauter_oz', 'kettle_oz'] as Spot[]).map((spot) =>
                 readOnly ? (

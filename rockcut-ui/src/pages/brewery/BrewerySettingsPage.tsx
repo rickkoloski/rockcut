@@ -40,7 +40,6 @@ export default function BrewerySettingsPage() {
       />
       <Box sx={{ mb: 2 }} data-testid="brewery-settings-notes">
         <Typography sx={{ fontWeight: 600 }}>Used by recipes.</Typography>
-        <Typography color="text.secondary">Recipes start using these in an upcoming release.</Typography>
       </Box>
       {!settings ? (
         error ? (
