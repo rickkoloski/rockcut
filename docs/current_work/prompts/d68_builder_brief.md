@@ -665,7 +665,9 @@ missed too (the app gives 33).
      gravity averaged over its own boil time (as now); then, **clock continuing from t**, the
      post–flame-out part at the end-of-boil gravity: whirl + rest at the boil temperature, or, with a
      hop stand in the recipe, the cooling ramp, then the hop stand whirl + rest at its temperature.
-   - **Whirlpool hop:** t = 0 → whirl + rest at the boil temperature, end-of-boil gravity.
+   - **Whirlpool hop:** from t = 0, the same post–flame-out path as a boil hop, end-of-boil gravity:
+     whirl + rest at the boil temperature, or, with a hop stand in the recipe (decision 31: whirlpool
+     hops go in at flame out), the cooling ramp, then the hop stand whirl + rest. As `Calc` does now.
    - **Hop stand hop:** t = 0 → hop stand whirl + rest at the hop stand temperature, end-of-boil gravity.
    - Tinseth and RC 2026 unchanged. The bittering suggestion follows on its own.
 
@@ -679,7 +681,7 @@ missed too (the app gives 33).
    | Boil 60 min | 9.1998 | 8.8505 |
    | Boil 15 min | 8.2086 | 6.0955 |
    | Boil 0 min (flame out) | 7.3501 | 3.4997 |
-   | Whirlpool | 7.3501 | 7.3501 |
+   | Whirlpool | 7.3501 | 3.4997 |
    | Hop stand line | (none) | 1.9033 |
 
    (to ±0.001; the gravity is the cubic's SG, the volume 8.00 × 31 gal.) The hand-worked samples A
