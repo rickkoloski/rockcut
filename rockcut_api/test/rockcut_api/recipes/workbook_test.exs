@@ -1,67 +1,111 @@
 defmodule RockcutApi.Recipes.WorkbookTest do
   @moduledoc """
-  D68 plan "Calculations first, and alone": the 19 recipes against the
-  workbook, **local only**. Tagged `:workbook` (excluded by default; run
+  D68 Stop 5: the 19 recipes against the workbook, **local only**. Tagged
+  `:workbook` (excluded by default and never in CI; run
   `mix test --only workbook`). It reads
   `docs/current_work/reference/d68_recipes_import.json` (git-excluded, made
-  in Stop 5) only if it exists, and is skipped otherwise. Nothing from the
-  file is printed beyond a recipe's name and the numbers that differ.
+  by the lead's script in `RockcutApi.Recipes.Import`'s format) only if it
+  exists, and is skipped otherwise. Nothing from the file is printed beyond
+  a recipe's name and the numbers that differ, and no recipe data is in git:
+  the expected values are in the same file, on each recipe as
+  `"expected": {"og_plato": …, "ibu_modified_tinseth": …}`.
 
-  The shape it expects (Stop 5 makes the file; adjust here if it differs):
+  It imports the file into the test database after `priv/repo/seeds.exs`
+  (the reference catalog: grain, hops with their seeded lots, D63–D65
+  products, yeast). Process templates the file names are made there as
+  empty stand-ins (templates change no number). If only lot preferences
+  fail to resolve (the test database has none of the brewery's grain
+  lots), they're dropped and the import runs again. Hop alpha comes from the
+  seeded hop lots in use order, so an IBU can differ from a run on the
+  dev database's copy; the lead's `--dry-run` there prints both.
 
-      {"recipes": [
-        {"name": "…",
-         "calc_input": {Recipes.Calc's input, string keys: version, brand,
-                        settings, lines, salts},
-         "expected": {"og": °P, "ibu": {"rc_2026", "tinseth",
-                      "modified_tinseth"}, "srm": …, "volumes": {…}}}]}
-
-  OG within 0.1 °P and each IBU given within 0.5 (plan); SRM within 0.5 and
-  volumes within 0.01 bbl when given.
+  Each recipe's OG within 0.1 °P and Modified Tinseth IBU within 0.5.
   """
-  use ExUnit.Case, async: true
+  use RockcutApi.DataCase, async: false
 
-  alias RockcutApi.Recipes.Calc
+  import ExUnit.CaptureIO
+
+  alias RockcutApi.{Production, Recipes, Repo}
+  alias RockcutApi.Recipes.{Import, Recipe}
 
   @moduletag :workbook
+  @moduletag :capture_log
+  @moduletag timeout: :infinity
   @path Path.expand("../../../../docs/current_work/reference/d68_recipes_import.json", __DIR__)
 
   @tag skip: if(File.exists?(@path), do: false, else: "no #{Path.basename(@path)} here")
-  test "the workbook's recipes: OG, the three IBUs, SRM and volumes" do
-    %{"recipes" => recipes} = @path |> File.read!() |> Jason.decode!()
+  test "the workbook's recipes: OG and Modified Tinseth IBU after the import" do
+    capture_io(fn -> Code.eval_file("priv/repo/seeds.exs") end)
+    data = @path |> File.read!() |> Jason.decode!()
+
+    for b <- data["brands"] || [], name = b["template"], is_binary(name) do
+      unless Repo.exists?(
+               from(t in Production.Template,
+                 where:
+                   is_nil(t.retired_at) and fragment("lower(?)", t.name) == ^String.downcase(name)
+               )
+             ),
+             do: {:ok, _} = Production.create_template(%{"name" => name})
+    end
+
+    unless Import.publisher_user(),
+      do: RockcutApi.AccountsFixtures.owner_fixture(%{name: "Workbook Owner"})
+
+    result =
+      case Import.run(data) do
+        {:error, {:unresolved, %{"lot" => _} = groups}} when map_size(groups) == 1 ->
+          Import.run(drop_lots(data))
+
+        other ->
+          other
+      end
+
+    assert {:ok, report} = result, Import.format(result)
+    assert report.recipes.skipped == []
 
     misses =
-      for %{"name" => name, "calc_input" => input, "expected" => expected} <- recipes,
-          miss <- check(Calc.calculate(atomize(input)), expected),
-          do: "#{name}: #{miss}"
+      for r <- data["recipes"],
+          miss <- check(r),
+          do: "#{r["brand"]} / #{r["name"]}: #{miss}"
 
     assert misses == [], Enum.join(misses, "\n")
   end
 
-  defp check(c, expected) do
-    pairs =
-      [{"og", c.gravity.og, expected["og"], 0.1}, {"srm", c.srm, expected["srm"], 0.5}] ++
-        for {key, want} <- expected["ibu"] || %{},
-            do: {"ibu #{key}", Map.fetch!(c.ibu, String.to_existing_atom(key)), want, 0.5}
+  defp drop_lots(data) do
+    update_in(data, ["recipes", Access.all(), "lines"], fn
+      nil ->
+        nil
 
-    volumes =
-      for {key, want} <- expected["volumes"] || %{},
-          do: {"volume #{key}", Map.fetch!(c.volumes, String.to_existing_atom(key)), want, 0.01}
+      lines ->
+        Map.new(lines, fn {section, list} ->
+          {section, Enum.map(list, &Map.delete(&1, "lot"))}
+        end)
+    end)
+  end
 
-    for {what, got, want, tolerance} <- pairs ++ volumes,
+  defp check(%{"brand" => brand, "name" => name} = r) do
+    expected = r["expected"] || %{}
+
+    recipe =
+      Repo.one!(
+        from(x in Recipe,
+          join: b in assoc(x, :brand),
+          where:
+            fragment("lower(?)", b.name) == ^String.downcase(brand) and
+              fragment("lower(?)", x.name) == ^String.downcase(name) and x.status == "in_use",
+          preload: :versions
+        )
+      )
+
+    c = Recipes.calc(Recipes.in_use(recipe.versions))
+
+    for {what, got, want, tolerance} <- [
+          {"OG", c.gravity.og, expected["og_plato"], 0.1},
+          {"IBU (Modified Tinseth)", c.ibu.modified_tinseth, expected["ibu_modified_tinseth"],
+           0.5}
+        ],
         is_number(want),
         abs(got - want) > tolerance,
         do: "#{what} #{Float.round(got * 1.0, 2)}, workbook #{want}"
   end
-
-  # Calc's input with atom keys, except the maps keyed by ion ("ca", …).
-  defp atomize(map) when is_map(map) do
-    Map.new(map, fn
-      {key, value} when key in ["water", "ions"] -> {String.to_atom(key), value}
-      {key, value} -> {String.to_atom(key), atomize(value)}
-    end)
-  end
-
-  defp atomize(list) when is_list(list), do: Enum.map(list, &atomize/1)
-  defp atomize(value), do: value
 end
