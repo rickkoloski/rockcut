@@ -554,3 +554,26 @@ As before: ExUnit twice (seeds), compile with warnings as errors, `hex.audit`, v
 e2e, `vite build`, lint (say the count; not above 3). Your new specs pass five times in a row.
 **Reply with:** commits, counts, the scenario → test rows, PDFs or screenshots of A's and the longest
 copy's Brew Log (under `/private/tmp/claude-501/d68s4/`), and `LEAD:` notes.
+
+---
+
+# Stop 4 fixes
+
+2026-11-30 · lead. **Stop 4 reviewed** (`f8f2298` … `c5a535f`), accepted with three fixes. LEAD notes 2–8
+accepted. Note 1 → fix 1. Note 9 → fix 2.
+
+1. **Whirlpool and Whirl rest** (note 1): one source of truth, the values the editor and Calc use.
+   - **Whirlpool** row: the whirl minutes (settings' whirlpool whirl; with a hop stand, the hop stand
+     whirl). **Whirl rest** row: the rest minutes in effect (version override → brand → settings; with
+     a hop stand, the hop stand rest). Never their sum.
+   - **Hop stand** row: the cooling minutes (it already prints 15; keep it).
+   - If the app-kept `recipe_steps` rows hold whirl + rest as one number, fix them to hold what the
+     Brew Log and D66 need (whirl and rest separately, or the Brew Log reads the effective values from
+     `calc`); say which. ExUnit on A and on B (with the hop stand), and the BL spec's step checks.
+2. **Blank minutes** (note 9): a hop line with no minutes prints a blank When, not "0 min" (Hops
+   table and the steps). A real 0 (flame out) still prints "0 min".
+3. **Units on the sheet:** a product whose unit is `each` prints its pack word ("tablets"), as D65's
+   screens do, in the additions table and the steps.
+
+Done when: as Stop 4 (gates; the `recipes` project passes). Regenerate `a.pdf` / `longest.pdf` and the
+PNGs in `/private/tmp/claude-501/d68s4/`. Reply with commits and counts.
