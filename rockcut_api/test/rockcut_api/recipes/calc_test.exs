@@ -14,6 +14,9 @@ defmodule RockcutApi.Recipes.CalcTest do
 
   # Hand-worked values are kept to 6 decimals.
   @d 1.0e-5
+  # Stop 5 fixes: the clock-time Modified Tinseth values, worked from the
+  # 6-decimal intermediates in the comments (mg/L, gravities), agree to 1e-4.
+  @dm 1.0e-4
 
   describe "the spec's published checks" do
     test "°P ↔ SG: the workbook's cubic, both ways" do
@@ -44,6 +47,40 @@ defmodule RockcutApi.Recipes.CalcTest do
       # 170 °F = 349.817 K: exp(−9773·(1/349.817 − 1/373.15)) = exp(−1.746997) = 0.174305
       assert_in_delta Calc.malowicki(170), 0.174305, @d
       assert_in_delta Calc.malowicki(212), 1.0, 1.0e-9
+    end
+
+    test "Modified Tinseth in clock time: the lead's check (Stop 5 fixes)" do
+      # 1 lb at 10.0 % alpha, T90 Pellet (× 1.1), 60-minute boil; preboil 11.0 °P,
+      # end of boil 12.0 °P; 8.00 bbl hot (248 gal); no water to fermenter;
+      # settings as seeded (boil 202 °F, hop stand 170 °F, cooling 15, whirl
+      # 20 + rest 20 for both). util = bigness(G) ÷ 4.15 × ∫ 0.04·e^(−0.04t)·M dt:
+      # the boil at its averaged gravity, then after flame out, the clock going
+      # on, at the end-of-boil gravity. E.g. boil 0 min, no hop stand:
+      # 0.673125 × (1 − e^(−1.6)) = 0.537228 at SG(12.0) → 7.3501 IBU.
+      s = Samples.settings()
+      v = %{boil_min: 60, whirlpool_min: nil, hop_stand_min: nil}
+      b = %{whirlpool_min: nil, hop_stand_min: nil}
+      grav = %{preboil: 11.0, end_of_boil: 12.0, og_kettle: 12.0}
+      vol = %{end_of_boil: 8.0, wort_to_fermenter: 7.5, water_to_fermenter: 0}
+
+      ibu = fn use, minutes, hop_stand? ->
+        line = %{use: use, minutes: minutes, alpha_pct: 10.0, form: "T90 Pellet", lb: 1.0}
+        Calc.hop_line_ibu(line, grav, vol, s, v, b, hop_stand?).modified_tinseth
+      end
+
+      for {use, minutes, no_stand, with_stand} <- [
+            {"boil", 60, 9.1998, 8.8505},
+            {"boil", 15, 8.2086, 6.0955},
+            {"boil", 0, 7.3501, 3.4997},
+            # A whirlpool hop goes in at flame out (decision 31): with a hop
+            # stand it cools and stands with it, as a 0-minute boil hop does.
+            {"whirlpool", nil, 7.3501, 3.4997}
+          ] do
+        assert_in_delta ibu.(use, minutes, false), no_stand, 0.001
+        assert_in_delta ibu.(use, minutes, true), with_stand, 0.001
+      end
+
+      assert_in_delta ibu.("hop_stand", nil, true), 1.9033, 0.001
     end
 
     test "RC 2026: 1.0 lb, alpha 0.154, pellet, 90 min, V 8.00, evap 0.23, OG SG 1.058954396 → 22.685" do
@@ -123,31 +160,36 @@ defmodule RockcutApi.Recipes.CalcTest do
       #     G = ½ × 1.047859 × (1 + 7.999698 ÷ (7.999698 + 0.23 × 60/60)) = 1.033217
       #     util = 1.1 × 0.219104 × 1.65 × 0.000125^0.033217 = 0.295039
       #     IBU = 7489 × 16 × 1.5 × 0.15 × 0.295039 ÷ (7.999698 × 31) = 32.075244
-      #   Modified: t = 0.673125 × 60 + 0.673125 × (20 + 20) = 40.387477 + 26.924984 = 67.312461
-      #     U = bigness × (1 − e^(−0.04 × 67.312461)) ÷ 4.15 × 1.1 = 0.272812 → 29.659498
+      #   Modified (clock time, Stop 5 fixes): ∫ 0.04·e^(−0.04t)·M dt, M(202) = 0.673125
+      #     boil 0 → 60 at its averaged gravity: 1.104000 × 0.673125 × (1 − e^−2.4) = 0.675714
+      #     then whirl 20 + rest 20 at 202 °F, clock 60 → 100, end-of-boil SG 1.047859
+      #     (bigness 1.073213): 1.073213 × 0.673125 × (e^−2.4 − e^−4.0) = 0.052304
+      #     U = (0.675714 + 0.052304) ÷ 4.15 × 1.1 = 0.192969 → 20.979089
       # Cascade 2 lb 6 % at 10 min: mg/L 57.982718; gravity at addition
       #   1.047859 − (1.047859 − 1.041565) × 10/60 = 1.046810, average with 1.047859 = 1.047335
       #   Tinseth U 0.094226 → 5.463458
       #   RC: G = ½ × 1.047859 × (1 + 7.999698 ÷ (7.999698 + 0.23 × 10/60)) = 1.045361,
       #     util = 1.1 × 0.079441 × 1.65 × 0.000125^0.045361 = 0.095912,
       #     IBU = 7489 × 16 × 2 × 0.06 × 0.095912 ÷ 247.990640 = 5.561139
-      #   Modified t = 6.731246 + 26.924984 = 33.656231, U 0.211438 → 12.259731
-      # Totals: RC 37.636383, Tinseth 34.391038, Modified 41.919229 (the default)
+      #   Modified: boil 0 → 10 at 1.047335 + whirl and rest 10 → 50 at 1.047859:
+      #     (1.078279 × 0.673125 × (1 − e^−0.4) + 1.073213 × 0.673125 ×
+      #     (e^−0.4 − e^−2.0)) ÷ 4.15 × 1.1 = 0.165865 → 9.617302
+      # Totals: RC 37.636383, Tinseth 34.391038, Modified 30.596391 (the default)
       lines = Map.new(c.lines, &{&1.id, &1.ibu})
       assert_in_delta lines[4].tinseth, 28.927580, @d
       assert_in_delta lines[4].rc_2026, 32.075244, @d
-      assert_in_delta lines[4].modified_tinseth, 29.659498, @d
+      assert_in_delta lines[4].modified_tinseth, 20.979089, @dm
       assert_in_delta lines[5].tinseth, 5.463458, @d
       assert_in_delta lines[5].rc_2026, 5.561139, @d
-      assert_in_delta lines[5].modified_tinseth, 12.259731, @d
+      assert_in_delta lines[5].modified_tinseth, 9.617302, @dm
       assert_in_delta c.ibu.rc_2026, 37.636383, @d
       assert_in_delta c.ibu.tinseth, 34.391038, @d
-      assert_in_delta c.ibu.modified_tinseth, 41.919229, @d
+      assert_in_delta c.ibu.modified_tinseth, 30.596391, @dm
       assert c.ibu.equation == "modified_tinseth"
       assert c.ibu.default == c.ibu.modified_tinseth
-      # No bittering line, so no suggestion; 41.92 vs 40 is outside ±2.
+      # No bittering line, so no suggestion; 30.60 vs 40 is outside ±2.
       assert c.bittering == nil
-      assert c.targets.off == []
+      assert c.targets.off == ["ibu"]
       assert c.lines |> Enum.find(&(&1.id == 1)) |> Map.fetch!(:ibu) == nil
     end
 
@@ -221,9 +263,13 @@ defmodule RockcutApi.Recipes.CalcTest do
 
     test "IBU: boil, whirlpool and hop stand; the dilution", %{c: c} do
       # V = 7.792183 × 31 = 241.557679 gal; dilution 7.3 ÷ 7.5 = 0.973333
-      # With a hop stand, after flame out (boil and whirlpool hops):
-      #   cooling 202 → 170 °F over 15 min, ∫ Malowicki (Simpson) = 5.598034
-      #   + hop stand whirl + rest 0.174305 × 40 = 6.972183 → 12.570217
+      # Modified Tinseth in clock time (Stop 5 fixes): ∫ 0.04·e^(−0.04t)·M(T(t)) dt,
+      # t from the hop's addition. With a hop stand, after flame out (boil and
+      # whirlpool hops): the cooling ramp 202 → 170 °F over 15 min (numeric),
+      # then the hop stand whirl + rest, 40 min at M(170) = 0.174305.
+      #   From flame out (t0 = 0): cooling 0.179449 + 0.174305 × (e^−0.6 − e^−2.2)
+      #     = 0.179449 + 0.076347 = 0.255796
+      #   From t0 = 60: cooling 0.016279 + 0.174305 × (e^−3.0 − e^−4.6) = 0.023205
       # Magnum 1 lb 13 % pellet, 60 of 90 min: mg/L 64.487437
       #   gravity at addition 1.043321 − (1.043321 − 1.039998) × 60/90 = 1.041106,
       #   average (1.041106 + 1.043321) ÷ 2 = 1.042214
@@ -234,20 +280,23 @@ defmodule RockcutApi.Recipes.CalcTest do
       #     util = 1.1 × 0.219104 × 1.65 × 0.000125^0.028365 = 0.308188
       #     IBU = 7489 × 16 × 0.13 × 0.308188 ÷ (7.792183 × 31) = 19.873865
       #         × 0.973333 = 19.343896
-      #   Modified t = 0.673125 × 60 + 12.570217 = 52.957693, U 0.263288 → 16.526023
-      # Citra Cryo 1.5 lb 24 % whirlpool: mg/L 178.580594, gravity 1.043321,
-      #   t 12.570217, U 0.117092 (pellet factor) → 20.352703; RC and Tinseth 0
-      # Mosaic whole leaf 2 lb 12 % hop stand: mg/L 119.053729, t 6.972183,
-      #   U 0.065558 (no pellet factor) → 7.596776
-      # Modified total 44.475503; Tinseth 17.080487; RC 19.343896
+      #   Modified: (1.129065 × 0.673125 × (1 − e^−2.4) + 1.117888
+      #     × 0.023205) ÷ 4.15 × 1.1 = 0.190047 × 0.973333 → 11.928843
+      # Citra Cryo 1.5 lb 24 % whirlpool (in at flame out, decision 31): mg/L
+      #   178.580594, 1.117888 × 0.255796 ÷ 4.15 × 1.1 = 0.075794
+      #   × 0.973333 → 13.174434; RC and Tinseth 0
+      # Mosaic whole leaf 2 lb 12 % hop stand: mg/L 119.053729,
+      #   1.117888 × 0.174305 × (1 − e^−1.6) ÷ 4.15 = 0.037473 (no pellet
+      #   factor) × 0.973333 → 4.342329
+      # Modified total 29.445606; Tinseth 17.080487; RC 19.343896
       lines = Map.new(c.lines, &{&1.id, &1.ibu})
       assert_in_delta lines[4].tinseth, 17.080487, @d
       assert_in_delta lines[4].rc_2026, 19.343896, @d
-      assert_in_delta lines[4].modified_tinseth, 16.526023, @d
-      assert_in_delta lines[5].modified_tinseth, 20.352703, @d
+      assert_in_delta lines[4].modified_tinseth, 11.928843, @dm
+      assert_in_delta lines[5].modified_tinseth, 13.174434, @dm
       assert lines[5].tinseth == 0.0 and lines[5].rc_2026 == 0.0
-      assert_in_delta lines[6].modified_tinseth, 7.596776, @d
-      assert_in_delta c.ibu.modified_tinseth, 44.475503, @d
+      assert_in_delta lines[6].modified_tinseth, 4.342329, @dm
+      assert_in_delta c.ibu.modified_tinseth, 29.445606, @dm
       assert_in_delta c.ibu.tinseth, 17.080487, @d
       assert_in_delta c.ibu.rc_2026, 19.343896, @d
       # The kettle OG, before the water: RC's gravity.
@@ -259,11 +308,11 @@ defmodule RockcutApi.Recipes.CalcTest do
     end
 
     test "the bittering suggestion", %{c: c} do
-      # Target 55, Modified total 44.475503 (off by −10.52, outside ±2).
-      # Others = 44.475503 − 16.526023 = 27.949480; Magnum at 1 lb gives 16.526023
-      # (55 − 27.949480) ÷ 16.526023 = 1.636844 lb
+      # Target 55, Modified total 29.445606 (off by −25.55, outside ±2).
+      # Others = 13.174434 + 4.342329 = 17.516763; Magnum at 1 lb gives 11.928843
+      # (55 − 17.516763) ÷ 11.928843 = 3.142236 lb
       assert %{status: "suggest", line_id: 4, target: 55.0, current_lb: 1.0} = c.bittering
-      assert_in_delta c.bittering.suggested_lb, 1.636844, @d
+      assert_in_delta c.bittering.suggested_lb, 3.142236, @dm
       assert c.targets.off == ["ibu"]
     end
 
@@ -290,12 +339,12 @@ defmodule RockcutApi.Recipes.CalcTest do
   describe "rules" do
     test "bittering: within the tolerance, still over, no target" do
       input = Samples.calc_input(:b)
-      # The total is 44.475503; a target 1.82 above it is within ±2
-      within = put_in(input, [:brand, :target_ibu], 46.3)
+      # The total is 29.445606; a target 1.82 above it is within ±2
+      within = put_in(input, [:brand, :target_ibu], 31.27)
       assert %{status: "within", suggested_lb: nil} = Calc.calculate(within).bittering
 
-      # Target 20: others alone are 27.95, so 0 lb isn't enough
-      over = put_in(input, [:brand, :target_ibu], 20)
+      # Target 15: others alone are 17.52, so 0 lb isn't enough
+      over = put_in(input, [:brand, :target_ibu], 15)
       assert %{status: "still_over", suggested_lb: +0.0} = Calc.calculate(over).bittering
 
       none = put_in(input, [:brand, :target_ibu], nil)
@@ -359,8 +408,9 @@ defmodule RockcutApi.Recipes.CalcTest do
         Samples.calc_input(:a)
         |> put_in([:brand, :target_abv], 5.2)
         |> put_in([:brand, :target_srm], 6.0)
+        |> put_in([:brand, :target_ibu], 31)
 
-      # ABV 4.93 vs 5.2 (0.27 in); SRM 5.09 vs 6.0 (0.91 in); IBU 41.92 vs 40 in
+      # ABV 4.93 vs 5.2 (0.27 in); SRM 5.09 vs 6.0 (0.91 in); IBU 30.60 vs 31 in
       assert Calc.calculate(input).targets.off == []
       input = input |> put_in([:brand, :target_abv], 5.3) |> put_in([:brand, :target_srm], 6.2)
       assert Calc.calculate(input).targets.off == ["abv", "srm"]

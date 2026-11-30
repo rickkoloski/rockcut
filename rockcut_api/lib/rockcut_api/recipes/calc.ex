@@ -350,37 +350,61 @@ defmodule RockcutApi.Recipes.Calc do
     :math.exp(-9773 * (1 / k - 1 / 373.15))
   end
 
-  # After flame out (Modified Tinseth), in minutes at 100 °C's rate:
-  # boil and whirlpool hops get the whirlpool's whirl + rest at the boil
-  # temperature, or with a hop stand the cooling ramp then the hop stand's
-  # whirl + rest at its temperature (§2.31); hop stand hops get the latter.
+  # Modified Tinseth (§5.3, the mIBU integral; D68 Stop 5 fixes): Malowicki's
+  # factor scales the isomerization **rate**, and the decay runs in clock
+  # time: util = bigness(G) ÷ 4.15 × ∫ 0.04·e^(−0.04·t)·M(T(t)) dt, t = minutes
+  # since the hop went in. At a constant temperature the integral from t₀ to
+  # t₁ is M(T) × (e^(−0.04·t₀) − e^(−0.04·t₁)); the cooling ramp is numeric.
+  #
+  # After flame out, for a hop that went in `t0` minutes before it: the
+  # whirlpool's whirl + rest at the boil temperature, or with a hop stand in
+  # the recipe the cooling ramp, then the hop stand's whirl + rest at its
+  # temperature (§2.31). A whirlpool hop goes in at flame out, so it gets
+  # the same from t = 0; a hop stand hop the hop stand's whirl + rest from
+  # t = 0.
   defp timeline(v, b, s, has_hop_stand) do
     whirlpool_rest = v.whirlpool_min || b.whirlpool_min || s.whirlpool_rest_min
     hop_stand_rest = v.hop_stand_min || b.hop_stand_min || s.hop_stand_rest_min
-    stand = malowicki(s.hop_stand_temp_f) * (s.hop_stand_whirl_min + hop_stand_rest)
+    whirlpool_min = s.whirlpool_whirl_min + whirlpool_rest
+    stand_min = s.hop_stand_whirl_min + hop_stand_rest
+    m_boil = malowicki(s.boil_temp_f)
+    m_stand = malowicki(s.hop_stand_temp_f)
+    cool = max(s.hop_stand_cooling_min, 0)
 
-    after_flame_out =
+    after_flame_out = fn t0 ->
       if has_hop_stand,
-        do: cooling(s) + stand,
-        else: malowicki(s.boil_temp_f) * (s.whirlpool_whirl_min + whirlpool_rest)
+        do: cooling(s, t0) + held(m_stand, t0 + cool, stand_min),
+        else: held(m_boil, t0, whirlpool_min)
+    end
 
     %{
       whirlpool_rest: whirlpool_rest,
       hop_stand_rest: hop_stand_rest,
+      m_boil: m_boil,
       after_flame_out: after_flame_out,
-      hop_stand: stand
+      whirlpool: after_flame_out.(0),
+      hop_stand: held(m_stand, 0, stand_min)
     }
   end
 
-  # The cooling ramp: the boil temperature down to the hop stand's, a
-  # straight line over the cooling minutes, Malowicki's rate integrated
-  # (Simpson's rule, 600 steps).
-  defp cooling(%{hop_stand_cooling_min: minutes}) when minutes <= 0, do: 0.0
+  # ∫ from t0 to t0 + minutes of 0.04·e^(−0.04·t)·M dt at a constant M.
+  defp held(m, t0, minutes), do: m * (decay(t0) - decay(t0 + minutes))
 
-  defp cooling(s) do
+  defp decay(t), do: :math.exp(-0.04 * t)
+
+  # The cooling ramp, starting `t0` minutes after the hop went in: the boil
+  # temperature down to the hop stand's, a straight line over the cooling
+  # minutes, ∫ 0.04·e^(−0.04·t)·M(T(t)) dt by Simpson's rule (600 steps).
+  defp cooling(%{hop_stand_cooling_min: minutes}, _t0) when minutes <= 0, do: 0.0
+
+  defp cooling(s, t0) do
     n = 600
     h = s.hop_stand_cooling_min / n
-    at = fn i -> malowicki(s.boil_temp_f + (s.hop_stand_temp_f - s.boil_temp_f) * i / n) end
+
+    at = fn i ->
+      m = malowicki(s.boil_temp_f + (s.hop_stand_temp_f - s.boil_temp_f) * i / n)
+      0.04 * decay(t0 + h * i) * m
+    end
 
     weights =
       for i <- 0..n do
@@ -389,6 +413,19 @@ defmodule RockcutApi.Recipes.Calc do
       end
 
     Enum.sum(weights) * h / 3
+  end
+
+  @doc """
+  One brew-day hop line's IBUs (`rc_2026`, `tinseth`, `modified_tinseth`)
+  at given gravities (°P: `preboil`, `end_of_boil`, `og_kettle`) and
+  volumes (bbl: `end_of_boil`, `wort_to_fermenter`, `water_to_fermenter`),
+  for checks worked by hand. `line` has `use`, `minutes`, `alpha_pct`,
+  `form` and `lb`; `version` `boil_min` and the rest overrides; `brand` the
+  rest overrides; `hop_stand?` whether the recipe has a hop stand line.
+  """
+  def hop_line_ibu(line, grav, vol, settings, version, brand, hop_stand?) do
+    timeline = timeline(version, brand, settings, hop_stand?)
+    hop_ibu(line, line.lb, grav, vol, settings, version, timeline)
   end
 
   # One brew-day hop line's IBUs in the three equations at `lb`.
@@ -443,18 +480,20 @@ defmodule RockcutApi.Recipes.Calc do
   end
 
   # {Tinseth, Modified Tinseth} utilization, before the pellet factor.
-  defp utilization(%{use: "boil"} = l, grav, s, v, timeline) do
+  defp utilization(%{use: "boil"} = l, grav, _s, v, timeline) do
     t = min(l.minutes || 0, v.boil_min)
     g = boil_gravity(t, grav, v.boil_min)
-    tinseth = bigness(g) * (1 - :math.exp(-0.04 * t)) / 4.15
-    effective = malowicki(s.boil_temp_f) * t + timeline.after_flame_out
-    {tinseth, bigness(g) * (1 - :math.exp(-0.04 * effective)) / 4.15}
+    tinseth = bigness(g) * (1 - decay(t)) / 4.15
+    # The boil at its averaged gravity, then after flame out (the clock
+    # continuing from t) at the end-of-boil gravity.
+    boil = bigness(g) * held(timeline.m_boil, 0, t)
+    post = bigness(sg(grav.end_of_boil)) * timeline.after_flame_out.(t)
+    {tinseth, (boil + post) / 4.15}
   end
 
   defp utilization(%{use: use}, grav, _s, _v, timeline) when use in ["whirlpool", "hop_stand"] do
-    effective = if use == "whirlpool", do: timeline.after_flame_out, else: timeline.hop_stand
-    g = sg(grav.end_of_boil)
-    {0.0, bigness(g) * (1 - :math.exp(-0.04 * effective)) / 4.15}
+    integral = if use == "whirlpool", do: timeline.whirlpool, else: timeline.hop_stand
+    {0.0, bigness(sg(grav.end_of_boil)) * integral / 4.15}
   end
 
   defp utilization(_line, _grav, _s, _v, _timeline), do: {0.0, 0.0}
