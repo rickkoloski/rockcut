@@ -70,6 +70,21 @@ defmodule RockcutApi.Release do
     |> IO.puts()
   end
 
+  @doc """
+  D68 §14 A2: import recipes from a JSON file (`RockcutApi.Recipes.Import`
+  has the format). Options: `replace: true` retires and replaces a recipe
+  whose name the brand has already (default: skip it); `dry_run: true`
+  resolves and computes, writes nothing. Prints the report and answers
+  `:ok` or `:error`. Over `fly ssh`:
+
+      /app/bin/rockcut_api eval 'RockcutApi.Release.import_recipes("/tmp/recipes.json", dry_run: true)'
+  """
+  def import_recipes(path, opts \\ []) do
+    result = with_repo(fn -> RockcutApi.Recipes.Import.run(path, opts) end)
+    IO.puts(RockcutApi.Recipes.Import.format(result))
+    if match?({:ok, _}, result), do: :ok, else: :error
+  end
+
   defp with_repo(fun) do
     load_app()
     [repo | _] = repos()
