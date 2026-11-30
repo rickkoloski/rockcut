@@ -15,7 +15,7 @@ defmodule RockcutApi.Recipes.Calc do
                    knockout_temp_f, whirlpool_min, hop_stand_min},
         brand: %{target_ibu, target_abv, target_srm, attenuation_typical_pct,
                  knockout_temp_f, whirlpool_min, hop_stand_min,
-                 category_knockout_temp_f},
+                 category_knockout_temp_f, category_name},
         settings: %{boil_temp_f, evaporation_bbl_per_hr, pellet_factor,
                     ibu_equation, ibu_tolerance, hop_stand_temp_f,
                     hop_stand_cooling_min, hop_stand_whirl_min,
@@ -60,6 +60,10 @@ defmodule RockcutApi.Recipes.Calc do
       `slurry_gal`, `slurry_lb`.
     * `knockout_temp_f`, `whirlpool_rest_min`, `hop_stand_rest_min`,
       `hop_stand` (true when a line is a hop stand).
+    * `inherited`: for `knockout_temp_f`, `whirlpool_min` and
+      `hop_stand_min`, where the value comes from when the version doesn't
+      set it: `"brand"`, the category's name (`brand.category_name`, else
+      `"category"`) or `"settings"`; nil when the version sets it.
     * `bittering`: nil without a bittering line, else `line_id`, `target`,
       `tolerance`, `equation`, `current_lb`, `suggested_lb` and `status`:
       `"within"` (nothing to suggest), `"suggest"`, `"still_over"`
@@ -132,12 +136,40 @@ defmodule RockcutApi.Recipes.Calc do
       ions: ions(input.salts, s, vol),
       yeast: yeast,
       knockout_temp_f: v.knockout_temp_f || b.knockout_temp_f || b.category_knockout_temp_f,
+      inherited: inherited(v, b),
       whirlpool_rest_min: timeline.whirlpool_rest,
       hop_stand_rest_min: timeline.hop_stand_rest,
       hop_stand: has_hop_stand,
       bittering: bittering(lines, hop_ibus, ibu, b, s, grav, vol, v, timeline),
       targets: targets(b, s, ibu.default, abv, srm),
       lines: Enum.map(lines, &line_out(&1, hop_ibus, grav, vol, s))
+    }
+  end
+
+  # D68 Stop 4 carry-in a: where a value the version doesn't set comes from,
+  # for the editor's greyed "68 · Ale" / "20 · settings"; nil when the
+  # version sets it.
+  defp inherited(v, b) do
+    knockout =
+      cond do
+        v.knockout_temp_f -> nil
+        b.knockout_temp_f -> "brand"
+        b.category_knockout_temp_f -> b.category_name || "category"
+        true -> nil
+      end
+
+    rest = fn key ->
+      cond do
+        v[key] -> nil
+        b[key] -> "brand"
+        true -> "settings"
+      end
+    end
+
+    %{
+      knockout_temp_f: knockout,
+      whirlpool_min: rest.(:whirlpool_min),
+      hop_stand_min: rest.(:hop_stand_min)
     }
   end
 
@@ -643,6 +675,7 @@ defmodule RockcutApi.Recipes.Calc do
          hop_stand_min category_knockout_temp_f)a,
       &{&1, opt(Map.get(b, &1))}
     )
+    |> Map.put(:category_name, Map.get(b, :category_name))
   end
 
   @weighed ~w(grist sugar hop_brew_day hop_dry)

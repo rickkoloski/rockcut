@@ -11,7 +11,8 @@ defmodule RockcutApi.Recipes.BrewLog do
     * `header`: `recipe`, `version` ("1.0" or the draft's name), `draft`,
       `based_on` (a draft's base, "1.0"), `turn`, `yield` ("7.00 bbl"),
       `efficiency` ("75.0%"), `og`, `eog` ("12.4 °P"), `ibu`, `ibu_target`,
-      `ibu_equation` ("Modified Tinseth"), `srm`, `srm_target`, `abv`.
+      `ibu_equation` ("Modified Tinseth"), `srm`, `srm_target`, `abv`,
+      `notes` (the version's, for the Notes box; Stop 4).
     * `salts`: `[%{name, mash, lauter, kettle}]` (oz); `water`:
       `[%{ion, ppm}]` (Ca, Mg, Na, CO₃, HCO₃, SO₄, Cl).
     * `grist`: `[%{malt, lot, lb, extract}]` (`extract`: the expected lot's
@@ -104,7 +105,8 @@ defmodule RockcutApi.Recipes.BrewLog do
       ibu_equation: Map.get(@equations, c.ibu.equation, c.ibu.equation),
       srm: fixed(c.srm, 1),
       srm_target: brand.target_srm && fixed(num(brand.target_srm), 1),
-      abv: c.abv && "#{fixed(c.abv, 1)}%"
+      abv: c.abv && "#{fixed(c.abv, 1)}%",
+      notes: v.notes
     }
   end
 
@@ -248,7 +250,7 @@ defmodule RockcutApi.Recipes.BrewLog do
       amount =
         cond do
           l.auto and out.auto_amount -> "#{plain(out.auto_amount, 2)} #{l.unit}"
-          l.section in ["sugar", "hop_brew_day"] -> "#{lb(out.lb, l.amount)} lb"
+          l.section in ["sugar", "hop_brew_day"] -> with_unit(lb(out.lb, l.amount), "lb")
           l.amount -> "#{plain(num(l.amount), 4)} #{l.unit}"
           true -> nil
         end
@@ -261,6 +263,10 @@ defmodule RockcutApi.Recipes.BrewLog do
       reading(name, amount)
     end
   end
+
+  # A line with no amount yet prints a blank target, not a bare unit.
+  defp with_unit(nil, _unit), do: nil
+  defp with_unit(n, unit), do: "#{n} #{unit}"
 
   defp yeast_name(lines) do
     case Enum.find(lines, fn {l, _, _} -> l.section == "yeast" end) do

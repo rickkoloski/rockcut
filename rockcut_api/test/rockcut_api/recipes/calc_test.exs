@@ -317,6 +317,35 @@ defmodule RockcutApi.Recipes.CalcTest do
       assert Calc.calculate(input).knockout_temp_f == 62.0
     end
 
+    test "inherited: where a value the version doesn't set comes from (Stop 4 carry-in a)" do
+      input =
+        Samples.calc_input(:a)
+        |> put_in([:brand, :category_name], "Ale")
+        |> put_in([:brand, :knockout_temp_f], nil)
+        |> put_in([:brand, :whirlpool_min], nil)
+        |> put_in([:version, :knockout_temp_f], nil)
+        |> put_in([:version, :whirlpool_min], nil)
+        |> put_in([:version, :hop_stand_min], nil)
+
+      assert Calc.calculate(input).inherited == %{
+               knockout_temp_f: "Ale",
+               whirlpool_min: "settings",
+               hop_stand_min: "settings"
+             }
+
+      input =
+        input |> put_in([:brand, :knockout_temp_f], 66) |> put_in([:brand, :whirlpool_min], 15)
+
+      assert %{knockout_temp_f: "brand", whirlpool_min: "brand"} = Calc.calculate(input).inherited
+
+      input =
+        input
+        |> put_in([:version, :knockout_temp_f], 62)
+        |> put_in([:version, :whirlpool_min], 10)
+
+      assert %{knockout_temp_f: nil, whirlpool_min: nil} = Calc.calculate(input).inherited
+    end
+
     test "attenuation above 100 % gives a negative FG" do
       input = put_in(Samples.calc_input(:a), [:brand, :attenuation_typical_pct], 102)
       c = Calc.calculate(input)

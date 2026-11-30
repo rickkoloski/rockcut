@@ -78,6 +78,7 @@ defmodule RockcutApi.Recipes.CalcInput do
          hop_stand_min)a
     )
     |> Map.put(:category_knockout_temp_f, brand.category && brand.category.knockout_temp_f)
+    |> Map.put(:category_name, brand.category && brand.category.name)
   end
 
   defp salts(salts) do

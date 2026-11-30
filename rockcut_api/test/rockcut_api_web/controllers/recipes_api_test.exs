@@ -940,6 +940,36 @@ defmodule RockcutApiWeb.RecipesApiTest do
       assert Enum.find(log["steps"], &(&1["label"] == "Max temp"))["target"] == nil
     end
 
+    test "a hop line with no amount yet has a blank target, not a bare unit (Stop 4)", c do
+      id = a_draft(c)
+
+      {200, _} =
+        write(c.p["brewer1"], :post, "/api/recipe_versions/#{id}/lines", id, %{
+          "section" => "hop_brew_day",
+          "ingredient_id" => c.h.citra.id,
+          "form" => "T90 Pellet",
+          "use" => "boil",
+          "minutes" => "5"
+        })
+
+      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/recipe_versions/#{id}/brew_log")
+      citra = Enum.find(log["steps"], &(&1["label"] =~ "Citra"))
+      assert citra["target"] == nil
+      refute Enum.any?(log["steps"], &(&1["target"] in ["lb", " lb"]))
+    end
+
+    test "the version's notes print in the Notes box (Stop 4)", c do
+      {200, _} =
+        write(c.p["brewer1"], :patch, "/api/recipe_versions/#{a_draft(c)}", a_draft(c), %{
+          "notes" => "Watch the lauter."
+        })
+
+      {200, %{"data" => log}} =
+        req(c.p["brewer1"], :get, "/api/recipe_versions/#{a_draft(c)}/brew_log")
+
+      assert log["header"]["notes"] == "Watch the lauter."
+    end
+
     test "a draft prints its name and base; turn outside 1–3 is 422", c do
       {200, %{"data" => log}} =
         req(c.p["brewer1"], :get, "/api/recipe_versions/#{a_draft(c)}/brew_log")
