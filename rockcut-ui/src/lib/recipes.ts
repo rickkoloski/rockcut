@@ -151,6 +151,8 @@ export interface Calc {
   knockout_temp_f: number | null
   whirlpool_rest_min: number
   hop_stand_rest_min: number
+  /** Where a value the version doesn't set comes from ("brand", "Ale", "settings"); null when it sets it. */
+  inherited?: { knockout_temp_f: string | null; whirlpool_min: string | null; hop_stand_min: string | null }
   hop_stand: boolean
   bittering: {
     line_id: number
@@ -378,4 +380,38 @@ export function recipeError(err: unknown, fallback: (e: unknown) => string): str
     }
   }
   return fallback(err)
+}
+
+/** D68 §7 (Stop 4): `GET /api/recipe_versions/:id/brew_log?turn=`, already worded and rounded. */
+export interface BrewLog {
+  header: {
+    recipe: string
+    version: string
+    draft: boolean
+    based_on: string | null
+    turn: number
+    yield: string
+    efficiency: string
+    og: string | null
+    eog: string | null
+    ibu: string | null
+    ibu_target: string | null
+    ibu_equation: string
+    srm: string | null
+    srm_target: string | null
+    abv: string | null
+    notes: string | null
+  }
+  salts: { name: string; mash: string | null; lauter: string | null; kettle: string | null }[]
+  water: { ion: string; ppm: string | null }[]
+  grist: { malt: string | null; lot: string | null; lb: string | null; extract: string | null }[]
+  total_grist: string | null
+  additions: { item: string | null; unit: string | null; amount: string | null; when: string }[]
+  hops: { lot: string | null; hop: string; lb: string | null; when: string }[]
+  kettle_fill: number[]
+  steps: { kind: 'time' | 'reading'; label: string; target: string | null; split: boolean }[]
+}
+
+export async function getBrewLog(versionId: number, turn: number): Promise<BrewLog> {
+  return (await api.get<{ data: BrewLog }>(`/api/recipe_versions/${versionId}/brew_log`, { params: { turn } })).data.data
 }

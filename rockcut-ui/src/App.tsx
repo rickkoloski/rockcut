@@ -93,7 +93,7 @@ import BrandsList from './pages/brands/BrandsList'
 import BrandDetail from './pages/brands/BrandDetail'
 import RecipesPage from './pages/recipes/RecipesPage'
 import RecipeEditorPage from './pages/recipes/RecipeEditorPage'
-import BrewLogPlaceholder from './pages/recipes/BrewLogPlaceholder'
+import BrewLogPage from './pages/recipes/BrewLogPage'
 import IngredientsList from './pages/ingredients/IngredientsList'
 import IngredientDetail from './pages/ingredients/IngredientDetail'
 import ProductPage from './pages/ingredients/ProductPage'
@@ -291,7 +291,7 @@ function personRoutes({ hasBrewery, hasTaproom, canManageSchedule, canManageUser
           <Route path="/recipes" element={<RecipesPage />} />
           <Route path="/recipes/:id" element={<RecipeEditorPage />} />
           <Route path="/recipes/:id/versions/:vid" element={<RecipeEditorPage />} />
-          <Route path="/recipes/:id/versions/:vid/brew-log" element={<BrewLogPlaceholder />} />
+          <Route path="/recipes/:id/versions/:vid/brew-log" element={<BrewLogPage />} />
           <Route path="/brands" element={<BrandsList />} />
           <Route path="/brands/:id" element={<BrandDetail />} />
           <Route path="/ingredients" element={<IngredientsList />} />
@@ -1019,7 +1019,7 @@ function App() {
                   <Route path="/recipes" element={<RecipesPage />} />
                   <Route path="/recipes/:id" element={<RecipeEditorPage />} />
                   <Route path="/recipes/:id/versions/:vid" element={<RecipeEditorPage />} />
-                  <Route path="/recipes/:id/versions/:vid/brew-log" element={<BrewLogPlaceholder />} />
+                  <Route path="/recipes/:id/versions/:vid/brew-log" element={<BrewLogPage />} />
                   {/* D63: the brewery's settings, view only. */}
                   <Route path="/brewery/settings" element={<BrewerySettingsPage />} />
                   {/* D68 Stop 0b: the Ingredient Library, view only (no categories or companies setup). */}

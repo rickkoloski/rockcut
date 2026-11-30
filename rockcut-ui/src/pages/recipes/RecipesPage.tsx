@@ -81,6 +81,11 @@ export default function RecipesPage() {
               <Typography variant="body2" color="text.secondary" sx={{ ml: 'auto' }}>
                 Changed {day(r.last_changed_at)}
               </Typography>
+              {r.in_use && (
+                <Button size="small" component={RouterLink} to={`/recipes/${r.id}/versions/${r.in_use.id}/brew-log?turn=1`} aria-label={`Brew Log, ${r.name}`} data-testid={`recipes-brew-log-${r.id}`}>
+                  Brew Log
+                </Button>
+              )}
             </Box>
           ))}
         </Paper>
