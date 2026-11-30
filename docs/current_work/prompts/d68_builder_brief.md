@@ -577,3 +577,69 @@ accepted. Note 1 → fix 1. Note 9 → fix 2.
 
 Done when: as Stop 4 (gates; the `recipes` project passes). Regenerate `a.pdf` / `longest.pdf` and the
 PNGs in `/private/tmp/claude-501/d68s4/`. Reply with commits and counts.
+
+---
+
+# Stop 5: the recipe import (the importer only)
+
+2026-11-30 · lead. **Stop 4 accepted** with its fixes (`c034d15`).
+
+## How this stop is split
+
+- **You build the importer** against a JSON format **you define and document**, and test it with a
+  **made-up** fixture. You never open the workbook or the real import file.
+- **The lead** writes the local script that turns the workbook into that JSON
+  (`docs/current_work/reference/d68_recipes_import.json`, git-excluded), runs your importer on a copy of
+  the dev DB, and runs the `:workbook` check (OG ±0.1 °P, Modified Tinseth IBU ±0.5 per recipe).
+
+## Read first
+
+- **Spec:** §8 (all), §14 A1, A2, A5, A6; §2 decision 5 (default templates); §11 (release).
+- **Plan:** "Shape" → "Import (A2)", "Release".
+- `test/rockcut_api/recipes/workbook_test.exs` (Stop 1): update it to read your format.
+
+## Do
+
+1. **The format** (`RockcutApi.Recipes.Import` moduledoc, with a full example using made-up names):
+   - **Brands:** name, status for a new brand (`seasonal`), category (`Ale` / `Lager`), default
+     process template **by name**, target IBU, attenuation low / typical / high.
+   - **Recipes:** brand name, recipe name, the version's values (§4.2), lines per section, mash steps,
+     salts, notes.
+   - **How a line names things** (resolution keys, exact and case-insensitive): grain / sugar / fruit /
+     process aid / spice / yeast products by **maker name + product name** (maker "None" allowed);
+     hops by **ingredient name + form**; salts by **water-salt ingredient name**; a lot preference by
+     **lot number** within the line's product (or hop ingredient + form).
+   - Amounts as numbers in the line's unit, plus optional `amount_text`.
+2. **`Recipes.Import.run(path_or_map, replace: false)`**, and `Release.import_recipes(path, opts)` for
+   `fly ssh`, and `mix rockcut.import_recipes PATH [--replace] [--dry-run]` for local:
+   - **Resolve everything first.** If any name doesn't resolve (product, hop + form, salt, template,
+     lot), **write nothing** and return the full list of unresolved names, grouped by kind.
+   - **One transaction:** create missing brands (status from the file), set every listed brand's
+     category, template, target IBU, and attenuation; create each recipe and **publish 1.0 through the
+     same code path as the app** (`Recipes` context, not raw inserts), with `published_by` = the first
+     active owner (say how you pick it).
+   - An existing recipe name in that brand is **skipped** (listed) unless `replace: true`, which
+     retires the old recipe and creates the new one (never deletes: published history stays).
+   - `--dry-run` resolves and computes, writes nothing, and prints the report.
+   - **Report** (returned and printed): brands created / updated, recipes created / skipped /
+     replaced, and per recipe: OG °P, Modified Tinseth IBU, SRM, ABV from `calc`.
+3. **Tests:** a made-up fixture (`test/support/fixtures/d68_import/…`, two brands, three recipes:
+   an ale, a lager with a three-step mash, one with whirlpool + hop stand + fermenter fruit + a lot
+   preference) exercising: create, run again (all skipped), `replace: true`, an unresolved name (nothing
+   written; the list), a missing template, `--dry-run`, the report's numbers (worked by hand for one
+   recipe). The `:workbook` test reads the real file only if present (skipped otherwise; never in CI),
+   imports it into the test DB, and asserts each recipe's OG and IBU against expected values **stored
+   in that same file** (`expected: {og_plato, ibu_modified_tinseth}`), so no recipe data is in git.
+4. **COVERAGE:** the Stop 5 section.
+
+## Rules
+
+As before (commits by name, `Co-Authored-By`, no push / merge / rebase / stash / branch switch /
+checkout, no tokens printed, Oxford comma). **Never open `docs/current_work/reference/`.** No dev-DB
+migration is expected; ask if one is.
+
+## Done when
+
+Gates as Stop 4 (ExUnit twice, compile, `hex.audit`, vitest, `tsc` app and e2e, build, lint ≤ 3).
+**Reply with:** commits, counts, the format's moduledoc path, and `LEAD:` notes, including anything the
+lead's script must know (key spellings, units, how mash steps and salts are listed).
