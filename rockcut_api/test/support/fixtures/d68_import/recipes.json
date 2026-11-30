@@ -65,7 +65,7 @@
       "salts": [
         {"salt": "Fixture Gypsum", "mash_oz": 4}
       ],
-      "expected": {"og_plato": 11.9, "ibu_modified_tinseth": 41.9}
+      "expected": {"og_plato": 11.9, "ibu_modified_tinseth": 30.6}
     },
     {
       "brand": "Fixture Helles",

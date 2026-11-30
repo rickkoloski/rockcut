@@ -243,16 +243,17 @@ defmodule RockcutApi.Recipes.ImportTest do
       #   grain 380 × 0.80 × 0.96 × 0.75 + 20 × 0.75 × 0.95 × 0.75 = 229.5675 lb;
       #   + kettle dextrose 20 × 0.913 = 247.8275 lb extract at 7.71 bbl
       #   (7.5 to fermenter + 0.21 kettle loss) → OG 11.878581 °P → 11.88.
-      #   IBU (Modified Tinseth, OG 1.047859, 7.999698 bbl end of boil, ×1.1
-      #   pellets, Malowicki 0.673 at 202 °F): 1.5 lb @ 15 % × 60 min 29.659498
-      #   + 2 lb @ 6 % × 10 min 12.259731 = 41.919229 → 41.9.
+      #   IBU (Modified Tinseth in clock time, end-of-boil SG 1.047859,
+      #   7.999698 bbl end of boil, ×1.1 pellets, Malowicki 0.673125 at 202 °F;
+      #   the boil, then whirl + rest 40 min): 1.5 lb @ 15 % × 60 min 20.979089
+      #   + 2 lb @ 6 % × 10 min 9.617302 = 30.596391 → 30.6.
       #   SRM 1.4922 × (1484 ÷ 247.990640)^0.6859 = 5.090617 → 5.1.
       #   FG 11.878581 × (1 − 0.78) = 2.613288; ABV 4.930870 → 4.93.
       assert pale.og_plato == 11.88
-      assert pale.ibu_modified_tinseth == 41.9
+      assert pale.ibu_modified_tinseth == 30.6
       assert pale.srm == 5.1
       assert pale.abv == 4.93
-      assert pale.expected == %{og_plato: 11.9, ibu_modified_tinseth: 41.9}
+      assert pale.expected == %{og_plato: 11.9, ibu_modified_tinseth: 30.6}
 
       assert length(report.numbers) == 3
       assert Enum.all?(report.numbers, &(is_float(&1.og_plato) and is_float(&1.abv)))
@@ -262,8 +263,8 @@ defmodule RockcutApi.Recipes.ImportTest do
       assert text =~ "Recipes created (3)"
 
       assert text =~
-               "Fixture Pale Ale / Fixture Pale Ale: OG 11.88 °P, IBU 41.9 (Modified Tinseth), " <>
-                 "SRM 5.1, ABV 4.93 % · expected OG 11.9 (-0.02), IBU 41.9 (+0.0)"
+               "Fixture Pale Ale / Fixture Pale Ale: OG 11.88 °P, IBU 30.6 (Modified Tinseth), " <>
+                 "SRM 5.1, ABV 4.93 % · expected OG 11.9 (-0.02), IBU 30.6 (+0.0)"
     end
   end
 

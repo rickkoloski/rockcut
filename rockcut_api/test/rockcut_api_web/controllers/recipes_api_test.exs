@@ -826,7 +826,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
       assert h["yield"] == "7.00 bbl" and h["efficiency"] == "72.5%"
       assert h["og"] == "10.5 °P" and h["eog"] == "10.5 °P"
       assert h["ibu_equation"] == "Modified Tinseth"
-      assert h["ibu"] == "44.5" and h["ibu_target"] == "55.0"
+      assert h["ibu"] == "29.4" and h["ibu_target"] == "55.0"
       assert h["srm"] == "3.5" and h["srm_target"] == nil
 
       labels = Enum.map(log["steps"], &{&1["kind"], &1["label"], &1["target"]})

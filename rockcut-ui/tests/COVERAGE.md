@@ -1794,7 +1794,7 @@ Playwright `regression/recipes/` (project `recipes`: one worker, after `ingredie
 | Editor: `55 x 1.5` in a grain line, Tab: 82.5, OG changes; reload: 82.5, the cell shows `55 x 1.5` | E "55 x 1.5 in a grain line…" (also the live preview "= 82.5 lb") |
 | Editor: add a grain from the empty line, a new empty line appears; reorder by drag and arrows; reload: order holds | E "a grain from the empty line…" (drag, ▲, Alt+↑) |
 | Editor: Esc puts back the old value; Enter keeps the new one | E "Esc puts back the old value…" (amount and a typed cell) |
-| Editor: mark a boil hop bittering: the suggestion under it, gold; "Use x lb" sets it; the hint says within tolerance | E "bittering…" (on B: Use 1.64 lb → "IBU is within 2 of the 55 target.") |
+| Editor: mark a boil hop bittering: the suggestion under it, gold; "Use x lb" sets it; the hint says within tolerance | E "bittering…" (on B: Use x lb, 3.14 since Stop 5 fixes → "IBU is within 2 of the 55 target.") |
 | Editor: IBU pull-down to RC 2026: the summary changes, the suggestion doesn't | E "bittering…" |
 | Editor: yield 7 → 3.5: the bar offers to scale; Keep: OG rises; Scale: OG returns | E "yield 7 → 3.5…" (×0.546) |
 | Editor: 50 lb fruit in the fermenter: eOG beside OG; ABV uses eOG | E "50 lb of fruit…" (ABV equals calc's, from eOG; "10 °Bx (typical)") |
@@ -1863,7 +1863,7 @@ ExUnit only (no screen): "IMP" = `rockcut_api/recipes/import_test.exs` against t
 |---|---|
 | Create: missing brands made with the file's status; every listed brand's category, template, target IBU, and attenuation set (typical alone → ∓ 3); each recipe one version, published 1.0 through `Recipes`, by the first active owner (not an inactive owner, a later owner, or a device) | IMP "brands made and updated; each recipe published 1.0…" |
 | Lines, mash steps, salts, and notes as the file has them: names resolved case-insensitively, a bare amount stored as its text, `amount_text` kept ("8 oz"), an auto process aid, the bittering line, whirlpool minutes defaulted, a lot preference | IMP "brands made and updated…" |
-| The report's numbers: OG °P, Modified Tinseth IBU, SRM, and ABV per recipe, worked by hand for the ale (recipe A's working: 11.88, 41.9, 5.1, 4.93); `expected` beside them | IMP "the report's numbers…" |
+| The report's numbers: OG °P, Modified Tinseth IBU, SRM, and ABV per recipe, worked by hand for the ale (recipe A's working: 11.88, 30.6, 5.1, 4.93); `expected` beside them | IMP "the report's numbers…" |
 | Run again: every recipe skipped, brands unchanged, nothing new | IMP "every recipe is skipped…" |
 | `replace: true`: the old recipe retired and renamed "(replaced <date>)", its 1.0 kept; the new one 1.0; a second replace the same day numbers the name | IMP "replace: …" |
 | An unresolved name (product, hop + form, salt, lot, brand): nothing written; the whole list, grouped by kind, with where each is used | IMP "names that don't resolve…" |
@@ -1873,3 +1873,10 @@ ExUnit only (no screen): "IMP" = `rockcut_api/recipes/import_test.exs` against t
 | `--dry-run`: resolves and computes, writes nothing, the same numbers as the real run | IMP "resolves and computes…" |
 | `Release.import_recipes(path, opts)` and `mix rockcut.import_recipes PATH [--replace] [--dry-run]` print the report | IMP "Release.import_recipes and the mix task…" |
 | The workbook check: the real file imported into the test DB after `seeds.exs`; OG ±0.1 °P and Modified Tinseth IBU ±0.5 against the file's own `expected`; skipped when the file isn't there, never in CI | WB (the lead runs it) |
+
+**Stop 5 fixes (Modified Tinseth in clock time)**
+
+| Item | Coverage |
+|---|---|
+| Malowicki's factor scales the rate; the decay runs in clock time from the hop's addition: a boil hop's boil at its averaged gravity, then after flame out (clock continuing) at the end-of-boil gravity; a whirlpool hop from flame out (with a hop stand: the cooling ramp, then the stand); a hop stand hop the stand's whirl + rest. The lead's made-up check table (boil 60 / 15 / 0, whirlpool, hop stand; with and without a hop stand) | ExUnit `calc_test` "Modified Tinseth in clock time: the lead's check" |
+| A and B reworked by hand (A 30.596391, B 29.445606; B's suggestion 3.142236 lb); the Brew Log IBU box (B: 29.4); the import report (30.6) | `calc_test` A and B, "rules"; `recipes_api_test` Brew Log header; IMP "the report's numbers…" |
