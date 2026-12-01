@@ -46,13 +46,12 @@ defmodule RockcutApi.Brewing.RangesTest do
     {Version, :water_to_fermenter_bbl, "0", "20", "-0.01", "20.01", "must be between 0 and 20"},
     {Version, :boil_min, "0", "600", "-1", "601", "must be between 0 and 600"},
     {Version, :knockout_temp_f, "32", "212", "31.9", "212.1", "must be between 32 and 212"},
-    {Line, :amount, "0", "100000", "-0.0001", "100000.0001", "must be between 0 and 100,000"},
+    {Line, :amount, "0", "5000000", "-0.0001", "5000000.0001", "must be between 0 and 5,000,000"},
     {Line, :minutes, "0", "600", "-0.1", "600.1", "must be between 0 and 600"},
     {Line, :day, "0", "365", "-1", "366", "must be between 0 and 365"},
     {Line, :pitch_rate, "0.1", "5", "0.09", "5.01", "must be between 0.1 and 5"},
     {Step, :temp_f, "32", "212", "31.9", "212.1", "must be between 32 and 212"},
-    {Step, :minutes, "0", "600", "-0.1", "600.1", "must be between 0 and 600"},
-    {Salt, :mash_oz, "0", "1000", "-0.001", "1000.001", "must be between 0 and 1,000"}
+    {Step, :minutes, "0", "600", "-0.1", "600.1", "must be between 0 and 600"}
   ]
 
   defp error(schema, field, value) do
@@ -61,6 +60,21 @@ defmodule RockcutApi.Brewing.RangesTest do
     case cs.errors[field] do
       {msg, _} -> msg
       nil -> nil
+    end
+  end
+
+  # D68 Stop 7 (gap 19): a salt is at most 160 oz (10 lb) in one place, each
+  # bound with its own sentence (a line's own limit is `Recipes.Amount`'s).
+  describe "RockcutApi.Recipes.Salt" do
+    test "mash, lauter and kettle oz: 0 and 160 pass; a negative and over 160 are refused with a sentence" do
+      for field <- [:mash_oz, :lauter_oz, :kettle_oz] do
+        assert error(Salt, field, "0") == nil
+        assert error(Salt, field, "160") == nil
+        assert error(Salt, field, "-0.001") == "Amounts can't be negative."
+
+        assert error(Salt, field, "160.001") ==
+                 "Use at most 160 oz (10 lb) of a salt in one place."
+      end
     end
   end
 
