@@ -856,3 +856,32 @@ As Stop 7: a regression test per gap, each proved by revert; commits by name; ne
 `docs/current_work/reference/`; and **no full Playwright suite**. Gates as Stop 5, the whole `recipes`
 project and `d68-stop-0` green alone, and COVERAGE rows for 22–25 (and 6 updated). Reply in Stop 7's
 format.
+
+# Stop 7c: recheck 2 minors
+
+2026-12-01 · lead. **Stop 7b accepted** (`40dbd2e` to `40ad0f5`). The lead's check found all 19 real
+recipes still on one page. QA recheck 2
+(`docs/current_work/stepwise_results/d68_local_qa_recheck2_report.md`) found all 5 gaps fixed and
+reported **pass with gaps**: 3 new minors. Matt: **fix all**. Read the report's "New gaps".
+
+## Do
+
+- **26, Esc on an existing line's pull-down.** Esc puts the line's current name back in the box at once
+  (the list closes, nothing is sent), so the next key starts fresh, as the Add pull-down already does.
+- **27, `restore: true` adds any inactive line.** This reverses my Stop 7b call: the server must check.
+  When a line is removed, remember it (for example, a short-lived record of the removed line keyed by
+  version, or a soft delete) and accept `restore` only for that same line, on the same draft and in the
+  same section, within the Undo window plus a margin (about a minute). Anything else with `restore` is
+  treated as a plain add (so an inactive product is refused). If this needs a migration, tell me before you
+  run it against the dev DB.
+- **28, a copied recipe's base.** A draft whose base is another recipe's version names it:
+  `based on "[SEED] Sample Trail Pale" 1.0` in the title, the picker, and the Brew Log. The "has been
+  published since" note compares only against **this** recipe's published versions. When the base is
+  another recipe's version, it says, for example, "Copied from [SEED] Sample Trail Pale 1.0; this recipe's
+  1.0 has been published since".
+
+## Rules and done when
+
+As Stop 7b: a regression test per gap, proved by revert; commits by name; never open
+`docs/current_work/reference/`; no full Playwright suite. Gates as Stop 5, `recipes` and `d68-stop-0`
+green alone, and COVERAGE rows for 26–28. Reply in Stop 7's format.
