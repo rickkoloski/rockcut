@@ -340,6 +340,11 @@ export function PickerCell({ value, options, onPick, testId, label, placeholder 
         if (empty && e.key === 'Escape') setTyped('')
       }}
       getOptionLabel={(o) => o.label}
+      // Stop 7b (gap 6): one name from several makers (Pilsner, say) is
+      // several options with one label. MUI keys its rows by label unless
+      // told otherwise, and React's repeated keys left rows behind that
+      // didn't match what was typed.
+      getOptionKey={(o) => o.key}
       isOptionEqualToValue={(a, b) => a.key === b.key}
       onChange={(_, o) => {
         if (o && o.key !== value?.key) onPick(o)

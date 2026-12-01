@@ -207,27 +207,40 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
     if (!undo) return
     const { line, order } = undo
     setUndo(null)
-    commit(async (lock) => {
-      const added = await draftCalls.addLine(vid, {
-        section: line.section,
-        product_id: line.product?.id,
-        ingredient_id: line.ingredient?.id,
-        form: line.form,
-        amount_text: line.auto ? undefined : (line.amount_text ?? line.amount ?? undefined),
-        use: line.use,
-        minutes: line.minutes,
-        day: line.day,
-        note: line.note,
-        bittering: line.bittering,
-        pitch_rate: line.pitch_rate,
-        preferred_lot_id: line.preferred_lot_id,
-      })(lock)
-      const known = new Set(order)
-      const fresh = added.lines.find((l) => l.section === line.section && !known.has(l.id))
-      const present = new Set(added.lines.filter((l) => l.section === line.section).map((l) => l.id))
-      if (!fresh) return added
-      const ids = order.map((i) => (i === line.id ? fresh.id : i)).filter((i) => present.has(i))
-      return draftCalls.orderLines(vid, line.section, ids)(added.lock_version)
+    // Stop 7b (gap 24): the line comes back as it was (an inactive product
+    // too). If it's refused anyway, the page says why and nothing is kept for
+    // a Retry that would only send it again.
+    const key = `restore-${line.id}`
+    setRefusal(null)
+    queue.push({
+      key,
+      onRefused: (err) => {
+        setRefusal(recipeError(err, parseApiError))
+        queue.drop(key)
+      },
+      send: async (lock) => {
+        const added = await draftCalls.addLine(vid, {
+          restore: true,
+          section: line.section,
+          product_id: line.product?.id,
+          ingredient_id: line.ingredient?.id,
+          form: line.form,
+          amount_text: line.auto ? undefined : (line.amount_text ?? line.amount ?? undefined),
+          use: line.use,
+          minutes: line.minutes,
+          day: line.day,
+          note: line.note,
+          bittering: line.bittering,
+          pitch_rate: line.pitch_rate,
+          preferred_lot_id: line.preferred_lot_id,
+        })(lock)
+        const known = new Set(order)
+        const fresh = added.lines.find((l) => l.section === line.section && !known.has(l.id))
+        const present = new Set(added.lines.filter((l) => l.section === line.section).map((l) => l.id))
+        if (!fresh) return added
+        const ids = order.map((i) => (i === line.id ? fresh.id : i)).filter((i) => present.has(i))
+        return draftCalls.orderLines(vid, line.section, ids)(added.lock_version)
+      },
     })
   }
 
@@ -278,6 +291,13 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
   }
 
   const pending = saveState === 'saving' || saveState === 'failed'
+  const canRename = !busy && !pending && !!draftName.trim()
+  const rename = () =>
+    runBar(async () => {
+      const v = await commitAndWait(draftCalls.values(vid, { name: draftName.trim() }), 'rename')
+      setDraft(v)
+      await refresh()
+    })
   const numbers = nextNumbers(draft.latest_published)
   const stale = staleBase(draft)
   const toggle = (key: string) => setFolded((f) => ({ ...f, [key]: !f[key] }))
@@ -496,19 +516,26 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
         )}
         {bar === 'rename' && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mt: 1 }} data-testid="recipe-rename-bar">
-            <TextField size="small" label="Draft name" value={draftName} onChange={(e) => setDraftName(e.target.value)} slotProps={{ htmlInput: { 'data-testid': 'recipe-rename-name' } }} />
-            <Button
-              variant="contained"
-              disabled={busy || pending || !draftName.trim()}
-              onClick={() =>
-                runBar(async () => {
-                  const v = await commitAndWait(draftCalls.values(vid, { name: draftName.trim() }), 'rename')
-                  setDraft(v)
-                  await refresh()
-                })
-              }
-              data-testid="recipe-rename-save"
-            >
+            {/* Stop 7b (gap 22): opens with the name selected; Enter saves, Esc cancels. */}
+            <TextField
+              size="small"
+              label="Draft name"
+              value={draftName}
+              autoFocus
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setDraftName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  if (canRename) rename()
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  setBar(null)
+                }
+              }}
+              slotProps={{ htmlInput: { 'data-testid': 'recipe-rename-name' } }}
+            />
+            <Button variant="contained" disabled={!canRename} onClick={rename} data-testid="recipe-rename-save">
               Rename
             </Button>
             <Button onClick={() => setBar(null)} data-testid="recipe-bar-cancel">

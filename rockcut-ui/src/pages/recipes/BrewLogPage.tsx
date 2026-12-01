@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Box, Button, CircularProgress, MenuItem, TextField, Typography } from '@mui/material'
@@ -9,7 +9,7 @@ import PageHeader from '../../components/PageHeader'
 import ItemNotFound from '../../components/ItemNotFound'
 import { httpStatus, retryUnless404 } from '../../lib/notFound'
 import { basedOnText, getBrewLog, refBasedOn, type BrewLog, type Recipe } from '../../lib/recipes'
-import { domSheet, fitSheet, pagesFor, type FitResult } from '../../lib/brewLogFit'
+import { ROW_MIN, domSheet, fitAt, fitSheet, paginate, type FitResult, type Piece } from '../../lib/brewLogFit'
 
 // D68 §7, §2.34–2.37 (Stop 4): the Brew Log, one US Letter page per turn,
 // layout B: left 57 % the recipe (header, salts with Water ppm beside them,
@@ -24,14 +24,19 @@ import { domSheet, fitSheet, pagesFor, type FitResult } from '../../lib/brewLogF
 // a second page). The fit (`lib/brewLogFit`) runs on load and before print.
 // Printing hides everything but the sheet.
 //
-// Stop 7 gap 14 (Matt: option a): when it still doesn't fit at the smallest
-// rows, the sheet grows and continues onto a second page (`.pages`): the
-// recipe, then the kettle fill and steps under it, rows kept whole, nothing
-// cut off; the notice says how many pages print.
+// Stop 7 gap 14 (Matt: option a), Stop 7b gap 23: when it still doesn't fit
+// at the smallest rows, it continues onto a second page (more only if it
+// must). Every page is a sheet of its own with both columns: each column's
+// rows go on in order, a table continued on a new page repeats its title
+// and header row, and the header, the salts and the Notes box are never
+// split. Rows stay at the smallest size. What's on screen is what prints,
+// page for page; the notice says how many pages print.
 
 const SHEET_W = 720
 const SHEET_H = 958
 const TURNS = [1, 2, 3]
+/** Gap 23: the Notes box's least height when it's placed on a page. */
+const NOTES_MIN = 96
 
 const css = `
 @page { size: letter portrait; margin: 0.5in; }
@@ -57,10 +62,10 @@ const css = `
 .brewlog-sheet .steps td.split { background: linear-gradient(to right, transparent calc(50% - .5px), #999 calc(50% - .5px), #999 calc(50% + .5px), transparent calc(50% + .5px)); }
 .brewlog-sheet .notes { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .brewlog-sheet .notes > div { flex: 1; border: 1px solid #999; padding: 2px 4px; font-size: 11px; white-space: pre-wrap; overflow: hidden; }
-.brewlog-sheet.pages { height: auto; min-height: ${SHEET_H}px; overflow: visible; display: block; }
-.brewlog-sheet.pages .col + .col { margin-top: 12px; }
-.brewlog-sheet.pages .notes > div { min-height: 96px; overflow: visible; }
-.brewlog-sheet.pages tr { break-inside: avoid; }
+.brewlog-sheet + .brewlog-sheet { margin-top: 0.5in; }
+.brewlog-sheet.measure { height: auto; overflow: visible; }
+.brewlog-sheet.measure .notes { flex: none; }
+.brewlog-sheet.measure .notes > div { flex: none; height: ${NOTES_MIN}px; }
 @media print {
   html, body { background: #fff !important; }
   body > *:not(#root) { display: none !important; }
@@ -69,7 +74,7 @@ const css = `
     box-shadow: none !important; position: static !important; width: auto !important; min-width: 0 !important; max-width: none !important;
     height: auto !important; min-height: 0 !important; overflow: visible !important; transform: none !important; background: none !important; }
   .brewlog-sheet { break-inside: avoid; }
-  .brewlog-sheet.pages { break-inside: auto; }
+  .brewlog-sheet + .brewlog-sheet { margin-top: 0 !important; break-before: page; }
 }
 `
 
@@ -186,25 +191,114 @@ function Table({ head, children, className, testId, widths }: { head?: string[];
   )
 }
 
+/** A column's block: a table whose rows can go on separate pages, or something kept whole. */
+type Block =
+  | { key: string; whole: ReactNode; className?: string }
+  | { key: string; title?: string; head?: string[]; widths?: string[]; className?: string; testId: string; rows: ReactElement[] }
+
+/** Gap 23: each piece's page; `null` while everything is on one. */
+type Placement = { log: BrewLog; epoch: number; pages: number; page: Record<string, number> } | null
+
+/** Gap 23: the pieces of each column, measured on one long sheet at `rowHeight`. */
+function measure(el: HTMLElement, rowHeight: number): Piece[][] {
+  el.classList.add('measure')
+  el.style.setProperty('--rh', `${rowHeight}px`)
+  const top0 = el.getBoundingClientRect().top
+  const y = (e: Element) => e.getBoundingClientRect()
+  const columns = Array.from(el.querySelectorAll<HTMLElement>(':scope > .col')).map((col) =>
+    Array.from(col.querySelectorAll<HTMLElement>('[data-piece]')).map((piece) => {
+      const r = y(piece)
+      const block = piece.closest<HTMLElement>('[data-block]')
+      const blockTop = block ? y(block).top - top0 : r.top - top0
+      const firstRow = block?.querySelector('[data-first]')
+      return {
+        key: piece.dataset.piece!,
+        top: r.top - top0,
+        bottom: r.bottom - top0,
+        first: piece.dataset.first != null,
+        blockTop,
+        headHeight: firstRow ? y(firstRow).top - top0 - blockTop : 0,
+      }
+    }),
+  )
+  el.classList.remove('measure')
+  return columns
+}
+
+/** A column's blocks that have something on page `p`. */
+function Column({ blocks, on }: { blocks: Block[]; on: (key: string) => boolean }) {
+  return (
+    <div className="col">
+      {blocks.map((b) => {
+        if ('whole' in b)
+          return (
+            on(b.key) && (
+              <div key={b.key} className={b.className} data-piece={b.key} data-first="">
+                {b.whole}
+              </div>
+            )
+          )
+        const rows = b.rows.map((row, i) => ({ row, i, key: `${b.key}:${i}` })).filter((r) => on(r.key))
+        if (rows.length === 0) return null
+        const continued = !on(`${b.key}:0`)
+        return (
+          <div key={b.key} data-block="">
+            {b.title && <h3>{continued ? `${b.title} (continued)` : b.title}</h3>}
+            <Table head={b.head} widths={b.widths} className={b.className} testId={b.testId}>
+              {rows.map(({ row, i, key }) => cloneElement(row, { 'data-piece': key, 'data-first': i === 0 ? '' : undefined } as object))}
+            </Table>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function Sheet({ log }: { log: BrewLog }) {
   const ref = useRef<HTMLDivElement>(null)
   const [fit, setFit] = useState<FitResult | null>(null)
+  const [placed, setPlaced] = useState<Placement>(null)
+  // Bumped when the fonts arrive: everything is fitted and placed again.
+  const [epoch, setEpoch] = useState(0)
+  // The pieces as measured, and what a page may hold when placing them: a
+  // row less after a placement that spilled (never expected).
+  const measured = useRef<Piece[][]>([])
+  const budget = useRef(SHEET_H)
+  const placement = placed?.log === log && placed.epoch === epoch ? placed : null
   const h = log.header
 
   const run = useCallback(() => {
     const el = ref.current
     if (!el) return
-    el.classList.remove('pages')
-    const result = fitSheet(domSheet(el))
-    // Gap 14: too long at the smallest rows: it grows onto more pages.
-    if (!result.fits) el.classList.add('pages')
-    setFit({ ...result, pages: result.fits ? 1 : pagesFor(el.scrollHeight, SHEET_H) })
-  }, [])
+    const sheets = Array.from(el.querySelectorAll<HTMLElement>('.brewlog-sheet'))
+    if (!placement) {
+      const result = fitSheet(domSheet(sheets[0]))
+      if (result.fits) return setFit({ ...result, pages: 1 })
+      // Gap 23: too long at the smallest rows: place each column's pieces on pages.
+      measured.current = measure(sheets[0], ROW_MIN)
+      budget.current = SHEET_H
+      return setPlaced({ log, epoch, ...paginate(measured.current, budget.current) })
+    }
+    const results = sheets.map((sheet) => fitAt(domSheet(sheet), ROW_MIN))
+    if (results.some((r) => !r.fits) && budget.current > SHEET_H / 2) {
+      budget.current -= ROW_MIN
+      return setPlaced({ log, epoch, ...paginate(measured.current, budget.current) })
+    }
+    setFit({ rowHeight: ROW_MIN, fits: false, shrunk: results.reduce((n, r) => n + r.shrunk, 0), pages: sheets.length })
+  }, [log, epoch, placement])
 
-  useLayoutEffect(run, [run, log])
+  useLayoutEffect(run, [run])
   useEffect(() => {
-    // Fonts can arrive after the first layout; fit again then.
-    document.fonts?.ready.then(run).catch(() => {})
+    // Fonts can arrive after the first layout; fit and place again then.
+    let live = true
+    document.fonts?.ready
+      .then(() => live && setEpoch((e) => e + 1))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
+  useEffect(() => {
     window.addEventListener('beforeprint', run)
     return () => window.removeEventListener('beforeprint', run)
   }, [run])
@@ -213,6 +307,181 @@ function Sheet({ log }: { log: BrewLog }) {
   const title = h.draft ? `${h.version}${based ? ` · ${based}` : ''} · Turn ${h.turn}` : `Version ${h.version} · Turn ${h.turn}`
   const against = (calc: string | null, target: string | null) => (calc == null ? '' : target ? `${calc} calc on ${target} brand target` : `${calc} calc, no brand target`)
 
+  const left: Block[] = [
+    {
+      key: 'header',
+      whole: (
+        <Table className="kv" testId="brew-log-header">
+          <tr>
+            <C>
+              <b data-testid="brew-log-recipe">{h.recipe}</b>
+            </C>
+            <C testId="brew-log-title">{title}</C>
+          </tr>
+          {['Batch #', 'Date', 'Brewer'].map((label) => (
+            <tr key={label}>
+              <C>{label}</C>
+              <C />
+            </tr>
+          ))}
+          <tr>
+            <C>Batch yield &amp; Efficiency</C>
+            <C testId="brew-log-yield">{`${h.yield}  •  ${h.efficiency}`}</C>
+          </tr>
+          <tr>
+            <C>Target OG &amp; Effective OG</C>
+            <C testId="brew-log-og">{`${h.og ?? ''}  •  ${h.eog ?? ''}`}</C>
+          </tr>
+          <tr>
+            <C>
+              IBU<span className="sub">{h.ibu_equation}</span>
+            </C>
+            <C testId="brew-log-ibu">{against(h.ibu, h.ibu_target)}</C>
+          </tr>
+          <tr>
+            <C>Color (SRM)</C>
+            <C testId="brew-log-srm">{against(h.srm, h.srm_target)}</C>
+          </tr>
+        </Table>
+      ),
+    },
+    {
+      key: 'salts',
+      className: 'saltrow',
+      whole: (
+        <>
+          <div>
+            <h3>Salts (oz)</h3>
+            <Table head={['Salt', 'Mash', 'Lauter', 'Kettle']} widths={['37%', '21%', '21%', '21%']} testId="brew-log-salts">
+              {log.salts.map((s, i) => (
+                <tr key={i}>
+                  <C>{s.name}</C>
+                  <C className="num">{s.mash}</C>
+                  <C className="num">{s.lauter}</C>
+                  <C className="num">{s.kettle}</C>
+                </tr>
+              ))}
+            </Table>
+          </div>
+          <div>
+            <h3>Water (ppm)</h3>
+            <Table widths={['50%', '50%']} testId="brew-log-water">
+              {log.water.map((w) => (
+                <tr key={w.ion}>
+                  <C>{w.ion}</C>
+                  <C className="num">{w.ppm}</C>
+                </tr>
+              ))}
+            </Table>
+          </div>
+        </>
+      ),
+    },
+    {
+      key: 'grist',
+      title: 'Grist',
+      head: ['Malt', 'Lot', 'Lb', '% extract'],
+      widths: ['40%', '28%', '16%', '16%'],
+      testId: 'brew-log-grist',
+      rows: [
+        ...log.grist.map((g, i) => (
+          <tr key={i}>
+            <C>{g.malt}</C>
+            <C>{g.lot}</C>
+            <C className="num">{g.lb}</C>
+            <C className="num">{g.extract}</C>
+          </tr>
+        )),
+        <tr key="total">
+          <C>
+            <b>Total grist</b>
+          </C>
+          <C />
+          <C className="num" testId="brew-log-total-grist">
+            <b>{log.total_grist}</b>
+          </C>
+          <C />
+        </tr>,
+      ],
+    },
+    {
+      key: 'additions',
+      title: 'Kettle / fermenter additions',
+      head: ['Item', 'Unit', 'Amount', 'When'],
+      widths: ['46%', '14%', '18%', '22%'],
+      testId: 'brew-log-additions',
+      rows: log.additions.map((a, i) => (
+        <tr key={i}>
+          <C>{a.item}</C>
+          <C>{a.unit}</C>
+          <C className="num">{a.amount}</C>
+          <C>{a.when}</C>
+        </tr>
+      )),
+    },
+    {
+      key: 'hops',
+      title: 'Hops',
+      head: ['Lot / AA', 'Hop', 'Lb', 'When'],
+      widths: ['38%', '36%', '10%', '16%'],
+      testId: 'brew-log-hops',
+      rows: log.hops.map((hop, i) => (
+        <tr key={i}>
+          <C>{hop.lot}</C>
+          <C>{hop.hop}</C>
+          <C className="num">{hop.lb}</C>
+          <C>{hop.when}</C>
+        </tr>
+      )),
+    },
+    {
+      key: 'notes',
+      className: 'notes',
+      whole: (
+        <>
+          <h3>Notes</h3>
+          <div data-fit-notes="" data-testid="brew-log-notes">
+            {h.notes}
+          </div>
+        </>
+      ),
+    },
+  ]
+
+  const right: Block[] = [
+    {
+      key: 'fill',
+      head: ['bbl', 'G-pH', 'G-grav', 'K-pH', 'K-grav'],
+      className: 'bbl',
+      widths: ['12%', '22%', '22%', '22%', '22%'],
+      testId: 'brew-log-kettle-fill',
+      rows: log.kettle_fill.map((b) => (
+        <tr key={b}>
+          <C>{b}</C>
+          <C />
+          <C />
+          <C />
+          <C />
+        </tr>
+      )),
+    },
+    {
+      key: 'steps',
+      className: 'steps',
+      testId: 'brew-log-steps',
+      rows: log.steps.map((s, i) => (
+        <tr key={i} className={s.kind} data-testid={`brew-log-step-${i}`} data-kind={s.kind} data-split={s.split ? 'true' : 'false'}>
+          <C testId={`brew-log-step-${i}-label`}>{s.label}</C>
+          <C className={s.split ? 'split' : undefined} />
+          <C testId={`brew-log-step-${i}-target`}>{s.target}</C>
+        </tr>
+      )),
+    },
+  ]
+
+  const pageOf = (key: string) => placement?.page[key] ?? 0
+  const pages = placement?.pages ?? 1
+
   return (
     <Box sx={{ overflowX: 'auto', maxWidth: '100%', '@media print': { overflow: 'visible' } }}>
       {fit && !fit.fits && (
@@ -220,152 +489,20 @@ function Sheet({ log }: { log: BrewLog }) {
           This recipe doesn't fit one page even at the smallest rows, so it prints on {fit.pages ?? 2} pages. Nothing is cut off.
         </Alert>
       )}
-      <Box sx={{ border: '1px solid', borderColor: 'divider', width: 'fit-content', p: '0.5in', bgcolor: '#fff', '@media print': { p: 0, border: 0 } }}>
-        <div ref={ref} className="brewlog-sheet" data-testid="brew-log-sheet" data-row-height={fit?.rowHeight} data-fits={fit ? String(fit.fits) : undefined} data-pages={fit?.pages}>
-          <div className="col">
-            <Table className="kv" testId="brew-log-header">
-              <tr>
-                <C>
-                  <b data-testid="brew-log-recipe">{h.recipe}</b>
-                </C>
-                <C testId="brew-log-title">{title}</C>
-              </tr>
-              {['Batch #', 'Date', 'Brewer'].map((label) => (
-                <tr key={label}>
-                  <C>{label}</C>
-                  <C />
-                </tr>
-              ))}
-              <tr>
-                <C>Batch yield &amp; Efficiency</C>
-                <C testId="brew-log-yield">{`${h.yield}  •  ${h.efficiency}`}</C>
-              </tr>
-              <tr>
-                <C>Target OG &amp; Effective OG</C>
-                <C testId="brew-log-og">{`${h.og ?? ''}  •  ${h.eog ?? ''}`}</C>
-              </tr>
-              <tr>
-                <C>
-                  IBU<span className="sub">{h.ibu_equation}</span>
-                </C>
-                <C testId="brew-log-ibu">{against(h.ibu, h.ibu_target)}</C>
-              </tr>
-              <tr>
-                <C>Color (SRM)</C>
-                <C testId="brew-log-srm">{against(h.srm, h.srm_target)}</C>
-              </tr>
-            </Table>
-
-            <div className="saltrow">
-              <div>
-                <h3>Salts (oz)</h3>
-                <Table head={['Salt', 'Mash', 'Lauter', 'Kettle']} widths={['37%', '21%', '21%', '21%']} testId="brew-log-salts">
-                  {log.salts.map((s, i) => (
-                    <tr key={i}>
-                      <C>{s.name}</C>
-                      <C className="num">{s.mash}</C>
-                      <C className="num">{s.lauter}</C>
-                      <C className="num">{s.kettle}</C>
-                    </tr>
-                  ))}
-                </Table>
-              </div>
-              <div>
-                <h3>Water (ppm)</h3>
-                <Table widths={['50%', '50%']} testId="brew-log-water">
-                  {log.water.map((w) => (
-                    <tr key={w.ion}>
-                      <C>{w.ion}</C>
-                      <C className="num">{w.ppm}</C>
-                    </tr>
-                  ))}
-                </Table>
-              </div>
-            </div>
-
-            <div>
-              <h3>Grist</h3>
-              <Table head={['Malt', 'Lot', 'Lb', '% extract']} widths={['40%', '28%', '16%', '16%']} testId="brew-log-grist">
-                {log.grist.map((g, i) => (
-                  <tr key={i}>
-                    <C>{g.malt}</C>
-                    <C>{g.lot}</C>
-                    <C className="num">{g.lb}</C>
-                    <C className="num">{g.extract}</C>
-                  </tr>
-                ))}
-                <tr>
-                  <C>
-                    <b>Total grist</b>
-                  </C>
-                  <C />
-                  <C className="num" testId="brew-log-total-grist">
-                    <b>{log.total_grist}</b>
-                  </C>
-                  <C />
-                </tr>
-              </Table>
-            </div>
-
-            <div>
-              <h3>Kettle / fermenter additions</h3>
-              <Table head={['Item', 'Unit', 'Amount', 'When']} widths={['46%', '14%', '18%', '22%']} testId="brew-log-additions">
-                {log.additions.map((a, i) => (
-                  <tr key={i}>
-                    <C>{a.item}</C>
-                    <C>{a.unit}</C>
-                    <C className="num">{a.amount}</C>
-                    <C>{a.when}</C>
-                  </tr>
-                ))}
-              </Table>
-            </div>
-
-            <div>
-              <h3>Hops</h3>
-              <Table head={['Lot / AA', 'Hop', 'Lb', 'When']} widths={['38%', '36%', '10%', '16%']} testId="brew-log-hops">
-                {log.hops.map((hop, i) => (
-                  <tr key={i}>
-                    <C>{hop.lot}</C>
-                    <C>{hop.hop}</C>
-                    <C className="num">{hop.lb}</C>
-                    <C>{hop.when}</C>
-                  </tr>
-                ))}
-              </Table>
-            </div>
-
-            <div className="notes">
-              <h3>Notes</h3>
-              <div data-fit-notes="" data-testid="brew-log-notes">
-                {h.notes}
-              </div>
-            </div>
+      <Box ref={ref} sx={{ border: '1px solid', borderColor: 'divider', width: 'fit-content', p: '0.5in', bgcolor: '#fff', '@media print': { p: 0, border: 0 } }}>
+        {Array.from({ length: pages }, (_, p) => (
+          <div
+            key={p}
+            className="brewlog-sheet"
+            data-testid={p === 0 ? 'brew-log-sheet' : `brew-log-sheet-${p + 1}`}
+            data-row-height={p === 0 ? fit?.rowHeight : undefined}
+            data-fits={p === 0 && fit ? String(fit.fits) : undefined}
+            data-pages={p === 0 ? fit?.pages : undefined}
+          >
+            <Column blocks={left} on={(key) => pageOf(key) === p} />
+            <Column blocks={right} on={(key) => pageOf(key) === p} />
           </div>
-
-          <div className="col">
-            <Table head={['bbl', 'G-pH', 'G-grav', 'K-pH', 'K-grav']} className="bbl" widths={['12%', '22%', '22%', '22%', '22%']} testId="brew-log-kettle-fill">
-              {log.kettle_fill.map((b) => (
-                <tr key={b}>
-                  <C>{b}</C>
-                  <C />
-                  <C />
-                  <C />
-                  <C />
-                </tr>
-              ))}
-            </Table>
-            <Table className="steps" testId="brew-log-steps">
-              {log.steps.map((s, i) => (
-                <tr key={i} className={s.kind} data-testid={`brew-log-step-${i}`} data-kind={s.kind} data-split={s.split ? 'true' : 'false'}>
-                  <C testId={`brew-log-step-${i}-label`}>{s.label}</C>
-                  <C className={s.split ? 'split' : undefined} />
-                  <C testId={`brew-log-step-${i}-target`}>{s.target}</C>
-                </tr>
-              ))}
-            </Table>
-          </div>
-        </div>
+        ))}
       </Box>
       {fit && (
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, displayPrint: 'none' }} data-testid="brew-log-fit">
