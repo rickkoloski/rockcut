@@ -819,3 +819,40 @@ Gates as Stop 5: ExUnit twice, compile with warnings as errors, `hex.audit`, vit
 e2e, build, and lint ≤ 3. Plus the whole `recipes` project and `d68-stop-0` green when run alone, and
 COVERAGE updated with a row per gap. **Reply with:** commits; counts, with seeds; gap → test (proved by
 revert); any migration; and `LEAD:` notes.
+
+# Stop 7b: recheck fixes
+
+2026-12-01 · lead. **Stop 7 accepted** (`ecde99d` to `cab407f`). Full local Playwright: every test
+passed. Three timing flakes outside recipes (Scheduler Move mode, the d47 tank menu, and the Idea Boards
+smoke) passed when rerun alone, and the projects they had held up then passed. The lead also checked that
+the 19 real recipes print on one page for every turn. QA's recheck
+(`docs/current_work/stepwise_results/d68_local_qa_recheck_report.md`) found 20 of the 21 gaps fixed, but
+gap 6 is not fixed and there are 4 new gaps. Matt: **fix all**. Read the report's "New and remaining gaps".
+**Nothing goes to DEV.**
+
+## Do
+
+- **24 (must-fix), Undo of a removed line whose product is inactive.** Undo brings the line back as it was,
+  inactive mark included. The API's "no active product" refusal applies only when someone **chooses** a
+  product for a line (a new line, or a changed product). It doesn't apply to restoring a line. Undo must
+  never end at Not saved with a Retry that can't work.
+- **23 (should-fix), the overflow is exactly 2 pages.** When the Brew Log can't fit one page, keep both
+  columns and flow onto a second page, never 3. Keep the Notes box whole (never split across a page
+  break). Rows that are already at their smallest stay there. Test both the 40-line / 8-step shape and the
+  42-line / 11-step shape on all 3 turns, using `page.pdf` Letter = 2 pages, and assert that the last step
+  (Set temp) and the Notes box are both present. Keep the 37-line shape at 1 page.
+- **6 (minor, not fixed), the pull-down filter.** "Crystal" and "Munich" must list only items whose
+  name, product, or maker contains the typed text (case-insensitive), and "Dextrose" must not list the
+  purées. Find out why the extra items match (QA says the word appears nowhere in their library data), and
+  test the grist and the sugar and fruit pull-downs.
+- **22 (minor), the Rename bar.** Enter saves (as the button does), Esc cancels, and opening the bar
+  puts the cursor in the name box with the text selected.
+- **25 (minor), renaming a retired recipe.** The API refuses it with the same "This recipe is retired…"
+  sentence.
+
+## Rules and done when
+
+As Stop 7: a regression test per gap, each proved by revert; commits by name; never open
+`docs/current_work/reference/`; and **no full Playwright suite**. Gates as Stop 5, the whole `recipes`
+project and `d68-stop-0` green alone, and COVERAGE rows for 22–25 (and 6 updated). Reply in Stop 7's
+format.
