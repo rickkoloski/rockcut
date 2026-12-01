@@ -58,6 +58,10 @@ test('the brand page: attenuation 82 changes the recipe FG; knockout 66 then the
   await expect(summary(page, 'att')).toHaveText('82')
   // Stop 4 carry-in a: the inherited value shows with where it comes from.
   await expect(page.getByTestId('value-knockout_temp_f-input')).toHaveText('66 · brand')
+  // §13: the Brew Log's Ferm temp target is the brand's 66.
+  await page.getByTestId('recipe-show-brew-log').click()
+  await expect(fermTemp(page)).toContainText('66 °F')
+  await page.getByTestId('brew-log-back').click()
 
   // The recipe's own knockout (a [TEST-TEMP] copy's draft) wins: 64.
   const c = await tempCopy(page, A, 'BS1 knockout')
@@ -67,19 +71,27 @@ test('the brand page: attenuation 82 changes the recipe FG; knockout 66 then the
   await page.getByTestId('value-knockout_temp_f-input').press('Enter')
   await saved(page)
   await expect(page.getByTestId('value-knockout_temp_f-input')).toHaveValue('64')
+  await page.getByTestId('recipe-show-brew-log').click()
+  await expect(page.getByTestId('brew-log-title')).toHaveText('Draft 1 · based on 1.0 · Turn 1')
+  await expect(fermTemp(page)).toContainText('64 °F')
 })
+
+const fermTemp = (page: Page) => page.getByTestId('brew-log-steps').locator('tr', { hasText: 'Ferm temp' })
 
 async function recipeIdOf(name: string) {
   const res = await (await apiAs('owner')).get('/api/recipes')
   return ((await res.json()).data as { id: number; name: string }[]).find((r) => r.name === name)!.id
 }
 
-test('the IBU equation default to Tinseth: the suggestion and the summary follow', async ({ page }) => {
+test('the IBU equation default to Tinseth: the suggestion, the summary, and the Brew Log follow', async ({ page }) => {
   const settings = async () => (await (await (await apiAs('breweryMgr')).get('/api/brewery_settings')).json()).data
   restores.push(async () => (await apiAs('breweryMgr')).put('/api/brewery_settings', { data: { ibu_equation: 'modified_tinseth', lock_version: (await settings()).lock_version } }))
 
   await openRecipe(page, B)
   const hint = (await page.getByTestId('bittering-row').textContent())!
+  await page.getByTestId('recipe-show-brew-log').click()
+  await expect(ibuRow(page)).toContainText('Modified Tinseth')
+  const ibu = (await page.getByTestId('brew-log-ibu').textContent())!
   await page.goto('/')
   const nav = page.locator('.MuiDrawer-paper:visible')
   const item = nav.getByText('Settings', { exact: true })
@@ -95,7 +107,14 @@ test('the IBU equation default to Tinseth: the suggestion and the summary follow
   await expect(page.getByTestId('bittering-row')).not.toHaveText(hint)
   await expect(page.getByRole('combobox', { name: /^IBU by/ })).toHaveText('Tinseth')
   await expect(page.getByTestId('recipe-summary')).toContainText('the Brewery default (Tinseth)')
+  // §13: the Brew Log follows (its IBU line names the equation).
+  await page.getByTestId('recipe-show-brew-log').click()
+  await expect(ibuRow(page)).not.toContainText('Modified')
+  await expect(ibuRow(page)).toContainText('Tinseth')
+  await expect(page.getByTestId('brew-log-ibu')).not.toHaveText(ibu)
 })
+
+const ibuRow = (page: Page) => page.getByTestId('brew-log-header').locator('tr', { has: page.getByTestId('brew-log-ibu') })
 
 test('Ale and Lager on Brewery → Settings: a manager changes Ale’s knockout; out of range is refused', async ({ page }) => {
   const ale = ((await (await (await apiAs('owner')).get('/api/brand_categories')).json()).data as { id: number; name: string; knockout_temp_f: string }[]).find((c) => c.name === 'Ale')!

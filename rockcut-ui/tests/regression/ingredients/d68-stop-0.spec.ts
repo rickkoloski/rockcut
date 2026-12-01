@@ -238,4 +238,35 @@ test.describe('Stop 0b: the brewhouse device', () => {
     }
     await expect(page.locator('[data-testid^="contract-"][data-testid$="-edit"]')).toHaveCount(0)
   })
+
+  test('Brinks: each Actions menu has History only; no Yeast settings gear', async ({ page }) => {
+    await library(page, /^Yeast Strains$/)
+    await page.getByTestId('yeast-tab-brinks').click()
+    await expect(page).toHaveURL(/\/ingredients\/brinks$/)
+    const table = page.getByTestId('brinks-table')
+    for (const name of ['YB1', 'YB2', 'YB3', 'YB4']) await expect(table).toContainText(name)
+    await absent(page, ['brinks-settings', 'brinks-settings-yeast'], ['Yeast settings'])
+    const menus = page.locator('[data-testid^="brink-actions-"]')
+    const n = await menus.count()
+    expect(n).toBeGreaterThanOrEqual(4)
+    for (let i = 0; i < n; i++) {
+      await menus.nth(i).click()
+      const items = page.getByRole('menu').getByRole('menuitem')
+      await expect(items).toHaveText(['History'])
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('menu')).toHaveCount(0)
+    }
+    await menus.first().click()
+    await page.getByTestId('brink-action-history').click()
+    await expect(page.getByTestId('brink-history-dialog')).toBeVisible()
+  })
+
+  // Not reachable by tapping (the device's library has no settings menu, checked
+  // above), so by URL: a person's setup page says so, not "not found".
+  test('the categories and companies setup pages say "Not available on a shared device"', async ({ page }) => {
+    for (const url of ['/ingredients/categories', `/ingredients/categories/${await categoryId('hops')}`, '/ingredients/companies']) {
+      await page.goto(url)
+      await expect(page.getByTestId('device-not-available'), url).toContainText('Not available on a shared device')
+    }
+  })
 })
