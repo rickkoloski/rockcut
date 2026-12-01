@@ -38,9 +38,20 @@ defmodule RockcutApi.Recipes do
   alias RockcutApi.Recipes.{Amount, Calc, CalcInput, Line, Recipe, Salt, Step, Version}
 
   @changed "Someone else changed this draft. Here is the current one."
+  # D68 Stop 7 (gap 17): a retired recipe is read only until it's put back.
+  @retired "This recipe is retired. Put it back in use to change it."
+  # Gap 3: clearing an amount isn't how a line goes.
+  @empty_amount "Enter an amount. To remove the line, use ✕."
   @kept_from 1000
 
   def stale_message, do: @changed
+  def retired_message, do: @retired
+  def empty_amount_message, do: @empty_amount
+
+  defp refuse_if_retired!(recipe_id) do
+    if Repo.exists?(from(r in Recipe, where: r.id == ^recipe_id and r.status == "retired")),
+      do: Repo.rollback({:invalid, %{base: [@retired]}})
+  end
 
   @doc "Every number in spec §5 for a version (an id or a `%Version{}`)."
   def calc(version), do: version |> CalcInput.build() |> Calc.calculate()
@@ -307,6 +318,7 @@ defmodule RockcutApi.Recipes do
       fn ->
         source = Repo.get(Version, id) || Repo.rollback(:not_found)
         source = Repo.preload(source, :recipe)
+        refuse_if_retired!(source.recipe_id)
         name = blank(attrs["name"]) || next_draft_name(source.recipe_id)
         draft = copy_version!(source, source.recipe, name, user)
         sync_kept_steps!(draft)
@@ -426,6 +438,8 @@ defmodule RockcutApi.Recipes do
       fn ->
         with {:ok, kind} <- kind(kind),
              %Version{status: "draft"} = draft <- Repo.get(Version, version_id) do
+          refuse_if_retired!(draft.recipe_id)
+
           if lock_version != :any and draft.lock_version != lock_version,
             do: Repo.rollback({:stale, draft.id})
 
@@ -497,6 +511,12 @@ defmodule RockcutApi.Recipes do
                ]
              }}
           )
+
+      # Gap 10: drafts copied from this one keep a base: its own (so their
+      # nearest published version, and the stale-base notice, stay).
+      Repo.update_all(from(x in Version, where: x.based_on_version_id == ^v.id),
+        set: [based_on_version_id: v.based_on_version_id]
+      )
 
       Repo.delete!(v)
       :deleted
@@ -593,10 +613,10 @@ defmodule RockcutApi.Recipes do
 
     cs
     |> put_unit(section, product)
-    |> put_amount(attrs, product)
+    |> put_amount(attrs, product, mode)
     |> put_minutes_default(attrs, v, mode)
-    |> check_product(section, product)
-    |> check_hop(section)
+    |> check_product(section, product, mode)
+    |> check_hop(section, mode)
     |> check_lot(section)
     |> check_bittering(v)
   end
@@ -617,9 +637,9 @@ defmodule RockcutApi.Recipes do
 
   # Lead decisions 5: the amount is read from `amount_text`; an auto process
   # aid (decision 4) is auto while its amount is blank.
-  defp put_amount(%Changeset{valid?: false} = cs, _attrs, _product), do: cs
+  defp put_amount(%Changeset{valid?: false} = cs, _attrs, _product, _mode), do: cs
 
-  defp put_amount(cs, attrs, product) do
+  defp put_amount(cs, attrs, product, mode) do
     aid? = (Changeset.get_field(cs, :section) == "process_aid" and product) && aid(product)
 
     case Map.fetch(attrs, "amount_text") do
@@ -632,6 +652,11 @@ defmodule RockcutApi.Recipes do
         label = product && Products.unit_label(product)
 
         case Amount.parse(text, Changeset.get_field(cs, :unit) || "lb", label) do
+          # Gap 3: an amount can't be cleared (an auto process aid's can:
+          # it goes back to auto).
+          {:ok, nil} when mode == :update and not aid? ->
+            Changeset.add_error(cs, :amount_text, @empty_amount)
+
           {:ok, nil} ->
             cs
             |> Changeset.put_change(:amount, nil)
@@ -688,10 +713,12 @@ defmodule RockcutApi.Recipes do
     "yeast" => ["yeast"]
   }
 
-  defp check_product(%Changeset{valid?: false} = cs, _section, _product), do: cs
-  defp check_product(cs, section, _product) when section in ["hop_brew_day", "hop_dry"], do: cs
+  defp check_product(%Changeset{valid?: false} = cs, _section, _product, _mode), do: cs
 
-  defp check_product(cs, section, %Product{} = product) do
+  defp check_product(cs, section, _product, _mode) when section in ["hop_brew_day", "hop_dry"],
+    do: cs
+
+  defp check_product(cs, section, %Product{} = product, mode) do
     category = product.ingredient && product.ingredient.category
 
     fits =
@@ -705,18 +732,28 @@ defmodule RockcutApi.Recipes do
       end
 
     cond do
-      not fits -> Changeset.add_error(cs, :product_id, "That product doesn't go in this section")
-      not product.active -> Changeset.add_error(cs, :product_id, "That product isn't active")
-      true -> cs
+      not fits ->
+        Changeset.add_error(cs, :product_id, "That product doesn't go in this section")
+
+      # Gap 18: only when the line is given this product; an existing
+      # line whose product went inactive keeps working.
+      not product.active and picked?(cs, mode, [:product_id]) ->
+        Changeset.add_error(cs, :product_id, "That product isn't active")
+
+      true ->
+        cs
     end
   end
 
-  defp check_product(cs, _section, nil), do: cs
+  defp check_product(cs, _section, nil, _mode), do: cs
+
+  defp picked?(_cs, :create, _fields), do: true
+  defp picked?(cs, :update, fields), do: Enum.any?(fields, &Changeset.changed?(cs, &1))
 
   # A hop names an ingredient + form some active hop product has.
-  defp check_hop(%Changeset{valid?: false} = cs, _section), do: cs
+  defp check_hop(%Changeset{valid?: false} = cs, _section, _mode), do: cs
 
-  defp check_hop(cs, section) when section in ["hop_brew_day", "hop_dry"] do
+  defp check_hop(cs, section, mode) when section in ["hop_brew_day", "hop_dry"] do
     ingredient_id = Changeset.get_field(cs, :ingredient_id)
     form = Changeset.get_field(cs, :form)
 
@@ -728,12 +765,13 @@ defmodule RockcutApi.Recipes do
           )
         )
 
-    if exists,
+    # Gap 18: only when the line is given this hop and form.
+    if exists or not picked?(cs, mode, [:ingredient_id, :form]),
       do: cs,
       else: Changeset.add_error(cs, :form, "No active hop product has that variety and form")
   end
 
-  defp check_hop(cs, _section), do: cs
+  defp check_hop(cs, _section, _mode), do: cs
 
   # §14 A6: a lot preference is a lot of the line's product (grain and the
   # other product sections) or of its hop + form.
@@ -953,6 +991,7 @@ defmodule RockcutApi.Recipes do
         fn ->
           v = Repo.get(Version, id) || Repo.rollback(:not_found)
           if v.status == "published", do: Repo.rollback({:invalid, %{base: [published(v)]}})
+          refuse_if_retired!(v.recipe_id)
           if v.lock_version != lock, do: Repo.rollback({:stale, v.id})
 
           case fun.(v) do

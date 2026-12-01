@@ -81,7 +81,7 @@ defmodule RockcutApi.Recipes.Line do
     |> validate_names()
     |> validate_bittering()
     |> validate_inclusion(:unit, @units)
-    |> validate_range(:amount, 0, 100_000)
+    |> validate_range(:amount, 0, 5_000_000)
     |> validate_places(:amount, 4)
     |> validate_range(:minutes, 0, 600)
     |> validate_places(:minutes, 1)

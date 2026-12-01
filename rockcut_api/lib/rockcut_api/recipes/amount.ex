@@ -35,6 +35,15 @@ defmodule RockcutApi.Recipes.Amount do
   | `` (blank) | any | nil (cleared) |
   | `5 x`, `abc`, `1,5`, `5.`, `2 lb` on an each line, `8 mL` on a lb line, `5 / 0`, `(5` | | "Use numbers with + − x / ( ), such as 55 x 1.5" |
   | `-5`, `2 - 5` | | "Amounts can't be negative." |
+  | `0.00001` | lb | "The smallest amount is 0.0001 lb." |
+  | `10001`, `100 x 101` | lb | "Use at most 10,000 lb on one line." |
+  | `5000 kg` | kg | "Use at most 4,536 kg on one line." |
+
+  D68 Stop 7 (gaps 19, 20): the result is stored to 4 decimals, so a
+  non-zero amount that would be stored as 0 is refused, naming the smallest;
+  a conversion or an expression may round to 4 decimals. One line holds at
+  most 10,000 lb, or the same in its unit (`max/1`: weights converted, a
+  volume as that weight of water, `each` 10,000).
   """
 
   alias RockcutApi.Recipes.Calc
@@ -44,6 +53,36 @@ defmodule RockcutApi.Recipes.Amount do
 
   def bad_message, do: @bad
   def negative_message, do: @negative
+
+  # Gap 19: 10,000 lb on one line, in the line's unit (volumes as water).
+  @max %{
+    "lb" => 10_000,
+    "oz" => 160_000,
+    "g" => 4_536_000,
+    "kg" => 4_536,
+    "mL" => 4_536_000,
+    "L" => 4_536,
+    "fl oz" => 153_000,
+    "gal" => 1_198,
+    "each" => 10_000
+  }
+
+  @doc "The most one line may hold, in `unit` (gap 19)."
+  def max(unit), do: Map.get(@max, unit, 10_000)
+
+  @doc "Gap 19's sentence for a line in `unit`."
+  def max_message(unit), do: "Use at most #{group(max(unit))} #{unit} on one line."
+
+  @doc "Gap 20's sentence for a line in `unit`."
+  def smallest_message(unit), do: "The smallest amount is 0.0001 #{unit}."
+
+  defp group(n),
+    do:
+      n
+      |> Integer.to_string()
+      |> String.reverse()
+      |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+      |> String.reverse()
 
   @aliases %{
     "lb" => "lb",
@@ -91,7 +130,8 @@ defmodule RockcutApi.Recipes.Amount do
              {:ok, tokens} <- tokenize(expr),
              {:ok, value} <- evaluate(tokens),
              :ok <- not_negative(value),
-             {:ok, value} <- convert(value, unit, line_unit) do
+             {:ok, value} <- convert(value, unit, line_unit),
+             :ok <- in_bounds(value, line_unit) do
           {:ok, Decimal.round(value, 4) |> Decimal.normalize() |> zero_scale()}
         end
     end
@@ -216,6 +256,19 @@ defmodule RockcutApi.Recipes.Amount do
 
   defp not_negative(value),
     do: if(Decimal.negative?(value), do: {:error, @negative}, else: :ok)
+
+  defp in_bounds(value, unit) do
+    cond do
+      Decimal.gt?(value, max(unit)) ->
+        {:error, max_message(unit)}
+
+      Decimal.gt?(value, 0) and Decimal.eq?(Decimal.round(value, 4), 0) ->
+        {:error, smallest_message(unit)}
+
+      true ->
+        :ok
+    end
+  end
 
   defp convert(value, unit, unit), do: {:ok, value}
 

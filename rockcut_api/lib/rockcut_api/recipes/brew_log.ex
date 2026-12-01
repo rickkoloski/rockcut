@@ -9,7 +9,9 @@ defmodule RockcutApi.Recipes.BrewLog do
   The answer:
 
     * `header`: `recipe`, `version` ("1.0" or the draft's name), `draft`,
-      `based_on` (a draft's base, "1.0"), `turn`, `yield` ("7.00 bbl"),
+      `based_on` (a draft's base, "1.0" or a draft's name), `based_on_draft`
+      (that base is a draft), `based_on_published` (then its nearest
+      published version; Stop 7 gap 15), `turn`, `yield` ("7.00 bbl"),
       `efficiency` ("75.0%"), `og`, `eog` ("12.4 °P"), `ibu`, `ibu_target`,
       `ibu_equation` ("Modified Tinseth"), `srm`, `srm_target`, `abv`,
       `notes` (the version's, for the Notes box; Stop 4).
@@ -89,12 +91,17 @@ defmodule RockcutApi.Recipes.BrewLog do
 
   defp header(v, c, brand, turn) do
     based_on = v.status == "draft" && v.based_on && Version.label(v.based_on)
+    # Gap 15: a draft copied from a draft names that draft and its published base.
+    from_draft = based_on && v.based_on.status == "draft"
+    published = from_draft && RockcutApi.Recipes.based_on_published(v)
 
     %{
       recipe: v.recipe.name,
       version: Version.label(v),
       draft: v.status == "draft",
       based_on: based_on || nil,
+      based_on_draft: !!from_draft,
+      based_on_published: (published && Version.label(published)) || nil,
       turn: turn,
       yield: "#{fixed(c.volumes.target_yield, 2)} bbl",
       efficiency: "#{fixed(num(v.mash_efficiency_pct), 1)}%",

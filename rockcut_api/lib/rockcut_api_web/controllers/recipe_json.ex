@@ -8,6 +8,8 @@ defmodule RockcutApiWeb.RecipeJSON do
   on 1.0; 1.1 has been published since" when `based_on_published` isn't
   `latest_published`).
   """
+  import Ecto.Query, only: [from: 2]
+
   alias RockcutApi.Ingredients.Products
   alias RockcutApi.Recipes
   alias RockcutApi.Recipes.Version
@@ -68,6 +70,7 @@ defmodule RockcutApiWeb.RecipeJSON do
     brand = v.recipe.brand
     input = RockcutApi.Recipes.CalcInput.build(v)
     inputs = Map.new(input.lines, &{&1.id, &1})
+    active_hops = active_hops(v.lines)
 
     %{
       id: v.id,
@@ -112,14 +115,34 @@ defmodule RockcutApiWeb.RecipeJSON do
       published_by: person(v.published_by),
       updated_at: v.updated_at,
       updated_by: person(v.updated_by),
-      lines: Enum.map(v.lines, &line(&1, Map.get(inputs, &1.id))),
+      lines: Enum.map(v.lines, &line(&1, Map.get(inputs, &1.id), active_hops)),
       steps: Enum.map(v.steps, &step/1),
       salts: Enum.map(v.salts, &salt/1),
       calc: RockcutApi.Recipes.Calc.calculate(input)
     }
   end
 
-  defp line(l, input) do
+  # D68 Stop 7 (gap 18): the hop varieties + forms some active product has.
+  defp active_hops(lines) do
+    ids = for l <- lines, l.ingredient_id, uniq: true, do: l.ingredient_id
+
+    from(p in RockcutApi.Ingredients.Product,
+      where: p.ingredient_id in ^ids and p.active,
+      select: {p.ingredient_id, p.form}
+    )
+    |> RockcutApi.Repo.all()
+    |> MapSet.new()
+  end
+
+  # Gap 18: a line whose product (or hop variety + form) is no longer active.
+  defp inactive?(%{product: %{active: active}}, _hops), do: not active
+
+  defp inactive?(%{ingredient_id: id, form: form}, hops) when not is_nil(id),
+    do: not MapSet.member?(hops, {id, form})
+
+  defp inactive?(_, _), do: false
+
+  defp line(l, input, active_hops) do
     %{
       id: l.id,
       section: l.section,
@@ -149,6 +172,7 @@ defmodule RockcutApiWeb.RecipeJSON do
       auto: l.auto,
       pitch_rate: l.pitch_rate,
       preferred_lot_id: l.preferred_lot_id,
+      inactive: inactive?(l, active_hops),
       stats: stats(l, input)
     }
   end
