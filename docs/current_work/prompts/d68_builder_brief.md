@@ -692,3 +692,44 @@ missed too (the app gives 33).
 
 Done when: gates as Stop 5 (ExUnit twice, compile, `hex.audit`, vitest, `tsc` app and e2e, build,
 lint ≤ 3, the `recipes` project). Reply with commits and counts. The lead reruns the `:workbook` check.
+
+# Stop 6: COVERAGE and the local gate
+
+2026-11-30 · lead. **Stop 5 fixes accepted** (`5f34d85`, `9864aff`). The lead's `:workbook` check passes
+for all 19 recipes (worst IBU off by 0.14, worst OG by 0.02 °P). Full local Playwright after them:
+1,133 passed, 1 skipped, 0 failed (1.2 h). This stop finishes D68's tests. QA and DEV come after it, and
+**nothing goes to DEV in this stop**.
+
+## Read first
+
+Spec §12, §13 (every persona scenario), and the plan's Risks table. COVERAGE's D68 section as it stands.
+
+## Do
+
+1. **§13 → tests.** Add a "Persona scenarios (§13)" table at the end of COVERAGE's D68 section: one row per
+   §13 bullet (all of Stop 0, Editor, Versions, Brew Log, Brands and settings, Refusals), each mapped to the
+   test that walks it, or **manual-only** with the reason. Where a bullet has no test, write one. Write it
+   the way §12 says QA will: start from Home and **reach the screen by tapping**, not by URL. Where §13
+   names prod data (Galactic), use the `[SEED]` recipe.
+2. **The plan's Risks table → tests.** Confirm each guard has a test and name it in COVERAGE: autosave races
+   (client write queue, `lock_version`, the two-browser test), two concurrent publishes (ExUnit), the
+   longest-shape Brew Log on one Letter page, dropping the old tables (full ExUnit). Add whatever is missing.
+3. **Open "not covered" rows.** COVERAGE's D68 section has three rows marked "not covered by a test" or
+   manual. Close each with a test, or keep it and say why in the row (for example, a real phone's
+   long-press is Matt's on DEV).
+4. **No data from the workbook.** Tests and COVERAGE use only `[SEED]`, `[TEST-TEMP]` and made-up names, as
+   before.
+
+## Rules
+
+As before (commits by name, `Co-Authored-By`, no push / merge / rebase / stash / branch switch / checkout,
+no tokens printed, Oxford comma, **never open `docs/current_work/reference/`**, no disk-wide searches). No
+migration expected. Run new and changed specs alone. **Don't run the full Playwright suite:** the lead runs
+it, so the runs never overlap.
+
+## Done when
+
+Gates as Stop 5 (ExUnit twice, compile with warnings as errors, `hex.audit`, vitest, `tsc` app and e2e,
+build, lint ≤ 3), plus the whole `recipes` project and `d68-stop-0` green alone. **Reply with:** commits,
+counts (with seeds), the new tests (§13 bullet → test, which you proved by revert), the rows still
+manual and why, and `LEAD:` notes.
