@@ -191,12 +191,29 @@ test.describe('cells', () => {
 
   test('S7 gap 6: the pull-down lists only what matches what was typed; Esc on the empty line clears it', async ({ page }) => {
     await copy(page, A, 'S7 g6 filter')
+    // Stop 7b: typed a key at a time, as people do. A name several makers
+    // share (2-Row, Pilsner; Lemon, Lime) is listed after the first letters
+    // and has to go when the next ones don't match.
+    const shows = async (section: string, typed: string) => {
+      const input = page.getByTestId(`${section}-new-name`)
+      await input.click()
+      await input.pressSequentially(typed, { delay: 40 })
+      const options = page.getByTestId(`${section}-new-name-option`)
+      await expect(options.first()).toBeVisible()
+      await expect
+        .poll(async () => (await options.allTextContents()).filter((t) => !t.toLowerCase().includes(typed.toLowerCase())), { message: `${section}: ${typed}` })
+        .toEqual([])
+      await input.press('Escape')
+      await input.press('Escape')
+      await expect(input).toHaveValue('')
+    }
+    await shows('grist', 'Crystal')
+    await shows('grist', 'Munich')
+    await shows('sugar', 'Dextrose')
+
     const input = page.getByTestId('grist-new-name')
     await input.click()
     await input.fill('Munich')
-    const options = page.getByTestId('grist-new-name-option')
-    await expect(options.first()).toBeVisible()
-    for (const text of await options.allTextContents()) expect(text).toMatch(/munich/i)
     await input.press('Escape')
     await expect(input).toHaveValue('')
     await page.keyboard.type('Vienna')
@@ -291,6 +308,34 @@ test.describe('versions', () => {
     await openRecipe(page, A)
     await expect(label(page)).toHaveText('Version 1.0')
     await expect(page.getByTestId('recipe-rename')).toHaveCount(0)
+  })
+
+  test('S7b gap 22: the Rename bar opens with the name selected; Enter saves; Esc cancels', async ({ page }) => {
+    await copy(page, A, 'S7b g22 rename')
+    const before = (await label(page).textContent())!
+    await page.getByTestId('recipe-rename').click()
+    const name = page.getByTestId('recipe-rename-name')
+    await expect(name).toBeFocused()
+    const selected = await name.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd, el.value.length])
+    expect(selected[0]).toBe(0)
+    expect(selected[1]).toBe(selected[2])
+    expect(selected[2]).toBeGreaterThan(0)
+    // Typing replaces the selected name; Enter saves.
+    await page.keyboard.type('S7b keyed')
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('recipe-rename-bar')).toHaveCount(0)
+    await expect(label(page)).toHaveText('S7b keyed · based on 1.0')
+    expect(before).not.toBe('S7b keyed · based on 1.0')
+
+    // Esc cancels: nothing is sent and the name stays.
+    const sent = countWrites(page, /\/api\/recipe_versions\/\d+$/)
+    await page.getByTestId('recipe-rename').click()
+    await expect(name).toBeFocused()
+    await page.keyboard.type('S7b not kept')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('recipe-rename-bar')).toHaveCount(0)
+    await expect(label(page)).toHaveText('S7b keyed · based on 1.0')
+    expect(sent).toEqual([])
   })
 
   test('S7 gaps 10, 15: a draft copied from a draft says so; discarding the first moves the copy onto its base', async ({ page }) => {
@@ -435,6 +480,38 @@ test.describe('inactive', () => {
       if (lines.some((l) => l.id === lineId)) await apiWrite(vid, 'delete', `/lines/${lineId}`)
     }
   })
+  test('S7b gap 24: Undo brings back a removed line whose product is inactive, mark included; the page says Saved', async ({ page }) => {
+    const product = await makeProduct('S7b g24 malt')
+    const c = await copy(page, A, 'S7b g24 undo')
+    const vid = await draftId(c.id)
+    const v = await apiWrite(vid, 'post', '/lines', { section: 'grist', product_id: product.id, amount_text: '10' })
+    const grist = () => v!.lines.filter((l) => l.section === 'grist').map((l) => l.id)
+    const lineId = grist().sort((a, b) => b - a)[0]
+    const off = await (await apiAs('owner')).patch(`/api/ingredient_products/${product.id}`, { data: { active: false, lock_version: (product as { lock_version?: number }).lock_version } })
+    expect(off.status(), await off.text()).toBe(200)
+    let backId: number | undefined
+    try {
+      await page.reload()
+      await expect(page.getByTestId(`grist-${lineId}-inactive`)).toHaveText('inactive')
+      await page.getByTestId(`grid-grist-remove-${lineId}`).click()
+      await saved(page)
+      await page.getByTestId('recipe-undo').click()
+      await saved(page)
+      await expect(page.getByTestId('recipe-error')).toHaveCount(0)
+      await expect(page.getByTestId('recipe-save-state')).not.toContainText('Not saved')
+      const after = ((await (await (await ownerApi()).get(`/api/recipe_versions/${vid}`)).json()).data as { lines: { id: number; section: string; inactive: boolean; amount: string }[] }).lines.filter((l) => l.section === 'grist')
+      // In its place (last), as it was.
+      const back = after[after.length - 1]
+      backId = back.id
+      expect(back.id).not.toBe(lineId)
+      expect(back.inactive).toBe(true)
+      expect(Number(back.amount)).toBe(10)
+      await expect(page.getByTestId(`grist-${back.id}-inactive`)).toHaveText('inactive')
+    } finally {
+      const lines = ((await (await (await ownerApi()).get(`/api/recipe_versions/${vid}`)).json()).data as { lines: { id: number }[] }).lines
+      for (const id of [lineId, backId]) if (id && lines.some((l) => l.id === id)) await apiWrite(vid, 'delete', `/lines/${id}`)
+    }
+  })
 })
 
 test.describe('Brew Log', () => {
@@ -455,79 +532,120 @@ test.describe('Brew Log', () => {
     await expect(page).toHaveURL(/\/recipes$/)
   })
 
-  test('S7 gap 14: a recipe too long for one page continues onto a second page; every step through Set temp and the Notes box print', async ({ page }, info) => {
-    test.setTimeout(300_000)
-    const c = await copy(page, B, 'S7 g14 long')
+  test('S7 gap 14, S7b gap 23: 37 lines print on 1 page; 40 lines / 8 steps and 42 lines / 11 steps on exactly 2, both columns, on every turn; Set temp and the Notes box whole', async ({ page }, info) => {
+    test.setTimeout(600_000)
+    const c = await copy(page, B, 'S7b g23 long')
     const vid = await draftId(c.id)
     const api = await ownerApi()
     const cats = (await (await api.get('/api/ingredient_categories')).json()).data as { id: number; key: string | null; name: string; parent_id: number | null }[]
     const consumables = cats.find((x) => x.key === 'consumables')!.id
     const cat = (key: string) => cats.find((x) => x.key === key)!.id
     const child = (name: string) => cats.find((x) => x.parent_id === consumables && x.name.toLowerCase() === name)!.id
-    type P = { id: number; active: boolean; ingredient_id: number; form: string | null; name: string | null; display_name?: string }
+    type P = { id: number; active: boolean; ingredient_id: number; form: string | null }
     const products = async (category: number) => ((await (await api.get('/api/ingredient_products', { params: { category_id: category } })).json()).data as P[]).filter((p) => p.active)
     const pick = <T,>(list: T[], i: number) => list[i % list.length]
-
     const grains = await products(cat('grains'))
     const sugars = [...(await products(cat('sugars'))), ...(await products(cat('fruits')))]
     const hops = (await products(cat('hops'))).filter((p) => p.form)
     const aids = await products(child('process aids'))
     const spices = await products(cat('spices'))
-    const yeasts = await products(cat('yeast'))
-    const add = (body: Record<string, unknown>) => apiWrite(vid, 'post', '/lines', body)
-    for (let i = 0; i < 6; i++) await add({ section: 'grist', product_id: pick(grains, i).id, amount_text: String(20 + i) })
-    for (let i = 0; i < 4; i++) await add({ section: 'sugar', product_id: pick(sugars, i).id, use: i % 2 ? 'fermenter' : 'kettle', amount_text: '5', ...(i % 2 ? { day: 3 } : { minutes: 10 }) })
-    for (let i = 0; i < 8; i++) {
+    const version = async () => (await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lines: unknown[]; steps: unknown[] }
+
+    // One line of each kind in turn, as a recipe grows.
+    let n = 0
+    const addLine = () => {
+      const i = n++
       const h = pick(hops, i)
-      const use = ['boil', 'boil', 'boil', 'whirlpool', 'hop_stand'][i % 5]
-      await add({ section: 'hop_brew_day', ingredient_id: h.ingredient_id, form: h.form, use, amount_text: '1', ...(use === 'boil' ? { minutes: 60 - i * 5 } : {}) })
+      return apiWrite(
+        vid,
+        'post',
+        '/lines',
+        [
+          { section: 'grist', product_id: pick(grains, i).id, amount_text: String(20 + (i % 9)) },
+          { section: 'hop_brew_day', ingredient_id: h.ingredient_id, form: h.form, use: 'boil', amount_text: '1', minutes: 60 - (i % 12) * 5 },
+          { section: 'sugar', product_id: pick(sugars, i).id, use: i % 2 ? 'fermenter' : 'kettle', amount_text: '5', ...(i % 2 ? { day: 3 } : { minutes: 10 }) },
+          { section: 'hop_dry', ingredient_id: h.ingredient_id, form: h.form, amount_text: '2', day: 3 + (i % 5) },
+          { section: 'process_aid', product_id: pick(aids, i).id, use: 'kettle', amount_text: '1', minutes: 15 },
+          { section: 'spice', product_id: pick(spices, i).id, use: 'kettle', amount_text: '1', minutes: 5 },
+        ][i % 6],
+      )
     }
-    for (let i = 0; i < 5; i++) {
-      const h = pick(hops, i + 3)
-      await add({ section: 'hop_dry', ingredient_id: h.ingredient_id, form: h.form, amount_text: '2', day: 3 + i })
+    const grow = async (lines: number, steps: number) => {
+      let v = await version()
+      while (v.lines.length < lines) {
+        await addLine()
+        v = await version()
+      }
+      while (v.steps.length < steps) {
+        await apiWrite(vid, 'post', '/steps', { type: 'infusion_rest', temp_f: 150 + v.steps.length, minutes: 15 })
+        v = await version()
+      }
+      expect([v.lines.length, v.steps.length >= steps]).toEqual([lines, true])
     }
-    for (let i = 0; i < 4; i++) await add({ section: 'process_aid', product_id: pick(aids, i).id, use: 'kettle', amount_text: '1', minutes: 15 })
-    for (let i = 0; i < 4; i++) await add({ section: 'spice', product_id: pick(spices, i).id, use: i % 2 ? 'fermenter' : 'kettle', amount_text: '1', ...(i % 2 ? { day: 2 } : { minutes: 5 }) })
-    await add({ section: 'yeast', product_id: pick(yeasts, 1).id })
-    for (let i = 0; i < 2; i++) await apiWrite(vid, 'post', '/steps', { type: 'infusion_rest', temp_f: 150 + i, minutes: 15 })
-    // Every water salt, in all three places.
-    const saltIds = ((await (await api.get('/api/ingredients', { params: { category_id: child('water salts') } })).json()).data as { id: number }[]).map((s) => s.id)
-    await apiWrite(vid, 'put', '/salts', { salts: saltIds.map((id) => ({ ingredient_id: id, mash_oz: '1.5', lauter_oz: '0.5', kettle_oz: '0.25' })) })
-    await apiWrite(vid, 'patch', '', { notes: 'S7 gap 14: the Notes box prints whole.' })
-    const lines = ((await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lines: unknown[] }).lines
-    expect(lines.length).toBeGreaterThanOrEqual(42)
 
     await page.reload()
     const log = await popup(page, page.getByTestId('recipe-show-brew-log'))
-    const sheet = log.getByTestId('brew-log-sheet')
-    await expect(sheet).toHaveAttribute('data-fits', 'false')
-    const pages = Number(await sheet.getAttribute('data-pages'))
-    expect(pages).toBeGreaterThanOrEqual(2)
-    await expect(log.getByTestId('brew-log-overflow')).toContainText(`prints on ${pages} pages`)
-    await expect(log.getByTestId('brew-log-overflow')).toContainText('Nothing is cut off.')
+    const logUrl = log.url().split('?')[0]
+    const sheets = log.locator('.brewlog-sheet')
 
-    // Every step row through Set temp, and the Notes box, inside the sheet (nothing clipped).
-    const labels = await log.getByTestId('brew-log-steps').locator('tr td:first-child').allTextContents()
-    expect(labels).toContain('Ferm temp')
-    expect(labels.at(-1)).toBe('Set temp')
-    const box = (await sheet.boundingBox())!
-    const clipped = await sheet.evaluate((el) => {
-      const s = el.getBoundingClientRect()
-      return Array.from(el.querySelectorAll('tr, [data-fit-notes]'))
-        .filter((r) => r.getBoundingClientRect().bottom > s.bottom + 0.5)
-        .map((r) => r.textContent)
-    })
-    expect(clipped).toEqual([])
-    expect(box.height).toBeGreaterThan(958)
-    const notes = log.getByTestId('brew-log-notes')
-    await expect(notes).toHaveText('S7 gap 14: the Notes box prints whole.')
-    expect((await notes.boundingBox())!.height).toBeGreaterThanOrEqual(90)
+    const check = async (shape: string, pages: number) => {
+      for (const turn of [1, 2, 3]) {
+        await log.emulateMedia({ media: 'screen' })
+        await log.goto(`${logUrl}?turn=${turn}`)
+        await expect(log.getByTestId('brew-log-title')).toContainText(`Turn ${turn}`)
+        const first = log.getByTestId('brew-log-sheet')
+        await expect(first).toHaveAttribute('data-pages', String(pages))
+        await expect(sheets).toHaveCount(pages)
+        if (pages === 1) await expect(first).toHaveAttribute('data-fits', 'true')
+        else {
+          await expect(first).toHaveAttribute('data-fits', 'false')
+          await expect(first).toHaveAttribute('data-row-height', '14')
+          await expect(log.getByTestId('brew-log-overflow')).toContainText(`prints on ${pages} pages. Nothing is cut off.`)
+        }
+        // Both columns on every page: the recipe left, the kettle fill and steps right.
+        for (let p = 0; p < pages; p++) {
+          const [l, r] = await sheets.nth(p).evaluate((el) => Array.from(el.querySelectorAll(':scope > .col')).map((col) => col.getBoundingClientRect().left))
+          expect(r, `${shape} turn ${turn} page ${p + 1}`).toBeGreaterThan(l + 300)
+        }
+        // Every row, and the Notes box, inside one page (nothing clipped or split).
+        const outside = await log.evaluate(() =>
+          Array.from(document.querySelectorAll('.brewlog-sheet')).flatMap((sheet) => {
+            const s = sheet.getBoundingClientRect()
+            return Array.from(sheet.querySelectorAll('tr, [data-fit-notes]'))
+              .filter((e) => {
+                const b = e.getBoundingClientRect()
+                return b.top < s.top - 0.5 || b.bottom > s.bottom + 0.5
+              })
+              .map((e) => e.textContent)
+          }),
+        )
+        expect(outside, `${shape} turn ${turn}`).toEqual([])
+        const labels = await log.locator('[data-testid="brew-log-steps"] tr td:first-child').allTextContents()
+        expect(labels.at(-1), `${shape} turn ${turn}`).toBe('Set temp')
+        await expect(log.getByTestId('brew-log-notes')).toHaveCount(1)
+        expect((await log.getByTestId('brew-log-notes').boundingBox())!.height).toBeGreaterThanOrEqual(40)
 
-    await log.emulateMedia({ media: 'print' })
-    const pdf = await log.pdf({ format: 'Letter' })
-    const pdfPages = (pdf.toString('latin1').match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length
-    expect(pdfPages).toBe(pages)
-    await info.attach('long brew log', { body: pdf, contentType: 'application/pdf' })
+        await log.emulateMedia({ media: 'print' })
+        const pdf = await log.pdf({ format: 'Letter' })
+        const pdfPages = (pdf.toString('latin1').match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length
+        expect(pdfPages, `${shape} turn ${turn}`).toBe(pages)
+        if (turn === 1) await info.attach(`${shape} brew log`, { body: pdf, contentType: 'application/pdf' })
+      }
+    }
+
+    await grow(37, 8)
+    await check('37 lines', 1)
+    await grow(40, 8)
+    await apiWrite(vid, 'patch', '', { notes: 'S7b gap 23: the Notes box prints whole.' })
+    await check('40 lines, 8 steps', 2)
+    await grow(42, 11)
+    // Every water salt, in all three places.
+    const saltIds = ((await (await api.get('/api/ingredients', { params: { category_id: child('water salts') } })).json()).data as { id: number }[]).map((s) => s.id)
+    await apiWrite(vid, 'put', '/salts', { salts: saltIds.map((id) => ({ ingredient_id: id, mash_oz: '1.5', lauter_oz: '0.5', kettle_oz: '0.25' })) })
+    await check('42 lines, 11 steps', 2)
+    await expect(log.getByTestId('brew-log-notes')).toHaveText('S7b gap 23: the Notes box prints whole.')
+    await log.emulateMedia({ media: 'screen' })
+    await info.attach('42 lines on screen', { body: await log.locator('.brewlog-sheet').first().locator('..').screenshot(), contentType: 'image/png' })
   })
 })
 
