@@ -258,4 +258,84 @@ defmodule RockcutApiWeb.RecipesStop7Test do
                write(user, :delete, "/api/recipe_versions/#{id}/lines/#{hop.id}", id)
     end
   end
+
+  describe "gap 24 (Stop 7b): Undo restores a removed line whose product is inactive" do
+    test "restore: true puts back a grain or hop line whose product went inactive; a plain add is still refused",
+         c do
+      user = c.p["brewer1"]
+      id = c.a.draft.id
+      grain = line(id, "grist")
+      hop = line(id, "hop_brew_day")
+      Repo.update_all(from(p in Product, where: p.id == ^grain.product_id), set: [active: false])
+
+      Repo.update_all(
+        from(p in Product, where: p.ingredient_id == ^hop.ingredient_id and p.form == ^hop.form),
+        set: [active: false]
+      )
+
+      grain_body = %{
+        "section" => "grist",
+        "product_id" => grain.product_id,
+        "amount_text" => "12"
+      }
+
+      hop_body = %{
+        "section" => "hop_brew_day",
+        "ingredient_id" => hop.ingredient_id,
+        "form" => hop.form,
+        "amount_text" => "0.5",
+        "use" => hop.use,
+        "minutes" => "60"
+      }
+
+      {200, _} = write(user, :delete, "/api/recipe_versions/#{id}/lines/#{grain.id}", id)
+      {200, _} = write(user, :delete, "/api/recipe_versions/#{id}/lines/#{hop.id}", id)
+
+      {422, body} = write(user, :post, "/api/recipe_versions/#{id}/lines", id, grain_body)
+      assert first_error(body) == "That product isn't active"
+      {422, body} = write(user, :post, "/api/recipe_versions/#{id}/lines", id, hop_body)
+      assert first_error(body) == "No active hop product has that variety and form"
+
+      for body <- [grain_body, hop_body] do
+        {200, %{"data" => v}} =
+          write(
+            user,
+            :post,
+            "/api/recipe_versions/#{id}/lines",
+            id,
+            Map.put(body, "restore", true)
+          )
+
+        back = Enum.find(v["lines"], &(&1["section"] == body["section"] and &1["inactive"]))
+        assert back, body["section"]
+      end
+
+      # A restore still has to be a product of the section, or a hop + form
+      # some product has.
+      {422, _} =
+        write(user, :post, "/api/recipe_versions/#{id}/lines", id, %{
+          "section" => "hop_brew_day",
+          "ingredient_id" => hop.ingredient_id,
+          "form" => "no such form",
+          "restore" => true
+        })
+    end
+  end
+
+  describe "gap 25 (Stop 7b): a retired recipe can't be renamed" do
+    test "the rename is refused with the retired sentence; put back and renamed at once works",
+         c do
+      user = c.p["brewer1"]
+      recipe = c.a.recipe
+      path = "/api/recipes/#{recipe.id}"
+      {200, _} = req(user, :patch, path, %{"status" => "retired"})
+
+      {422, body} = req(user, :patch, path, %{"name" => "[TEST] Renamed"})
+      assert first_error(body) == "This recipe is retired. Put it back in use to change it."
+      assert Repo.get!(RockcutApi.Recipes.Recipe, recipe.id).name == recipe.name
+
+      assert {200, %{"data" => %{"name" => "[TEST] Renamed", "status" => "in_use"}}} =
+               req(user, :patch, path, %{"name" => "[TEST] Renamed", "status" => "in_use"})
+    end
+  end
 end

@@ -223,12 +223,22 @@ defmodule RockcutApi.Recipes do
   def update_recipe(%Recipe{} = recipe, attrs) do
     recipe
     |> Recipe.changeset(Map.take(attrs, ["name", "status"]))
+    |> refuse_retired_rename()
     |> unique_name(recipe.brand_id, recipe.id)
     |> Repo.update()
     |> case do
       {:ok, r} -> {:ok, get_recipe(r.id)}
       error -> error
     end
+  end
+
+  # Stop 7b (gap 25): a retired recipe keeps its name until it's put back
+  # in use (putting it back and renaming in one request is fine).
+  defp refuse_retired_rename(cs) do
+    if cs.data.status == "retired" and Changeset.get_field(cs, :status) == "retired" and
+         Changeset.changed?(cs, :name),
+       do: Changeset.add_error(cs, :base, @retired),
+       else: cs
   end
 
   defp unique_name(%Changeset{valid?: false} = cs, _brand_id, _id), do: cs
@@ -529,13 +539,18 @@ defmodule RockcutApi.Recipes do
   ## Lines
 
   @doc "§4.3: a new line (its section's end), with its defaults (lead decisions 4)."
+  #
+  # Stop 7b (gap 24): `"restore" => true` is Undo putting back a line just
+  # removed, as it was: its product (or hop + form) isn't being chosen, so
+  # an inactive one doesn't refuse it.
   def create_line(id, attrs, user) do
     draft_write(id, attrs, user, fn v ->
       section = attrs["section"]
-      attrs = Map.drop(attrs, ["amount", "auto", "version_id", "position"])
+      mode = if attrs["restore"] in [true, "true"], do: :restore, else: :create
+      attrs = Map.drop(attrs, ["amount", "auto", "version_id", "position", "restore"])
 
       %Line{version_id: v.id, position: next_line_position(v.id, section)}
-      |> line_changeset(attrs, v, :create)
+      |> line_changeset(attrs, v, mode)
       |> insert_or_rollback()
     end)
   end
@@ -682,7 +697,7 @@ defmodule RockcutApi.Recipes do
   # rest minutes (the version's, the brand's, the settings').
   defp put_minutes_default(cs, attrs, v, mode) do
     use = Changeset.get_field(cs, :use)
-    changed_use = mode == :create or Map.has_key?(attrs, "use")
+    changed_use = mode in [:create, :restore] or Map.has_key?(attrs, "use")
 
     if Changeset.get_field(cs, :section) == "hop_brew_day" and use in ["whirlpool", "hop_stand"] and
          changed_use and not Map.has_key?(attrs, "minutes") do
@@ -748,6 +763,7 @@ defmodule RockcutApi.Recipes do
   defp check_product(cs, _section, nil, _mode), do: cs
 
   defp picked?(_cs, :create, _fields), do: true
+  defp picked?(_cs, :restore, _fields), do: false
   defp picked?(cs, :update, fields), do: Enum.any?(fields, &Changeset.changed?(cs, &1))
 
   # A hop names an ingredient + form some active hop product has.
@@ -757,16 +773,19 @@ defmodule RockcutApi.Recipes do
     ingredient_id = Changeset.get_field(cs, :ingredient_id)
     form = Changeset.get_field(cs, :form)
 
-    exists =
-      Catalog.ingredient_key(ingredient_id) == "hops" and
-        Repo.exists?(
-          from(p in Product,
-            where: p.ingredient_id == ^ingredient_id and p.form == ^form and p.active
-          )
-        )
+    hop? = Catalog.ingredient_key(ingredient_id) == "hops"
+    products = from(p in Product, where: p.ingredient_id == ^ingredient_id and p.form == ^form)
 
-    # Gap 18: only when the line is given this hop and form.
-    if exists or not picked?(cs, mode, [:ingredient_id, :form]),
+    # Gap 18: only when the line is given this hop and form. Gap 24: a
+    # restored line's hop + form needs a product, active or not.
+    ok =
+      cond do
+        mode == :restore -> hop? and Repo.exists?(products)
+        not picked?(cs, mode, [:ingredient_id, :form]) -> true
+        true -> hop? and Repo.exists?(where(products, [p], p.active))
+      end
+
+    if ok,
       do: cs,
       else: Changeset.add_error(cs, :form, "No active hop product has that variety and form")
   end
