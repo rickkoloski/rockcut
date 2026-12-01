@@ -1922,3 +1922,33 @@ Every §13 bullet and the test that walks it. Each Playwright test reaches its s
 | Calc drifts from the workbook | `calc_test` (worked by hand), the lead's `:workbook` run (19 recipes, after the Stop 5 fixes) |
 | flags.ex signatures change meaning | Its "recipe version" is the signature format's own (`@signature_version` "v1"), not a D68 recipe; D68 changes nothing it hashes. ExUnit `production/status_flags_test` pins the canonical string ("v1\|7\|30\|35\|2026-10-30\|") and its hash |
 | A run crossing midnight | Process (5911): no long run started after 23:00 |
+
+**Stop 7 (the local QA's 21 gaps)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_report.md`. "S7" = Playwright `regression/recipes/stop7.spec.ts` (project `recipes`); "API7" = ExUnit `controllers/recipes_stop7_test`; vitest `draftQueue.test` ("Q") and `cellRules.test` ("CR"). Every S7 test reaches its screen from Home by tapping (gap 2's typed URLs are the point of it). **Every row was proved by revert**: each fix reverted alone (UI and API separately), its S7 test or API7 describe failed, and passed again restored. The gap 16 test first passed with its fix reverted (it checked the brand page before its list had loaded); it now waits for `[SEED]` A's row and fails on revert.
+
+| Gap | Fix | Test |
+|---|---|---|
+| 1 Brew Log in its own tab | Show Brew Log (editor, brewhouse device) and the list's Brew Log: `target="_blank" rel="noopener"` | S7 "gap 1: Show Brew Log and the list's Brew Log…", "the brewhouse device › gap 1…"; every Brew Log test now reads the new tab (`showBrewLog` in `helpers.ts`) |
+| 2 Taproom device on a typed recipe URL | `/recipes…` goes Home, as people do | S7 "the Taproom device › gap 2…"; R "taproomDevice: …" |
+| 3 An empty amount saved | Client: red, "Enter an amount. To remove the line, use ✕.", nothing sent (an auto process aid may clear). API: refused on update | S7 "gap 3…"; API7 "gap 3" (3) |
+| 4 Minutes and Day bounce off the server | Client rules (`lib/cellRules.ts`, the API's limits) on every number cell: red, a sentence, nothing sent, text kept; a server 422 shows on the cell as a sentence ("Minutes must be between 0 and 600."), never a toast or a snap back | S7 "gap 4…"; CR (5) |
+| 5 Tab stops on the Lot text | Not a tab stop (hover still shows it in full) | S7 "gap 5…"; CI "b: …" (hover only) |
+| 6 Loose pull-down filter; Esc keeps text | Filter on the name and maker, any case; Esc on the empty line clears | S7 "gap 6…" |
+| 7 Scale leaves salts unscaled, says Saved | Scale rounds lines to 4 decimals and salts to 3; a refused part keeps the indicator at "Not saved." with Retry (the queue keeps refused writes aside) | S7 "gap 7…" (salts × ratio, ≤ 3 decimals, Saved; then a refused salts write: Not saved until Retry); Q "after a refusal the state stays failed…" |
+| 8 eOG always in the summary | Only with fermenter sugar or fruit (the Brew Log as §7) | S7 "gap 8…"; E "50 lb of fruit…" (shown with it); CI "d: …" |
+| 9 No draft rename | Rename in the title bar (through the save queue); a duplicate shows the API's sentence; none on a published version | S7 "gap 9…" |
+| 10 Discard erases copies' base | API: the copies' `based_on` moves to the discarded draft's base (no migration; the FK stays `nilify_all`) | API7 "gap 10" (a child and a grandchild); S7 "gaps 10, 15…" |
+| 11 Draft discarded by someone else | A 404 stops the queue: "This draft was discarded by someone else." with Back to the recipe; read only; no Saved | S7 "gap 11…"; Q "a 404 says the draft is gone…" |
+| 12 Entering a cell appends | Click, tap or Tab selects the text | S7 "gap 12…" |
+| 13 A pending or failed save shows the old value | Each cell keeps what was sent until its save answers (`cellContext.ts`): the typed value, "Not saved yet." on a failure; Retry sends it | S7 "gap 13…"; Q "a cell's newer write replaces its refused one…" |
+| 14 Long Brew Log cut off (Matt: option a) | Shrink first; still too long at the smallest rows, the sheet grows onto more pages (recipe, then kettle fill and steps; rows whole); the notice says how many | S7 "gap 14…": a `[TEST-TEMP]` copy of B grown to ≥ 42 lines, a 5-step mash, every water salt in three places, notes: every step through Set temp and the Notes box inside the sheet, the notice's page count = `data-pages` = the PDF's pages; vitest `brewLogFit.test` |
+| 15 "based on <draft>" | `based on "Draft 1" (from 1.0)` in the editor, the version pickers and the Brew Log (`based_on_draft`, `based_on_published` in its header) | S7 "gaps 10, 15…"; API7 "gap 15" |
+| 16 No Retire | Retire recipe (with a confirm) and Put back in use in the editor; retired recipes leave the list and the brand page until Show retired | S7 "gap 16…" |
+| 17 A retired recipe editable | Read only with a Retired mark (no cells, New draft, Publish, Rename, Discard); its Brew Log prints; the API refuses draft writes, New draft, Publish and Discard with "This recipe is retired. Put it back in use to change it." | S7 "gap 17…"; API7 "gap 17" |
+| 18 Inactive product line uneditable | Marked "inactive"; its amount saves and it can be removed; the API refuses an inactive product only when a line is given it | S7 "gap 18…" (a `[TEST-TEMP]` malt made inactive); API7 "gap 18" |
+| 19 No upper limit | 10,000 lb a line (the same in its unit); salts 160 oz (10 lb) in one place; client and API, with a sentence | S7 "gaps 19, 20…"; API7 "gaps 19, 20" (3); CR |
+| 20 Silent rounding to 0 | A non-zero amount stored as 0 is refused: "The smallest amount is 0.0001 lb."; conversions and expressions round to 4 decimals and the cell shows that | S7 "gaps 19, 20…"; API7 "gaps 19, 20"; CR |
+| 21 Discard offered, then refused | No Discard draft until the recipe has a published version; Retire recipe instead | S7 "gap 21…" |
+
+Existing tests changed by Stop 7: every Brew Log read moves to the new tab (BL, BS, V, CI "a: …"; `showBrewLog`); CI "b: …" hover only (gap 5); CI "d: …" without eOG on A (gap 8); R "taproomDevice: …" goes Home (gap 2); V "a draft copied from a draft…" (`based on "From 1.0" (from 1.0)`, gap 15) and V "discard a draft…" (no Discard draft before the first publish, gap 21); ExUnit `brewing/ranges_test` (a line's amount to 5,000,000 in its unit, the lb limit being `Recipes.Amount`'s; salts their own test, gap 19). ExUnit 3300 passed, 1 excluded (seeds 42803, 233566).
