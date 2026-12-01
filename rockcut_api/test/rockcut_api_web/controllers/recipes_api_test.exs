@@ -210,8 +210,9 @@ defmodule RockcutApiWeb.RecipesApiTest do
       {201, _} =
         req(c.p["brewer1"], :post, "/api/recipes", %{brand_id: c.a.brand.id, name: "Second"})
 
+      # Stop 7b (gap 25): a retired recipe is renamed only as it's put back in use.
       assert {422, %{"errors" => %{"name" => ["This brand already has a recipe with that name"]}}} =
-               req(c.p["brewer1"], :patch, path, %{name: "SECOND"})
+               req(c.p["brewer1"], :patch, path, %{name: "SECOND", status: "in_use"})
     end
   end
 
