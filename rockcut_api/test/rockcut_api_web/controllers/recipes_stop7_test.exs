@@ -20,6 +20,8 @@ defmodule RockcutApiWeb.RecipesStop7Test do
   alias RockcutApi.Recipes.{Amount, Line, Salt, Samples, Version}
 
   setup do
+    # Gap 27: the sandbox hands out the same ids again; no removal carries over.
+    :ets.delete_all_objects(RockcutApi.Recipes.RemovedLines)
     p = personas(~w(owner breweryMgr brewer1))
     c = grain_catalog!()
     hop_catalog!(c)
@@ -259,66 +261,127 @@ defmodule RockcutApiWeb.RecipesStop7Test do
     end
   end
 
+  # Gaps 24, 27: a hop line and a grain line of `id` whose products went inactive.
+  defp inactive_lines(id) do
+    grain = line(id, "grist")
+    hop = line(id, "hop_brew_day")
+    Repo.update_all(from(p in Product, where: p.id == ^grain.product_id), set: [active: false])
+
+    Repo.update_all(
+      from(p in Product, where: p.ingredient_id == ^hop.ingredient_id and p.form == ^hop.form),
+      set: [active: false]
+    )
+
+    {grain, hop}
+  end
+
+  defp grain_body(grain),
+    do: %{"section" => "grist", "product_id" => grain.product_id, "amount_text" => "12"}
+
+  defp hop_body(hop),
+    do: %{
+      "section" => "hop_brew_day",
+      "ingredient_id" => hop.ingredient_id,
+      "form" => hop.form,
+      "amount_text" => "0.5",
+      "use" => hop.use,
+      "minutes" => "60"
+    }
+
+  defp add(user, id, body), do: write(user, :post, "/api/recipe_versions/#{id}/lines", id, body)
+
+  defp remove(user, id, line_id),
+    do: write(user, :delete, "/api/recipe_versions/#{id}/lines/#{line_id}", id)
+
+  @no_hop "No active hop product has that variety and form"
+  @no_product "That product isn't active"
+
   describe "gap 24 (Stop 7b): Undo restores a removed line whose product is inactive" do
-    test "restore: true puts back a grain or hop line whose product went inactive; a plain add is still refused",
+    test "restore_of the line just removed puts back a grain or hop line whose product went inactive; a plain add is still refused",
          c do
       user = c.p["brewer1"]
       id = c.a.draft.id
-      grain = line(id, "grist")
-      hop = line(id, "hop_brew_day")
-      Repo.update_all(from(p in Product, where: p.id == ^grain.product_id), set: [active: false])
+      {grain, hop} = inactive_lines(id)
+      {200, _} = remove(user, id, grain.id)
+      {200, _} = remove(user, id, hop.id)
 
-      Repo.update_all(
-        from(p in Product, where: p.ingredient_id == ^hop.ingredient_id and p.form == ^hop.form),
-        set: [active: false]
-      )
+      {422, body} = add(user, id, grain_body(grain))
+      assert first_error(body) == @no_product
+      {422, body} = add(user, id, hop_body(hop))
+      assert first_error(body) == @no_hop
 
-      grain_body = %{
-        "section" => "grist",
-        "product_id" => grain.product_id,
-        "amount_text" => "12"
-      }
-
-      hop_body = %{
-        "section" => "hop_brew_day",
-        "ingredient_id" => hop.ingredient_id,
-        "form" => hop.form,
-        "amount_text" => "0.5",
-        "use" => hop.use,
-        "minutes" => "60"
-      }
-
-      {200, _} = write(user, :delete, "/api/recipe_versions/#{id}/lines/#{grain.id}", id)
-      {200, _} = write(user, :delete, "/api/recipe_versions/#{id}/lines/#{hop.id}", id)
-
-      {422, body} = write(user, :post, "/api/recipe_versions/#{id}/lines", id, grain_body)
-      assert first_error(body) == "That product isn't active"
-      {422, body} = write(user, :post, "/api/recipe_versions/#{id}/lines", id, hop_body)
-      assert first_error(body) == "No active hop product has that variety and form"
-
-      for body <- [grain_body, hop_body] do
-        {200, %{"data" => v}} =
-          write(
-            user,
-            :post,
-            "/api/recipe_versions/#{id}/lines",
-            id,
-            Map.put(body, "restore", true)
-          )
-
+      for {body, removed} <- [{grain_body(grain), grain}, {hop_body(hop), hop}] do
+        {200, %{"data" => v}} = add(user, id, Map.put(body, "restore_of", removed.id))
         back = Enum.find(v["lines"], &(&1["section"] == body["section"] and &1["inactive"]))
         assert back, body["section"]
       end
+    end
+  end
 
-      # A restore still has to be a product of the section, or a hop + form
-      # some product has.
-      {422, _} =
-        write(user, :post, "/api/recipe_versions/#{id}/lines", id, %{
-          "section" => "hop_brew_day",
-          "ingredient_id" => hop.ingredient_id,
-          "form" => "no such form",
-          "restore" => true
-        })
+  describe "gap 27 (Stop 7c): restore only puts back the line just removed" do
+    setup c do
+      {grain, hop} = inactive_lines(c.a.draft.id)
+      %{user: c.p["brewer1"], id: c.a.draft.id, grain: grain, hop: hop}
+    end
+
+    test "restore: true, or restore_of a line never removed, is a plain add (refused)", c do
+      {422, body} = add(c.user, c.id, Map.put(hop_body(c.hop), "restore", true))
+      assert first_error(body) == @no_hop
+      {422, body} = add(c.user, c.id, Map.put(hop_body(c.hop), "restore_of", c.hop.id))
+      assert first_error(body) == @no_hop
+    end
+
+    test "not into another section (Boil → Dry hop), and only once", c do
+      {200, _} = remove(c.user, c.id, c.hop.id)
+
+      dry =
+        hop_body(c.hop)
+        |> Map.merge(%{"section" => "hop_dry", "day" => "3", "restore_of" => c.hop.id})
+
+      {422, body} = add(c.user, c.id, Map.drop(dry, ["use", "minutes"]))
+      assert first_error(body) == @no_hop
+      # The record went with that attempt: the right body is now a plain add too.
+      {422, _} = add(c.user, c.id, Map.put(hop_body(c.hop), "restore_of", c.hop.id))
+
+      # Once: a second Undo of one removal is refused.
+      {:ok, d} = Recipes.new_draft(c.a.published.id, %{"name" => "Once"}, c.user)
+      h2 = line(d.id, "hop_brew_day")
+      {200, _} = remove(c.user, d.id, h2.id)
+      body = Map.put(hop_body(h2), "restore_of", h2.id)
+      assert {200, _} = add(c.user, d.id, body)
+      {422, body} = add(c.user, d.id, body)
+      assert first_error(body) == @no_hop
+    end
+
+    test "not on another draft, and not as another product", c do
+      {200, _} = remove(c.user, c.id, c.hop.id)
+      {:ok, d} = Recipes.new_draft(c.a.published.id, %{"name" => "Other"}, c.user)
+      {422, body} = add(c.user, d.id, Map.put(hop_body(c.hop), "restore_of", c.hop.id))
+      assert first_error(body) == @no_hop
+
+      # A second inactive grain, sent as the Undo of the first one's removal.
+      other =
+        Repo.one!(
+          from(l in Line,
+            where:
+              l.version_id == ^c.id and l.section == "grist" and
+                l.product_id != ^c.grain.product_id,
+            limit: 1
+          )
+        )
+
+      Repo.update_all(from(p in Product, where: p.id == ^other.product_id), set: [active: false])
+      {200, _} = remove(c.user, c.id, c.grain.id)
+      {422, body} = add(c.user, c.id, Map.put(grain_body(other), "restore_of", c.grain.id))
+      assert first_error(body) == @no_product
+    end
+
+    test "not after the window", c do
+      {200, _} = remove(c.user, c.id, c.hop.id)
+      Application.put_env(:rockcut_api, RockcutApi.Recipes.RemovedLines, window_ms: -1)
+      on_exit(fn -> Application.delete_env(:rockcut_api, RockcutApi.Recipes.RemovedLines) end)
+      {422, body} = add(c.user, c.id, Map.put(hop_body(c.hop), "restore_of", c.hop.id))
+      assert first_error(body) == @no_hop
     end
   end
 
@@ -336,6 +399,48 @@ defmodule RockcutApiWeb.RecipesStop7Test do
 
       assert {200, %{"data" => %{"name" => "[TEST] Renamed", "status" => "in_use"}}} =
                req(user, :patch, path, %{"name" => "[TEST] Renamed", "status" => "in_use"})
+    end
+  end
+
+  describe "gap 28 (Stop 7c): a copied recipe's base names the recipe it came from" do
+    test "the copy's first draft: based_on and the Brew Log name A; its own 1.0 is latest_published",
+         c do
+      user = c.p["brewer1"]
+
+      {201, %{"data" => r}} =
+        req(user, :post, "/api/recipes", %{
+          brand_id: c.a.brand.id,
+          name: "[TEST] Copy",
+          from_version_id: c.a.published.id
+        })
+
+      [d1] = r["drafts"]
+      a = %{"id" => c.a.recipe.id, "name" => c.a.recipe.name}
+      assert d1["based_on"] == %{"id" => c.a.published.id, "label" => "1.0", "recipe" => a}
+
+      # A second draft of the copy, published as the copy's own 1.0.
+      {:ok, d2} = Recipes.new_draft(d1["id"], %{"name" => "Second"}, user)
+      {:ok, _} = Recipes.publish(d2.id, "minor", user)
+
+      {200, %{"data" => v}} = req(user, :get, "/api/recipe_versions/#{d1["id"]}")
+      assert v["based_on"]["recipe"] == a
+      assert v["based_on_published"]["recipe"] == a
+      assert v["latest_published"] == %{"id" => d2.id, "label" => "1.0"}
+
+      # A base in the same recipe (A's draft on A's 1.0) names no recipe.
+      {200, %{"data" => av}} = req(user, :get, "/api/recipe_versions/#{c.a.draft.id}")
+      assert av["based_on"] == %{"id" => c.a.published.id, "label" => "1.0"}
+
+      {200, %{"data" => %{"header" => h}}} =
+        req(user, :get, "/api/recipe_versions/#{d1["id"]}/brew_log")
+
+      assert {h["based_on"], h["based_on_recipe"], h["based_on_draft"]} ==
+               {"1.0", c.a.recipe.name, false}
+
+      {200, %{"data" => %{"header" => h}}} =
+        req(user, :get, "/api/recipe_versions/#{c.a.draft.id}/brew_log")
+
+      assert h["based_on_recipe"] == nil
     end
   end
 end

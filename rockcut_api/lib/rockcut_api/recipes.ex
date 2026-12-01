@@ -35,7 +35,18 @@ defmodule RockcutApi.Recipes do
   alias RockcutApi.Accounts.User
   alias RockcutApi.Brewing.{Brand, IngredientLot}
   alias RockcutApi.Ingredients.{Catalog, Product, Products}
-  alias RockcutApi.Recipes.{Amount, Calc, CalcInput, Line, Recipe, Salt, Step, Version}
+
+  alias RockcutApi.Recipes.{
+    Amount,
+    Calc,
+    CalcInput,
+    Line,
+    Recipe,
+    RemovedLines,
+    Salt,
+    Step,
+    Version
+  }
 
   @changed "Someone else changed this draft. Here is the current one."
   # D68 Stop 7 (gap 17): a retired recipe is read only until it's put back.
@@ -134,6 +145,9 @@ defmodule RockcutApi.Recipes do
       %Version{based_on_version_id: next} -> nearest_published(next, depth + 1)
     end
   end
+
+  @doc "Stop 7c (gap 28): a recipe's name by id (a copy's base names its recipe)."
+  def recipe_name(id), do: Repo.one(from(r in Recipe, where: r.id == ^id, select: r.name))
 
   @doc "The latest published version among `versions`, or nil."
   def in_use(versions) do
@@ -540,14 +554,23 @@ defmodule RockcutApi.Recipes do
 
   @doc "§4.3: a new line (its section's end), with its defaults (lead decisions 4)."
   #
-  # Stop 7b (gap 24): `"restore" => true` is Undo putting back a line just
-  # removed, as it was: its product (or hop + form) isn't being chosen, so
-  # an inactive one doesn't refuse it.
+  # Stop 7b (gap 24), 7c (gap 27): `"restore_of" => <line id>` is Undo
+  # putting back the line just removed, as it was: its product (or hop +
+  # form) isn't being chosen, so an inactive one doesn't refuse it. Only
+  # that same line, on this draft, in its section, with its product, within
+  # `RemovedLines.window_ms/0`, and once; anything else is a plain add.
   def create_line(id, attrs, user) do
     draft_write(id, attrs, user, fn v ->
       section = attrs["section"]
-      mode = if attrs["restore"] in [true, "true"], do: :restore, else: :create
-      attrs = Map.drop(attrs, ["amount", "auto", "version_id", "position", "restore"])
+      restore_of = RockcutApi.Ids.parse(attrs["restore_of"])
+
+      attrs =
+        Map.drop(attrs, ["amount", "auto", "version_id", "position", "restore", "restore_of"])
+
+      mode =
+        if restore_of && RemovedLines.take(v.id, restore_of, attrs),
+          do: :restore,
+          else: :create
 
       %Line{version_id: v.id, position: next_line_position(v.id, section)}
       |> line_changeset(attrs, v, mode)
@@ -570,12 +593,21 @@ defmodule RockcutApi.Recipes do
     end)
   end
 
-  @doc "Remove a line."
+  @doc "Remove a line; Stop 7c (gap 27): remembered for Undo (`RemovedLines`)."
   def delete_line(id, line_id, attrs, user) do
-    draft_write(id, attrs, user, fn v ->
-      line = Repo.get_by(Line, id: line_id, version_id: v.id) || Repo.rollback(:not_found)
-      Repo.delete!(line)
-    end)
+    # Read first: after the commit it's gone. A line changed in between
+    # (another writer) is remembered as it was, so its Undo is a plain add.
+    before = Repo.get_by(Line, id: line_id, version_id: id)
+
+    with {:ok, v} <-
+           draft_write(id, attrs, user, fn v ->
+             line = Repo.get_by(Line, id: line_id, version_id: v.id) || Repo.rollback(:not_found)
+             Repo.delete!(line)
+           end) do
+      # Only once the removal is committed.
+      if before, do: RemovedLines.remember(before)
+      {:ok, v}
+    end
   end
 
   @doc "A section's lines in a new order: `ids` must be exactly that section's lines."

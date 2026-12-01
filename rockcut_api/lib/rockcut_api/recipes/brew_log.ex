@@ -11,7 +11,9 @@ defmodule RockcutApi.Recipes.BrewLog do
     * `header`: `recipe`, `version` ("1.0" or the draft's name), `draft`,
       `based_on` (a draft's base, "1.0" or a draft's name), `based_on_draft`
       (that base is a draft), `based_on_published` (then its nearest
-      published version; Stop 7 gap 15), `turn`, `yield` ("7.00 bbl"),
+      published version; Stop 7 gap 15), `based_on_recipe` and
+      `based_on_published_recipe` (Stop 7c gap 28: that base's recipe when
+      it's another recipe, as a copy's is), `turn`, `yield` ("7.00 bbl"),
       `efficiency` ("75.0%"), `og`, `eog` ("12.4 °P"), `ibu`, `ibu_target`,
       `ibu_equation` ("Modified Tinseth"), `srm`, `srm_target`, `abv`,
       `notes` (the version's, for the Notes box; Stop 4).
@@ -89,6 +91,9 @@ defmodule RockcutApi.Recipes.BrewLog do
     }
   end
 
+  defp other_recipe(%Version{recipe_id: id}, %Version{recipe_id: id}), do: nil
+  defp other_recipe(%Version{recipe_id: id}, _v), do: RockcutApi.Recipes.recipe_name(id)
+
   defp header(v, c, brand, turn) do
     based_on = v.status == "draft" && v.based_on && Version.label(v.based_on)
     # Gap 15: a draft copied from a draft names that draft and its published base.
@@ -102,6 +107,9 @@ defmodule RockcutApi.Recipes.BrewLog do
       based_on: based_on || nil,
       based_on_draft: !!from_draft,
       based_on_published: (published && Version.label(published)) || nil,
+      # Stop 7c (gap 28): a base in another recipe (a copy's) names it.
+      based_on_recipe: based_on && other_recipe(v.based_on, v),
+      based_on_published_recipe: published && other_recipe(published, v),
       turn: turn,
       yield: "#{fixed(c.volumes.target_yield, 2)} bbl",
       efficiency: "#{fixed(num(v.mash_efficiency_pct), 1)}%",

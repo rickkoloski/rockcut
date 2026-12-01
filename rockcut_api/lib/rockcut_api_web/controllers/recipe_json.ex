@@ -6,7 +6,8 @@ defmodule RockcutApiWeb.RecipeJSON do
   `based_on_published` (the nearest published version up that chain) and
   `latest_published` (lead decisions 2, Stop 2 fixes 2: the UI says "Based
   on 1.0; 1.1 has been published since" when `based_on_published` isn't
-  `latest_published`).
+  `latest_published`). Stop 7c (gap 28): a base in another recipe (a copied
+  recipe's first draft) carries `recipe: %{id, name}`.
   """
   import Ecto.Query, only: [from: 2]
 
@@ -42,8 +43,8 @@ defmodule RockcutApiWeb.RecipeJSON do
           %{
             id: v.id,
             name: v.name,
-            based_on: ref(v.based_on),
-            based_on_published: ref(Recipes.based_on_published(v)),
+            based_on: ref(v.based_on, r.id),
+            based_on_published: ref(Recipes.based_on_published(v), r.id),
             lock_version: v.lock_version,
             updated_at: v.updated_at,
             updated_by: person(v.updated_by)
@@ -96,8 +97,8 @@ defmodule RockcutApiWeb.RecipeJSON do
       name: v.name,
       major: v.major,
       minor: v.minor,
-      based_on: ref(v.based_on),
-      based_on_published: ref(Recipes.based_on_published(v)),
+      based_on: ref(v.based_on, v.recipe_id),
+      based_on_published: ref(Recipes.based_on_published(v), v.recipe_id),
       latest_published: ref(Recipes.in_use(v.recipe.versions)),
       lock_version: v.lock_version,
       target_yield_bbl: v.target_yield_bbl,
@@ -243,6 +244,13 @@ defmodule RockcutApiWeb.RecipeJSON do
 
   defp ref(nil), do: nil
   defp ref(%Version{} = v), do: %{id: v.id, label: Version.label(v)}
+
+  # Stop 7c (gap 28): a base in another recipe (a copy's) names that recipe.
+  defp ref(nil, _recipe_id), do: nil
+  defp ref(%Version{recipe_id: id} = v, id), do: ref(v)
+
+  defp ref(%Version{} = v, _recipe_id),
+    do: Map.put(ref(v), :recipe, %{id: v.recipe_id, name: Recipes.recipe_name(v.recipe_id)})
 
   defp person(%{id: id, name: name}), do: %{id: id, name: name}
   defp person(_), do: nil
