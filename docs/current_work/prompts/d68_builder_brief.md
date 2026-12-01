@@ -733,3 +733,89 @@ Gates as Stop 5 (ExUnit twice, compile with warnings as errors, `hex.audit`, vit
 build, lint ≤ 3), plus the whole `recipes` project and `d68-stop-0` green alone. **Reply with:** commits,
 counts (with seeds), the new tests (§13 bullet → test, which you proved by revert), the rows still
 manual and why, and `LEAD:` notes.
+
+# Stop 7: QA fixes (all 21 gaps)
+
+2026-12-01 · lead. **Stop 6 accepted** (`b3ddfaf`, `de2b698`). Full local Playwright after it: 1,135
+passed, 1 skipped, 0 failed (70.7 min). The independent local QA failed with 21 gaps, and Matt wants
+**every one fixed, the minors included**. The report is
+`docs/current_work/stepwise_results/d68_local_qa_report.md`. Read it whole: each gap has the path, what
+was expected, and what happened. **Nothing goes to DEV in this stop.**
+
+## Do
+
+Fix each gap as below. For each one, add a regression test that fails before the fix (prove it by
+revert), reaching the screen by tapping from Home where it's a UI gap.
+
+**Must-fix**
+- **7, Scale ingredients and the salts.** Scale rounds the salts to the precision they're stored at (3
+  decimals), and the lines to theirs, so nothing is refused. More broadly: if any part of a save fails,
+  the indicator says **Not saved** with Retry. It never says Saved while a part failed.
+- **10, Discard and copied drafts.** Discarding a draft must not erase the base of drafts copied from
+  it. A child draft's `based_on` moves to the discarded draft's own base, and `based_on_published` is
+  kept. If this needs a migration (for example, an FK's `on_delete`), write one, and say so in your reply.
+- **14, Brew Log overflow (Matt: option a).** Shrink first, as now. If it still doesn't fit one Letter
+  page at the smallest rows, it **continues onto a second page**. Nothing is ever cut off. The on-screen
+  notice says it will print on 2 pages. Test: QA's long shape (42 lines, an 11-step plan with a 5-step
+  mash, all 6 salts) prints every step through Set temp, plus the Notes box.
+- **21, Discard on a never-published recipe.** Don't offer **Discard draft** when the recipe has no
+  published version. Offer **Retire recipe** there instead (see 16).
+
+**Missing from the spec**
+- **1, Brew Log in its own tab** (§7). This applies to Show Brew Log in the editor, the list's Brew Log
+  link, and the brewhouse device's link. Use `target="_blank" rel="noopener"`.
+- **9, Rename a draft** (§4.1). Rename it in place from the title bar (and the version picker if that
+  fits). A duplicate is refused with the API's sentence. A published version has no rename.
+- **16, Retire a recipe** (§10: the roles that can make a recipe). Retire is on the recipe's page and
+  in the editor, with a confirm, and there's a **Put back in use** to undo it. Retired recipes leave the
+  default list and the brand page's list, and a "Show retired" toggle brings them back.
+- **17, A retired recipe is read only.** It opens with a **Retired** mark and offers no edit, New draft,
+  or Publish, until it's put back in use. The API refuses those writes with a sentence. Its Brew Log
+  still prints.
+
+**Cells and saving**
+- **12, Entering a cell selects its text** (click, tap, or Tab), so typing replaces it, as in a
+  spreadsheet.
+- **13, A pending or failed save keeps what was typed** in the cell, never the old value. A failed cell
+  is marked, and Retry sends it.
+- **3, An empty amount** turns the cell red with a sentence (to remove the line, use ✕). Nothing is
+  saved.
+- **4, Minutes and Day** check on the client, the way amounts do: the API's own limits, a red cell, a
+  plain sentence, nothing sent, and the typed text kept. Any 422 from the server on a cell is shown the
+  same way, never as a raw "minutes: must be …" toast, and never by snapping back.
+- **20, Silent rounding.** The stored value is what the cell shows. A non-zero entry that would be
+  stored as 0 is refused with a sentence naming the smallest amount. Results of conversions and
+  expressions may round to the stored precision, and the cell then shows the rounded value.
+- **19, An upper limit:** 10,000 lb per line (converted for other units), and a sensible matching
+  limit for salts. Enforce it on the client and the API, with a sentence.
+- **11, A draft discarded by someone else.** On a 404 for the open draft, show a sentence (the draft
+  was discarded by someone else) with a link back to the recipe, and stop editing. The indicator must
+  not say Saved.
+- **18, A line whose product went inactive** is marked **inactive** (as salts are). Its amount can still
+  be edited and the line removed. The API refuses an inactive product only when a line is **chosen** or
+  **changed to** it, not when an existing line's amount is edited.
+
+**Minors**
+- **2:** the taproom device on a typed `/recipes…` or Brew Log URL goes Home, as people do.
+- **5:** Tab skips the read-only Lot text. It isn't a tab stop.
+- **6:** the pull-down filters on what was typed (a case-insensitive match on the name, product, and
+  maker), so "Munich" doesn't list 2-Row. Esc on the empty line clears the typed text.
+- **8:** the summary bar shows eOG only when the recipe has fermenter sugar or fruit. The Brew Log header
+  stays as §7 says.
+- **15:** a draft copied from a draft says `based on "<draft name>" (from x.y)` in the editor and the
+  Brew Log.
+
+## Rules
+
+As before: commits by name, with `Co-Authored-By`; no push, merge, rebase, stash, branch switch, or
+checkout; no tokens printed; the Oxford comma; **never open `docs/current_work/reference/`**; no
+disk-wide searches; only `[SEED]`, `[TEST-TEMP]`, and made-up names. Run new and changed specs alone.
+**Don't run the full Playwright suite.** The lead runs it. If a migration is needed, tell me before you
+run it against the dev DB, since the API is running.
+
+## Done when
+
+Gates as Stop 5: ExUnit twice, compile with warnings as errors, `hex.audit`, vitest, `tsc` for app and
+e2e, build, and lint ≤ 3. Plus the whole `recipes` project and `d68-stop-0` green when run alone, and
+COVERAGE updated with a row per gap. **Reply with:** commits; counts, with seeds; gap → test (proved by
+revert); any migration; and `LEAD:` notes.
