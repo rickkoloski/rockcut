@@ -360,6 +360,8 @@ const recheckNow = () => void recheckServer()
 /** A shared tablet's catch-all: a real page it can't use, or no page at all. */
 function TabletFallback() {
   const location = useLocation()
+  // D68 Stop 7 gap 2: recipes (the brewhouse device's alone) go Home, as people do.
+  if (/^\/recipes(\/|$)/.test(location.pathname)) return <Navigate to="/" replace />
   return matchRoutes(PERSON_PAGES, location) ? <DeviceNotAvailable /> : <NotFound />
 }
 

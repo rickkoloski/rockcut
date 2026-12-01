@@ -1,4 +1,5 @@
-import { Box, Checkbox } from '@mui/material'
+import { Box, Checkbox, Typography } from '@mui/material'
+import { RULES } from '../../lib/cellRules'
 import { DEFAULT_USE, USES, type Calc, type CalcLine, type Equation, type Line, type Section } from '../../lib/recipes'
 import { fmtOne, fmtPlain, fmtWeight } from '../../lib/recipeFormat'
 import { AmountCell, PickerCell, SelectCell, Shown, TextCell } from './cells'
@@ -18,7 +19,8 @@ export interface SectionCtx {
   equation: Equation
   /** The version's fermentation temp, for a yeast without its own range. */
   fermTempF: string | null
-  update: (line: Line, attrs: Record<string, unknown>) => void
+  /** `cell`: the cell it came from and what was typed (Stop 7 gaps 4, 13). */
+  update: (line: Line, attrs: Record<string, unknown>, cell?: { key: string; text: string }) => void
   add: (attrs: Record<string, unknown>) => void
 }
 
@@ -42,12 +44,23 @@ function nameColumn(c: SectionCtx, header: string, width = 'minmax(200px, 2fr)')
     key: 'name',
     header,
     width,
-    cell: (l) =>
-      c.readOnly ? (
+    cell: (l) => {
+      const name = c.readOnly ? (
         <Shown text={lineName(l)} testId={tid(c, l, 'name')} />
       ) : (
         <PickerCell value={optionFor(l, c.options)} options={c.options} onPick={(o) => c.update(l, pickAttrs(o as CatalogOption))} testId={tid(c, l, 'name')} label={`${header}, ${lineName(l)}`} />
-      ),
+      )
+      if (!l.inactive) return name
+      // Stop 7 gap 18: kept, editable and removable, marked as salts are.
+      return (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>{name}</Box>
+          <Typography component="span" variant="caption" color="text.secondary" sx={{ pr: 0.5 }} data-testid={tid(c, l, 'inactive')}>
+            inactive
+          </Typography>
+        </Box>
+      )
+    },
     empty: () => (
       <PickerCell
         value={null}
@@ -86,9 +99,10 @@ function amountColumn(c: SectionCtx, header: string, weight: boolean): GridColum
           auto={auto}
           unit={l.unit ?? 'lb'}
           label={l.product?.unit_label}
-          onCommit={(text) => c.update(l, { amount_text: text })}
+          onCommit={(text) => c.update(l, { amount_text: text }, { key: tid(c, l, 'amount'), text })}
           testId={tid(c, l, 'amount')}
           ariaLabel={`${header}, ${lineName(l)}`}
+          clearable={c.section === 'process_aid'}
         />
       )
     },
@@ -126,11 +140,12 @@ function textColumn(c: SectionCtx, key: 'minutes' | 'day' | 'note' | 'pitch_rate
         <TextCell
           value={l[key] == null ? '' : String(l[key])}
           placeholder={inherited?.(l)}
-          onCommit={(text) => c.update(l, { [key]: text === '' ? null : text })}
+          onCommit={(text) => c.update(l, { [key]: text === '' ? null : text }, { key: tid(c, l, key), text })}
           testId={tid(c, l, key)}
           label={`${header}, ${lineName(l)}`}
           align={align}
           inputMode={key === 'note' ? 'text' : 'decimal'}
+          rule={key === 'minutes' ? RULES.minutes : key === 'day' ? RULES.day : key === 'pitch_rate' ? RULES.pitchRate : undefined}
         />
       ),
   }

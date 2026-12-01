@@ -1,7 +1,8 @@
-// D68 §2.34 (Stop 4): the Brew Log is always one Letter page. First the
+// D68 §2.34 (Stop 4): the Brew Log fits one Letter page when it can. First the
 // rows shrink, 24 px toward 14 px, until the sheet fits; then each cell's
 // text shrinks, half a pixel at a time down to 6 px, until it fits its box
-// (text never wraps). The search is pure: the page hands in "does it
+// (text never wraps). Stop 7 gap 14: what still doesn't fit at the smallest
+// rows continues onto more pages (`pagesFor`), never cut off. The search is pure: the page hands in "does it
 // overflow at this size?" and sets what comes back. `domSheet` is the
 // page's adapter.
 
@@ -41,6 +42,13 @@ export interface FitResult {
   fits: boolean
   /** How many cells had their text shrunk. */
   shrunk: number
+  /** Stop 7 gap 14: the Letter pages it prints on (1 when it fits). */
+  pages?: number
+}
+
+/** Stop 7 gap 14: how many sheets of `sheetHeight` px `height` px of content takes (at least 1). */
+export function pagesFor(height: number, sheetHeight: number): number {
+  return Math.max(1, Math.ceil((height - 1) / sheetHeight))
 }
 
 /** Rows first, then each cell's text (§2.34). */

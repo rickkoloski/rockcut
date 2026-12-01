@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Box, Typography } from '@mui/material'
 import { STEP_TYPES, stepLabel, type Step, type Version } from '../../lib/recipes'
 import { fmtEfficiency, fmtPlain, fmtVolume } from '../../lib/recipeFormat'
+import { RULES, type NumberRule } from '../../lib/cellRules'
 import { SelectCell, Shown, TextCell } from './cells'
 import RecipeGrid from './RecipeGrid'
 import Fold from './Fold'
@@ -18,13 +19,28 @@ interface Props {
   readOnly: boolean
   open: boolean
   onToggle: () => void
-  setValue: (attrs: Record<string, unknown>) => void
+  /** `cell`: the cell it came from and what was typed (Stop 7 gaps 4, 13). */
+  setValue: (attrs: Record<string, unknown>, cell?: { key: string; text: string }) => void
   step: {
     add: (attrs: Record<string, unknown>) => void
-    update: (s: Step, attrs: Record<string, unknown>) => void
+    update: (s: Step, attrs: Record<string, unknown>, cell?: { key: string; text: string }) => void
     remove: (s: Step) => void
     order: (ids: number[]) => Promise<unknown>
   }
+}
+
+// Stop 7 gap 4: each value checked as the API checks it (`Recipes.Version`).
+const VALUE_RULES: Partial<Record<keyof Version, NumberRule>> = {
+  target_yield_bbl: RULES.yield,
+  fermenter_loss_bbl: RULES.loss,
+  water_to_fermenter_bbl: RULES.loss,
+  kettle_loss_bbl: RULES.loss,
+  mash_efficiency_pct: RULES.efficiency,
+  boil_min: RULES.boil,
+  knockout_temp_f: RULES.temp,
+  ferm_temp_f: RULES.temp,
+  whirlpool_min: RULES.restMin,
+  hop_stand_min: RULES.restMin,
 }
 
 /** "68 · Ale": the value in effect and where it comes from (calc's `inherited`). */
@@ -59,11 +75,12 @@ export default function TopBar({ version: v, readOnly, open, onToggle, setValue,
         <TextCell
           value={v[field] == null ? '' : shown}
           placeholder={inherited}
-          onCommit={(text) => setValue({ [field]: text === '' ? null : text })}
+          onCommit={(text) => setValue({ [field]: text === '' ? null : text }, { key: `value-${String(field)}-input`, text })}
           testId={`value-${String(field)}-input`}
           label={label}
           align="right"
           inputMode="decimal"
+          rule={VALUE_RULES[field]}
         />
       )}
     </Row>
@@ -145,11 +162,12 @@ export default function TopBar({ version: v, readOnly, open, onToggle, setValue,
                   ) : (
                     <TextCell
                       value={s[field] ?? ''}
-                      onCommit={(text) => step.update(s, { [field]: text === '' ? null : text })}
+                      onCommit={(text) => step.update(s, { [field]: text === '' ? null : text }, { key: `mash-${s.id}-${field}`, text })}
                       testId={`mash-${s.id}-${field}`}
                       label={`${field === 'temp_f' ? 'Temperature' : 'Minutes'}, ${stepLabel(s.type)}`}
                       align="right"
                       inputMode="decimal"
+                      rule={field === 'temp_f' ? RULES.stepTemp : RULES.minutes}
                     />
                   ),
               })),

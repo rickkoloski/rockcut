@@ -10,6 +10,16 @@
 
 export const BAD_AMOUNT = 'Use numbers with + − x / ( ), such as 55 x 1.5'
 export const NEGATIVE_AMOUNT = "Amounts can't be negative."
+/** Stop 7 gap 3: a line's amount can't be cleared (✕ removes the line). */
+export const EMPTY_AMOUNT = 'Enter an amount. To remove the line, use ✕.'
+
+// Stop 7 gap 19: 10,000 lb on one line, in the line's unit (volumes as
+// water), as `Recipes.Amount.max/1`.
+const MAX: Record<string, number> = { lb: 10_000, oz: 160_000, g: 4_536_000, kg: 4_536, mL: 4_536_000, L: 4_536, 'fl oz': 153_000, gal: 1_198, each: 10_000 }
+export const maxAmount = (unit: string) => MAX[unit] ?? 10_000
+export const maxMessage = (unit: string) => `Use at most ${maxAmount(unit).toLocaleString('en-US')} ${unit} on one line.`
+/** Stop 7 gap 20: nothing non-zero is stored as 0. */
+export const smallestMessage = (unit: string) => `The smallest amount is 0.0001 ${unit}.`
 
 export type AmountResult = { ok: true; value: string | null } | { ok: false; error: string }
 
@@ -171,5 +181,7 @@ export function parseAmount(text: string | null | undefined, lineUnit: string, l
   if (value < 0) return { ok: false, error: NEGATIVE_AMOUNT }
   const converted = convertUnits(value, unit, lineUnit)
   if (converted === null) return { ok: false, error: BAD_AMOUNT }
+  if (converted > maxAmount(lineUnit)) return { ok: false, error: maxMessage(lineUnit) }
+  if (converted > 0 && plain(converted) === '0') return { ok: false, error: smallestMessage(lineUnit) }
   return { ok: true, value: plain(converted) }
 }

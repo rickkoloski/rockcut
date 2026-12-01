@@ -83,6 +83,70 @@ describe('draftQueue', () => {
     expect(log.saved.map((v) => v.note)).toEqual(['ok'])
   })
 
+  // Stop 7 gap 7: never Saved while a part failed.
+  it('after a refusal the state stays failed (Not saved) until Retry sends it again', async () => {
+    const { q, log } = setup(1)
+    let tries = 0
+    q.push({
+      send: async (l) => {
+        tries += 1
+        if (tries === 1) throw { response: { status: 422, data: { errors: { mash_oz: ['Use at most 3 decimals'] } } } }
+        return { lock_version: l + 1, note: 'salts' }
+      },
+    })
+    q.push({ send: async (l) => ({ lock_version: l + 1, note: 'line' }) })
+    await flush()
+    await flush()
+    expect(log.saved.map((v) => v.note)).toEqual(['line'])
+    expect(log.states.at(-1)).toBe('failed')
+    q.retry()
+    await flush()
+    await flush()
+    expect(log.saved.map((v) => v.note)).toEqual(['line', 'salts'])
+    expect(log.states.at(-1)).toBe('idle')
+  })
+
+  // Stop 7 gaps 4, 13: a cell's refused write is replaced by its next one, or dropped.
+  it("a cell's newer write replaces its refused one; drop forgets it", async () => {
+    const { q, log } = setup(1)
+    const refusedBy: string[] = []
+    q.push({ key: 'c1', send: async () => Promise.reject({ response: { status: 422 } }), onRefused: () => refusedBy.push('c1') })
+    await flush()
+    expect(refusedBy).toEqual(['c1'])
+    expect(log.refused).toHaveLength(0)
+    expect(log.states.at(-1)).toBe('failed')
+    let saved = false
+    q.push({ key: 'c1', send: async (l) => ({ lock_version: l + 1, note: 'fixed' }), onSaved: () => (saved = true) })
+    await flush()
+    await flush()
+    expect(saved).toBe(true)
+    expect(log.states.at(-1)).toBe('idle')
+
+    q.push({ key: 'c2', send: async () => Promise.reject({ response: { status: 422 } }), onRefused: () => {} })
+    await flush()
+    expect(log.states.at(-1)).toBe('failed')
+    q.drop('c2')
+    expect(log.states.at(-1)).toBe('idle')
+  })
+
+  // Stop 7 gap 11: the draft was discarded by someone else.
+  it('a 404 says the draft is gone and sends nothing more', async () => {
+    const { q, log } = setup(1)
+    let gone = 0
+    const q2 = draftQueue<V>({ lockVersion: () => 1, saved: (v) => log.saved.push(v), conflict: () => {}, refused: () => {}, state: (s) => log.states.push(s), gone: () => (gone += 1) })
+    void q
+    const sent: string[] = []
+    q2.push({ send: async () => (sent.push('a'), Promise.reject({ response: { status: 404 } })) })
+    q2.push({ send: async (l) => (sent.push('b'), { lock_version: l + 1, note: 'b' }) })
+    await flush()
+    await flush()
+    q2.push({ send: async (l) => (sent.push('c'), { lock_version: l + 1, note: 'c' }) })
+    await flush()
+    expect(gone).toBe(1)
+    expect(sent).toEqual(['a'])
+    expect(log.states.at(-1)).toBe('idle')
+  })
+
   it('a network failure stops the queue and keeps the write for Retry', async () => {
     const { q, log } = setup(1)
     let tries = 0

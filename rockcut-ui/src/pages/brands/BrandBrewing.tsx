@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Box, Button, Chip, Grid, Link, MenuItem, Paper, TextField, Typography } from '@mui/material'
+import { Box, Button, Chip, FormControlLabel, Grid, Link, MenuItem, Paper, Switch, TextField, Typography } from '@mui/material'
 import EditIcon from '@mui/icons-material/Edit'
 import api from '../../lib/api'
 import parseApiError from '../../lib/parseApiError'
@@ -24,6 +24,8 @@ function useTemplates() {
 export default function BrandBrewing({ brand }: { brand: Brand }) {
   const isDevice = useIsDevice()
   const [editing, setEditing] = useState(false)
+  // Stop 7 gap 16: retired recipes leave the list until asked for.
+  const [showRetired, setShowRetired] = useState(false)
   const categories = useBrandCategories()
   const templates = useTemplates()
   const recipes = useQuery({
@@ -67,11 +69,18 @@ export default function BrandBrewing({ brand }: { brand: Brand }) {
       </Paper>
 
       <Paper variant="outlined" sx={{ p: 2, mb: 3 }} data-testid="brand-recipes">
-        <Typography variant="h6" sx={{ mb: 1 }}>
-          Recipes
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', mb: 1 }}>
+          <Typography variant="h6">Recipes</Typography>
+          {(recipes.data ?? []).some((r) => r.status === 'retired') && (
+            <FormControlLabel
+              sx={{ ml: 'auto' }}
+              control={<Switch size="small" checked={showRetired} onChange={(e) => setShowRetired(e.target.checked)} slotProps={{ input: { 'data-testid': 'brand-recipes-show-retired' } as object }} />}
+              label="Show retired"
+            />
+          )}
+        </Box>
         {(recipes.data ?? []).length === 0 && <Typography color="text.secondary">No recipes yet. Make one under Recipes.</Typography>}
-        {(recipes.data ?? []).map((r) => (
+        {(recipes.data ?? []).filter((r) => showRetired || r.status !== 'retired').map((r) => (
           <Box key={r.id} sx={{ display: 'flex', gap: 1, alignItems: 'center', py: 0.5 }}>
             <Link component={RouterLink} to={`/recipes/${r.id}`} data-testid={`brand-recipe-${r.id}`}>
               {r.name}

@@ -90,6 +90,8 @@ export interface Line {
   auto: boolean
   pitch_rate: string | null
   preferred_lot_id: number | null
+  /** Stop 7 gap 18: its product (or hop variety + form) is no longer active. */
+  inactive?: boolean
   stats: LineStats
 }
 
@@ -231,6 +233,24 @@ export function staleBase(v: Pick<Version, 'status' | 'based_on_published' | 'la
   return `Based on ${v.based_on_published.label}; ${v.latest_published.label} has been published since`
 }
 
+/**
+ * Stop 7 gap 15: "based on 1.0", or for a draft copied from a draft,
+ * `based on "Citra short" (from 1.0)`; empty without a base.
+ */
+export function basedOnText(basedOn: string | null | undefined, fromDraft: boolean, published: string | null | undefined): string {
+  if (!basedOn) return ''
+  if (!fromDraft) return `based on ${basedOn}`
+  return published ? `based on "${basedOn}" (from ${published})` : `based on "${basedOn}"`
+}
+
+/** A version or draft ref's base as `basedOnText` words it (a ref's label is a draft's name or "x.y"). */
+export function refBasedOn(v: { based_on: Ref | null; based_on_published: Ref | null }): string {
+  if (!v.based_on) return ''
+  // A published base is its own nearest published version; a draft base isn't.
+  const fromDraft = !v.based_on_published || v.based_on.id !== v.based_on_published.id
+  return basedOnText(v.based_on.label, fromDraft, v.based_on_published?.label)
+}
+
 /** §6.4: the numbers a publish takes now, from the latest published x.y ("1.0" → ["1.1", "2.0"]). */
 export function nextNumbers(latest: Ref | null): { minor: string; major: string } {
   if (!latest) return { minor: '1.0', major: '1.0' }
@@ -285,6 +305,11 @@ export async function publish(id: number, kind: 'minor' | 'major', lockVersion: 
 
 export async function newDraft(fromId: number, name: string): Promise<Version> {
   return (await api.post<{ data: Version }>(`${versionPath(fromId)}/drafts`, { name })).data.data
+}
+
+/** Stop 7 gap 16: retire a recipe, or put it back in use. */
+export async function setRecipeStatus(id: number, status: 'in_use' | 'retired'): Promise<Recipe> {
+  return (await api.patch<{ data: Recipe }>(`/api/recipes/${id}`, { status })).data.data
 }
 
 export async function discardDraft(id: number, lockVersion: number): Promise<void> {
@@ -378,8 +403,20 @@ export function recipeError(err: unknown, fallback: (e: unknown) => string): str
     for (const value of Object.values(errors)) {
       if (Array.isArray(value) && typeof value[0] === 'string' && /^[A-Z]/.test(value[0])) return value[0]
     }
+    // Stop 7 gap 4: a field's own words ("must be between 0 and 600") as a
+    // plain sentence ("Minutes must be between 0 and 600."), never "minutes: …".
+    for (const [field, value] of Object.entries(errors)) {
+      if (Array.isArray(value) && typeof value[0] === 'string') return `${fieldName(field)} ${value[0].replace(/\.$/, '')}.`
+    }
   }
   return fallback(err)
+}
+
+const FIELD_NAMES: Record<string, string> = { amount_text: 'The amount', temp_f: 'The temperature', pitch_rate: 'The pitch rate', mash_oz: 'The mash amount', lauter_oz: 'The lauter amount', kettle_oz: 'The kettle amount' }
+
+function fieldName(field: string): string {
+  const words = FIELD_NAMES[field] ?? field.replace(/_(bbl|pct|min|f)$/, '').replace(/_/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
 /** D68 §7 (Stop 4): `GET /api/recipe_versions/:id/brew_log?turn=`, already worded and rounded. */
@@ -389,6 +426,9 @@ export interface BrewLog {
     version: string
     draft: boolean
     based_on: string | null
+    /** Stop 7 gap 15: the base is a draft; then its nearest published version. */
+    based_on_draft?: boolean
+    based_on_published?: string | null
     turn: number
     yield: string
     efficiency: string

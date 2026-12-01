@@ -8,8 +8,8 @@ import parseApiError from '../../lib/parseApiError'
 import PageHeader from '../../components/PageHeader'
 import ItemNotFound from '../../components/ItemNotFound'
 import { httpStatus, retryUnless404 } from '../../lib/notFound'
-import { getBrewLog, type BrewLog, type Recipe } from '../../lib/recipes'
-import { domSheet, fitSheet, type FitResult } from '../../lib/brewLogFit'
+import { basedOnText, getBrewLog, refBasedOn, type BrewLog, type Recipe } from '../../lib/recipes'
+import { domSheet, fitSheet, pagesFor, type FitResult } from '../../lib/brewLogFit'
 
 // D68 §7, §2.34–2.37 (Stop 4): the Brew Log, one US Letter page per turn,
 // layout B: left 57 % the recipe (header, salts with Water ppm beside them,
@@ -23,6 +23,11 @@ import { domSheet, fitSheet, type FitResult } from '../../lib/brewLogFit'
 // margins: 720 × 958 px, a pixel short of 960 so rounding never spills onto
 // a second page). The fit (`lib/brewLogFit`) runs on load and before print.
 // Printing hides everything but the sheet.
+//
+// Stop 7 gap 14 (Matt: option a): when it still doesn't fit at the smallest
+// rows, the sheet grows and continues onto a second page (`.pages`): the
+// recipe, then the kettle fill and steps under it, rows kept whole, nothing
+// cut off; the notice says how many pages print.
 
 const SHEET_W = 720
 const SHEET_H = 958
@@ -52,6 +57,10 @@ const css = `
 .brewlog-sheet .steps td.split { background: linear-gradient(to right, transparent calc(50% - .5px), #999 calc(50% - .5px), #999 calc(50% + .5px), transparent calc(50% + .5px)); }
 .brewlog-sheet .notes { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .brewlog-sheet .notes > div { flex: 1; border: 1px solid #999; padding: 2px 4px; font-size: 11px; white-space: pre-wrap; overflow: hidden; }
+.brewlog-sheet.pages { height: auto; min-height: ${SHEET_H}px; overflow: visible; display: block; }
+.brewlog-sheet.pages .col + .col { margin-top: 12px; }
+.brewlog-sheet.pages .notes > div { min-height: 96px; overflow: visible; }
+.brewlog-sheet.pages tr { break-inside: avoid; }
 @media print {
   html, body { background: #fff !important; }
   body > *:not(#root) { display: none !important; }
@@ -60,6 +69,7 @@ const css = `
     box-shadow: none !important; position: static !important; width: auto !important; min-width: 0 !important; max-width: none !important;
     height: auto !important; min-height: 0 !important; overflow: visible !important; transform: none !important; background: none !important; }
   .brewlog-sheet { break-inside: avoid; }
+  .brewlog-sheet.pages { break-inside: auto; }
 }
 `
 
@@ -87,7 +97,7 @@ export default function BrewLogPage() {
   if (httpStatus(recipeQ.error) === 404 || httpStatus(logQ.error) === 404)
     return <ItemNotFound what="Recipe" backTo="/recipes" backLabel="Back to Recipes" testId="recipe-not-found" />
   const recipe = recipeQ.data
-  const versions = recipe ? [...recipe.drafts.map((d) => ({ id: d.id, label: `${d.name}${d.based_on ? ` · based on ${d.based_on.label}` : ''}` })), ...recipe.published.map((p) => ({ id: p.id, label: `Version ${p.label}` }))] : []
+  const versions = recipe ? [...recipe.drafts.map((d) => ({ id: d.id, label: `${d.name}${d.based_on ? ` · ${refBasedOn(d)}` : ''}` })), ...recipe.published.map((p) => ({ id: p.id, label: `Version ${p.label}` }))] : []
 
   return (
     <>
@@ -182,7 +192,13 @@ function Sheet({ log }: { log: BrewLog }) {
   const h = log.header
 
   const run = useCallback(() => {
-    if (ref.current) setFit(fitSheet(domSheet(ref.current)))
+    const el = ref.current
+    if (!el) return
+    el.classList.remove('pages')
+    const result = fitSheet(domSheet(el))
+    // Gap 14: too long at the smallest rows: it grows onto more pages.
+    if (!result.fits) el.classList.add('pages')
+    setFit({ ...result, pages: result.fits ? 1 : pagesFor(el.scrollHeight, SHEET_H) })
   }, [])
 
   useLayoutEffect(run, [run, log])
@@ -193,18 +209,19 @@ function Sheet({ log }: { log: BrewLog }) {
     return () => window.removeEventListener('beforeprint', run)
   }, [run])
 
-  const title = h.draft ? `${h.version}${h.based_on ? ` · based on ${h.based_on}` : ''} · Turn ${h.turn}` : `Version ${h.version} · Turn ${h.turn}`
+  const based = basedOnText(h.based_on, !!h.based_on_draft, h.based_on_published)
+  const title = h.draft ? `${h.version}${based ? ` · ${based}` : ''} · Turn ${h.turn}` : `Version ${h.version} · Turn ${h.turn}`
   const against = (calc: string | null, target: string | null) => (calc == null ? '' : target ? `${calc} calc on ${target} brand target` : `${calc} calc, no brand target`)
 
   return (
     <Box sx={{ overflowX: 'auto', maxWidth: '100%', '@media print': { overflow: 'visible' } }}>
       {fit && !fit.fits && (
         <Alert severity="warning" sx={{ mb: 1, displayPrint: 'none' }} data-testid="brew-log-overflow">
-          This recipe doesn't fit one page even at the smallest rows.
+          This recipe doesn't fit one page even at the smallest rows, so it prints on {fit.pages ?? 2} pages. Nothing is cut off.
         </Alert>
       )}
       <Box sx={{ border: '1px solid', borderColor: 'divider', width: 'fit-content', p: '0.5in', bgcolor: '#fff', '@media print': { p: 0, border: 0 } }}>
-        <div ref={ref} className="brewlog-sheet" data-testid="brew-log-sheet" data-row-height={fit?.rowHeight} data-fits={fit ? String(fit.fits) : undefined}>
+        <div ref={ref} className="brewlog-sheet" data-testid="brew-log-sheet" data-row-height={fit?.rowHeight} data-fits={fit ? String(fit.fits) : undefined} data-pages={fit?.pages}>
           <div className="col">
             <Table className="kv" testId="brew-log-header">
               <tr>
@@ -352,7 +369,7 @@ function Sheet({ log }: { log: BrewLog }) {
       </Box>
       {fit && (
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, displayPrint: 'none' }} data-testid="brew-log-fit">
-          {fit.fits ? `Fits one Letter page (rows ${fit.rowHeight} px).` : `Rows at ${fit.rowHeight} px.`}
+          {fit.fits ? `Fits one Letter page (rows ${fit.rowHeight} px).` : `Rows at ${fit.rowHeight} px, on ${fit.pages ?? 2} pages.`}
         </Typography>
       )}
     </Box>

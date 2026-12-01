@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Box, Button, Chip, CircularProgress, MenuItem, Paper, Snackbar, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, CircularProgress, Link, MenuItem, Paper, Snackbar, TextField, Typography } from '@mui/material'
 import api from '../../lib/api'
 import parseApiError from '../../lib/parseApiError'
 import useIsDevice from '../../hooks/useIsDevice'
@@ -20,6 +20,8 @@ import {
   nextNumbers,
   publish,
   recipeError,
+  refBasedOn,
+  setRecipeStatus,
   staleBase,
   type DraftCall,
   type Equation,
@@ -32,6 +34,7 @@ import {
 import { fmtVolume, fmtWeight } from '../../lib/recipeFormat'
 import RecipeGrid from './RecipeGrid'
 import Fold from './Fold'
+import { CellContext, type CellStatus } from './cellContext'
 import SummaryBar from './SummaryBar'
 import TopBar from './TopBar'
 import WaterSection from './WaterSection'
@@ -44,8 +47,16 @@ import useRecipeCatalog from './useRecipeCatalog'
 // cell through one queue (lead decisions 6); every number shown is the last
 // answer's `calc` (§6.6). Published versions, and the brewhouse device, are
 // read-only: no cells, no Publish / New draft / Discard, no handles.
+//
+// Stop 7: a retired recipe is read only too, with a Retired mark and Put
+// back in use (gaps 16, 17); a draft is renamed in place (gap 9); Discard
+// draft only once the recipe has a published version, Retire recipe always
+// (gap 21); each cell keeps what was typed until its save answers (gaps 4,
+// 13); a draft discarded by someone else says so and stops (gap 11).
 
 const GOLD = '#b8860b'
+
+const omit = <T,>(o: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key))
 
 export default function RecipeEditorPage() {
   const { id, vid } = useParams<{ id: string; vid?: string }>()
@@ -81,13 +92,16 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
   const isDevice = useIsDevice()
   const catalog = useRecipeCatalog()
   const [draft, setDraft] = useState(initial)
-  const readOnly = isDevice || draft.status === 'published'
+  const [gone, setGone] = useState(false)
+  const retired = recipe.status === 'retired'
+  const readOnly = isDevice || draft.status === 'published' || retired || gone
   const [saveState, setSaveState] = useState<QueueState | 'saved' | null>(null)
+  const [cells, setCells] = useState<Record<string, CellStatus>>({})
   const [conflict, setConflict] = useState<string | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
   const [equation, setEquation] = useState<Equation>(initial.calc.ibu.equation)
   const [folded, setFolded] = useState<Record<string, boolean>>({})
-  const [bar, setBar] = useState<null | 'publish' | 'new' | 'discard'>(null)
+  const [bar, setBar] = useState<null | 'publish' | 'new' | 'discard' | 'rename' | 'retire'>(null)
   const [draftName, setDraftName] = useState('')
   const [barError, setBarError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -107,20 +121,55 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
         conflict: (v, sentence) => {
           setDraft(v)
           setConflict(sentence)
+          // The server's draft wins: what cells were sending is dropped.
+          setCells({})
         },
         refused: (err) => setRefusal(recipeError(err, parseApiError)),
         state: (s) => setSaveState(s === 'idle' ? 'saved' : s),
+        gone: () => {
+          setGone(true)
+          setCells({})
+        },
       }),
     [],
   )
+
+  // Gaps 4, 13: a cell's write; the cell shows `text` until it's saved, and
+  // the API's sentence on it if refused.
+  const commitCell = (key: string, text: string, call: DraftCall) => {
+    setRefusal(null)
+    setCells((c) => ({ ...c, [key]: { text, status: 'saving' } }))
+    queue.push({
+      key,
+      send: call,
+      onSaved: () =>
+        setCells((c) => (c[key]?.text === text ? omit(c, key) : c)),
+      onRefused: (err) => setCells((c) => ({ ...c, [key]: { text, status: 'refused', error: recipeError(err, parseApiError) } })),
+    })
+  }
+  const cellCtx = useMemo(
+    () => ({
+      get: (key: string) => cells[key],
+      failed: saveState === 'failed',
+      drop: (key: string) => {
+        queue.drop(key)
+        setCells((c) => omit(c, key))
+      },
+    }),
+    [cells, saveState, queue],
+  )
+  const send = (call: DraftCall, cell?: { key: string; text: string }) => (cell ? commitCell(cell.key, cell.text, call) : commit(call))
 
   const commit = (call: DraftCall) => {
     setRefusal(null)
     queue.push({ send: call })
   }
-  const commitAndWait = (call: DraftCall) =>
+  const commitAndWait = (call: DraftCall, key?: string) =>
     new Promise<Version>((resolve, reject) =>
       queue.push({
+        key,
+        // A bar's write (rename) says why in its bar; nothing is kept to retry.
+        onRefused: key ? () => queue.drop(key) : undefined,
         send: async (lock) => {
           try {
             const v = await call(lock)
@@ -135,17 +184,17 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
     )
 
   const vid = draft.id
-  const setValue = (attrs: Record<string, unknown>) => {
-    if (!('target_yield_bbl' in attrs)) return commit(draftCalls.values(vid, attrs))
+  const setValue = (attrs: Record<string, unknown>, cell?: { key: string; text: string }) => {
+    if (!('target_yield_bbl' in attrs)) return send(draftCalls.values(vid, attrs), cell)
     // §6.5: a yield change keeps the amounts; the bar offers to scale them.
     const before = draftRef.current.calc.volumes
-    commit(async (lock) => {
+    send(async (lock) => {
       const v = await draftCalls.values(vid, attrs)(lock)
       if (v.calc.volumes.target_yield !== before.target_yield)
         // §6.5: the wort's ratio at knockout (7 → 3.5 bbl: ×0.546), so OG comes back.
         setScale({ from: before.target_yield, to: v.calc.volumes.target_yield, ratio: v.calc.volumes.knockout / before.knockout })
       return v
-    })
+    }, cell)
   }
 
   const remove = (line: Line) => {
@@ -191,16 +240,18 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
   const doScale = () => {
     if (!scale) return
     const r = scale.ratio
-    const scaled = (v: string) => String(Number((Number(v) * r).toFixed(4)))
+    // Stop 7 gap 7: each to the precision it's stored at (lines 4 decimals,
+    // salts 3), so nothing is refused.
+    const scaled = (v: string, places: number) => String(Number((Number(v) * r).toFixed(places)))
     for (const l of draft.lines) {
       if (!l.amount || l.auto || l.section === 'yeast') continue
-      commit(draftCalls.updateLine(vid, l.id, { amount_text: scaled(l.amount) }))
+      commit(draftCalls.updateLine(vid, l.id, { amount_text: scaled(l.amount, 4) }))
     }
     if (draft.salts.length)
       commit(
         draftCalls.salts(
           vid,
-          draft.salts.map((s) => ({ ingredient_id: s.ingredient.id, mash_oz: scaled(s.mash_oz), lauter_oz: scaled(s.lauter_oz), kettle_oz: scaled(s.kettle_oz) })),
+          draft.salts.map((s) => ({ ingredient_id: s.ingredient.id, mash_oz: scaled(s.mash_oz, 3), lauter_oz: scaled(s.lauter_oz, 3), kettle_oz: scaled(s.kettle_oz, 3) })),
         ),
       )
     setScale(null)
@@ -233,7 +284,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
 
   const step = {
     add: (attrs: Record<string, unknown>) => commit(draftCalls.addStep(vid, attrs)),
-    update: (s: Step, attrs: Record<string, unknown>) => commit(draftCalls.updateStep(vid, s.id, attrs)),
+    update: (s: Step, attrs: Record<string, unknown>, cell?: { key: string; text: string }) => send(draftCalls.updateStep(vid, s.id, attrs), cell),
     remove: (s: Step) => commit(draftCalls.removeStep(vid, s.id)),
     order: (ids: number[]) => commitAndWait(draftCalls.orderSteps(vid, ids)),
   }
@@ -268,7 +319,10 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
     )
   }
 
-  const versionLabel = draft.status === 'draft' ? `${draft.name}${draft.based_on ? ` · based on ${draft.based_on.label}` : ''}` : `Version ${draft.label}`
+  // Gap 15: a draft copied from a draft names it and its published base.
+  const based = refBasedOn(draft)
+  const versionLabel = draft.status === 'draft' ? `${draft.name}${based ? ` · ${based}` : ''}` : `Version ${draft.label}`
+  const canDiscard = recipe.published.length > 0
 
   return (
     <>
@@ -280,6 +334,20 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
             {recipe.name}
           </Typography>
           <Chip label={versionLabel} size="small" color={draft.status === 'draft' ? 'warning' : 'default'} data-testid="recipe-version-label" />
+          {retired && <Chip label="Retired" size="small" variant="outlined" data-testid="recipe-retired" />}
+          {draft.status === 'draft' && !readOnly && (
+            <Button
+              size="small"
+              onClick={() => {
+                setDraftName(draft.name ?? '')
+                setBarError(null)
+                setBar('rename')
+              }}
+              data-testid="recipe-rename"
+            >
+              Rename
+            </Button>
+          )}
           <TextField
             select
             size="small"
@@ -292,7 +360,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
             {recipe.drafts.map((d) => (
               <MenuItem key={d.id} value={d.id} data-testid={`version-option-${d.id}`}>
                 {d.name}
-                {d.based_on ? ` · based on ${d.based_on.label}` : ''}
+                {d.based_on ? ` · ${refBasedOn(d)}` : ''}
                 {d.updated_by ? ` · ${d.updated_by.name}` : ''}
               </MenuItem>
             ))}
@@ -303,20 +371,43 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
             ))}
           </TextField>
           <Box sx={{ ml: 'auto', display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <Button variant="outlined" component={RouterLink} to={`/recipes/${recipe.id}/versions/${draft.id}/brew-log?turn=1`} data-testid="recipe-show-brew-log">
+            {/* Gap 1: the Brew Log in its own tab. */}
+            <Button variant="outlined" component="a" href={`/recipes/${recipe.id}/versions/${draft.id}/brew-log?turn=1`} target="_blank" rel="noopener" data-testid="recipe-show-brew-log">
               Show Brew Log
             </Button>
-            {!isDevice && draft.status === 'draft' && (
+            {!isDevice && !retired && !gone && (
+              <Button variant="text" color="error" onClick={() => (setBar('retire'), setBarError(null))} data-testid="recipe-retire">
+                Retire recipe
+              </Button>
+            )}
+            {!isDevice && retired && (
+              <Button
+                variant="outlined"
+                disabled={busy}
+                onClick={() =>
+                  runBar(async () => {
+                    await setRecipeStatus(recipe.id, 'in_use')
+                    await refresh()
+                  })
+                }
+                data-testid="recipe-unretire"
+              >
+                Put back in use
+              </Button>
+            )}
+            {!readOnly && draft.status === 'draft' && (
               <>
-                <Button variant="text" color="error" onClick={() => (setBar('discard'), setBarError(null))} data-testid="recipe-discard">
-                  Discard draft
-                </Button>
+                {canDiscard && (
+                  <Button variant="text" color="error" onClick={() => (setBar('discard'), setBarError(null))} data-testid="recipe-discard">
+                    Discard draft
+                  </Button>
+                )}
                 <Button variant="contained" onClick={() => (setBar('publish'), setBarError(null))} data-testid="recipe-publish">
                   Publish
                 </Button>
               </>
             )}
-            {!isDevice && (
+            {!isDevice && !retired && !gone && (
               <Button
                 variant={draft.status === 'published' ? 'contained' : 'outlined'}
                 onClick={() => {
@@ -336,7 +427,15 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
             {stale}
           </Typography>
         )}
-        {draft.status === 'draft' && !isDevice && (
+        {gone && (
+          <Alert severity="warning" sx={{ mt: 1 }} data-testid="recipe-gone">
+            This draft was discarded by someone else.{' '}
+            <Link component={RouterLink} to={`/recipes/${recipe.id}`} data-testid="recipe-gone-back">
+              Back to the recipe
+            </Link>
+          </Alert>
+        )}
+        {draft.status === 'draft' && !isDevice && !retired && !gone && (
           <Typography variant="caption" color={saveState === 'failed' ? 'error' : 'text.secondary'} sx={{ display: 'block', mt: 0.5 }} data-testid="recipe-save-state">
             {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : saveState === 'failed' ? 'Not saved.' : 'Changes save as you go.'}
             {saveState === 'failed' && (
@@ -389,6 +488,50 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
               data-testid="recipe-new-draft-make"
             >
               Make draft
+            </Button>
+            <Button onClick={() => setBar(null)} data-testid="recipe-bar-cancel">
+              Cancel
+            </Button>
+          </Box>
+        )}
+        {bar === 'rename' && (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mt: 1 }} data-testid="recipe-rename-bar">
+            <TextField size="small" label="Draft name" value={draftName} onChange={(e) => setDraftName(e.target.value)} slotProps={{ htmlInput: { 'data-testid': 'recipe-rename-name' } }} />
+            <Button
+              variant="contained"
+              disabled={busy || pending || !draftName.trim()}
+              onClick={() =>
+                runBar(async () => {
+                  const v = await commitAndWait(draftCalls.values(vid, { name: draftName.trim() }), 'rename')
+                  setDraft(v)
+                  await refresh()
+                })
+              }
+              data-testid="recipe-rename-save"
+            >
+              Rename
+            </Button>
+            <Button onClick={() => setBar(null)} data-testid="recipe-bar-cancel">
+              Cancel
+            </Button>
+          </Box>
+        )}
+        {bar === 'retire' && (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mt: 1 }} data-testid="recipe-retire-bar">
+            <Typography variant="body2">Retire {recipe.name}? It leaves the recipe lists and can't be changed until it's put back in use.</Typography>
+            <Button
+              color="error"
+              variant="contained"
+              disabled={busy || pending}
+              onClick={() =>
+                runBar(async () => {
+                  await setRecipeStatus(recipe.id, 'retired')
+                  await refresh()
+                })
+              }
+              data-testid="recipe-retire-confirm"
+            >
+              Retire
             </Button>
             <Button onClick={() => setBar(null)} data-testid="recipe-bar-cancel">
               Cancel
@@ -455,6 +598,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
         </Alert>
       )}
 
+      <CellContext.Provider value={cellCtx}>
       <SummaryBar version={draft} equation={equation} onEquation={setEquation} />
 
       <TopBar version={draft} readOnly={readOnly} open={!folded.top} onToggle={() => toggle('top')} setValue={setValue} step={step} />
@@ -468,7 +612,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
           calc: draft.calc,
           equation,
           fermTempF: draft.ferm_temp_f,
-          update: (l: Line, attrs: Record<string, unknown>) => commit(draftCalls.updateLine(vid, l.id, attrs)),
+          update: (l: Line, attrs: Record<string, unknown>, cell?: { key: string; text: string }) => send(draftCalls.updateLine(vid, l.id, attrs), cell),
           add: (attrs: Record<string, unknown>) => commit(draftCalls.addLine(vid, attrs)),
         }
         return (
@@ -488,8 +632,9 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
       })}
 
       <Fold title="Water" summary={ionSummary(draft)} open={!folded.water} onToggle={() => toggle('water')} testId="section-water">
-        <WaterSection version={draft} salts={catalog.salts} readOnly={readOnly} onSalts={(rows) => commit(draftCalls.salts(vid, rows))} />
+        <WaterSection version={draft} salts={catalog.salts} readOnly={readOnly} onSalts={(rows, cell) => send(draftCalls.salts(vid, rows), cell)} />
       </Fold>
+      </CellContext.Provider>
 
       <Snackbar
         open={!!undo}

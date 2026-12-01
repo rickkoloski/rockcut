@@ -1,6 +1,7 @@
 import { Box, Typography } from '@mui/material'
 import { IONS, type Version } from '../../lib/recipes'
 import { fmtWeight } from '../../lib/recipeFormat'
+import { RULES } from '../../lib/cellRules'
 import { Shown, TextCell } from './cells'
 
 // D68 §4.4, §5.5 (Stop 3): every water-salt ingredient is a row (oz in the
@@ -10,7 +11,18 @@ import { Shown, TextCell } from './cells'
 
 type Spot = 'mash_oz' | 'lauter_oz' | 'kettle_oz'
 
-export default function WaterSection({ version: v, salts, readOnly, onSalts }: { version: Version; salts: { id: number; name: string }[]; readOnly: boolean; onSalts: (rows: Record<string, unknown>[]) => void }) {
+export default function WaterSection({
+  version: v,
+  salts,
+  readOnly,
+  onSalts,
+}: {
+  version: Version
+  salts: { id: number; name: string }[]
+  readOnly: boolean
+  /** `cell`: the cell it came from and what was typed (Stop 7 gaps 4, 13). */
+  onSalts: (rows: Record<string, unknown>[], cell?: { key: string; text: string }) => void
+}) {
   const amounts = new Map(v.salts.map((s) => [s.ingredient.id, s]))
   // Active salts, then any the version has that aren't active any more
   // (kept, marked; Stop 4 carry-in f).
@@ -25,7 +37,7 @@ export default function WaterSection({ version: v, salts, readOnly, onSalts }: {
         return row
       })
       .filter((row) => ['mash_oz', 'lauter_oz', 'kettle_oz'].some((k) => Number(row[k]) !== 0) || row.ingredient_id === String(ingredientId))
-    onSalts(next)
+    onSalts(next, { key: `salt-${ingredientId}-${spot}`, text })
   }
 
   const shown = (value: string | undefined) => (value && Number(value) !== 0 ? fmtWeight(value) : '')
@@ -68,6 +80,7 @@ export default function WaterSection({ version: v, salts, readOnly, onSalts }: {
                     label={`${r.name}, ${spot.replace('_oz', '')} oz`}
                     align="right"
                     inputMode="decimal"
+                    rule={RULES.saltOz}
                   />
                 ),
               )}

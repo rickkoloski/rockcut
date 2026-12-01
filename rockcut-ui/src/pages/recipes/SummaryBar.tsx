@@ -13,9 +13,11 @@ export default function SummaryBar({ version, equation, onEquation }: { version:
   const c = version.calc
   const b = version.recipe.brand
   const off = new Set(c.targets.off)
+  // Stop 7 gap 8: effective OG only when the fermenter gets sugar or fruit.
+  const fermenterSugar = version.lines.some((l) => l.section === 'sugar' && l.use === 'fermenter')
   const cols: { key: string; label: string; brand: string; recipe: string; gold?: boolean }[] = [
     { key: 'og', label: 'OG °P', brand: '—', recipe: fmtOne(c.gravity.og) },
-    { key: 'eog', label: 'Effective OG °P', brand: '—', recipe: fmtOne(c.gravity.eog) },
+    ...(fermenterSugar ? [{ key: 'eog', label: 'Effective OG °P', brand: '—', recipe: fmtOne(c.gravity.eog) }] : []),
     { key: 'fg', label: 'FG °P', brand: '—', recipe: fmtOne(c.gravity.fg) },
     { key: 'abv', label: 'ABV %', brand: b.target_abv ?? '—', recipe: fmtOne(c.abv), gold: off.has('abv') },
     { key: 'ibu', label: 'IBU', brand: b.target_ibu ?? '—', recipe: fmtOne(c.ibu[equation]), gold: off.has('ibu') },

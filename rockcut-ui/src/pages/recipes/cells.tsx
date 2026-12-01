@@ -1,7 +1,9 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Autocomplete, Box, TextField, Tooltip, Typography } from '@mui/material'
-import { parseAmount } from '../../lib/amountExpr'
+import { useContext, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { Autocomplete, Box, TextField, Tooltip, Typography, createFilterOptions } from '@mui/material'
+import { EMPTY_AMOUNT, parseAmount } from '../../lib/amountExpr'
+import { checkNumber, type NumberRule } from '../../lib/cellRules'
 import { splitDecimal } from '../../lib/recipeFormat'
+import { CellContext, NOT_SAVED } from './cellContext'
 
 // D68 §2.8–2.10, §6.3 (Stop 3): the editor's cells. Every editable cell
 // commits on Enter (and leaves), Tab or leaving it (keeping what's typed);
@@ -13,6 +15,23 @@ const cellSx = {
   // Stop 4 carry-in a: an inherited value reads greyed, not faint.
   '& .MuiInputBase-input::placeholder': { color: 'text.secondary', opacity: 1 },
   '& fieldset': { border: 'none' },
+}
+
+
+/** Gap 12: entering a cell (click, tap or Tab) selects its text, so typing replaces it. */
+function useSelectOnEnter() {
+  const entered = useRef(false)
+  return {
+    onFocus: (e: FocusEvent<HTMLInputElement>) => {
+      entered.current = true
+      e.target.select()
+    },
+    // The click that focused it would put the caret back: keep the selection.
+    onMouseUp: (e: MouseEvent<HTMLInputElement>) => {
+      if (entered.current) e.preventDefault()
+      entered.current = false
+    },
+  }
 }
 
 /** A number or text shown in a cell; `align` "decimal" lines it up on the point. */
@@ -32,17 +51,11 @@ export function Shown({ text, align = 'left', testId, muted, tip }: { text: stri
     )
   }
   // Stop 4 carry-in b: a long value (a hop's lots) ends in an ellipsis and
-  // shows in full on hover or focus.
+  // shows in full on hover. Stop 7 gap 5: read-only text is not a tab stop.
   if (tip && value)
     return (
       <Tooltip title={value} describeChild>
-        <Typography
-          data-testid={testId}
-          variant="body2"
-          noWrap
-          tabIndex={0}
-          sx={{ px: 0.75, textAlign: align, fontVariantNumeric: 'tabular-nums', color: muted ? 'text.secondary' : undefined, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}
-        >
+        <Typography data-testid={testId} variant="body2" noWrap sx={{ px: 0.75, textAlign: align, fontVariantNumeric: 'tabular-nums', color: muted ? 'text.secondary' : undefined }}>
           {value}
         </Typography>
       </Tooltip>
@@ -68,21 +81,41 @@ interface TextCellProps {
   placeholder?: string
   align?: 'left' | 'right'
   inputMode?: 'decimal' | 'numeric' | 'text'
+  /** Stop 7 gap 4: checked before anything is sent. */
+  rule?: NumberRule
 }
 
 /** A typed cell (minutes, temperatures, notes, names). */
-export function TextCell({ value, onCommit, testId, label, placeholder, align = 'left', inputMode = 'text' }: TextCellProps) {
-  const start = value ?? ''
-  // What's typed while the cell is being edited; otherwise the stored value
-  // (the server's answer wins).
+export function TextCell({ value, onCommit, testId, label, placeholder, align = 'left', inputMode = 'text', rule }: TextCellProps) {
+  const cells = useContext(CellContext)
+  const pending = cells.get(testId)
+  // What's typed while the cell is being edited (or refused); otherwise
+  // what was sent and not yet saved; otherwise the stored value.
+  const start = pending?.text ?? value ?? ''
   const [edit, setEdit] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const cancelled = useRef(false)
+  const select = useSelectOnEnter()
   const text = edit ?? start
+  const shownError = error ?? (pending?.status === 'refused' ? (pending.error ?? null) : null)
+  const notSaved = !shownError && !!pending && cells.failed
 
   const finish = () => {
-    if (!cancelled.current && edit !== null && edit.trim() !== start.trim()) onCommit(edit.trim())
-    cancelled.current = false
+    if (cancelled.current) {
+      cancelled.current = false
+      setEdit(null)
+      setError(null)
+      if (pending) cells.drop(testId)
+      return
+    }
+    if (edit === null) return
+    const t = edit.trim()
+    if (t === start.trim() && !error) return setEdit(null)
+    const refusal = rule ? checkNumber(t, rule) : null
+    if (refusal) return setError(refusal)
+    setError(null)
     setEdit(null)
+    onCommit(t)
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -97,18 +130,32 @@ export function TextCell({ value, onCommit, testId, label, placeholder, align = 
   }
 
   return (
-    <TextField
-      value={text}
-      onChange={(e) => setEdit(e.target.value)}
-      onFocus={() => setEdit(start)}
-      onBlur={finish}
-      onKeyDown={onKeyDown}
-      placeholder={placeholder}
-      size="small"
-      fullWidth
-      sx={cellSx}
-      slotProps={{ htmlInput: { 'aria-label': label, 'data-testid': testId, inputMode, style: { textAlign: align } } }}
-    />
+    <Box>
+      <TextField
+        value={text}
+        onChange={(e) => {
+          setEdit(e.target.value)
+          setError(null)
+        }}
+        onFocus={(e) => {
+          setEdit((v) => v ?? start)
+          select.onFocus(e as FocusEvent<HTMLInputElement>)
+        }}
+        onBlur={finish}
+        onKeyDown={onKeyDown}
+        placeholder={placeholder}
+        size="small"
+        fullWidth
+        error={!!shownError}
+        sx={cellSx}
+        slotProps={{ htmlInput: { 'aria-label': label, 'aria-invalid': !!shownError, 'data-testid': testId, 'data-pending': pending ? pending.status : undefined, inputMode, style: { textAlign: align }, onMouseUp: select.onMouseUp } }}
+      />
+      {(shownError || notSaved) && (
+        <Typography variant="caption" color="error" sx={{ display: 'block', px: 0.75, whiteSpace: 'normal', lineHeight: 1.2 }} data-testid={`${testId}-error`}>
+          {shownError ?? NOT_SAVED}
+        </Typography>
+      )}
+    </Box>
   )
 }
 
@@ -126,6 +173,8 @@ interface AmountCellProps {
   ariaLabel: string
   /** An auto amount: shown muted with "auto". */
   auto?: boolean
+  /** Stop 7 gap 3: blank is allowed (an auto process aid goes back to auto). */
+  clearable?: boolean
 }
 
 /**
@@ -133,24 +182,40 @@ interface AmountCellProps {
  * shows under it; a bad entry turns it red with the sentence and isn't
  * saved. Shown decimal-aligned when not being edited.
  */
-export function AmountCell({ amount, typed, shown, unit, label, onCommit, testId, ariaLabel, auto }: AmountCellProps) {
-  const start = typed ?? amount ?? ''
+export function AmountCell({ amount, typed, shown, unit, label, onCommit, testId, ariaLabel, auto, clearable }: AmountCellProps) {
+  const cells = useContext(CellContext)
+  const pending = cells.get(testId)
+  const stored = typed ?? amount ?? ''
+  // Stop 7 gap 13: what was sent and not yet saved shows, never the old value.
+  const start = pending?.text ?? stored
   // What's typed (kept while refused, red); null shows the stored value.
   const [edit, setEdit] = useState<string | null>(null)
   const [focused, setFocused] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const cancelled = useRef(false)
+  const select = useSelectOnEnter()
   const text = edit ?? start
   const parsed = parseAmount(text, unit, label)
+  const refused = pending?.status === 'refused' ? (pending.error ?? null) : null
+  const shownError = error ?? refused
+  const notSaved = !shownError && !!pending && cells.failed
 
   const finish = () => {
     setFocused(false)
-    if (cancelled.current || edit === null || edit.trim() === start.trim()) {
+    if (cancelled.current) {
       cancelled.current = false
+      setError(null)
+      setEdit(null)
+      if (pending) cells.drop(testId)
+      return
+    }
+    if (edit === null || (edit.trim() === start.trim() && !shownError)) {
       setError(null)
       setEdit(null)
       return
     }
+    // Gap 3: clearing an amount isn't how a line goes.
+    if (edit.trim() === '' && stored !== '' && !clearable) return setError(EMPTY_AMOUNT)
     if (!parsed.ok) return setError(parsed.error)
     setError(null)
     setEdit(null)
@@ -159,7 +224,7 @@ export function AmountCell({ amount, typed, shown, unit, label, onCommit, testId
 
   return (
     <Box sx={{ position: 'relative' }}>
-      {focused || error ? (
+      {focused || shownError ? (
         <TextField
           value={text}
           autoFocus={focused}
@@ -167,9 +232,10 @@ export function AmountCell({ amount, typed, shown, unit, label, onCommit, testId
             setEdit(e.target.value)
             setError(null)
           }}
-          onFocus={() => {
+          onFocus={(e) => {
             setFocused(true)
             setEdit((v) => v ?? start)
+            select.onFocus(e as FocusEvent<HTMLInputElement>)
           }}
           onBlur={finish}
           onKeyDown={(e) => {
@@ -182,11 +248,11 @@ export function AmountCell({ amount, typed, shown, unit, label, onCommit, testId
               ;(e.target as HTMLInputElement).blur()
             }
           }}
-          error={!!error}
+          error={!!shownError}
           size="small"
           fullWidth
           sx={cellSx}
-          slotProps={{ htmlInput: { 'aria-label': ariaLabel, 'data-testid': testId, inputMode: 'text', style: { textAlign: 'right' } } }}
+          slotProps={{ htmlInput: { 'aria-label': ariaLabel, 'aria-invalid': !!shownError, 'data-testid': testId, 'data-pending': pending ? pending.status : undefined, inputMode: 'text', style: { textAlign: 'right' }, onMouseUp: select.onMouseUp } }}
         />
       ) : (
         <Box
@@ -198,9 +264,10 @@ export function AmountCell({ amount, typed, shown, unit, label, onCommit, testId
             setEdit(start)
             setFocused(true)
           }}
+          data-pending={pending ? pending.status : undefined}
           sx={{ bgcolor: 'action.hover', py: 0.5, minHeight: 30, cursor: 'text', '&:focus': { outline: 2, outlineColor: 'primary.main' } }}
         >
-          <Shown text={shown} align="decimal" muted={auto} testId={`${testId}-shown`} />
+          <Shown text={pending ? pending.text : shown} align="decimal" muted={auto && !pending} testId={`${testId}-shown`} />
         </Box>
       )}
       {focused && text.trim() !== '' && (
@@ -213,9 +280,9 @@ export function AmountCell({ amount, typed, shown, unit, label, onCommit, testId
           {parsed.ok ? `= ${parsed.value ?? ''} ${unit}` : parsed.error}
         </Typography>
       )}
-      {error && !focused && (
+      {(shownError || notSaved) && !focused && (
         <Typography variant="caption" color="error" sx={{ display: 'block', px: 0.75, whiteSpace: 'normal' }} data-testid={`${testId}-error`}>
-          {error}
+          {shownError ?? NOT_SAVED}
         </Typography>
       )}
     </Box>
@@ -254,12 +321,24 @@ export interface PickOption {
  * §2.8, §6.3: the ingredient pull-down: it filters as you type; ↑/↓ move,
  * Enter picks, Esc keeps the old one.
  */
+// Stop 7 gap 6: what was typed, anywhere in the name or the maker, any case.
+const filterPicks = createFilterOptions<PickOption>({ ignoreCase: true, matchFrom: 'any', stringify: (o) => `${o.label} ${o.detail ?? ''}`, trim: true })
+
 export function PickerCell({ value, options, onPick, testId, label, placeholder }: { value: PickOption | null; options: PickOption[]; onPick: (o: PickOption) => void; testId: string; label: string; placeholder?: string }) {
+  // Gap 6: the empty line's typed text, so Esc can clear it (the first Esc
+  // also closes the list).
+  const [typed, setTyped] = useState('')
+  const empty = !value
   return (
     <Autocomplete
       size="small"
       options={options}
       value={value}
+      filterOptions={filterPicks}
+      {...(empty ? { inputValue: typed, onInputChange: (_: unknown, v: string) => setTyped(v) } : {})}
+      onKeyDown={(e) => {
+        if (empty && e.key === 'Escape') setTyped('')
+      }}
       getOptionLabel={(o) => o.label}
       isOptionEqualToValue={(a, b) => a.key === b.key}
       onChange={(_, o) => {

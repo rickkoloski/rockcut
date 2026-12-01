@@ -82,7 +82,8 @@ export default function RecipesPage() {
                 Changed {day(r.last_changed_at)}
               </Typography>
               {r.in_use && (
-                <Button size="small" component={RouterLink} to={`/recipes/${r.id}/versions/${r.in_use.id}/brew-log?turn=1`} aria-label={`Brew Log, ${r.name}`} data-testid={`recipes-brew-log-${r.id}`}>
+                // Stop 7 gap 1: the Brew Log in its own tab.
+                <Button size="small" component="a" href={`/recipes/${r.id}/versions/${r.in_use.id}/brew-log?turn=1`} target="_blank" rel="noopener" aria-label={`Brew Log, ${r.name}`} data-testid={`recipes-brew-log-${r.id}`}>
                   Brew Log
                 </Button>
               )}
