@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { A, B, apiAs, openRecipe, retire, saved, summary, tempCopy } from './helpers'
+import { A, B, apiAs, openRecipe, retire, saved, showBrewLog, summary, tempCopy } from './helpers'
 
 // D68 §13 "Brands and settings" (Stop 3), as breweryMgr. Everything changed
 // is put back through the API after, even when a test fails.
@@ -59,9 +59,9 @@ test('the brand page: attenuation 82 changes the recipe FG; knockout 66 then the
   // Stop 4 carry-in a: the inherited value shows with where it comes from.
   await expect(page.getByTestId('value-knockout_temp_f-input')).toHaveText('66 · brand')
   // §13: the Brew Log's Ferm temp target is the brand's 66.
-  await page.getByTestId('recipe-show-brew-log').click()
-  await expect(fermTemp(page)).toContainText('66 °F')
-  await page.getByTestId('brew-log-back').click()
+  const log66 = await showBrewLog(page)
+  await expect(fermTemp(log66)).toContainText('66 °F')
+  await log66.close()
 
   // The recipe's own knockout (a [TEST-TEMP] copy's draft) wins: 64.
   const c = await tempCopy(page, A, 'BS1 knockout')
@@ -71,9 +71,9 @@ test('the brand page: attenuation 82 changes the recipe FG; knockout 66 then the
   await page.getByTestId('value-knockout_temp_f-input').press('Enter')
   await saved(page)
   await expect(page.getByTestId('value-knockout_temp_f-input')).toHaveValue('64')
-  await page.getByTestId('recipe-show-brew-log').click()
-  await expect(page.getByTestId('brew-log-title')).toHaveText('Draft 1 · based on 1.0 · Turn 1')
-  await expect(fermTemp(page)).toContainText('64 °F')
+  const log64 = await showBrewLog(page)
+  await expect(log64.getByTestId('brew-log-title')).toHaveText('Draft 1 · based on 1.0 · Turn 1')
+  await expect(fermTemp(log64)).toContainText('64 °F')
 })
 
 const fermTemp = (page: Page) => page.getByTestId('brew-log-steps').locator('tr', { hasText: 'Ferm temp' })
@@ -89,9 +89,10 @@ test('the IBU equation default to Tinseth: the suggestion, the summary, and the 
 
   await openRecipe(page, B)
   const hint = (await page.getByTestId('bittering-row').textContent())!
-  await page.getByTestId('recipe-show-brew-log').click()
-  await expect(ibuRow(page)).toContainText('Modified Tinseth')
-  const ibu = (await page.getByTestId('brew-log-ibu').textContent())!
+  const before = await showBrewLog(page)
+  await expect(ibuRow(before)).toContainText('Modified Tinseth')
+  const ibu = (await before.getByTestId('brew-log-ibu').textContent())!
+  await before.close()
   await page.goto('/')
   const nav = page.locator('.MuiDrawer-paper:visible')
   const item = nav.getByText('Settings', { exact: true })
@@ -108,10 +109,10 @@ test('the IBU equation default to Tinseth: the suggestion, the summary, and the 
   await expect(page.getByRole('combobox', { name: /^IBU by/ })).toHaveText('Tinseth')
   await expect(page.getByTestId('recipe-summary')).toContainText('the Brewery default (Tinseth)')
   // §13: the Brew Log follows (its IBU line names the equation).
-  await page.getByTestId('recipe-show-brew-log').click()
-  await expect(ibuRow(page)).not.toContainText('Modified')
-  await expect(ibuRow(page)).toContainText('Tinseth')
-  await expect(page.getByTestId('brew-log-ibu')).not.toHaveText(ibu)
+  const after = await showBrewLog(page)
+  await expect(ibuRow(after)).not.toContainText('Modified')
+  await expect(ibuRow(after)).toContainText('Tinseth')
+  await expect(after.getByTestId('brew-log-ibu')).not.toHaveText(ibu)
 })
 
 const ibuRow = (page: Page) => page.getByTestId('brew-log-header').locator('tr', { has: page.getByTestId('brew-log-ibu') })

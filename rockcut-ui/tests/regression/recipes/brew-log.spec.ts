@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { A, B, openRecipe, openRecipes, retire, saved, tempCopy } from './helpers'
+import { A, B, openRecipe, openRecipes, retire, saved, showBrewLog, tempCopy } from './helpers'
 
 // D68 §13 "Brew Log" (Stop 4): the printed sheet, layout B (§2.34–2.37, §7).
 // Reached by tapping through: the editor's Show Brew Log, the recipe list's
@@ -51,9 +51,10 @@ const steps = (page: Page) =>
 test.describe('brewer1', () => {
   test.use({ storageState: authFile('brewer1') })
 
-  test('from [SEED] A, Show Brew Log: one Letter page; the steps and targets as §7; turn 2 says Turn 2; the draft prints its name and "based on 1.0"', async ({ page }, info) => {
-    await openRecipe(page, A)
-    await page.getByTestId('recipe-show-brew-log').click()
+  test('from [SEED] A, Show Brew Log: one Letter page; the steps and targets as §7; turn 2 says Turn 2; the draft prints its name and "based on 1.0"', async ({ page: editor }, info) => {
+    await openRecipe(editor, A)
+    // Stop 7 gap 1: in its own tab.
+    const page = await showBrewLog(editor)
     await expect(page).toHaveURL(/\/brew-log\?turn=1$/)
     await expect(page.getByTestId('brew-log-recipe')).toHaveText(A)
     await expect(page.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')
@@ -132,17 +133,18 @@ test.describe('brewer1', () => {
     await expect(page.getByTestId('recipe-version-label')).toHaveText('Draft 1 · based on 1.0')
   })
 
-  test('the recipe list has a Brew Log row action (the version in use)', async ({ page }) => {
-    await openRecipes(page)
-    const link = page.getByRole('link', { name: B, exact: true })
+  test('the recipe list has a Brew Log row action (the version in use)', async ({ page: list }) => {
+    await openRecipes(list)
+    const link = list.getByRole('link', { name: B, exact: true })
     const id = Number((await link.getAttribute('href'))!.split('/').pop())
-    await page.getByTestId(`recipes-brew-log-${id}`).click()
+    const page = await showBrewLog(list, list.getByTestId(`recipes-brew-log-${id}`))
     await expect(page.getByTestId('brew-log-recipe')).toHaveText(B)
     await expect(page.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')
     await printsOnePage(page)
   })
 
-  test('the longest shape fits one Letter page: a copy of B (three mash rests, a hop stand) grown to 10 hop lines, 6 grains, and 4 additions', async ({ page }, info) => {
+  test('the longest shape fits one Letter page: a copy of B (three mash rests, a hop stand) grown to 10 hop lines, 6 grains, and 4 additions', async ({ page: start }, info) => {
+    let page = start
     const c = await tempCopy(page, B, 'BL longest')
     try {
       const add = async (section: string, search: string, option: RegExp) => {
@@ -157,7 +159,8 @@ test.describe('brewer1', () => {
         await add('hop_brew_day', `Sample ${h.split(' ')[0]}`, new RegExp(`\\[SEED\\] Sample ${h}`))
       await add('sugar', 'Sample Dextrose', /\[SEED\] Sample Dextrose/)
 
-      await page.getByTestId('recipe-show-brew-log').click()
+      const editor = page
+      page = await showBrewLog(editor)
       await expect(page.getByTestId('brew-log-recipe')).toHaveText(c.name)
       await expect(page.getByTestId('brew-log-title')).toHaveText('Draft 1 · based on 1.0 · Turn 1')
       await expect(page.getByTestId('brew-log-grist').locator('tr')).toHaveCount(1 + 6 + 1)
@@ -188,20 +191,21 @@ test.describe('brewer1', () => {
 test.describe('the brewhouse device', () => {
   test.use({ storageState: authFile('breweryDevice') })
 
-  test('opens the Brew Log and prints it; no edit controls', async ({ page }) => {
-    await page.addInitScript(() => {
+  test('opens the Brew Log and prints it; no edit controls', async ({ page: editor }) => {
+    // The Brew Log opens in its own tab (Stop 7 gap 1): stub print on every tab.
+    await editor.context().addInitScript(() => {
       ;(window as unknown as { printed: number }).printed = 0
       window.print = () => {
         ;(window as unknown as { printed: number }).printed++
       }
     })
-    await page.goto('/')
-    const nav = page.locator('.MuiDrawer-paper:visible')
+    await editor.goto('/')
+    const nav = editor.locator('.MuiDrawer-paper:visible')
     const item = nav.getByText('Recipes', { exact: true })
     if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
     await item.click()
-    await page.getByRole('link', { name: A, exact: true }).click()
-    await page.getByTestId('recipe-show-brew-log').click()
+    await editor.getByRole('link', { name: A, exact: true }).click()
+    const page = await showBrewLog(editor)
     await expect(page.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')
     // Nothing to edit: only the pickers (MUI selects), Print, and Back.
     await expect(page.locator('main input:not([type="hidden"]):not(.MuiSelect-nativeInput), main select, main textarea')).toHaveCount(0)

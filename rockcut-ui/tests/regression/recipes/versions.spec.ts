@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { A, openRecipe, retire, row, saved, tempCopy, typeAmount, versionIdFromUrl } from './helpers'
+import { A, openRecipe, retire, row, saved, showBrewLog, tempCopy, typeAmount, versionIdFromUrl } from './helpers'
 
 // D68 §13 "Versions" (Stop 3), as brewer1, on [TEST-TEMP] copies made
 // through the app. The two-person case is two-people.spec.ts.
@@ -72,7 +72,8 @@ test('a draft copied from a draft has its lines; two drafts can’t share a name
   await saved(page)
   // A new draft from this draft has its lines (222, not 1.0's 123).
   await newDraft(page, 'From the draft', 'Draft 1')
-  await expect(label(page)).toHaveText('From the draft · based on From 1.0')
+  // Stop 7 gap 15: a draft's base names that draft and its published base.
+  await expect(label(page)).toHaveText('From the draft · based on "From 1.0" (from 1.0)')
   await expect(row(page, 'grist', '[SEED] Sample 2-Row').locator('[data-testid$="-amount-shown"]')).toHaveText('222.0')
   // The same name twice is refused with the sentence.
   await page.getByTestId('recipe-new-draft').click()
@@ -89,9 +90,9 @@ test('version 1.0 opens read-only and offers Show Brew Log; a draft shows its na
   await expect(page.getByTestId('grid-grist-empty')).toHaveCount(0)
   await expect(page.getByTestId('recipe-publish')).toHaveCount(0)
   await expect(page.getByTestId('recipe-new-draft')).toBeVisible()
-  await page.getByTestId('recipe-show-brew-log').click()
-  await expect(page.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')
-  await page.goBack()
+  const log = await showBrewLog(page)
+  await expect(log.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')
+  await log.close()
   await openVersion(page, /^Draft 1/)
   await expect(label(page)).toHaveText('Draft 1 · based on 1.0')
 })
@@ -99,11 +100,10 @@ test('version 1.0 opens read-only and offers Show Brew Log; a draft shows its na
 test('discard a draft: it goes; the published version is unchanged', async ({ page }) => {
   const c = await tempCopy(page, A, 'V4 discard')
   made.push(c.id)
-  // The only version, never published: refused with the sentence.
-  await page.getByTestId('recipe-discard').click()
-  await page.getByTestId('recipe-discard-confirm').click()
-  await expect(page.getByTestId('recipe-bar-error')).toHaveText('This recipe has no published version yet. Retire the recipe instead.')
-  await page.getByTestId('recipe-bar-cancel').click()
+  // The only version, never published: no Discard draft, Retire recipe instead
+  // (Stop 7 gap 21; the API's refusal is RecipesApiTest "discard…").
+  await expect(page.getByTestId('recipe-discard')).toHaveCount(0)
+  await expect(page.getByTestId('recipe-retire')).toBeVisible()
   await page.getByTestId('recipe-publish').click()
   await page.getByTestId('recipe-publish-minor').click()
   await expect(label(page)).toHaveText('Version 1.0')

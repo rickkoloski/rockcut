@@ -68,6 +68,17 @@ export async function tempCopy(page: Page, from: string, label: string): Promise
   return { id: recipeId(page), name }
 }
 
+/**
+ * D68 Stop 7 gap 1: Show Brew Log opens the Brew Log in its own tab; answers
+ * that tab (the editor stays where it was).
+ */
+export async function showBrewLog(page: Page, link: Locator = page.getByTestId('recipe-show-brew-log')): Promise<Page> {
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()])
+  await tab.waitForLoadState()
+  await expect(tab.getByTestId('brew-log-sheet')).toBeVisible()
+  return tab
+}
+
 /** Retire a [TEST-TEMP] copy (exact id; there is no recipe delete). */
 export async function retire(id: number) {
   const res = await (await apiAs('owner')).patch(`/api/recipes/${id}`, { data: { status: 'retired' } })

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { A, B, noSidewaysScroll, openRecipe, retire, row, saved, tempCopy } from './helpers'
+import { A, B, noSidewaysScroll, openRecipe, retire, row, saved, showBrewLog, tempCopy } from './helpers'
 
 // D68 Stop 4 carry-ins (the lead's look at Stop 3's screenshots), a–f.
 // [SEED] A is an Ale with no brand knockout, whirlpool, or hop stand of its
@@ -36,9 +36,9 @@ test.describe('brewer1', () => {
       await saved(page)
       await expect(knockout).toHaveValue('64')
       // The Brew Log follows the override.
-      await page.getByTestId('recipe-show-brew-log').click()
-      await expect(page.getByTestId('brew-log-steps').locator('tr', { hasText: 'Ferm temp' })).toContainText('64 °F')
-      await page.getByTestId('brew-log-back').click()
+      const log = await showBrewLog(page)
+      await expect(log.getByTestId('brew-log-steps').locator('tr', { hasText: 'Ferm temp' })).toContainText('64 °F')
+      await log.close()
       await knockout.fill('')
       await knockout.press('Enter')
       await saved(page)
@@ -49,7 +49,7 @@ test.describe('brewer1', () => {
     }
   })
 
-  test('b: the hop Lot column has room at desktop width; a long lot shows in full on hover and on focus', async ({ page }) => {
+  test('b: the hop Lot column has room at desktop width; a long lot shows in full on hover (not a tab stop, Stop 7 gap 5)', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 })
     await openRecipe(page, B)
     const lot = page.locator('[data-testid^="hop_brew_day-"][data-testid$="-lot"]').first()
@@ -57,14 +57,7 @@ test.describe('brewer1', () => {
     expect(box.width).toBeGreaterThanOrEqual(200)
     const text = (await lot.textContent())!
     expect(text.length).toBeGreaterThan(0)
-    // By keyboard: back one stop, then Tab onto the cell.
-    await lot.focus()
-    await page.keyboard.press('Shift+Tab')
-    await page.keyboard.press('Tab')
-    await expect(lot).toBeFocused()
-    await expect(page.getByRole('tooltip')).toHaveText(text)
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    // Stop 7 gap 5: read-only, so not a tab stop; in full on hover.
     await lot.hover()
     await expect(page.getByRole('tooltip')).toHaveText(text)
   })
@@ -91,10 +84,10 @@ test.describe('brewer1', () => {
     }
   })
 
-  test('d: at 360 px every summary value shows (OG, eOG, FG, ABV, IBU, SRM, attenuation, yield), wrapping onto further rows', async ({ page }) => {
+  test('d: at 360 px every summary value shows (OG, FG, ABV, IBU, SRM, attenuation, yield; eOG only with fermenter sugar, Stop 7 gap 8), wrapping onto further rows', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 })
     await openRecipe(page, A, true)
-    for (const key of ['og', 'eog', 'fg', 'abv', 'ibu', 'srm', 'att', 'yield']) {
+    for (const key of ['og', 'fg', 'abv', 'ibu', 'srm', 'att', 'yield']) {
       const cell = page.getByTestId(`summary-recipe-${key}`)
       await expect(cell, key).toBeInViewport({ ratio: 1 })
       const box = (await cell.boundingBox())!

@@ -1,0 +1,558 @@
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { authFile } from '../../config/test-env'
+import { cleanupIngredients, makeProduct } from '../ingredients/helpers'
+import { A, B, apiAs, choose, openRecipe, openRecipes, recipeId, retire, row, saved, tempCopy, tempTag, typeAmount } from './helpers'
+
+// D68 Stop 7: the local QA's gaps (docs/current_work/stepwise_results/
+// d68_local_qa_report.md), one test per UI gap, "S7 gap n". Every screen is
+// reached by tapping from Home; a recipe that changes is a [TEST-TEMP] copy
+// made through the app and retired after. The API side (gaps 3, 10, 15, 17,
+// 18, 19, 20) is also ExUnit `recipes_stop7_test`.
+
+test.use({ storageState: authFile('brewer1') })
+test.beforeEach(() => test.slow())
+
+const made: number[] = []
+test.afterAll(async () => {
+  for (const id of made.splice(0)) await retire(id).catch(() => {})
+})
+
+async function copy(page: Page, from: string, label: string) {
+  const c = await tempCopy(page, from, label)
+  made.push(c.id)
+  return c
+}
+
+/** Click and answer the tab it opens (gap 1). */
+async function popup(page: Page, link: Locator): Promise<Page> {
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()])
+  await tab.waitForLoadState()
+  return tab
+}
+
+const ownerApi = () => apiAs('owner')
+
+async function draftId(recipe: number): Promise<number> {
+  const r = (await (await (await ownerApi()).get(`/api/recipes/${recipe}`)).json()).data as { drafts: { id: number }[] }
+  return r.drafts[0].id
+}
+
+/** A draft write through the API with the current lock_version. */
+async function apiWrite(vid: number, method: 'post' | 'patch' | 'put' | 'delete', path: string, body: Record<string, unknown> = {}) {
+  const api = await ownerApi()
+  const v = (await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lock_version: number }
+  const res = await api[method](`/api/recipe_versions/${vid}${path}`, { data: { ...body, lock_version: v.lock_version } })
+  expect(res.status(), await res.text()).toBe(method === 'delete' && path === '' ? 204 : 200)
+  return method === 'delete' && path === '' ? null : ((await res.json()).data as { lines: { id: number; section: string }[] })
+}
+
+/** Count the line writes the page sends (nothing is sent for a refused cell). */
+function countWrites(page: Page, pattern = /\/api\/recipe_versions\/\d+\/(lines|salts)/) {
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (['PATCH', 'PUT', 'POST'].includes(r.method()) && pattern.test(r.url())) sent.push(r.url())
+  })
+  return sent
+}
+
+const amountCell = (page: Page, section: string, name: string) => row(page, section, name).locator('[data-testid$="-amount"]').first()
+const GRAIN = '[SEED] Sample 2-Row'
+
+test.describe('cells', () => {
+  test('S7 gap 12: entering a cell selects its text, so typing replaces it (click and Tab)', async ({ page }) => {
+    await copy(page, A, 'S7 g12 select')
+    await amountCell(page, 'grist', GRAIN).click()
+    await page.keyboard.type('25')
+    await page.keyboard.press('Tab')
+    await saved(page)
+    await expect(row(page, 'grist', GRAIN).locator('[data-testid$="-amount-shown"]')).toHaveText('25.0')
+    // A typed cell (minutes), by Tab from the amount before it isn't needed: click it.
+    const minutes = page.locator('[data-testid^="grid-hop_brew_day-row-"]').first().locator('input[data-testid$="-minutes"]')
+    await minutes.click()
+    await page.keyboard.type('45')
+    await page.keyboard.press('Tab')
+    await saved(page)
+    await expect(minutes).toHaveValue('45')
+  })
+
+  test('S7 gap 3: an empty amount turns the cell red with a sentence; nothing is sent', async ({ page }) => {
+    await copy(page, A, 'S7 g3 empty')
+    const sent = countWrites(page)
+    await typeAmount(page, 'grist', GRAIN, '')
+    const r = row(page, 'grist', GRAIN)
+    await expect(r.locator('[data-testid$="-amount-error"]')).toHaveText('Enter an amount. To remove the line, use ✕.')
+    await expect(r.locator('input[data-testid$="-amount"]')).toHaveAttribute('aria-invalid', 'true')
+    expect(sent).toEqual([])
+    await page.reload()
+    await expect(r.locator('[data-testid$="-amount-shown"]')).toHaveText('380.0')
+  })
+
+  test('S7 gap 4: Minutes and Day check on the client (red, a sentence, nothing sent, the text kept); a server refusal shows on the cell', async ({ page }) => {
+    await copy(page, B, 'S7 g4 minutes')
+    const sent = countWrites(page)
+    const hop = page.locator('[data-testid^="grid-hop_brew_day-row-"]').first()
+    const minutes = hop.locator('input[data-testid$="-minutes"]')
+    const minutesError = hop.locator('[data-testid$="-minutes-error"]')
+    for (const [text, sentence] of [
+      ['-5', 'Minutes run from 0 to 600.'],
+      ['abc', 'Use a number, such as 12 or 12.5.'],
+      ['7.25', 'Use at most 1 decimal.'],
+    ]) {
+      await minutes.fill(text)
+      await minutes.press('Tab')
+      await expect(minutesError).toHaveText(sentence)
+      await expect(minutes).toHaveValue(text)
+      await expect(minutes).toHaveAttribute('aria-invalid', 'true')
+    }
+    const day = page.locator('[data-testid^="grid-hop_dry-row-"]').first().locator('input[data-testid$="-day"]')
+    for (const [text, sentence] of [
+      ['-1', 'Day runs from 0 to 365.'],
+      ['x', 'Use a number, such as 12 or 12.5.'],
+      ['2.5', 'Use a whole number.'],
+    ]) {
+      await day.fill(text)
+      await day.press('Tab')
+      await expect(page.locator('[data-testid^="grid-hop_dry-row-"]').first().locator('[data-testid$="-day-error"]')).toHaveText(sentence)
+      await expect(day).toHaveValue(text)
+    }
+    expect(sent).toEqual([])
+    await expect(page.getByTestId('recipe-error')).toHaveCount(0)
+
+    // The server's 422 on a cell: shown on it as a sentence, the text kept, no toast.
+    await minutes.press('Escape')
+    await page.route(/\/api\/recipe_versions\/\d+\/lines\/\d+$/, (route) =>
+      route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ errors: { minutes: ['must be between 0 and 600'] } }) }),
+    )
+    await minutes.fill('30')
+    await minutes.press('Tab')
+    await expect(minutesError).toHaveText('Minutes must be between 0 and 600.')
+    await expect(minutes).toHaveValue('30')
+    await expect(page.getByTestId('recipe-error')).toHaveCount(0)
+    await expect(page.getByTestId('recipe-save-state')).toContainText('Not saved.')
+    await page.unroute(/\/api\/recipe_versions\/\d+\/lines\/\d+$/)
+    await minutes.fill('31')
+    await minutes.press('Tab')
+    await saved(page)
+    await expect(minutesError).toHaveCount(0)
+    await expect(minutes).toHaveValue('31')
+  })
+
+  test('S7 gap 13: a failed save keeps what was typed, marked; Retry sends it', async ({ page }) => {
+    await copy(page, A, 'S7 g13 kept')
+    await page.route(/\/api\/recipe_versions\/\d+\/lines\/\d+$/, (route) => route.abort())
+    await typeAmount(page, 'grist', GRAIN, '29')
+    const r = row(page, 'grist', GRAIN)
+    await expect(page.getByTestId('recipe-save-state')).toContainText('Not saved.')
+    await expect(r.locator('[data-testid$="-amount-shown"]')).toHaveText('29')
+    await expect(r.locator('[data-testid$="-amount-error"]')).toHaveText('Not saved yet.')
+    // Entering it again shows what was typed, not the old value.
+    await r.locator('[data-testid$="-amount"]').first().click()
+    await expect(r.locator('input[data-testid$="-amount"]')).toHaveValue('29')
+    await page.keyboard.press('Tab')
+    await page.unroute(/\/api\/recipe_versions\/\d+\/lines\/\d+$/)
+    await page.getByTestId('recipe-save-retry').click()
+    await saved(page)
+    await expect(r.locator('[data-testid$="-amount-shown"]')).toHaveText('29.0')
+    await page.reload()
+    await expect(r.locator('[data-testid$="-amount-shown"]')).toHaveText('29.0')
+  })
+
+  test('S7 gaps 19, 20: over 10,000 lb, a salt over 160 oz, and an amount stored as 0 are refused with a sentence', async ({ page }) => {
+    await copy(page, A, 'S7 g19 limits')
+    const sent = countWrites(page)
+    const r = row(page, 'grist', GRAIN)
+    for (const [text, sentence] of [
+      ['999999999', 'Use at most 10,000 lb on one line.'],
+      ['100000 x 100000', 'Use at most 10,000 lb on one line.'],
+      ['0.00001', 'The smallest amount is 0.0001 lb.'],
+    ]) {
+      await typeAmount(page, 'grist', GRAIN, text)
+      await expect(r.locator('[data-testid$="-amount-error"]')).toHaveText(sentence)
+      await r.locator('input[data-testid$="-amount"]').press('Escape')
+    }
+    const salt = page.locator('[data-testid^="salt-row-"]').first().locator('input[data-testid$="-mash_oz"]')
+    await salt.fill('200')
+    await salt.press('Tab')
+    await expect(page.locator('[data-testid^="salt-row-"]').first().locator('[data-testid$="-mash_oz-error"]')).toHaveText('Use at most 160 oz (10 lb) of a salt in one place.')
+    expect(sent).toEqual([])
+    await page.reload()
+    await expect(r.locator('[data-testid$="-amount-shown"]')).toHaveText('380.0')
+  })
+
+  test('S7 gap 5: Tab skips the read-only Lot text', async ({ page }) => {
+    await copy(page, A, 'S7 g5 tab')
+    const lot = page.locator('[data-testid^="grist-"][data-testid$="-lot"]').first()
+    await expect(lot).not.toHaveAttribute('tabindex', '0')
+    await amountCell(page, 'grist', GRAIN).click()
+    await page.keyboard.press('Tab')
+    const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '')
+    expect(focused).not.toMatch(/-lot$/)
+  })
+
+  test('S7 gap 6: the pull-down lists only what matches what was typed; Esc on the empty line clears it', async ({ page }) => {
+    await copy(page, A, 'S7 g6 filter')
+    const input = page.getByTestId('grist-new-name')
+    await input.click()
+    await input.fill('Munich')
+    const options = page.getByTestId('grist-new-name-option')
+    await expect(options.first()).toBeVisible()
+    for (const text of await options.allTextContents()) expect(text).toMatch(/munich/i)
+    await input.press('Escape')
+    await expect(input).toHaveValue('')
+    await page.keyboard.type('Vienna')
+    await expect(input).toHaveValue('Vienna')
+    await input.press('Escape')
+  })
+})
+
+test.describe('numbers', () => {
+  test('S7 gap 7: Scale ingredients scales the salts too (3 decimals) and says Saved; a part that fails says Not saved until Retry', async ({ page }) => {
+    const c = await copy(page, A, 'S7 g7 scale')
+    const vid = await draftId(c.id)
+    const salts = async () => ((await (await (await ownerApi()).get(`/api/recipe_versions/${vid}`)).json()).data as { salts: { mash_oz: string }[] }).salts.map((s) => Number(s.mash_oz))
+    const before = await salts()
+    expect(before.length).toBeGreaterThan(0)
+
+    const yieldCell = page.getByTestId('value-target_yield_bbl-input')
+    await yieldCell.fill('3.5')
+    await yieldCell.press('Enter')
+    await expect(page.getByTestId('recipe-scale')).toBeVisible()
+    const ratio = Number(/×([\d.]+)/.exec((await page.getByTestId('recipe-scale').textContent())!)![1])
+    await page.getByTestId('recipe-scale').click()
+    await saved(page)
+    await expect(page.getByTestId('recipe-error')).toHaveCount(0)
+    const after = await salts()
+    after.forEach((oz, i) => {
+      expect(oz).toBeCloseTo(before[i] * ratio, 2)
+      expect(String(oz).split('.')[1]?.length ?? 0).toBeLessThanOrEqual(3)
+    })
+
+    // Back to 7, with the salts refused once: Not saved, with Retry; Retry saves them.
+    let refuse = true
+    await page.route(/\/api\/recipe_versions\/\d+\/salts$/, (route) =>
+      refuse ? route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ errors: { mash_oz: ['Use at most 3 decimals'] } }) }) : route.continue(),
+    )
+    await yieldCell.fill('7')
+    await yieldCell.press('Enter')
+    await page.getByTestId('recipe-scale').click()
+    await expect(page.getByTestId('recipe-save-state')).toContainText('Not saved.')
+    await expect(page.getByTestId('recipe-save-state')).not.toContainText('Saved')
+    refuse = false
+    await page.getByTestId('recipe-save-retry').click()
+    await saved(page)
+  })
+
+  test('S7 gap 8: no fermenter sugar or fruit, no effective OG in the summary', async ({ page }) => {
+    await openRecipe(page, A)
+    await expect(page.getByTestId('summary-tile-og')).toBeVisible()
+    await expect(page.getByTestId('summary-tile-eog')).toHaveCount(0)
+  })
+})
+
+test.describe('versions', () => {
+  const label = (page: Page) => page.getByTestId('recipe-version-label')
+  async function newDraft(page: Page, name: string) {
+    await page.getByTestId('recipe-new-draft').click()
+    await page.getByTestId('recipe-new-draft-name').fill(name)
+    await page.getByTestId('recipe-new-draft-make').click()
+    await expect(label(page)).toHaveText(new RegExp(`^${name} · based on `))
+  }
+  async function openVersion(page: Page, text: string | RegExp) {
+    await page.getByRole('combobox', { name: /^Version/ }).click()
+    await page.getByRole('option', { name: text }).click()
+  }
+  /** A copy starts as one unpublished Draft 1: publish it as its own 1.0. */
+  async function publishFirst(page: Page) {
+    await page.getByTestId('recipe-publish').click()
+    await page.getByTestId('recipe-publish-minor').click()
+    await expect(label(page)).toHaveText('Version 1.0')
+  }
+
+  test('S7 gap 9: a draft is renamed in place; a duplicate is refused with the sentence; a published version has no rename', async ({ page }) => {
+    await copy(page, A, 'S7 g9 rename')
+    await page.getByTestId('recipe-rename').click()
+    await page.getByTestId('recipe-rename-name').fill('S7 renamed')
+    await page.getByTestId('recipe-rename-save').click()
+    await expect(page.getByTestId('recipe-rename-bar')).toHaveCount(0)
+    await expect(label(page)).toHaveText('S7 renamed · based on 1.0')
+    await page.getByRole('combobox', { name: /^Version/ }).click()
+    await expect(page.getByRole('option', { name: /^S7 renamed/ })).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await newDraft(page, 'S7 other')
+    await page.getByTestId('recipe-rename').click()
+    await page.getByTestId('recipe-rename-name').fill('s7 RENAMED')
+    await page.getByTestId('recipe-rename-save').click()
+    await expect(page.getByTestId('recipe-bar-error')).toHaveText('This recipe already has a draft with that name')
+    await expect(page.getByTestId('recipe-save-state')).not.toContainText('Not saved')
+    await page.getByTestId('recipe-bar-cancel').click()
+
+    // A published version (A's 1.0) has no rename.
+    await openRecipe(page, A)
+    await expect(label(page)).toHaveText('Version 1.0')
+    await expect(page.getByTestId('recipe-rename')).toHaveCount(0)
+  })
+
+  test('S7 gaps 10, 15: a draft copied from a draft says so; discarding the first moves the copy onto its base', async ({ page }) => {
+    await copy(page, A, 'S7 g10 discard')
+    await publishFirst(page)
+    await newDraft(page, 'S7 parent')
+    await newDraft(page, 'S7 child')
+    await expect(label(page)).toHaveText('S7 child · based on "S7 parent" (from 1.0)')
+    // Gap 15 in the Brew Log too.
+    const log = await popup(page, page.getByTestId('recipe-show-brew-log'))
+    await expect(log.getByTestId('brew-log-title')).toHaveText('S7 child · based on "S7 parent" (from 1.0) · Turn 1')
+    await log.close()
+
+    await openVersion(page, /^S7 parent/)
+    await page.getByTestId('recipe-discard').click()
+    await page.getByTestId('recipe-discard-confirm').click()
+    await expect(label(page)).toHaveText('Version 1.0')
+    await openVersion(page, /^S7 child/)
+    await expect(label(page)).toHaveText('S7 child · based on 1.0')
+  })
+
+  test('S7 gap 11: a draft discarded by someone else says so, links back to the recipe, and stops editing', async ({ page }) => {
+    const c = await copy(page, A, 'S7 g11 gone')
+    await publishFirst(page)
+    await newDraft(page, 'S7 g11 draft')
+    const vid = await draftId(c.id)
+    await apiWrite(vid, 'delete', '')
+    await typeAmount(page, 'grist', GRAIN, '381')
+    await expect(page.getByTestId('recipe-gone')).toContainText('This draft was discarded by someone else.')
+    await expect(page.getByTestId('recipe-save-state')).toHaveCount(0)
+    await expect(page.locator('input[data-testid$="-amount"], [role="textbox"][data-testid$="-amount"]')).toHaveCount(0)
+    await expect(page.getByTestId('recipe-publish')).toHaveCount(0)
+    await page.getByTestId('recipe-gone-back').click()
+    await expect(page).toHaveURL(new RegExp(`/recipes/${c.id}$`))
+    await expect(label(page)).toHaveText('Version 1.0')
+  })
+})
+
+test.describe('retire', () => {
+  async function openBrand(page: Page, name: string) {
+    await page.goto('/')
+    const nav = page.locator('.MuiDrawer-paper:visible')
+    const item = nav.getByText('Brands', { exact: true })
+    if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
+    await item.click()
+    await page.getByText(name, { exact: true }).first().click()
+    await expect(page).toHaveURL(/\/brands\/\d+$/)
+  }
+
+  test('S7 gap 16: Retire recipe asks first; the recipe leaves the list and the brand page until Show retired; Put back in use undoes it', async ({ page }) => {
+    const c = await copy(page, A, 'S7 g16 retire')
+    await page.getByTestId('recipe-retire').click()
+    await expect(page.getByTestId('recipe-retire-bar')).toContainText(`Retire ${c.name}?`)
+    await page.getByTestId('recipe-retire-confirm').click()
+    await expect(page.getByTestId('recipe-retired')).toHaveText('Retired')
+
+    await openRecipes(page)
+    await expect(page.getByTestId(`recipes-row-${c.id}`)).toHaveCount(0)
+    await page.getByTestId('recipes-show-retired').check()
+    await expect(page.getByTestId(`recipes-row-${c.id}`)).toContainText('Retired')
+
+    await openBrand(page, A)
+    // The list has loaded ([SEED] A is on this brand) before the copy's absence counts.
+    const a = (((await (await (await ownerApi()).get('/api/recipes')).json()).data as { id: number; name: string }[]).find((r) => r.name === A))!
+    await expect(page.getByTestId(`brand-recipe-${a.id}`)).toBeVisible()
+    await expect(page.getByTestId(`brand-recipe-${c.id}`)).toHaveCount(0)
+    await page.getByTestId('brand-recipes-show-retired').check()
+    await expect(page.getByTestId(`brand-recipe-${c.id}`)).toBeVisible()
+    await page.getByTestId(`brand-recipe-${c.id}`).click()
+
+    await page.getByTestId('recipe-unretire').click()
+    await expect(page.getByTestId('recipe-retired')).toHaveCount(0)
+    await openRecipes(page)
+    await expect(page.getByTestId(`recipes-row-${c.id}`)).toBeVisible()
+  })
+
+  test('S7 gap 17: a retired recipe opens read only with a Retired mark; no edit, New draft, or Publish; its Brew Log prints; the API refuses', async ({ page }) => {
+    const c = await copy(page, A, 'S7 g17 read only')
+    const vid = await draftId(c.id)
+    await page.getByTestId('recipe-retire').click()
+    await page.getByTestId('recipe-retire-confirm').click()
+    await expect(page.getByTestId('recipe-retired')).toBeVisible()
+    await page.reload()
+    await expect(page.getByTestId('recipe-retired')).toHaveText('Retired')
+    await expect(page.locator('main input[data-testid$="-amount"], main [role="textbox"]')).toHaveCount(0)
+    for (const id of ['recipe-new-draft', 'recipe-publish', 'recipe-rename', 'recipe-discard', 'recipe-retire', 'recipe-save-state']) await expect(page.getByTestId(id), id).toHaveCount(0)
+    const log = await popup(page, page.getByTestId('recipe-show-brew-log'))
+    await expect(log.getByTestId('brew-log-recipe')).toHaveText(c.name)
+    await log.close()
+    const api = await ownerApi()
+    const v = (await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lock_version: number }
+    const res = await api.patch(`/api/recipe_versions/${vid}`, { data: { notes: 'x', lock_version: v.lock_version } })
+    expect(res.status()).toBe(422)
+    expect(JSON.stringify(await res.json())).toContain('This recipe is retired. Put it back in use to change it.')
+  })
+
+  test('S7 gap 21: a never-published recipe offers Retire recipe, not Discard draft', async ({ page }) => {
+    const brand = tempTag('S7 g21 brand')
+    const res = await (await apiAs('brewer1')).post('/api/brands', { data: { name: brand } })
+    expect(res.status(), await res.text()).toBe(201)
+    await openRecipes(page)
+    await page.getByTestId('recipes-new').click()
+    await choose(page, page.getByTestId('recipes-new-bar'), 'Brand', brand)
+    await page.getByTestId('new-recipe-make').click()
+    await expect(page.getByTestId('recipe-version-label')).toHaveText('Draft 1')
+    made.push(recipeId(page))
+    await expect(page.getByTestId('recipe-discard')).toHaveCount(0)
+    await page.getByTestId('recipe-retire').click()
+    await page.getByTestId('recipe-retire-confirm').click()
+    await expect(page.getByTestId('recipe-retired')).toHaveText('Retired')
+  })
+})
+
+test.describe('inactive', () => {
+  test.afterAll(async () => {
+    await cleanupIngredients()
+  })
+
+  test('S7 gap 18: a line whose product went inactive is marked inactive; its amount still saves and the line can be removed', async ({ page }) => {
+    const product = await makeProduct('S7 g18 malt')
+    const c = await copy(page, A, 'S7 g18 inactive')
+    const vid = await draftId(c.id)
+    const v = await apiWrite(vid, 'post', '/lines', { section: 'grist', product_id: product.id, amount_text: '10' })
+    const lineId = v!.lines.filter((l) => l.section === 'grist').map((l) => l.id).sort((a, b) => b - a)[0]
+    const off = await (await apiAs('owner')).patch(`/api/ingredient_products/${product.id}`, { data: { active: false, lock_version: (product as { lock_version?: number }).lock_version } })
+    expect(off.status(), await off.text()).toBe(200)
+    try {
+      await page.reload()
+      await expect(page.getByTestId(`grist-${lineId}-inactive`)).toHaveText('inactive')
+      await page.getByTestId(`grist-${lineId}-amount`).click()
+      await page.getByTestId(`grist-${lineId}-amount`).fill('12')
+      await page.getByTestId(`grist-${lineId}-amount`).press('Tab')
+      await saved(page)
+      await expect(page.getByTestId(`grist-${lineId}-amount-shown`)).toHaveText('12.0')
+      await expect(page.getByTestId('recipe-error')).toHaveCount(0)
+      await page.getByTestId(`grid-grist-remove-${lineId}`).click()
+      await saved(page)
+      await expect(page.getByTestId(`grid-grist-row-${lineId}`)).toHaveCount(0)
+    } finally {
+      // The line must go before the product can (cleanupIngredients).
+      const lines = ((await (await (await ownerApi()).get(`/api/recipe_versions/${vid}`)).json()).data as { lines: { id: number }[] }).lines
+      if (lines.some((l) => l.id === lineId)) await apiWrite(vid, 'delete', `/lines/${lineId}`)
+    }
+  })
+})
+
+test.describe('Brew Log', () => {
+  test('S7 gap 1: Show Brew Log and the list’s Brew Log open in their own tab; the editor stays', async ({ page }) => {
+    await openRecipe(page, A)
+    const show = page.getByTestId('recipe-show-brew-log')
+    await expect(show).toHaveAttribute('target', '_blank')
+    await expect(show).toHaveAttribute('rel', /noopener/)
+    const log = await popup(page, show)
+    await expect(log.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')
+    await expect(page).toHaveURL(/\/recipes\/\d+$/)
+    await log.close()
+
+    await openRecipes(page)
+    const id = Number((await page.getByRole('link', { name: A, exact: true }).getAttribute('href'))!.split('/').pop())
+    const log2 = await popup(page, page.getByTestId(`recipes-brew-log-${id}`))
+    await expect(log2.getByTestId('brew-log-recipe')).toHaveText(A)
+    await expect(page).toHaveURL(/\/recipes$/)
+  })
+
+  test('S7 gap 14: a recipe too long for one page continues onto a second page; every step through Set temp and the Notes box print', async ({ page }, info) => {
+    test.setTimeout(300_000)
+    const c = await copy(page, B, 'S7 g14 long')
+    const vid = await draftId(c.id)
+    const api = await ownerApi()
+    const cats = (await (await api.get('/api/ingredient_categories')).json()).data as { id: number; key: string | null; name: string; parent_id: number | null }[]
+    const consumables = cats.find((x) => x.key === 'consumables')!.id
+    const cat = (key: string) => cats.find((x) => x.key === key)!.id
+    const child = (name: string) => cats.find((x) => x.parent_id === consumables && x.name.toLowerCase() === name)!.id
+    type P = { id: number; active: boolean; ingredient_id: number; form: string | null; name: string | null; display_name?: string }
+    const products = async (category: number) => ((await (await api.get('/api/ingredient_products', { params: { category_id: category } })).json()).data as P[]).filter((p) => p.active)
+    const pick = <T,>(list: T[], i: number) => list[i % list.length]
+
+    const grains = await products(cat('grains'))
+    const sugars = [...(await products(cat('sugars'))), ...(await products(cat('fruits')))]
+    const hops = (await products(cat('hops'))).filter((p) => p.form)
+    const aids = await products(child('process aids'))
+    const spices = await products(cat('spices'))
+    const yeasts = await products(cat('yeast'))
+    const add = (body: Record<string, unknown>) => apiWrite(vid, 'post', '/lines', body)
+    for (let i = 0; i < 6; i++) await add({ section: 'grist', product_id: pick(grains, i).id, amount_text: String(20 + i) })
+    for (let i = 0; i < 4; i++) await add({ section: 'sugar', product_id: pick(sugars, i).id, use: i % 2 ? 'fermenter' : 'kettle', amount_text: '5', ...(i % 2 ? { day: 3 } : { minutes: 10 }) })
+    for (let i = 0; i < 8; i++) {
+      const h = pick(hops, i)
+      const use = ['boil', 'boil', 'boil', 'whirlpool', 'hop_stand'][i % 5]
+      await add({ section: 'hop_brew_day', ingredient_id: h.ingredient_id, form: h.form, use, amount_text: '1', ...(use === 'boil' ? { minutes: 60 - i * 5 } : {}) })
+    }
+    for (let i = 0; i < 5; i++) {
+      const h = pick(hops, i + 3)
+      await add({ section: 'hop_dry', ingredient_id: h.ingredient_id, form: h.form, amount_text: '2', day: 3 + i })
+    }
+    for (let i = 0; i < 4; i++) await add({ section: 'process_aid', product_id: pick(aids, i).id, use: 'kettle', amount_text: '1', minutes: 15 })
+    for (let i = 0; i < 4; i++) await add({ section: 'spice', product_id: pick(spices, i).id, use: i % 2 ? 'fermenter' : 'kettle', amount_text: '1', ...(i % 2 ? { day: 2 } : { minutes: 5 }) })
+    await add({ section: 'yeast', product_id: pick(yeasts, 1).id })
+    for (let i = 0; i < 2; i++) await apiWrite(vid, 'post', '/steps', { type: 'infusion_rest', temp_f: 150 + i, minutes: 15 })
+    // Every water salt, in all three places.
+    const saltIds = ((await (await api.get('/api/ingredients', { params: { category_id: child('water salts') } })).json()).data as { id: number }[]).map((s) => s.id)
+    await apiWrite(vid, 'put', '/salts', { salts: saltIds.map((id) => ({ ingredient_id: id, mash_oz: '1.5', lauter_oz: '0.5', kettle_oz: '0.25' })) })
+    await apiWrite(vid, 'patch', '', { notes: 'S7 gap 14: the Notes box prints whole.' })
+    const lines = ((await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lines: unknown[] }).lines
+    expect(lines.length).toBeGreaterThanOrEqual(42)
+
+    await page.reload()
+    const log = await popup(page, page.getByTestId('recipe-show-brew-log'))
+    const sheet = log.getByTestId('brew-log-sheet')
+    await expect(sheet).toHaveAttribute('data-fits', 'false')
+    const pages = Number(await sheet.getAttribute('data-pages'))
+    expect(pages).toBeGreaterThanOrEqual(2)
+    await expect(log.getByTestId('brew-log-overflow')).toContainText(`prints on ${pages} pages`)
+    await expect(log.getByTestId('brew-log-overflow')).toContainText('Nothing is cut off.')
+
+    // Every step row through Set temp, and the Notes box, inside the sheet (nothing clipped).
+    const labels = await log.getByTestId('brew-log-steps').locator('tr td:first-child').allTextContents()
+    expect(labels).toContain('Ferm temp')
+    expect(labels.at(-1)).toBe('Set temp')
+    const box = (await sheet.boundingBox())!
+    const clipped = await sheet.evaluate((el) => {
+      const s = el.getBoundingClientRect()
+      return Array.from(el.querySelectorAll('tr, [data-fit-notes]'))
+        .filter((r) => r.getBoundingClientRect().bottom > s.bottom + 0.5)
+        .map((r) => r.textContent)
+    })
+    expect(clipped).toEqual([])
+    expect(box.height).toBeGreaterThan(958)
+    const notes = log.getByTestId('brew-log-notes')
+    await expect(notes).toHaveText('S7 gap 14: the Notes box prints whole.')
+    expect((await notes.boundingBox())!.height).toBeGreaterThanOrEqual(90)
+
+    await log.emulateMedia({ media: 'print' })
+    const pdf = await log.pdf({ format: 'Letter' })
+    const pdfPages = (pdf.toString('latin1').match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length
+    expect(pdfPages).toBe(pages)
+    await info.attach('long brew log', { body: pdf, contentType: 'application/pdf' })
+  })
+})
+
+test.describe('the brewhouse device', () => {
+  test.use({ storageState: authFile('breweryDevice') })
+  test("S7 gap 1: the device's Show Brew Log opens in its own tab", async ({ page }) => {
+    await page.goto('/')
+    const nav = page.locator('.MuiDrawer-paper:visible')
+    const item = nav.getByText('Recipes', { exact: true })
+    if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
+    await item.click()
+    await page.getByRole('link', { name: A, exact: true }).click()
+    const log = await popup(page, page.getByTestId('recipe-show-brew-log'))
+    await expect(log.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')
+  })
+})
+
+test.describe('the Taproom device', () => {
+  test.use({ storageState: authFile('taproomDevice') })
+  test('S7 gap 2: a typed recipe or Brew Log URL goes Home, as people do', async ({ page }) => {
+    const a = (((await (await (await ownerApi()).get('/api/recipes')).json()).data as { id: number; name: string; in_use: { id: number } }[]).find((r) => r.name === A))!
+    for (const url of ['/recipes', `/recipes/${a.id}`, `/recipes/${a.id}/versions/${a.in_use.id}/brew-log?turn=1`]) {
+      await page.goto(url)
+      await expect.poll(() => new URL(page.url()).pathname, { message: url }).toBe('/')
+      await expect(page.getByText('Not available on a shared device')).toHaveCount(0)
+    }
+  })
+})

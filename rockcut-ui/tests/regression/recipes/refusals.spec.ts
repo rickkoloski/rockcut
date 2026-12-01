@@ -39,17 +39,13 @@ test.describe('the brewhouse device', () => {
 for (const who of ['bartender1', 'office1', 'taproomDevice'] as PersonaKey[]) {
   test.describe(who, () => {
     test.use({ storageState: authFile(who) })
-    test(`${who}: no Recipes in the nav; /recipes goes Home (a tablet: not available); the API is 403`, async ({ page }) => {
+    test(`${who}: no Recipes in the nav; /recipes goes Home; the API is 403`, async ({ page }) => {
       await page.goto('/')
       await expect(page.locator('.MuiDrawer-paper:visible').getByText('Recipes', { exact: true })).toHaveCount(0)
       await page.goto('/recipes')
-      if (who === 'taproomDevice') {
-        // A shared tablet on a person's page: the app's tablet answer (D36), no recipe.
-        await expect(page.getByText('Not available on a shared device')).toBeVisible()
-        await expect(page.getByTestId('recipes-show-retired')).toHaveCount(0)
-      } else {
-        await expect(page).not.toHaveURL(/\/recipes/)
-      }
+      // Stop 7 gap 2: the Taproom tablet too, as people do.
+      await expect(page).not.toHaveURL(/\/recipes/)
+      await expect(page.getByTestId('recipes-show-retired')).toHaveCount(0)
       const res = await (await apiAs(who)).get('/api/recipes')
       expect(res.status()).toBe(403)
     })
