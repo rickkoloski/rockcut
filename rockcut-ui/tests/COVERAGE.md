@@ -1681,7 +1681,7 @@ Spec `docs/current_work/specs/d68_recipes_spec.md`; plan `docs/current_work/plan
 | 1 a grain product's ingredient name opens the grain's page; no Use order button there | S0 "a grain product's ingredient name…" (2) **(revert)** |
 | 1 keyboard: Tab reaches Use order and the ingredient name; Enter follows each | S0 "keyboard…" **(revert)** |
 | 1 the brewhouse device | not reachable: the device has no Ingredient Library (403 on every ingredient route, `refusals` R2, `hops-edges` E8) |
-| 1 a real phone's long-press drag in Use order | **manual-only** (Matt, on DEV) |
+| 1 a real phone's long-press drag in Use order | **manual-only** (Matt, on DEV): `d63-stop-2` "…the arrows and a long-press move a lot" drives the long-press with CDP touch events at 360 px, but a real finger's hold, scroll, and tolerance on a phone can only be checked on one |
 | 2 db_connection 2.10.3 | `mix hex.audit` clean; full ExUnit |
 | 3 T9: the Add Ingredient dialog resets Category to Grains when its lists arrive; the test waits for both | `brewery/recipe_sort_order` T9 **(revert**: with the lots answer slowed by 1.5 s, the old test fails and the new one passes**)**; 5 runs |
 | 4 `/api/formulas/execute` for a deleted or missing recipe: that call is `not_found`, "Recipe not found"; the batch stays 200 | ExUnit `formula_controller_test` "a deleted or missing recipe…" **(revert)** |
@@ -1700,8 +1700,8 @@ Spec `docs/current_work/specs/d68_recipes_spec.md`; plan `docs/current_work/plan
 | Older device refusals now read-allowed, write-refused | ExUnit `ingredients_api_test`, `purchasing_api_test`, `d64_stop1_test`, `d64_stop2_test`, `d63_use_order_test`; Playwright `refusals` R2 (with `taproomDevice` 403 on all), `hops-edges` E8, `d63-stop-2` "office1 and the Taproom device…", `d65-stop2` "…breweryDevice on every write" |
 | Tapped through as `breweryDevice`: Ingredient Library → Hops → a Citra product → Use order; the list shows with no handles or arrows; no Add, Edit, Delete, Record movement, Count, Add lot, Add offer, Add price, minimum Change; a lot row opens nothing; no staff code asked | S0 "Stop 0b: … Use order…" **(revert** of the pages**)** |
 | Purchasing view only: no New order, New contract, Start an order (or its checkboxes), Receive/Edit/Cancel order | S0 "Stop 0b: Purchasing is view only…" **(revert)** |
-| Brinks: Actions shows History only; no Yeast settings gear | not covered by a test (code only) |
-| `/ingredients/categories` and `/ingredients/companies` on the device: "Not available on a shared device" | not covered by a test (code only) |
+| Brinks: Actions shows History only; no Yeast settings gear | S0 "Stop 0b: Brinks: each Actions menu has History only…" (Ingredient Library → Yeast Strains → Brinks; every brink's menu, History opens) **(revert** of the menu filter alone, and of the gear**)** (Stop 6) |
+| `/ingredients/categories` and `/ingredients/companies` on the device: "Not available on a shared device" | S0 "Stop 0b: the categories and companies setup pages say…" (the list, a category, companies; by URL, since the device's library has no settings menu to tap, which S0 "…Use order…" checks) **(revert** of the two device routes**)** (Stop 6) |
 
 **Stop 1 (data and `Recipes.Calc`, §4, §5)**
 
@@ -1805,8 +1805,8 @@ Playwright `regression/recipes/` (project `recipes`: one worker, after `ingredie
 | Versions: 1.0 opens read-only and prints; a draft prints with its name | V "version 1.0 opens read-only…" (Show Brew Log opens the sheet, "Version 1.0 · Turn 1"); BL "from [SEED] A…" (the draft prints) |
 | Versions: brewer1 and brewer2 on one draft: the stale save gets the sentence and the current draft | `two-people.spec` (two contexts; ×10) |
 | Versions: discard a draft: the published version unchanged | V "discard a draft…" (and the never-published refusal sentence) |
-| Brands and settings: brand attenuation 82: FG changes; brand knockout 66, recipe's 64 | BS "the brand page…"; CI "a: …" (the recipe's 64 is the Brew Log's Ferm temp target) |
-| Brands and settings: IBU equation default to Tinseth: the suggestion follows | BS "the IBU equation default to Tinseth…" |
+| Brands and settings: brand attenuation 82: FG changes; brand knockout 66, recipe's 64 | BS "the brand page…" (since Stop 6, the Brew Log's Ferm temp: 66, then the copy's 64); CI "a: …" |
+| Brands and settings: IBU equation default to Tinseth: the suggestion follows | BS "the IBU equation default to Tinseth…" (since Stop 6, the Brew Log too) |
 | Refusals: the brewhouse device sees recipes, no edit cells; API writes 403 | R "the brewhouse device…" |
 | Refusals: `bartender1`, `office1`, a Taproom device: no Recipes nav; URL goes Home; API 403 | R (the Taproom tablet gets the app's "Not available on a shared device", D36) |
 | Refusals: a bad amount (`5 x`), a negative, a comma decimal: refused with a sentence | R "bad amounts…"; vitest `amountExpr.test` (every API table case) |
@@ -1880,3 +1880,45 @@ ExUnit only (no screen): "IMP" = `rockcut_api/recipes/import_test.exs` against t
 |---|---|
 | Malowicki's factor scales the rate; the decay runs in clock time from the hop's addition: a boil hop's boil at its averaged gravity, then after flame out (clock continuing) at the end-of-boil gravity; a whirlpool hop from flame out (with a hop stand: the cooling ramp, then the stand); a hop stand hop the stand's whirl + rest. The lead's made-up check table (boil 60 / 15 / 0, whirlpool, hop stand; with and without a hop stand) | ExUnit `calc_test` "Modified Tinseth in clock time: the lead's check" |
 | A and B reworked by hand (A 30.596391, B 29.445606; B's suggestion 3.142236 lb); the Brew Log IBU box (B: 29.4); the import report (30.6) | `calc_test` A and B, "rules"; `recipes_api_test` Brew Log header; IMP "the report's numbers…" |
+
+**Persona scenarios (§13), Stop 6**
+
+Every §13 bullet and the test that walks it. Each Playwright test reaches its screen from Home by tapping through the nav (`openRecipes` / `openRecipe` / `tempCopy` in `regression/recipes/helpers.ts`, `library` in S0); a URL is typed only where the bullet is that a URL is refused. Galactic (prod) is `[SEED]` A here. "(revert)" = proved in Stop 6 by reverting the code and seeing it fail.
+
+| §13 bullet | Test |
+|---|---|
+| **Stop 0:** as `brewer1` on a phone, Hops → Citra → a Citra product → Use order opens the hop's use order; the ingredient name opens the same page; a grain product's ingredient name opens its page | S0 "at 360 px › Hops → Citra product → Use order…", "at 360 px › a grain product's ingredient name…" (and the desktop pair) |
+| **Editor:** `[SEED]` A, `55 x 1.5` in a grain line, Tab: 82.5, OG changes; reload: 82.5, the cell shows `55 x 1.5` when entered | E "55 x 1.5 in a grain line…" |
+| **Editor:** add a grain from the empty line: a new empty line; reorder by drag and by arrows; reload: the order holds | E "a grain from the empty line…" |
+| **Editor:** Esc puts back the old value; Enter keeps the new one | E "Esc puts back the old value…" |
+| **Editor:** mark a boil hop bittering: the suggestion under it, gold; "Use x lb" sets it; the hint says within tolerance | E "bittering…" (on a copy of B; the spec's 1.84 is 3.14 since the Stop 5 fixes) |
+| **Editor:** the IBU pull-down to RC 2026: the summary changes, the suggestion doesn't | E "bittering…" |
+| **Editor:** yield 7 → 3.5: the bar offers to scale; Keep: OG rises; Scale: OG returns | E "yield 7 → 3.5…" |
+| **Editor:** 50 lb fruit in the fermenter: eOG beside OG; ABV uses eOG | E "50 lb of fruit in the fermenter…" |
+| **Editor:** fold every section and the top bar; the summaries show | E "every section and the top bar fold…" |
+| **Editor:** at 360 px every section reachable, no page sideways scroll | E "at 360 px › every section is reachable…" |
+| **Versions:** from 1.0, drafts "Citra short" and "Try 152 °F"; Citra short as minor → 1.1; Try says "Based on 1.0; 1.1 has been published since"; Try as major → 2.0 | V "from 1.0, drafts…"; ExUnit `RecipesApiTest` "Citra short and Try 152 °F…" |
+| **Versions:** a draft copied from another draft has its lines; two drafts can't share a name | V "a draft copied from a draft…" |
+| **Versions:** 1.0 opens read-only and prints; a draft prints with its name | V "version 1.0 opens read-only…" (Show Brew Log: "Version 1.0 · Turn 1"); BL "from [SEED] A…" (1.0 on one Letter page; Draft 1 "· based on 1.0"); BL "the brewhouse device opens the Brew Log and prints it…" (Print) |
+| **Versions:** `brewer1` and `brewer2` on one draft: the second, stale save gets a sentence and the current draft | `two-people.spec` (two browser contexts) |
+| **Versions:** discard a draft: the published version is unchanged | V "discard a draft…" |
+| **Brew Log:** Show Brew Log → one Letter page; the steps and targets as §7; turn 2 says Turn 2; a draft prints its name and "based on x.y" | BL "from [SEED] A, Show Brew Log…". Galactic itself: **manual-only**, Matt's prod check after the import (prod data never comes into tests) |
+| **Brew Log:** a recipe with a three-step mash and a hop stand still fits one page | BL "the longest shape fits one Letter page…" |
+| **Brands and settings:** as `breweryMgr`, the brand's attenuation 82: FG changes on its recipe; brand knockout 66: the Brew Log's Ferm temp target is 66; the recipe's 64: it's 64 | BS "the brand page: attenuation 82…" (Brands → the brand → its recipe → Show Brew Log: 66; a copy's draft at 64 → Show Brew Log: 64) **(revert**: Ferm temp pinned to 68 in `BrewLog`**)**; CI "a: …" |
+| **Brands and settings:** as `breweryMgr`, the IBU equation default to Tinseth: the suggestion and the Brew Log follow | BS "the IBU equation default to Tinseth: the suggestion, the summary, and the Brew Log follow" (the Brew Log's IBU line names Tinseth and its number changes) **(revert**: the Brew Log's equation pinned to Modified Tinseth**)** |
+| **Refusals:** the brewhouse device sees recipes and prints the Brew Log; no edit cells; API writes 403 | R "the brewhouse device › sees Recipes and a version…"; BL "the brewhouse device opens the Brew Log and prints it…"; ExUnit `device_route_matrix_test` (every recipe write 403) |
+| **Refusals:** `bartender1`, `office1`, a Taproom device: no Recipes nav; URL goes Home; API 403 | R "bartender1: …", "office1: …", "taproomDevice: …" (the tablet: "Not available on a shared device"); ExUnit `authz_parity/recipes_test` |
+| **Refusals:** a bad amount (`5 x`), a negative, and a comma decimal are refused with a sentence | R "bad amounts › 5 x, a negative and a comma decimal…"; vitest `amountExpr.test`; ExUnit `recipes/amount_test`, `RecipesApiTest` "amounts…" |
+
+**The plan's Risks table, Stop 6**
+
+| Risk | Guard → test |
+|---|---|
+| Autosave races (fast Tab, two people) | Client write queue: vitest `draftQueue.test` (one write in flight, newest `lock_version`, a 409 drops the queue) and `slow-network.spec`. `lock_version` on every write: `RecipesApiTest` "two people on one draft…" (every kind of draft write). Two browsers: `two-people.spec` |
+| Publish numbering collides | `publish_test` "six drafts published at once…" (real connections, 5 rounds) **(revert** of `mode: :immediate`, Stop 1**)**; `RecipesApiTest` "two publishes at once…" |
+| Brew Log overflows a page on a long recipe | BL "the longest shape fits one Letter page…" (Chromium's Letter PDF has one page; no cell cut off) |
+| Dropping the old tables breaks other suites | `d68_recipe_tables_test` "M1 refuses old rows" (2); full ExUnit at every stop (Stop 6: 3290 passed, 1 excluded, seeds 991444 and 848682) |
+| Recipe data leaks into git | `[SEED]`, `[TEST-TEMP]` and made-up names only; the import fixture is made up; `workbook_test` reads the git-excluded file only when present; the lead's `git diff` check before each landing |
+| Calc drifts from the workbook | `calc_test` (worked by hand), the lead's `:workbook` run (19 recipes, after the Stop 5 fixes) |
+| flags.ex signatures change meaning | Its "recipe version" is the signature format's own (`@signature_version` "v1"), not a D68 recipe; D68 changes nothing it hashes. ExUnit `production/status_flags_test` pins the canonical string ("v1\|7\|30\|35\|2026-10-30\|") and its hash |
+| A run crossing midnight | Process (5911): no long run started after 23:00 |
