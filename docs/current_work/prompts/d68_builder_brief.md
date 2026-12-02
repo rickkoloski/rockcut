@@ -885,3 +885,29 @@ reported **pass with gaps**: 3 new minors. Matt: **fix all**. Read the report's 
 As Stop 7b: a regression test per gap, proved by revert; commits by name; never open
 `docs/current_work/reference/`; no full Playwright suite. Gates as Stop 5, `recipes` and `d68-stop-0`
 green alone, and COVERAGE rows for 26–28. Reply in Stop 7's format.
+
+# Stop 7d: recheck 3 gaps
+
+2026-12-01 · lead. **Stop 7c accepted** (`0002fd0` to `d17bf48`). QA recheck 3
+(`docs/current_work/stepwise_results/d68_local_qa_recheck3_report.md`) found gaps 26, 27, and 28 fixed and
+reported **pass with gaps**, with 3 new ones. Matt's standing call is to fix all of them. Read the report's
+"New gaps". **Nothing goes to DEV.**
+
+## Do
+
+- **30 (should-fix), a pull-down pick that's pending or failed.** Like the cells (gap 13): the box shows the
+  picked product at once, while it's Saving and after a failure. A failed pick marks the line with "Not
+  saved yet." and Retry sends it. Test both a slow save and a blocked save.
+- **29 (minor), a refused restore uses up the record.** This reverses your Stop 7c note: only a
+  **successful** restore uses up the remembered line. A refused one (wrong section, product, or draft)
+  leaves it, so the correct restore inside the window still works.
+- **31 (minor), two removals and one Undo.** Every removal stays undoable for its own 10 s. Removals
+  within the window share one Undo bar ("Removed 2 lines"), and Undo restores all of them in their old
+  positions. Test two active lines, and an active line with an inactive one.
+
+## Rules and done when
+
+As Stop 7c: a regression test per gap, proved by revert; commits by name; never open
+`docs/current_work/reference/`; no full Playwright suite (the lead runs it next). If the API needs a
+restart, tell me rather than restarting it yourself. Gates as Stop 5, `recipes` and `d68-stop-0` green
+alone, and COVERAGE rows for 29–31. Reply in Stop 7's format.
