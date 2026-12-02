@@ -157,6 +157,50 @@ test.describe('cells', () => {
     await expect(r.locator('[data-testid$="-amount-shown"]')).toHaveText('29.0')
   })
 
+  test("S7d gap 30: a pull-down pick shows at once while Saving, and after a failed save says Not saved yet. until Retry", async ({ page }) => {
+    await copy(page, A, 'S7d g30 pick')
+    const name = row(page, 'grist', GRAIN).locator('input[data-testid$="-name"]')
+    const id = (await name.getAttribute('data-testid'))!
+    const input = page.getByTestId(id)
+    const lineUrl = new RegExp(`/api/recipe_versions/\\d+/lines/${id.split('-')[1]}$`)
+    const pick = async (text: string) => {
+      await input.click()
+      await input.press('ControlOrMeta+a')
+      await input.pressSequentially(text, { delay: 20 })
+      await expect(page.getByTestId(`${id}-option`).first()).toContainText(text)
+      await input.press('Enter')
+    }
+
+    // Slow: the pick shows while it's saving, then stays.
+    let release: () => void = () => {}
+    await page.route(lineUrl, async (route) => {
+      await new Promise<void>((r) => (release = r))
+      await route.continue()
+    })
+    await pick('[SEED] Sample Munich')
+    await expect(page.getByTestId('recipe-save-state')).toContainText('Saving')
+    await expect(input).toHaveValue('[SEED] Sample Munich')
+    await expect(input).toHaveAttribute('data-pending', 'saving')
+    release()
+    await saved(page)
+    await expect(input).toHaveValue('[SEED] Sample Munich')
+    await expect(input).not.toHaveAttribute('data-pending', /./)
+    await page.unroute(lineUrl)
+
+    // Blocked: the pick stays, marked, until Retry stores it.
+    await page.route(lineUrl, (route) => route.abort())
+    await pick('[SEED] Sample Pilsner')
+    await expect(page.getByTestId('recipe-save-state')).toContainText('Not saved.')
+    await expect(input).toHaveValue('[SEED] Sample Pilsner')
+    await expect(page.getByTestId(`${id}-error`)).toHaveText('Not saved yet.')
+    await page.unroute(lineUrl)
+    await page.getByTestId('recipe-save-retry').click()
+    await saved(page)
+    await expect(page.getByTestId(`${id}-error`)).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByTestId(id)).toHaveValue('[SEED] Sample Pilsner')
+  })
+
   test('S7 gaps 19, 20: over 10,000 lb, a salt over 160 oz, and an amount stored as 0 are refused with a sentence', async ({ page }) => {
     await copy(page, A, 'S7 g19 limits')
     const sent = countWrites(page)
@@ -563,6 +607,61 @@ test.describe('inactive', () => {
     } finally {
       const lines = ((await (await (await ownerApi()).get(`/api/recipe_versions/${vid}`)).json()).data as { lines: { id: number }[] }).lines
       for (const id of [lineId, backId]) if (id && lines.some((l) => l.id === id)) await apiWrite(vid, 'delete', `/lines/${id}`)
+    }
+  })
+  test('S7d gap 31: two removals share one Undo bar and come back in their places; an inactive line too; each stays undoable for its own 10 s', async ({ page }) => {
+    test.setTimeout(180_000)
+    const product = await makeProduct('S7d g31 malt')
+    const c = await copy(page, A, 'S7d g31 undo')
+    const vid = await draftId(c.id)
+    const v = await apiWrite(vid, 'post', '/lines', { section: 'grist', product_id: product.id, amount_text: '10' })
+    const inactiveId = v!.lines.filter((l) => l.section === 'grist').map((l) => l.id).sort((a, b) => b - a)[0]
+    const off = await (await apiAs('owner')).patch(`/api/ingredient_products/${product.id}`, { data: { active: false, lock_version: (product as { lock_version?: number }).lock_version } })
+    expect(off.status(), await off.text()).toBe(200)
+    const names = () => page.locator('input[data-testid^="grist-"][data-testid$="-name"]:not([data-testid="grist-new-name"])').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))
+    const ids = async () => (await page.locator('[data-testid^="grid-grist-row-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!))).map((t) => Number(t.split('-').pop()))
+    const removeAt = async (i: number) => {
+      await page.getByTestId(`grid-grist-remove-${(await ids())[i]}`).click()
+      await saved(page)
+    }
+    try {
+      await page.reload()
+      await expect(page.getByTestId(`grist-${inactiveId}-inactive`)).toHaveText('inactive')
+      const before = await names()
+      expect(before.length).toBeGreaterThanOrEqual(3)
+
+      // Two active lines (the first and, after it, the new first).
+      await removeAt(0)
+      await removeAt(0)
+      await expect(page.getByTestId('recipe-undo-bar')).toContainText('Removed 2 lines')
+      await page.getByTestId('recipe-undo').click()
+      await saved(page)
+      await expect(page.getByTestId('recipe-error')).toHaveCount(0)
+      await expect.poll(names).toEqual(before)
+
+      // An active line and the inactive one (last).
+      await removeAt(0)
+      await removeAt(before.length - 2)
+      await expect(page.getByTestId('recipe-undo-bar')).toContainText('Removed 2 lines')
+      await page.getByTestId('recipe-undo').click()
+      await saved(page)
+      await expect(page.getByTestId('recipe-error')).toHaveCount(0)
+      await expect.poll(names).toEqual(before)
+      await expect(page.locator('[data-testid^="grist-"][data-testid$="-inactive"]')).toHaveCount(1)
+
+      // Each removal's own 10 s: the first goes off the bar, the second stays.
+      await removeAt(0)
+      await page.waitForTimeout(6_000)
+      const second = (await names())[0]
+      await removeAt(0)
+      await page.waitForTimeout(5_000)
+      await expect(page.getByTestId('recipe-undo-bar')).toHaveText(new RegExp(`Removed ${second.replace(/[[\]]/g, '\\$&')}`))
+      await page.getByTestId('recipe-undo').click()
+      await saved(page)
+      await expect.poll(names).toEqual(before.slice(1))
+    } finally {
+      const lines = ((await (await (await ownerApi()).get(`/api/recipe_versions/${vid}`)).json()).data as { lines: { id: number; product?: { id: number } | null }[] }).lines
+      for (const l of lines) if (l.product?.id === product.id) await apiWrite(vid, 'delete', `/lines/${l.id}`)
     }
   })
 })
