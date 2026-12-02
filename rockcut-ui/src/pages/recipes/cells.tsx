@@ -330,18 +330,28 @@ export function PickerCell({ value, options, onPick, testId, label, placeholder 
   // puts the name back, selected, so the next key starts fresh.
   const [typed, setTyped] = useState<string | null>(null)
   const empty = !value
-  return (
+  // Stop 7d (gap 30): a line's pick that hasn't saved (its cell entry's text
+  // is the option's key) shows at once, while Saving, after a failure ("Not
+  // saved yet.", Retry sends it) and when refused (the API's sentence).
+  const cells = useContext(CellContext)
+  const pending = value ? cells.get(testId) : undefined
+  const shown = (pending && options.find((o) => o.key === pending.text)) || value
+  const error = pending?.status === 'refused' ? (pending.error ?? null) : null
+  const notSaved = !error && !!pending && cells.failed
+  const picker = (
     <Autocomplete
       size="small"
       options={options}
-      value={value}
+      value={shown}
       filterOptions={filterPicks}
-      inputValue={typed ?? value?.label ?? ''}
+      inputValue={typed ?? shown?.label ?? ''}
       // A line's name comes back when MUI resets the box (a pick, leaving it).
       onInputChange={(_, v, reason) => setTyped(!empty && reason === 'reset' ? null : v)}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return
         setTyped(null)
+        // A refused pick: Esc puts the stored product back.
+        if (pending?.status === 'refused') cells.drop(testId)
         const input = e.target as HTMLInputElement
         if (!empty && input instanceof HTMLInputElement) requestAnimationFrame(() => input.select())
       }}
@@ -353,7 +363,7 @@ export function PickerCell({ value, options, onPick, testId, label, placeholder 
       getOptionKey={(o) => o.key}
       isOptionEqualToValue={(a, b) => a.key === b.key}
       onChange={(_, o) => {
-        if (o && o.key !== value?.key) onPick(o)
+        if (o && o.key !== shown?.key) onPick(o)
       }}
       disableClearable={!!value}
       autoHighlight
@@ -363,7 +373,8 @@ export function PickerCell({ value, options, onPick, testId, label, placeholder 
           {...params}
           placeholder={placeholder}
           sx={cellSx}
-          slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': label, 'data-testid': testId } }}
+          error={!!error}
+          slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': label, 'aria-invalid': !!error, 'data-testid': testId, 'data-pending': pending ? pending.status : undefined } }}
         />
       )}
       renderOption={(props, o) => {
@@ -382,6 +393,15 @@ export function PickerCell({ value, options, onPick, testId, label, placeholder 
         )
       }}
     />
+  )
+  if (!error && !notSaved) return picker
+  return (
+    <Box>
+      {picker}
+      <Typography variant="caption" color="error" sx={{ display: 'block', px: 0.75, whiteSpace: 'normal', lineHeight: 1.2 }} data-testid={`${testId}-error`}>
+        {error ?? NOT_SAVED}
+      </Typography>
+    </Box>
   )
 }
 

@@ -58,6 +58,9 @@ const GOLD = '#b8860b'
 
 const omit = <T,>(o: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key))
 
+/** ✕ removes a line, with Undo for 10 s. */
+const UNDO_MS = 10_000
+
 export default function RecipeEditorPage() {
   const { id, vid } = useParams<{ id: string; vid?: string }>()
   const recipeQ = useQuery({
@@ -106,7 +109,9 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
   const [barError, setBarError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [scale, setScale] = useState<null | { from: number; to: number; ratio: number }>(null)
-  const [undo, setUndo] = useState<null | { line: Line; order: number[] }>(null)
+  // Stop 7d (gap 31): every removal is undoable for its own 10 s; those
+  // still undoable share one Undo bar, and Undo brings them all back.
+  const [removed, setRemoved] = useState<{ line: Line; order: number[]; until: number }[]>([])
   const draftRef = useRef(draft)
   draftRef.current = draft
 
@@ -200,13 +205,21 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
   const remove = (line: Line) => {
     const order = draft.lines.filter((l) => l.section === line.section).map((l) => l.id)
     commit(draftCalls.removeLine(vid, line.id))
-    setUndo({ line, order })
+    const now = Date.now()
+    setRemoved((r) => [...r.filter((x) => x.until > now), { line, order, until: now + UNDO_MS }])
   }
 
   const restore = () => {
-    if (!undo) return
-    const { line, order } = undo
-    setUndo(null)
+    const now = Date.now()
+    const lines = removed.filter((x) => x.until > now)
+    setRemoved([])
+    // Newest first, so each line's order (taken when it was removed) holds
+    // the ones put back before it, by their new ids.
+    const fresh = new Map<number, number>()
+    for (const r of [...lines].reverse()) restoreOne(r.line, r.order, fresh)
+  }
+
+  const restoreOne = (line: Line, order: number[], fresh: Map<number, number>) => {
     // Stop 7b (gap 24): the line comes back as it was (an inactive product
     // too). If it's refused anyway, the page says why and nothing is kept for
     // a Retry that would only send it again.
@@ -234,21 +247,25 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
           pitch_rate: line.pitch_rate,
           preferred_lot_id: line.preferred_lot_id,
         })(lock)
-        const known = new Set(order)
-        const fresh = added.lines.find((l) => l.section === line.section && !known.has(l.id))
+        const now = (i: number) => fresh.get(i) ?? i
+        const known = new Set(order.map(now))
+        const back = added.lines.find((l) => l.section === line.section && !known.has(l.id))
         const present = new Set(added.lines.filter((l) => l.section === line.section).map((l) => l.id))
-        if (!fresh) return added
-        const ids = order.map((i) => (i === line.id ? fresh.id : i)).filter((i) => present.has(i))
+        if (!back) return added
+        fresh.set(line.id, back.id)
+        const ids = order.map(now).filter((i) => present.has(i))
         return draftCalls.orderLines(vid, line.section, ids)(added.lock_version)
       },
     })
   }
 
   useEffect(() => {
-    if (!undo) return
-    const t = setTimeout(() => setUndo(null), 10_000)
+    if (removed.length === 0) return
+    // Each removal leaves the bar at its own deadline.
+    const next = Math.min(...removed.map((x) => x.until))
+    const t = setTimeout(() => setRemoved((r) => r.filter((x) => x.until > Date.now())), Math.max(0, next - Date.now()))
     return () => clearTimeout(t)
-  }, [undo])
+  }, [removed])
 
   const doScale = () => {
     if (!scale) return
@@ -664,8 +681,8 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
       </CellContext.Provider>
 
       <Snackbar
-        open={!!undo}
-        message={undo ? `Removed ${lineLabel(undo.line)}` : ''}
+        open={removed.length > 0}
+        message={removed.length === 1 ? `Removed ${lineLabel(removed[0].line)}` : removed.length > 1 ? `Removed ${removed.length} lines` : ''}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
         action={
           <Button color="inherit" size="small" onClick={restore} data-testid="recipe-undo">
