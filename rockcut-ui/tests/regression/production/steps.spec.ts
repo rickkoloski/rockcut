@@ -53,8 +53,16 @@ test('P26: "Move only FDH" past the ramp warns; after Apply the "Steps out of or
   await dragBy(page, dot(page, stepOf(b, 'FDH').id), 6)
   await page.getByTestId('move-only').check()
   await expect(page.getByTestId('move-only-warning')).toHaveText('Some of them would then come before the step they follow. They’ll be flagged.')
+  // D68 Stop 0: Apply closes the prompt, then posts the move; the flags are
+  // read once that answer is in (the prompt closing isn't the save).
+  const moved = page.waitForResponse((r) => {
+    if (r.request().method() !== 'POST' || !r.url().endsWith('/steps/move')) return false
+    return !(r.request().postDataJSON() as { preview?: boolean }).preview
+  })
   await page.getByTestId('move-apply').click()
   await expect(page.getByTestId('move-prompt')).toBeHidden()
+  expect((await moved).status()).toBe(200)
+  await expect(snack(page)).toContainText('FDH moved 6 days later')
   const flags = (await schedule()).flags.filter((f) => f.kind === 'out_of_order' && f.batch_ids.includes(b.id))
   expect(flags.map((f) => f.message)).toContain(`${b.label}: Set temp - 58° is before FDH, the step it follows.`)
   expect(stepOf(await batchOf(b.id), 'Set temp - 58°').due_on).toBe(stepOf(b, 'Set temp - 58°').due_on)

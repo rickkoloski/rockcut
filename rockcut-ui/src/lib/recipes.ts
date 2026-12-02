@@ -1,0 +1,473 @@
+// D68 Stop 3: recipes as the API answers them (`RockcutApiWeb.RecipeJSON`),
+// their calls, and the editor's sections. Every number shown comes from
+// `calc` (spec §6.6); the editor does no math but the amount preview.
+
+import api from './api'
+
+export interface Ref {
+  id: number
+  label: string
+  /** Stop 7c (gap 28): a base in another recipe (a copied recipe's) names it. */
+  recipe?: { id: number; name: string }
+}
+
+export interface Person {
+  id: number
+  name: string
+}
+
+export interface RecipeListItem {
+  id: number
+  name: string
+  status: 'in_use' | 'retired'
+  position: number
+  brand: { id: number; name: string }
+  in_use: Ref | null
+  drafts: number
+  last_changed_at: string
+}
+
+export interface DraftRef {
+  id: number
+  name: string
+  based_on: Ref | null
+  based_on_published: Ref | null
+  lock_version: number
+  updated_at: string
+  updated_by: Person | null
+}
+
+export interface PublishedRef {
+  id: number
+  label: string
+  major: number
+  minor: number
+  published_at: string
+  published_by: Person | null
+}
+
+export interface Recipe {
+  id: number
+  name: string
+  status: 'in_use' | 'retired'
+  position: number
+  brand: { id: number; name: string }
+  in_use: Ref | null
+  drafts: DraftRef[]
+  published: PublishedRef[]
+}
+
+export type Section = 'grist' | 'sugar' | 'hop_brew_day' | 'hop_dry' | 'process_aid' | 'spice' | 'yeast'
+
+export interface LineStats {
+  maker: string | null
+  extract_pct: number | null
+  lovibond: number | null
+  lintner: string | null
+  alpha_pct: number | null
+  brix: number | null
+  brix_typical: boolean
+  kind: 'sugar' | 'fruit' | null
+  ferm_temp_f: { low: string | null; high: string | null } | null
+  lots: (string | null)[] | null
+  short: boolean
+  preference: 'used' | 'used_up' | null
+}
+
+export interface Line {
+  id: number
+  section: Section
+  position: number
+  product: { id: number; name: string; short_name: string | null; unit: string; unit_label: string; form: string | null; ingredient_id: number } | null
+  ingredient: { id: number; name: string } | null
+  form: string | null
+  amount: string | null
+  unit: string | null
+  amount_text: string | null
+  use: string | null
+  minutes: string | null
+  day: number | null
+  note: string | null
+  bittering: boolean
+  auto: boolean
+  pitch_rate: string | null
+  preferred_lot_id: number | null
+  /** Stop 7 gap 18: its product (or hop variety + form) is no longer active. */
+  inactive?: boolean
+  stats: LineStats
+}
+
+export interface Step {
+  id: number
+  type: 'infusion_rest' | 'mash_step' | 'vorlauf' | 'lauter' | 'boil' | 'whirlpool' | 'hop_stand'
+  position: number
+  temp_f: string | null
+  minutes: string | null
+  note: string | null
+  kept: boolean
+}
+
+export interface Salt {
+  id: number
+  ingredient: { id: number; name: string }
+  mash_oz: string
+  lauter_oz: string
+  kettle_oz: string
+}
+
+export type Equation = 'rc_2026' | 'tinseth' | 'modified_tinseth'
+
+export interface Ibus {
+  rc_2026: number
+  tinseth: number
+  modified_tinseth: number
+}
+
+export interface CalcLine {
+  id: number
+  section: Section
+  lb: number | null
+  extract_lb: number | null
+  ibu: Ibus | null
+  alpha_pct: number | null
+  auto_amount: number | null
+  notes: string[]
+}
+
+export interface Calc {
+  volumes: {
+    target_yield: number
+    wort_to_fermenter: number
+    water_to_fermenter: number
+    knockout: number
+    shrinkage: number
+    end_of_boil: number
+    preboil: number
+    evaporation_bbl_per_hr: number
+  }
+  gravity: { og: number; eog: number; fg: number | null; preboil: number; og_kettle: number }
+  attenuation_pct: number | null
+  abv: number | null
+  ibu: Ibus & { equation: Equation; default: number }
+  srm: number
+  ions: Record<string, number>
+  yeast: { pitch_rate: number; slurry_lb: number }
+  knockout_temp_f: number | null
+  whirlpool_rest_min: number
+  hop_stand_rest_min: number
+  /** Where a value the version doesn't set comes from ("brand", "Ale", "settings"); null when it sets it. */
+  inherited?: { knockout_temp_f: string | null; whirlpool_min: string | null; hop_stand_min: string | null }
+  hop_stand: boolean
+  bittering: {
+    line_id: number
+    target: number | null
+    tolerance: number
+    equation: Equation
+    current_lb: number | null
+    suggested_lb: number | null
+    status: 'within' | 'suggest' | 'still_over' | 'no_target' | 'no_alpha'
+  } | null
+  targets: { ibu: number | null; abv: number | null; srm: number | null; off: ('ibu' | 'abv' | 'srm')[] }
+  lines: CalcLine[]
+}
+
+export interface Version {
+  id: number
+  recipe: {
+    id: number
+    name: string
+    status: string
+    brand: {
+      id: number
+      name: string
+      target_ibu: string | null
+      target_abv: string | null
+      target_srm: string | null
+      attenuation_low_pct: string | null
+      attenuation_typical_pct: string | null
+      attenuation_high_pct: string | null
+      knockout_temp_f: string | null
+      category: { id: number; name: string } | null
+    }
+  }
+  status: 'draft' | 'published'
+  label: string
+  name: string | null
+  major: number | null
+  minor: number | null
+  based_on: Ref | null
+  based_on_published: Ref | null
+  latest_published: Ref | null
+  lock_version: number
+  target_yield_bbl: string
+  fermenter_loss_bbl: string
+  water_to_fermenter_bbl: string
+  kettle_loss_bbl: string
+  mash_efficiency_pct: string
+  boil_min: number
+  ferm_temp_f: string | null
+  knockout_temp_f: string | null
+  whirlpool_min: number | null
+  hop_stand_min: number | null
+  notes: string | null
+  published_at: string | null
+  published_by: Person | null
+  updated_at: string
+  updated_by: Person | null
+  lines: Line[]
+  steps: Step[]
+  salts: Salt[]
+  calc: Calc
+}
+
+export const EQUATIONS: { value: Equation; label: string }[] = [
+  { value: 'rc_2026', label: 'RC 2026' },
+  { value: 'tinseth', label: 'Tinseth' },
+  { value: 'modified_tinseth', label: 'Modified Tinseth' },
+]
+
+export const equationLabel = (e: Equation) => EQUATIONS.find((x) => x.value === e)?.label ?? e
+
+/** §4.1 lead decisions 2: "Based on 1.0; 1.1 has been published since", or null when current. */
+export function staleBase(v: Pick<Version, 'status' | 'based_on_published' | 'latest_published'>): string | null {
+  if (v.status !== 'draft' || !v.based_on_published || !v.latest_published) return null
+  // Stop 7c (gap 28): a copy's base is another recipe's; only this recipe's versions count.
+  const from = v.based_on_published.recipe
+  if (from) return `Copied from ${from.name} ${v.based_on_published.label}; this recipe's ${v.latest_published.label} has been published since`
+  if (v.based_on_published.id === v.latest_published.id) return null
+  return `Based on ${v.based_on_published.label}; ${v.latest_published.label} has been published since`
+}
+
+/**
+ * Stop 7 gap 15: "based on 1.0", or for a draft copied from a draft,
+ * `based on "Citra short" (from 1.0)`; empty without a base. Stop 7c (gap
+ * 28): a base in another recipe names it: `based on "Trail Pale" 1.0`.
+ */
+export function basedOnText(
+  basedOn: string | null | undefined,
+  fromDraft: boolean,
+  published: string | null | undefined,
+  recipes: { basedOn?: string | null; published?: string | null } = {},
+): string {
+  if (!basedOn) return ''
+  const named = (label: string, recipe: string | null | undefined, quote: boolean) => `${recipe ? `"${recipe}" ` : ''}${quote ? `"${label}"` : label}`
+  if (!fromDraft) return `based on ${named(basedOn, recipes.basedOn, false)}`
+  const base = `based on ${named(basedOn, recipes.basedOn, true)}`
+  return published ? `${base} (from ${named(published, recipes.published, false)})` : base
+}
+
+/** A version or draft ref's base as `basedOnText` words it (a ref's label is a draft's name or "x.y"). */
+export function refBasedOn(v: { based_on: Ref | null; based_on_published: Ref | null }): string {
+  if (!v.based_on) return ''
+  // A published base is its own nearest published version; a draft base isn't.
+  const fromDraft = !v.based_on_published || v.based_on.id !== v.based_on_published.id
+  return basedOnText(v.based_on.label, fromDraft, v.based_on_published?.label, { basedOn: v.based_on.recipe?.name, published: v.based_on_published?.recipe?.name })
+}
+
+/** §6.4: the numbers a publish takes now, from the latest published x.y ("1.0" → ["1.1", "2.0"]). */
+export function nextNumbers(latest: Ref | null): { minor: string; major: string } {
+  if (!latest) return { minor: '1.0', major: '1.0' }
+  const [major, minor] = latest.label.split('.').map(Number)
+  return { minor: `${major}.${minor + 1}`, major: `${major + 1}.0` }
+}
+
+/** The first "Draft n" no draft has (the API's default too). */
+export function nextDraftName(drafts: { name: string }[]): string {
+  const names = new Set(drafts.map((d) => d.name.toLowerCase()))
+  let n = 1
+  while (names.has(`draft ${n}`)) n += 1
+  return `Draft ${n}`
+}
+
+// ── Calls ──
+
+const versionPath = (id: number) => `/api/recipe_versions/${id}`
+
+export async function getVersion(id: number): Promise<Version> {
+  return (await api.get<{ data: Version }>(versionPath(id))).data.data
+}
+
+/** A draft write: answers the whole draft (409 carries the current one). */
+export type DraftCall = (lockVersion: number) => Promise<Version>
+
+const write =
+  (method: 'patch' | 'post' | 'put' | 'delete', path: string, body: Record<string, unknown> = {}): DraftCall =>
+  async (lock) => {
+    const data = { ...body, lock_version: lock }
+    const res =
+      method === 'delete' ? await api.delete<{ data: Version }>(path, { data }) : await api[method]<{ data: Version }>(path, data)
+    return res.data.data
+  }
+
+export const draftCalls = {
+  values: (id: number, attrs: Record<string, unknown>) => write('patch', versionPath(id), attrs),
+  addLine: (id: number, attrs: Record<string, unknown>) => write('post', `${versionPath(id)}/lines`, attrs),
+  updateLine: (id: number, lineId: number, attrs: Record<string, unknown>) => write('patch', `${versionPath(id)}/lines/${lineId}`, attrs),
+  removeLine: (id: number, lineId: number) => write('delete', `${versionPath(id)}/lines/${lineId}`),
+  orderLines: (id: number, section: Section, ids: number[]) => write('put', `${versionPath(id)}/lines/order`, { section, ids }),
+  addStep: (id: number, attrs: Record<string, unknown>) => write('post', `${versionPath(id)}/steps`, attrs),
+  updateStep: (id: number, stepId: number, attrs: Record<string, unknown>) => write('patch', `${versionPath(id)}/steps/${stepId}`, attrs),
+  removeStep: (id: number, stepId: number) => write('delete', `${versionPath(id)}/steps/${stepId}`),
+  orderSteps: (id: number, ids: number[]) => write('put', `${versionPath(id)}/steps/order`, { ids }),
+  salts: (id: number, salts: Record<string, unknown>[]) => write('put', `${versionPath(id)}/salts`, { salts }),
+}
+
+export async function publish(id: number, kind: 'minor' | 'major', lockVersion: number): Promise<Version> {
+  return (await api.post<{ data: Version }>(`${versionPath(id)}/publish`, { kind, lock_version: lockVersion })).data.data
+}
+
+export async function newDraft(fromId: number, name: string): Promise<Version> {
+  return (await api.post<{ data: Version }>(`${versionPath(fromId)}/drafts`, { name })).data.data
+}
+
+/** Stop 7 gap 16: retire a recipe, or put it back in use. */
+export async function setRecipeStatus(id: number, status: 'in_use' | 'retired'): Promise<Recipe> {
+  return (await api.patch<{ data: Recipe }>(`/api/recipes/${id}`, { status })).data.data
+}
+
+export async function discardDraft(id: number, lockVersion: number): Promise<void> {
+  await api.delete(versionPath(id), { data: { lock_version: lockVersion } })
+}
+
+// ── Sections (§2.13) ──
+
+export const SECTIONS: { key: Section; title: string }[] = [
+  { key: 'grist', title: 'Grist' },
+  { key: 'sugar', title: 'Sugar and fruit' },
+  { key: 'hop_brew_day', title: 'Hops, brew day' },
+  { key: 'hop_dry', title: 'Hops, dry hop' },
+  { key: 'process_aid', title: 'Process aids' },
+  { key: 'spice', title: 'Spices' },
+  { key: 'yeast', title: 'Yeast' },
+]
+
+export const USES: Record<Section, { value: string; label: string }[]> = {
+  grist: [{ value: 'mash', label: 'Mash' }],
+  sugar: [
+    { value: 'kettle', label: 'Kettle' },
+    { value: 'flame_out', label: 'Flame out' },
+    { value: 'whirlpool', label: 'Whirlpool' },
+    { value: 'fermenter', label: 'Fermenter' },
+  ],
+  hop_brew_day: [
+    { value: 'boil', label: 'Boil' },
+    { value: 'whirlpool', label: 'Whirlpool' },
+    { value: 'hop_stand', label: 'Hop stand' },
+  ],
+  hop_dry: [],
+  process_aid: [
+    { value: 'mash', label: 'Mash' },
+    { value: 'kettle', label: 'Kettle' },
+    { value: 'whirlpool', label: 'Whirlpool' },
+    { value: 'fermenter', label: 'Fermenter' },
+  ],
+  spice: [
+    { value: 'mash', label: 'Mash' },
+    { value: 'kettle', label: 'Kettle' },
+    { value: 'flame_out', label: 'Flame out' },
+    { value: 'whirlpool', label: 'Whirlpool' },
+    { value: 'fermenter', label: 'Fermenter' },
+  ],
+  yeast: [],
+}
+
+/** A new line's first use (§6.3 defaults). */
+export const DEFAULT_USE: Partial<Record<Section, string>> = {
+  grist: 'mash',
+  sugar: 'kettle',
+  hop_brew_day: 'boil',
+  process_aid: 'kettle',
+  spice: 'kettle',
+  yeast: 'pitch',
+}
+
+export const STEP_TYPES: { value: Step['type']; label: string }[] = [
+  { value: 'infusion_rest', label: 'Infusion rest' },
+  { value: 'mash_step', label: 'Mash Step' },
+  { value: 'vorlauf', label: 'Vorlauf' },
+  { value: 'lauter', label: 'Lauter' },
+]
+
+export const stepLabel = (t: Step['type']) =>
+  ({ infusion_rest: 'Infusion rest', mash_step: 'Mash Step', vorlauf: 'Vorlauf', lauter: 'Lauter', boil: 'Boil', whirlpool: 'Whirlpool', hop_stand: 'Hop stand' })[t]
+
+// §5.5: the ions, in the order the screens show them.
+export const IONS: [string, string][] = [
+  ['ca', 'Ca'],
+  ['mg', 'Mg'],
+  ['na', 'Na'],
+  ['co3', 'CO₃'],
+  ['hco3', 'HCO₃'],
+  ['so4', 'SO₄'],
+  ['cl', 'Cl'],
+]
+
+/** Water's folded summary (§2.14): the ppm calc gives. */
+export const ionSummary = (v: Version) => `ppm: ${IONS.map(([k, l]) => `${l} ${Math.round(v.calc.ions[k] ?? 0)}`).join(' · ')}`
+
+/**
+ * A refusal as the recipe screens say it: the API's sentences are whole
+ * ("This recipe already has a draft with that name"), so the first one is
+ * shown without its field name; anything else as `parseApiError` says it.
+ */
+export function recipeError(err: unknown, fallback: (e: unknown) => string): string {
+  const errors = (err as { response?: { data?: { errors?: Record<string, unknown> } } }).response?.data?.errors
+  if (errors && typeof errors === 'object') {
+    for (const value of Object.values(errors)) {
+      if (Array.isArray(value) && typeof value[0] === 'string' && /^[A-Z]/.test(value[0])) return value[0]
+    }
+    // Stop 7 gap 4: a field's own words ("must be between 0 and 600") as a
+    // plain sentence ("Minutes must be between 0 and 600."), never "minutes: …".
+    for (const [field, value] of Object.entries(errors)) {
+      if (Array.isArray(value) && typeof value[0] === 'string') return `${fieldName(field)} ${value[0].replace(/\.$/, '')}.`
+    }
+  }
+  return fallback(err)
+}
+
+const FIELD_NAMES: Record<string, string> = { amount_text: 'The amount', temp_f: 'The temperature', pitch_rate: 'The pitch rate', mash_oz: 'The mash amount', lauter_oz: 'The lauter amount', kettle_oz: 'The kettle amount' }
+
+function fieldName(field: string): string {
+  const words = FIELD_NAMES[field] ?? field.replace(/_(bbl|pct|min|f)$/, '').replace(/_/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** D68 §7 (Stop 4): `GET /api/recipe_versions/:id/brew_log?turn=`, already worded and rounded. */
+export interface BrewLog {
+  header: {
+    recipe: string
+    version: string
+    draft: boolean
+    based_on: string | null
+    /** Stop 7 gap 15: the base is a draft; then its nearest published version. */
+    based_on_draft?: boolean
+    based_on_published?: string | null
+    /** Stop 7c (gap 28): that base's recipe, when it's another recipe (a copy's). */
+    based_on_recipe?: string | null
+    based_on_published_recipe?: string | null
+    turn: number
+    yield: string
+    efficiency: string
+    og: string | null
+    eog: string | null
+    ibu: string | null
+    ibu_target: string | null
+    ibu_equation: string
+    srm: string | null
+    srm_target: string | null
+    abv: string | null
+    notes: string | null
+  }
+  salts: { name: string; mash: string | null; lauter: string | null; kettle: string | null }[]
+  water: { ion: string; ppm: string | null }[]
+  grist: { malt: string | null; lot: string | null; lb: string | null; extract: string | null }[]
+  total_grist: string | null
+  additions: { item: string | null; unit: string | null; amount: string | null; when: string }[]
+  hops: { lot: string | null; hop: string; lb: string | null; when: string }[]
+  kettle_fill: number[]
+  steps: { kind: 'time' | 'reading'; label: string; target: string | null; split: boolean }[]
+}
+
+export async function getBrewLog(versionId: number, turn: number): Promise<BrewLog> {
+  return (await api.get<{ data: BrewLog }>(`/api/recipe_versions/${versionId}/brew_log`, { params: { turn } })).data.data
+}

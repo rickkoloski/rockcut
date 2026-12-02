@@ -50,7 +50,13 @@ defmodule RockcutApi.Production.UndoCipsTest do
   end
 
   defp plan!(template, brew_on, tank_ids, brand \\ "Galactic") do
-    brand = Repo.get_by(Brand, name: brand) || Repo.insert!(%Brand{name: brand, status: "active"})
+    brand =
+      Repo.get_by(Brand, name: brand) ||
+        Repo.insert!(%Brand{
+          category_id: RockcutApi.Brewing.ale_id(),
+          name: brand,
+          status: "active"
+        })
 
     {:ok, {batch, _}} =
       Batches.plan(%{

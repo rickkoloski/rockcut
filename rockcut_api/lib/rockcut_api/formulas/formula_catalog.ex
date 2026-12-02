@@ -26,8 +26,8 @@ defmodule RockcutApi.Formulas.FormulaCatalog do
     },
     %{
       name: "est_ibu",
-      description: "Estimated IBU for a recipe using the Tinseth formula",
-      params: [%{name: "recipe_id", type: :integer, required: true}],
+      description: "Estimated IBU for a recipe version in the Brewery settings' default equation",
+      params: [%{name: "recipe_version_id", type: :integer, required: true}],
       returns: :number,
       handler: &Functions.BrewingCalcs.est_ibu/2,
       limits: %{timeout_ms: 5_000},
@@ -35,8 +35,8 @@ defmodule RockcutApi.Formulas.FormulaCatalog do
     },
     %{
       name: "est_og",
-      description: "Estimated original gravity for a recipe from the grain bill",
-      params: [%{name: "recipe_id", type: :integer, required: true}],
+      description: "Estimated original gravity (°P) for a recipe version",
+      params: [%{name: "recipe_version_id", type: :integer, required: true}],
       returns: :number,
       handler: &Functions.BrewingCalcs.est_og/2,
       limits: %{timeout_ms: 5_000},

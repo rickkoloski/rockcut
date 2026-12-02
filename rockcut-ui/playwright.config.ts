@@ -27,7 +27,7 @@ export default defineConfig({
     {
       name: 'chromium',
       testMatch: /.*\.spec\.ts/,
-      testIgnore: [/beer-board-replace\.spec\.ts/, /task-board-.*\.spec\.ts/, /pwa-update\//, /regression\/production\//, /regression\/ideas\//, /regression\/owners\//, /regression\/d58\//, /regression\/timeoff\//, /regression\/ingredients\//],
+      testIgnore: [/beer-board-replace\.spec\.ts/, /task-board-.*\.spec\.ts/, /pwa-update\//, /regression\/production\//, /regression\/ideas\//, /regression\/owners\//, /regression\/d58\//, /regression\/timeoff\//, /regression\/ingredients\//, /regression\/recipes\//],
       dependencies: ['setup'],
       use: { ...devices['Desktop Chrome'] },
     },
@@ -108,6 +108,18 @@ export default defineConfig({
     },
     // D37: Import → Replace clears the whole shared board, so those specs run
     // alone: one worker, after every other spec has finished.
+    {
+      // D68 Stop 3: the recipe editor. One at a time, after `ingredients`:
+      // the specs change the shared Brewery settings (the IBU equation),
+      // Ale's knockout and the [SEED] brands' targets (each put back after),
+      // which `ingredients`' settings spec (d63-stop-3) reads. They change no
+      // lot. Run alone with --no-deps.
+      name: 'recipes',
+      testMatch: /regression\/recipes\/.*\.spec\.ts/,
+      dependencies: ['setup', 'ingredients'],
+      workers: 1,
+      use: { ...devices['Desktop Chrome'] },
+    },
     {
       name: 'board-replace',
       testMatch: /beer-board-replace\.spec\.ts/,

@@ -7,6 +7,7 @@ import PageHeader from '../../components/PageHeader'
 import parseApiError from '../../lib/parseApiError'
 import { SETTING_GROUPS, fieldShown, fieldText, lastChanged, type BrewerySettingsReply } from '../../lib/brewerySettings'
 import BrewerySettingsDialog from './BrewerySettingsDialog'
+import AleLagerSection from './AleLagerSection'
 import { BREWERY_SETTINGS_KEY } from './brewerySettingsKey'
 
 /**
@@ -39,7 +40,6 @@ export default function BrewerySettingsPage() {
       />
       <Box sx={{ mb: 2 }} data-testid="brewery-settings-notes">
         <Typography sx={{ fontWeight: 600 }}>Used by recipes.</Typography>
-        <Typography color="text.secondary">Recipes start using these in an upcoming release.</Typography>
       </Box>
       {!settings ? (
         error ? (
@@ -74,6 +74,7 @@ export default function BrewerySettingsPage() {
                 ))}
               </Paper>
             ))}
+            <AleLagerSection canManage={!!reply?.can_manage} />
           </Box>
         </>
       )}

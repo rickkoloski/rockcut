@@ -14,9 +14,6 @@ defmodule RockcutApiWeb.BrewingRangesControllerTest do
     conn = put_req_header(conn, "authorization", "Bearer #{session_token_fixture(owner)}")
 
     {:ok, brand} = Brewing.create_brand(%{name: "[TEST] Ranges Pale"})
-    {:ok, recipe} = Brewing.create_recipe(%{brand_id: brand.id, batch_size: 15})
-    # Recipes are unique per brand and version: the recipe case uses its own brand.
-    {:ok, recipe_brand} = Brewing.create_brand(%{name: "[TEST] Ranges Amber"})
     {:ok, batch} = Brewing.create_batch(%{brand_id: brand.id})
     # D62: a category the catalog doesn't manage, so a lot needs no product
     # (D64: yeast is managed now; a category with no key stands in).
@@ -27,8 +24,6 @@ defmodule RockcutApiWeb.BrewingRangesControllerTest do
     %{
       conn: conn,
       brand: brand,
-      recipe_brand: recipe_brand,
-      recipe: recipe,
       batch: batch,
       hop: hop,
       lot: lot
@@ -44,28 +39,14 @@ defmodule RockcutApiWeb.BrewingRangesControllerTest do
        "must be between 0 and 100"},
       {"/api/batches", Brewing.Batch, ~s("brand_id": #{c.brand.id}), "actual_og", "1.061",
        "must be a specific gravity between 0.950 and 1.200"},
-      {"/api/brew_turns", Brewing.BrewTurn,
-       ~s("batch_id": #{c.batch.id}, "recipe_id": #{c.recipe.id}, "turn_number": 1),
+      {"/api/brew_turns", Brewing.BrewTurn, ~s("batch_id": #{c.batch.id}, "turn_number": 1),
        "actual_efficiency", "73.5", "must be between 0 and 100"},
       {"/api/batch_log_entries", Brewing.BatchLogEntry,
        ~s("batch_id": #{c.batch.id}, "timestamp": "2026-10-28T12:00:00Z", "event_type": "ph_reading"),
        "ph", "5.2", "must be between 0 and 14"},
       {"/api/ingredient_lots", Brewing.IngredientLot,
        ~s("ingredient_id": #{c.hop.id}, "lot_number": "R-2"), "pack_size", "55",
-       "must be more than 0 and at most 10,000"},
-      {"/api/recipes", Brewing.Recipe, ~s("brand_id": #{c.recipe_brand.id}), "batch_size", "15",
-       "must be more than 0 and at most 10,000"},
-      {"/api/recipe_ingredients", Brewing.RecipeIngredient,
-       ~s("recipe_id": #{c.recipe.id}, "lot_id": #{c.lot.id}, "unit": "lb"), "amount", "2.5",
-       "must be more than 0 and at most 1,000,000"},
-      {"/api/mash_steps", Brewing.MashStep,
-       ~s("recipe_id": #{c.recipe.id}, "step_number": 1, "name": "Sacch Rest", "duration": 60),
-       "temperature", "152", "must be between 32 and 212"},
-      {"/api/recipe_process_steps", Brewing.RecipeProcessStep,
-       ~s("recipe_id": #{c.recipe.id}, "step_number": 1, "name": "Crash"), "temperature", "34",
-       "must be between 20 and 212"},
-      {"/api/water_profiles", Brewing.WaterProfile, ~s("recipe_id": #{c.recipe.id}), "sulfate",
-       "150", "must be between 0 and 2,000"}
+       "must be more than 0 and at most 10,000"}
     ]
   end
 

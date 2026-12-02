@@ -513,6 +513,14 @@ defmodule RockcutApi.Authz do
   def can?(%User{} = user, action, :ingredients) when action in [:read, :write],
     do: member_of?(user, "brewery")
 
+  # D68 §9 recipes: any Brewery member, of any role, reads recipes, versions
+  # and the Brew Log, and writes them (drafts, publish, discard, new recipe,
+  # retire, and a brand's recipe fields). Owners pass above; the brewhouse
+  # device reads (`Authz.Device`), never writes. Category knockout defaults
+  # are `:brewery_settings` (`:manage` to change).
+  def can?(%User{} = user, action, :recipes) when action in [:read, :write],
+    do: member_of?(user, "brewery")
+
   # D64 yeast settings (spec §6.5, A7, A13): the Strain Type list (and, from
   # Stop 2, the brinks). Any Brewery member reads it; owners (above) and
   # Brewery managers change it. No device (`Authz.Device` denies by default).

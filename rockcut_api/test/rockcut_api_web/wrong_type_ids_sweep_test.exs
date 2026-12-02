@@ -118,7 +118,7 @@ defmodule RockcutApiWeb.WrongTypeIdsSweepTest do
           shape <- @shapes,
           not (shape == [] and String.ends_with?(key, "ids")),
           result =
-            req(as_token(token), :post, "/api/recipes", %{key => shape, "batch_size" => 15}),
+            req(as_token(token), :post, "/api/batches", %{key => shape}),
           result != {422, %{"errors" => %{key => ["is invalid"]}}},
           do: "#{key}=#{inspect(shape)} → #{inspect(result)}"
 

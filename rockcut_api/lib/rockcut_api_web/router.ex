@@ -210,44 +210,41 @@ defmodule RockcutApiWeb.Router do
     pipe_through [:api, :authenticated, :brewery]
 
     # Ingredient library
-    resources "/ingredient_categories", IngredientCategoryController, except: [:new, :edit]
+    resources "/ingredient_categories", IngredientCategoryController,
+      only: [:create, :update, :delete]
 
     resources "/category_field_definitions", CategoryFieldDefinitionController,
       except: [:new, :edit]
 
-    resources "/ingredients", IngredientController, except: [:new, :edit]
+    resources "/ingredients", IngredientController, only: [:create, :update, :delete]
     # D65 (salts amendment): a Water Salts ingredient's ion values.
-    get "/ingredients/:id/ions", IngredientController, :ions
     put "/ingredients/:id/ions", IngredientController, :put_ions
-    resources "/ingredient_lots", IngredientLotController, except: [:new, :edit]
+    resources "/ingredient_lots", IngredientLotController, only: [:create, :update, :delete]
     # D63 §4.2: which hop lot is used next.
-    get "/hop_use_lists", HopUseListController, :index
     put "/hop_use_lists/order", HopUseListController, :order
 
     # D60 grain catalog and inventory
-    resources "/parties", PartyController, except: [:new, :edit]
-    resources "/ingredient_products", IngredientProductController, except: [:new, :edit]
+    resources "/parties", PartyController, only: [:create, :update, :delete]
+
+    resources "/ingredient_products", IngredientProductController,
+      only: [:create, :update, :delete]
+
     post "/ingredient_products/:id/count", IngredientProductController, :count
-    get "/feature_types", FeatureTypeController, :index
-    resources "/supplier_offers", SupplierOfferController, except: [:new, :edit]
-    get "/supplier_offers/:id/prices", SupplierOfferController, :prices
+    resources "/supplier_offers", SupplierOfferController, only: [:create, :update, :delete]
     post "/supplier_offers/:id/prices", SupplierOfferController, :create_price
-    resources "/inventory_movements", InventoryMovementController, only: [:index, :create]
+    resources "/inventory_movements", InventoryMovementController, only: [:create]
 
     # D63 §6.2: the brewery's settings (the GET is the brewhouse device's too, below).
     put "/brewery_settings", BrewerySettingsController, :update
 
     # D64 yeast: the Strain Type list (yeast settings) and a pitch of purchased yeast
-    resources "/yeast/strain_types", YeastStrainTypeController,
-      only: [:index, :create, :update, :delete]
+    resources "/yeast/strain_types", YeastStrainTypeController, only: [:create, :update, :delete]
 
-    get "/yeast/batches", YeastController, :batches
     # D64 Stop 3: a batch page's Yeast section (spec §6.6)
     get "/yeast/batches/:id", YeastController, :batch
 
     # D64 Stop 2: brinks (settings, stock actions, history) and cell counts
-    resources "/yeast/brinks", YeastBrinkController, only: [:index, :create, :update, :delete]
-    get "/yeast/brinks/:id/history", YeastBrinkController, :history
+    resources "/yeast/brinks", YeastBrinkController, only: [:create, :update, :delete]
     post "/yeast/brinks/:id/pitch", YeastBrinkController, :pitch
     post "/yeast/brinks/:id/dump", YeastBrinkController, :dump
     post "/yeast/brinks/:id/adjust", YeastBrinkController, :adjust
@@ -259,22 +256,33 @@ defmodule RockcutApiWeb.Router do
     post "/ingredient_products/:id/pitch", IngredientProductController, :pitch
 
     # D61 purchasing, malt contracts, reorder and totals
-    get "/contracts/shortfall", ContractController, :shortfall
-    resources "/contracts", ContractController, except: [:new, :edit]
-    resources "/purchase_orders", PurchaseOrderController, except: [:new, :edit, :delete]
+    resources "/contracts", ContractController, only: [:create, :update, :delete]
+    resources "/purchase_orders", PurchaseOrderController, only: [:create, :update]
     post "/purchase_orders/:id/cancel", PurchaseOrderController, :cancel
     post "/purchase_orders/:id/receive", PurchaseOrderController, :receive
-    get "/ingredient_totals/inventory", IngredientTotalsController, :inventory
-    get "/ingredient_totals/orders", IngredientTotalsController, :orders
-    get "/ingredient_reorder", IngredientReorderController, :index
 
-    # Recipe management (D50: the brands list is in the scope below)
+    # Brands (D50: the list is in the scope below). D68 Stop 1: the old
+    # recipe routes are gone; the new ones come in Stop 2.
     resources "/brands", BrandController, except: [:new, :edit, :index]
-    resources "/recipes", RecipeController, except: [:new, :edit]
-    resources "/recipe_ingredients", RecipeIngredientController, except: [:new, :edit]
-    resources "/mash_steps", MashStepController, except: [:new, :edit]
-    resources "/recipe_process_steps", RecipeProcessStepController, except: [:new, :edit]
-    resources "/water_profiles", WaterProfileController, except: [:new, :edit]
+
+    # D68 Stop 2: recipe writes, people only (`Authz` `:recipes` :write).
+    post "/recipes", RecipeController, :create
+    patch "/recipes/:id", RecipeController, :update
+    patch "/recipe_versions/:id", RecipeVersionController, :update
+    delete "/recipe_versions/:id", RecipeVersionController, :delete
+    post "/recipe_versions/:id/drafts", RecipeVersionController, :draft
+    post "/recipe_versions/:id/publish", RecipeVersionController, :publish
+    post "/recipe_versions/:id/lines", RecipeVersionController, :create_line
+    put "/recipe_versions/:id/lines/order", RecipeVersionController, :order_lines
+    patch "/recipe_versions/:id/lines/:line_id", RecipeVersionController, :update_line
+    delete "/recipe_versions/:id/lines/:line_id", RecipeVersionController, :delete_line
+    post "/recipe_versions/:id/steps", RecipeVersionController, :create_step
+    put "/recipe_versions/:id/steps/order", RecipeVersionController, :order_steps
+    patch "/recipe_versions/:id/steps/:step_id", RecipeVersionController, :update_step
+    delete "/recipe_versions/:id/steps/:step_id", RecipeVersionController, :delete_step
+    put "/recipe_versions/:id/salts", RecipeVersionController, :salts
+    # D68 §4.5: a category's knockout default (`:brewery_settings` :manage).
+    patch "/brand_categories/:id", BrandCategoryController, :update
 
     # Batch tracking
     resources "/batches", BatchController, except: [:new, :edit]
@@ -470,6 +478,50 @@ defmodule RockcutApiWeb.Router do
     get "/brands", BrandController, :index
     # D63 §6.2: the brewery's settings, view only there (the PUT is people's).
     get "/brewery_settings", BrewerySettingsController, :show
+
+    # D68 §9: recipes, versions and the Brew Log, view only for the
+    # brewhouse device (`Authz.Device` :read on `:recipes`); the brand
+    # categories as the settings. Every write is in the people-only scope.
+    get "/recipes", RecipeController, :index
+    get "/recipes/:id", RecipeController, :show
+    get "/recipe_versions/:id", RecipeVersionController, :show
+    get "/recipe_versions/:id/brew_log", RecipeVersionController, :brew_log
+    get "/brand_categories", BrandCategoryController, :index
+
+    # D68 Stop 0b (Matt): the brewhouse device sees the Ingredient Library,
+    # view only. Every read here is a Brewery member's too; every write is in
+    # the people-only Brewery scope above (`DeviceGate`). `Authz.Device`
+    # grants `:read` on `:ingredients`, `:contracts` and `:yeast_settings`.
+    get "/ingredient_categories", IngredientCategoryController, :index
+    get "/ingredient_categories/:id", IngredientCategoryController, :show
+    get "/ingredients", IngredientController, :index
+    get "/ingredients/:id", IngredientController, :show
+    get "/ingredients/:id/ions", IngredientController, :ions
+    get "/ingredient_lots", IngredientLotController, :index
+    get "/ingredient_lots/:id", IngredientLotController, :show
+    get "/hop_use_lists", HopUseListController, :index
+    get "/parties", PartyController, :index
+    get "/parties/:id", PartyController, :show
+    get "/ingredient_products", IngredientProductController, :index
+    get "/ingredient_products/:id", IngredientProductController, :show
+    get "/feature_types", FeatureTypeController, :index
+    get "/supplier_offers", SupplierOfferController, :index
+    get "/supplier_offers/:id", SupplierOfferController, :show
+    get "/supplier_offers/:id/prices", SupplierOfferController, :prices
+    get "/inventory_movements", InventoryMovementController, :index
+    get "/yeast/strain_types", YeastStrainTypeController, :index
+    get "/yeast/batches", YeastController, :batches
+    get "/yeast/brinks", YeastBrinkController, :index
+    get "/yeast/brinks/:id/history", YeastBrinkController, :history
+    # D61 purchasing, read only for the device too.
+    get "/contracts/shortfall", ContractController, :shortfall
+    get "/contracts", ContractController, :index
+    get "/contracts/:id", ContractController, :show
+    get "/purchase_orders", PurchaseOrderController, :index
+    get "/purchase_orders/:id", PurchaseOrderController, :show
+    get "/ingredient_totals/inventory", IngredientTotalsController, :inventory
+    get "/ingredient_totals/orders", IngredientTotalsController, :orders
+    get "/ingredient_reorder", IngredientReorderController, :index
   end
 
   # D46 setup changes (tanks, phases, step types, templates): people only

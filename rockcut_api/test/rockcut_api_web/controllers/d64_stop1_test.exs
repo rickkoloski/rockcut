@@ -652,7 +652,8 @@ defmodule RockcutApiWeb.D64Stop1Test do
              ) == "Only yeast is pitched into a batch; record a movement instead"
     end
 
-    test "a bartender and the brewhouse device are refused (403); an owner pitches", c do
+    test "a bartender and the brewhouse device are refused the pitch (403); an owner pitches",
+         c do
       {403, _} = pitch(c, %{}, c.bartender)
       {201, _} = pitch(c, %{}, c.owner)
 
@@ -665,8 +666,9 @@ defmodule RockcutApiWeb.D64Stop1Test do
                "quantity" => "1"
              }).status == 403
 
-      assert call_device(token, :get, "/api/yeast/strain_types").status == 403
-      assert call_device(token, :get, "/api/yeast/batches").status == 403
+      # D68 Stop 0b (Matt): it reads the Strain Types and the batches a pitch names.
+      assert call_device(token, :get, "/api/yeast/strain_types").status == 200
+      assert call_device(token, :get, "/api/yeast/batches").status == 200
     end
 
     test "movements list the batch", c do

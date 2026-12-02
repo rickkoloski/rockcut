@@ -18,10 +18,10 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
     CategoryFieldDefinition,
     Ingredient,
     IngredientCategory,
-    IngredientLot,
-    Recipe,
-    RecipeIngredient
+    IngredientLot
   }
+
+  alias RockcutApi.Recipes.Recipe
 
   alias RockcutApi.Ingredients.{
     CategoryFeatureType,
@@ -54,7 +54,8 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
       from i in Ingredient,
         join: c in IngredientCategory,
         on: c.id == i.category_id,
-        where: c.parent_id == ^grains().id,
+        # D68 Stop 2: not the [SEED] recipes' sample grains.
+        where: c.parent_id == ^grains().id and not like(i.name, "[SEED] Sample %"),
         group_by: c.name,
         select: {c.name, count(i.id)}
     )
@@ -134,11 +135,13 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
     # offer each, the Liquid one with its 7 bbl pitch size.
     # D63 §5: plus Pink Boots '24 (a hop), EKG, four process aids and seven
     # spices (no offers), and the synthetic setup's [SEED] hop's two (none).
-    assert first[Product] == 44 + 27 + 29 + 3 + 11 + 2 + 1 + 1 + 4 + 7 + 2
+    # D68 Stop 2: + 16 products of the [SEED] recipes' samples (6 for A, 10 for B).
+    assert first[Product] == 44 + 27 + 29 + 3 + 11 + 2 + 1 + 1 + 4 + 7 + 2 + 16
     assert first[SupplierOffer] == 44 + 27 + 30 + 3 + 11 + 2 + 1 + 1 + 4
     # Blanks stay blank (21 of them, mostly protein; D63 gave Acidulated and
     # the flaked oats an extract, and SoNature's lime a Brix), so fewer than 44 × 5.
-    assert first[ProductFeatureValue] == 44 * 5 - 21 + 26 * 3 + 6 + 16 + 1
+    # D68 Stop 2: + 21 for the samples (4 grains × 3, Dextrose 2, 6 hops' alpha, Brix).
+    assert first[ProductFeatureValue] == 44 * 5 - 21 + 26 * 3 + 6 + 16 + 1 + 21
 
     # D62: BSG is a hop manufacturer too, and the hop companies both.
     # D65: the sugar and fruit companies.
@@ -381,7 +384,7 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
       })
     end
 
-    # A tagged lot of the reference product, used in a recipe.
+    # A tagged lot of the reference product, preferred by a real recipe's line (D68).
     tagged_lot =
       Repo.insert!(%IngredientLot{
         ingredient_id: two_row.id,
@@ -397,15 +400,18 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
       occurred_on: ~D[2026-11-01]
     })
 
-    brand = Repo.insert!(%Brand{name: "Real brand"})
-    recipe = Repo.insert!(%Recipe{brand_id: brand.id, batch_size: Decimal.new(10)})
+    brand = Repo.insert!(%Brand{category_id: RockcutApi.Brewing.ale_id(), name: "Real brand"})
+    recipe = Repo.insert!(%Recipe{brand_id: brand.id, name: "Real brand"})
+    version = RockcutApi.RecipeFixtures.version!(recipe)
 
-    Repo.insert!(%RecipeIngredient{
-      recipe_id: recipe.id,
-      lot_id: tagged_lot.id,
-      amount: Decimal.new(10),
-      unit: "lb"
-    })
+    line =
+      RockcutApi.RecipeFixtures.line!(version, %{
+        section: "grist",
+        product_id: reference.id,
+        amount: 10,
+        unit: "lb",
+        preferred_lot_id: tagged_lot.id
+      })
 
     {:ok, _} = Synthetic.setup()
 
@@ -416,6 +422,8 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
     refute Repo.get(Party, partner.id)
     refute Repo.get(IngredientLot, tagged_lot.id)
     assert Repo.reload(recipe)
+    # The line stays (its product is real) and loses the preference.
+    assert %{preferred_lot_id: nil} = Repo.reload(line)
     assert Repo.reload(reference)
     assert Repo.exists?(from l in IngredientLot, where: like(l.lot_number, "[SEED]%"))
   end

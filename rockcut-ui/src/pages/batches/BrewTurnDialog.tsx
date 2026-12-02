@@ -1,13 +1,6 @@
 import { useEffect, useState } from 'react';
-import {
-  TextField,
-  Select,
-  MenuItem,
-  FormControl,
-  InputLabel,
-} from '@mui/material';
-import type { BrewTurn, Recipe } from '../../lib/types';
-import { useApiQuery } from '../../hooks/useApiQuery';
+import { TextField } from '@mui/material';
+import type { BrewTurn } from '../../lib/types';
 import { useApiCreate, useApiUpdate } from '../../hooks/useApiMutation';
 import FormDialog from '../../components/FormDialog';
 import parseApiError from '../../lib/parseApiError';
@@ -16,18 +9,12 @@ interface BrewTurnDialogProps {
   open: boolean;
   onClose: () => void;
   batchId: number;
-  brandId: number;
   turn?: BrewTurn;
 }
 
-export default function BrewTurnDialog({ open, onClose, batchId, brandId, turn }: BrewTurnDialogProps) {
-  const { data: recipes = [] } = useApiQuery<Recipe[]>(
-    ['recipes', { brand_id: brandId }],
-    '/api/recipes',
-    { brand_id: brandId },
-  );
-
-  const [recipeId, setRecipeId] = useState<number | ''>('');
+// D68 Stop 1 (lead decisions 2): no Recipe select; a turn's recipe version
+// is chosen on brew day (D66).
+export default function BrewTurnDialog({ open, onClose, batchId, turn }: BrewTurnDialogProps) {
   const [turnNumber, setTurnNumber] = useState('');
   const [brewDate, setBrewDate] = useState('');
   const [actualOg, setActualOg] = useState('');
@@ -39,7 +26,6 @@ export default function BrewTurnDialog({ open, onClose, batchId, brandId, turn }
   useEffect(() => {
     if (open) {
       setError(null);
-      setRecipeId(turn?.recipe_id ?? '');
       setTurnNumber(turn?.turn_number?.toString() ?? '');
       setBrewDate(turn?.brew_date ?? '');
       setActualOg(turn?.actual_og?.toString() ?? '');
@@ -64,7 +50,6 @@ export default function BrewTurnDialog({ open, onClose, batchId, brandId, turn }
     try {
       const payload: Record<string, unknown> = {
         batch_id: batchId,
-        recipe_id: recipeId || null,
         turn_number: turnNumber ? Number(turnNumber) : null,
         brew_date: brewDate || null,
         actual_og: actualOg ? Number(actualOg) : null,
@@ -93,18 +78,6 @@ export default function BrewTurnDialog({ open, onClose, batchId, brandId, turn }
       loading={loading}
       error={error}
     >
-      <FormControl fullWidth margin="dense">
-        <InputLabel>Recipe</InputLabel>
-        <Select
-          value={recipeId}
-          label="Recipe"
-          onChange={(e) => setRecipeId(e.target.value as number)}
-        >
-          {recipes.map((r) => (
-            <MenuItem key={r.id} value={r.id}>v{r.version}</MenuItem>
-          ))}
-        </Select>
-      </FormControl>
       <TextField
         fullWidth
         margin="dense"

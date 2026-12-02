@@ -10,10 +10,12 @@ import { apiAs, expectNoSidewaysScroll, expectPhoneDialogClosed, setQuantityDisp
 
 const API = '/api/brewery_settings'
 const START: Record<string, string> = {
-  boil_temp_f: '202', ibu_equation_hold: 'rc_2026', ibu_equation_print: 'rc_2026', ibu_tolerance: '2', pellet_factor: '1.1',
+  boil_temp_f: '202', ibu_equation: 'modified_tinseth', ibu_tolerance: '2', pellet_factor: '1.1',
   hop_stand_temp_f: '170', hop_stand_cooling_min: '15', hop_stand_whirl_min: '20', hop_stand_rest_min: '20',
   whirlpool_whirl_min: '20', whirlpool_rest_min: '20', evaporation_bbl_per_hr: '0.23', kettle_loss_bbl: '0.21', fermenter_loss_bbl: '0.5',
   whirlfloc_tablets_per_bbl: '2', clarity_ferm_ml_per_plato_bbl: '1.3333', zinc_g_per_bbl: '0.09375', pitch_rate: '1.5',
+  // D68 §4.6
+  mash_rest_min: '45', vorlauf_min: '15', lauter_min: '90', slurry_billion_cells_per_ml: '1', slurry_density_lb_per_gal: '8.8',
   water_ca_ppm: '20', water_mg_ppm: '3', water_na_ppm: '4', water_co3_ppm: '0', water_hco3_ppm: '18', water_so4_ppm: '2', water_cl_ppm: '3',
 }
 
@@ -44,16 +46,19 @@ const as = async (browser: Browser, persona: PersonaKey) => (await browser.newCo
 
 async function expectEveryValue(page: Page) {
   const shown: Record<string, string> = {
-    boil_temp_f: '202 °F', ibu_equation_hold: 'RC 2026', ibu_equation_print: 'RC 2026', ibu_tolerance: '2 IBU', pellet_factor: '1.1',
+    boil_temp_f: '202 °F', ibu_equation: 'Modified Tinseth', ibu_tolerance: '2 IBU', pellet_factor: '1.1',
     hop_stand_temp_f: '170 °F', hop_stand_cooling_min: '15 min', hop_stand_whirl_min: '20 min', hop_stand_rest_min: '20 min',
     whirlpool_whirl_min: '20 min', whirlpool_rest_min: '20 min', evaporation_bbl_per_hr: '0.23 bbl/hr', kettle_loss_bbl: '0.21 bbl', fermenter_loss_bbl: '0.5 bbl',
     whirlfloc_tablets_per_bbl: '2 tablets/bbl', clarity_ferm_ml_per_plato_bbl: '1.3333 mL/°P/bbl', zinc_g_per_bbl: '0.75 g per 8 bbl', pitch_rate: '1.5 M cells/mL/°P',
+    mash_rest_min: '45 min', vorlauf_min: '15 min', lauter_min: '90 min',
+    slurry_billion_cells_per_ml: '1 billion cells/mL', slurry_density_lb_per_gal: '8.8 lb/gal',
     water_ca_ppm: '20 ppm', water_mg_ppm: '3 ppm', water_na_ppm: '4 ppm', water_co3_ppm: '0 ppm', water_hco3_ppm: '18 ppm', water_so4_ppm: '2 ppm', water_cl_ppm: '3 ppm',
   }
   for (const [key, text] of Object.entries(shown)) await expect(value(page, key), key).toHaveText(text)
-  for (const title of ['Boil and hops', 'Volumes', 'Additions', 'Yeast', 'Source water: Estes Summer']) await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+  for (const title of ['Mash', 'Boil and hops', 'Volumes', 'Additions', 'Yeast', 'Source water: Estes Summer']) await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
   await expect(page.getByTestId('brewery-settings-notes')).toContainText('Used by recipes.')
-  await expect(page.getByTestId('brewery-settings-notes')).toContainText('Recipes start using these in an upcoming release.')
+  // D68 Stop 4 carry-in e: the "upcoming release" sentence is gone.
+  await expect(page.getByTestId('brewery-settings-notes')).toHaveText('Used by recipes.')
 }
 
 test.describe('Settings', () => {
@@ -102,17 +107,26 @@ test.describe('Settings', () => {
       await expect(changed(page)).toHaveText(new RegExp(`^Last changed by ${personas.breweryMgr.name} on [A-Z][a-z]{2} \\d{1,2}, \\d{4}$`))
     })
 
-    test('equations, and zinc typed per 8 bbl is stored per bbl', async ({ page }) => {
+    // D68 §4.6: one IBU equation (hold and print), and the new numbers.
+    test('the equation, the slurry density, and zinc typed per 8 bbl is stored per bbl', async ({ page }) => {
       await open(page)
       await edit(page)
-      await page.getByTestId('setting-input-ibu_equation_print').getByRole('combobox').click()
+      await expect(page.getByTestId('setting-input-ibu_equation_hold')).toHaveCount(0)
+      await expect(page.getByTestId('setting-input-ibu_equation_print')).toHaveCount(0)
+      await page.getByTestId('setting-input-ibu_equation').getByRole('combobox').click()
       await expect(page.getByRole('option')).toHaveText(['RC 2026', 'Tinseth', 'Modified Tinseth'])
-      await page.getByRole('option', { name: 'Modified Tinseth' }).click()
+      await page.getByRole('option', { name: 'Tinseth', exact: true }).click()
       await box(page, 'zinc_g_per_bbl').fill('0.8')
+      await box(page, 'slurry_density_lb_per_gal').fill('9.25')
+      await box(page, 'lauter_min').fill('601')
+      await expect(help(page, 'lauter_min')).toHaveText('Lauter must be between 0 and 600 min.')
+      await box(page, 'lauter_min').fill('75')
       await saveButton(page).click()
       await expect(value(page, 'zinc_g_per_bbl')).toHaveText('0.8 g per 8 bbl')
-      await expect(value(page, 'ibu_equation_print')).toHaveText('Modified Tinseth')
-      expect(await settings()).toMatchObject({ zinc_g_per_bbl: '0.1', ibu_equation_print: 'modified_tinseth', clarity_ferm_ml_per_plato_bbl: '1.3333' })
+      await expect(value(page, 'ibu_equation')).toHaveText('Tinseth')
+      await expect(value(page, 'slurry_density_lb_per_gal')).toHaveText('9.25 lb/gal')
+      await expect(value(page, 'lauter_min')).toHaveText('75 min')
+      expect(await settings()).toMatchObject({ zinc_g_per_bbl: '0.1', ibu_equation: 'tinseth', slurry_density_lb_per_gal: '9.25', lauter_min: '75', clarity_ferm_ml_per_plato_bbl: '1.3333' })
     })
 
     test('opening and saving without a change writes nothing; another change leaves zinc and Clarity Ferm', async ({ page }) => {

@@ -20,6 +20,8 @@ defmodule RockcutApi.Application do
       RockcutApi.Devices.PairingRateLimiter,
       # Wrong staff-code counter per tablet (D37).
       RockcutApi.StaffCodes.RateLimiter,
+      # Lines just removed from a draft, for Undo (D68 Stop 7c).
+      RockcutApi.Recipes.RemovedLines,
       # Start to serve requests, typically the last entry
       RockcutApiWeb.Endpoint
     ]

@@ -139,7 +139,7 @@ test.describe('owner', () => {
     await expect(page.locator('.MuiDataGrid-row').first()).toBeVisible()
   })
 
-  test('Brands & Recipes: Add Brand beside the gear; the gear has no settings yet', async ({ page }) => {
+  test('Brands: Add Brand beside the gear; the gear has no settings yet', async ({ page }) => {
     await page.goto('/brands')
     await expect(page.getByTestId('brands-add-button')).toBeVisible()
     await openSettings(page, 'brands-settings')

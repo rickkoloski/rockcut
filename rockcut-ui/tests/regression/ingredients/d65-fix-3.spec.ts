@@ -130,7 +130,7 @@ for (const size of [
     await page.goto('/ingredients')
     await page.getByTestId('ingredients-add-button').click()
     const d = await openDialog(page, page.getByTestId('add-maltster-product'), 'product-dialog')
-    await pick(page, d, 'Grain', '2-Row')
+    await pick(page, d, 'Grain', /^2-Row$/)
     const name = tempTag('new maltster 2-row')
     await d.getByTestId('product-name').fill(name)
     await pickOther(page, d, maltster, name, size.phone)

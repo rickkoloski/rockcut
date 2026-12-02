@@ -14,7 +14,8 @@ async function post<T = { id: number }>(path: string, data: Record<string, unkno
   return (await res.json()).data
 }
 
-const WHATS = ['product', 'ingredient', 'batch', 'brand', 'recipe', 'category'] as const
+// D68 Stop 1: the old recipe page is gone; the new one (Stop 3) joins this list.
+const WHATS = ['product', 'ingredient', 'batch', 'brand', 'category'] as const
 type What = (typeof WHATS)[number]
 interface Row {
   id: number
@@ -50,10 +51,6 @@ async function make(what: What, undo: (() => Promise<unknown>)[]): Promise<Row> 
   undo.push(() => owner.delete(`/api/brands/${brand.id}`))
   if (what === 'brand')
     return { id: brand.id, list: '/brands', path: `/brands/${brand.id}`, api: `/api/brands/${brand.id}`, button: 'Delete Brand', lands: /\/brands$/, missing: 'brand-not-found' }
-  if (what === 'recipe') {
-    const r = await post('/api/recipes', { brand_id: brand.id, batch_size: 10, batch_size_unit: 'bbls' })
-    return { id: r.id, list: `/brands/${brand.id}`, path: `/brands/${brand.id}/recipes/${r.id}`, api: `/api/recipes/${r.id}`, button: 'Delete Recipe', lands: new RegExp(`/brands/${brand.id}$`), missing: 'recipe-not-found' }
-  }
   const b = await post('/api/batches', { brand_id: brand.id, batch_number: tempTag('b'), status: 'fermenting' })
   undo.unshift(() => owner.delete(`/api/batches/${b.id}`))
   return { id: b.id, list: '/batches', path: `/batches/${b.id}`, api: `/api/batches/${b.id}`, button: 'Delete Batch', lands: /\/batches$/, missing: 'batch-not-found' }

@@ -1668,3 +1668,354 @@ Spec `docs/current_work/specs/d63_foundations_spec.md`. Playwright `regression/i
 |---|---|
 | Saving a product (1366 and 360 px), ingredient, offer or lot (both lot dialogs) someone else deleted says "This … was deleted, so it can't be saved."; the dialog and the typing stay | F2 (6) **(revert)** |
 | A missing supplier, maker, ingredient, category, strain type or product named in those saves is a 422, so it never reads as the row being deleted | F2 "a missing supplier…" (the API's own answers; nothing to revert) |
+
+## D68: Recipes
+
+Spec `docs/current_work/specs/d68_recipes_spec.md`; plan `docs/current_work/planning/d68_recipes_plan.md`. Playwright `regression/ingredients/d68-stop-0.spec.ts` ("S0") unless named; rows marked **(revert)** were run with the fix reverted and failed.
+
+**Stop 0 (carry-ins, §3)**
+
+| Item | Coverage |
+|---|---|
+| 1 Use order button on a hop product page opens the hop's page scrolled to Use order; the ingredient name on the product page opens the same page; reached by tapping from Home → Brewery → Ingredient Library → Hops → a Citra product (desktop and 360 px) | S0 "Hops → Citra product → Use order…" (2) **(revert** of all three files; and of the scroll alone, which fails at 360 px, the only width where Citra's page scrolls**)** |
+| 1 a grain product's ingredient name opens the grain's page; no Use order button there | S0 "a grain product's ingredient name…" (2) **(revert)** |
+| 1 keyboard: Tab reaches Use order and the ingredient name; Enter follows each | S0 "keyboard…" **(revert)** |
+| 1 the brewhouse device | not reachable: the device has no Ingredient Library (403 on every ingredient route, `refusals` R2, `hops-edges` E8) |
+| 1 a real phone's long-press drag in Use order | **manual-only** (Matt, on DEV): `d63-stop-2` "…the arrows and a long-press move a lot" drives the long-press with CDP touch events at 360 px, but a real finger's hold, scroll, and tolerance on a phone can only be checked on one |
+| 2 db_connection 2.10.3 | `mix hex.audit` clean; full ExUnit |
+| 3 T9: the Add Ingredient dialog resets Category to Grains when its lists arrive; the test waits for both | `brewery/recipe_sort_order` T9 **(revert**: with the lots answer slowed by 1.5 s, the old test fails and the new one passes**)**; 5 runs |
+| 4 `/api/formulas/execute` for a deleted or missing recipe: that call is `not_found`, "Recipe not found"; the batch stays 200 | ExUnit `formula_controller_test` "a deleted or missing recipe…" **(revert)** |
+| 5 Edit offer: Save disabled and Pack empty until the categories arrive | S0 "item 5: Save is disabled…" (categories held) **(revert)**; `d63-fix-2` "an offer" 5 runs |
+| 6 a deleted product's page says "Product not found" (grain and hop) | S0 "item 6: a … product's page says…" (2) **(revert)** |
+| 7 `d63-stop-2` clean-up: an explicit 180 s limit on its `afterAll` | the whole file locally (33 with `d63-fix-2` and S0) |
+| 7 P26 waits for the move's POST answer and the snack, not the prompt closing | `production/steps` P26 **(revert**: with the move slowed by 1.5 s, the old test fails and the new one passes**)**; 5 runs |
+
+**Stop 0b (the brewhouse device sees ingredients, Matt)**
+
+| Item | Coverage |
+|---|---|
+| Brewhouse device: `:read` on `:ingredients`, `:contracts`, `:yeast_settings`, and saving its own `ingredients` board settings; never `:write`/`:manage`; a Taproom or Office device none of it | ExUnit `authz_device_test` "D68 Stop 0b ingredients" (2), `authz_contracts_test`, `authz_yeast_settings_test` **(revert** of `Authz.Device` and the router**)** |
+| Every ingredient, brink, Strain Type and purchasing GET answers the brewhouse device 2xx (real rows); a Taproom device gets the `:brewery` plug's 403; people unchanged | ExUnit `device_route_matrix_test` `@brewery_device_ingredient_reads` (3 tests) **(revert)** |
+| Every write (everything in `@denied`) is the router gate's 403 for the brewhouse device too, with a staff code or without | ExUnit `device_route_matrix_test` "every denied route, the ingredient writes among them…" |
+| Older device refusals now read-allowed, write-refused | ExUnit `ingredients_api_test`, `purchasing_api_test`, `d64_stop1_test`, `d64_stop2_test`, `d63_use_order_test`; Playwright `refusals` R2 (with `taproomDevice` 403 on all), `hops-edges` E8, `d63-stop-2` "office1 and the Taproom device…", `d65-stop2` "…breweryDevice on every write" |
+| Tapped through as `breweryDevice`: Ingredient Library → Hops → a Citra product → Use order; the list shows with no handles or arrows; no Add, Edit, Delete, Record movement, Count, Add lot, Add offer, Add price, minimum Change; a lot row opens nothing; no staff code asked | S0 "Stop 0b: … Use order…" **(revert** of the pages**)** |
+| Purchasing view only: no New order, New contract, Start an order (or its checkboxes), Receive/Edit/Cancel order | S0 "Stop 0b: Purchasing is view only…" **(revert)** |
+| Brinks: Actions shows History only; no Yeast settings gear | S0 "Stop 0b: Brinks: each Actions menu has History only…" (Ingredient Library → Yeast Strains → Brinks; every brink's menu, History opens) **(revert** of the menu filter alone, and of the gear**)** (Stop 6) |
+| `/ingredients/categories` and `/ingredients/companies` on the device: "Not available on a shared device" | S0 "Stop 0b: the categories and companies setup pages say…" (the list, a category, companies; by URL, since the device's library has no settings menu to tap, which S0 "…Use order…" checks) **(revert** of the two device routes**)** (Stop 6) |
+
+**Stop 1 (data and `Recipes.Calc`, §4, §5)**
+
+ExUnit unless named. Calc's fixtures are worked by hand (`Recipes.Samples` A and B, made up; the arithmetic is in `calc_test`'s comments).
+
+| Item | Coverage |
+|---|---|
+| M1 refuses, naming the table, while `recipe_ingredients`, `mash_steps`, `recipe_process_steps`, `water_profiles`, `recipes` or `brew_turns` has a row; nothing changes | `migrations/d68_recipe_tables_test` "M1 refuses old rows" (2) |
+| M1 database checks: section and use, bittering only on a Boil hop and one per version, published numbered and unnamed / draft named and unnumbered, unique (recipe, major, minor), draft names and recipe names unique ignoring case, step types | `d68_recipe_tables_test` "the database's checks" |
+| M2: Ale 68 °F / Lager 53 °F; every brand in Ale with its fields kept; `category_id` required; batches still point at their brands | `d68_recipe_tables_test` "every brand is in Ale…" |
+| M3: one `ibu_equation` (Modified Tinseth), the D63 two dropped; 45 / 15 / 90, 1.0, 8.8 | `d68_recipe_tables_test` "settings…" |
+| `brew_turns.recipe_version_id` nullable, `recipe_id` gone; a missing version is 422 "does not exist" | `d68_recipe_tables_test` "brew turns…"; `missing_parent_test` (brew_turns row) |
+| The three roll back on an empty database and migrate again (also run by hand: `MIX_ENV=test mix ecto.rollback --step 3`, then migrate) | `d68_recipe_tables_test` "the three roll back…"; `d63_brewery_settings_test` (migration) down/up |
+| Range checks on versions, lines, steps, salts and the brand fields (attenuation may pass 100, to 150) | `brewing/ranges_test` (16 new rows) |
+| Publish numbering: first 1.0, x.(y+1), (x+1).0; the name goes, other drafts stay; a published version, another kind or a missing id is refused | `recipes/publish_test` "the rule" (2) |
+| Two publishes at once take different numbers (`BEGIN IMMEDIATE`, six at once over real connections, 5 rounds) | `publish_test` "six drafts published at once…" **(revert** of `mode: :immediate`**)** |
+| The spec's published checks: the 7 bbl chain 7.50 / 7.71 / 0.29 / 8.00 / 8.34; ABV 10.63 % and 5.36 %; the °P cubic both ways; Malowicki 0.673 / 0.174 | `recipes/calc_test` "the spec's published checks" (5) |
+| RC 2026, the workbook's formula (Stop 1 fixes): 1.0 lb, alpha 0.154, pellet, 90 min, V 8.00, evap 0.23, OG SG 1.058954396 → util 0.304881, IBU 22.685; A's and B's RC lines worked again by hand (A 37.636383; B 19.343896, on the undiluted kettle OG `og_kettle`, then diluted once) | `calc_test` "RC 2026: 1.0 lb…", and the A and B IBU tests |
+| Recipe A (single infusion, boil hops, a kettle sugar): volumes, extract, OG / preboil / eOG / FG / ABV, IBU per line in the three equations, SRM, ions, yeast, knockout from the category | `calc_test` "recipe A" (5) |
+| Recipe B (three-step mash, whirlpool and hop stand, fermenter fruit with typical Brix, water to fermenter, bittering, auto Whirlfloc and Clarity Ferm, recipe knockout override): the same, plus eOG below OG, dilution, the suggestion | `calc_test` "recipe B" (5) |
+| Bittering within / still over / no target; the default equation follows the settings; knockout brand and recipe overrides; attenuation over 100 %; target tolerances; whirlpool rest override; units; blank amount or alpha; Amylo300 and zinc | `calc_test` "rules" (10) |
+| Expected lots: grain oldest received with stock, its specs over the product's; expired skipped; a preference used / used up; no stock | `recipes/calc_input_test` "grain" (5) |
+| Hops: use order across makers, spill with a weighted alpha, short, oz converted, used-up and expired skipped, preference first and used up, no-stock alpha fallbacks; `est_ibu` reads it | `calc_input_test` "hops" (8) |
+| Fruit's typical Brix (flagged) and a lot's own; process aids by name; salts' ions; settings; category knockout | `calc_input_test` "the rest of the input" (2) |
+| Read-only: no movement made, on-hand unchanged | `calc_input_test` "read-only…" |
+| `est_og` / `est_ibu` take `recipe_version_id`: Calc's OG (°P) and default IBU; "Recipe version not found" for a deleted or missing one | `formula_controller_test`, `formula_runtime_test`, `formula_catalog_test` |
+| The 19 recipes against the workbook (OG ±0.1 °P, IBU ±0.5) | `recipes/workbook_test`, tagged `:workbook`, **local only** (skipped without `d68_recipes_import.json`; the lead runs it after Stop 5) |
+| Old recipe API gone (schemas, controllers, routes, context, JSON); the route lists follow | `device_route_matrix_test` (30 routes out), `authz_parity/brewing_test`, `wrong_type_ids_sweep_test` and `param_ids_test` (now on `/api/batches`), `missing_parent_test`; old `recipe_ingredient_sort_order_test` and `brewing_calcs_parity_test` removed with the code |
+| A lot delete is refused while a recipe line prefers it: "A recipe prefers this lot, so it can't be deleted" (the lot JSON's `delete_blocked` too) | `ingredients_api_test` "delete: only with just its first movement and no recipe line preferring it" **(revert)**; vitest `inventory.test` (wording). Playwright B10 returns in Stop 2 with the line routes |
+| `Seeds.Synthetic` clean-up: a tagged brand's recipes, versions and brew turns go; a line naming a tagged product goes; a line preferring a tagged lot loses the preference | `seeds/synthetic_test` "removes [TEST-TEMP] … brands…", `seeds/grain_seeds_test` (a real recipe's preferred tagged lot) |
+| Brands made without a category go in Ale | `brewing/brand_test`; every brand fixture (`RockcutApi.Brewing.ale_id/0`) |
+| Settings: one IBU equation and the five new numbers, their limits and refusals | `d63_brewery_settings_test` (5 rows added, "the equation is one of the three"); vitest `d63Stop3.test` "D68 §4.6…" (2); Playwright `d63-stop-3` "the equation, the slurry density, and zinc…" and every value with a Mash heading |
+| Old recipe UI gone: route, pages, dialogs, estimates hook; BrandDetail's list, the Dashboard's Recipes count and Recent Recipes, BatchDetail's Recipe column, BrewTurnDialog's Recipe select | `tsc`, `vite build`; `brand-ranges`, `d52`, `task-board-dashboard`, `d64-local-qa` (batch page). Removed with the pages: T9 `recipe_sort_order`, `brewer` B7, `d65-fix-1` Q13, and the recipe rows of `d63-fix-1` and `d63-stop-0` (the new pages join those lists in Stop 3). Stop 0 item 3 (T9) and item 4 (`recipe_id`) are superseded by these rows |
+| `tsc -p tsconfig.e2e.json` clean (Stop 1 fixes: `d68-stop-0` item 5's party typed with its `name`); in the gate list from now on | `tsc -p tsconfig.e2e.json` |
+| `pnpm lint` 8 → 3: 4084's five recipe-dialog errors went with the dialogs; the 3 left (`BatchLogEntryDialog`, `BrewTurnDialog`, …: setState in an effect) were there before | `pnpm lint` |
+
+**Stop 2 (the recipe API, Authz, `[SEED]` recipes)**
+
+ExUnit unless named. `RecipesApiTest` = `controllers/recipes_api_test`; A and B are built by `Recipes.Samples.build!/3` (the `[SEED]` code path) under "[TEST]".
+
+| Item | Coverage |
+|---|---|
+| Authz `:recipes`: `:read` and `:write` for Brewery members of any role and owners; nobody else | `authz_parity/recipes_test` (every persona, reads and writes, 24 tests) |
+| The brewhouse device reads recipes, a version, the Brew Log and the categories; every write is the router gate's 403; a Taproom device gets the `:brewery` plug's 403 | `device_route_matrix_test` `@brewery_device_recipe_reads` (2xx with real rows), `@denied` (16 writes), "every production route is the module plug's 403"; `RecipesApiTest` "permissions (§9)" (2) |
+| Category knockout: read like the settings (device too), changed only by Brewery managers and owners, 32–100 °F; a brand's recipe fields need `:recipes :write` | `authz_parity/recipes_test` "changes a category's knockout" (8); `RecipesApiTest` "categories…", "brand recipe fields…" |
+| `GET /api/recipes` (brand filter, version in use, drafts, last changed); `GET /api/recipes/:id` (drafts first with base and last changed by, then published newest first); 404 | `RecipesApiTest` "recipes" (the list; show) |
+| New blank recipe: the brand's first named after it, "Draft 1" with rest 45 / vorlauf 15 / lauter 90 and the kept boil and whirlpool; a second needs a name; names unique ignoring case; unknown brand | `RecipesApiTest` "new blank…" |
+| New from a version: "<recipe> 1.0", its draft based on it with the same lines and numbers; unknown `from_version_id` | `RecipesApiTest` "new from a version…"; `missing_parent_test` |
+| Rename and retire; bad status; taken name | `RecipesApiTest` "rename and retire…" |
+| A version: lines by section and position, steps (kept marked), salts, `calc`; 404 | `RecipesApiTest` "lines by section…" |
+| A published version refuses all 12 writes: "Version 1.0 is published. Make a new draft to change it."; nothing changes | `RecipesApiTest` "a published version refuses every write…" |
+| Values and name saved with `calc` in the answer and "last changed by"; `lock_version` required; ranges | `RecipesApiTest` "values…" |
+| Two people on one draft: the stale save is 409 "Someone else changed this draft. Here is the current one." with the current draft and its `calc`, on every kind of draft write | `RecipesApiTest` "two people on one draft…" |
+| Amounts: the parser's table (math, units, blank, refusals, negatives; `5 5` and `5.` refused) | `recipes/amount_test` (5); `RecipesApiTest` "amounts…" (kept as typed, stored in the line's unit, a client's `amount` ignored) |
+| Lines: a section's end, reorder (bad ids 422), delete, another version's line 404 | `RecipesApiTest` "a new line goes at its section's end…" |
+| A product must fit its section; a hop must be an active variety + form | `RecipesApiTest` "a product must fit the section…" |
+| A lot preference must be the line's product's (grain) or hop + form's; `calc` shows it used | `RecipesApiTest` "a lot preference must be…"; `missing_parent_test` (`preferred_lot_id`, `product_id`) |
+| Bittering only on a Boil hop and one per version: sentences, not 500s | `RecipesApiTest` "bittering…" |
+| Defaults: whirlpool / hop stand minutes from the version, brand, settings; mash minutes by type; Whirlfloc starts auto with its calculated amount, typing makes it not auto, clearing makes it auto again | `RecipesApiTest` "defaults…", "mash steps…" |
+| App-kept steps: boil, then hop stand (cooling, at its temperature) and whirlpool (its whirl + rest at the hop stand temperature) with a hop stand line, else whirlpool at the boil temperature; rewritten when boil minutes or hop uses change; can't be typed or changed | `RecipesApiTest` "defaults…" (hop stand), "mash steps…" (boil 75) |
+| Salts: water salts only, each once, empty rows dropped, ranges, a missing ingredient | `RecipesApiTest` "salts…"; `missing_parent_test` "a salt's ingredient…" |
+| Versions (§13): Citra short and Try 152 °F from 1.0; minor → 1.1; Try is "based on 1.0", latest 1.1; major → 2.0; draft names unique ignoring case; bad kind | `RecipesApiTest` "Citra short and Try 152 °F…" |
+| A draft from a draft keeps its lines, steps and salts; the next free "Draft n" | `RecipesApiTest` "a draft from a draft…" |
+| Two publishes at once through the API take 1.1 and 1.2 | `RecipesApiTest` "two publishes at once…" (and Stop 1's real-connection `publish_test`) |
+| Discard: a draft goes, the published version unchanged; the only never-published version can't ("Retire the recipe instead"); once there's another draft it can | `RecipesApiTest` "discard…" |
+| Brew Log for B: header (yield, efficiency, OG, eOG, IBU with the equation's name and the target, SRM), the steps in order with targets (three-step mash, Mash temp = the last rest, boil hops and kettle aids, flame out, hop stand then whirlpool, knockout, pitch lb, fermenter additions, Ferm temp = knockout, Set temp), hops with When and lot / AA, grist, additions, kettle fill rows | `RecipesApiTest` "B: header…" |
+| Brew Log for a draft: its name and base, salts; turn outside 1–3 is 422; 404 | `RecipesApiTest` "a draft prints its name and base…" |
+| Brand fields: category, attenuation (low ≤ typical ≤ high), knockout, an active template (a retired one 422; a missing one 422); FG and knockout follow | `RecipesApiTest` "brand recipe fields…"; `missing_parent_test` (`process_template_id`) |
+| `[SEED]` recipes: A and B on `[SEED]` brands, published 1.0 through `Recipes`, A with "Draft 1"; Calc gives the samples' numbers; setup again rebuilds them; `[TEST-TEMP]` recipes cleaned up | `seeds/synthetic_test` "[SEED] recipes (D68 Stop 2)"; the D64/D65/grain seed counts leave the "[SEED] Sample" rows out (grain: + 16 products, + 21 feature values) |
+| Every new route in the router suites | `device_route_matrix_test` (classified), `wrong_type_ids_sweep_test` (generated from the router), `missing_parent_test` (5 recipe cases + salts) |
+| `recipe_versions.updated_by_id` (migration, additive) | `RecipesApiTest` "values…", "show…"; migrated, rolled back and migrated on the test DB |
+| Playwright B10: a lot a recipe line prefers shows Delete disabled with "A recipe prefers this lot, so it can't be deleted" (the line made through the API) | `brewer` B10 |
+
+**Stop 2 fixes**
+
+| Item | Coverage |
+|---|---|
+| 1 Brew Log: Max temp = the lauter step's temperature (blank without one), Mash temp = the last rest's, Strike temp blank | `RecipesApiTest` "Max temp is the lauter step's temperature…" |
+| 2 `based_on_published`: the nearest published version up the `based_on` chain (version and recipe JSON); 1.0 → Draft 1 → Draft 2, another draft published as 1.1: Draft 2 says based on Draft 1, published base 1.0, latest 1.1; a blank recipe's draft has none | `RecipesApiTest` "stale base through a draft…" |
+| 3 `[SEED]` (and `[TEST]`) sample grain and hop products each have one stocked lot with the samples' specs: Calc's numbers unchanged, the Brew Log's grist and hop lines name a lot, never "short" (and no stray "· false" after the alpha, fixed) | `seeds/synthetic_test` "[SEED] recipes" (exact numbers + lots); `RecipesApiTest` "B: header…" (Magnum "[TEST] Sample Magnum T90 Pellet · 13.0% AA", both grist rows; lots are named after their ingredient and form, never an id, so `D63CatalogTest`'s snapshots stay equal) |
+
+**Stop 3 (the recipe editor)**
+
+Playwright `regression/recipes/` (project `recipes`: one worker, after `ingredients`, because the specs change the shared Brewery settings, Ale's knockout and the [SEED] brands, each put back after; they change no lot). Every screen is reached from the nav; tests that change a recipe work on a `[TEST-TEMP]` copy made through the app's New recipe bar, retired after (there is no recipe delete). "E" = `editor.spec`, "V" = `versions.spec`, "BS" = `brands-settings.spec`, "R" = `refusals.spec`, "L" = `list.spec`.
+
+§13 scenarios:
+
+| §13 scenario | Test |
+|---|---|
+| Editor: `55 x 1.5` in a grain line, Tab: 82.5, OG changes; reload: 82.5, the cell shows `55 x 1.5` | E "55 x 1.5 in a grain line…" (also the live preview "= 82.5 lb") |
+| Editor: add a grain from the empty line, a new empty line appears; reorder by drag and arrows; reload: order holds | E "a grain from the empty line…" (drag, ▲, Alt+↑) |
+| Editor: Esc puts back the old value; Enter keeps the new one | E "Esc puts back the old value…" (amount and a typed cell) |
+| Editor: mark a boil hop bittering: the suggestion under it, gold; "Use x lb" sets it; the hint says within tolerance | E "bittering…" (on B: Use x lb, 3.14 since Stop 5 fixes → "IBU is within 2 of the 55 target.") |
+| Editor: IBU pull-down to RC 2026: the summary changes, the suggestion doesn't | E "bittering…" |
+| Editor: yield 7 → 3.5: the bar offers to scale; Keep: OG rises; Scale: OG returns | E "yield 7 → 3.5…" (×0.546) |
+| Editor: 50 lb fruit in the fermenter: eOG beside OG; ABV uses eOG | E "50 lb of fruit…" (ABV equals calc's, from eOG; "10 °Bx (typical)") |
+| Editor: fold every section and the top bar; the summaries show | E "every section and the top bar fold…" |
+| Editor: at 360 px every section reachable, no page sideways scroll | E "at 360 px…" (grids scroll in their own box) |
+| Versions: drafts "Citra short" and "Try 152 °F" from 1.0; minor → 1.1; Try "Based on 1.0; 1.1 has been published since"; major → 2.0 | V "from 1.0, drafts…" |
+| Versions: a draft copied from another draft has its lines; two drafts can't share a name | V "a draft copied from a draft…" |
+| Versions: 1.0 opens read-only and prints; a draft prints with its name | V "version 1.0 opens read-only…" (Show Brew Log opens the sheet, "Version 1.0 · Turn 1"); BL "from [SEED] A…" (the draft prints) |
+| Versions: brewer1 and brewer2 on one draft: the stale save gets the sentence and the current draft | `two-people.spec` (two contexts; ×10) |
+| Versions: discard a draft: the published version unchanged | V "discard a draft…" (and the never-published refusal sentence) |
+| Brands and settings: brand attenuation 82: FG changes; brand knockout 66, recipe's 64 | BS "the brand page…" (since Stop 6, the Brew Log's Ferm temp: 66, then the copy's 64); CI "a: …" |
+| Brands and settings: IBU equation default to Tinseth: the suggestion follows | BS "the IBU equation default to Tinseth…" (since Stop 6, the Brew Log too) |
+| Refusals: the brewhouse device sees recipes, no edit cells; API writes 403 | R "the brewhouse device…" |
+| Refusals: `bartender1`, `office1`, a Taproom device: no Recipes nav; URL goes Home; API 403 | R (the Taproom tablet gets the app's "Not available on a shared device", D36) |
+| Refusals: a bad amount (`5 x`), a negative, a comma decimal: refused with a sentence | R "bad amounts…"; vitest `amountExpr.test` (every API table case) |
+| Brew Log scenarios | Stop 4, below |
+
+Other items:
+
+| Item | Coverage |
+|---|---|
+| Nav: Brewery → Recipes after Production; "Brands & Recipes" → "Brands"; the device's Recipes, read-only | R, L; `d52` "Brands: Add Brand…" |
+| Recipe list by brand with version in use, draft badge, last changed; New recipe inline (blank: the brand's name; a copy: "<recipe> 1.0"); retired hidden until Show retired; the dashboard's Recipes count | L (2), every `tempCopy` |
+| A brand's recipes on its page; its brewing values (Ale/Lager, attenuation, knockout, rests, template) by Brewery members | BS "the brand page…" |
+| Ale and Lager on Brewery → Settings: managers change the knockout (32–100), others view | BS "Ale and Lager…", "as brewer1…" |
+| Save queue: one write in flight, the newest lock_version; a 409 takes the server's draft and drops the queue; a refusal drops one write; a network failure waits for Retry | vitest `draftQueue.test` (4); `slow-network.spec` (Saving… → Saved, Not saved → Retry; ×10); `two-people.spec` |
+| `amountExpr.ts` agrees with `Recipes.Amount` on every case of its table | vitest `amountExpr.test` (43) |
+| Number display: volumes 2 decimals, efficiency 1, lb at least 1 and more when typed, decimal-aligned | vitest `recipeFormat.test` (4); E "number display…" |
+| ✕ with a 10-second Undo that puts the line back in its place | E "✕ removes a line…" |
+| Key-stat columns (§2.12) | ExUnit `recipes_api_test` "each line's key stats…"; seen in E |
+| The unrouted `pages/Recipes.tsx` demo removed | `tsc`, `vite build` |
+
+**Stop 4 (the Brew Log, and Stop 3 carry-ins)**
+
+Playwright in the same `recipes` project. "BL" = `brew-log.spec`, "CI" = `carry-ins.spec`. "One Letter page" = Chromium's PDF (`page.pdf({ format: 'Letter' })`, the page's `@page letter portrait` with 0.5 in margins) has one page, the sheet says it fits (`data-fits`), nothing is taller than the sheet, and no cell has `scrollWidth > clientWidth`; in print media the nav and the pickers are hidden. With `BREW_LOG_PDF_DIR` set, BL writes A's and the longest copy's PDFs there.
+
+§13 "Brew Log":
+
+| §13 scenario | Test |
+|---|---|
+| From `[SEED]` A (DEV) / Galactic (prod): Show Brew Log → one Letter page; the steps and targets as §7; turn 2 says Turn 2; a draft prints its name and "based on x.y" | BL "from [SEED] A, Show Brew Log…" (every step row: kind, label, target, split; time rows bold, readings indented, no step headers; kettle fill from bbl 3 with four equal columns; Batch #, Date, Brewer blank; the turn picker; the version picker to Draft 1: "Draft 1 · based on 1.0 · Turn 2", one page; Back to the recipe). Galactic is Matt's prod check |
+| A recipe with a three-step mash and a hop stand still fits one page | BL "the longest shape…": a `[TEST-TEMP]` copy of B (three mash rests, a hop stand) grown through the app to 10 hop lines, 6 grains, 4 additions: one Letter page, nothing cut off |
+
+Other items:
+
+| Item | Coverage |
+|---|---|
+| Layout B (§2.35): left 57 % header, salts with Water ppm, grist with Total grist, additions, hops, notes; right 43 % kettle fill and steps | BL "from [SEED] A…" (header lines as the server words them); the PDFs |
+| Fit to one page (§2.34): rows 24 → 14 px, then each cell's text, never wrapping; on load, on fonts ready, and on `beforeprint` | vitest `brewLogFit.test` (8); BL (every printed case) |
+| Print: `@page { size: letter portrait; margin: 0.5in }`, a Print button, the app chrome hidden | BL `printsOnePage` (print media), "the brewhouse device…" (Print calls `window.print`) |
+| Reached from the editor, the recipe list's row action (the version in use), the brewhouse device | BL "from [SEED] A…", "the recipe list has a Brew Log row action…", "the brewhouse device opens the Brew Log and prints it; no edit controls" |
+| The version's notes in the Notes box | `RecipesApiTest` "the version's notes print in the Notes box" |
+| A hop line with no amount: blank target, not a bare "lb" (seen in the longest copy) | `RecipesApiTest` "a hop line with no amount yet…" |
+| Carry-in a: knockout, whirlpool rest, hop stand rest show the value in effect, greyed, with where it comes from ("68 · Ale", "20 · settings", "66 · brand"); typing overrides, clearing inherits | ExUnit `calc_test` "inherited…"; CI "a: …" (published and draft; the Brew Log follows the override); BS "the brand page…", "Ale and Lager…" |
+| Carry-in b: the hop Lot column has room (≥ 200 px at 1280) and a long lot shows in full on hover and keyboard focus | CI "b: …" |
+| Carry-in c: the yeast row's values under their headers (right edges within 2 px); pitch rate in effect ("1.5 · settings", greyed); ferm temp: the product's range, else the recipe's ("66 °F · recipe", greyed) | CI "c: …" |
+| Carry-in d: at 360 px all eight summary values show, wrapping onto further rows; no sideways scroll | CI "d: …" |
+| Carry-in e: Brewery settings drops "Recipes start using these in an upcoming release." | CI "e: …"; `d63-stop-3` "every value…" |
+| Carry-in f: Water lists active salts only (an active product); a salt the version has that isn't active stays, marked "inactive" | CI "f: …" (Hydrous calcium chloride gone; A's two `[SEED]` salts marked) |
+
+**Stop 5 (the recipe import, the importer only)**
+
+ExUnit only (no screen): "IMP" = `rockcut_api/recipes/import_test.exs` against the made-up fixture `test/support/fixtures/d68_import/recipes.json` (two new brands and one existing; an ale with recipe A's values, a lager with a three-step mash, an IPA with a whirlpool, a hop stand, a fermenter fruit, and a lot preference). "WB" = `rockcut_api/recipes/workbook_test.exs` (`:workbook`, local only). The format is `RockcutApi.Recipes.Import`'s moduledoc.
+
+| Item | Coverage |
+|---|---|
+| Create: missing brands made with the file's status; every listed brand's category, template, target IBU, and attenuation set (typical alone → ∓ 3); each recipe one version, published 1.0 through `Recipes`, by the first active owner (not an inactive owner, a later owner, or a device) | IMP "brands made and updated; each recipe published 1.0…" |
+| Lines, mash steps, salts, and notes as the file has them: names resolved case-insensitively, a bare amount stored as its text, `amount_text` kept ("8 oz"), an auto process aid, the bittering line, whirlpool minutes defaulted, a lot preference | IMP "brands made and updated…" |
+| The report's numbers: OG °P, Modified Tinseth IBU, SRM, and ABV per recipe, worked by hand for the ale (recipe A's working: 11.88, 30.6, 5.1, 4.93); `expected` beside them | IMP "the report's numbers…" |
+| Run again: every recipe skipped, brands unchanged, nothing new | IMP "every recipe is skipped…" |
+| `replace: true`: the old recipe retired and renamed "(replaced <date>)", its 1.0 kept; the new one 1.0; a second replace the same day numbers the name | IMP "replace: …" |
+| An unresolved name (product, hop + form, salt, lot, brand): nothing written; the whole list, grouped by kind, with where each is used | IMP "names that don't resolve…" |
+| A missing (retired) template: nothing written; listed under template | IMP "a missing template" |
+| A write the app refuses (amount vs `amount_text`, a changeset refusal) rolls everything back, brands included, naming the recipe and line | IMP "a write the app refuses…" |
+| The file's shape: unknown keys, missing names, duplicates, an unreadable path; no active owner | IMP "the file's shape…", "no active owner: refused" |
+| `--dry-run`: resolves and computes, writes nothing, the same numbers as the real run | IMP "resolves and computes…" |
+| `Release.import_recipes(path, opts)` and `mix rockcut.import_recipes PATH [--replace] [--dry-run]` print the report | IMP "Release.import_recipes and the mix task…" |
+| The workbook check: the real file imported into the test DB after `seeds.exs`; OG ±0.1 °P and Modified Tinseth IBU ±0.5 against the file's own `expected`; skipped when the file isn't there, never in CI | WB (the lead runs it) |
+
+**Stop 5 fixes (Modified Tinseth in clock time)**
+
+| Item | Coverage |
+|---|---|
+| Malowicki's factor scales the rate; the decay runs in clock time from the hop's addition: a boil hop's boil at its averaged gravity, then after flame out (clock continuing) at the end-of-boil gravity; a whirlpool hop from flame out (with a hop stand: the cooling ramp, then the stand); a hop stand hop the stand's whirl + rest. The lead's made-up check table (boil 60 / 15 / 0, whirlpool, hop stand; with and without a hop stand) | ExUnit `calc_test` "Modified Tinseth in clock time: the lead's check" |
+| A and B reworked by hand (A 30.596391, B 29.445606; B's suggestion 3.142236 lb); the Brew Log IBU box (B: 29.4); the import report (30.6) | `calc_test` A and B, "rules"; `recipes_api_test` Brew Log header; IMP "the report's numbers…" |
+
+**Persona scenarios (§13), Stop 6**
+
+Every §13 bullet and the test that walks it. Each Playwright test reaches its screen from Home by tapping through the nav (`openRecipes` / `openRecipe` / `tempCopy` in `regression/recipes/helpers.ts`, `library` in S0); a URL is typed only where the bullet is that a URL is refused. Galactic (prod) is `[SEED]` A here. "(revert)" = proved in Stop 6 by reverting the code and seeing it fail.
+
+| §13 bullet | Test |
+|---|---|
+| **Stop 0:** as `brewer1` on a phone, Hops → Citra → a Citra product → Use order opens the hop's use order; the ingredient name opens the same page; a grain product's ingredient name opens its page | S0 "at 360 px › Hops → Citra product → Use order…", "at 360 px › a grain product's ingredient name…" (and the desktop pair) |
+| **Editor:** `[SEED]` A, `55 x 1.5` in a grain line, Tab: 82.5, OG changes; reload: 82.5, the cell shows `55 x 1.5` when entered | E "55 x 1.5 in a grain line…" |
+| **Editor:** add a grain from the empty line: a new empty line; reorder by drag and by arrows; reload: the order holds | E "a grain from the empty line…" |
+| **Editor:** Esc puts back the old value; Enter keeps the new one | E "Esc puts back the old value…" |
+| **Editor:** mark a boil hop bittering: the suggestion under it, gold; "Use x lb" sets it; the hint says within tolerance | E "bittering…" (on a copy of B; the spec's 1.84 is 3.14 since the Stop 5 fixes) |
+| **Editor:** the IBU pull-down to RC 2026: the summary changes, the suggestion doesn't | E "bittering…" |
+| **Editor:** yield 7 → 3.5: the bar offers to scale; Keep: OG rises; Scale: OG returns | E "yield 7 → 3.5…" |
+| **Editor:** 50 lb fruit in the fermenter: eOG beside OG; ABV uses eOG | E "50 lb of fruit in the fermenter…" |
+| **Editor:** fold every section and the top bar; the summaries show | E "every section and the top bar fold…" |
+| **Editor:** at 360 px every section reachable, no page sideways scroll | E "at 360 px › every section is reachable…" |
+| **Versions:** from 1.0, drafts "Citra short" and "Try 152 °F"; Citra short as minor → 1.1; Try says "Based on 1.0; 1.1 has been published since"; Try as major → 2.0 | V "from 1.0, drafts…"; ExUnit `RecipesApiTest` "Citra short and Try 152 °F…" |
+| **Versions:** a draft copied from another draft has its lines; two drafts can't share a name | V "a draft copied from a draft…" |
+| **Versions:** 1.0 opens read-only and prints; a draft prints with its name | V "version 1.0 opens read-only…" (Show Brew Log: "Version 1.0 · Turn 1"); BL "from [SEED] A…" (1.0 on one Letter page; Draft 1 "· based on 1.0"); BL "the brewhouse device opens the Brew Log and prints it…" (Print) |
+| **Versions:** `brewer1` and `brewer2` on one draft: the second, stale save gets a sentence and the current draft | `two-people.spec` (two browser contexts) |
+| **Versions:** discard a draft: the published version is unchanged | V "discard a draft…" |
+| **Brew Log:** Show Brew Log → one Letter page; the steps and targets as §7; turn 2 says Turn 2; a draft prints its name and "based on x.y" | BL "from [SEED] A, Show Brew Log…". Galactic itself: **manual-only**, Matt's prod check after the import (prod data never comes into tests) |
+| **Brew Log:** a recipe with a three-step mash and a hop stand still fits one page | BL "the longest shape fits one Letter page…" |
+| **Brands and settings:** as `breweryMgr`, the brand's attenuation 82: FG changes on its recipe; brand knockout 66: the Brew Log's Ferm temp target is 66; the recipe's 64: it's 64 | BS "the brand page: attenuation 82…" (Brands → the brand → its recipe → Show Brew Log: 66; a copy's draft at 64 → Show Brew Log: 64) **(revert**: Ferm temp pinned to 68 in `BrewLog`**)**; CI "a: …" |
+| **Brands and settings:** as `breweryMgr`, the IBU equation default to Tinseth: the suggestion and the Brew Log follow | BS "the IBU equation default to Tinseth: the suggestion, the summary, and the Brew Log follow" (the Brew Log's IBU line names Tinseth and its number changes) **(revert**: the Brew Log's equation pinned to Modified Tinseth**)** |
+| **Refusals:** the brewhouse device sees recipes and prints the Brew Log; no edit cells; API writes 403 | R "the brewhouse device › sees Recipes and a version…"; BL "the brewhouse device opens the Brew Log and prints it…"; ExUnit `device_route_matrix_test` (every recipe write 403) |
+| **Refusals:** `bartender1`, `office1`, a Taproom device: no Recipes nav; URL goes Home; API 403 | R "bartender1: …", "office1: …", "taproomDevice: …" (the tablet: "Not available on a shared device"); ExUnit `authz_parity/recipes_test` |
+| **Refusals:** a bad amount (`5 x`), a negative, and a comma decimal are refused with a sentence | R "bad amounts › 5 x, a negative and a comma decimal…"; vitest `amountExpr.test`; ExUnit `recipes/amount_test`, `RecipesApiTest` "amounts…" |
+
+**The plan's Risks table, Stop 6**
+
+| Risk | Guard → test |
+|---|---|
+| Autosave races (fast Tab, two people) | Client write queue: vitest `draftQueue.test` (one write in flight, newest `lock_version`, a 409 drops the queue) and `slow-network.spec`. `lock_version` on every write: `RecipesApiTest` "two people on one draft…" (every kind of draft write). Two browsers: `two-people.spec` |
+| Publish numbering collides | `publish_test` "six drafts published at once…" (real connections, 5 rounds) **(revert** of `mode: :immediate`, Stop 1**)**; `RecipesApiTest` "two publishes at once…" |
+| Brew Log overflows a page on a long recipe | BL "the longest shape fits one Letter page…" (Chromium's Letter PDF has one page; no cell cut off) |
+| Dropping the old tables breaks other suites | `d68_recipe_tables_test` "M1 refuses old rows" (2); full ExUnit at every stop (Stop 6: 3290 passed, 1 excluded, seeds 991444 and 848682) |
+| Recipe data leaks into git | `[SEED]`, `[TEST-TEMP]` and made-up names only; the import fixture is made up; `workbook_test` reads the git-excluded file only when present; the lead's `git diff` check before each landing |
+| Calc drifts from the workbook | `calc_test` (worked by hand), the lead's `:workbook` run (19 recipes, after the Stop 5 fixes) |
+| flags.ex signatures change meaning | Its "recipe version" is the signature format's own (`@signature_version` "v1"), not a D68 recipe; D68 changes nothing it hashes. ExUnit `production/status_flags_test` pins the canonical string ("v1\|7\|30\|35\|2026-10-30\|") and its hash |
+| A run crossing midnight | Process (5911): no long run started after 23:00 |
+
+**Stop 7 (the local QA's 21 gaps)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_report.md`. "S7" = Playwright `regression/recipes/stop7.spec.ts` (project `recipes`); "API7" = ExUnit `controllers/recipes_stop7_test`; vitest `draftQueue.test` ("Q") and `cellRules.test` ("CR"). Every S7 test reaches its screen from Home by tapping (gap 2's typed URLs are the point of it). **Every row was proved by revert**: each fix reverted alone (UI and API separately), its S7 test or API7 describe failed, and passed again restored. The gap 16 test first passed with its fix reverted (it checked the brand page before its list had loaded); it now waits for `[SEED]` A's row and fails on revert.
+
+| Gap | Fix | Test |
+|---|---|---|
+| 1 Brew Log in its own tab | Show Brew Log (editor, brewhouse device) and the list's Brew Log: `target="_blank" rel="noopener"` | S7 "gap 1: Show Brew Log and the list's Brew Log…", "the brewhouse device › gap 1…"; every Brew Log test now reads the new tab (`showBrewLog` in `helpers.ts`) |
+| 2 Taproom device on a typed recipe URL | `/recipes…` goes Home, as people do | S7 "the Taproom device › gap 2…"; R "taproomDevice: …" |
+| 3 An empty amount saved | Client: red, "Enter an amount. To remove the line, use ✕.", nothing sent (an auto process aid may clear). API: refused on update | S7 "gap 3…"; API7 "gap 3" (3) |
+| 4 Minutes and Day bounce off the server | Client rules (`lib/cellRules.ts`, the API's limits) on every number cell: red, a sentence, nothing sent, text kept; a server 422 shows on the cell as a sentence ("Minutes must be between 0 and 600."), never a toast or a snap back | S7 "gap 4…"; CR (5) |
+| 5 Tab stops on the Lot text | Not a tab stop (hover still shows it in full) | S7 "gap 5…"; CI "b: …" (hover only) |
+| 6 Loose pull-down filter; Esc keeps text | Filter on the name and maker, any case; Esc on the empty line clears. **Stop 7b (not fixed at Stop 7):** the filter was right; the extra rows were stale. A name several makers share (2-Row, Pilsner, Rye, Vienna, Wheat, White; Lemon and Lime) is several options with one label, MUI keys its rows by label, and React's repeated keys left rows behind as the list narrowed. Rows are now keyed by the option (`getOptionKey`) | S7 "gap 6…": typed a key at a time (`fill` never showed it), "Crystal" and "Munich" in Grist and "Dextrose" in Sugar and fruit list only rows containing the text; reverted, "Munich" lists the extras |
+| 7 Scale leaves salts unscaled, says Saved | Scale rounds lines to 4 decimals and salts to 3; a refused part keeps the indicator at "Not saved." with Retry (the queue keeps refused writes aside) | S7 "gap 7…" (salts × ratio, ≤ 3 decimals, Saved; then a refused salts write: Not saved until Retry); Q "after a refusal the state stays failed…" |
+| 8 eOG always in the summary | Only with fermenter sugar or fruit (the Brew Log as §7) | S7 "gap 8…"; E "50 lb of fruit…" (shown with it); CI "d: …" |
+| 9 No draft rename | Rename in the title bar (through the save queue); a duplicate shows the API's sentence; none on a published version | S7 "gap 9…" |
+| 10 Discard erases copies' base | API: the copies' `based_on` moves to the discarded draft's base (no migration; the FK stays `nilify_all`) | API7 "gap 10" (a child and a grandchild); S7 "gaps 10, 15…" |
+| 11 Draft discarded by someone else | A 404 stops the queue: "This draft was discarded by someone else." with Back to the recipe; read only; no Saved | S7 "gap 11…"; Q "a 404 says the draft is gone…" |
+| 12 Entering a cell appends | Click, tap or Tab selects the text | S7 "gap 12…" |
+| 13 A pending or failed save shows the old value | Each cell keeps what was sent until its save answers (`cellContext.ts`): the typed value, "Not saved yet." on a failure; Retry sends it | S7 "gap 13…"; Q "a cell's newer write replaces its refused one…" |
+| 14 Long Brew Log cut off (Matt: option a) | Shrink first; still too long at the smallest rows, it continues onto a second page (Stop 7b, gap 23, replaces Stop 7's stacked columns) | S7 "gap 14, S7b gap 23…" (below) |
+| 15 "based on <draft>" | `based on "Draft 1" (from 1.0)` in the editor, the version pickers and the Brew Log (`based_on_draft`, `based_on_published` in its header) | S7 "gaps 10, 15…"; API7 "gap 15" |
+| 16 No Retire | Retire recipe (with a confirm) and Put back in use in the editor; retired recipes leave the list and the brand page until Show retired | S7 "gap 16…" |
+| 17 A retired recipe editable | Read only with a Retired mark (no cells, New draft, Publish, Rename, Discard); its Brew Log prints; the API refuses draft writes, New draft, Publish and Discard with "This recipe is retired. Put it back in use to change it." | S7 "gap 17…"; API7 "gap 17" |
+| 18 Inactive product line uneditable | Marked "inactive"; its amount saves and it can be removed; the API refuses an inactive product only when a line is given it | S7 "gap 18…" (a `[TEST-TEMP]` malt made inactive); API7 "gap 18" |
+| 19 No upper limit | 10,000 lb a line (the same in its unit); salts 160 oz (10 lb) in one place; client and API, with a sentence | S7 "gaps 19, 20…"; API7 "gaps 19, 20" (3); CR |
+| 20 Silent rounding to 0 | A non-zero amount stored as 0 is refused: "The smallest amount is 0.0001 lb."; conversions and expressions round to 4 decimals and the cell shows that | S7 "gaps 19, 20…"; API7 "gaps 19, 20"; CR |
+| 21 Discard offered, then refused | No Discard draft until the recipe has a published version; Retire recipe instead | S7 "gap 21…" |
+
+Existing tests changed by Stop 7: every Brew Log read moves to the new tab (BL, BS, V, CI "a: …"; `showBrewLog`); CI "b: …" hover only (gap 5); CI "d: …" without eOG on A (gap 8); R "taproomDevice: …" goes Home (gap 2); V "a draft copied from a draft…" (`based on "From 1.0" (from 1.0)`, gap 15) and V "discard a draft…" (no Discard draft before the first publish, gap 21); ExUnit `brewing/ranges_test` (a line's amount to 5,000,000 in its unit, the lb limit being `Recipes.Amount`'s; salts their own test, gap 19). ExUnit 3300 passed, 1 excluded (seeds 42803, 233566).
+
+**Stop 7b (the recheck's gaps)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_recheck_report.md`. Same keys as Stop 7; "S7b" tests are in `stop7.spec.ts` too. **Every row was proved by revert** (each fix alone, UI and API separately; its test failed and passed again restored).
+
+| Gap | Fix | Test |
+|---|---|---|
+| 6 (not fixed at Stop 7) | See the gap 6 row above | S7 "gap 6…" |
+| 22 The Rename bar ignores Enter and doesn't take focus | Opens with the cursor in Draft name and the name selected; Enter saves as the button does; Esc cancels | S7b "gap 22…" (focus and selection, typed name + Enter saves, Esc sends nothing); reverted twice: no focus, then no Enter/Esc |
+| 23 A Brew Log that doesn't fit one page prints on 3 | At the smallest rows still too long: each column's pieces are measured on one long sheet and placed page by page (`paginate`); each page is its own Letter sheet with both columns; a table continued on a new page repeats its title ("Hops (continued)") and header row; the header, the salts and the Notes box are never split; rows stay at 14 px; what's on screen is what prints | S7 "gap 14, S7b gap 23…": one `[TEST-TEMP]` copy of B grown to 37 lines / 8 steps (1 page), 40 / 8 and 42 / 11 with every water salt (2 pages), each on turns 1–3: `data-pages`, the notice, both columns on every page, no row or Notes box outside its page, Set temp last, `page.pdf` Letter pages; reverted: 3 pages. vitest `brewLogFit.test` "paginate" (5), "fitAt" |
+| 24 Undo can't restore a removed line whose product is inactive | Undo sends `restore: true`: the line comes back as it was, inactive mark included (the product or hop + form must still exist and fit the section; a plain add of an inactive one is still refused). If Undo is refused anyway, the sentence shows and nothing waits for Retry | S7b "gap 24…" (a `[TEST-TEMP]` malt made inactive: ✕, Undo, Saved, the line back inactive with its amount); API7 "gap 24" (a grain and a hop) |
+| 25 A retired recipe renamed through the API | `PATCH /api/recipes/:id` with a new name on a retired recipe: 422 "This recipe is retired. Put it back in use to change it."; putting it back and renaming in one request works | API7 "gap 25" |
+
+Existing tests changed by Stop 7b: S7 "gap 6…" and "gap 14…" (above); ExUnit `recipes_api_test` "rename and retire…" checks the taken name on a rename that also puts the recipe back in use (gap 25 refuses a plain rename of a retired recipe). ExUnit 3302 passed, 1 excluded (seeds 276519, 188580); vitest 657.
+
+**Stop 7c (recheck 2's minors)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_recheck2_report.md`. Same keys; "S7c" tests are in `stop7.spec.ts`. **Every row was proved by revert** (each fix alone, UI and API separately).
+
+| Gap | Fix | Test |
+|---|---|---|
+| 26 Esc on a line's pull-down keeps the typed text | The picker's text is always controlled: Esc puts the line's name back at once, selected (the next key replaces it), and sends nothing; as the Add pull-down clears | S7c "gap 26…" (a grist line with "Crystal", a hop line with "Mos": Esc, Esc again, then `z`, then Esc and Tab; no write sent) |
+| 27 `restore: true` adds any inactive line (reverses the Stop 7b call) | `Recipes.RemovedLines` (ETS, supervised; no migration) remembers each removed line by draft + line id for 60 s, after the removal commits. Undo sends `restore_of: <removed line id>`; the API skips the inactive check only when that record matches: same draft, same section, same product (or hop variety + form), within the window, once (the record goes with any attempt). `restore: true` and anything else are a plain add. Per API machine, emptied on restart (then Undo is a plain add); a server without the table answers as a plain add, never a 500 | API7 "gap 27" (4): `restore: true` / never removed; another section, and only once; another draft, another product; after the window. API7 and S7b "gap 24" now use `restore_of`; S7b "gap 24" reverted to `restore: true` fails |
+| 28 "Based on 1.0; 1.0 has been published since" on a copy | A base ref in another recipe carries `recipe: {id, name}`; the Brew Log header `based_on_recipe` / `based_on_published_recipe`. The title, picker and Brew Log say `based on "<recipe>" 1.0`; the note compares only this recipe's versions: "Copied from <recipe> 1.0; this recipe's 1.0 has been published since" | S7c "gap 28…"; API7 "gap 28"; vitest `recipesBase.test` (4) |
+
+Existing tests changed by Stop 7c: every `[TEST-TEMP]` copy's Draft 1 now reads `based on "<A or B>" 1.0` (`tempCopy` in `helpers.ts`; BL "the longest shape…", BS knockout, T1 two people, S7 "gap 9", S7b "gap 22"). ExUnit 3307 passed, 1 excluded (seeds 671739, 125839); vitest 661; `recipes` 61/61.
+
+**Stop 7d (recheck 3's gaps)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_recheck3_report.md`. Same keys; "S7d" tests are in `stop7.spec.ts`. **Every row was proved by revert** (each fix alone, UI and API separately). No API restart needed (no new process).
+
+| Gap | Fix | Test |
+|---|---|---|
+| 29 A refused restore uses up the record (reverses the Stop 7c note) | `RemovedLines.match?/4` looks without taking; `forget/2` runs only after a restore is saved. A refused attempt (wrong section, draft, product, or a bad amount) leaves the record, so the right restore inside the window still works, once | API7 "gap 29" (four refused attempts, then the right restore 200, then a second 422); API7 "gap 27 › not into another section… only once" now saves the right restore after the wrong one |
+| 30 A pick that hasn't saved shows the old product | A line's pick goes through the cell entries (gap 13): the picker shows the picked product at once while Saving, after a failure with "Not saved yet." (Retry sends it), and with the API's sentence when refused (Esc then puts the stored product back) | S7d "gap 30…": a slow save (held until released: the pick shows, `data-pending="saving"`, then stays) and a blocked save (the pick shows, "Not saved yet.", Retry stores it, kept after a reload). After 7d: the picker's accessible name follows the pending pick too (`labelFor`); asserted in both, and reverted it reads the stored product |
+| 31 Two removals, one Undo | Each removal is undoable for its own 10 s; the ones still undoable share one bar ("Removed 2 lines"); Undo restores them all, newest first, each in its old place (ids mapped as they come back) | S7d "gap 31…": two active grist lines, then an active line and an inactive one (`[TEST-TEMP]` malt), each back in order with the inactive mark; a removal past its 10 s leaves the bar, and Undo brings back only the other |
+
+ExUnit 3308 passed, 1 excluded (seeds 2766, 748673); vitest 661; `recipes` 63/63.
+
+After Stop 7d: S7 "gaps 19, 20…" checks the salt error on the row it filled, by id. It failed 2 in 10 when it re-found "the first salt row", because the catalog's other salts can render ahead of it after the fill. Pinned, it passed 20 in 20.
+
+**Stop 8 (DEV QA gaps 1 and 3, recheck 4's gaps 32 and 33)**
+
+Reports: `docs/current_work/stepwise_results/d68_dev_qa_report.md` (DEV gaps; gap 2 left as it is, Matt's call: a blank Minutes or Day is allowed) and `d68_local_qa_recheck4_report.md`. "S8" tests are in `stop8.spec.ts`. **Every row was proved by revert** (each fix alone, UI and API separately). DEV 1 adds an API parameter, so the local API needed a restart for S8 "DEV 1" (no migration, no new process).
+
+| Gap | Fix | Test |
+|---|---|---|
+| DEV 1 A second Bittering tick is refused (422) and "Not saved · Retry" sticks | The tick sends `bittering: true, move_bittering: true`: the API clears the other bittering line in the same transaction (a refused line rolls the clear back). A direct write without `move_bittering` keeps the rule (at most one, Boil only). The suggestion row follows the new line (`data-line`) | S8 "DEV 1…" (B's Citra set to Boil, ticked: one PATCH, 200; Citra checked, Magnum not; the row under Citra; kept after a reload); ExUnit `recipes_api_test` "Stop 8 (DEV gap 1)" (plain write 422; a whirlpool hop with the flag 422 and Magnum keeps the mark; with the flag 200, one bittering line, `calc.bittering.line_id`) |
+| DEV 3 A draft published in another tab stays editable; its edit sticks at "Not saved · Retry" | A refusal of the whole draft (`errors.base`) reads the version and the recipe again; if it's published (or the recipe retired) the queue halts, the editor shows the sentence (the conflict alert) and the version as it is, read only: no Publish, Rename, save line or Retry | S8 "DEV 3…" (published through the API, then an amount edit: "Version 1.0 is published. Make a new draft to change it.", the version chip, no cells; then a recipe retired through the API: its sentence and the Retired mark) |
+| DEV 1 + 3, the stuck "Not saved" | `draftQueue`: Retry is only for failures a retry can fix (no answer, a 5xx). A 4xx shows its sentence on the cell (or the page) and the indicator reads "Not saved: see why in red." with no Retry, until a later save goes (then Saved), the cell sends again, or Esc drops it | S8 "stuck Not saved…" (a mocked 422 on an amount: the sentence, no Retry; another amount saves: Saved; a mocked 503: Not saved with Retry, Retry saves); vitest `draftQueue.test` (refused, 5xx, halt, dropping the last failed write) |
+| 32 During a pending or failed pick, the rest of the row shows the old product | While a line's pick is Saving, failed or refused, its row reads as the pick: the picked maker (Maltster / Manufacturer), "…" for what only the saved line can say (extract, °L, °Lintner, lot, IBU, alpha, sugar content, unit, ferm temp), the line's labels, and the section summary. Esc on a failed pick now puts the stored product back (as on a refused one), and with nothing left unsaved the indicator leaves "Not saved" | S8 "gap 32…" (held save: "…" in Extract %, °L, °Lintner and Lot, summary names Munich, then the real values; blocked save: Pilsner's row "…", Esc: Munich's details and summary back, no Retry; Munich after a reload) |
+| 33 Keys typed into a pull-down whose pick is saving are dropped | The pull-down's value keeps its object identity until it names another product (the catalog's options are rebuilt on each editor render, and MUI resets the typed text whenever the value object changes, focused or not). A search typed while a pick saves now survives the save landing; the list is the new search's | S8 "gap 33…" (pick Munich, held; type "Sample", the first save lands, type " Pilsner": the box reads "Sample Pilsner", every option matches, Enter picks [SEED] Sample Pilsner; two PATCHes; kept after a reload). Reverted, the box reads "[SEED] Sample Munich Pilsner" |
+
+Existing tests changed by Stop 8: S7 "gap 4…" (a server refusal now reads "Not saved: see why in red.", no Retry) and S7 "gap 7…" (the salts' failing save is a 503, which Retry fixes; a 422 is no longer retried).
+
+ExUnit 3308 passed, 1 excluded (seeds 919539, 184524); vitest 664; `recipes` 68/68; `d68-stop-0` 12/12.
+
+**Stop 9 (recheck 5's gaps 34 and 35)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_recheck5_report.md`. "S9" tests are in `stop9.spec.ts`. **Every row was proved by revert** (the API and UI halves of 34 separately). No migration, no new API parameter.
+
+| Gap | Fix | Test |
+|---|---|---|
+| 34 Undo of a removed bittering hop is refused once another hop was marked; the save line reads Saved | A restore (`restore_of`, Undo) of a bittering line while another line has the mark comes back without it; with no other mark it comes back marked, as before. A plain add keeps the rule. A restore refused anyway stays refused in the queue, so the save line reads "Not saved: see why in red." | S9 "gap 34…" (B's Citra to Boil; ✕ Magnum, tick Citra, Undo: Magnum back in its place with its amount, unmarked, Citra marked, kept after a reload; a stubbed 422 on Undo: the sentence, "Not saved: see why in red.", no Retry); ExUnit `recipes_stop7_test` "gap 34 (Stop 9)" (back marked when none has it; unmarked after another took it; a plain add 422; one bittering line) |
+| 35 The hop Use pull-down shows the old Use while the new one is saving or queued; choosing again sends a second write | Every line's Use / When pull-down (Hops, Sugars, Spices, Process aids), the mash step's type, and the Bittering tick are keyed cell writes: the choice shows at once while Saving, queued, failed ("Not saved yet.", Retry sends it) or refused (the sentence; Esc puts the stored one back). Choosing what's shown sends nothing. Min or day and the Bittering box follow the Use just chosen | S9 "gap 35…" (held saves: Hop stand shows at once, Hop stand again sends nothing, Boil, the tick shows at once; 3 PATCHes in order; queued behind a failed amount: the untick shows with "Not saved yet.", Retry saves it; a stubbed 422: Hop stand with the sentence, "Not saved: see why in red.", Esc back to Whirlpool; kept after a reload). Reverted, the pull-down read "whirlpool" while Hop stand saved |
+
+ExUnit 3309 passed, 1 excluded (seeds 634177, 436755); vitest 664; `recipes` 70/70; `d68-stop-0` 12/12.

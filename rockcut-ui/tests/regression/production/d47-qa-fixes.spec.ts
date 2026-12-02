@@ -17,6 +17,8 @@ test.afterEach(() => made.cleanup())
 const ALE = '[SEED] Standard ale'
 const tag = () => `T${Date.now().toString(36).slice(-5)}`
 const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000)
+/** "1 day", "3 days": the app's wording for a move of n days. */
+const dayWord = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
 async function ale(label: string, brewOffset: number, brewed = false): Promise<SBatch> {
   const brand = await made.brand(label)
@@ -48,7 +50,7 @@ test('M1: typing 12152026 into a step date opens one prompt, for Dec 15, once co
 
   await page.keyboard.press('Enter')
   const n = days(fdh.due_on, target)
-  await expect(page.getByTestId('move-prompt')).toContainText(`FDH moved ${n} days later`)
+  await expect(page.getByTestId('move-prompt')).toContainText(`FDH moved ${dayWord(n)} later`)
   expect(moves).toEqual([{ ids: [fdh.id], days: n, preview: true }])
 
   // Cancelled: the field shows the step's date again; nothing moved.
@@ -61,7 +63,7 @@ test('M1: typing 12152026 into a step date opens one prompt, for Dec 15, once co
   await page.keyboard.type(`12${'15'}${year}`, { delay: 30 })
   // Tab stays in the field (its picker button is next); clicking elsewhere leaves it.
   await page.getByTestId('batch-dialog-title').click()
-  await expect(page.getByTestId('move-prompt')).toContainText(`FDH moved ${n} days later`)
+  await expect(page.getByTestId('move-prompt')).toContainText(`FDH moved ${dayWord(n)} later`)
   await page.getByTestId('move-apply').click()
   await expect(page.getByTestId('move-prompt')).toBeHidden()
   await expect(input).toHaveValue(target)

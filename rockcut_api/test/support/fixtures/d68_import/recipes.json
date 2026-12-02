@@ -1,0 +1,143 @@
+{
+  "brands": [
+    {
+      "name": "Fixture Pale Ale",
+      "status": "seasonal",
+      "category": "Ale",
+      "template": "Fixture Standard Ale",
+      "target_ibu": 40,
+      "attenuation_low_pct": 75,
+      "attenuation_typical_pct": 78,
+      "attenuation_high_pct": 81
+    },
+    {
+      "name": "Fixture Helles",
+      "category": "Lager",
+      "template": "Fixture Lager Template",
+      "target_ibu": 18,
+      "attenuation_typical_pct": 80
+    },
+    {
+      "name": "Fixture Orchard IPA",
+      "category": "Ale",
+      "template": "Fixture Standard Ale",
+      "target_ibu": 55,
+      "attenuation_low_pct": 77,
+      "attenuation_typical_pct": 80,
+      "attenuation_high_pct": 83
+    }
+  ],
+  "recipes": [
+    {
+      "brand": "Fixture Pale Ale",
+      "name": "Fixture Pale Ale",
+      "version": {
+        "target_yield_bbl": 7,
+        "fermenter_loss_bbl": 0.5,
+        "water_to_fermenter_bbl": 0,
+        "kettle_loss_bbl": 0.21,
+        "mash_efficiency_pct": 75.0,
+        "boil_min": 60,
+        "ferm_temp_f": 66
+      },
+      "notes": "Made-up ale for the import test.",
+      "mash": [
+        {"type": "infusion_rest", "temp_f": 152, "minutes": 60},
+        {"type": "vorlauf", "minutes": 15},
+        {"type": "lauter", "minutes": 90}
+      ],
+      "lines": {
+        "grist": [
+          {"maker": "Fixture Maltings", "product": "Fixture Two-Row", "amount": 380},
+          {"maker": "Fixture Maltings", "product": "Fixture Caramel 40", "amount": 20}
+        ],
+        "sugar": [
+          {"maker": "None", "product": "Fixture Dextrose", "amount": 20, "use": "kettle", "minutes": 15}
+        ],
+        "hop_brew_day": [
+          {"hop": "Fixture Bittering", "form": "T90 Pellet", "amount": 1.5, "use": "boil", "minutes": 60},
+          {"hop": "Fixture Aroma", "form": "T90 Pellet", "amount": 2, "use": "boil", "minutes": 10}
+        ],
+        "yeast": [
+          {"maker": "Fixture Labs", "product": "Fixture Ale Yeast FX-1"}
+        ]
+      },
+      "salts": [
+        {"salt": "Fixture Gypsum", "mash_oz": 4}
+      ],
+      "expected": {"og_plato": 11.9, "ibu_modified_tinseth": 30.6}
+    },
+    {
+      "brand": "Fixture Helles",
+      "name": "Fixture Helles",
+      "version": {
+        "target_yield_bbl": 7,
+        "fermenter_loss_bbl": 0.5,
+        "kettle_loss_bbl": 0.21,
+        "mash_efficiency_pct": 74.5,
+        "boil_min": 90,
+        "ferm_temp_f": 50
+      },
+      "mash": [
+        {"type": "infusion_rest", "temp_f": 122, "minutes": 20},
+        {"type": "mash_step", "temp_f": 148, "minutes": 40},
+        {"type": "mash_step", "temp_f": 162, "minutes": 20, "note": "Made-up note"},
+        {"type": "vorlauf", "minutes": 15},
+        {"type": "lauter", "minutes": 90}
+      ],
+      "lines": {
+        "grist": [
+          {"maker": "Fixture Maltings", "product": "Fixture Two-Row", "amount": 340, "amount_text": "340"}
+        ],
+        "hop_brew_day": [
+          {"hop": "Fixture Bittering", "form": "T90 Pellet", "amount": 1, "use": "boil", "minutes": 60, "bittering": true}
+        ],
+        "process_aid": [
+          {"maker": "None", "product": "Fixture Whirlfloc Tabs Tablet", "use": "kettle", "minutes": 15}
+        ],
+        "yeast": [
+          {"maker": "Fixture Labs", "product": "Fixture Lager Yeast", "pitch_rate": 2.0}
+        ]
+      }
+    },
+    {
+      "brand": "Fixture Orchard IPA",
+      "name": "Fixture Orchard IPA",
+      "version": {
+        "target_yield_bbl": 7,
+        "fermenter_loss_bbl": 0.5,
+        "water_to_fermenter_bbl": 0.2,
+        "kettle_loss_bbl": 0.21,
+        "mash_efficiency_pct": 72.5,
+        "boil_min": 60,
+        "ferm_temp_f": 64,
+        "knockout_temp_f": 64
+      },
+      "lines": {
+        "grist": [
+          {"maker": "Fixture Maltings", "product": "Fixture Two-Row", "amount": 360, "lot": "FM-0042"}
+        ],
+        "sugar": [
+          {"maker": "Fixture Orchards", "product": "Fixture Peach Purée", "amount": 50, "use": "fermenter", "day": 5}
+        ],
+        "hop_brew_day": [
+          {"hop": "Fixture Bittering", "form": "T90 Pellet", "amount": 1, "use": "boil", "minutes": 60, "bittering": true},
+          {"hop": "Fixture Aroma", "form": "T90 Pellet", "amount": 1.5, "use": "whirlpool"},
+          {"hop": "fixture aroma", "form": "t90 pellet", "amount": 2, "use": "hop_stand", "minutes": 25}
+        ],
+        "hop_dry": [
+          {"hop": "Fixture Aroma", "form": "T90 Pellet", "amount": 10, "day": 3, "note": "after the made-up rest"}
+        ],
+        "process_aid": [
+          {"maker": "None", "product": "Fixture Enzyme Liquid", "amount": 35, "use": "fermenter", "day": 6}
+        ],
+        "spice": [
+          {"maker": "None", "product": "Fixture Ginger Whole", "amount": 8, "amount_text": "8 oz", "use": "flame_out"}
+        ],
+        "yeast": [
+          {"maker": "Fixture Labs", "product": "Fixture Ale Yeast FX-1", "pitch_rate": 1.0}
+        ]
+      }
+    }
+  ]
+}

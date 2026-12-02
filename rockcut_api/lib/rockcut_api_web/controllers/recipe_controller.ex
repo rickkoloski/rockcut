@@ -1,42 +1,44 @@
 defmodule RockcutApiWeb.RecipeController do
+  @moduledoc """
+  D68 Stop 2: `/api/recipes` (flat params). Brewery members, owners and the
+  brewhouse device read; Brewery members and owners write (`Authz`
+  `:recipes`). The writes are people-only routes.
+  """
   use RockcutApiWeb, :controller
 
-  alias RockcutApi.Brewing
-  import RockcutApiWeb.JSONHelpers, only: [recipe: 1]
+  alias RockcutApi.{Authz, Recipes}
+  alias RockcutApiWeb.RecipeJSON
 
   action_fallback RockcutApiWeb.FallbackController
 
   def index(conn, params) do
-    recipes = Brewing.list_recipes(params)
-    json(conn, %{data: Enum.map(recipes, &recipe/1)})
-  end
-
-  def create(conn, params) do
-    with {:ok, r} <- Brewing.create_recipe(params) do
-      conn
-      |> put_status(:created)
-      |> json(%{data: recipe(r)})
-    end
+    with :ok <- allow(conn, :read),
+         do: json(conn, %{data: Enum.map(Recipes.list_recipes(params), &RecipeJSON.list_item/1)})
   end
 
   def show(conn, %{"id" => id}) do
-    r = Brewing.get_recipe!(id)
-    json(conn, %{data: recipe(r)})
+    with :ok <- allow(conn, :read),
+         %{} = r <- Recipes.get_recipe(id) || {:error, :not_found},
+         do: json(conn, %{data: RecipeJSON.recipe(r)})
+  end
+
+  def create(conn, params) do
+    with :ok <- allow(conn, :write),
+         {:ok, r} <- Recipes.create_recipe(params, conn.assigns.current_user) do
+      conn |> put_status(:created) |> json(%{data: RecipeJSON.recipe(r)})
+    end
   end
 
   def update(conn, %{"id" => id} = params) do
-    r = Brewing.get_recipe!(id)
-
-    with {:ok, r} <- Brewing.update_recipe(r, params) do
-      json(conn, %{data: recipe(r)})
-    end
+    with :ok <- allow(conn, :write),
+         %{} = r <- Recipes.get_recipe(id) || {:error, :not_found},
+         {:ok, r} <- Recipes.update_recipe(r, params),
+         do: json(conn, %{data: RecipeJSON.recipe(r)})
   end
 
-  def delete(conn, %{"id" => id}) do
-    r = Brewing.get_recipe!(id)
-
-    with {:ok, _} <- Brewing.delete_recipe(r) do
-      send_resp(conn, :no_content, "")
-    end
+  defp allow(conn, action) do
+    if Authz.can?(conn.assigns.current_user, action, :recipes),
+      do: :ok,
+      else: {:error, :forbidden}
   end
 end

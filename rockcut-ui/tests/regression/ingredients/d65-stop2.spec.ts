@@ -386,7 +386,8 @@ test.describe('§10 gaps closed in Stop 3', () => {
 })
 
 test.describe('edges', () => {
-  test('floater and splitRole use the new pages; bartender1 and breweryDevice get 403 on every D65 route', async ({ browser }) => {
+  // D68 Stop 0b (Matt): breweryDevice reads (200) and writes nothing (403).
+  test('floater and splitRole use the new pages; bartender1 gets 403 on every D65 route, breweryDevice on every write', async ({ browser }) => {
     const plum = await makeD65Ingredient('Plum', 'fruits')
     const product = await makeD65Product(plum.id, 'Purée', 'lb')
     const salt = await makeD65Ingredient('Salt', 'Water Salts')
@@ -408,7 +409,8 @@ test.describe('edges', () => {
     ]
     for (const who of ['bartender1', 'breweryDevice'] as PersonaKey[]) {
       const api = await apiAs(who)
-      for (const [method, path, data] of calls) expect((await api.fetch(path, { method, data })).status(), `${who} ${method} ${path}`).toBe(403)
+      for (const [method, path, data] of calls)
+        expect((await api.fetch(path, { method, data })).status(), `${who} ${method} ${path}`).toBe(who === 'breweryDevice' && method === 'GET' ? 200 : 403)
     }
   })
 

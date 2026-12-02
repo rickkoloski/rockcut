@@ -149,8 +149,6 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/push/subscriptions"},
     {:delete, "/api/push/subscriptions"},
     {:post, "/api/channels/:key/messages"},
-    {:get, "/api/ingredient_categories"},
-    {:get, "/api/ingredient_categories/:id"},
     {:post, "/api/ingredient_categories"},
     {:patch, "/api/ingredient_categories/:id"},
     {:put, "/api/ingredient_categories/:id"},
@@ -161,66 +159,47 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:patch, "/api/category_field_definitions/:id"},
     {:put, "/api/category_field_definitions/:id"},
     {:delete, "/api/category_field_definitions/:id"},
-    {:get, "/api/ingredients"},
-    {:get, "/api/ingredients/:id"},
     {:post, "/api/ingredients"},
     {:patch, "/api/ingredients/:id"},
     {:put, "/api/ingredients/:id"},
     {:delete, "/api/ingredients/:id"},
     # D65: a Water Salts ingredient's ions.
-    {:get, "/api/ingredients/:id/ions"},
     {:put, "/api/ingredients/:id/ions"},
-    {:get, "/api/ingredient_lots"},
-    {:get, "/api/ingredient_lots/:id"},
     {:post, "/api/ingredient_lots"},
     {:patch, "/api/ingredient_lots/:id"},
     {:put, "/api/ingredient_lots/:id"},
     {:delete, "/api/ingredient_lots/:id"},
     # D63 §4.2: a hop's use order: no device.
-    {:get, "/api/hop_use_lists"},
     {:put, "/api/hop_use_lists/order"},
     # D63 §6.2: the brewery's settings are changed on a personal account.
     {:put, "/api/brewery_settings"},
     # D60 grain catalog and inventory: no device (spec decision 12).
-    {:get, "/api/parties"},
-    {:get, "/api/parties/:id"},
     {:post, "/api/parties"},
     {:patch, "/api/parties/:id"},
     {:put, "/api/parties/:id"},
     {:delete, "/api/parties/:id"},
-    {:get, "/api/ingredient_products"},
-    {:get, "/api/ingredient_products/:id"},
     {:post, "/api/ingredient_products"},
     {:patch, "/api/ingredient_products/:id"},
     {:put, "/api/ingredient_products/:id"},
     {:delete, "/api/ingredient_products/:id"},
     {:post, "/api/ingredient_products/:id/count"},
-    {:get, "/api/feature_types"},
-    {:get, "/api/supplier_offers"},
-    {:get, "/api/supplier_offers/:id"},
     {:post, "/api/supplier_offers"},
     {:patch, "/api/supplier_offers/:id"},
     {:put, "/api/supplier_offers/:id"},
     {:delete, "/api/supplier_offers/:id"},
-    {:get, "/api/supplier_offers/:id/prices"},
     {:post, "/api/supplier_offers/:id/prices"},
-    {:get, "/api/inventory_movements"},
     {:post, "/api/inventory_movements"},
     # D64: yeast (spec §8: every yeast route refuses a device).
-    {:get, "/api/yeast/strain_types"},
     {:post, "/api/yeast/strain_types"},
     {:patch, "/api/yeast/strain_types/:id"},
     {:put, "/api/yeast/strain_types/:id"},
     {:delete, "/api/yeast/strain_types/:id"},
-    {:get, "/api/yeast/batches"},
     {:post, "/api/ingredient_products/:id/pitch"},
     # D64 Stop 2: brinks and counts (spec §8: every yeast route refuses a device).
-    {:get, "/api/yeast/brinks"},
     {:post, "/api/yeast/brinks"},
     {:patch, "/api/yeast/brinks/:id"},
     {:put, "/api/yeast/brinks/:id"},
     {:delete, "/api/yeast/brinks/:id"},
-    {:get, "/api/yeast/brinks/:id/history"},
     {:post, "/api/yeast/brinks/:id/pitch"},
     {:post, "/api/yeast/brinks/:id/dump"},
     {:post, "/api/yeast/brinks/:id/adjust"},
@@ -234,58 +213,37 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:delete, "/api/yeast/entries/:id"},
     {:delete, "/api/yeast/pitches/:id"},
     # D61 purchasing, contracts, reorder and totals: no device (decision 26).
-    {:get, "/api/contracts/shortfall"},
-    {:get, "/api/contracts"},
-    {:get, "/api/contracts/:id"},
     {:post, "/api/contracts"},
     {:patch, "/api/contracts/:id"},
     {:put, "/api/contracts/:id"},
     {:delete, "/api/contracts/:id"},
-    {:get, "/api/purchase_orders"},
-    {:get, "/api/purchase_orders/:id"},
     {:post, "/api/purchase_orders"},
     {:patch, "/api/purchase_orders/:id"},
     {:put, "/api/purchase_orders/:id"},
     {:post, "/api/purchase_orders/:id/cancel"},
     {:post, "/api/purchase_orders/:id/receive"},
-    {:get, "/api/ingredient_totals/inventory"},
-    {:get, "/api/ingredient_totals/orders"},
-    {:get, "/api/ingredient_reorder"},
     {:get, "/api/brands/:id"},
+    # D68 Stop 2: recipe writes are people's.
+    {:post, "/api/recipes"},
+    {:patch, "/api/recipes/:id"},
+    {:patch, "/api/recipe_versions/:id"},
+    {:delete, "/api/recipe_versions/:id"},
+    {:post, "/api/recipe_versions/:id/drafts"},
+    {:post, "/api/recipe_versions/:id/publish"},
+    {:post, "/api/recipe_versions/:id/lines"},
+    {:put, "/api/recipe_versions/:id/lines/order"},
+    {:patch, "/api/recipe_versions/:id/lines/:line_id"},
+    {:delete, "/api/recipe_versions/:id/lines/:line_id"},
+    {:post, "/api/recipe_versions/:id/steps"},
+    {:put, "/api/recipe_versions/:id/steps/order"},
+    {:patch, "/api/recipe_versions/:id/steps/:step_id"},
+    {:delete, "/api/recipe_versions/:id/steps/:step_id"},
+    {:put, "/api/recipe_versions/:id/salts"},
+    {:patch, "/api/brand_categories/:id"},
     {:post, "/api/brands"},
     {:patch, "/api/brands/:id"},
     {:put, "/api/brands/:id"},
     {:delete, "/api/brands/:id"},
-    {:get, "/api/recipes"},
-    {:get, "/api/recipes/:id"},
-    {:post, "/api/recipes"},
-    {:patch, "/api/recipes/:id"},
-    {:put, "/api/recipes/:id"},
-    {:delete, "/api/recipes/:id"},
-    {:get, "/api/recipe_ingredients"},
-    {:get, "/api/recipe_ingredients/:id"},
-    {:post, "/api/recipe_ingredients"},
-    {:patch, "/api/recipe_ingredients/:id"},
-    {:put, "/api/recipe_ingredients/:id"},
-    {:delete, "/api/recipe_ingredients/:id"},
-    {:get, "/api/mash_steps"},
-    {:get, "/api/mash_steps/:id"},
-    {:post, "/api/mash_steps"},
-    {:patch, "/api/mash_steps/:id"},
-    {:put, "/api/mash_steps/:id"},
-    {:delete, "/api/mash_steps/:id"},
-    {:get, "/api/recipe_process_steps"},
-    {:get, "/api/recipe_process_steps/:id"},
-    {:post, "/api/recipe_process_steps"},
-    {:patch, "/api/recipe_process_steps/:id"},
-    {:put, "/api/recipe_process_steps/:id"},
-    {:delete, "/api/recipe_process_steps/:id"},
-    {:get, "/api/water_profiles"},
-    {:get, "/api/water_profiles/:id"},
-    {:post, "/api/water_profiles"},
-    {:patch, "/api/water_profiles/:id"},
-    {:put, "/api/water_profiles/:id"},
-    {:delete, "/api/water_profiles/:id"},
     {:get, "/api/batches"},
     {:get, "/api/batches/:id"},
     {:post, "/api/batches"},
@@ -397,6 +355,53 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/production/schedule"}
   ]
 
+  # D68 Stop 0b (Matt): the Ingredient Library, view only, for the brewhouse
+  # device: every GET a Brewery member's ingredient and purchasing pages
+  # make. Their writes stay in `@denied` (the router gate's 403, for the
+  # brewhouse device too); any other device gets the `:brewery` plug's 403.
+  @brewery_device_ingredient_reads [
+    {:get, "/api/ingredient_categories"},
+    {:get, "/api/ingredient_categories/:id"},
+    {:get, "/api/ingredients"},
+    {:get, "/api/ingredients/:id"},
+    {:get, "/api/ingredients/:id/ions"},
+    {:get, "/api/ingredient_lots"},
+    {:get, "/api/ingredient_lots/:id"},
+    {:get, "/api/hop_use_lists"},
+    {:get, "/api/parties"},
+    {:get, "/api/parties/:id"},
+    {:get, "/api/ingredient_products"},
+    {:get, "/api/ingredient_products/:id"},
+    {:get, "/api/feature_types"},
+    {:get, "/api/supplier_offers"},
+    {:get, "/api/supplier_offers/:id"},
+    {:get, "/api/supplier_offers/:id/prices"},
+    {:get, "/api/inventory_movements"},
+    {:get, "/api/yeast/strain_types"},
+    {:get, "/api/yeast/batches"},
+    {:get, "/api/yeast/brinks"},
+    {:get, "/api/yeast/brinks/:id/history"},
+    {:get, "/api/contracts/shortfall"},
+    {:get, "/api/contracts"},
+    {:get, "/api/contracts/:id"},
+    {:get, "/api/purchase_orders"},
+    {:get, "/api/purchase_orders/:id"},
+    {:get, "/api/ingredient_totals/inventory"},
+    {:get, "/api/ingredient_totals/orders"},
+    {:get, "/api/ingredient_reorder"}
+  ]
+
+  # D68 §9 (Stop 2): recipes, versions, the Brew Log and the brand
+  # categories, view only for the brewhouse device; any other device gets
+  # the `:brewery` plug's 403. Their writes are in `@denied`.
+  @brewery_device_recipe_reads [
+    {:get, "/api/recipes"},
+    {:get, "/api/recipes/:id"},
+    {:get, "/api/recipe_versions/:id"},
+    {:get, "/api/recipe_versions/:id/brew_log"},
+    {:get, "/api/brand_categories"}
+  ]
+
   # D50: every schedule write, from the brewhouse device with a person's staff
   # code (production_device_test with one). Without one: 422
   # `staff_code_required`; any other device: 403.
@@ -454,7 +459,10 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     classified =
       @public ++
         @device_ok ++
-        @device_with_code ++ @brewery_device_ok ++ @brewery_device_with_code ++ @denied
+        @device_with_code ++
+        @brewery_device_ok ++
+        @brewery_device_ingredient_reads ++
+        @brewery_device_recipe_reads ++ @brewery_device_with_code ++ @denied
 
     assert length(classified) == length(Enum.uniq(classified))
 
@@ -503,7 +511,10 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
 
     test "every production route is the module plug's 403 (D50, P107)", %{token: token} do
       failures =
-        for {verb, path} <- @brewery_device_ok ++ @brewery_device_with_code,
+        for {verb, path} <-
+              @brewery_device_ok ++
+                @brewery_device_ingredient_reads ++
+                @brewery_device_recipe_reads ++ @brewery_device_with_code,
             conn = call_device(token, verb, fill(path), %{staff_code: "1111"}),
             conn.status != 403 or Jason.decode!(conn.resp_body)["error"] != "Forbidden" do
           {verb, path, conn.status}
@@ -545,7 +556,7 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
       RockcutApi.Production.TaskLink.sync!()
       fdh = RockcutApi.ProductionFixtures.named(batch, "FDH")
       task = RockcutApi.Repo.get_by!(RockcutApi.Tasks.Task, production_step_id: fdh.id)
-      %{device: device, token: token, template: template, task: task}
+      %{device: device, token: token, template: template, task: task, mgr: p["breweryMgr"]}
     end
 
     test "every production read answers 2xx, without an email anywhere (P104)", %{
@@ -565,6 +576,52 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
                key_paths(Jason.decode!(body), "email") != [],
                do: p
              ) == []
+    end
+
+    # D68 Stop 0b: real rows, so each read is a 2xx and not a 404.
+    test "every Ingredient Library read answers 2xx (D68 Stop 0b)", %{token: token, mgr: mgr} do
+      ids = ingredient_rows(mgr)
+
+      failures =
+        for {verb, path} <- @brewery_device_ingredient_reads,
+            conn =
+              call_device(token, verb, fill_ingredient(path, ids), ingredient_query(path, ids)),
+            conn.status not in 200..299 do
+          {verb, path, conn.status}
+        end
+
+      assert failures == []
+    end
+
+    # D68 Stop 2: real rows (a draft of a recipe), so each read is a 2xx.
+    test "every recipe read answers 2xx (D68 Stop 2)", %{token: token, mgr: mgr} do
+      version = RockcutApi.RecipeFixtures.version!()
+      RockcutApi.Recipes.sync_kept_steps!(version)
+      _ = mgr
+
+      failures =
+        for {verb, path} <- @brewery_device_recipe_reads,
+            path = fill_recipe(path, version),
+            conn = call_device(token, verb, path),
+            conn.status not in 200..299 do
+          {verb, path, conn.status}
+        end
+
+      assert failures == []
+    end
+
+    test "every denied route, the ingredient writes among them, is the router gate's 403 (D68 Stop 0b)",
+         %{token: token} do
+      failures =
+        for {verb, path} <- @denied,
+            params <- [%{}, %{staff_code: "1111"}],
+            conn = call_device(token, verb, fill(path), params),
+            conn.status != 403 or
+              Jason.decode!(conn.resp_body)["error"] != "Not available on a shared device" do
+          {verb, path, conn.status}
+        end
+
+      assert failures == []
     end
 
     test "every schedule write without a code is 422 staff_code_required", %{token: token} do
@@ -623,6 +680,98 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
       assert Jason.decode!(conn.resp_body)["error"] == "linked_task"
     end
   end
+
+  test "the ingredient reads still work for people; someone outside the Brewery gets 403 (D68 Stop 0b)" do
+    p = personas(~w(brewer1 bartender1 breweryMgr))
+    ids = ingredient_rows(p["breweryMgr"])
+
+    for {verb, path} <- @brewery_device_ingredient_reads,
+        filled = fill_ingredient(path, ids),
+        query = ingredient_query(path, ids) do
+      assert call(p["brewer1"], verb, filled, query).status in 200..299, "#{verb} #{path}"
+      assert call(p["bartender1"], verb, filled, query).status == 403, "#{verb} #{path}"
+    end
+  end
+
+  test "the recipe reads still work for people; someone outside the Brewery gets 403 (D68 Stop 2)" do
+    p = personas(~w(brewer1 bartender1))
+    version = RockcutApi.RecipeFixtures.version!()
+
+    for {verb, path} <- @brewery_device_recipe_reads, filled = fill_recipe(path, version) do
+      assert call(p["brewer1"], verb, filled).status in 200..299, "#{verb} #{path}"
+      assert call(p["bartender1"], verb, filled).status == 403, "#{verb} #{path}"
+    end
+  end
+
+  defp fill_recipe(path, version) do
+    id = if path =~ "/recipes/", do: version.recipe_id, else: version.id
+    String.replace(path, ":id", to_string(id))
+  end
+
+  # D68 Stop 0b: one row of each kind the ingredient reads name by id.
+  defp ingredient_rows(mgr) do
+    import RockcutApi.IngredientFixtures
+    c = grain_catalog!()
+    today = RockcutApi.Tasks.today()
+    lot = stocked_lot!(c.product, ~D[2026-01-05], "110")
+    price!(c.offer, "42.00")
+
+    contract =
+      call(mgr, :post, "/api/contracts", %{
+        "supplier_party_id" => c.bsg.id,
+        "year" => today.year + 1,
+        "lines" => [%{"product_id" => c.product.id, "quantity" => 5, "price" => "41.00"}]
+      })
+
+    order =
+      call(mgr, :post, "/api/purchase_orders", %{
+        "supplier_party_id" => c.bsg.id,
+        "ordered_on" => Date.to_iso8601(today),
+        "lines" => [%{"offer_id" => c.offer.id, "packs_ordered" => 2}]
+      })
+
+    data = fn conn ->
+      assert conn.status == 201, conn.resp_body
+      Jason.decode!(conn.resp_body)["data"]["id"]
+    end
+
+    %{
+      category: c.grains.id,
+      ingredient: c.two_row.id,
+      hop: c.two_row.id,
+      lot: lot.id,
+      party: c.bsg.id,
+      product: c.product.id,
+      offer: c.offer.id,
+      brink: brink!("YB9").id,
+      contract: data.(contract),
+      order: data.(order)
+    }
+  end
+
+  defp fill_ingredient(path, ids) do
+    key =
+      Enum.find_value(
+        [
+          {"/ingredient_categories/", :category},
+          {"/ingredients/", :ingredient},
+          {"/ingredient_lots/", :lot},
+          {"/parties/", :party},
+          {"/ingredient_products/", :product},
+          {"/supplier_offers/", :offer},
+          {"/yeast/brinks/", :brink},
+          {"/contracts/", :contract},
+          {"/purchase_orders/", :order}
+        ],
+        fn {prefix, key} -> if String.contains?(path, prefix), do: key end
+      )
+
+    if key, do: String.replace(path, ":id", to_string(ids[key])), else: path
+  end
+
+  defp ingredient_query("/api/hop_use_lists", ids), do: %{ingredient_id: ids.hop}
+  defp ingredient_query("/api/inventory_movements", ids), do: %{product_id: ids.product}
+  defp ingredient_query(_path, _ids), do: %{}
 
   test "the production routes still work for people; someone outside the Brewery gets 403" do
     p = personas(~w(brewer1 bartender1))

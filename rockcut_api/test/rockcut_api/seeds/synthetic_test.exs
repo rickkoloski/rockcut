@@ -141,7 +141,8 @@ defmodule RockcutApi.Seeds.SyntheticTest do
 
     test "removes [TEST-TEMP] events, series, brands and people; keeps real ones (D36-F)" do
       alias RockcutApi.Scheduling.{ScheduleEvent, ScheduleEventSeries}
-      alias RockcutApi.Brewing.{Batch, Brand, BrewTurn, Recipe}
+      alias RockcutApi.Brewing.{Batch, Brand, BrewTurn}
+      alias RockcutApi.Recipes.{Recipe, Version}
 
       {:ok, _} = Synthetic.setup()
       bar = Repo.get_by!(Department, key: "bar")
@@ -168,11 +169,16 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       event.("[TEST-TEMP] one-off", %{})
       keep_event = event.("Real staff meeting", %{})
 
-      brand = Repo.insert!(%Brand{name: "[TEST-TEMP] Brand"})
-      recipe = Repo.insert!(%Recipe{brand_id: brand.id, batch_size: Decimal.new(10)})
+      brand =
+        Repo.insert!(%Brand{category_id: RockcutApi.Brewing.ale_id(), name: "[TEST-TEMP] Brand"})
+
+      recipe = Repo.insert!(%Recipe{brand_id: brand.id, name: "[TEST-TEMP] Brand"})
+      version = RockcutApi.RecipeFixtures.version!(recipe)
       batch = Repo.insert!(%Batch{brand_id: brand.id, batch_number: "T-1"})
-      Repo.insert!(%BrewTurn{batch_id: batch.id, recipe_id: recipe.id, turn_number: 1})
-      keep_brand = Repo.insert!(%Brand{name: "Real Brand"})
+      Repo.insert!(%BrewTurn{batch_id: batch.id, recipe_version_id: version.id, turn_number: 1})
+
+      keep_brand =
+        Repo.insert!(%Brand{category_id: RockcutApi.Brewing.ale_id(), name: "Real Brand"})
 
       temp_person =
         AccountsFixtures.user_fixture(%{
@@ -187,6 +193,7 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       assert Repo.get(ScheduleEvent, keep_event.id)
       refute Repo.get(Brand, brand.id)
       refute Repo.get(Recipe, recipe.id)
+      refute Repo.get(Version, version.id)
       assert Repo.get(Brand, keep_brand.id)
       refute Repo.get(User, temp_person.id)
       assert Accounts.get_user_by_email("bartender1@rockcut-test.com")
@@ -262,6 +269,78 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       for starts <- published do
         assert DateTime.compare(starts, week_start) != :lt
         assert DateTime.compare(starts, week_end) == :lt
+      end
+    end
+  end
+
+  describe "[SEED] recipes (D68 Stop 2)" do
+    test "A and B on [SEED] brands, published 1.0 through Recipes; A has Draft 1; Calc gives the samples' numbers; setup again rebuilds them" do
+      alias RockcutApi.Recipes
+      alias RockcutApi.Recipes.{Calc, Recipe, Samples, Version}
+
+      c = RockcutApi.IngredientFixtures.grain_catalog!()
+      _ = c
+      RockcutApi.IngredientFixtures.d65_catalog!()
+      RockcutApi.IngredientFixtures.yeast_catalog!()
+
+      for round <- 1..2 do
+        {:ok, _} = Synthetic.setup()
+
+        recipes =
+          Repo.all(
+            from(r in Recipe,
+              join: b in assoc(r, :brand),
+              where: like(b.name, "[SEED]%"),
+              order_by: r.name,
+              preload: [:brand, :versions]
+            )
+          )
+
+        assert Enum.map(recipes, & &1.name) == [
+                 "[SEED] Sample Bramble IPA",
+                 "[SEED] Sample Trail Pale"
+               ],
+               "round #{round}"
+
+        for {r, which} <- Enum.zip(recipes, [:b, :a]) do
+          [published] = Enum.filter(r.versions, &(&1.status == "published"))
+          assert {published.major, published.minor} == {1, 0}
+
+          drafts = for v <- r.versions, v.status == "draft", do: v.name
+          assert drafts == if(which == :a, do: ["Draft 1"], else: [])
+
+          got = Recipes.calc(published)
+          want = Calc.calculate(Samples.calc_input(which))
+
+          for {label, g, w} <- [
+                {"og", got.gravity.og, want.gravity.og},
+                {"eog", got.gravity.eog, want.gravity.eog},
+                {"rc", got.ibu.rc_2026, want.ibu.rc_2026},
+                {"tinseth", got.ibu.tinseth, want.ibu.tinseth},
+                {"modified", got.ibu.modified_tinseth, want.ibu.modified_tinseth},
+                {"srm", got.srm, want.srm},
+                {"abv", got.abv, want.abv},
+                {"slurry", got.yeast.slurry_lb, want.yeast.slurry_lb},
+                {"ca", got.ions["ca"], want.ions["ca"]}
+              ] do
+            assert_in_delta g, w, 1.0e-6, "#{which} #{label}"
+          end
+
+          assert Enum.map(got.lines, & &1.auto_amount) |> Enum.reject(&is_nil/1) ==
+                   Enum.map(want.lines, & &1.auto_amount) |> Enum.reject(&is_nil/1)
+
+          assert got.knockout_temp_f == want.knockout_temp_f
+
+          # Stop 2 fixes (3): every grist and hop line has a stocked lot, not "short".
+          log = RockcutApi.Recipes.BrewLog.build(Recipes.get_version(published.id), 1)
+
+          for row <- log.grist ++ log.hops do
+            assert row.lot =~ "[SEED] Sample ", inspect(row)
+            refute row.lot =~ "short", inspect(row)
+          end
+
+          assert Repo.get!(Version, published.id).published_by_id
+        end
       end
     end
   end
@@ -1174,7 +1253,12 @@ defmodule RockcutApi.Seeds.SyntheticTest do
     end
 
     test "seeds batches in every state; statuses, numbers, a signed-off flag (P36, P49–P51)" do
-      brand = Repo.insert!(%Brand{name: "Old brand", status: "active"})
+      brand =
+        Repo.insert!(%Brand{
+          category_id: RockcutApi.Brewing.ale_id(),
+          name: "Old brand",
+          status: "active"
+        })
 
       legacy =
         Repo.insert!(%Batch{brand_id: brand.id, batch_number: "D1-7", status: "fermenting"})
@@ -1373,7 +1457,13 @@ defmodule RockcutApi.Seeds.SyntheticTest do
     test "cleanup_temp removes a [TEST-TEMP] brand's split batch and its parts" do
       {:ok, _} = Synthetic.setup(@today)
       [template | _] = Production.list_templates()
-      brand = Repo.insert!(%Brand{name: "[TEST-TEMP] Split brand"})
+
+      brand =
+        Repo.insert!(%Brand{
+          category_id: RockcutApi.Brewing.ale_id(),
+          name: "[TEST-TEMP] Split brand"
+        })
+
       fv = Repo.get_by!(RockcutApi.Production.Tank, name: "FV6")
 
       {:ok, {batch, _}} =

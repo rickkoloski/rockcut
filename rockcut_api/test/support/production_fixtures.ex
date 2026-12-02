@@ -11,7 +11,9 @@ defmodule RockcutApi.ProductionFixtures do
 
   def type!(name), do: Repo.get_by!(StepType, name: name)
 
-  def brand!(name), do: Repo.insert!(%Brand{name: name, status: "active"})
+  def brand!(name),
+    do:
+      Repo.insert!(%Brand{category_id: RockcutApi.Brewing.ale_id(), name: name, status: "active"})
 
   def tank!(name, capacity \\ "20") do
     {:ok, t} = Production.create_tank(%{"name" => name, "capacity_bbl" => capacity})

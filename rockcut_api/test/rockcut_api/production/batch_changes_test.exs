@@ -803,7 +803,13 @@ defmodule RockcutApi.Production.BatchChangesTest do
       assert {:ok, _} = BatchChanges.change_brand(reload(ctx.batch), enos.id)
       assert [%{label: "Enos P1"}] = Schedule.batches([ctx.batch.id])
 
-      retired = Repo.insert!(%RockcutApi.Brewing.Brand{name: "Old", status: "retired"})
+      retired =
+        Repo.insert!(%RockcutApi.Brewing.Brand{
+          category_id: RockcutApi.Brewing.ale_id(),
+          name: "Old",
+          status: "retired"
+        })
+
       assert {:error, :brand_invalid} = BatchChanges.change_brand(reload(ctx.batch), retired.id)
 
       part =

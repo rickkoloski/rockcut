@@ -24,7 +24,7 @@ defmodule RockcutApi.Ingredients.Inventory do
   import Ecto.Query
 
   alias RockcutApi.{Repo, Tasks}
-  alias RockcutApi.Brewing.{Ingredient, IngredientLot, RecipeIngredient}
+  alias RockcutApi.Brewing.{Ingredient, IngredientLot}
 
   alias RockcutApi.Ingredients.{
     Catalog,
@@ -673,7 +673,8 @@ defmodule RockcutApi.Ingredients.Inventory do
   ## Lots
 
   @doc ~S"""
-  D62 §4.8: a hop lot's label in the recipe's lot picker, "Yakima Chief
+  D62 §4.8: a hop lot's label in a lot picker (D68: a recipe line's lot
+  preference), "Yakima Chief
   Hops Citra T90 Pellet · L-1 · 2025 · 12.4% AA" (the product's display
   name, lot #, crop year and alpha acid); nil for a lot without a crop year
   (every other lot) or with its product or features not loaded.
@@ -933,8 +934,8 @@ defmodule RockcutApi.Ingredients.Inventory do
   end
 
   @doc """
-  Delete a lot that has only its first movement (or none) and no recipe
-  using it (spec §3.7). Otherwise a 422.
+  Delete a lot that has only its first movement (or none) and that no
+  recipe line prefers (spec §3.7; D68 §14 A6). Otherwise a 422.
   """
   def delete_lot(%IngredientLot{} = lot) do
     write(fn ->
@@ -946,8 +947,9 @@ defmodule RockcutApi.Ingredients.Inventory do
   end
 
   @doc """
-  Why each of `lot_ids` can't be deleted, or nil when it can: a recipe uses
-  it, or it has movements after its first (two queries).
+  Why each of `lot_ids` can't be deleted, or nil when it can: a recipe line
+  prefers it (D68 §14 A6, any version), or it has movements after its first
+  (two queries).
   """
   def delete_blocked(lot_ids) do
     movements =
@@ -960,10 +962,10 @@ defmodule RockcutApi.Ingredients.Inventory do
       |> Map.new()
 
     used =
-      from(ri in RecipeIngredient,
-        where: ri.lot_id in ^lot_ids,
+      from(l in RockcutApi.Recipes.Line,
+        where: l.preferred_lot_id in ^lot_ids,
         distinct: true,
-        select: ri.lot_id
+        select: l.preferred_lot_id
       )
       |> Repo.all()
       |> MapSet.new()
@@ -973,7 +975,7 @@ defmodule RockcutApi.Ingredients.Inventory do
     end)
   end
 
-  defp delete_refusal(true, _), do: "A recipe uses this lot, so it can't be deleted"
+  defp delete_refusal(true, _), do: "A recipe prefers this lot, so it can't be deleted"
 
   defp delete_refusal(false, movements) when movements > 1,
     do: "This lot has movements after its first; correct it with a movement or a count"

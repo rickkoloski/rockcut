@@ -150,13 +150,18 @@ defmodule RockcutApiWeb.PurchasingApiTest do
       end
     end
 
-    test "the brewhouse device gets 403 on every D61 route (decision 26)", c do
+    # D68 Stop 0b (Matt): purchasing is view only on the brewhouse device.
+    test "the brewhouse device reads every D61 route and gets 403 on every write", c do
       device = RockcutApi.AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
       token = RockcutApi.AccountsFixtures.device_token_fixture(device, "Brewhouse Tab")
 
-      assert Enum.reject(d61_routes(c), fn {verb, path} ->
-               call_device(token, verb, path, %{staff_code: "1111"}).status == 403
-             end) == []
+      wrong =
+        for {verb, path} <- d61_routes(c),
+            status = call_device(token, verb, path, %{staff_code: "1111"}).status,
+            if(verb == :get, do: status not in 200..299, else: status != 403),
+            do: {verb, path, status}
+
+      assert wrong == []
     end
   end
 

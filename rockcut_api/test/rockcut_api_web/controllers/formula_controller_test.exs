@@ -1,9 +1,6 @@
 defmodule RockcutApiWeb.FormulaControllerTest do
   use RockcutApiWeb.ConnCase
 
-  alias RockcutApi.Brewing
-  import RockcutApi.IngredientFixtures
-
   # ── Auth helpers ───────────────────────────────────────────────────
 
   defp auth_conn(conn) do
@@ -15,71 +12,10 @@ defmodule RockcutApiWeb.FormulaControllerTest do
 
   # ── Test data helpers ──────────────────────────────────────────────
 
+  # D68: a recipe version with stock behind it (`RecipeFixtures.stocked_version!/0`).
   defp create_test_data(_context) do
-    # Create ingredient categories
-    hop_cat = RockcutApi.IngredientFixtures.keyed_category!("Hops", "hops")
-    grain_cat = RockcutApi.IngredientFixtures.keyed_category!("Grains", "grains")
-
-    # Create ingredients
-    {:ok, cascade} = Brewing.create_ingredient(%{name: "Cascade", category_id: hop_cat.id})
-    {:ok, pale_malt} = Brewing.create_ingredient(%{name: "Pale Malt", category_id: grain_cat.id})
-
-    # Create lots
-    {:ok, hop_lot} =
-      Brewing.create_ingredient_lot(%{
-        ingredient_id: cascade.id,
-        lot_number: "HOP-001",
-        status: "available"
-      })
-
-    lot_features!(hop_lot, alpha_acid_pct: "5.5")
-
-    {:ok, grain_lot} =
-      Brewing.create_ingredient_lot(%{
-        ingredient_id: pale_malt.id,
-        lot_number: "GRAIN-001",
-        status: "available"
-      })
-
-    lot_features!(grain_lot, extract_fgdb: "80.0")
-
-    # Create brand and recipe
-    {:ok, brand} = Brewing.create_brand(%{name: "Test IPA"})
-
-    {:ok, recipe} =
-      Brewing.create_recipe(%{
-        brand_id: brand.id,
-        batch_size: Decimal.new("5.0"),
-        batch_size_unit: "gallons",
-        boil_time: 60
-      })
-
-    # Add recipe ingredients
-    {:ok, _hop_ri} =
-      Brewing.create_recipe_ingredient(%{
-        recipe_id: recipe.id,
-        lot_id: hop_lot.id,
-        amount: Decimal.new("2.0"),
-        unit: "oz",
-        use: "boil",
-        time_minutes: 60
-      })
-
-    {:ok, _grain_ri} =
-      Brewing.create_recipe_ingredient(%{
-        recipe_id: recipe.id,
-        lot_id: grain_lot.id,
-        amount: Decimal.new("10.0"),
-        unit: "lb",
-        use: "mash"
-      })
-
-    %{
-      ingredient: cascade,
-      recipe: recipe,
-      hop_lot: hop_lot,
-      grain_lot: grain_lot
-    }
+    %{version: version, hops: hops} = RockcutApi.RecipeFixtures.stocked_version!()
+    %{ingredient: hops.citra, version: version}
   end
 
   # ── GET /api/formulas/catalog ──────────────────────────────────────
@@ -183,15 +119,15 @@ defmodule RockcutApiWeb.FormulaControllerTest do
       assert is_integer(result["duration_ms"])
     end
 
-    test "executes batch of valid calls", %{conn: conn, ingredient: ingredient, recipe: recipe} do
+    test "executes batch of valid calls", %{conn: conn, ingredient: ingredient, version: version} do
       conn =
         conn
         |> auth_conn()
         |> post(~p"/api/formulas/execute", %{
           "calls" => [
             %{"function" => "inventory_on_hand", "args" => %{"ingredient_id" => ingredient.id}},
-            %{"function" => "est_ibu", "args" => %{"recipe_id" => recipe.id}},
-            %{"function" => "est_og", "args" => %{"recipe_id" => recipe.id}}
+            %{"function" => "est_ibu", "args" => %{"recipe_version_id" => version.id}},
+            %{"function" => "est_og", "args" => %{"recipe_version_id" => version.id}}
           ]
         })
 
@@ -205,14 +141,14 @@ defmodule RockcutApiWeb.FormulaControllerTest do
       end
     end
 
-    test "handles unknown function without failing the batch", %{conn: conn, recipe: recipe} do
+    test "handles unknown function without failing the batch", %{conn: conn, version: version} do
       conn =
         conn
         |> auth_conn()
         |> post(~p"/api/formulas/execute", %{
           "calls" => [
             %{"function" => "nonexistent_func", "args" => %{}},
-            %{"function" => "est_ibu", "args" => %{"recipe_id" => recipe.id}}
+            %{"function" => "est_ibu", "args" => %{"recipe_version_id" => version.id}}
           ]
         })
 
@@ -231,27 +167,62 @@ defmodule RockcutApiWeb.FormulaControllerTest do
     test "results are positionally matched to calls", %{
       conn: conn,
       ingredient: ingredient,
-      recipe: recipe
+      version: version
     } do
       conn =
         conn
         |> auth_conn()
         |> post(~p"/api/formulas/execute", %{
           "calls" => [
-            %{"function" => "est_og", "args" => %{"recipe_id" => recipe.id}},
+            %{"function" => "est_og", "args" => %{"recipe_version_id" => version.id}},
             %{"function" => "inventory_on_hand", "args" => %{"ingredient_id" => ingredient.id}}
           ]
         })
 
       assert %{"results" => [og_result, inv_result]} = json_response(conn, 200)
 
-      # OG should be in 1.0XX range
+      # D68: OG in °P
       assert og_result["status"] == "ok"
       og_value = og_result["value"]
-      assert og_value >= 1.0 and og_value < 1.200
+      assert og_value == Float.round(RockcutApi.Recipes.calc(version).gravity.og, 2)
 
       # Inventory should be a number
       assert inv_result["status"] == "ok"
+    end
+
+    # D68 Stop 0: a deleted (or never-made) recipe was a raised Ecto error
+    # (`Ecto.NoResultsError` and its stack trace) in the call's message.
+    # Stop 1: by recipe version, "Recipe version not found".
+    test "a deleted or missing recipe version is that call's not_found with a sentence; the batch is still 200",
+         %{conn: conn, ingredient: ingredient, version: version} do
+      gone = RockcutApi.RecipeFixtures.version!(nil, %{})
+      RockcutApi.Repo.delete!(gone)
+
+      conn =
+        conn
+        |> auth_conn()
+        |> post(~p"/api/formulas/execute", %{
+          "calls" => [
+            %{"function" => "est_og", "args" => %{"recipe_version_id" => gone.id}},
+            %{"function" => "est_ibu", "args" => %{"recipe_version_id" => gone.id}},
+            %{"function" => "est_og", "args" => %{"recipe_version_id" => 999_999_999}},
+            %{"function" => "est_ibu", "args" => %{"recipe_version_id" => version.id}},
+            %{"function" => "inventory_on_hand", "args" => %{"ingredient_id" => ingredient.id}}
+          ]
+        })
+
+      assert %{"results" => [og, ibu, missing, ok, inv]} = json_response(conn, 200)
+
+      for r <- [og, ibu, missing] do
+        assert r == %{
+                 "status" => "error",
+                 "error" => "not_found",
+                 "message" => "Recipe version not found"
+               }
+      end
+
+      assert ok["value"] == Float.round(RockcutApi.Recipes.calc(version).ibu.default, 1)
+      assert inv["status"] == "ok"
     end
 
     test "returns empty results for empty calls array", %{conn: conn} do
