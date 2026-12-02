@@ -220,6 +220,34 @@ test.describe('cells', () => {
     await expect(input).toHaveValue('Vienna')
     await input.press('Escape')
   })
+
+  test("S7c gap 26: Esc on a line's pull-down puts its name back, selected, and sends nothing; the next key starts fresh", async ({ page }) => {
+    await copy(page, A, 'S7c g26 esc')
+    const sent = countWrites(page)
+    for (const section of ['grist', 'hop_brew_day']) {
+      const input = page.locator(`input[data-testid^="${section}-"][data-testid$="-name"]:not([data-testid="${section}-new-name"])`).first()
+      const name = await input.inputValue()
+      expect(name.length, section).toBeGreaterThan(0)
+      await input.click()
+      await input.press('ControlOrMeta+a')
+      await input.pressSequentially(section === 'grist' ? 'Crystal' : 'Mos', { delay: 30 })
+      await expect(page.getByTestId(`${(await input.getAttribute('data-testid'))!}-option`).first()).toBeVisible()
+      await input.press('Escape')
+      await expect(input, section).toHaveValue(name)
+      await expect(input).toBeFocused()
+      // Selected: the next key replaces it.
+      await expect.poll(() => input.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, name.length])
+      await input.press('Escape')
+      await expect(input).toHaveValue(name)
+      await page.keyboard.type('z')
+      await expect(input).toHaveValue('z')
+      await input.press('Escape')
+      await expect(input).toHaveValue(name)
+      await input.press('Tab')
+      await expect(input).toHaveValue(name)
+    }
+    expect(sent).toEqual([])
+  })
 })
 
 test.describe('numbers', () => {
@@ -291,7 +319,7 @@ test.describe('versions', () => {
     await page.getByTestId('recipe-rename-name').fill('S7 renamed')
     await page.getByTestId('recipe-rename-save').click()
     await expect(page.getByTestId('recipe-rename-bar')).toHaveCount(0)
-    await expect(label(page)).toHaveText('S7 renamed · based on 1.0')
+    await expect(label(page)).toHaveText(`S7 renamed · based on "${A}" 1.0`)
     await page.getByRole('combobox', { name: /^Version/ }).click()
     await expect(page.getByRole('option', { name: /^S7 renamed/ })).toBeVisible()
     await page.keyboard.press('Escape')
@@ -324,8 +352,8 @@ test.describe('versions', () => {
     await page.keyboard.type('S7b keyed')
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('recipe-rename-bar')).toHaveCount(0)
-    await expect(label(page)).toHaveText('S7b keyed · based on 1.0')
-    expect(before).not.toBe('S7b keyed · based on 1.0')
+    await expect(label(page)).toHaveText(`S7b keyed · based on "${A}" 1.0`)
+    expect(before).not.toBe(`S7b keyed · based on "${A}" 1.0`)
 
     // Esc cancels: nothing is sent and the name stays.
     const sent = countWrites(page, /\/api\/recipe_versions\/\d+$/)
@@ -334,8 +362,33 @@ test.describe('versions', () => {
     await page.keyboard.type('S7b not kept')
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('recipe-rename-bar')).toHaveCount(0)
-    await expect(label(page)).toHaveText('S7b keyed · based on 1.0')
+    await expect(label(page)).toHaveText(`S7b keyed · based on "${A}" 1.0`)
     expect(sent).toEqual([])
+  })
+
+  test('S7c gap 28: a copy names the recipe its base came from; once it publishes its own 1.0, the note tells them apart', async ({ page }) => {
+    await copy(page, A, 'S7c g28 copy')
+    await expect(label(page)).toHaveText(`Draft 1 · based on "${A}" 1.0`)
+    await expect(page.getByTestId('recipe-stale-base')).toHaveCount(0)
+    let log = await popup(page, page.getByTestId('recipe-show-brew-log'))
+    await expect(log.getByTestId('brew-log-title')).toHaveText(`Draft 1 · based on "${A}" 1.0 · Turn 1`)
+    await log.close()
+
+    // A second draft from Draft 1, published: this recipe's own 1.0.
+    await newDraft(page, 'S7c second')
+    await expect(label(page)).toHaveText(`S7c second · based on "Draft 1" (from "${A}" 1.0)`)
+    await page.getByTestId('recipe-publish').click()
+    await page.getByTestId('recipe-publish-minor').click()
+    await expect(label(page)).toHaveText('Version 1.0')
+
+    await openVersion(page, /^Draft 1/)
+    await expect(label(page)).toHaveText(`Draft 1 · based on "${A}" 1.0`)
+    await expect(page.getByTestId('recipe-stale-base')).toHaveText(`Copied from ${A} 1.0; this recipe's 1.0 has been published since`)
+    await page.getByRole('combobox', { name: /^Version/ }).click()
+    await expect(page.getByRole('option', { name: `Draft 1 · based on "${A}" 1.0` })).toBeVisible()
+    await page.keyboard.press('Escape')
+    log = await popup(page, page.getByTestId('recipe-show-brew-log'))
+    await expect(log.getByTestId('brew-log-title')).toHaveText(`Draft 1 · based on "${A}" 1.0 · Turn 1`)
   })
 
   test('S7 gaps 10, 15: a draft copied from a draft says so; discarding the first moves the copy onto its base', async ({ page }) => {

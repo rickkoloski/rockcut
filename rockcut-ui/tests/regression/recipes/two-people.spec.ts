@@ -20,7 +20,7 @@ test('the second, stale save is refused with the sentence; the current draft sho
   await openRecipe(other, c.name)
   await other.getByRole('combobox', { name: /^Version/ }).click()
   await other.getByRole('option', { name: /^Draft 1/ }).click()
-  await expect(other.getByTestId('recipe-version-label')).toHaveText('Draft 1 · based on 1.0')
+  await expect(other.getByTestId('recipe-version-label')).toHaveText(`Draft 1 · based on "${A}" 1.0`)
 
   await typeAmount(page, 'grist', '[SEED] Sample 2-Row', '111')
   await saved(page)

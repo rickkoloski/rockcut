@@ -162,7 +162,7 @@ test.describe('brewer1', () => {
       const editor = page
       page = await showBrewLog(editor)
       await expect(page.getByTestId('brew-log-recipe')).toHaveText(c.name)
-      await expect(page.getByTestId('brew-log-title')).toHaveText('Draft 1 · based on 1.0 · Turn 1')
+      await expect(page.getByTestId('brew-log-title')).toHaveText(`Draft 1 · based on "${B}" 1.0 · Turn 1`)
       await expect(page.getByTestId('brew-log-grist').locator('tr')).toHaveCount(1 + 6 + 1)
       await expect(page.getByTestId('brew-log-hops').locator('tr')).toHaveCount(1 + 10)
       await expect(page.getByTestId('brew-log-additions').locator('tr')).toHaveCount(1 + 4)

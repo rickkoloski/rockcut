@@ -64,7 +64,8 @@ export async function tempCopy(page: Page, from: string, label: string): Promise
   await page.getByTestId('new-recipe-name').fill(name)
   await page.getByTestId('new-recipe-make').click()
   await expect(page).toHaveURL(/\/recipes\/\d+$/)
-  await expect(page.getByTestId('recipe-version-label')).toHaveText('Draft 1 · based on 1.0')
+  // Stop 7c (gap 28): a copy's base is the other recipe's 1.0, named.
+  await expect(page.getByTestId('recipe-version-label')).toHaveText(`Draft 1 · based on "${from}" 1.0`)
   return { id: recipeId(page), name }
 }
 

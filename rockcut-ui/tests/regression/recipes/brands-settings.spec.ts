@@ -72,7 +72,7 @@ test('the brand page: attenuation 82 changes the recipe FG; knockout 66 then the
   await saved(page)
   await expect(page.getByTestId('value-knockout_temp_f-input')).toHaveValue('64')
   const log64 = await showBrewLog(page)
-  await expect(log64.getByTestId('brew-log-title')).toHaveText('Draft 1 · based on 1.0 · Turn 1')
+  await expect(log64.getByTestId('brew-log-title')).toHaveText(`Draft 1 · based on "${A}" 1.0 · Turn 1`)
   await expect(fermTemp(log64)).toContainText('64 °F')
 })
 
