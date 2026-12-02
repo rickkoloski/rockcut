@@ -2008,3 +2008,14 @@ Reports: `docs/current_work/stepwise_results/d68_dev_qa_report.md` (DEV gaps; ga
 Existing tests changed by Stop 8: S7 "gap 4…" (a server refusal now reads "Not saved: see why in red.", no Retry) and S7 "gap 7…" (the salts' failing save is a 503, which Retry fixes; a 422 is no longer retried).
 
 ExUnit 3308 passed, 1 excluded (seeds 919539, 184524); vitest 664; `recipes` 68/68; `d68-stop-0` 12/12.
+
+**Stop 9 (recheck 5's gaps 34 and 35)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_recheck5_report.md`. "S9" tests are in `stop9.spec.ts`. **Every row was proved by revert** (the API and UI halves of 34 separately). No migration, no new API parameter.
+
+| Gap | Fix | Test |
+|---|---|---|
+| 34 Undo of a removed bittering hop is refused once another hop was marked; the save line reads Saved | A restore (`restore_of`, Undo) of a bittering line while another line has the mark comes back without it; with no other mark it comes back marked, as before. A plain add keeps the rule. A restore refused anyway stays refused in the queue, so the save line reads "Not saved: see why in red." | S9 "gap 34…" (B's Citra to Boil; ✕ Magnum, tick Citra, Undo: Magnum back in its place with its amount, unmarked, Citra marked, kept after a reload; a stubbed 422 on Undo: the sentence, "Not saved: see why in red.", no Retry); ExUnit `recipes_stop7_test` "gap 34 (Stop 9)" (back marked when none has it; unmarked after another took it; a plain add 422; one bittering line) |
+| 35 The hop Use pull-down shows the old Use while the new one is saving or queued; choosing again sends a second write | Every line's Use / When pull-down (Hops, Sugars, Spices, Process aids), the mash step's type, and the Bittering tick are keyed cell writes: the choice shows at once while Saving, queued, failed ("Not saved yet.", Retry sends it) or refused (the sentence; Esc puts the stored one back). Choosing what's shown sends nothing. Min or day and the Bittering box follow the Use just chosen | S9 "gap 35…" (held saves: Hop stand shows at once, Hop stand again sends nothing, Boil, the tick shows at once; 3 PATCHes in order; queued behind a failed amount: the untick shows with "Not saved yet.", Retry saves it; a stubbed 422: Hop stand with the sentence, "Not saved: see why in red.", Esc back to Whirlpool; kept after a reload). Reverted, the pull-down read "whirlpool" while Hop stand saved |
+
+ExUnit 3309 passed, 1 excluded (seeds 634177, 436755); vitest 664; `recipes` 70/70; `d68-stop-0` 12/12.
