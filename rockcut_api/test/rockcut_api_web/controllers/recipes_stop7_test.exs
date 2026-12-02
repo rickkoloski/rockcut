@@ -468,4 +468,67 @@ defmodule RockcutApiWeb.RecipesStop7Test do
       assert h["based_on_recipe"] == nil
     end
   end
+
+  describe "gap 34 (Stop 9): Undo of a removed bittering hop after the mark moved" do
+    test "the restore comes back without the mark when another line has it; with it when none does",
+         c do
+      user = c.p["brewer1"]
+      {:ok, d} = Recipes.new_draft(c.b.published.id, %{"name" => "Bitter undo"}, user)
+      id = d.id
+      magnum = Repo.get_by!(Line, version_id: id, section: "hop_brew_day", bittering: true)
+
+      back = fn l ->
+        %{
+          "restore_of" => l.id,
+          "section" => l.section,
+          "ingredient_id" => l.ingredient_id,
+          "form" => l.form,
+          "amount_text" => l.amount_text || Decimal.to_string(l.amount),
+          "use" => l.use,
+          "minutes" => l.minutes && to_string(l.minutes),
+          "bittering" => true
+        }
+      end
+
+      # None has it now: the line comes back marked.
+      {200, _} = remove(user, id, magnum.id)
+      {200, %{"data" => v}} = add(user, id, back.(magnum))
+      [again] = for l <- v["lines"], l["bittering"], do: l
+      assert again["amount"] == Decimal.to_string(magnum.amount)
+
+      # Another Boil hop takes the mark, then the first one is put back.
+      magnum = Repo.get!(Line, again["id"])
+      {200, _} = remove(user, id, magnum.id)
+
+      {200, %{"data" => v}} =
+        add(user, id, %{
+          "section" => "hop_brew_day",
+          "ingredient_id" => magnum.ingredient_id,
+          "form" => magnum.form,
+          "amount_text" => "1",
+          "use" => "boil",
+          "minutes" => "30",
+          "bittering" => true
+        })
+
+      [other] = for l <- v["lines"], l["bittering"], do: l["id"]
+
+      assert {200, %{"data" => v}} = add(user, id, back.(magnum))
+      assert for(l <- v["lines"], l["bittering"], do: l["id"]) == [other]
+
+      restored =
+        Enum.find(v["lines"], &(&1["section"] == "hop_brew_day" and &1["id"] > other))
+
+      assert restored["amount"] == Decimal.to_string(magnum.amount)
+      refute restored["bittering"]
+
+      # A plain add still keeps the rule.
+      {422, body} = add(user, id, Map.delete(back.(magnum), "restore_of"))
+      assert first_error(body) == "Only one hop can be the bittering hop"
+
+      assert Repo.aggregate(from(l in Line, where: l.version_id == ^id and l.bittering), :count) ==
+               1
+
+    end
+  end
 end

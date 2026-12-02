@@ -680,7 +680,7 @@ defmodule RockcutApi.Recipes do
     |> check_product(section, product, mode)
     |> check_hop(section, mode)
     |> check_lot(section)
-    |> check_bittering(v)
+    |> check_bittering(v, mode)
   end
 
   defp product(nil), do: nil
@@ -870,9 +870,11 @@ defmodule RockcutApi.Recipes do
     end
   end
 
-  defp check_bittering(%Changeset{valid?: false} = cs, _v), do: cs
+  defp check_bittering(%Changeset{valid?: false} = cs, _v, _mode), do: cs
 
-  defp check_bittering(cs, v) do
+  # D68 Stop 9 (gap 34): Undo puts a removed bittering line back without the
+  # mark when another line has it now; the restore isn't refused for that.
+  defp check_bittering(cs, v, mode) do
     if Changeset.get_field(cs, :bittering) do
       id = cs.data.id
 
@@ -881,9 +883,11 @@ defmodule RockcutApi.Recipes do
         |> then(fn q -> if id, do: where(q, [l], l.id != ^id), else: q end)
         |> Repo.exists?()
 
-      if other,
-        do: Changeset.add_error(cs, :bittering, "Only one hop can be the bittering hop"),
-        else: cs
+      cond do
+        not other -> cs
+        mode == :restore -> Changeset.put_change(cs, :bittering, false)
+        true -> Changeset.add_error(cs, :bittering, "Only one hop can be the bittering hop")
+      end
     else
       cs
     end
