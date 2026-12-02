@@ -181,6 +181,8 @@ test.describe('cells', () => {
     await expect(page.getByTestId('recipe-save-state')).toContainText('Saving')
     await expect(input).toHaveValue('[SEED] Sample Munich')
     await expect(input).toHaveAttribute('data-pending', 'saving')
+    // The accessible name follows the pending pick too.
+    await expect(input).toHaveAttribute('aria-label', /, \[SEED\] Sample Munich$/)
     release()
     await saved(page)
     await expect(input).toHaveValue('[SEED] Sample Munich')
@@ -192,6 +194,7 @@ test.describe('cells', () => {
     await pick('[SEED] Sample Pilsner')
     await expect(page.getByTestId('recipe-save-state')).toContainText('Not saved.')
     await expect(input).toHaveValue('[SEED] Sample Pilsner')
+    await expect(input).toHaveAttribute('aria-label', /, \[SEED\] Sample Pilsner$/)
     await expect(page.getByTestId(`${id}-error`)).toHaveText('Not saved yet.')
     await page.unroute(lineUrl)
     await page.getByTestId('recipe-save-retry').click()
@@ -214,10 +217,12 @@ test.describe('cells', () => {
       await expect(r.locator('[data-testid$="-amount-error"]')).toHaveText(sentence)
       await r.locator('input[data-testid$="-amount"]').press('Escape')
     }
-    const salt = page.locator('[data-testid^="salt-row-"]').first().locator('input[data-testid$="-mash_oz"]')
+    // The row by its id: the catalog's other salts can render ahead of it later.
+    const saltRow = page.getByTestId((await page.locator('[data-testid^="salt-row-"]').first().getAttribute('data-testid'))!)
+    const salt = saltRow.locator('input[data-testid$="-mash_oz"]')
     await salt.fill('200')
     await salt.press('Tab')
-    await expect(page.locator('[data-testid^="salt-row-"]').first().locator('[data-testid$="-mash_oz-error"]')).toHaveText('Use at most 160 oz (10 lb) of a salt in one place.')
+    await expect(saltRow.locator('[data-testid$="-mash_oz-error"]')).toHaveText('Use at most 160 oz (10 lb) of a salt in one place.')
     expect(sent).toEqual([])
     await page.reload()
     await expect(r.locator('[data-testid$="-amount-shown"]')).toHaveText('380.0')
