@@ -947,3 +947,30 @@ As Stop 7d: a regression test per gap, proved by revert; commits by name; never 
 restart, tell me rather than restarting it yourself. Use `caffeinate -ims` for long runs. Gates as Stop 5,
 `recipes` and `d68-stop-0` green alone, and COVERAGE rows for DEV 1, DEV 3, 32, and 33. Also commit
 `docs/current_work/stepwise_results/d68_dev_qa_report.md` as is. Reply in Stop 7's format.
+
+# Stop 9: recheck 5 gaps
+
+2026-12-02 · lead. **Stop 8 accepted** (`5bfe570` to `dbb4777`); the full local Playwright run is green.
+QA recheck 5 (`docs/current_work/stepwise_results/d68_local_qa_recheck5_report.md`) found DEV 1, DEV 3, 32,
+and 33 fixed, and reported **pass with gaps**, with 2 new ones. Matt's call: fix both. Read the report's
+gap sections. **Nothing goes to DEV.**
+
+## Do
+
+- **34 (should-fix), Undo of a removed bittering hop after the mark moved.** Undo brings the line back in
+  its place, with its amount and lot, **without** the bittering mark when another line has it now (with
+  the mark when none does, as today). The restore is never refused for the mark alone. The Undo bar's
+  usual rules stay.
+- **35 (should-fix), the hop Use pull-down while saving or queued.** As gap 30 did for products: the
+  control shows the Use just chosen at once, while it's Saving, queued behind a failed save, failed, or
+  refused (then the sentence, and Esc puts the stored Use back). Choosing the same Use again sends
+  nothing. Check the other pull-downs and choosers in the editor's lines (for example a sugar's or a spice's
+  place, Mash / Kettle / Fermenter) and give them the same treatment if they have the same problem.
+
+## Rules and done when
+
+As Stop 8: a regression test per gap, proved by revert; commits by name; never open
+`docs/current_work/reference/`; no full Playwright suite; if the API needs a restart, tell me. Use
+`caffeinate -ims` for long runs. Gates as Stop 5, `recipes` and `d68-stop-0` green alone, and COVERAGE rows
+for 34 and 35. Also commit `docs/current_work/stepwise_results/d68_local_qa_recheck5_report.md` as is.
+Reply in Stop 7's format.
