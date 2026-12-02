@@ -303,7 +303,7 @@ function Sheet({ log }: { log: BrewLog }) {
     return () => window.removeEventListener('beforeprint', run)
   }, [run])
 
-  const based = basedOnText(h.based_on, !!h.based_on_draft, h.based_on_published)
+  const based = basedOnText(h.based_on, !!h.based_on_draft, h.based_on_published, { basedOn: h.based_on_recipe, published: h.based_on_published_recipe })
   const title = h.draft ? `${h.version}${based ? ` · ${based}` : ''} · Turn ${h.turn}` : `Version ${h.version} · Turn ${h.turn}`
   const against = (calc: string | null, target: string | null) => (calc == null ? '' : target ? `${calc} calc on ${target} brand target` : `${calc} calc, no brand target`)
 

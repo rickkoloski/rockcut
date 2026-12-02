@@ -220,7 +220,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
       },
       send: async (lock) => {
         const added = await draftCalls.addLine(vid, {
-          restore: true,
+          restore_of: line.id,
           section: line.section,
           product_id: line.product?.id,
           ingredient_id: line.ingredient?.id,

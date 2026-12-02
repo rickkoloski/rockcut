@@ -7,6 +7,8 @@ import api from './api'
 export interface Ref {
   id: number
   label: string
+  /** Stop 7c (gap 28): a base in another recipe (a copied recipe's) names it. */
+  recipe?: { id: number; name: string }
 }
 
 export interface Person {
@@ -229,18 +231,29 @@ export const equationLabel = (e: Equation) => EQUATIONS.find((x) => x.value === 
 /** §4.1 lead decisions 2: "Based on 1.0; 1.1 has been published since", or null when current. */
 export function staleBase(v: Pick<Version, 'status' | 'based_on_published' | 'latest_published'>): string | null {
   if (v.status !== 'draft' || !v.based_on_published || !v.latest_published) return null
+  // Stop 7c (gap 28): a copy's base is another recipe's; only this recipe's versions count.
+  const from = v.based_on_published.recipe
+  if (from) return `Copied from ${from.name} ${v.based_on_published.label}; this recipe's ${v.latest_published.label} has been published since`
   if (v.based_on_published.id === v.latest_published.id) return null
   return `Based on ${v.based_on_published.label}; ${v.latest_published.label} has been published since`
 }
 
 /**
  * Stop 7 gap 15: "based on 1.0", or for a draft copied from a draft,
- * `based on "Citra short" (from 1.0)`; empty without a base.
+ * `based on "Citra short" (from 1.0)`; empty without a base. Stop 7c (gap
+ * 28): a base in another recipe names it: `based on "Trail Pale" 1.0`.
  */
-export function basedOnText(basedOn: string | null | undefined, fromDraft: boolean, published: string | null | undefined): string {
+export function basedOnText(
+  basedOn: string | null | undefined,
+  fromDraft: boolean,
+  published: string | null | undefined,
+  recipes: { basedOn?: string | null; published?: string | null } = {},
+): string {
   if (!basedOn) return ''
-  if (!fromDraft) return `based on ${basedOn}`
-  return published ? `based on "${basedOn}" (from ${published})` : `based on "${basedOn}"`
+  const named = (label: string, recipe: string | null | undefined, quote: boolean) => `${recipe ? `"${recipe}" ` : ''}${quote ? `"${label}"` : label}`
+  if (!fromDraft) return `based on ${named(basedOn, recipes.basedOn, false)}`
+  const base = `based on ${named(basedOn, recipes.basedOn, true)}`
+  return published ? `${base} (from ${named(published, recipes.published, false)})` : base
 }
 
 /** A version or draft ref's base as `basedOnText` words it (a ref's label is a draft's name or "x.y"). */
@@ -248,7 +261,7 @@ export function refBasedOn(v: { based_on: Ref | null; based_on_published: Ref | 
   if (!v.based_on) return ''
   // A published base is its own nearest published version; a draft base isn't.
   const fromDraft = !v.based_on_published || v.based_on.id !== v.based_on_published.id
-  return basedOnText(v.based_on.label, fromDraft, v.based_on_published?.label)
+  return basedOnText(v.based_on.label, fromDraft, v.based_on_published?.label, { basedOn: v.based_on.recipe?.name, published: v.based_on_published?.recipe?.name })
 }
 
 /** §6.4: the numbers a publish takes now, from the latest published x.y ("1.0" → ["1.1", "2.0"]). */
@@ -429,6 +442,9 @@ export interface BrewLog {
     /** Stop 7 gap 15: the base is a draft; then its nearest published version. */
     based_on_draft?: boolean
     based_on_published?: string | null
+    /** Stop 7c (gap 28): that base's recipe, when it's another recipe (a copy's). */
+    based_on_recipe?: string | null
+    based_on_published_recipe?: string | null
     turn: number
     yield: string
     efficiency: string

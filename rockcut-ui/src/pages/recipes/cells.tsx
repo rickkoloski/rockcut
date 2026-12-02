@@ -325,9 +325,10 @@ export interface PickOption {
 const filterPicks = createFilterOptions<PickOption>({ ignoreCase: true, matchFrom: 'any', stringify: (o) => `${o.label} ${o.detail ?? ''}`, trim: true })
 
 export function PickerCell({ value, options, onPick, testId, label, placeholder }: { value: PickOption | null; options: PickOption[]; onPick: (o: PickOption) => void; testId: string; label: string; placeholder?: string }) {
-  // Gap 6: the empty line's typed text, so Esc can clear it (the first Esc
-  // also closes the list).
-  const [typed, setTyped] = useState('')
+  // Gap 6: the typed text, so Esc can clear it (the first Esc also closes
+  // the list). Stop 7c (gap 26): on a line, `null` shows its name, and Esc
+  // puts the name back, selected, so the next key starts fresh.
+  const [typed, setTyped] = useState<string | null>(null)
   const empty = !value
   return (
     <Autocomplete
@@ -335,9 +336,14 @@ export function PickerCell({ value, options, onPick, testId, label, placeholder 
       options={options}
       value={value}
       filterOptions={filterPicks}
-      {...(empty ? { inputValue: typed, onInputChange: (_: unknown, v: string) => setTyped(v) } : {})}
+      inputValue={typed ?? value?.label ?? ''}
+      // A line's name comes back when MUI resets the box (a pick, leaving it).
+      onInputChange={(_, v, reason) => setTyped(!empty && reason === 'reset' ? null : v)}
       onKeyDown={(e) => {
-        if (empty && e.key === 'Escape') setTyped('')
+        if (e.key !== 'Escape') return
+        setTyped(null)
+        const input = e.target as HTMLInputElement
+        if (!empty && input instanceof HTMLInputElement) requestAnimationFrame(() => input.select())
       }}
       getOptionLabel={(o) => o.label}
       // Stop 7b (gap 6): one name from several makers (Pilsner, say) is
