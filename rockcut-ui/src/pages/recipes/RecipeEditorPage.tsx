@@ -38,7 +38,7 @@ import { CellContext, type CellStatus } from './cellContext'
 import SummaryBar from './SummaryBar'
 import TopBar from './TopBar'
 import WaterSection from './WaterSection'
-import { lineLabel, sectionColumns, sectionSummary } from './sectionColumns'
+import { lineLabel, sectionColumns, sectionSummary, shownName } from './sectionColumns'
 import useRecipeCatalog from './useRecipeCatalog'
 
 // D68 §6 (Stop 3): the recipe editor. `/recipes/:id` opens the version in
@@ -115,9 +115,36 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
   const draftRef = useRef(draft)
   draftRef.current = draft
 
+  // Stop 8 (DEV gap 3): a refusal of the whole draft (not a value) may mean
+  // it was published, or the recipe retired, elsewhere. Then the editor
+  // shows the sentence and the version as it is now, read only, and sends
+  // nothing more: no "Not saved · Retry" that can't succeed.
+  const settle = async (err: unknown, q: { halt: () => void }) => {
+    const base = (err as { response?: { data?: { errors?: { base?: unknown } } } }).response?.data?.errors?.base
+    if (!Array.isArray(base)) return
+    const sentence = recipeError(err, parseApiError)
+    let now: [Version, Recipe]
+    try {
+      now = await Promise.all([getVersion(initial.id), api.get<{ data: Recipe }>(`/api/recipes/${recipe.id}`).then((r) => r.data.data)])
+    } catch {
+      return
+    }
+    const [v, r] = now
+    if (v.status !== 'published' && r.status !== 'retired') return
+    q.halt()
+    setCells({})
+    setRefusal(null)
+    setDraft(v)
+    setConflict(sentence)
+    qc.setQueryData(['recipe', recipe.id], r)
+    void qc.invalidateQueries({ queryKey: ['recipes'] })
+  }
+  const settleRef = useRef(settle)
+  settleRef.current = settle
+
   const queue = useMemo(
-    () =>
-      draftQueue<Version>({
+    () => {
+      const q = draftQueue<Version>({
         lockVersion: () => draftRef.current.lock_version,
         saved: (v) => {
           setDraft(v)
@@ -129,13 +156,18 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
           // The server's draft wins: what cells were sending is dropped.
           setCells({})
         },
-        refused: (err) => setRefusal(recipeError(err, parseApiError)),
+        refused: (err) => {
+          setRefusal(recipeError(err, parseApiError))
+          void settleRef.current(err, q)
+        },
         state: (s) => setSaveState(s === 'idle' ? 'saved' : s),
         gone: () => {
           setGone(true)
           setCells({})
         },
-      }),
+      })
+      return q
+    },
     [],
   )
 
@@ -149,7 +181,10 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
       send: call,
       onSaved: () =>
         setCells((c) => (c[key]?.text === text ? omit(c, key) : c)),
-      onRefused: (err) => setCells((c) => ({ ...c, [key]: { text, status: 'refused', error: recipeError(err, parseApiError) } })),
+      onRefused: (err) => {
+        setCells((c) => ({ ...c, [key]: { text, status: 'refused', error: recipeError(err, parseApiError) } }))
+        void settle(err, queue)
+      },
     })
   }
   const cellCtx = useMemo(
@@ -343,7 +378,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
     else text = 'This hop has no alpha yet.'
     const use = b.status === 'suggest' && b.suggested_lb != null && !readOnly
     return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, py: 0.5, bgcolor: gold ? 'rgba(184,134,11,0.12)' : 'action.hover', borderBottom: '1px solid', borderColor: 'divider' }} data-testid="bittering-row" data-off={gold ? 'true' : 'false'}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, py: 0.5, bgcolor: gold ? 'rgba(184,134,11,0.12)' : 'action.hover', borderBottom: '1px solid', borderColor: 'divider' }} data-testid="bittering-row" data-line={line.id} data-off={gold ? 'true' : 'false'}>
         <Typography variant="body2" sx={{ color: gold ? GOLD : undefined, fontWeight: 600 }}>
           {text}
         </Typography>
@@ -473,8 +508,8 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
           </Alert>
         )}
         {draft.status === 'draft' && !isDevice && !retired && !gone && (
-          <Typography variant="caption" color={saveState === 'failed' ? 'error' : 'text.secondary'} sx={{ display: 'block', mt: 0.5 }} data-testid="recipe-save-state">
-            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : saveState === 'failed' ? 'Not saved.' : 'Changes save as you go.'}
+          <Typography variant="caption" color={saveState === 'failed' || saveState === 'refused' ? 'error' : 'text.secondary'} sx={{ display: 'block', mt: 0.5 }} data-testid="recipe-save-state">
+            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : saveState === 'failed' ? 'Not saved.' : saveState === 'refused' ? 'Not saved: see why in red.' : 'Changes save as you go.'}
             {saveState === 'failed' && (
               <Button size="small" onClick={() => queue.retry()} data-testid="recipe-save-retry">
                 Retry
@@ -649,6 +684,12 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
 
       {SECTIONS.map(({ key, title }) => {
         const lines = draft.lines.filter((l) => l.section === key)
+        // Stop 8 (gap 32): a line whose pick hasn't saved reads as the pick.
+        const picking = (l: Line) => {
+          const p = cells[`${key}-${l.id}-name`]
+          return p ? catalog.options[key].find((o) => o.key === p.text) : undefined
+        }
+        const name = (l: Line) => shownName(l, picking)
         const ctx = {
           section: key as Section,
           readOnly,
@@ -658,15 +699,16 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
           fermTempF: draft.ferm_temp_f,
           update: (l: Line, attrs: Record<string, unknown>, cell?: { key: string; text: string }) => send(draftCalls.updateLine(vid, l.id, attrs), cell),
           add: (attrs: Record<string, unknown>) => commit(draftCalls.addLine(vid, attrs)),
+          picking: readOnly ? undefined : picking,
         }
         return (
-          <Fold key={key} title={title} summary={sectionSummary(lines)} open={!folded[key]} onToggle={() => toggle(key)} testId={`section-${key}`}>
+          <Fold key={key} title={title} summary={sectionSummary(lines, name)} open={!folded[key]} onToggle={() => toggle(key)} testId={`section-${key}`}>
             <RecipeGrid<Line>
               testId={`grid-${key}`}
               rows={lines}
               columns={sectionColumns(ctx)}
               readOnly={readOnly}
-              label={lineLabel}
+              label={name}
               onReorder={(ids) => commitAndWait(draftCalls.orderLines(vid, key, ids))}
               onRemove={remove}
               after={key === 'hop_brew_day' ? bitteringRow : undefined}

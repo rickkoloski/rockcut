@@ -1,4 +1,4 @@
-import { useContext, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useContext, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Autocomplete, Box, TextField, Tooltip, Typography, createFilterOptions } from '@mui/material'
 import { EMPTY_AMOUNT, parseAmount } from '../../lib/amountExpr'
 import { checkNumber, type NumberRule } from '../../lib/cellRules'
@@ -340,20 +340,29 @@ export function PickerCell({ value, options, onPick, testId, label, labelFor, pl
   const notSaved = !error && !!pending && cells.failed
   // The accessible name follows what the box shows (a pending pick's product).
   const name = labelFor && shown ? labelFor(shown.label) : label
+  // Stop 8 (gap 33): the box's value is the same object until it names
+  // another product. The options are rebuilt on every editor render (a
+  // save's answer, Saving…), and MUI resets the typed text whenever its
+  // value changes, focused or not: a search typed while a pick saved was
+  // wiped key by key, and ↓ Enter took the next row of the old list.
+  const shownKey = shown?.key
+  const shownLabel = shown?.label
+  const current = useMemo<PickOption | null>(() => (shownKey == null ? null : { key: shownKey, label: shownLabel ?? '' }), [shownKey, shownLabel])
   const picker = (
     <Autocomplete
       size="small"
       options={options}
-      value={shown}
+      value={current}
       filterOptions={filterPicks}
-      inputValue={typed ?? shown?.label ?? ''}
+      inputValue={typed ?? current?.label ?? ''}
       // A line's name comes back when MUI resets the box (a pick, leaving it).
       onInputChange={(_, v, reason) => setTyped(!empty && reason === 'reset' ? null : v)}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return
         setTyped(null)
-        // A refused pick: Esc puts the stored product back.
-        if (pending?.status === 'refused') cells.drop(testId)
+        // A refused pick, or one that failed (Stop 8, gap 32): Esc puts the
+        // stored product back (and its details on the row).
+        if (pending && (pending.status === 'refused' || cells.failed)) cells.drop(testId)
         const input = e.target as HTMLInputElement
         if (!empty && input instanceof HTMLInputElement) requestAnimationFrame(() => input.select())
       }}
@@ -365,7 +374,7 @@ export function PickerCell({ value, options, onPick, testId, label, labelFor, pl
       getOptionKey={(o) => o.key}
       isOptionEqualToValue={(a, b) => a.key === b.key}
       onChange={(_, o) => {
-        if (o && o.key !== shown?.key) onPick(o)
+        if (o && o.key !== current?.key) onPick(o)
       }}
       disableClearable={!!value}
       autoHighlight

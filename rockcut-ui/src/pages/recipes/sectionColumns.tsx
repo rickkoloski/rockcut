@@ -22,7 +22,19 @@ export interface SectionCtx {
   /** `cell`: the cell it came from and what was typed (Stop 7 gaps 4, 13). */
   update: (line: Line, attrs: Record<string, unknown>, cell?: { key: string; text: string }) => void
   add: (attrs: Record<string, unknown>) => void
+  /**
+   * Stop 8 (gap 32): a line's pick that hasn't saved (Saving, failed or
+   * refused). The row reads as it: its name, the picked maker, and "…" for
+   * what only the saved line can say (its lot, extract, alpha…), never the
+   * old product's.
+   */
+  picking?: (line: Line) => CatalogOption | undefined
 }
+
+/** A line's name as the row shows it: a pending pick's (gap 32), else its own. */
+export const shownName = (l: Line, picking?: (line: Line) => CatalogOption | undefined) => picking?.(l)?.label ?? lineName(l)
+
+const PENDING = '…'
 
 const lineName = (l: Line) => (l.product ? (l.product.short_name ?? l.product.name) : l.ingredient ? `${l.ingredient.name} ${l.form ?? ''}`.trim() : '')
 
@@ -48,7 +60,7 @@ function nameColumn(c: SectionCtx, header: string, width = 'minmax(200px, 2fr)')
       const name = c.readOnly ? (
         <Shown text={lineName(l)} testId={tid(c, l, 'name')} />
       ) : (
-        <PickerCell value={optionFor(l, c.options)} options={c.options} onPick={(o) => c.update(l, pickAttrs(o as CatalogOption), { key: tid(c, l, 'name'), text: o.key })} testId={tid(c, l, 'name')} label={`${header}, ${lineName(l)}`} labelFor={(n) => `${header}, ${n}`} />
+        <PickerCell value={optionFor(l, c.options)} options={c.options} onPick={(o) => c.update(l, pickAttrs(o as CatalogOption), { key: tid(c, l, 'name'), text: o.key })} testId={tid(c, l, 'name')} label={`${header}, ${shownName(l, c.picking)}`} labelFor={(n) => `${header}, ${n}`} />
       )
       if (!l.inactive) return name
       // Stop 7 gap 18: kept, editable and removable, marked as salts are.
@@ -101,7 +113,7 @@ function amountColumn(c: SectionCtx, header: string, weight: boolean): GridColum
           label={l.product?.unit_label}
           onCommit={(text) => c.update(l, { amount_text: text }, { key: tid(c, l, 'amount'), text })}
           testId={tid(c, l, 'amount')}
-          ariaLabel={`${header}, ${lineName(l)}`}
+          ariaLabel={`${header}, ${shownName(l, c.picking)}`}
           clearable={c.section === 'process_aid'}
         />
       )
@@ -118,7 +130,7 @@ function whenColumn(c: SectionCtx, header = 'When'): GridColumn<Line> {
       c.readOnly ? (
         <Shown text={USES[c.section].find((u) => u.value === l.use)?.label} testId={tid(c, l, 'use')} />
       ) : (
-        <SelectCell value={l.use} options={USES[c.section]} onChange={(use) => c.update(l, { use })} testId={tid(c, l, 'use')} label={`${header}, ${lineName(l)}`} />
+        <SelectCell value={l.use} options={USES[c.section]} onChange={(use) => c.update(l, { use })} testId={tid(c, l, 'use')} label={`${header}, ${shownName(l, c.picking)}`} />
       ),
   }
 }
@@ -142,7 +154,7 @@ function textColumn(c: SectionCtx, key: 'minutes' | 'day' | 'note' | 'pitch_rate
           placeholder={inherited?.(l)}
           onCommit={(text) => c.update(l, { [key]: text === '' ? null : text }, { key: tid(c, l, key), text })}
           testId={tid(c, l, key)}
-          label={`${header}, ${lineName(l)}`}
+          label={`${header}, ${shownName(l, c.picking)}`}
           align={align}
           inputMode={key === 'note' ? 'text' : 'decimal'}
           rule={key === 'minutes' ? RULES.minutes : key === 'day' ? RULES.day : key === 'pitch_rate' ? RULES.pitchRate : undefined}
@@ -166,8 +178,16 @@ const stat = (c: SectionCtx, key: string, header: string, width: string, value: 
   header,
   width,
   align: align === 'decimal' ? 'right' : align,
-  cell: (l) => <Shown text={value(l)} align={align} muted tip={tip} testId={tid(c, l, key)} />,
+  cell: (l) => <Shown text={pendingStat(c, l, key) ?? value(l)} align={align} muted tip={tip} testId={tid(c, l, key)} />,
 })
+
+/** Gap 32: a stat while the line's pick is pending: the picked maker, else "…". */
+function pendingStat(c: SectionCtx, l: Line, key: string): string | undefined {
+  const p = c.picking?.(l)
+  if (!p) return undefined
+  if (key === 'maker') return p.detail ?? (c.section === 'sugar' ? 'None' : '')
+  return PENDING
+}
 
 const lots = (l: Line) => {
   const s = l.stats
@@ -228,10 +248,11 @@ export function sectionColumns(c: SectionCtx): GridColumn<Line>[] {
                   size="small"
                   checked={l.bittering}
                   disabled={l.use !== 'boil' && !l.bittering}
-                  onChange={() => c.update(l, { bittering: !l.bittering })}
+                  // Stop 8 (DEV gap 1): ticking another Boil hop moves the mark (one write).
+                  onChange={() => c.update(l, l.bittering ? { bittering: false } : { bittering: true, move_bittering: true })}
                   slotProps={{
                     input: {
-                      'aria-label': `Bittering, ${lineName(l)}`,
+                      'aria-label': `Bittering, ${shownName(l, c.picking)}`,
                       'data-testid': tid(c, l, 'bittering'),
                     } as object,
                   }}
@@ -289,6 +310,7 @@ export function sectionColumns(c: SectionCtx): GridColumn<Line>[] {
           align: 'right',
           cell: (l) => {
             const t = l.stats.ferm_temp_f
+            if (c.picking?.(l)) return <Shown text={PENDING} align="right" muted testId={tid(c, l, 'ferm')} />
             if (t && (t.low != null || t.high != null)) {
               const text = t.low && t.high ? `${fmtPlain(t.low)}–${fmtPlain(t.high)} °F` : `${fmtPlain(t.low ?? t.high)} °F`
               return <Shown text={text} align="right" testId={tid(c, l, 'ferm')} />
@@ -301,8 +323,8 @@ export function sectionColumns(c: SectionCtx): GridColumn<Line>[] {
 }
 
 /** A folded section's one line (§2.14): how many lines and their names. */
-export function sectionSummary(lines: Line[]): string {
+export function sectionSummary(lines: Line[], name: (l: Line) => string = lineName): string {
   if (lines.length === 0) return 'none'
-  const names = lines.map(lineName).join(', ')
+  const names = lines.map(name).join(', ')
   return `${lines.length} ${lines.length === 1 ? 'line' : 'lines'}: ${names}`
 }
