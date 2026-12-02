@@ -1966,3 +1966,15 @@ Report: `docs/current_work/stepwise_results/d68_local_qa_recheck_report.md`. Sam
 | 25 A retired recipe renamed through the API | `PATCH /api/recipes/:id` with a new name on a retired recipe: 422 "This recipe is retired. Put it back in use to change it."; putting it back and renaming in one request works | API7 "gap 25" |
 
 Existing tests changed by Stop 7b: S7 "gap 6…" and "gap 14…" (above); ExUnit `recipes_api_test` "rename and retire…" checks the taken name on a rename that also puts the recipe back in use (gap 25 refuses a plain rename of a retired recipe). ExUnit 3302 passed, 1 excluded (seeds 276519, 188580); vitest 657.
+
+**Stop 7c (recheck 2's minors)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_recheck2_report.md`. Same keys; "S7c" tests are in `stop7.spec.ts`. **Every row was proved by revert** (each fix alone, UI and API separately).
+
+| Gap | Fix | Test |
+|---|---|---|
+| 26 Esc on a line's pull-down keeps the typed text | The picker's text is always controlled: Esc puts the line's name back at once, selected (the next key replaces it), and sends nothing; as the Add pull-down clears | S7c "gap 26…" (a grist line with "Crystal", a hop line with "Mos": Esc, Esc again, then `z`, then Esc and Tab; no write sent) |
+| 27 `restore: true` adds any inactive line (reverses the Stop 7b call) | `Recipes.RemovedLines` (ETS, supervised; no migration) remembers each removed line by draft + line id for 60 s, after the removal commits. Undo sends `restore_of: <removed line id>`; the API skips the inactive check only when that record matches: same draft, same section, same product (or hop variety + form), within the window, once (the record goes with any attempt). `restore: true` and anything else are a plain add. Per API machine, emptied on restart (then Undo is a plain add); a server without the table answers as a plain add, never a 500 | API7 "gap 27" (4): `restore: true` / never removed; another section, and only once; another draft, another product; after the window. API7 and S7b "gap 24" now use `restore_of`; S7b "gap 24" reverted to `restore: true` fails |
+| 28 "Based on 1.0; 1.0 has been published since" on a copy | A base ref in another recipe carries `recipe: {id, name}`; the Brew Log header `based_on_recipe` / `based_on_published_recipe`. The title, picker and Brew Log say `based on "<recipe>" 1.0`; the note compares only this recipe's versions: "Copied from <recipe> 1.0; this recipe's 1.0 has been published since" | S7c "gap 28…"; API7 "gap 28"; vitest `recipesBase.test` (4) |
+
+Existing tests changed by Stop 7c: every `[TEST-TEMP]` copy's Draft 1 now reads `based on "<A or B>" 1.0` (`tempCopy` in `helpers.ts`; BL "the longest shape…", BS knockout, T1 two people, S7 "gap 9", S7b "gap 22"). ExUnit 3307 passed, 1 excluded (seeds 671739, 125839); vitest 661; `recipes` 61/61.
