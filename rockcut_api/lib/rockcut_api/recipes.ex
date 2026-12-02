@@ -560,22 +560,22 @@ defmodule RockcutApi.Recipes do
   # that same line, on this draft, in its section, with its product, within
   # `RemovedLines.window_ms/0`, and once; anything else is a plain add.
   def create_line(id, attrs, user) do
-    draft_write(id, attrs, user, fn v ->
-      section = attrs["section"]
-      restore_of = RockcutApi.Ids.parse(attrs["restore_of"])
+    restore_of = RockcutApi.Ids.parse(attrs["restore_of"])
+    attrs = Map.drop(attrs, ["amount", "auto", "version_id", "position", "restore"])
+    body = Map.delete(attrs, "restore_of")
+    version_id = RockcutApi.Ids.parse(id)
+    restore? = !!(restore_of && version_id && RemovedLines.match?(version_id, restore_of, body))
 
-      attrs =
-        Map.drop(attrs, ["amount", "auto", "version_id", "position", "restore", "restore_of"])
+    result =
+      draft_write(id, attrs, user, fn v ->
+        %Line{version_id: v.id, position: next_line_position(v.id, body["section"])}
+        |> line_changeset(body, v, if(restore?, do: :restore, else: :create))
+        |> insert_or_rollback()
+      end)
 
-      mode =
-        if restore_of && RemovedLines.take(v.id, restore_of, attrs),
-          do: :restore,
-          else: :create
-
-      %Line{version_id: v.id, position: next_line_position(v.id, section)}
-      |> line_changeset(attrs, v, mode)
-      |> insert_or_rollback()
-    end)
+    # Gap 29: only a restore that's saved uses the record up.
+    with {:ok, _} <- result, true <- restore?, do: RemovedLines.forget(version_id, restore_of)
+    result
   end
 
   @doc "§4.3: change a line; its section never changes."

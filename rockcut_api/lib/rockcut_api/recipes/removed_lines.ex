@@ -4,9 +4,11 @@ defmodule RockcutApi.Recipes.RemovedLines do
   one back as it was even when its product (or hop variety + form) has gone
   inactive. A removal is remembered by `{version_id, line_id}` with the
   line's section, product, ingredient and form, for the editor's 10 s Undo
-  plus a margin (`window_ms`, 60 s). `take/3` accepts a restore only for that
+  plus a margin (`window_ms`, 60 s). `match?/4` accepts a restore only for that
   same line on the same draft, in the same section with the same product
-  (or hop variety and form), and only once; anything else is a plain add.
+  (or hop variety and form); `forget/2` once it's saved, so only once (Stop
+  7d, gap 29: a refused attempt leaves the record). Anything else is a plain
+  add.
 
   The table is per API machine and resets on restart (a restart inside the
   minute turns that Undo into a plain add): fine while prod runs one machine
@@ -36,19 +38,26 @@ defmodule RockcutApi.Recipes.RemovedLines do
   end
 
   @doc """
-  Take the record of `line_id` removed from `version_id` if `attrs` (a
-  restore's body) is that line: same section and product (or hop variety
-  and form), within the window. True once; the record goes either way.
+  Whether `attrs` (a restore's body) is the line `line_id` removed from
+  `version_id`: same section and product (or hop variety and form), within
+  the window. Stop 7d (gap 29): looking doesn't use the record up; only a
+  restore that's saved does (`forget/2`), so a refused attempt leaves it.
   """
-  def take(version_id, line_id, attrs, now \\ now()) do
-    key = {version_id, line_id}
-
-    case :ets.take(@table, key) do
-      [{^key, what, at}] -> now - at <= window_ms() and what == what(attrs)
+  def match?(version_id, line_id, attrs, now \\ now()) do
+    case :ets.lookup(@table, {version_id, line_id}) do
+      [{_key, what, at}] -> now - at <= window_ms() and what == what(attrs)
       [] -> false
     end
   rescue
     ArgumentError -> false
+  end
+
+  @doc "A restore of `line_id` on `version_id` was saved: it can't be restored again."
+  def forget(version_id, line_id) do
+    :ets.delete(@table, {version_id, line_id})
+    :ok
+  rescue
+    ArgumentError -> :ok
   end
 
   # What the line is: its section and product, or a hop's section, variety

@@ -340,17 +340,42 @@ defmodule RockcutApiWeb.RecipesStop7Test do
 
       {422, body} = add(c.user, c.id, Map.drop(dry, ["use", "minutes"]))
       assert first_error(body) == @no_hop
-      # The record went with that attempt: the right body is now a plain add too.
-      {422, _} = add(c.user, c.id, Map.put(hop_body(c.hop), "restore_of", c.hop.id))
 
-      # Once: a second Undo of one removal is refused.
-      {:ok, d} = Recipes.new_draft(c.a.published.id, %{"name" => "Once"}, c.user)
-      h2 = line(d.id, "hop_brew_day")
-      {200, _} = remove(c.user, d.id, h2.id)
-      body = Map.put(hop_body(h2), "restore_of", h2.id)
-      assert {200, _} = add(c.user, d.id, body)
-      {422, body} = add(c.user, d.id, body)
+      # Once: the right restore is saved, and a second one is refused.
+      body = Map.put(hop_body(c.hop), "restore_of", c.hop.id)
+      assert {200, _} = add(c.user, c.id, body)
+      {422, body} = add(c.user, c.id, body)
       assert first_error(body) == @no_hop
+    end
+  end
+
+  describe "gap 29 (Stop 7d): a refused restore leaves the record" do
+    setup c do
+      {grain, hop} = inactive_lines(c.a.draft.id)
+      %{user: c.p["brewer1"], id: c.a.draft.id, grain: grain, hop: hop}
+    end
+
+    test "after a wrong section, another draft, another product or a bad amount, the right restore still works",
+         c do
+      {200, _} = remove(c.user, c.id, c.hop.id)
+      right = Map.put(hop_body(c.hop), "restore_of", c.hop.id)
+      {:ok, d} = Recipes.new_draft(c.a.published.id, %{"name" => "Elsewhere"}, c.user)
+
+      for {where, wrong} <- [
+            {c.id,
+             right
+             |> Map.merge(%{"section" => "hop_dry", "day" => "3"})
+             |> Map.drop(["use", "minutes"])},
+            {d.id, right},
+            {c.id, right |> Map.put("ingredient_id", c.grain.ingredient_id || 0)},
+            {c.id, Map.put(right, "amount_text", "abc")}
+          ] do
+        assert {422, _} = add(c.user, where, wrong)
+      end
+
+      assert {200, %{"data" => v}} = add(c.user, c.id, right)
+      assert Enum.any?(v["lines"], &(&1["section"] == "hop_brew_day" and &1["inactive"]))
+      {422, _} = add(c.user, c.id, right)
     end
 
     test "not on another draft, and not as another product", c do
