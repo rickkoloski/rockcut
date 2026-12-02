@@ -324,7 +324,7 @@ export interface PickOption {
 // Stop 7 gap 6: what was typed, anywhere in the name or the maker, any case.
 const filterPicks = createFilterOptions<PickOption>({ ignoreCase: true, matchFrom: 'any', stringify: (o) => `${o.label} ${o.detail ?? ''}`, trim: true })
 
-export function PickerCell({ value, options, onPick, testId, label, placeholder }: { value: PickOption | null; options: PickOption[]; onPick: (o: PickOption) => void; testId: string; label: string; placeholder?: string }) {
+export function PickerCell({ value, options, onPick, testId, label, labelFor, placeholder }: { value: PickOption | null; options: PickOption[]; onPick: (o: PickOption) => void; testId: string; label: string; /** A line's accessible name for the product it shows (a pending pick's too). */ labelFor?: (name: string) => string; placeholder?: string }) {
   // Gap 6: the typed text, so Esc can clear it (the first Esc also closes
   // the list). Stop 7c (gap 26): on a line, `null` shows its name, and Esc
   // puts the name back, selected, so the next key starts fresh.
@@ -338,6 +338,8 @@ export function PickerCell({ value, options, onPick, testId, label, placeholder 
   const shown = (pending && options.find((o) => o.key === pending.text)) || value
   const error = pending?.status === 'refused' ? (pending.error ?? null) : null
   const notSaved = !error && !!pending && cells.failed
+  // The accessible name follows what the box shows (a pending pick's product).
+  const name = labelFor && shown ? labelFor(shown.label) : label
   const picker = (
     <Autocomplete
       size="small"
@@ -374,7 +376,7 @@ export function PickerCell({ value, options, onPick, testId, label, placeholder 
           placeholder={placeholder}
           sx={cellSx}
           error={!!error}
-          slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': label, 'aria-invalid': !!error, 'data-testid': testId, 'data-pending': pending ? pending.status : undefined } }}
+          slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': name, 'aria-invalid': !!error, 'data-testid': testId, 'data-pending': pending ? pending.status : undefined } }}
         />
       )}
       renderOption={(props, o) => {

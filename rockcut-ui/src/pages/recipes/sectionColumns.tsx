@@ -48,7 +48,7 @@ function nameColumn(c: SectionCtx, header: string, width = 'minmax(200px, 2fr)')
       const name = c.readOnly ? (
         <Shown text={lineName(l)} testId={tid(c, l, 'name')} />
       ) : (
-        <PickerCell value={optionFor(l, c.options)} options={c.options} onPick={(o) => c.update(l, pickAttrs(o as CatalogOption), { key: tid(c, l, 'name'), text: o.key })} testId={tid(c, l, 'name')} label={`${header}, ${lineName(l)}`} />
+        <PickerCell value={optionFor(l, c.options)} options={c.options} onPick={(o) => c.update(l, pickAttrs(o as CatalogOption), { key: tid(c, l, 'name'), text: o.key })} testId={tid(c, l, 'name')} label={`${header}, ${lineName(l)}`} labelFor={(n) => `${header}, ${n}`} />
       )
       if (!l.inactive) return name
       // Stop 7 gap 18: kept, editable and removable, marked as salts are.
