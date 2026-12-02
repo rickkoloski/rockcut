@@ -1978,3 +1978,15 @@ Report: `docs/current_work/stepwise_results/d68_local_qa_recheck2_report.md`. Sa
 | 28 "Based on 1.0; 1.0 has been published since" on a copy | A base ref in another recipe carries `recipe: {id, name}`; the Brew Log header `based_on_recipe` / `based_on_published_recipe`. The title, picker and Brew Log say `based on "<recipe>" 1.0`; the note compares only this recipe's versions: "Copied from <recipe> 1.0; this recipe's 1.0 has been published since" | S7c "gap 28…"; API7 "gap 28"; vitest `recipesBase.test` (4) |
 
 Existing tests changed by Stop 7c: every `[TEST-TEMP]` copy's Draft 1 now reads `based on "<A or B>" 1.0` (`tempCopy` in `helpers.ts`; BL "the longest shape…", BS knockout, T1 two people, S7 "gap 9", S7b "gap 22"). ExUnit 3307 passed, 1 excluded (seeds 671739, 125839); vitest 661; `recipes` 61/61.
+
+**Stop 7d (recheck 3's gaps)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_recheck3_report.md`. Same keys; "S7d" tests are in `stop7.spec.ts`. **Every row was proved by revert** (each fix alone, UI and API separately). No API restart needed (no new process).
+
+| Gap | Fix | Test |
+|---|---|---|
+| 29 A refused restore uses up the record (reverses the Stop 7c note) | `RemovedLines.match?/4` looks without taking; `forget/2` runs only after a restore is saved. A refused attempt (wrong section, draft, product, or a bad amount) leaves the record, so the right restore inside the window still works, once | API7 "gap 29" (four refused attempts, then the right restore 200, then a second 422); API7 "gap 27 › not into another section… only once" now saves the right restore after the wrong one |
+| 30 A pick that hasn't saved shows the old product | A line's pick goes through the cell entries (gap 13): the picker shows the picked product at once while Saving, after a failure with "Not saved yet." (Retry sends it), and with the API's sentence when refused (Esc then puts the stored product back) | S7d "gap 30…": a slow save (held until released: the pick shows, `data-pending="saving"`, then stays) and a blocked save (the pick shows, "Not saved yet.", Retry stores it, kept after a reload) |
+| 31 Two removals, one Undo | Each removal is undoable for its own 10 s; the ones still undoable share one bar ("Removed 2 lines"); Undo restores them all, newest first, each in its old place (ids mapped as they come back) | S7d "gap 31…": two active grist lines, then an active line and an inactive one (`[TEST-TEMP]` malt), each back in order with the inactive mark; a removal past its 10 s leaves the bar, and Undo brings back only the other |
+
+ExUnit 3308 passed, 1 excluded (seeds 2766, 748673); vitest 661; `recipes` 63/63.
