@@ -128,7 +128,9 @@ test.describe('cells', () => {
     await expect(minutesError).toHaveText('Minutes must be between 0 and 600.')
     await expect(minutes).toHaveValue('30')
     await expect(page.getByTestId('recipe-error')).toHaveCount(0)
-    await expect(page.getByTestId('recipe-save-state')).toContainText('Not saved.')
+    // Stop 8: a refusal isn't a Retry (sending it again gets the same answer).
+    await expect(page.getByTestId('recipe-save-state')).toHaveText('Not saved: see why in red.')
+    await expect(page.getByTestId('recipe-save-retry')).toHaveCount(0)
     await page.unroute(/\/api\/recipe_versions\/\d+\/lines\/\d+$/)
     await minutes.fill('31')
     await minutes.press('Tab')
@@ -321,11 +323,10 @@ test.describe('numbers', () => {
       expect(String(oz).split('.')[1]?.length ?? 0).toBeLessThanOrEqual(3)
     })
 
-    // Back to 7, with the salts refused once: Not saved, with Retry; Retry saves them.
+    // Back to 7, with the salts' save failing once (Stop 8: a 5xx, which a
+    // Retry can fix; a 422 isn't retried): Not saved, with Retry; Retry saves them.
     let refuse = true
-    await page.route(/\/api\/recipe_versions\/\d+\/salts$/, (route) =>
-      refuse ? route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ errors: { mash_oz: ['Use at most 3 decimals'] } }) }) : route.continue(),
-    )
+    await page.route(/\/api\/recipe_versions\/\d+\/salts$/, (route) => (refuse ? route.fulfill({ status: 503, body: 'down' }) : route.continue()))
     await yieldCell.fill('7')
     await yieldCell.press('Enter')
     await page.getByTestId('recipe-scale').click()
