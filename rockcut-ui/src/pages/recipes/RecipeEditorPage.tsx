@@ -262,10 +262,8 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
     setRefusal(null)
     queue.push({
       key,
-      onRefused: (err) => {
-        setRefusal(recipeError(err, parseApiError))
-        queue.drop(key)
-      },
+      // Stop 9 (gap 34): kept as refused, so the save line says so (not Saved).
+      onRefused: (err) => setRefusal(recipeError(err, parseApiError)),
       send: async (lock) => {
         const added = await draftCalls.addLine(vid, {
           restore_of: line.id,
@@ -700,6 +698,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
           update: (l: Line, attrs: Record<string, unknown>, cell?: { key: string; text: string }) => send(draftCalls.updateLine(vid, l.id, attrs), cell),
           add: (attrs: Record<string, unknown>) => commit(draftCalls.addLine(vid, attrs)),
           picking: readOnly ? undefined : picking,
+          sent: (cell: string) => cells[cell]?.text,
         }
         return (
           <Fold key={key} title={title} summary={sectionSummary(lines, name)} open={!folded[key]} onToggle={() => toggle(key)} testId={`section-${key}`}>

@@ -147,7 +147,7 @@ export default function TopBar({ version: v, readOnly, open, onToggle, setValue,
                   readOnly ? (
                     <Shown text={stepLabel(s.type)} testId={`mash-${s.id}-type`} />
                   ) : (
-                    <SelectCell value={s.type} options={STEP_TYPES} onChange={(type) => step.update(s, { type })} testId={`mash-${s.id}-type`} label={`Step, ${stepLabel(s.type)}`} />
+                    <SelectCell value={s.type} options={STEP_TYPES} onChange={(type) => step.update(s, { type }, { key: `mash-${s.id}-type`, text: type })} testId={`mash-${s.id}-type`} label={`Step, ${stepLabel(s.type)}`} />
                   ),
                 empty: () => <SelectCell value={null} blank="Add mash step" options={STEP_TYPES} onChange={(type) => type && step.add({ type })} testId="mash-new-type" label="Add mash step" />,
               },

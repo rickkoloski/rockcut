@@ -1,8 +1,8 @@
-import { Box, Checkbox, Typography } from '@mui/material'
+import { Box, Typography } from '@mui/material'
 import { RULES } from '../../lib/cellRules'
 import { DEFAULT_USE, USES, type Calc, type CalcLine, type Equation, type Line, type Section } from '../../lib/recipes'
 import { fmtOne, fmtPlain, fmtWeight } from '../../lib/recipeFormat'
-import { AmountCell, PickerCell, SelectCell, Shown, TextCell } from './cells'
+import { AmountCell, CheckCell, PickerCell, SelectCell, Shown, TextCell } from './cells'
 import type { CatalogOption } from './useRecipeCatalog'
 import type { GridColumn } from './RecipeGrid'
 
@@ -29,6 +29,8 @@ export interface SectionCtx {
    * old product's.
    */
   picking?: (line: Line) => CatalogOption | undefined
+  /** Stop 9 (gap 35): what a cell sent and hasn't saved (by its test id). */
+  sent?: (key: string) => string | undefined
 }
 
 /** A line's name as the row shows it: a pending pick's (gap 32), else its own. */
@@ -50,6 +52,9 @@ const optionFor = (l: Line, options: CatalogOption[]): CatalogOption | null => {
 const pickAttrs = (o: CatalogOption) => (o.productId ? { product_id: o.productId } : { ingredient_id: o.ingredientId, form: o.form })
 
 const tid = (c: SectionCtx, l: Line | null, field: string) => `${c.section}-${l ? l.id : 'new'}-${field}`
+
+/** Gap 35: the Use as shown: one just chosen and not saved, else the line's. */
+const shownUse = (c: SectionCtx, l: Line) => c.sent?.(tid(c, l, 'use')) ?? l.use
 
 function nameColumn(c: SectionCtx, header: string, width = 'minmax(200px, 2fr)'): GridColumn<Line> {
   return {
@@ -130,7 +135,7 @@ function whenColumn(c: SectionCtx, header = 'When'): GridColumn<Line> {
       c.readOnly ? (
         <Shown text={USES[c.section].find((u) => u.value === l.use)?.label} testId={tid(c, l, 'use')} />
       ) : (
-        <SelectCell value={l.use} options={USES[c.section]} onChange={(use) => c.update(l, { use })} testId={tid(c, l, 'use')} label={`${header}, ${shownName(l, c.picking)}`} />
+        <SelectCell value={l.use} options={USES[c.section]} onChange={(use) => c.update(l, { use }, { key: tid(c, l, 'use'), text: use })} testId={tid(c, l, 'use')} label={`${header}, ${shownName(l, c.picking)}`} />
       ),
   }
 }
@@ -169,7 +174,7 @@ function minOrDayColumn(c: SectionCtx): GridColumn<Line> {
   const day = textColumn(c, 'day', 'Min or day', '90px')
   return {
     ...minutes,
-    cell: (l) => (l.use === 'fermenter' ? day.cell(l) : minutes.cell(l)),
+    cell: (l) => (shownUse(c, l) === 'fermenter' ? day.cell(l) : minutes.cell(l)),
   }
 }
 
@@ -243,21 +248,14 @@ export function sectionColumns(c: SectionCtx): GridColumn<Line>[] {
             c.readOnly ? (
               <Shown text={l.bittering ? 'Bittering' : ''} testId={tid(c, l, 'bittering')} />
             ) : (
-              <Box sx={{ textAlign: 'center' }}>
-                <Checkbox
-                  size="small"
-                  checked={l.bittering}
-                  disabled={l.use !== 'boil' && !l.bittering}
-                  // Stop 8 (DEV gap 1): ticking another Boil hop moves the mark (one write).
-                  onChange={() => c.update(l, l.bittering ? { bittering: false } : { bittering: true, move_bittering: true })}
-                  slotProps={{
-                    input: {
-                      'aria-label': `Bittering, ${shownName(l, c.picking)}`,
-                      'data-testid': tid(c, l, 'bittering'),
-                    } as object,
-                  }}
-                />
-              </Box>
+              <CheckCell
+                checked={l.bittering}
+                disabled={shownUse(c, l) !== 'boil'}
+                // Stop 8 (DEV gap 1): ticking another Boil hop moves the mark (one write).
+                onChange={(on) => c.update(l, on ? { bittering: true, move_bittering: true } : { bittering: false }, { key: tid(c, l, 'bittering'), text: String(on) })}
+                testId={tid(c, l, 'bittering')}
+                label={`Bittering, ${shownName(l, c.picking)}`}
+              />
             ),
         },
         stat(c, 'ibu', 'IBU', '64px', (l) => {

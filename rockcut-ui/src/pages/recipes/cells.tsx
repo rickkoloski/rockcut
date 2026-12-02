@@ -1,5 +1,5 @@
 import { useContext, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Autocomplete, Box, TextField, Tooltip, Typography, createFilterOptions } from '@mui/material'
+import { Autocomplete, Box, Checkbox, TextField, Tooltip, Typography, createFilterOptions } from '@mui/material'
 import { EMPTY_AMOUNT, parseAmount } from '../../lib/amountExpr'
 import { checkNumber, type NumberRule } from '../../lib/cellRules'
 import { splitDecimal } from '../../lib/recipeFormat'
@@ -289,16 +289,53 @@ export function AmountCell({ amount, typed, shown, unit, label, onCommit, testId
   )
 }
 
-/** A choice (use, step type, equation): native select, so Tab and the keyboard work as usual. */
-export function SelectCell({ value, options, onChange, testId, label, blank }: { value: string | null; options: { value: string; label: string }[]; onChange: (v: string) => void; testId: string; label: string; blank?: string }) {
+/** Stop 9 (gap 35): a choice's cell entry: what it shows, its sentence, and Esc. */
+function useChoice(testId: string, stored: string | null) {
+  const cells = useContext(CellContext)
+  const pending = cells.get(testId)
+  const error = pending?.status === 'refused' ? (pending.error ?? null) : null
+  return {
+    pending,
+    // The choice just made, while Saving, queued, failed or refused.
+    shown: pending ? pending.text : stored,
+    error,
+    notSaved: !error && !!pending && cells.failed,
+    // A refused or failed choice: Esc puts the stored one back.
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && pending && (pending.status === 'refused' || cells.failed)) cells.drop(testId)
+    },
+  }
+}
+
+function CellNote({ testId, text }: { testId: string; text: string }) {
   return (
+    <Typography variant="caption" color="error" sx={{ display: 'block', px: 0.75, whiteSpace: 'normal', lineHeight: 1.2 }} data-testid={`${testId}-error`}>
+      {text}
+    </Typography>
+  )
+}
+
+/**
+ * A choice (use, step type, equation): native select, so Tab and the
+ * keyboard work as usual. Stop 9 (gap 35): with `onChange`'s write keyed by
+ * `testId`, the choice shows at once while it saves (as gap 30 did for
+ * picks); choosing what it shows sends nothing.
+ */
+export function SelectCell({ value, options, onChange, testId, label, blank }: { value: string | null; options: { value: string; label: string }[]; onChange: (v: string) => void; testId: string; label: string; blank?: string }) {
+  const c = useChoice(testId, value)
+  const select = (
     <Box
       component="select"
-      value={value ?? ''}
+      value={c.shown ?? ''}
       aria-label={label}
+      aria-invalid={!!c.error}
       data-testid={testId}
-      onChange={(e: { target: { value: string } }) => onChange(e.target.value)}
-      sx={{ width: '100%', border: 'none', bgcolor: 'action.hover', color: 'text.primary', font: 'inherit', fontSize: 14, py: 0.6, px: 0.5 }}
+      data-pending={c.pending ? c.pending.status : undefined}
+      onChange={(e: { target: { value: string } }) => {
+        if (e.target.value !== (c.shown ?? '')) onChange(e.target.value)
+      }}
+      onKeyDown={c.onKeyDown}
+      sx={{ width: '100%', border: 'none', bgcolor: 'action.hover', color: c.error ? 'error.main' : 'text.primary', font: 'inherit', fontSize: 14, py: 0.6, px: 0.5, outline: c.error ? '1px solid' : undefined, outlineColor: 'error.main' }}
     >
       {blank !== undefined && <option value="">{blank}</option>}
       {options.map((o) => (
@@ -306,6 +343,33 @@ export function SelectCell({ value, options, onChange, testId, label, blank }: {
           {o.label}
         </option>
       ))}
+    </Box>
+  )
+  if (!c.error && !c.notSaved) return select
+  return (
+    <Box>
+      {select}
+      <CellNote testId={testId} text={c.error ?? NOT_SAVED} />
+    </Box>
+  )
+}
+
+/** Stop 9 (gap 35): a tick (Bittering), shown at once while it saves, like a choice. */
+export function CheckCell({ checked, disabled, onChange, testId, label }: { checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void; testId: string; label: string }) {
+  const c = useChoice(testId, checked ? 'true' : 'false')
+  const on = c.shown === 'true'
+  return (
+    <Box sx={{ textAlign: 'center' }}>
+      <Checkbox
+        size="small"
+        checked={on}
+        disabled={disabled && !on}
+        onChange={() => onChange(!on)}
+        onKeyDown={c.onKeyDown}
+        color={c.error ? 'error' : 'primary'}
+        slotProps={{ input: { 'aria-label': label, 'aria-invalid': !!c.error, 'data-testid': testId, 'data-pending': c.pending ? c.pending.status : undefined } as object }}
+      />
+      {(c.error || c.notSaved) && <CellNote testId={testId} text={c.error ?? NOT_SAVED} />}
     </Box>
   )
 }
