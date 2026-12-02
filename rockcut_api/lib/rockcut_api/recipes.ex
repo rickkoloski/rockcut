@@ -582,16 +582,31 @@ defmodule RockcutApi.Recipes do
   def update_line(id, line_id, attrs, user) do
     draft_write(id, attrs, user, fn v ->
       line = Repo.get_by(Line, id: line_id, version_id: v.id) || Repo.rollback(:not_found)
+      move_bittering!(v, line, attrs)
 
       line
       |> line_changeset(
-        Map.drop(attrs, ["amount", "auto", "version_id", "section", "position"]),
+        Map.drop(attrs, ["amount", "auto", "version_id", "section", "position", "move_bittering"]),
         v,
         :update
       )
       |> update_or_rollback()
     end)
   end
+
+  # D68 Stop 8 (DEV gap 1): `"move_bittering" => true` with `"bittering" =>
+  # true` moves the mark: the draft's other bittering line is cleared in the
+  # same transaction, so the editor's tick on a second Boil hop is one write
+  # that's accepted. Without it the rule stands (at most one; a second is
+  # refused). A refusal of this line (not a Boil hop) rolls the clear back.
+  defp move_bittering!(v, line, attrs) do
+    if truthy?(attrs["move_bittering"]) and truthy?(attrs["bittering"]) do
+      from(l in Line, where: l.version_id == ^v.id and l.bittering and l.id != ^line.id)
+      |> Repo.update_all(set: [bittering: false])
+    end
+  end
+
+  defp truthy?(v), do: v in [true, "true"]
 
   @doc "Remove a line; Stop 7c (gap 27): remembered for Undo (`RemovedLines`)."
   def delete_line(id, line_id, attrs, user) do

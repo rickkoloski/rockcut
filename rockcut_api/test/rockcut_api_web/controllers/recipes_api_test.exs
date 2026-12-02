@@ -521,6 +521,52 @@ defmodule RockcutApiWeb.RecipesApiTest do
       assert v["calc"]["bittering"] == nil
     end
 
+    test "Stop 8 (DEV gap 1): move_bittering moves the mark in one write; without it a second is refused",
+         c do
+      id = c.b.published.id
+      {201, %{"data" => draft}} = req(c.p["brewer1"], :post, "/api/recipe_versions/#{id}/drafts")
+      id = draft["id"]
+      path = "/api/recipe_versions/#{id}/lines"
+      whirl = Repo.get_by!(Line, version_id: id, section: "hop_brew_day", use: "whirlpool")
+      magnum = Repo.get_by!(Line, version_id: id, section: "hop_brew_day", use: "boil")
+      assert magnum.bittering
+
+      {200, %{"data" => v}} =
+        write(c.p["brewer1"], :post, path, id, %{
+          "section" => "hop_brew_day",
+          "ingredient_id" => magnum.ingredient_id,
+          "form" => magnum.form,
+          "use" => "boil",
+          "minutes" => "30"
+        })
+
+      second =
+        Enum.max_by(Enum.filter(v["lines"], &(&1["section"] == "hop_brew_day")), & &1["id"])
+
+      # A direct write keeps the rule.
+      assert {422, %{"errors" => %{"bittering" => ["Only one hop can be the bittering hop"]}}} =
+               write(c.p["brewer1"], :patch, "#{path}/#{second["id"]}", id, %{"bittering" => true})
+
+      # Not a Boil hop: refused, and the old mark stays (the clear rolls back).
+      assert {422, %{"errors" => %{"bittering" => ["Only a Boil hop can be the bittering hop"]}}} =
+               write(c.p["brewer1"], :patch, "#{path}/#{whirl.id}", id, %{
+                 "bittering" => true,
+                 "move_bittering" => true
+               })
+
+      assert Repo.get!(Line, magnum.id).bittering
+
+      assert {200, %{"data" => v}} =
+               write(c.p["brewer1"], :patch, "#{path}/#{second["id"]}", id, %{
+                 "bittering" => true,
+                 "move_bittering" => true
+               })
+
+      bitter = for l <- v["lines"], l["bittering"], do: l["id"]
+      assert bitter == [second["id"]]
+      assert v["calc"]["bittering"]["line_id"] == second["id"]
+    end
+
     test "defaults: whirlpool and hop stand minutes from the version, brand, settings; auto process aids",
          c do
       id = a_draft(c)
