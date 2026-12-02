@@ -911,3 +911,39 @@ As Stop 7c: a regression test per gap, proved by revert; commits by name; never 
 `docs/current_work/reference/`; no full Playwright suite (the lead runs it next). If the API needs a
 restart, tell me rather than restarting it yourself. Gates as Stop 5, `recipes` and `d68-stop-0` green
 alone, and COVERAGE rows for 29–31. Reply in Stop 7's format.
+
+# Stop 8: DEV QA gaps and the two carried minors
+
+2026-12-02 · lead. **Stop 7d accepted** (`70d2d32` to `dd89f6d`). The DEV gate on `a0b5c69`: Playwright
+green after reruns (DEV load timeouts only). DEV QA (`docs/current_work/stepwise_results/d68_dev_qa_report.md`)
+reported **pass with gaps**. Matt's call: fix DEV gaps 1 and 3, leave gap 2 as it is (a blank Minutes or
+Day is an allowed value, and the Brew Log prints a blank When), and also fix local gaps 32 and 33 from
+`d68_local_qa_recheck4_report.md`. Read both reports' gap sections. **Nothing goes to DEV.**
+
+## Do
+
+- **DEV 1 (must-fix), a second Bittering hop.** Ticking Bittering on another Boil hop **moves** the mark:
+  the old line is cleared and the new one set, in one request the API accepts (no 422 in the UI path).
+  The API's own rule (at most one, Boil only) stays for direct writes. The suggestion row follows the
+  new line.
+- **DEV 3 (minor), a draft published from another tab.** An edit refused because the version is now
+  published shows the sentence and moves the editor to the published, read-only version (as with a stale
+  save: the sentence plus the current state). No "Not saved · Retry" that can never succeed.
+- **Both, the stuck "Not saved".** A refusal that Retry can't fix (a 422 the user must change, or a
+  published or retired version) shows its sentence on the cell or the line and does **not** leave the
+  save indicator at "Not saved · Retry". Later saves that succeed read Saved. Retry stays for failures a
+  retry can fix (network, 5xx, timeout).
+- **32 (minor), a pending or failed pick.** While a pick is Saving or failed, the whole row reads as the
+  picked product: Maltster, Extract %, °L, Lot (or its equivalent in each section), and the section's
+  summary line. A failed pick that's put back (Esc) shows the stored product's details again.
+- **33 (minor), typing into a pull-down whose pick is saving.** Either a fresh search works while the
+  first pick saves (keys are not dropped, and ↓ Enter picks from the new list), or the box says it's busy
+  and takes no keys until the save lands. Pick one, and nothing may be picked from a stale list.
+
+## Rules and done when
+
+As Stop 7d: a regression test per gap, proved by revert; commits by name; never open
+`docs/current_work/reference/`; no full Playwright suite (the lead runs it next). If the API needs a
+restart, tell me rather than restarting it yourself. Use `caffeinate -ims` for long runs. Gates as Stop 5,
+`recipes` and `d68-stop-0` green alone, and COVERAGE rows for DEV 1, DEV 3, 32, and 33. Also commit
+`docs/current_work/stepwise_results/d68_dev_qa_report.md` as is. Reply in Stop 7's format.
