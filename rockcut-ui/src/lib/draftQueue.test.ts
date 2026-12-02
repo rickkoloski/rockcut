@@ -83,26 +83,64 @@ describe('draftQueue', () => {
     expect(log.saved.map((v) => v.note)).toEqual(['ok'])
   })
 
-  // Stop 7 gap 7: never Saved while a part failed.
-  it('after a refusal the state stays failed (Not saved) until Retry sends it again', async () => {
+  // Stop 7 gap 7: never Saved right after a refusal. Stop 8 (DEV gaps 1, 3):
+  // but no Retry for it either (sending it again gets the same answer); a
+  // later save that goes reads Saved.
+  it('after a refusal the state is refused (no Retry) until a later save goes; Retry does not send it again', async () => {
+    const { q, log } = setup(1)
+    let tries = 0
+    q.push({
+      send: async () => {
+        tries += 1
+        throw { response: { status: 422, data: { errors: { mash_oz: ['Use at most 3 decimals'] } } } }
+      },
+    })
+    await flush()
+    expect(log.states.at(-1)).toBe('refused')
+    q.retry()
+    await flush()
+    expect(tries).toBe(1)
+    expect(log.states.at(-1)).toBe('refused')
+    q.push({ send: async (l) => ({ lock_version: l + 1, note: 'line' }) })
+    await flush()
+    await flush()
+    expect(log.saved.map((v) => v.note)).toEqual(['line'])
+    expect(log.states.at(-1)).toBe('idle')
+  })
+
+  // Stop 8: a 5xx is a failure Retry can fix: kept at the head, Not saved with Retry.
+  it('a 5xx stops the queue and keeps the write for Retry', async () => {
     const { q, log } = setup(1)
     let tries = 0
     q.push({
       send: async (l) => {
         tries += 1
-        if (tries === 1) throw { response: { status: 422, data: { errors: { mash_oz: ['Use at most 3 decimals'] } } } }
-        return { lock_version: l + 1, note: 'salts' }
+        if (tries === 1) throw { response: { status: 503 } }
+        return { lock_version: l + 1, note: 'again' }
       },
     })
-    q.push({ send: async (l) => ({ lock_version: l + 1, note: 'line' }) })
     await flush()
-    await flush()
-    expect(log.saved.map((v) => v.note)).toEqual(['line'])
     expect(log.states.at(-1)).toBe('failed')
+    expect(log.refused).toHaveLength(0)
     q.retry()
     await flush()
     await flush()
-    expect(log.saved.map((v) => v.note)).toEqual(['line', 'salts'])
+    expect(log.saved.map((v) => v.note)).toEqual(['again'])
+    expect(log.states.at(-1)).toBe('idle')
+  })
+
+  // Stop 8 (DEV gap 3): the version can't be changed now; nothing more goes.
+  it('halt drops what waits and sends nothing more', async () => {
+    const { q, log } = setup(1)
+    const sent: string[] = []
+    q.push({ send: async () => (sent.push('a'), Promise.reject({ response: { status: 422 } })) })
+    q.push({ send: async (l) => (sent.push('b'), { lock_version: l + 1, note: 'b' }) })
+    q.halt()
+    await flush()
+    await flush()
+    q.push({ send: async (l) => (sent.push('c'), { lock_version: l + 1, note: 'c' }) })
+    await flush()
+    expect(sent).toEqual(['a'])
     expect(log.states.at(-1)).toBe('idle')
   })
 
@@ -114,7 +152,7 @@ describe('draftQueue', () => {
     await flush()
     expect(refusedBy).toEqual(['c1'])
     expect(log.refused).toHaveLength(0)
-    expect(log.states.at(-1)).toBe('failed')
+    expect(log.states.at(-1)).toBe('refused')
     let saved = false
     q.push({ key: 'c1', send: async (l) => ({ lock_version: l + 1, note: 'fixed' }), onSaved: () => (saved = true) })
     await flush()
@@ -124,7 +162,7 @@ describe('draftQueue', () => {
 
     q.push({ key: 'c2', send: async () => Promise.reject({ response: { status: 422 } }), onRefused: () => {} })
     await flush()
-    expect(log.states.at(-1)).toBe('failed')
+    expect(log.states.at(-1)).toBe('refused')
     q.drop('c2')
     expect(log.states.at(-1)).toBe('idle')
   })
@@ -145,6 +183,17 @@ describe('draftQueue', () => {
     expect(gone).toBe(1)
     expect(sent).toEqual(['a'])
     expect(log.states.at(-1)).toBe('idle')
+  })
+
+  // Stop 8 (gap 32): Esc on the only write that failed leaves nothing to Retry.
+  it('dropping the last failed write clears Not saved', async () => {
+    const { q, log } = setup(1)
+    q.push({ key: 'pick', send: async () => Promise.reject(new Error('Network Error')) })
+    await flush()
+    expect(log.states.at(-1)).toBe('failed')
+    q.drop('pick')
+    expect(log.states.at(-1)).toBe('idle')
+    expect(q.pending()).toBe(0)
   })
 
   it('a network failure stops the queue and keeps the write for Retry', async () => {
