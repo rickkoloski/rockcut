@@ -1,7 +1,7 @@
 # D68: Recipes (COMPLETE)
 
 **Spec:** `docs/current_work/specs/d68_recipes_spec.md`. **Plan:** `planning/d68_recipes_plan.md`. **Brief:** `prompts/d68_builder_brief.md` (Stops 0–9).
-**Branch:** `d68-recipes` (PR #PR_NUMBER). **Tested on DEV:** `7305bcf`. **On prod:** not yet. Recipes aren't in use before D66, D67, and D69 (Matt, 2026-12-02).
+**Branch:** `d68-recipes` (PR #102). **Tested on DEV:** `7305bcf`. **On prod:** not yet. Recipes aren't in use before D66, D67, and D69 (Matt, 2026-12-02).
 
 ## What changed
 
