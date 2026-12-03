@@ -24,7 +24,10 @@ export default defineConfig({
   },
   // D70: `pnpm e2e` (scripts/e2e.mjs) runs these projects in stages with
   // --no-deps, so a failure never skips a later project. Its STAGES list keeps
-  // the order these `dependencies` give; change both together.
+  // the order these `dependencies` give; change both together. Why each
+  // project is kept apart, and what a change to it affects, is recorded once
+  // in tests/impact.ts (couplings, with their source); `pnpm e2e --changed`
+  // uses it.
   projects: [
     // Runner: stage 0 (scripts/e2e.mjs STAGES).
     { name: 'setup', testMatch: /auth\.setup\.ts/ },
@@ -36,11 +39,7 @@ export default defineConfig({
       dependencies: ['setup'],
       use: { ...devices['Desktop Chrome'] },
     },
-    // D38: the Brewery task board is one shared board, and "Move all to today"
-    // moves every open past task, so its specs run one at a time (beside
-    // `chromium`, which never touches the board). D49: production steps are
-    // tasks on that board, so the production specs' batches would land on it
-    // mid-spec; it runs after `production` (`--no-deps` to run it alone).
+    // One worker, after `production` (D38, D49; tests/impact.ts).
     // Runner: stage 2, after `production` in stage 1 (scripts/e2e.mjs STAGES).
     {
       name: 'brewery-board',
@@ -49,10 +48,8 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D46: tanks, phases, step types and templates are shared lists, and a
-    // reorder names every active row, so the production specs run one at a
-    // time (beside the rest of the suite, which never touches them).
-    // Runner: stage 1 (scripts/e2e.mjs STAGES).
+    // One worker: shared lists (D46; tests/impact.ts).
+    // Runner: stage 1, lane a (scripts/e2e.mjs STAGES).
     {
       name: 'production',
       testMatch: /regression\/production\/.*\.spec\.ts/,
@@ -60,8 +57,7 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D53: the Idea Boards are shared, and a list's position counts every list
-    // on its board, so their specs run one at a time (beside `chromium`).
+    // One worker: shared Idea Boards (D53; tests/impact.ts).
     // Runner: stage 1 (scripts/e2e.mjs STAGES).
     {
       name: 'idea-boards',
@@ -70,9 +66,7 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D59: the Owners department. One worker: O2 puts office1 in Owners for a
-    // while (the other files assert office1 isn't), and the Owners boards are
-    // shared by every file here.
+    // One worker: O2 puts office1 in Owners for a while; shared Owners boards (D59; tests/impact.ts).
     // Runner: stage 1 (scripts/e2e.mjs STAGES).
     {
       name: 'owners',
@@ -81,10 +75,7 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D58: board settings are per account on the server, and these specs
-    // change the personas' own (brewer1, owner, the tablets) and the Brewery
-    // board, as `brewery-board` does: one worker, after it (`--no-deps` to
-    // run it alone).
+    // One worker, after the Brewery board specs (D58, D64; tests/impact.ts).
     // Runner: stage 4, after `ingredients` in stage 3 (scripts/e2e.mjs STAGES).
     {
       name: 'd58',
@@ -93,9 +84,7 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D44: badge counts are every pending request a person sees, so the time
-    // off specs run one at a time (beside `chromium`, which makes no Taproom
-    // time off; the Brewery board's brewer2 requests don't reach these counts).
+    // One worker: badge counts are every pending request (D44; tests/impact.ts).
     // Runner: stage 1 (scripts/e2e.mjs STAGES).
     {
       name: 'timeoff',
@@ -104,12 +93,7 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D60: the sacks/lb toggle is per account on the server, and the specs
-    // set the same personas' (brewer1, brewer2, breweryMgr), so they run one
-    // at a time (beside `chromium`; their products and lots are their own).
-    // D64: they also brew batches and make board tasks, so they run after the
-    // schedule and board specs, whose seed checks would see them, and before
-    // d58, whose load flakes (5911) would skip them (`--no-deps` to run alone).
+    // One worker, after the schedule and board specs (D60, D64; tests/impact.ts).
     // Runner: stage 3, after `brewery-board` in stage 2 (scripts/e2e.mjs STAGES).
     {
       name: 'ingredients',
@@ -119,11 +103,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     {
-      // D68 Stop 3: the recipe editor. One at a time, after `ingredients`:
-      // the specs change the shared Brewery settings (the IBU equation),
-      // Ale's knockout and the [SEED] brands' targets (each put back after),
-      // which `ingredients`' settings spec (d63-stop-3) reads. They change no
-      // lot. Run alone with --no-deps.
+      // One worker, after `ingredients`: Brewery settings (D68; tests/impact.ts).
       // Runner: stage 4, after `ingredients` in stage 3 (scripts/e2e.mjs STAGES).
       name: 'recipes',
       testMatch: /regression\/recipes\/.*\.spec\.ts/,
@@ -131,8 +111,7 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D37: Import → Replace clears the whole shared board, so those specs run
-    // alone: one worker, after every other spec has finished.
+    // Alone, after `chromium`: Replace clears the whole board (D37; tests/impact.ts).
     // Runner: stage 2, after `chromium` in stage 1 (scripts/e2e.mjs STAGES).
     {
       name: 'board-replace',

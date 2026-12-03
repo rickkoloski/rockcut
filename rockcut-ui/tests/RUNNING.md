@@ -32,6 +32,32 @@ E2E_TARGET=dev npx playwright test     # DEV (needs `fly` logged in)
 npx playwright test tests/smoke/roles.spec.ts
 ```
 
+### What a change needs: `pnpm e2e --changed` (D70)
+
+```bash
+pnpm e2e --changed --dry-run                 # develop...HEAD: what it would run, runs nothing
+pnpm e2e --changed                           # run it, through the same stages as a full run
+pnpm e2e --changed main...HEAD --workers=4   # another range
+```
+
+The selection comes from `tests/impact.ts`, the recorded test knowledge: which
+specs each part of the app needs, and the couplings between projects (each with
+its why and where it was learned). The runner prints every changed path with what
+it selected, then `=== E2E SELECTION: … ===` and each entry it applied. A changed
+spec runs itself; a changed helper runs the specs that import it. A path in
+`SHARED` (`src/lib`, components, hooks, auth, routing, migrations, seeds, the
+harness) or a path no entry covers ("no entry: add one") runs the **full
+suite**: a gap costs time, never coverage. `--changed` takes no file filter or
+`--grep`.
+
+**When a run finds a miss** (the final full run or the DEV run fails a spec the
+fix loop's `--changed` didn't select): add or fix the entry in `tests/impact.ts`
+that would have selected it, with a one-line `why` and its `source` (the
+deliverable, run or task), on the same branch; record the miss in the Runs
+table's **misses** column; and show that `pnpm e2e --changed <the loop's range>
+--dry-run` now selects it. A glob that matches no file stops the runner, so
+remove or fix entries for files that move.
+
 ### Projects
 
 | Project | Runs | Notes |
