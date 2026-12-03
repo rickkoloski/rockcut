@@ -34,7 +34,10 @@
 // changed path, `=== E2E SELECTION: … ===` and the entries applied, each with
 // its why and source. `--dry-run` prints the selection and the stages it would
 // run, then `=== E2E DRY RUN: nothing run ===`, and runs nothing. Both check
-// impact.ts first: a glob that matches no file stops the runner (exit 2).
+// impact.ts first: a glob that matches no file, an area file imported from
+// another area, or a known flake that points at no test stops the runner (exit 2).
+// In the summary, a failed or flaky test in KNOWN_FLAKES ends with
+// `known flake: <depends on>` (it still counts).
 // `--changed` refuses a file filter or a --grep (the selection is the filter).
 
 import { spawn } from 'node:child_process'
@@ -42,6 +45,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_RANGE, SMOKE_TAG, changedPaths, select, selfCheck, toFilter } from './e2e-select.mjs'
+import { knownFlake } from '../tests/impact.ts'
 
 // ---------------------------------------------------------------------------
 // Stages. Order matters; projects in one stage run side by side. `lanes`
@@ -213,7 +217,9 @@ function resultsPerProject(json) {
         }
       }
       const where = `${path.relative(ROOT, path.join(rootDir, spec.file))}:${spec.line}`
-      const line = `${where}  ${titlePath.filter(Boolean).join(' › ')}  [${test.projectName}]`
+      // A test in tests/impact.ts KNOWN_FLAKES says so; it still counts as failed.
+      const known = knownFlake(path.relative(path.resolve(ROOT, '..'), path.join(rootDir, spec.file)), spec.line, titlePath)
+      const line = `${where}  ${titlePath.filter(Boolean).join(' › ')}  [${test.projectName}]${known ? `  known flake: ${known.dependsOn}` : ''}`
       if (test.status === 'expected') p.passed++
       else if (test.status === 'flaky') {
         p.flaky++
@@ -305,7 +311,7 @@ async function selection({ changed, dryRun, pass, outDir, stages }) {
   if (!changed && !dryRun) return {}
   const bad = selfCheck(REPO)
   if (bad.length) {
-    die(`tests/impact.ts: ${bad.length} glob(s) match no file in the tree; fix or remove them:\n  ${bad.join('\n  ')}`)
+    die(`tests/impact.ts self-check: ${bad.length} problem(s); fix them first:\n  ${bad.join('\n  ')}`)
   }
   const out = { range: changed || null }
   let perProject = {} // project → tests that would run

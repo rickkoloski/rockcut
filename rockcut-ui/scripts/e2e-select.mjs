@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { ENTRIES, NO_TESTS, SHARED, matches, unmatchedGlobs } from '../tests/impact.ts'
+import { ENTRIES, KNOWN_FLAKES, NO_TESTS, SHARED, matches, unmatchedGlobs } from '../tests/impact.ts'
 
 export const DEFAULT_RANGE = 'develop...HEAD'
 const UI_DIR = 'rockcut-ui'
@@ -24,9 +24,69 @@ export function treeFiles(repoRoot) {
   return git(repoRoot, ['ls-files', '--cached', '--others', '--exclude-standard']).split('\n').filter(Boolean)
 }
 
-/** impact.ts's self-check: every glob must match a file. Returns the bad ones. */
+// ── Area files: entries' by-name paths inside SHARED folders ───────────────
+const SHARED_DIRS = /^rockcut-ui\/src\/(lib|components|hooks)\//
+const hasWildcard = (g) => /[*?]/.test(g)
+
+/** The entries that list `p` by name (no wildcard): `p` is their area file. */
+export function listedByName(p) {
+  return ENTRIES.filter((e) => (e.when.paths || []).some((g) => !hasWildcard(g) && matches(p, [g])))
+}
+
+function srcImporters(repoRoot, files) {
+  const src = files.filter((f) => f.startsWith(`${UI_DIR}/src/`) && /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+  const known = new Set(src)
+  const importers = new Map()
+  for (const f of src) {
+    const abs = path.join(repoRoot, f)
+    if (!existsSync(abs)) continue
+    for (const m of readFileSync(abs, 'utf8').matchAll(IMPORT_RE)) {
+      const dep = resolveImport(f, m[1], known)
+      if (dep) (importers.get(dep) || importers.set(dep, []).get(dep)).push(f)
+    }
+  }
+  return importers
+}
+
+/** An area file imported from code outside the entries that list it. */
+function areaFileProblems(repoRoot, files) {
+  const importers = srcImporters(repoRoot, files)
+  const bad = []
+  for (const f of files.filter((x) => SHARED_DIRS.test(x))) {
+    const owners = listedByName(f)
+    if (!owners.length) continue
+    for (const i of importers.get(f) || []) {
+      if (owners.some((e) => matches(i, e.when.paths))) continue
+      const theirs = matches(i, SHARED) && !listedByName(i).length ? 'SHARED' : ENTRIES.filter((e) => e.when.paths && matches(i, e.when.paths)).map((e) => e.id).join(', ') || 'no entry'
+      bad.push(`${f} is listed under ${owners.map((e) => e.id).join(', ')} but imported by ${i} (${theirs}): move it to SHARED, or list it under that area too`)
+    }
+  }
+  return bad
+}
+
+/** Each KNOWN_FLAKES entry must point at a spec in the tree, and at a test there. */
+function flakeProblems(repoRoot, files) {
+  const bad = []
+  for (const k of KNOWN_FLAKES) {
+    if (!files.includes(k.spec)) {
+      bad.push(`KNOWN_FLAKES: ${k.spec} is not in the tree`)
+      continue
+    }
+    const text = readFileSync(path.join(repoRoot, k.spec), 'utf8')
+    if (k.line !== undefined && !/\b(test|describe)\b[\w.]*\(/.test(text.split('\n')[k.line - 1] || '')) {
+      bad.push(`KNOWN_FLAKES: ${k.spec}:${k.line} is not a test or describe line`)
+    }
+    if (k.title !== undefined && !['\'', '"', '`'].some((q) => text.includes(q + k.title))) {
+      bad.push(`KNOWN_FLAKES: no test titled "${k.title}…" in ${k.spec}`)
+    }
+  }
+  return bad
+}
+
+/** impact.ts's self-check: globs, area files, known flakes. Returns the problems. */
 export function selfCheck(repoRoot) {
-  return unmatchedGlobs(treeFiles(repoRoot))
+  const files = treeFiles(repoRoot)
+  return [...unmatchedGlobs(files), ...areaFileProblems(repoRoot, files), ...flakeProblems(repoRoot, files)]
 }
 
 export function changedPaths(repoRoot, range) {
@@ -38,7 +98,7 @@ const IMPORT_RE = /(?:from\s+|import\s*\(\s*|import\s+)['"](\.{1,2}\/[^'"]+)['"]
 
 function resolveImport(fromFile, spec, known) {
   const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), spec))
-  for (const c of [base, `${base}.ts`, `${base}/index.ts`]) if (known.has(c)) return c
+  for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`]) if (known.has(c)) return c
   return null
 }
 
@@ -96,7 +156,7 @@ export function select({ repoRoot, paths, testFiles }) {
       verdicts.push({ path: p, verdict: 'no tests' })
       continue
     }
-    if (matches(p, SHARED)) {
+    if (matches(p, SHARED) && !listedByName(p).length) {
       verdicts.push({ path: p, verdict: 'SHARED: full suite' })
       reasons.push(`shared: ${p}`)
       continue
