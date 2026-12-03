@@ -17,6 +17,9 @@ const profile = activeProfile()
 export default defineConfig({
   testDir: 'tests',
   fullyParallel: true,
+  // One retry on DEV only (spec §3.3); a retried pass is reported as flaky. E2E_RETRIES overrides it
+  // for local checks of the retry path only (tests/RUNNING.md).
+  retries: process.env.E2E_RETRIES !== undefined ? Number(process.env.E2E_RETRIES) : profile.name === 'dev' ? 1 : 0,
   reporter: [['list']],
   use: {
     baseURL: profile.uiUrl,
