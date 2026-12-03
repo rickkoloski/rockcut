@@ -31,6 +31,70 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 09:04 | local | c3e2c7f + follow-up (uncommitted) | default (4) | same filter, SIGINT to the run's process group ~12 s into stage 1 | 5 | 0 | 0 | 22 | 0.3 | 0 | — | Follow-up **Ctrl-C**: 24 Playwright processes mid-stage-1, none after (`pgrep -fl playwright`, MCP server excluded). Tests cut off count as not run (an earlier try, 09:03, showed them as skipped; fixed). Exit 1, "Interrupted". |
 | 2026-12-03 10:12 | local | 2ddb31c + per-stage output (uncommitted) | 4 | stages 0–4, the same 13-file filter | 26 | 1 | 0 | 0 | 1.4 | 0 | — | **Per-stage `--output`**: deliberate failure in stage-1 `production` `d48-fix-cycle-7.spec.ts:32` (local edit, reverted, `git diff` empty). Its `trace.zip` and `error-context.md` (written 10:12:52) still in `e2e-results/20261203-101232/stage-1a/…` after stage 4 ended (10:13:58); every stage has its own `stage-<n>[<lane>]/`. Exit 1, 0 not run. |
 | 2026-12-03 10:15 | local | 6330921 | 4 (lanes 1 + 3 in stage 1) | all stages, unfiltered (**G2 rerun**) | 1167 | 1 | 0 | 0 | 74.1 | 0 | — | After a fresh reseed. **+4.8 %** against 70.7, inside the 5 % target. Stages: 1 22.9 (lane a `production` 22.8, lane b 11.9), 2 18.8, 3 23.4, 4 8.9. `production` ran 3 min slower than in G2 (22.8 against 19.8) while sharing the machine with lane b. Failure: `timeoff` `manager.spec.ts:128` M5, `ECONNRESET` on `GET /api/notifications` (a dropped connection to the API, not an assertion). Every stage folder and JSON file was kept in `e2e-results/20261203-101527/`. |
+| 2026-12-03 12:13–12:20 | local | 1fc24ab → 95d8316 | — | `--dry-run` only (nothing run) | — | — | — | — | — | 0 | — | Stop 2 **dry-run checks**: G12 (made-up edit in `src/pages/production/TanksPage.tsx`, `--changed HEAD`: `production` + `brewery-board` (D49) + `d58` (D58) + `brewhouse_show_planned`, 499 tests, each entry printed with why and source); G13 (`src/lib/production.ts` edit → full, "shared"; D68 commit `55b95f0` deleting `src/pages/Recipes.tsx` → full, "no entry: add one"); self-check (a temporary `pages/nowhere/**` glob → exit 2 naming the entry and glob); G14 (entry `ingredients-brew-batches-and-make-board-tasks` removed: D64 "lead decisions 6" selects 285 tests and misses S73, d58 managers and S16; restored byte-identical: 767 tests, all covered); the D63–D68 check (23 ranges, below). All made-up edits reverted (`git status` clean). |
+| 2026-12-03 12:19 | local | 95d8316 + 2 made-up spec edits (reverted) | 4 | `--changed HEAD`: `brewery/brand-ranges` (stage 1) + `d58/follow-ups` (stage 4) | 7 | 0 | 0 | 0 | 0.4 | 0 | — | Stop 2 **real run** of a selection: 6 selected + setup; stages 2 and 3 skipped (no tests), lane a skipped; expected = listed in every stage (no warning); exit 0. |
+
+---
+
+## D63–D68 check (Stop 2, spec §3.12)
+
+`pnpm e2e --changed <range> --dry-run` for each deliverable's merge range and each fix cycle (the
+commits between a QA report or decisions brief and the next), against the specs that failed in that
+deliverable's gates (COMPLETE docs and QA reports). ✓ = selected (or the range went to the full suite).
+
+**Failed specs**
+
+| Deliverable | Spec (scenario) | Where found | Flake? |
+|---|---|---|---|
+| D63 | `brewery/recipe_sort_order.spec.ts` (T9; gone since D68, was `chromium`) | local final full run | yes: passed on rerun; a wait race fixed in D68 Stop 0 (`b0ec3da`) |
+| D63 | `production/steps.spec.ts` (P26) | DEV full run | DEV load; its wait fixed in D68 Stop 0 |
+| D63 | `ingredients/d63-stop-2.spec.ts` | DEV rerun | passed with a longer limit |
+| D63 | `ingredients/d63-fix-2.spec.ts:76` ("an offer") | DEV rerun | yes: "fails now and then" |
+| D64 | `brewery/task-board-phone.spec.ts:545` (S73) | local full run, Stop 4 | **no: a real regression** (D64's `[SEED]` yeast tasks and specs leaving tasks on the board; lead decisions 2, fix `70b8944`) |
+| D64 | `d58/managers.spec.ts` | DEV full run | yes: DEV load, 5911 |
+| D64, D65 | `d58/sweep.spec.ts` (S16) | DEV full run | yes: DEV load, 5911 |
+| D65 | `tasks/task-board-follow-ups.spec.ts:119` (S123) | DEV full run | yes: passed on rerun |
+| D65 | one D65 test timed out: `ingredients/d65-stop2.spec.ts` or `d65.spec.ts` (`test.slow()` added to both, `5e7029f`) | DEV full run | timing; the record doesn't say which |
+| D68 | S73 (as above) | local final full run | yes: phone drag, passed alone |
+| D68 | R2: `ingredients/refusals.spec.ts:38` or `production/d48-fix-cycle-3.spec.ts` (the record doesn't say which) | DEV full run | DEV load; passed alone |
+| D68 | `owners/owner.spec.ts:285` (O13) | DEV full run | DEV load; passed alone |
+| D68 | S123 (as above) | DEV rerun | yes |
+| D68 | `d58/managers.spec.ts` ("the manager test") | DEV rerun | DEV load; passed alone |
+| D68 | `ui/schedule.spec.ts:121` (S160) | D68 runs (not filed) | yes: Scheduler Move-mode flake |
+
+**Selections**
+
+| Deliverable | Range | Selection | All covered? |
+|---|---|---|---|
+| D63 | merge #99 `77078d8^1...77078d8^2` | full (33 reasons, e.g. `src/App.tsx`) | yes |
+| D63 | fix cycle 1 `8cc9857..c39f9ad` | full (`src/hooks/useApiMutation.ts`, …) | yes |
+| D63 | fix cycle 2 `c39f9ad..043ba75` | full (`src/lib/notFound.ts`) | yes |
+| D64 | merge #94 `b302cf4^1...b302cf4^2` | full (34 reasons, e.g. migrations, `playwright.config.ts`) | yes |
+| D64 | lead decisions 1–2 (S73) `682e41e..6a790a2` | full (`seeds/synthetic.ex`) | yes |
+| D64 | lead decisions 3–5 `6a790a2..084f2f6` | full (`components/RemovePitchDialog.tsx`, …) | yes |
+| D64 | lead decisions 6 `084f2f6..49587c1` | **767 tests**: `ingredients`, `production`, `brewery-board`, `d58` + 1 spec (entries: yeast, area-ingredients, D64, D49, D58) | yes (S73 and both d58 specs through the D64 → D49/D58 couplings; G14 removes D64 and they're missed) |
+| D64 | lead decisions 7 `49587c1..435aaf3` | full (`playwright.config.ts`, …) | yes |
+| D64 | lead decisions 8 `435aaf3..46793b0` | full (`src/lib/types.ts`, …) | yes |
+| D64 | lead decisions 9 `46793b0..7884df4` | full (`playwright.config.ts`, …) | yes |
+| D65 | merge #90 `bd09cda^1...bd09cda^2` | full (18 reasons) | yes |
+| D65 | Stop 0, D62 DEV fixes `52112e5..50eb3d0` | full (`src/lib/libraryView.ts`, …) | yes |
+| D65 | lead decisions 1 `857923a..53e6a4a` | full (`components/FormDialog.tsx`, …) | yes |
+| D65 | lead decisions 2 `53e6a4a..ed3aa31` | full (`components/DecimalInput.tsx`, …) | yes |
+| D65 | lead decisions 3 `ed3aa31..75b67da` | full (`src/lib/purchasing.ts`) | yes |
+| D65 | lead decisions 4 `75b67da..a78c185` | full (`src/lib/purchasing.ts`) | yes |
+| D68 | merge #102 `29facb7^1...29facb7^2` | full (38 reasons) | yes |
+| D68 | Stop 7 `a8bc563..6edec89` | full (`src/App.tsx`, …) | yes |
+| D68 | Stop 7b `6edec89..41af661` | full (`src/lib/brewLogFit.ts`) | yes |
+| D68 | Stop 7c `41af661..dc19bc0` | full (`src/lib/recipes.ts`, …) | yes |
+| D68 | Stop 7d `dc19bc0..a0b5c69` | **89 tests**: `recipes` + `d63-stop-3` | **no**: none of D68's failed specs (all flakes or DEV load, found by full gate runs) |
+| D68 | Stop 8 `1668161..8252dae` | **50 tests**: `stop7`, `stop8`, `d63-stop-3` | **no**: as Stop 7d |
+| D68 | Stop 8→9 `8252dae..7305bcf` | **89 tests**: `recipes` + `d63-stop-3` | **no**: as Stop 7d |
+
+**Result:** every merge range and 20 of 23 ranges went to the full suite, mostly through `src/lib`
+(area helpers such as `lib/purchasing.ts` and `lib/recipes.ts` live there), components and migrations.
+Every failure is covered by its merge range. The three narrow D68 rows miss all seven D68 failures;
+each was a flake or a DEV-load timeout found by a full run (the local final gate or DEV), and none has
+a sourced coupling to the recipe code, so no entry was added for them (lead's call; see Notes).
 
 ---
 
@@ -46,12 +110,18 @@ run that a later run failed (spec §3.12; from Stop 2 on).
   `<dir>/stage-<n>[<lane>]/`), so no stage's start clears another's traces and screenshots. The run's
   files go to `rockcut-ui/e2e-results/<ts>/` (gitignored), which Playwright never clears. Tests cut off
   by Ctrl-C count as not run.
+- **Stop 2:** `rockcut-ui/tests/impact.ts` (8 couplings, 15 areas, 30 `SHARED` and 16 `NO_TESTS`
+  globs, a glob self-check), `scripts/e2e-select.mjs` (the selection, plan steps 1–7; smoke is a
+  marked hook for Stop 6), `pnpm e2e --changed [range]` and `--dry-run`; config comments now point to
+  `impact.ts`; RUNNING.md section on `--changed` and adding an entry after a miss.
 
 ### Files Created
 
 | File | Purpose |
 |------|---------|
 | `rockcut-ui/scripts/e2e.mjs` | The stage runner |
+| `rockcut-ui/tests/impact.ts` | Recorded test knowledge (Stop 2) |
+| `rockcut-ui/scripts/e2e-select.mjs` | `--changed` selection (Stop 2) |
 
 ### Files Modified
 
@@ -60,6 +130,7 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | `rockcut-ui/package.json` | `"e2e": "node scripts/e2e.mjs"` |
 | `rockcut-ui/playwright.config.ts` | Comments only: each project names its runner stage; the D37 comment moved to `board-replace` |
 | `rockcut-ui/.gitignore` | `e2e-results/` (follow-up) |
+| `rockcut-ui/tests/RUNNING.md` | `pnpm e2e --changed`, `--dry-run`, adding an entry after a miss (Stop 2) |
 
 ---
 
@@ -79,12 +150,20 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 - **Stop 1 follow-up:** results in `rockcut-ui/e2e-results/<ts>/`, not the spec's
   `test-results/e2e-<timestamp>/` (each Playwright run clears `test-results/`); `e2e-results/` added
   to `.gitignore`.
+- **Stop 2:** `NO_TESTS` is checked before `SHARED` (the plan has `SHARED` first), so a Vitest file in
+  `src/lib` or a Markdown file doesn't send a change to the full suite.
+- **Stop 2:** `--changed` refuses a file filter or `--grep` (the selection is the filter).
+- **Stop 2:** couplings fire for a project selected whole or for a spec that **changed**; a spec only
+  added by an entry (e.g. `d63-stop-3` from a recipes change) doesn't set off its project's couplings.
 
 ---
 
 ## Follow-Up Items
 
 - [ ] `pwwatch.sh` (local, `~/.config/herdr/`) updated by the lead for the runner's markers (Stop 1, G7).
+- [ ] Stop 2: the lead decides whether known flakes (S73, S123, S160, d58 S16/managers, O13, R2) get a
+  recorded place in `impact.ts` (for example a list printed when one fails), or stay 5911 lines; the
+  D-check's three narrow D68 rows miss them.
 
 ---
 
