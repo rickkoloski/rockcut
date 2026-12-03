@@ -339,8 +339,9 @@ test('a sheet closed by tapping outside leaves no extra Back behind', async ({ p
   await page.getByTestId(`task-title-${task.id}:${today()}`).click()
   await expect(page.getByTestId('task-menu')).toBeVisible()
 
-  // Above the sheet: the backdrop.
-  await page.mouse.click(180, 40)
+  // Above the sheet: the backdrop (D70: by name, 40 px down its middle; was the page's (180, 40)).
+  const backdrop = page.getByTestId('task-menu-backdrop')
+  await backdrop.click({ position: { x: (await backdrop.boundingBox())!.width / 2, y: 40 } })
   await expect(page.getByTestId('task-menu')).toHaveCount(0)
   await expect(page).toHaveURL(/\/tasks\/brewery$/)
   // The sheet's entry is gone again: back on the page's own entry.

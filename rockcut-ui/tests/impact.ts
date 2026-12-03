@@ -461,7 +461,7 @@ export const ENTRIES: Entry[] = [
 export const KNOWN_FLAKES: Flake[] = [
   {
     spec: `${T}/brewery/task-board-phone.spec.ts`,
-    line: 545,
+    line: 546,
     dependsOn: 'touch drag',
     source: 'D68 local final run; 5911',
     note: "S73's touch-drag timing (passed alone). Not D64's S73 failure: that was a real regression ([SEED] yeast tasks on the board, fix 70b8944)",
@@ -557,7 +557,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/tasks/task-board-d56.spec.ts`,
-    line: 98,
+    line: 103,
     dependsOn: 'timing',
     source: '5911 (2026-11-17 handoff)',
     note: 'S19: the click-then-reload race pattern',
@@ -594,7 +594,8 @@ export const KNOWN_FLAKES: Flake[] = [
 // their own [TEST-TEMP] rows, or set what each test needs in beforeEach (a).
 export type SharedState = {
   spec: string
-  outcome: 'b' | 'c'
+  /** b: put back per test; c: a serial group; expires: not put back, it runs out by itself. */
+  outcome: 'b' | 'c' | 'expires'
   dependsOn: 'shared data' | 'order'
   /** What the spec changes. */
   what: string
@@ -691,6 +692,14 @@ export const SHARED_STATE: SharedState[] = [
     what: "the owner's, a [TEST-TEMP] person's and the brewhouse tablet's color mode",
     restore: 'serial; beforeEach and afterAll set light',
     source: 'D43',
+  },
+  {
+    spec: `${T}/taproom/beer-board-device.spec.ts`,
+    outcome: 'expires',
+    dependsOn: 'shared data',
+    what: "S9's wrong code counts toward the Taproom tablet's lockout (5 wrong codes in 10 min, StaffCodes.RateLimiter, kept in the API's memory); a retry adds another",
+    restore: 'none: no API resets it; the count runs out after 10 minutes',
+    source: 'D37; D70 Stop 3 and 4',
   },
 ]
 
