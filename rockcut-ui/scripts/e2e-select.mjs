@@ -81,6 +81,7 @@ export function select({ repoRoot, paths, testFiles }) {
   const reasons = [] // why the full suite
   const projects = new Set()
   const specs = new Set()
+  const changedSpecs = new Set() // specs changed in the range (step 3), not added by an entry
   const applied = new Map() // entry id → { entry, by: [...] }
   const apply = (e, by) => {
     const a = applied.get(e.id) || applied.set(e.id, { entry: e, by: [] }).get(e.id)
@@ -104,6 +105,7 @@ export function select({ repoRoot, paths, testFiles }) {
     if (isSpec(p)) {
       if (testFiles[p]) {
         specs.add(p)
+        changedSpecs.add(p)
         verdicts.push({ path: p, verdict: 'spec' })
       } else verdicts.push({ path: p, verdict: 'spec (gone or not in this run)' })
     } else if (p.startsWith(`${TESTS_DIR}/`)) {
@@ -114,7 +116,10 @@ export function select({ repoRoot, paths, testFiles }) {
         found = Object.keys(testFiles).filter((f) => f.startsWith(`${dir}/`))
         how = `helper → its folder (${found.length} spec(s))`
       }
-      for (const f of found) specs.add(f)
+      for (const f of found) {
+        specs.add(f)
+        changedSpecs.add(f)
+      }
       verdicts.push({ path: p, verdict: how })
     }
     // Step 4: entries by path, applied to tests/ paths too (taproom specs → board-replace).
@@ -130,8 +135,10 @@ export function select({ repoRoot, paths, testFiles }) {
   }
 
   // Step 5: project couplings until nothing new. A project counts as selected
-  // when it's selected whole or one of its specs is.
-  const touched = () => new Set([...projects, ...[...specs].map((f) => testFiles[f])])
+  // when it's selected whole or one of its specs changed (a spec's data effects
+  // can change with it). A spec an entry only adds runs unchanged, so it
+  // doesn't set off its project's couplings.
+  const touched = () => new Set([...projects, ...[...changedSpecs].map((f) => testFiles[f])])
   for (let changed = true; changed; ) {
     changed = false
     const now = touched()

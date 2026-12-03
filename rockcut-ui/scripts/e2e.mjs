@@ -350,7 +350,7 @@ async function selection({ changed, dryRun, pass, outDir, stages }) {
     Object.assign(out, { full: r.full, reasons: r.reasons, verdicts: r.verdicts, projects: r.projects, specs: r.specs, files, entries: r.entries.map((a) => ({ id: a.entry.id, by: a.by })) })
     writeFileSync(path.join(outDir, 'selection.json'), JSON.stringify(out, null, 2))
     if (!r.full && files.length === 0) {
-      console.log('=== E2E RESULT: PASS (exit 0) ===')
+      console.log(dryRun ? '=== E2E DRY RUN: nothing run (exit 0) ===' : '=== E2E RESULT: PASS (exit 0) ===')
       process.exit(0)
     }
   } else {

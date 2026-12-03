@@ -45,6 +45,16 @@ const CTL = `${WEB}/controllers`
 const UI = 'rockcut-ui/src'
 const T = 'rockcut-ui/tests/regression'
 
+// Paths used by more than one entry.
+const TASK_BOARD_CODE = [
+  `${API}/tasks.ex`,
+  `${API}/tasks/**`,
+  `${CTL}/{task_board_controller,daily_controller,task_errors}.ex`,
+  `${WEB}/plugs/task_board.ex`,
+  `${UI}/pages/tasks/**`,
+]
+const IDEA_BOARD_CODE = [`${API}/idea_boards.ex`, `${API}/idea_boards/**`, `${CTL}/idea_*.ex`, `${WEB}/plugs/idea_board.ex`, `${UI}/pages/ideas/**`]
+
 /** Shared code (spec §2 decision 2): any change runs the full suite. */
 export const SHARED: string[] = [
   // UI: shared code, app shell, routing, auth screens, build and deps.
@@ -63,7 +73,7 @@ export const SHARED: string[] = [
   'rockcut-ui/playwright.config.ts',
   'rockcut-ui/tests/auth.setup.ts',
   'rockcut-ui/tests/config/**',
-  'rockcut-ui/scripts/e2e.mjs',
+  'rockcut-ui/scripts/{e2e.mjs,e2e-select.mjs}',
   // API: auth, sessions, staff codes, access, routing, plumbing.
   `${API}/{accounts,authz,sessions,tokens,staff_codes}.ex`,
   `${API}/{accounts,authz,sessions,staff_codes}/**`,
@@ -167,7 +177,7 @@ export const ENTRIES: Entry[] = [
   {
     id: 'owners-department-boards',
     kind: 'coupling',
-    when: { projects: ['brewery-board', 'idea-boards'] },
+    when: { paths: [...TASK_BOARD_CODE, ...IDEA_BOARD_CODE] },
     run: { projects: ['owners'] },
     why: 'the Owners department has its own task board and Idea Board, which every owners file uses (and O2 puts office1 in Owners for a while)',
     source: 'D59 (playwright.config.ts owners comment, CLAUDE.md D59)',
@@ -207,14 +217,7 @@ export const ENTRIES: Entry[] = [
     id: 'area-task-boards',
     kind: 'area',
     when: {
-      paths: [
-        `${API}/tasks.ex`,
-        `${API}/tasks/**`,
-        `${CTL}/{task_board_controller,daily_controller,task_errors}.ex`,
-        `${WEB}/plugs/task_board.ex`,
-        `${UI}/pages/tasks/**`,
-        `${UI}/pages/brewery/{BreweryDashboard,TodaysTasksCard}.tsx`,
-      ],
+      paths: [...TASK_BOARD_CODE, `${UI}/pages/brewery/{BreweryDashboard,TodaysTasksCard}.tsx`],
     },
     run: { projects: ['brewery-board'] },
     why: 'department task boards; "Move all to today" moves every open past task on the one shared board',
@@ -223,9 +226,7 @@ export const ENTRIES: Entry[] = [
   {
     id: 'area-idea-boards',
     kind: 'area',
-    when: {
-      paths: [`${API}/idea_boards.ex`, `${API}/idea_boards/**`, `${CTL}/idea_*.ex`, `${WEB}/plugs/idea_board.ex`, `${UI}/pages/ideas/**`],
-    },
+    when: { paths: IDEA_BOARD_CODE },
     run: { projects: ['idea-boards'] },
     why: "Idea Boards are shared, and a list's position counts every list on its board",
     source: 'D53 (playwright.config.ts idea-boards comment)',
