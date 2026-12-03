@@ -88,8 +88,10 @@ test('Decision 8: owners are not offered on another board (Taproom: members only
 })
 
 test.describe('O2: office1 into Owners', () => {
-  // Put office1 back however the test ends: Office employee only.
-  test.afterAll(async () => {
+  // Put office1 back however the test ends: Office employee only. After each
+  // test (D70 Stop 3), so a failed attempt is undone before its retry and
+  // before any test added here later.
+  test.afterEach(async () => {
     const owner = await apiAs('owner')
     const id = await userId(await apiAs('office1'))
     const res = await owner.put(`/api/users/${id}/memberships`, { data: { memberships: [{ department: 'office', role: 'employee' }] } })

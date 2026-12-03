@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { ENTRIES, KNOWN_FLAKES, NO_TESTS, SHARED, matches, unmatchedGlobs } from '../tests/impact.ts'
+import { ENTRIES, KNOWN_FLAKES, NO_TESTS, SHARED, SHARED_STATE, matches, unmatchedGlobs } from '../tests/impact.ts'
 
 export const DEFAULT_RANGE = 'develop...HEAD'
 const UI_DIR = 'rockcut-ui'
@@ -80,6 +80,7 @@ function flakeProblems(repoRoot, files) {
       bad.push(`KNOWN_FLAKES: no test titled "${k.title}…" in ${k.spec}`)
     }
   }
+  for (const k of SHARED_STATE) if (!files.includes(k.spec)) bad.push(`SHARED_STATE: ${k.spec} is not in the tree`)
   return bad
 }
 

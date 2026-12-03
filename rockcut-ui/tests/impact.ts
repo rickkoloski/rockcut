@@ -488,7 +488,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/owners/owner.spec.ts`,
-    line: 285,
+    line: 287,
     dependsOn: 'DEV load',
     source: 'D68 DEV run',
     note: 'O13: passed alone',
@@ -582,6 +582,115 @@ export const KNOWN_FLAKES: Flake[] = [
     dependsOn: 'timing',
     source: 'D70 G2 rerun',
     note: 'M5: ECONNRESET on GET /api/notifications under full local load (a dropped connection, not an assertion)',
+  },
+]
+
+// ── Shared state a spec changes and puts back (D70 Stop 3, spec §3.3, §3.12) ──
+// Each spec whose tests change shared (not [TEST-TEMP]) state, and how a failed
+// attempt is undone before a DEV retry: (b) restored per test (afterEach or
+// try/finally), (c) a serial group, which Playwright 1.63 reruns as a whole
+// after the group's afterAll (checked in Stop 3). Not KNOWN_FLAKES: a failure
+// here is a real failure. The other 68 spec files with an afterAll only remove
+// their own [TEST-TEMP] rows, or set what each test needs in beforeEach (a).
+export type SharedState = {
+  spec: string
+  outcome: 'b' | 'c'
+  dependsOn: 'shared data' | 'order'
+  /** What the spec changes. */
+  what: string
+  /** Where it's put back. */
+  restore: string
+  source: string
+}
+
+export const SHARED_STATE: SharedState[] = [
+  {
+    spec: `${T}/owners/owner.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "O2 puts office1 in Owners (other owners files assert office1 isn't)",
+    restore: "the O2 group's afterEach (was afterAll, D70 Stop 3)",
+    source: 'D59; D70 Stop 3',
+  },
+  {
+    spec: `${T}/d58/settings.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "the personas' board settings (brewer1, bartender1, owner, breweryMgr, both tablets)",
+    restore: 'resetBoardSettingsAroundEach(), and afterAll',
+    source: 'D58',
+  },
+  {
+    spec: `${T}/brewery/task-board-hide-shifts.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "Hide shifts in brewer1's and the Taproom tablet's board settings",
+    restore: 'resetBoardSettingsAroundEach()',
+    source: 'D45, D58',
+  },
+  {
+    spec: `${T}/tasks/task-board-linked.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "brewer1's Show planned batches",
+    restore: 'afterEach puts it back on',
+    source: 'D49',
+  },
+  {
+    spec: `${T}/recipes/brands-settings.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "the IBU equation (Brewery settings), Ale's knockout, [SEED] brand attenuation and knockout",
+    restore: 'afterEach runs the restores each test registers before its change',
+    source: 'D68 Stop 3',
+  },
+  {
+    spec: `${T}/ingredients/d63-stop-3.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: 'the one Brewery settings row',
+    restore: 'beforeEach and afterEach save the starting values',
+    source: 'D63 Stop 3, D68',
+  },
+  {
+    spec: `${T}/taproom/beer-board-replace.spec.ts`,
+    outcome: 'c',
+    dependsOn: 'shared data',
+    what: 'Import → Replace clears the whole Buy-a-Beer board',
+    restore: 'serial; each test snapshots the board in beforeEach and replaces it back in afterEach',
+    source: 'D37',
+  },
+  {
+    spec: `${T}/ui/position-menu.spec.ts`,
+    outcome: 'c',
+    dependsOn: 'shared data',
+    what: "the owner's color mode",
+    restore: 'serial; afterAll sets it back to light',
+    source: 'D43',
+  },
+  {
+    spec: `${T}/ui/schedule.spec.ts`,
+    outcome: 'c',
+    dependsOn: 'shared data',
+    what: 'S160–S161 Move mode: the roster order',
+    restore: 'serial group; beforeAll saves the order, afterAll puts it back',
+    source: 'D43',
+  },
+  {
+    spec: `${T}/ui/task-board-ui.spec.ts`,
+    outcome: 'c',
+    dependsOn: 'shared data',
+    what: "the Daily card's ticks today and yesterday; breweryMgr's color mode",
+    restore: 'serial group; afterEach and afterAll put them back',
+    source: 'D43',
+  },
+  {
+    spec: `${T}/ui/theme.spec.ts`,
+    outcome: 'c',
+    dependsOn: 'shared data',
+    what: "the owner's, a [TEST-TEMP] person's and the brewhouse tablet's color mode",
+    restore: 'serial; beforeEach and afterAll set light',
+    source: 'D43',
   },
 ]
 
