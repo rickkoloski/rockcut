@@ -63,6 +63,19 @@ table's **misses** column; and show that `pnpm e2e --changed <the loop's range>
 --dry-run` now selects it. A glob that matches no file stops the runner, so
 remove or fix entries for files that move.
 
+### Retries (D70)
+
+- **DEV only:** `E2E_TARGET=dev` runs with one retry (`playwright.config.ts`, spec §3.3); local runs
+  have none. `E2E_RETRIES=1` forces it locally, only to check the retry path itself.
+- **Flaky means "look at it":** a test that fails and then passes on its retry is counted **flaky** in
+  `pnpm e2e`'s summary, never passed, and listed under Flaky. It is a finding: fix it, or record it in
+  `tests/impact.ts` `KNOWN_FLAKES` (spec, `line` or `title`, what it depends on, the source, a note) or
+  as a 5911 line. A test that fails both attempts is failed.
+- **A spec that changes shared state** (not `[TEST-TEMP]`) puts it back per test (`afterEach` or
+  `try/finally`) or runs as a serial group, so a retry starts from the restored state; it is listed in
+  `impact.ts` `SHARED_STATE`. A failed attempt's worker runs its `afterAll` before the retry starts in a
+  fresh worker (Playwright 1.63, checked in D70 Stop 3).
+
 ### Projects
 
 | Project | Runs | Notes |

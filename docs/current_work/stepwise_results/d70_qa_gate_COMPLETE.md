@@ -35,6 +35,10 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 12:19 | local | 95d8316 + 2 made-up spec edits (reverted) | 4 | `--changed HEAD`: `brewery/brand-ranges` (stage 1) + `d58/follow-ups` (stage 4) | 7 | 0 | 0 | 0 | 0.4 | 0 | — | Stop 2 **real run** of a selection: 6 selected + setup; stages 2 and 3 skipped (no tests), lane a skipped; expected = listed in every stage (no warning); exit 0. |
 | 2026-12-03 12:37–12:45 | local | 7624b30 | — | `--dry-run` only (nothing run) | — | — | — | — | — | 0 | 0 | Stop 2 follow-up **dry-run checks**: G12 (`TanksPage.tsx` → 499 tests: production, brewery-board, d58 + 1 spec); `lib/purchasing.ts` (area file) → 762 tests, not full; G13 (`lib/api.ts` → full, "shared"; `55b95f0` → full, "no entry: add one"); self-checks exit 2 for a bad glob, for `lib/purchasing.ts` imported from `pages/production/OutageDialog.tsx`, and for a known flake on a non-test line; G14 (D64 entry removed: lead decisions 6 → 285 tests, S73 **miss**, d58 specs recorded (flake); restored byte-identical: 767, all covered); the D63–D68 rerun (15 of 23 full, 0 misses). Every temporary edit restored (`cmp`), `git status` clean. |
 | 2026-12-03 12:39 | local | 7624b30 + a deliberate failure in M5 (restored) | 4 | `--changed HEAD`: `timeoff/manager.spec.ts` | 11 | 1 | 0 | 0 | 0.8 | 0 | — | Stop 2 follow-up **real run**: M5 failed on purpose; its summary line ends `known flake: timing` (KNOWN_FLAKES, source "D70 G2 rerun"); counted failed, exit 1. Stages 2–4 skipped. |
+| 2026-12-03 13:05 | local | 0498d4f + Stop 3 (uncommitted) | 1 | `chromium` throwaway `retry-probe.spec.ts`, `--retries=1` | 4 | 0 | 2 | 0 | 0.0 | 1 | — | Stop 3 **step 1**: Playwright 1.63.0 retry behavior (below). Spec deleted. |
+| 2026-12-03 13:20 | local | 0498d4f + Stop 3 (uncommitted) | 1 | `owners` O2 alone (`-g "O2:"`) | 1 | 0 | 0 | 0 | 0.3 | 0 | — | Stop 3: O2 after its restore moved to `afterEach`; 17.1 s. |
+| 2026-12-03 13:26 | local | 0498d4f + Stop 3 (uncommitted) | default | `pnpm e2e`, `E2E_RETRIES=1`, throwaway `g5.spec.ts` | 1 | 1 | 1 | 0 | 0.1 | 1 | — | Stop 3 **G5 (local)**: "fails on attempt 0" is flaky (JSON `0:failed, 1:passed`), with `known flake: timing` from a temporary KNOWN_FLAKES line; "fails both" is failed (`0:failed, 1:failed`); 0 not run; exit 1. Spec deleted, `impact.ts` restored (`cmp`). |
+| 2026-12-03 13:30 | local | 0498d4f + Stop 3 (uncommitted) | 1 | O2 (`owners`) and d63-stop-3 "the equation, the slurry density…" (`ingredients`), `E2E_RETRIES=1` | 0 | 0 | 2 | 0 | — | 2 | — | Stop 3 **G6 (local)**: each made to fail on attempt 0 after its shared change (office1 in Owners; Brewery settings changed), local edits restored (`cmp`). Both flaky; O2's retry starts by asserting office1 is Office-only (passed: restored by `afterEach`). office1's memberships and the Brewery settings read through the API (throwaway reader spec, breweryMgr and owner) are the same after the run as before it. |
 
 ---
 
@@ -114,6 +118,122 @@ full (migrations, `App.tsx`, `playwright.config.ts`). The remaining full fix cyc
 
 ---
 
+## Retries and order dependence (Stop 3, spec §3.3)
+
+**Playwright 1.63.0, checked with a throwaway spec** (`--retries=1`, 1 worker; worker pids logged):
+- When a test fails, its file's `afterAll` runs in the same worker before that worker is thrown away
+  (`plain afterAll` after p2's failure, pid 91197).
+- The retry starts in a fresh worker (pid 91199), with `beforeAll` run again; the file's later tests
+  continue in that worker.
+- `mode: 'serial'`: the whole group reruns in a fresh worker after the group's `afterAll` (s1, s2, s3
+  at retry 1; s3 was skipped on attempt 0). Only the failed test counts as flaky; s1 passes both times.
+
+So an `afterAll` restore already runs before a retry; the risk is a test that relies on an earlier test.
+
+**Config:** `retries`: 1 when `E2E_TARGET=dev`, otherwise 0; `E2E_RETRIES` overrides it for local
+checks (RUNNING.md). `--list` 1,169.
+
+**The check:** 81 files have an `afterAll` or `mode: 'serial'` (`grep -rlE "afterAll|mode: 'serial'"`):
+77 specs with `afterAll` (5 of them serial too, or serial only), and 3 helpers that define the
+clean-up. Each file's hooks were read, every file- or describe-level variable written in one test and
+read in another was listed (7 candidates, all local variables that shadow the file-level name), and
+every `beforeAll` fixture was checked for tests that change it. No test relies on an earlier test.
+`d63-stop-3` (a known case, no `afterAll`) is added.
+
+**Outcomes:** (a) 68, (b) 6, (c) 5, (d) 0, helpers 3. One change: O2's restore of office1 moved from
+`afterAll` to `afterEach` (it was alone in its group, so the same in effect; now also safe for a test
+added there later). The (b) and (c) files are recorded in `tests/impact.ts` `SHARED_STATE` (a new list,
+not `KNOWN_FLAKES`: a failure there is real), with what they change and where it's put back; the runner's
+self-check fails if one names a spec that isn't there.
+
+| File | afterAll or serial | What's shared | Outcome | Change |
+|---|---|---|---|---|
+| `pwa-update/app_name.spec.ts` | afterAll | the :4173 preview server (pwa-update, PWA_UPDATE=1 only) | a | none |
+| `pwa-update/update_prompt.spec.ts` | afterAll | [TEST-TEMP] people (staff codes); [TEST-TEMP] tasks; the :4173 preview server (pwa-update, PWA_UPDATE=1 only) | a | none |
+| `regression/brewery/task-board-hide-shifts.spec.ts` | afterAll | Hide shifts in brewer1's and the Taproom tablet's board settings | **b**: resetBoardSettingsAroundEach() | none (already in place) |
+| `regression/brewery/task-board-multi-assignee.spec.ts` | afterAll | [TEST-TEMP] people (staff codes); [TEST-TEMP] tasks | a | none |
+| `regression/d58/follow-ups.spec.ts` | afterAll | [TEST-TEMP] people (staff codes); [TEST-TEMP] board entries | a | none |
+| `regression/d58/managers.spec.ts` | afterAll | [TEST-TEMP] people (staff codes) | a | none |
+| `regression/d58/settings.spec.ts` | afterAll | the personas' board settings (brewer1, bartender1, owner, breweryMgr, both tablets) | **b**: resetBoardSettingsAroundEach(), and afterAll | none (already in place) |
+| `regression/devices/brewhouse_show_planned.spec.ts` | afterAll | [TEST-TEMP] devices | a | none |
+| `regression/ingredients/brewer.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/contracts.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/d62-dev-fixes-4.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders | a | none |
+| `regression/ingredients/d62-fix-cycle-1.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders | a | none |
+| `regression/ingredients/d62-fix-cycle-2.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders | a | none |
+| `regression/ingredients/d63-stop-1.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/d63-stop-2.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach); Hide used-up (set in beforeEach) | a | none |
+| `regression/ingredients/d64-stop2.spec.ts` | afterAll | [TEST-TEMP] strain types, brinks | a | none |
+| `regression/ingredients/d64.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach); [TEST-TEMP] strain types, brinks | a | none |
+| `regression/ingredients/d65-fix-1.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/d65-fix-2.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/d65-fix-3.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/d65-fix-4.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/d65-stop-0.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders | a | none |
+| `regression/ingredients/d65-stop2.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/d65.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders | a | none |
+| `regression/ingredients/d68-stop-0.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders | a | none |
+| `regression/ingredients/dev-qa-fixes.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders | a | none |
+| `regression/ingredients/helpers.ts` | helper | defines clean-up the specs call | — (not a spec) | none |
+| `regression/ingredients/hops-edges.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/hops.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/lots.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/manager.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/orders.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/owner.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders | a | none |
+| `regression/ingredients/phone.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/qa-fixes.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/reorder-totals.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/ingredients/slow.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; the persona's packs/total toggle (set in beforeEach) | a | none |
+| `regression/owners/negatives.spec.ts` | afterAll | [TEST-TEMP] people (staff codes) | a | none |
+| `regression/owners/owner.spec.ts` | afterAll | O2 puts office1 in Owners (other owners files assert office1 isn't) | **b**: the O2 group's afterEach (was afterAll, D70 Stop 3) | O2's restore moved from afterAll to afterEach |
+| `regression/owners/owners-asst.spec.ts` | afterAll | watched personas' notification prefs (beforeAll saves, afterAll restores; symmetric per worker); [TEST-TEMP] Owners tasks, ideas | a | none |
+| `regression/production/d49-pencilled.spec.ts` | afterAll | [TEST-TEMP] batches, templates, tanks | a | none |
+| `regression/production/d50-brewhouse-device.spec.ts` | afterAll | [TEST-TEMP] batches, templates, tanks; [TEST-TEMP] people (staff codes) | a | none |
+| `regression/production/d50-brewhouse-touch.spec.ts` | afterAll | [TEST-TEMP] batches, templates, tanks; [TEST-TEMP] people (staff codes) | a | none |
+| `regression/production/d50-fix1.spec.ts` | afterAll | [TEST-TEMP] batches, templates, tanks; [TEST-TEMP] people (staff codes) | a | none |
+| `regression/production/d50-links.spec.ts` | afterAll | [TEST-TEMP] batches, templates, tanks; [TEST-TEMP] templates | a | none |
+| `regression/production/d56-template-save.spec.ts` | afterAll | [TEST-TEMP] templates | a | none |
+| `regression/production/d56.ts` | helper | defines clean-up the specs call | — (not a spec) | none |
+| `regression/production/flags-cips.spec.ts` | afterAll | CIPs the tests add to seed tanks (deleted) | a | none |
+| `regression/production/followups-4650.spec.ts` | afterAll | [TEST-TEMP] tanks; [TEST-TEMP] templates | a | none |
+| `regression/production/gantt-outages.spec.ts` | afterAll | [TEST-TEMP] batches, templates, tanks | a | none |
+| `regression/production/lists.spec.ts` | afterAll | [TEST-TEMP] templates; [TEST-TEMP] step types, phases | a | none |
+| `regression/production/out-of-service.spec.ts` | afterAll | [TEST-TEMP] tanks | a | none |
+| `regression/production/pre-brew.spec.ts` | afterAll | [TEST-TEMP] batches, templates, tanks | a | none |
+| `regression/production/qa-fixes.spec.ts` | afterAll | [TEST-TEMP] tanks; [TEST-TEMP] templates | a | none |
+| `regression/production/schedule.ts` | helper | defines clean-up the specs call | — (not a spec) | none |
+| `regression/production/steps.spec.ts` | afterAll | [TEST-TEMP] batches, templates, tanks | a | none |
+| `regression/production/tanks.spec.ts` | afterAll | [TEST-TEMP] batches, templates, tanks; [TEST-TEMP] tanks | a | none |
+| `regression/production/templates.spec.ts` | afterAll | [TEST-TEMP] templates | a | none |
+| `regression/production/test-results.spec.ts` | afterAll | [TEST-TEMP] batches, templates, tanks; [TEST-TEMP] people (staff codes) | a | none |
+| `regression/recipes/brands-settings.spec.ts` | afterAll | the IBU equation (Brewery settings), Ale's knockout, [SEED] brand attenuation and knockout | **b**: afterEach runs the restores each test registers before its change | none (already in place) |
+| `regression/recipes/editor.spec.ts` | afterAll | [TEST-TEMP] recipes | a | none |
+| `regression/recipes/list.spec.ts` | afterAll | [TEST-TEMP] recipes | a | none |
+| `regression/recipes/refusals.spec.ts` | afterAll | [TEST-TEMP] recipes | a | none |
+| `regression/recipes/slow-network.spec.ts` | afterAll | [TEST-TEMP] recipes | a | none |
+| `regression/recipes/stop7.spec.ts` | afterAll | [TEST-TEMP] ingredients, lots, orders; [TEST-TEMP] recipes | a | none |
+| `regression/recipes/stop8.spec.ts` | afterAll | [TEST-TEMP] recipes | a | none |
+| `regression/recipes/stop9.spec.ts` | afterAll | [TEST-TEMP] recipes | a | none |
+| `regression/recipes/two-people.spec.ts` | afterAll | [TEST-TEMP] recipes | a | none |
+| `regression/recipes/versions.spec.ts` | afterAll | [TEST-TEMP] recipes | a | none |
+| `regression/scheduler/calendar_feed_rotation.spec.ts` | afterAll | [TEST-TEMP] people (staff codes); a [TEST-TEMP] person (deactivated) | a | none |
+| `regression/scheduler/view_schedule_default.spec.ts` | afterAll | [TEST-TEMP] shifts, events | a | none |
+| `regression/taproom/beer-board-device.spec.ts` | afterAll | [TEST-TEMP] people (staff codes); [TEST-TEMP] board entries | a | none |
+| `regression/taproom/beer-board-replace.spec.ts` | serial | Import → Replace clears the whole Buy-a-Beer board | **c**: serial; each test snapshots the board in beforeEach and replaces it back in afterEach | none (already in place) |
+| `regression/tasks/task-board-d64-harvest.spec.ts` | afterAll | [TEST-TEMP] people (staff codes) | a | none |
+| `regression/tasks/task-board-linked.spec.ts` | afterAll | brewer1's Show planned batches | **b**: afterEach puts it back on | none (already in place) |
+| `regression/tasks/task-board-tablets.spec.ts` | afterAll | [TEST-TEMP] people (staff codes); [TEST-TEMP] tasks | a | none |
+| `regression/ui/layout.spec.ts` | afterAll | a [TEST-TEMP] category | a | none |
+| `regression/ui/position-menu.spec.ts` | serial | the owner's color mode | **c**: serial; afterAll sets it back to light | none (already in place) |
+| `regression/ui/schedule.spec.ts` | serial | S160–S161 Move mode: the roster order | **c**: serial group; beforeAll saves the order, afterAll puts it back | none (already in place) |
+| `regression/ui/task-board-ui.spec.ts` | serial | the Daily card's ticks today and yesterday; breweryMgr's color mode | **c**: serial group; afterEach and afterAll put them back | none (already in place) |
+| `regression/ui/theme.spec.ts` | serial | the owner's, a [TEST-TEMP] person's and the brewhouse tablet's color mode | **c**: serial; beforeEach and afterAll set light | none (already in place) |
+| `regression/ingredients/d63-stop-3.spec.ts` | (neither; a known case) | the one Brewery settings row | **b**: beforeEach and afterEach save the starting values | none (already in place) |
+
+
+---
+
 ## Implementation Details
 
 ### What Was Built
@@ -134,6 +254,9 @@ full (migrations, `App.tsx`, `playwright.config.ts`). The remaining full fix cyc
   under their areas (18 + 6 + 2), with an import self-check; `KNOWN_FLAKES` (18 entries) and the
   summary's `known flake: <depends on>`; the D64 ingredients → production coupling kept whole, its cost
   in its `why`.
+- **Stop 3:** `retries` 1 on DEV only (`E2E_RETRIES` for local checks); the `afterAll`/serial check of 81
+  files (68 a, 6 b, 5 c, 0 d), O2's restore in `afterEach`, `impact.ts` `SHARED_STATE` with a self-check;
+  RUNNING.md on retries.
 
 ### Files Created
 
