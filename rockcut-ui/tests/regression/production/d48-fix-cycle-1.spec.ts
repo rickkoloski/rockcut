@@ -82,14 +82,20 @@ test('M2, minors 6 and 8: a split parent can’t be deleted or resized; a part s
   await expect(page.getByTestId('batch-delete-split-note')).toHaveText('Undo the split first to delete it.')
   await expect(page.getByTestId('batch-volume')).toHaveAttribute('readonly', '')
   await expect(page.getByTestId('batch-dialog')).toContainText('Undo the split first to change it')
+  const close = (await page.getByTestId('batch-dialog-close').boundingBox())!
   await page.getByTestId('batch-dialog-close').click()
   // The grid swallows a click within 500 ms and 6 px of a press in a dialog (the second half of a
-  // double-click, useTimelineDrag CLICK_THROUGH_MS). With a tall chart the part's bar can sit right
-  // under where Close was (DEV, D52), so let that window pass before clicking it.
+  // double-click, useTimelineDrag CLICK_THROUGH_MS / CLICK_THROUGH_PX). With a tall chart the part's
+  // bar can sit right under where Close was (DEV, D52). D70: click the bar more than 6 px from that
+  // press (was a 600 ms pause for the window to pass).
   await expect(page.getByTestId('batch-dialog')).toHaveCount(0)
-  await page.waitForTimeout(600)
-
-  await page.getByTestId(`gantt-bar-${p2}-0`).click()
+  const bar = page.getByTestId(`gantt-bar-${p2}-0`)
+  const box = (await bar.boundingBox())!
+  const [cx, cy] = [close.x + close.width / 2, close.y + close.height / 2]
+  const xs = [4, box.width / 2, box.width - 4].filter((x) => x >= 0 && x <= box.width)
+  const x = xs.reduce((best, x) => (Math.abs(box.x + x - cx) > Math.abs(box.x + best - cx) ? x : best))
+  expect(Math.hypot(box.x + x - cx, box.y + box.height / 2 - cy)).toBeGreaterThan(6)
+  await bar.click({ position: { x, y: box.height / 2 } })
   const pn = (await batchOf(b.id)).p_number
   await expect(page.getByTestId('batch-dialog-pnumber')).toHaveText(`${pn}.2 · the real number is set when the parent’s brew day is checked off`)
   await expect(page.getByTestId('batch-delete')).toHaveCount(0)

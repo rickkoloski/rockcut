@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addOutage, apiAs } from './helpers'
+import { painted } from '../settle'
 import { addDays, addProcess, batchOf, dayPx, dragBy, followToLane, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
 
 // D47 DEV QA fix cycle 1 (lead decisions 4): M1 typing a date, M2 a batch
@@ -44,7 +45,9 @@ test('M1: typing 12152026 into a step date opens one prompt, for Dec 15, once co
   // The month part, then the keyboard: every keystroke makes a date ("1" is January).
   await page.mouse.click(box.x + 14, box.y + box.height / 2)
   await page.keyboard.type(`12${'15'}${year}`, { delay: 30 })
-  await page.waitForTimeout(300)
+  // D70: every keystroke is in (was a 300 ms pause); none of them moved anything.
+  await expect(input).toHaveValue(target)
+  await painted(page)
   await expect(page.getByTestId('move-prompt')).toHaveCount(0)
   expect(moves).toEqual([])
 
@@ -243,7 +246,9 @@ test('N7, N2: a bar dragged away and back opens nothing and moves nothing; the h
   // Back to within half a day of the start, and released.
   await page.mouse.move(x + px / 3, y, { steps: 8 })
   await page.mouse.up()
-  await page.waitForTimeout(300)
+  // D70: the drag is over and drawn (was a 300 ms pause).
+  await expect(page.getByTestId('gantt-drag-hint')).toHaveCount(0)
+  await painted(page)
   for (const id of ['batch-dialog', 'gantt-spot-menu']) await expect(page.getByTestId(id)).toHaveCount(0)
   await expect(page.getByTestId('gantt-snack-text')).toHaveCount(0)
   expect(moves).toEqual([])
@@ -287,7 +292,8 @@ test('the plan dialog’s tank menu keeps its rows while open, though a refetch 
   const refetched = page.waitForResponse((r) => r.url().includes('/api/production/schedule') && r.request().method() === 'GET')
   await page.clock.fastForward(61_000)
   await refetched
-  await page.waitForTimeout(200)
+  // D70: the refetch is drawn (the new tank's row is in the grid behind the menu; was a 200 ms pause).
+  await expect(page.getByTestId(`gantt-lane-${added.id}`)).toBeAttached()
   expect(await items.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(before)
   await page.getByTestId(`plan-tank-0-${pick.id}`).click()
   await expect(page.getByTestId('plan-tank-0')).toContainText(pick.name)

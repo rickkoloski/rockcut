@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addTemplateStep, apiAs, createTemplate, retireAll, stepTypes, tempTag } from './helpers'
+import { painted } from '../settle'
 import { addDays, addProcess, batchOf, dayPx, dragBy, dragToLane, Made, openGantt, pNumbers, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D47 §3.5–§3.6 planning batches, their numbers, moving and re-tanking bars,
@@ -248,7 +249,7 @@ test('minor 4: double-clicking Apply in the move prompt doesn’t open the batch
   await page.getByTestId('move-apply').dblclick()
   await expect(page.getByTestId('move-prompt')).toBeHidden()
   await expect(snack(page)).toContainText('FDH moved 1 day later')
-  await page.waitForTimeout(300)
+  await painted(page) // D70: was a 300 ms pause
   for (const id of ['batch-dialog', 'step-dialog', 'gantt-spot-menu']) await expect(page.getByTestId(id)).toHaveCount(0)
 })
 

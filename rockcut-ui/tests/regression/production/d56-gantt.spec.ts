@@ -85,6 +85,7 @@ test('S16: two batches in FV3; expand it and pick one in "Label by": its rows by
 test('S20 (4950): Pencil in from the batch dialog, then Ctrl/Cmd+Z with the dialog open: Undo runs; the snackbar stays, clear of the title', async ({ page }) => {
   const tank = await made.tank('FV')
   const b = await batchOf((await made.plan({ brand_id: (await made.brand('S20')).id, template: ALE, brew_on: addDays(today(), 10), tank_ids: [tank.id] })).id)
+  await page.clock.install() // D70: the snackbar's 6 s, without waiting for it
   await openGantt(page)
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   const dialog = page.getByTestId('batch-dialog')
@@ -99,7 +100,8 @@ test('S20 (4950): Pencil in from the batch dialog, then Ctrl/Cmd+Z with the dial
   expect(bar.y).toBeGreaterThan(title.y + title.height)
   expect(bar.y + bar.height).toBeGreaterThan(page.viewportSize()!.height / 2)
   await expect(page.getByTestId('gantt-snack-hint')).toHaveText(/Ctrl\+Z|⌘Z/)
-  await page.waitForTimeout(7000)
+  // D70: the clock, not 7 real seconds.
+  await page.clock.fastForward(7_000)
   await expect(page.getByTestId('gantt-undo')).toBeVisible()
 
   // A: the shortcut, with focus in the dialog.

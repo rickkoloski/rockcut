@@ -247,6 +247,12 @@ export async function dayPx(page: Page): Promise<number> {
   return (await page.getByTestId('gantt-dates').boundingBox())!.width / days
 }
 
+/**
+ * The x the Gantt has drawn `el` at during a drag: its lifted style is
+ * `translate(snapped days × px, …)` (GanttGrid `lifted`). 0 when not lifted.
+ */
+export const liftedX = (el: Locator) => el.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform === 'none' ? '' : getComputedStyle(e).transform).m41)
+
 /** Drag `el` by whole days (and `dy` pixels) with the mouse, in small steps. */
 export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?: { x?: number }) {
   await el.scrollIntoViewIfNeeded()
@@ -258,7 +264,8 @@ export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?:
   await page.mouse.down()
   await page.mouse.move(x + Math.sign(days || 1) * 6, y + Math.sign(dy) * 6, { steps: 3 })
   await page.mouse.move(x + days * px, y + dy, { steps: 12 })
-  await page.waitForTimeout(100)
+  // D70: let go once the Gantt has drawn the element at the new day (was a 100 ms pause).
+  await expect.poll(async () => Math.round((await liftedX(el)) / px)).toBe(days)
   await page.mouse.up()
 }
 
@@ -278,6 +285,22 @@ export async function dragToLane(page: Page, el: Locator, laneId: string, x = 20
   await page.mouse.down()
   await page.mouse.move(px, py + 6, { steps: 3 })
   await followToLane(page, px, laneId, py, tick)
+}
+
+/**
+ * D70: wait for the grid's auto-scroll to move it (a frame of D48's edge
+ * scroll), at most 1 s, instead of a fixed 40 ms step; the caller then looks
+ * at the lane again.
+ */
+async function nextScroll(page: Page) {
+  await gantt(page).evaluate(
+    (e) =>
+      new Promise<void>((done) => {
+        const [top, left, t0] = [e.scrollTop, e.scrollLeft, performance.now()]
+        const look = () => (e.scrollTop !== top || e.scrollLeft !== left || performance.now() - t0 > 1000 ? done() : requestAnimationFrame(look))
+        requestAnimationFrame(look)
+      }),
+  )
 }
 
 /** During a drag: move to the middle of the row `laneId`, waiting in the edge zone while the grid scrolls to it. */
@@ -305,7 +328,7 @@ export async function followToLane(page: Page, px: number, laneId: string, start
     const y = mid >= bottom ? Math.max(grid.y + grid.height - 8, from + 20) : Math.min(grid.y + 47 + 8, from - 20)
     await page.mouse.move(px, y, { steps: 3 })
     if (tick) await tick()
-    else await page.waitForTimeout(40)
+    else await nextScroll(page)
   }
   throw new Error(`${laneId} never scrolled into the grid`)
 }

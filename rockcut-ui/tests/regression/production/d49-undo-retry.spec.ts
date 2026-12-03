@@ -50,6 +50,7 @@ test('BB1: a refused Undo keeps its button; once breweryMgr un-checks the Transf
   const owner = await browser.newContext({ storageState: authFile('owner'), viewport: { width: 1440, height: 1400 } })
   try {
     const page = await owner.newPage()
+    await page.clock.install() // D70: the snackbar's 6 s, without waiting for it
     await openGantt(page)
 
     // The owner checks off the Split on its day.
@@ -67,7 +68,8 @@ test('BB1: a refused Undo keeps its button; once breweryMgr un-checks the Transf
     await expect(snack(page)).toHaveText(`Mark ${p2.label}: Transfer not done first.`)
     await expect(page.getByTestId('gantt-undo')).toBeEnabled()
     // Past the usual 6 seconds, it's still there.
-    await page.waitForTimeout(7_000)
+    // D70: the clock, not 7 real seconds.
+    await page.clock.fastForward(7_000)
     await expect(page.getByTestId('gantt-undo')).toBeVisible()
     expect(stepOf(await batchOf(b.id), 'Split - Transfer').done_on).toBe(splitOn)
 
