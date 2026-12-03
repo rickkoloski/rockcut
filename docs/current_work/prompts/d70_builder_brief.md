@@ -101,3 +101,71 @@ Stop after Stop 1 and report. Stop 2 (recorded test knowledge) comes as its own 
 
 Then **I** update `pwwatch.sh` and run G2 (one full `pnpm e2e` at 4 workers, watched) and G7 in their
 own tab.
+
+---
+
+# Stop 1 follow-up: two runner fixes (2026-12-03, lead → builder)
+
+My full run G2 (`pnpm e2e`, 4 workers, after a fresh reseed) gave 1,167 passed, 1 failed (S73, the
+known phone-drag flake), 1 skipped, **0 not run**. Its log is
+`~/src/rockcut-d70-runs/g2-full-20261202-2117.log` (read it filtered: `grep -v -i -E 'authorization|bearer'`),
+and its results folder is `rockcut-ui/test-results/e2e-20261202-211714/`.
+
+It took **76.6 min against 70.7 for today's chained run (+8.3 %)**. The target is within 5 %. Fix both
+problems below, then stop and report. **Don't start Stop 2.**
+
+## Fix 1: `production` starts at t = 0
+
+- Stage minutes were 1 = 25.2, 2 = 19.0, 3 = 23.3, 4 = 8.9. In stage 1, `production`'s first test was
+  step 227 of 552: Playwright ran the other projects first, so `production` (19.8 min, the slowest link
+  in the chain) started about 5½ min late.
+- **Change:** stage 1 runs two `npx playwright test` children **at the same time**: one for `production`
+  alone, and one for `chromium`, `idea-boards`, `owners`, and `timeoff`. Stage 2 starts when both have
+  finished.
+- **Workers:** the total stays the same as today. `production` keeps its 1 worker. The other child gets
+  the requested `--workers` minus 1 (or the config default minus 1), with a minimum of 1. Say in a
+  comment why.
+- Keep the shape general (a stage may hold more than one child, called a "lane") rather than a special
+  case, but don't add lanes anywhere else.
+- **Output:** both children stream to the same terminal, so their lines interleave. Each child's
+  progress counter (`[n/N]`) is its own. Tell me exactly what the stage header and any per-lane lines
+  look like, so I can update `pwwatch.sh`. Don't change the SUMMARY and RESULT block.
+- **Summary:** the per-project rows, counts, and minutes work as before. "Not run" still comes from each
+  lane's `--list`. A crash in one lane is reported as that lane's projects "not run", and the other lane
+  and the later stages still run.
+- **Ctrl-C** stops both children.
+
+## Fix 2: keep every stage's JSON
+
+- Only `stage-4.json` and `summary.md` were left in `test-results/e2e-20261202-211714/`. Each stage's
+  Playwright run clears `outputDir` (`test-results/`), which deletes the earlier stages' files.
+- **Change:** write the run's folder (stage or lane JSON files, `--list` files, and `summary.md`) where
+  Playwright doesn't clear it, for example `rockcut-ui/e2e-results/<ts>/`, and add that folder to
+  `.gitignore`. Don't change Playwright's `outputDir`. Update the `Results:` line, the header comment,
+  and RUNNING.md if it mentions the path.
+
+## Checks (filters only, no full runs)
+
+- A filtered run that picks a few `production` tests and a few tests from each other stage-1 project,
+  plus one or two tests in each later stage. Show:
+  - from the timestamps, that the two stage-1 lanes ran at the same time;
+  - the workers each lane got (with `--workers=4` and without it);
+  - that every stage's file is still there at the end;
+  - that the counts match `--list`.
+- A deliberate failure in one stage-1 lane (a local edit, never committed, reverted after) leaves the
+  other lane and later stages run, with 0 not run and exit 1.
+- Ctrl-C during stage 1 leaves no `playwright` process running (`pgrep -fl playwright`).
+- Add these checks, and my G2 run, as rows in the Runs table of `d70_qa_gate_COMPLETE.md`. G2:
+  2026-12-02 21:17, local, SHA `c3e2c7f`, 4 workers, all projects, 1,167 / 1 / 0 / 0, 76.6 min, no
+  reruns, no misses. Note: S73 known flake; +8.3 % against 70.7, `production` started late; stage JSON
+  files lost.
+- `pnpm lint` shows only the 3 known errors, and `tsc` is clean.
+
+## Reply with
+
+- Your commits.
+- The exact new output lines.
+- Each check with its evidence.
+- `LEAD:` notes, including your own estimate of the new full-run time.
+
+After that, I'll update `pwwatch.sh` and rerun G2.
