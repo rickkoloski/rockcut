@@ -100,10 +100,13 @@ test('S9 gap 35: the Use pull-down and the Bittering tick show the choice at onc
   // Boil shown: the tick is open, and shows at once too.
   await tick.click()
   await expect(tick).toBeChecked()
-  while (releases.length || sent.length < 3) {
-    releases.splice(0).forEach((r) => r())
-    await page.waitForTimeout(100)
-  }
+  // D70: release each held save as it comes, until all 3 are sent (polling, not a 100 ms loop).
+  await expect
+    .poll(() => {
+      releases.splice(0).forEach((r) => r())
+      return sent.length >= 3 && releases.length === 0
+    })
+    .toBe(true)
   await saved(page)
   await page.unroute(lineUrl)
   expect(sent.map((s) => JSON.parse(s))).toEqual([

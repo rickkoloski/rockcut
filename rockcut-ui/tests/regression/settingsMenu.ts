@@ -37,11 +37,11 @@ export async function closeSettings(page: Page) {
   if (!(await menu(page).isVisible())) return
   await page.keyboard.press('Escape')
   // A pick that changes the URL can take focus out of the menu; then a click
-  // outside it (the backdrop) closes it.
+  // outside it (the backdrop) closes it. D70: the named backdrop's corner (was the page's (2, 2)).
   try {
     await expect(menu(page)).toBeHidden({ timeout: 1000 })
   } catch {
-    await page.mouse.click(2, 2)
+    await page.getByTestId('settings-menu-backdrop').click({ position: { x: 2, y: 2 } })
     await expect(menu(page)).toBeHidden()
   }
 }
