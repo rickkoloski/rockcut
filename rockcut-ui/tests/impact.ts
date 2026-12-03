@@ -1,0 +1,455 @@
+// D70 (spec §3.12, decision 8): recorded test knowledge.
+//
+// What we learn about how the app and the suite interact is written down once,
+// here, and `pnpm e2e --changed [range]` (scripts/e2e.mjs) uses it to pick the
+// specs a change needs. Nobody re-derives it by judgment on each run.
+//
+// How the runner reads it (plan, Stop 2):
+//   1. `git diff --name-only <range>`.
+//   2. A path in NO_TESTS needs nothing (checked first: a Vitest file under
+//      src/lib is not shared code). A path in SHARED → the full suite.
+//   3. A changed spec → that spec. A changed helper under tests/ → the specs
+//      that import it (directly or through other helpers), else its folder.
+//   4. Every other path must match an entry's `when.paths`. A path no entry
+//      covers → the full suite, printed as "no entry: add one".
+//   5. Entries whose `when.projects` names a selected project are applied
+//      until nothing new is added (production → brewery-board → d58, …).
+//   6. (Stop 6) the @smoke tests.
+//
+// Globs are from the repo root: `**` any depth, `*` within one folder,
+// `{a,b}` either. Every glob must match a tracked file (`pnpm e2e --dry-run`
+// fails loudly on one that doesn't).
+//
+// A miss is a discovery (spec §3.12, "How it learns"): when a full or DEV run
+// fails a spec a fix loop's `--changed` didn't select, add or fix the entry
+// that would have selected it, with its why and source, on the same branch.
+// See tests/RUNNING.md.
+
+export type Entry = {
+  /** Short and stable: 'production-steps-are-board-tasks'. */
+  id: string
+  kind: 'coupling' | 'area'
+  /** Paths (globs from the repo root), or "this project is selected". */
+  when: { paths?: string[]; projects?: string[] }
+  /** What to add: whole projects, or specs (globs from the repo root). */
+  run: { projects?: string[]; specs?: string[] }
+  /** One line. */
+  why: string
+  /** Where it was learned: a deliverable, a run, a task ('D49', '5911', …). */
+  source: string
+}
+
+const API = 'rockcut_api/lib/rockcut_api'
+const WEB = 'rockcut_api/lib/rockcut_api_web'
+const CTL = `${WEB}/controllers`
+const UI = 'rockcut-ui/src'
+const T = 'rockcut-ui/tests/regression'
+
+/** Shared code (spec §2 decision 2): any change runs the full suite. */
+export const SHARED: string[] = [
+  // UI: shared code, app shell, routing, auth screens, build and deps.
+  `${UI}/lib/**`,
+  `${UI}/components/**`,
+  `${UI}/hooks/**`,
+  `${UI}/{App.tsx,main.tsx,ThemeRoot.tsx,theme.ts,App.css,index.css,datagrid-extended.d.ts}`,
+  `${UI}/assets/**`,
+  `${UI}/pages/{Login,Splash}.tsx`,
+  `${UI}/pages/auth/**`,
+  'rockcut-ui/vendor/**',
+  'rockcut-ui/public/**',
+  'rockcut-ui/{index.html,vite.config.ts,postcss.config.js,package.json,pnpm-lock.yaml,pnpm-workspace.yaml,.npmrc}',
+  'rockcut-ui/{tsconfig.json,tsconfig.app.json,tsconfig.node.json,tsconfig.e2e.json}',
+  // Tests: the harness every spec runs on.
+  'rockcut-ui/playwright.config.ts',
+  'rockcut-ui/tests/auth.setup.ts',
+  'rockcut-ui/tests/config/**',
+  'rockcut-ui/scripts/e2e.mjs',
+  // API: auth, sessions, staff codes, access, routing, plumbing.
+  `${API}/{accounts,authz,sessions,tokens,staff_codes}.ex`,
+  `${API}/{accounts,authz,sessions,staff_codes}/**`,
+  `${API}/{application,repo,changeset,ids,release}.ex`,
+  `${WEB}/{router,endpoint,telemetry,gettext}.ex`,
+  'rockcut_api/lib/{rockcut_api,rockcut_api_web}.ex',
+  `${WEB}/plugs/{auth_plug,device_gate,module_access_plug,param_ids,parsers,password_reset_gate,path_ids}.ex`,
+  `${CTL}/{fallback_controller,error_json,json_helpers,staff_code_acting,staff_code_controller,session_controller,me_controller,health_controller}.ex`,
+  // API: data every spec stands on.
+  'rockcut_api/priv/repo/migrations/**',
+  'rockcut_api/priv/repo/seeds.exs',
+  'rockcut_api/priv/repo/seeds/**',
+  `${API}/seeds/**`,
+  'rockcut_api/lib/mix/tasks/rockcut.synthetic.ex',
+  'rockcut_api/priv/gettext/**',
+  'rockcut_api/config/**',
+  'rockcut_api/{mix.exs,mix.lock,package.json,package-lock.json}',
+]
+
+/** Changes that need no Playwright run. */
+export const NO_TESTS: string[] = [
+  '**/*.md',
+  'docs/**',
+  'rockcut_api/test/**', // ExUnit
+  `${UI}/**/*.test.ts`, // Vitest
+  'rockcut-ui/{vitest.config.ts,eslint.config.js}',
+  'rockcut_api/.formatter.exs',
+  '**/{.gitignore,.dockerignore}',
+  // Deploy-only: the DEV gate's full run covers these (workflow §4).
+  '**/{Dockerfile,Dockerfile.dev,fly.toml,fly.dev.toml}',
+  'docker-compose.yml',
+  'rockcut_api/docker-entrypoint.sh',
+  'rockcut_api/rel/**',
+  'rockcut-ui/nginx.conf',
+  'rockcut-ui/scripts/{check-bundle-versions.mjs,gen-pwa-icons.cjs}',
+  'rockcut_api/priv/static/**',
+  // This file: a change to it is checked by `pnpm e2e --dry-run` (the D-check).
+  'rockcut-ui/tests/impact.ts',
+  // Not routed (a developer page).
+  `${UI}/pages/{ComponentShowcase.tsx,componentSections.ts}`,
+]
+
+export const ENTRIES: Entry[] = [
+  // ── Couplings: shared data and cross-area behavior ──────────────────────
+  {
+    id: 'production-steps-are-board-tasks',
+    kind: 'coupling',
+    when: { projects: ['production'] },
+    run: { projects: ['brewery-board'] },
+    why: 'production steps are tasks on the Brewery board, so a schedule change shows on the board specs',
+    source: 'D49 (playwright.config.ts, RUNNING.md)',
+  },
+  {
+    id: 'ingredients-brew-batches-and-make-board-tasks',
+    kind: 'coupling',
+    when: { projects: ['ingredients'] },
+    run: { projects: ['production', 'brewery-board'] },
+    why: "ingredients specs brew batches and make Brewery board tasks, which the schedule and board specs' seed checks see",
+    source: 'D64 (playwright.config.ts; fix 70b8944 "D64 specs leave no tasks on the Brewery board")',
+  },
+  {
+    id: 'd58-shares-the-brewery-board',
+    kind: 'coupling',
+    when: { projects: ['brewery-board'] },
+    run: { projects: ['d58'] },
+    why: "d58 changes the personas' own board settings and the Brewery board, as brewery-board does",
+    source: 'D58 (playwright.config.ts, RUNNING.md)',
+  },
+  {
+    id: 'recipes-change-brewery-settings',
+    kind: 'coupling',
+    when: { projects: ['recipes'] },
+    run: { specs: [`${T}/ingredients/d63-stop-3.spec.ts`] },
+    why: "recipes specs change the shared Brewery settings (IBU equation), Ale's knockout and [SEED] brand targets, which d63-stop-3 reads",
+    source: 'D68 Stop 3 (playwright.config.ts)',
+  },
+  {
+    id: 'brewery-settings',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/brewery_settings.ex`,
+        `${API}/brewery_settings/**`,
+        `${CTL}/brewery_settings_controller.ex`,
+        `${UI}/pages/brewery/{BrewerySettingsPage,BrewerySettingsDialog,AleLagerSection}.tsx`,
+        `${UI}/pages/brewery/brewerySettingsKey.ts`,
+      ],
+    },
+    run: { projects: ['recipes'], specs: [`${T}/ingredients/d63-stop-3.spec.ts`] },
+    why: 'the Brewery settings page (D63) feeds the recipe math (D68); d63-stop-3 and the recipes specs read it',
+    source: 'D63, D68 (playwright.config.ts recipes comment)',
+  },
+  {
+    id: 'beer-board-replace-clears-the-board',
+    kind: 'coupling',
+    when: { paths: [`${API}/beer_board.ex`, `${API}/beer_board/**`, `${CTL}/beer_board*_controller.ex`, `${UI}/pages/taproom/**`, `${T}/taproom/**`] },
+    run: { projects: ['board-replace'] },
+    why: 'Import → Replace clears the whole shared Buy-a-Beer board; it runs alone after chromium',
+    source: 'D37 (playwright.config.ts, RUNNING.md)',
+  },
+  {
+    id: 'owners-department-boards',
+    kind: 'coupling',
+    when: { projects: ['brewery-board', 'idea-boards'] },
+    run: { projects: ['owners'] },
+    why: 'the Owners department has its own task board and Idea Board, which every owners file uses (and O2 puts office1 in Owners for a while)',
+    source: 'D59 (playwright.config.ts owners comment, CLAUDE.md D59)',
+  },
+  {
+    id: 'yeast-harvest-on-the-gantt-and-board',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/yeast/**`,
+        `${CTL}/yeast_*.ex`,
+        `${UI}/pages/production/HarvestDialog.tsx`,
+        `${UI}/pages/batches/BatchYeastSection.tsx`,
+        `${UI}/pages/ingredients/{BrinkDialogs,BrinkSettings,BrinksPage,PitchDialog,YeastSettingsDialog}.tsx`,
+      ],
+    },
+    run: {
+      projects: ['ingredients'],
+      specs: [`${T}/production/d64-harvest*.spec.ts`, `${T}/tasks/task-board-d64-harvest.spec.ts`],
+    },
+    why: 'the yeast_harvest step has its Harvest dialog on the Gantt, the board and the brewhouse device; brinks make Count and Clean board tasks',
+    source: 'D64',
+  },
+
+  // ── Areas: app code → the specs that exercise it ────────────────────────
+  {
+    id: 'area-production',
+    kind: 'area',
+    when: {
+      paths: [`${API}/production.ex`, `${API}/production/**`, `${CTL}/production_*.ex`, `${UI}/pages/production/**`],
+    },
+    run: { projects: ['production'], specs: [`${T}/devices/brewhouse_show_planned.spec.ts`] },
+    why: 'the production schedule and setup; tanks, phases, step types and templates are shared lists and a reorder names every active row (one worker)',
+    source: 'D46–D50 (playwright.config.ts production comment)',
+  },
+  {
+    id: 'area-task-boards',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/tasks.ex`,
+        `${API}/tasks/**`,
+        `${CTL}/{task_board_controller,daily_controller,task_errors}.ex`,
+        `${WEB}/plugs/task_board.ex`,
+        `${UI}/pages/tasks/**`,
+        `${UI}/pages/brewery/{BreweryDashboard,TodaysTasksCard}.tsx`,
+      ],
+    },
+    run: { projects: ['brewery-board'] },
+    why: 'department task boards; "Move all to today" moves every open past task on the one shared board',
+    source: 'D38–D42, D53 (playwright.config.ts brewery-board comment)',
+  },
+  {
+    id: 'area-idea-boards',
+    kind: 'area',
+    when: {
+      paths: [`${API}/idea_boards.ex`, `${API}/idea_boards/**`, `${CTL}/idea_*.ex`, `${WEB}/plugs/idea_board.ex`, `${UI}/pages/ideas/**`],
+    },
+    run: { projects: ['idea-boards'] },
+    why: "Idea Boards are shared, and a list's position counts every list on its board",
+    source: 'D53 (playwright.config.ts idea-boards comment)',
+  },
+  {
+    id: 'area-ingredients',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/ingredients.ex`,
+        `${API}/ingredients/**`,
+        `${API}/brewing/{ingredient,ingredient_lot,ingredient_category,category_field_definition}.ex`,
+        `${CTL}/{ingredient_category,ingredient,ingredient_lot,ingredient_product,ingredient_reorder,ingredient_totals}_controller.ex`,
+        `${CTL}/{contract,purchase_order,supplier_offer,party,feature_type,category_field_definition,hop_use_list,inventory_movement}_controller.ex`,
+        `${UI}/pages/ingredients/**`,
+        `${UI}/pages/settings/**`,
+      ],
+    },
+    run: { projects: ['ingredients'] },
+    why: 'the ingredient library, lots, purchasing, contracts and totals; the packs/lb toggle is per account',
+    source: 'D60–D65 (playwright.config.ts ingredients comment)',
+  },
+  {
+    id: 'area-recipes',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/recipes.ex`,
+        `${API}/recipes/**`,
+        `${CTL}/{recipe_controller,recipe_json,recipe_version_controller}.ex`,
+        'rockcut_api/lib/mix/tasks/rockcut.import_recipes.ex',
+        `${UI}/pages/recipes/**`,
+      ],
+    },
+    run: { projects: ['recipes'] },
+    why: 'the recipe editor, versions and the Brew Log',
+    source: 'D68',
+  },
+  {
+    id: 'area-brands-and-batches',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/brewing.ex`,
+        `${API}/brewing/{brand,brand_category,batch,batch_log_entry,brew_turn,ranges}.ex`,
+        `${API}/formulas/**`,
+        `${CTL}/{brand_controller,brand_category_controller,batch_controller,batch_log_entry_controller,brew_turn_controller,formula_controller}.ex`,
+        `${UI}/pages/brands/**`,
+        `${UI}/pages/batches/**`,
+      ],
+    },
+    run: {
+      projects: ['production', 'ingredients', 'recipes'],
+      specs: [`${T}/brewery/{brand-ranges,route_gating}.spec.ts`],
+    },
+    why: 'brands and batches: production batches, recipes (brand categories and targets) and the yeast/ingredient batch pages use them; range checks on every brewing number',
+    source: 'D47, D51, D64, D68 (the specs that read /brands and /batches)',
+  },
+  {
+    id: 'area-scheduling',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/{scheduling,availability,calendar_feeds}.ex`,
+        `${API}/{scheduling,availability,calendar_feeds}/**`,
+        `${CTL}/{shift,shift_template,schedule_template,schedule_event,position,roster,calendar,calendar_feed,availability}_controller.ex`,
+        `${UI}/pages/schedule/**`,
+        `${UI}/pages/availability/**`,
+      ],
+    },
+    run: {
+      projects: ['brewery-board', 'timeoff'],
+      specs: [
+        `${T}/scheduler/**/*.spec.ts`,
+        `${T}/ui/{schedule,position-menu,d52,layout}.spec.ts`,
+        `${T}/devices/availability_errors.spec.ts`,
+      ],
+    },
+    why: "the Scheduler and View Schedule; the boards' day header shows the published schedule; time off is reviewed from the Scheduler",
+    source: 'D11–D17, D25, D32, D38 (board schedule header), D44',
+  },
+  {
+    id: 'area-time-off',
+    kind: 'area',
+    when: { paths: [`${API}/time_off.ex`, `${API}/time_off/**`, `${CTL}/time_off_controller.ex`, `${UI}/pages/timeoff/**`] },
+    run: {
+      projects: ['timeoff'],
+      specs: [`${T}/scheduler/time_off_*.spec.ts`, `${T}/brewery/task-board-header.spec.ts`],
+    },
+    why: 'time off requests; badge counts are every pending request a person sees (one worker)',
+    source: 'D16, D44 (playwright.config.ts timeoff comment)',
+  },
+  {
+    id: 'area-taproom',
+    kind: 'area',
+    when: { paths: [`${API}/beer_board.ex`, `${API}/beer_board/**`, `${CTL}/beer_board*_controller.ex`, `${UI}/pages/taproom/**`] },
+    run: { specs: [`${T}/taproom/*.spec.ts`] },
+    why: 'the Buy-a-Beer board and its tablet',
+    source: 'D37',
+  },
+  {
+    id: 'area-devices',
+    kind: 'area',
+    when: { paths: [`${API}/devices.ex`, `${API}/devices/**`, `${CTL}/{device_controller,device_token_controller}.ex`, `${UI}/pages/devices/**`] },
+    run: { specs: [`${T}/devices/*.spec.ts`] },
+    why: 'shared devices: pairing, tokens, the read-only tablet',
+    source: 'D33, D54, D55',
+  },
+  {
+    id: 'area-messaging',
+    kind: 'area',
+    when: { paths: [`${API}/messaging.ex`, `${API}/messaging/**`, `${CTL}/message_controller.ex`, `${UI}/pages/messages/**`] },
+    run: { projects: ['owners'], specs: [`${T}/messaging/*.spec.ts`] },
+    why: 'team channels; the Owners channel is checked by the owners specs',
+    source: 'D23, D59',
+  },
+  {
+    id: 'area-notifications',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/{notifications,reminders,mailer,mailer_noop}.ex`,
+        `${API}/{notifications,reminders}/**`,
+        `${CTL}/{notification_controller,notification_preference_controller,push_controller}.ex`,
+      ],
+    },
+    run: {
+      projects: ['timeoff', 'owners'],
+      specs: [
+        `${T}/ui/notification-prefs.spec.ts`,
+        `${T}/brewery/task-board-tasks.spec.ts`,
+        `${T}/scheduler/{events_manager,calendar_feed_rotation}.spec.ts`,
+      ],
+    },
+    why: 'notifications and reminders; these are the specs that read /api/notifications (reminders have no Playwright spec)',
+    source: 'D18, D21, D22 (specs found by grep, 2026-12-03)',
+  },
+  {
+    id: 'area-people',
+    kind: 'area',
+    when: {
+      paths: [
+        `${CTL}/{user_controller,membership_controller,department_controller,owner_activity_controller}.ex`,
+        `${UI}/pages/users/**`,
+        `${UI}/pages/activity/**`,
+        `${UI}/pages/profile/**`,
+      ],
+    },
+    run: {
+      projects: ['d58', 'owners'],
+      specs: [`${T}/auth/*.spec.ts`, `${T}/taproom/staff-codes.spec.ts`, `${T}/devices/shared_devices_admin.spec.ts`, `${T}/ui/theme.spec.ts`],
+    },
+    why: 'Users & Roles, departments, profile and owner activity; d58 covers who manages whom',
+    source: 'D10, D34, D58, D59',
+  },
+  {
+    id: 'area-home-and-not-found',
+    kind: 'area',
+    when: { paths: [`${UI}/pages/{Home,NotFound}.tsx`] },
+    run: { specs: [`${T}/ui/layout.spec.ts`, `${T}/devices/unknown_url.spec.ts`, 'rockcut-ui/tests/smoke/*.spec.ts'] },
+    why: 'the landing page and "not found" pages',
+    source: 'D26, D55',
+  },
+  {
+    id: 'area-service-worker',
+    kind: 'area',
+    when: { paths: [`${UI}/sw.ts`] },
+    run: { projects: ['pwa-update'], specs: [`${T}/devices/sw_navigation.spec.ts`] },
+    why: 'the service worker; pwa-update runs only with PWA_UPDATE=1',
+    source: 'D19, D45',
+  },
+]
+
+// ── Glob matching (shared with scripts/e2e.mjs) ───────────────────────────
+function expand(glob: string): string[] {
+  const m = glob.match(/\{([^{}]*)\}/)
+  if (!m || m.index === undefined) return [glob]
+  const [head, tail] = [glob.slice(0, m.index), glob.slice(m.index + m[0].length)]
+  return m[1].split(',').flatMap((alt) => expand(head + alt + tail))
+}
+
+function toRegExp(glob: string): RegExp {
+  let re = ''
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i]
+    if (c === '*' && glob[i + 1] === '*') {
+      // `**/` = any folders (or none); `**` at the end = anything.
+      if (glob[i + 2] === '/') {
+        re += '(?:.*/)?'
+        i += 2
+      } else {
+        re += '.*'
+        i += 1
+      }
+    } else if (c === '*') re += '[^/]*'
+    else if (c === '?') re += '[^/]'
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  }
+  return new RegExp(`^${re}$`)
+}
+
+const cache = new Map<string, RegExp[]>()
+export function matches(path: string, globs: string[]): boolean {
+  return globs.some((g) => {
+    let res = cache.get(g)
+    if (!res) cache.set(g, (res = expand(g).map(toRegExp)))
+    return res.some((r) => r.test(path))
+  })
+}
+
+/** Every glob (each `{a,b}` alternative too) must match a file in the tree
+ * (tracked, or new and not ignored). */
+export function unmatchedGlobs(files: string[]): string[] {
+  const all: [string, string][] = [
+    ...SHARED.map((g) => ['SHARED', g] as [string, string]),
+    ...NO_TESTS.map((g) => ['NO_TESTS', g] as [string, string]),
+    ...ENTRIES.flatMap((e) => [...(e.when.paths || []), ...(e.run.specs || [])].map((g) => [e.id, g] as [string, string])),
+  ]
+  const bad: string[] = []
+  for (const [where, g] of all) {
+    for (const alt of expand(g)) {
+      const re = toRegExp(alt)
+      if (!files.some((f) => re.test(f))) bad.push(`${where}: ${alt}${alt === g ? '' : ` (from ${g})`}`)
+    }
+  }
+  return bad
+}
