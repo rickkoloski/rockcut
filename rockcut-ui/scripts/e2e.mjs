@@ -1,19 +1,28 @@
 #!/usr/bin/env node
 // D70 (spec §3.1): the E2E runner that keeps going. `pnpm e2e [playwright args]`
 //
-// Runs the Playwright projects in stages, one `npx playwright test` per stage.
-// Every stage after 0 runs with `--no-deps`, so a failure in one stage never
-// stops the next (today's `dependencies` chain skips everything after a failed
-// project). The stage order keeps every guarantee the config's `dependencies`
-// give: no project runs beside one it is kept apart from today.
+// Runs the Playwright projects in stages. Every stage after 0 runs with
+// `--no-deps`, so a failure in one stage never stops the next (today's
+// `dependencies` chain skips everything after a failed project). The stage
+// order keeps every guarantee the config's `dependencies` give: no project
+// runs beside one it is kept apart from today.
+//
+// A stage is one or more lanes; each lane is one `npx playwright test` child,
+// and a stage's lanes run at the same time (stage 1 only: `production` gets a
+// lane of its own so it starts at t = 0). The next stage starts when every
+// lane has finished.
 //
 // `npx playwright test` is unchanged: playwright.config.ts keeps its
 // `dependencies`, and its comments point here.
 //
-// Output: each stage's line reporter streams straight through, under a
-// `=== E2E stage <n>/<N>: <projects> ===` header. After the last stage comes
-// `=== E2E SUMMARY ===` and the summary table, also written to
-// test-results/e2e-<ts>/summary.md beside each stage's JSON results.
+// Output: each child's line reporter streams straight through, under a
+// `=== E2E stage <n>/<N>: <projects> ===` header; a stage with more than one
+// lane then prints one `--- E2E stage <n> lane <id>: <projects> · workers <w> ---`
+// line per lane, and the lanes' lines interleave (each has its own [n/N]).
+// After the last stage comes `=== E2E SUMMARY ===` and the summary table.
+// The run's files (each stage's or lane's JSON results, the `--list` files and
+// summary.md) go to e2e-results/<ts>/, outside test-results/, which every
+// Playwright run clears.
 // Exit 1 if any test failed or didn't run, else 0.
 
 import { spawn } from 'node:child_process'
@@ -22,7 +31,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // ---------------------------------------------------------------------------
-// Stages. Order matters; projects in one stage run side by side.
+// Stages. Order matters; projects in one stage run side by side. `lanes`
+// (optional) splits a stage into children that run at the same time; a lane
+// with `workers` gets that many, and the stage's other lanes share the rest.
 // ---------------------------------------------------------------------------
 const STAGES = [
   // Stage 0: mints the persona tokens once; every later stage reuses the auth
@@ -31,7 +42,19 @@ const STAGES = [
   { projects: ['setup'] },
   // Stage 1: projects that depend only on `setup` today and already run side
   // by side (each one-at-a-time project keeps its own `workers: 1`).
-  { projects: ['chromium', 'production', 'idea-boards', 'owners', 'timeoff'] },
+  // Two lanes: `production` (about 20 min one at a time, the longest link in
+  // the chain) in a child of its own so it starts at t = 0; in one child,
+  // Playwright ran the other projects' tests first and production started
+  // ~5½ min late (G2, 2026-12-02). Workers: production's lane gets 1 (its
+  // config `workers: 1`), the other lane the run's total minus 1 (min 1), so
+  // the machine runs as many browsers at once as a single child would.
+  {
+    projects: ['chromium', 'production', 'idea-boards', 'owners', 'timeoff'],
+    lanes: [
+      { id: 'a', projects: ['production'], workers: 1 },
+      { id: 'b', projects: ['chromium', 'idea-boards', 'owners', 'timeoff'] },
+    ],
+  },
   // Stage 2: `brewery-board` after `production` (D49: production steps are
   // tasks on the Brewery board); `board-replace` after `chromium` (D37: Import
   // → Replace clears the whole shared Buy-a-Beer board).
@@ -76,8 +99,9 @@ function die(msg) {
 // Arguments
 // ---------------------------------------------------------------------------
 function parseArgs(argv) {
-  const pass = [] // everything, in order, for stages 1+
+  const pass = [] // everything but --workers, in order, for stages 1+
   const setupPass = [] // only the options stage 0 keeps
+  let workers = [] // --workers / -j as given (a lane may set its own)
   let filtered = false // a file/folder filter or a grep
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -92,11 +116,15 @@ function parseArgs(argv) {
     }
     const takesValue = VALUE_OPTS.has(name) && !a.includes('=')
     const group = takesValue && i + 1 < argv.length ? [a, argv[++i]] : [a]
+    if (['-j', '--workers'].includes(name)) {
+      workers = group
+      continue
+    }
     pass.push(...group)
     if (['-g', '--grep', '--grep-invert'].includes(name)) filtered = true
     if (SETUP_OPTS.has(name)) setupPass.push(...group)
   }
-  return { pass, setupPass, filtered }
+  return { pass, setupPass, workers, filtered }
 }
 
 // ---------------------------------------------------------------------------
@@ -141,7 +169,9 @@ function resultsPerProject(json) {
     for (const { spec, test, titlePath } of walkTests(s)) {
       const p = (per[test.projectName] ||= { passed: 0, failed: 0, flaky: 0, skipped: 0, ran: 0, start: Infinity, end: 0 })
       const results = test.results || []
-      if (results.length === 0) continue
+      // Cut off by Ctrl-C: Playwright says `skipped`, with a last result
+      // `interrupted`. It didn't run to the end, so it counts as not run.
+      if (results.length === 0 || results[results.length - 1].status === 'interrupted') continue
       p.ran++
       for (const r of results) {
         const st = Date.parse(r.startTime)
@@ -169,13 +199,15 @@ function resultsPerProject(json) {
 // ---------------------------------------------------------------------------
 // Children
 // ---------------------------------------------------------------------------
-let current = null
+const children = new Set()
 let interrupted = false
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
-    // The terminal sends Ctrl-C to the child too; just don't start more stages.
+    // The terminal sends Ctrl-C to every child (one process group), so a
+    // SIGINT isn't forwarded (a second one makes Playwright quit without
+    // cleaning up); a SIGTERM is. Either way no further stage starts.
     interrupted = true
-    if (current && sig === 'SIGTERM') current.kill(sig)
+    if (sig === 'SIGTERM') for (const c of children) c.kill(sig)
   })
 }
 
@@ -186,11 +218,11 @@ function run(args, env, { quiet = false } = {}) {
       env: { ...process.env, ...env },
       stdio: quiet ? ['ignore', 'ignore', 'pipe'] : 'inherit',
     })
-    current = child
+    children.add(child)
     let stderr = ''
     child.stderr?.on('data', (d) => (stderr += d))
     child.on('close', (code, signal) => {
-      current = null
+      children.delete(child)
       resolve({ code: code ?? (signal ? 128 : 1), signal, stderr })
     })
   })
@@ -212,11 +244,12 @@ function stamp(d) {
 const mins = (ms) => (ms / 60000).toFixed(1)
 
 async function main() {
-  const { pass, setupPass, filtered } = parseArgs(process.argv.slice(2))
+  const { pass, setupPass, workers, filtered } = parseArgs(process.argv.slice(2))
   const started = new Date()
   const t = stamp(started)
   const ts = `${t.year}${t.month}${t.day}-${t.hour}${t.minute}${t.second}`
-  const outDir = path.join(ROOT, 'test-results', `e2e-${ts}`)
+  // Not under test-results/: each Playwright run clears its outputDir.
+  const outDir = path.join(ROOT, 'e2e-results', ts)
   mkdirSync(outDir, { recursive: true })
 
   if (Number(t.hour) >= 23 && !filtered) {
@@ -233,75 +266,116 @@ async function main() {
 
   for (const stage of stages) {
     const label = stage.projects.join(', ')
-    const projArgs = stage.projects.map((p) => `--project=${p}`)
-    const stageArgs = stage.n === 0 ? [...projArgs, ...setupPass] : [...projArgs, '--no-deps', ...pass]
     const rowFor = (p, extra) => ({ stage: stage.n, project: p, passed: 0, failed: 0, flaky: 0, skipped: 0, notRun: 0, min: '', note: '', ...extra })
+    // One lane unless the stage names its lanes; a lane's files are
+    // stage-<n><id>.json / list-<n><id>.json (stage-<n>.json with one lane).
+    const lanes = (stage.lanes || [{ id: '', projects: stage.projects }]).map((l) => {
+      const name = `${stage.n}${l.id}`
+      const projArgs = l.projects.map((p) => `--project=${p}`)
+      const args = stage.n === 0 ? [...projArgs, ...setupPass] : [...projArgs, '--no-deps', ...pass]
+      return { ...l, name, args, label: l.projects.join(', '), listFile: path.join(outDir, `list-${name}.json`), jsonFile: path.join(outDir, `stage-${name}.json`) }
+    })
 
     console.log(`=== E2E stage ${stage.n}/${N}: ${label} ===`)
 
+    // List each lane first, one after another, with the same filters: an
+    // empty lane or stage is skipped, not failed, and "not run" = listed minus
+    // the tests with results.
+    for (const lane of lanes) {
+      const w = stage.n === 0 ? [] : workers
+      lane.list = await run(['--list', ...lane.args, ...w, '--reporter=json'], { PLAYWRIGHT_JSON_OUTPUT_NAME: lane.listFile }, { quiet: true })
+      const listJson = readJson(lane.listFile)
+      lane.listed = listJson ? listedPerProject(listJson) : null
+      lane.total = lane.listed ? Object.values(lane.listed).reduce((a, b) => a + b, 0) : 0
+      lane.configWorkers = listJson?.config?.workers
+    }
+
     if (interrupted) {
-      // Not listed: count what it would have run so the total stays honest.
-      const listFile = path.join(outDir, `list-${stage.n}.json`)
-      await run(['--list', ...stageArgs, '--reporter=json'], { PLAYWRIGHT_JSON_OUTPUT_NAME: listFile }, { quiet: true })
-      const listed = listedPerProject(readJson(listFile) || {})
-      for (const p of stage.projects) rows.push(rowFor(p, { notRun: listed[p] || 0, note: 'interrupted' }))
+      for (const lane of lanes) for (const p of lane.projects) rows.push(rowFor(p, { notRun: lane.listed?.[p] || 0, note: 'interrupted' }))
       console.log('(not run: interrupted)')
       continue
     }
 
-    // List first, with the same filters: an empty stage is skipped, not failed.
-    const listFile = path.join(outDir, `list-${stage.n}.json`)
-    const list = await run(['--list', ...stageArgs, '--reporter=json'], { PLAYWRIGHT_JSON_OUTPUT_NAME: listFile }, { quiet: true })
-    const listJson = readJson(listFile)
-    if (!listJson) {
-      process.stderr.write(list.stderr)
-      problems.push(`stage ${stage.n} (${label}): --list failed, exit ${list.code}; stage not run`)
-      for (const p of stage.projects) rows.push(rowFor(p, { note: `list failed, exit ${list.code}` }))
-      continue
+    for (const lane of lanes.filter((l) => !l.listed)) {
+      process.stderr.write(lane.list.stderr)
+      problems.push(`stage ${lane.name} (${lane.label}): --list failed, exit ${lane.list.code}; not run`)
+      for (const p of lane.projects) rows.push(rowFor(p, { note: `list failed, exit ${lane.list.code}` }))
     }
-    const listed = listedPerProject(listJson)
-    const listedTotal = Object.values(listed).reduce((a, b) => a + b, 0)
-    if (listedTotal === 0) {
-      console.log('(skipped: no tests match)')
-      for (const p of stage.projects) rows.push(rowFor(p, { note: 'stage skipped, no tests' }))
-      stageTimes.push(`${stage.n} skipped`)
+    const active = lanes.filter((l) => l.listed && l.total > 0)
+    for (const lane of lanes.filter((l) => l.listed && l.total === 0)) {
+      for (const p of lane.projects) rows.push(rowFor(p, { note: lanes.length > 1 ? 'lane skipped, no tests' : 'stage skipped, no tests' }))
+    }
+    if (active.length === 0) {
+      if (lanes.every((l) => l.listed)) {
+        console.log('(skipped: no tests match)')
+        stageTimes.push(`${stage.n} skipped`)
+      }
       continue
     }
 
-    const jsonFile = path.join(outDir, `stage-${stage.n}.json`)
+    // Workers: with more than one lane running, a lane with its own `workers`
+    // keeps them and the others share what's left of the run's total (the
+    // requested --workers, else the config's default), at least 1 each.
+    if (active.length > 1) {
+      const totalWorkers = active[0].configWorkers || 1
+      const fixed = active.filter((l) => l.workers).reduce((a, l) => a + l.workers, 0)
+      const free = active.filter((l) => !l.workers)
+      const share = Math.max(1, Math.floor((totalWorkers - fixed) / Math.max(1, free.length)))
+      for (const lane of active) {
+        lane.useWorkers = lane.workers || share
+        // Each lane its own outputDir: a Playwright run clears its outputDir
+        // when it starts, which would delete the other lane's traces mid-run.
+        lane.extra = [`--workers=${lane.useWorkers}`, `--output=test-results/lane-${lane.name}`]
+        console.log(`--- E2E stage ${stage.n} lane ${lane.id}: ${lane.label} · workers ${lane.useWorkers} ---`)
+      }
+    } else {
+      active[0].extra = stage.n === 0 ? [] : workers
+    }
+
     const t0 = Date.now()
-    const res = await run([...stageArgs, '--reporter=line,json'], { PLAYWRIGHT_JSON_OUTPUT_NAME: jsonFile })
+    await Promise.all(active.map(async (lane) => {
+      lane.res = await run([...lane.args, ...lane.extra, '--reporter=line,json'], { PLAYWRIGHT_JSON_OUTPUT_NAME: lane.jsonFile })
+      lane.ms = Date.now() - t0
+    }))
     const stageMs = Date.now() - t0
-    stageTimes.push(`${stage.n} ${mins(stageMs)}m`)
-    const json = readJson(jsonFile)
+    stageTimes.push(`${stage.n} ${mins(stageMs)}m${active.length > 1 ? ` (${active.map((l) => `${l.id} ${mins(l.ms)}m`).join(', ')})` : ''}`)
 
-    if (!json) {
-      // A crash (config error, killed): everything listed is not run.
-      problems.push(`stage ${stage.n} (${label}): Playwright exited ${res.code}${res.signal ? ` (${res.signal})` : ''} with no JSON results`)
-      for (const p of stage.projects) rows.push(rowFor(p, { notRun: listed[p] || 0, note: `crashed, exit ${res.code}` }))
-      continue
+    for (const lane of active) {
+      const { res, listed } = lane
+      const json = readJson(lane.jsonFile)
+      if (!json) {
+        // A crash (config error, killed): everything listed in the lane is not run.
+        problems.push(`stage ${lane.name} (${lane.label}): Playwright exited ${res.code}${res.signal ? ` (${res.signal})` : ''} with no JSON results`)
+        for (const p of lane.projects) rows.push(rowFor(p, { notRun: listed[p] || 0, note: `crashed, exit ${res.code}` }))
+        continue
+      }
+      const r = resultsPerProject(json)
+      failed.push(...r.failed)
+      flaky.push(...r.flaky)
+      for (const e of r.errors) {
+        const where = e.location ? ` (${path.relative(ROOT, e.location.file)}:${e.location.line})` : ''
+        problems.push(`stage ${lane.name}: ${(e.message || '').split('\n')[0]}${where}`)
+      }
+      const laneRows = []
+      for (const p of lane.projects) {
+        const c = r.per[p] || { passed: 0, failed: 0, flaky: 0, skipped: 0, ran: 0, start: Infinity, end: 0 }
+        const notRun = Math.max(0, (listed[p] || 0) - c.ran)
+        laneRows.push(rowFor(p, {
+          passed: c.passed, failed: c.failed, flaky: c.flaky, skipped: c.skipped, notRun,
+          min: c.end > c.start ? mins(c.end - c.start) : (listed[p] ? '0.0' : ''),
+          note: listed[p] ? '' : 'no tests',
+        }))
+      }
+      rows.push(...laneRows)
+      const anyBad = laneRows.some((x) => x.failed || x.notRun)
+      if (res.code !== 0 && !anyBad && r.errors.length === 0) {
+        problems.push(`stage ${lane.name} (${lane.label}): Playwright exited ${res.code} with no failed test`)
+      }
     }
-
-    const r = resultsPerProject(json)
-    failed.push(...r.failed)
-    flaky.push(...r.flaky)
-    for (const e of r.errors) {
-      const where = e.location ? ` (${path.relative(ROOT, e.location.file)}:${e.location.line})` : ''
-      problems.push(`stage ${stage.n}: ${(e.message || '').split('\n')[0]}${where}`)
-    }
-    for (const p of stage.projects) {
-      const c = r.per[p] || { passed: 0, failed: 0, flaky: 0, skipped: 0, ran: 0, start: Infinity, end: 0 }
-      const notRun = Math.max(0, (listed[p] || 0) - c.ran)
-      rows.push(rowFor(p, {
-        passed: c.passed, failed: c.failed, flaky: c.flaky, skipped: c.skipped, notRun,
-        min: c.end > c.start ? mins(c.end - c.start) : (listed[p] ? '0.0' : ''),
-        note: listed[p] ? '' : 'no tests',
-      }))
-    }
-    const anyBad = rows.some((x) => x.stage === stage.n && (x.failed || x.notRun))
-    if (res.code !== 0 && !anyBad && r.errors.length === 0) {
-      problems.push(`stage ${stage.n} (${label}): Playwright exited ${res.code} with no failed test`)
-    }
+    // Rows in the stage's own project order, whatever order the lanes finished.
+    const order = (x) => (x.stage === stage.n ? stage.projects.indexOf(x.project) : -1)
+    const mine = rows.filter((x) => x.stage === stage.n).sort((a, b) => order(a) - order(b))
+    rows.splice(rows.length - mine.length, mine.length, ...mine)
   }
 
   // ---- Summary ----

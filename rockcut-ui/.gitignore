@@ -26,5 +26,6 @@ dist-ssr
 # D30 Playwright
 tests/.playwright-auth/
 test-results/
+e2e-results/
 playwright-report/
 tests/.pwa-update/
