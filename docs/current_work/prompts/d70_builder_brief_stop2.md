@@ -93,3 +93,63 @@ zsh array syntax (`${(@f)…}`). The inline form triggers permission prompts tha
   surprised you in the D-check (for example, how many diffs went to the full suite).
 
 Then stop. Stop 3 comes as its own brief.
+
+---
+
+# Stop 2 follow-up: Matt's decisions (2026-12-03, lead → builder)
+
+The same rules as Stop 2: dry runs only, and at most one real run under 3 min.
+
+## Decision A: split `src/lib` (this changes spec §2 decision 2)
+
+- `rockcut-ui/src/lib/**/*.test.ts` and other unit-test files go in `NO_TESTS`. They're vitest, and no
+  e2e test uses them.
+- **Area files** go under their area's entry in `impact.ts`, listed by name, not by wildcard. Examples:
+  `lib/production.ts`, `lib/purchasing.ts`, `lib/recipes.ts`, and `lib/harvest.ts`.
+  - A file is an area file when only that area's pages and components import it. Use an import scan to
+    decide the starting list, then record the result as data in the file.
+- **Everything else** in `src/lib` stays in `SHARED`, for example `api.ts`, `codedApi.ts`,
+  `datetime.ts`, and `colors.ts`. If you're unsure about a file, it's shared.
+- **Self-check:** the runner fails, as it does for a bad glob, if a `lib` file listed under one area is
+  imported from another area's code. The message says to move the file to `SHARED` or to that area too.
+  Show this with a temporary import, then revert it.
+- Do the same for `src/components/**` and `src/hooks/**` only if the split is just as clear. Otherwise
+  leave them shared and say why.
+
+## Decision B: record known flakes
+
+- Add `KNOWN_FLAKES` to `impact.ts`. For each entry, record:
+  - the spec, with `file:line` or its title;
+  - what it depends on: timing, touch drag, DEV load, shared data, the clock or date, or order;
+  - its source (deliverable, run, or 5911);
+  - a short note.
+- Start with the flakes found in the D63–D68 check (S73, R2, O13, S123, d58 managers and S16, S160,
+  T9, d63-fix-2), the DEV-load timeouts, and the 5911 lines in RUNNING.md and the handoffs. Also add
+  today's `timeoff` M5 `ECONNRESET` from my G2 rerun, with source "D70 G2 rerun".
+  - **D64's S73 was a real regression, not a flake.** Keep that clear in the note: the flake entry is
+    for S73's touch-drag timing.
+- **Runner:** in the summary, a failed or flaky test that matches `KNOWN_FLAKES` gets `known flake:
+  <depends on>` on its line. It still counts as failed, and the exit code doesn't change.
+- **D-check:** a failed spec that's in `KNOWN_FLAKES` counts as "recorded (flake)", not a miss. A failed
+  spec that's neither selected nor recorded is still a miss.
+
+## The D64 ingredients → production coupling
+
+Keep it as it is, with the full `production` project. Narrowing it to the `seedState()` specs would be
+judgment without a record. Note the cost in its `why`.
+
+## Then
+
+1. Rerun the D63–D68 check and update the table: deliverable or range, selection size or "full (why)",
+   failed specs, covered / recorded (flake) / miss. Add a line: the number of ranges that go to the full
+   suite, before and after the split.
+2. Rerun G12, G13, and G14, and both self-checks, as dry runs. G13 now uses a **shared** `lib` file, for
+   example `api.ts`.
+3. **Spec:** in `docs/current_work/specs/d70_qa_gate_phase1_spec.md`:
+   - change decision 2's shared-code list so it reads "shared `src/lib` files (area files are listed
+     under their areas in `impact.ts`)";
+   - add `KNOWN_FLAKES` to §3.12;
+   - mark both with "Changed 2026-12-03 (Matt): …".
+4. RUNNING.md: one line each on the `lib` split and on `KNOWN_FLAKES`.
+5. Commit, don't push. Reply with your commits, the new table, the check evidence, and any changes to the
+   output lines. Then stop.
