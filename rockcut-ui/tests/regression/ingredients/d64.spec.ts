@@ -59,8 +59,15 @@ async function refusedBeforeSending(page: Page, d: Locator, button: string, path
     if (r.method() === 'POST' && path.test(r.url())) sent += 1
   }
   page.on('request', count)
+  // D70: the browser's own check stops the submit and fires `invalid` on the
+  // empty required field (FormDialog is a <form>); wait for that, not 300 ms.
+  await d.evaluate((el) => {
+    const w = window as unknown as { d70Invalid: boolean }
+    w.d70Invalid = false
+    el.addEventListener('invalid', () => (w.d70Invalid = true), { capture: true, once: true })
+  })
   await d.getByRole('button', { name: button }).click()
-  await page.waitForTimeout(300)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { d70Invalid: boolean }).d70Invalid)).toBe(true)
   page.off('request', count)
   expect(sent).toBe(0)
   await expect(d).toBeVisible()
