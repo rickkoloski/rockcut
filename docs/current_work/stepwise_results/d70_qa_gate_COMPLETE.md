@@ -33,6 +33,8 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 10:15 | local | 6330921 | 4 (lanes 1 + 3 in stage 1) | all stages, unfiltered (**G2 rerun**) | 1167 | 1 | 0 | 0 | 74.1 | 0 | — | After a fresh reseed. **+4.8 %** against 70.7, inside the 5 % target. Stages: 1 22.9 (lane a `production` 22.8, lane b 11.9), 2 18.8, 3 23.4, 4 8.9. `production` ran 3 min slower than in G2 (22.8 against 19.8) while sharing the machine with lane b. Failure: `timeoff` `manager.spec.ts:128` M5, `ECONNRESET` on `GET /api/notifications` (a dropped connection to the API, not an assertion). Every stage folder and JSON file was kept in `e2e-results/20261203-101527/`. |
 | 2026-12-03 12:13–12:20 | local | 1fc24ab → 95d8316 | — | `--dry-run` only (nothing run) | — | — | — | — | — | 0 | — | Stop 2 **dry-run checks**: G12 (made-up edit in `src/pages/production/TanksPage.tsx`, `--changed HEAD`: `production` + `brewery-board` (D49) + `d58` (D58) + `brewhouse_show_planned`, 499 tests, each entry printed with why and source); G13 (`src/lib/production.ts` edit → full, "shared"; D68 commit `55b95f0` deleting `src/pages/Recipes.tsx` → full, "no entry: add one"); self-check (a temporary `pages/nowhere/**` glob → exit 2 naming the entry and glob); G14 (entry `ingredients-brew-batches-and-make-board-tasks` removed: D64 "lead decisions 6" selects 285 tests and misses S73, d58 managers and S16; restored byte-identical: 767 tests, all covered); the D63–D68 check (23 ranges, below). All made-up edits reverted (`git status` clean). |
 | 2026-12-03 12:19 | local | 95d8316 + 2 made-up spec edits (reverted) | 4 | `--changed HEAD`: `brewery/brand-ranges` (stage 1) + `d58/follow-ups` (stage 4) | 7 | 0 | 0 | 0 | 0.4 | 0 | — | Stop 2 **real run** of a selection: 6 selected + setup; stages 2 and 3 skipped (no tests), lane a skipped; expected = listed in every stage (no warning); exit 0. |
+| 2026-12-03 12:37–12:45 | local | 7624b30 | — | `--dry-run` only (nothing run) | — | — | — | — | — | 0 | 0 | Stop 2 follow-up **dry-run checks**: G12 (`TanksPage.tsx` → 499 tests: production, brewery-board, d58 + 1 spec); `lib/purchasing.ts` (area file) → 762 tests, not full; G13 (`lib/api.ts` → full, "shared"; `55b95f0` → full, "no entry: add one"); self-checks exit 2 for a bad glob, for `lib/purchasing.ts` imported from `pages/production/OutageDialog.tsx`, and for a known flake on a non-test line; G14 (D64 entry removed: lead decisions 6 → 285 tests, S73 **miss**, d58 specs recorded (flake); restored byte-identical: 767, all covered); the D63–D68 rerun (15 of 23 full, 0 misses). Every temporary edit restored (`cmp`), `git status` clean. |
+| 2026-12-03 12:39 | local | 7624b30 + a deliberate failure in M5 (restored) | 4 | `--changed HEAD`: `timeoff/manager.spec.ts` | 11 | 1 | 0 | 0 | 0.8 | 0 | — | Stop 2 follow-up **real run**: M5 failed on purpose; its summary line ends `known flake: timing` (KNOWN_FLAKES, source "D70 G2 rerun"); counted failed, exit 1. Stages 2–4 skipped. |
 
 ---
 
@@ -62,39 +64,53 @@ deliverable's gates (COMPLETE docs and QA reports). ✓ = selected (or the range
 | D68 | `d58/managers.spec.ts` ("the manager test") | DEV rerun | DEV load; passed alone |
 | D68 | `ui/schedule.spec.ts:121` (S160) | D68 runs (not filed) | yes: Scheduler Move-mode flake |
 
-**Selections**
+**Selections** (rerun after Matt's decisions, 2026-12-03: area files out of shared `lib`/components/hooks,
+`KNOWN_FLAKES`). Covered = selected or full; recorded = in `KNOWN_FLAKES`; miss = neither. D64's S73
+was a real regression, so it can only be covered, never recorded.
 
-| Deliverable | Range | Selection | All covered? |
+| Deliverable | Range | Selection | Failed specs |
 |---|---|---|---|
-| D63 | merge #99 `77078d8^1...77078d8^2` | full (33 reasons, e.g. `src/App.tsx`) | yes |
-| D63 | fix cycle 1 `8cc9857..c39f9ad` | full (`src/hooks/useApiMutation.ts`, …) | yes |
-| D63 | fix cycle 2 `c39f9ad..043ba75` | full (`src/lib/notFound.ts`) | yes |
-| D64 | merge #94 `b302cf4^1...b302cf4^2` | full (34 reasons, e.g. migrations, `playwright.config.ts`) | yes |
-| D64 | lead decisions 1–2 (S73) `682e41e..6a790a2` | full (`seeds/synthetic.ex`) | yes |
-| D64 | lead decisions 3–5 `6a790a2..084f2f6` | full (`components/RemovePitchDialog.tsx`, …) | yes |
-| D64 | lead decisions 6 `084f2f6..49587c1` | **767 tests**: `ingredients`, `production`, `brewery-board`, `d58` + 1 spec (entries: yeast, area-ingredients, D64, D49, D58) | yes (S73 and both d58 specs through the D64 → D49/D58 couplings; G14 removes D64 and they're missed) |
-| D64 | lead decisions 7 `49587c1..435aaf3` | full (`playwright.config.ts`, …) | yes |
-| D64 | lead decisions 8 `435aaf3..46793b0` | full (`src/lib/types.ts`, …) | yes |
-| D64 | lead decisions 9 `46793b0..7884df4` | full (`playwright.config.ts`, …) | yes |
-| D65 | merge #90 `bd09cda^1...bd09cda^2` | full (18 reasons) | yes |
-| D65 | Stop 0, D62 DEV fixes `52112e5..50eb3d0` | full (`src/lib/libraryView.ts`, …) | yes |
-| D65 | lead decisions 1 `857923a..53e6a4a` | full (`components/FormDialog.tsx`, …) | yes |
-| D65 | lead decisions 2 `53e6a4a..ed3aa31` | full (`components/DecimalInput.tsx`, …) | yes |
-| D65 | lead decisions 3 `ed3aa31..75b67da` | full (`src/lib/purchasing.ts`) | yes |
-| D65 | lead decisions 4 `75b67da..a78c185` | full (`src/lib/purchasing.ts`) | yes |
-| D68 | merge #102 `29facb7^1...29facb7^2` | full (38 reasons) | yes |
-| D68 | Stop 7 `a8bc563..6edec89` | full (`src/App.tsx`, …) | yes |
-| D68 | Stop 7b `6edec89..41af661` | full (`src/lib/brewLogFit.ts`) | yes |
-| D68 | Stop 7c `41af661..dc19bc0` | full (`src/lib/recipes.ts`, …) | yes |
-| D68 | Stop 7d `dc19bc0..a0b5c69` | **89 tests**: `recipes` + `d63-stop-3` | **no**: none of D68's failed specs (all flakes or DEV load, found by full gate runs) |
-| D68 | Stop 8 `1668161..8252dae` | **50 tests**: `stop7`, `stop8`, `d63-stop-3` | **no**: as Stop 7d |
-| D68 | Stop 8→9 `8252dae..7305bcf` | **89 tests**: `recipes` + `d63-stop-3` | **no**: as Stop 7d |
+| D63 | merge #99 `77078d8^1...77078d8^2` | full (29 reasons, e.g. `src/App.tsx`, migrations) | all 4 covered |
+| D63 | fix cycle 1 `8cc9857..c39f9ad` | full (`hooks/useApiMutation.ts`, …) | all 4 covered |
+| D63 | fix cycle 2 `c39f9ad..043ba75` | full (`lib/notFound.ts`, shared) | all 4 covered |
+| D64 | merge #94 `b302cf4^1...b302cf4^2` | full (31 reasons) | all 3 covered |
+| D64 | lead decisions 1–2 (S73) `682e41e..6a790a2` | full (`seeds/synthetic.ex`) | all 3 covered |
+| D64 | lead decisions 3–5 `6a790a2..084f2f6` | full (`components/RemovePitchDialog.tsx`, …) | all 3 covered |
+| D64 | lead decisions 6 `084f2f6..49587c1` | 767 tests: `ingredients`, `production`, `brewery-board`, `d58` + 1 spec | all 3 covered (through the D64 → D49/D58 couplings) |
+| D64 | lead decisions 7 `49587c1..435aaf3` | full (`playwright.config.ts`, …) | all 3 covered |
+| D64 | lead decisions 8 `435aaf3..46793b0` | full (`lib/types.ts`, …) | all 3 covered |
+| D64 | lead decisions 9 `46793b0..7884df4` | full (`playwright.config.ts`, …) | all 3 covered |
+| D65 | merge #90 `bd09cda^1...bd09cda^2` | full (15 reasons) | all 4 covered |
+| D65 | Stop 0, D62 DEV fixes `52112e5..50eb3d0` | **788 tests** (was full): `ingredients`, `production`, `brewery-board`, `d58` + 1 spec | all 4 covered |
+| D65 | lead decisions 1 `857923a..53e6a4a` | full (`components/FormDialog.tsx`, …) | all 4 covered |
+| D65 | lead decisions 2 `53e6a4a..ed3aa31` | full (`components/DecimalInput.tsx`, …) | all 4 covered |
+| D65 | lead decisions 3 `ed3aa31..75b67da` | **762 tests** (was full; `lib/purchasing.ts` is an area file) | all 4 covered |
+| D65 | lead decisions 4 `75b67da..a78c185` | **762 tests** (was full) | all 4 covered |
+| D68 | merge #102 `29facb7^1...29facb7^2` | full (32 reasons) | all 7 covered |
+| D68 | Stop 7 `a8bc563..6edec89` | full (`src/App.tsx`, …) | all 7 covered |
+| D68 | Stop 7b `6edec89..41af661` | **89 tests** (was full; `lib/brewLogFit.ts` is an area file): `recipes` + `d63-stop-3` | all 7 recorded (flake) |
+| D68 | Stop 7c `41af661..dc19bc0` | full (`lib/recipes.ts`, shared) | all 7 covered |
+| D68 | Stop 7d `dc19bc0..a0b5c69` | 89 tests: `recipes` + `d63-stop-3` | all 7 recorded (flake) |
+| D68 | Stop 8 `1668161..8252dae` | 50 tests: `stop7`, `stop8`, `d63-stop-3` | all 7 recorded (flake) |
+| D68 | Stop 8→9 `8252dae..7305bcf` | 89 tests: `recipes` + `d63-stop-3` | all 7 recorded (flake) |
 
-**Result:** every merge range and 20 of 23 ranges went to the full suite, mostly through `src/lib`
-(area helpers such as `lib/purchasing.ts` and `lib/recipes.ts` live there), components and migrations.
-Every failure is covered by its merge range. The three narrow D68 rows miss all seven D68 failures;
-each was a flake or a DEV-load timeout found by a full run (the local final gate or DEV), and none has
-a sourced coupling to the recipe code, so no entry was added for them (lead's call; see Notes).
+**Full-suite ranges: 20 of 23 before the split, 15 of 23 after.** Misses: 0. Every merge range still goes
+full (migrations, `App.tsx`, `playwright.config.ts`). The remaining full fix cycles hit shared files
+(`lib/notFound.ts`, `lib/types.ts`, `lib/recipes.ts`, `components/FormDialog.tsx`,
+`components/DecimalInput.tsx`, `hooks/useApiMutation.ts`) or the harness.
+
+**Area files** (import scan, 2026-12-03; listed by name in `impact.ts`):
+- `lib`: 18 of 49 files. `activity`, `userRoles` (people); `amountExpr`, `brewLogFit`, `cellRules`,
+  `draftQueue`, `recipeFormat` (recipes); `beerBoard` (Taproom); `brewerySettings` (Brewery settings);
+  `channels` (messaging); `conflicts`, `positions` (scheduling); `libraryView`, `purchasing`,
+  `saveQueue`, `tsv` (ingredients); `undoSnack` (production); `swNavigation` (service worker).
+- `components`: 6. `ConvertButton`, `CopyTableButton`, `HideUsedUpSwitch`, `QuantityInput`,
+  `QuantityToggle` (ingredients); `dnd/DropTarget` (Idea Boards).
+- `hooks`: 2. `useRefusal` (production), `useStrainTypes` (ingredients).
+- Shared by the scan, though named as area examples: `lib/production.ts` (also `hooks/useAuth.ts`,
+  `brands/BrandBrewing`, View Schedule, the boards), `lib/recipes.ts` (`BrandBrewing`,
+  `BreweryDashboard`), `lib/harvest.ts` (batches and production). `lib/codedApi.ts` is imported only
+  by production but stays shared, as the lead listed it.
 
 ---
 
@@ -114,6 +130,10 @@ a sourced coupling to the recipe code, so no entry was added for them (lead's ca
   globs, a glob self-check), `scripts/e2e-select.mjs` (the selection, plan steps 1–7; smoke is a
   marked hook for Stop 6), `pnpm e2e --changed [range]` and `--dry-run`; config comments now point to
   `impact.ts`; RUNNING.md section on `--changed` and adding an entry after a miss.
+- **Stop 2 follow-up (Matt's decisions):** area files in `lib`, components and hooks listed by name
+  under their areas (18 + 6 + 2), with an import self-check; `KNOWN_FLAKES` (18 entries) and the
+  summary's `known flake: <depends on>`; the D64 ingredients → production coupling kept whole, its cost
+  in its `why`.
 
 ### Files Created
 
@@ -161,9 +181,8 @@ a sourced coupling to the recipe code, so no entry was added for them (lead's ca
 ## Follow-Up Items
 
 - [ ] `pwwatch.sh` (local, `~/.config/herdr/`) updated by the lead for the runner's markers (Stop 1, G7).
-- [ ] Stop 2: the lead decides whether known flakes (S73, S123, S160, d58 S16/managers, O13, R2) get a
-  recorded place in `impact.ts` (for example a list printed when one fails), or stay 5911 lines; the
-  D-check's three narrow D68 rows miss them.
+- [x] Stop 2: known flakes recorded in `impact.ts` `KNOWN_FLAKES` (Matt, 2026-12-03); `src/lib` split
+  into shared and area files (Matt, 2026-12-03; spec decision 2 changed).
 
 ---
 

@@ -50,6 +50,11 @@ harness) or a path no entry covers ("no entry: add one") runs the **full
 suite**: a gap costs time, never coverage. `--changed` takes no file filter or
 `--grep`.
 
+`src/lib`, `src/components` and `src/hooks` are shared, except the **area files** an entry lists
+by name (a file only one area's code imports); the runner stops if an area file is imported from
+another area. **`KNOWN_FLAKES`** in `impact.ts` lists known flaky tests with what they depend on; the
+summary marks a matching failure `known flake: <depends on>` (it still fails the run).
+
 **When a run finds a miss** (the final full run or the DEV run fails a spec the
 fix loop's `--changed` didn't select): add or fix the entry in `tests/impact.ts`
 that would have selected it, with a one-line `why` and its `source` (the

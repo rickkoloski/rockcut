@@ -35,8 +35,12 @@ fragile patterns from growing. It changes **no product behavior**. The only app 
 1. **D70 now**, before D67. It covers 1.1, 1.4, 1.6, 2.5, and 3.1, the wording for 0.2, 1.3, and 1.7,
    and the test-smell work in decision 3.
 2. **Full suite once per stage (1.3).** Fix loops run the affected tests plus smoke. The full suite runs
-   at the final local gate and once per DEV deploy. A change to shared code (`src/lib`, components,
-   auth, routing, migrations, or the seed) still gets the full suite. Overnight full runs come later.
+   at the final local gate and once per DEV deploy. A change to shared code (shared `src/lib` files
+   (area files are listed under their areas in `impact.ts`), components, auth, routing, migrations, or
+   the seed) still gets the full suite. Overnight full runs come later. *Changed 2026-12-03 (Matt): `src/lib`
+   was shared as a whole; a file only one area's code imports is now that area's, found by an import
+   scan and kept as data in `impact.ts`, with a self-check (D70 Stop 2 follow-up). The same rule splits
+   components and hooks.*
    **Matt's proviso:** watch for flakes and for **any test that may not be deterministic**: one that
    passes and fails on the same code, or depends on order, timing, the clock or the date, shared state,
    or data left by other tests. Each one is listed in the run's record and **fixed or filed (5911), not
@@ -263,6 +267,14 @@ read, so each fix loop re-derives it.
 **Starting content:** every coupling in the config comments and RUNNING.md, plus the D49, D64, and D68
 couplings, each with its reason and source. The config's comments then point to the file instead of
 repeating it.
+
+**Known flakes:** `KNOWN_FLAKES` in `impact.ts` records each test that has failed and passed on the
+same code: the spec (`file:line` or its title), what it depends on (timing, touch drag, DEV load, shared
+data, the clock or date, or order), its source (deliverable, run, or 5911), and a short note. In the
+runner's summary a failed or flaky test that matches one ends with `known flake: <depends on>`; it
+still counts as failed and the exit code doesn't change. In the D63–D68 check, a failed spec that's
+recorded there counts as "recorded (flake)", not a miss; one that's neither selected nor recorded is
+still a miss. *Changed 2026-12-03 (Matt): added (D70 Stop 2 follow-up).*
 
 **Check:** for D63, D64, D65, and D68, the file's selection from each deliverable's diff includes every
 spec that failed during that deliverable's gates (from their COMPLETE and QA records). A miss is fixed
