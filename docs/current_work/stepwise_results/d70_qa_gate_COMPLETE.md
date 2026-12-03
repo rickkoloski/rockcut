@@ -29,6 +29,7 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 09:00 | local | c3e2c7f + follow-up (uncommitted) | 4 | stages 0–4, 13 small specs (3 `production` files, a few per other project) | 27 | 0 | 0 | 0 | 1.6 | 0 | — | Follow-up **lanes**: stage-1 lane a (`production`) workers 1 and lane b workers 3; both JSON `stats.startTime` 16:00:13 UTC (lane a 0.7 min, b 0.5). All 12 stage/lane/list files and `summary.md` left in `e2e-results/20261203-090008/`. Total 27 = `--list --no-deps` 26 + setup 1; exit 0. |
 | 2026-12-03 09:02 | local | c3e2c7f + follow-up (uncommitted) | default (4) | same filter, no `--workers` | 26 | 1 | 0 | 0 | 1.4 | 0 | — | Follow-up **lane failure**: deliberate failure in `production` `d48-fix-cycle-7.spec.ts:32` (local edit, reverted, never committed). Lane b and stages 2–4 ran, 0 not run, exit 1. Lanes got workers 1 / 3 (config default 50 % of 8). |
 | 2026-12-03 09:04 | local | c3e2c7f + follow-up (uncommitted) | default (4) | same filter, SIGINT to the run's process group ~12 s into stage 1 | 5 | 0 | 0 | 22 | 0.3 | 0 | — | Follow-up **Ctrl-C**: 24 Playwright processes mid-stage-1, none after (`pgrep -fl playwright`, MCP server excluded). Tests cut off count as not run (an earlier try, 09:03, showed them as skipped; fixed). Exit 1, "Interrupted". |
+| 2026-12-03 10:12 | local | 2ddb31c + per-stage output (uncommitted) | 4 | stages 0–4, the same 13-file filter | 26 | 1 | 0 | 0 | 1.4 | 0 | — | **Per-stage `--output`**: deliberate failure in stage-1 `production` `d48-fix-cycle-7.spec.ts:32` (local edit, reverted, `git diff` empty). Its `trace.zip` and `error-context.md` (written 10:12:52) still in `e2e-results/20261203-101232/stage-1a/…` after stage 4 ended (10:13:58); every stage has its own `stage-<n>[<lane>]/`. Exit 1, 0 not run. |
 
 ---
 
@@ -39,8 +40,9 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 - **Stop 1:** `pnpm e2e` (`rockcut-ui/scripts/e2e.mjs`), the stage runner (spec §3.1); config comments
   pointing at its stage list; this Runs table.
 - **Stop 1 follow-up:** stage 1 runs as two lanes at the same time (`production` alone with 1 worker;
-  the rest with the run's workers minus 1, min 1); each lane of a multi-lane stage gets its own
-  `--output=test-results/lane-<n><id>` so one lane's start doesn't clear the other's traces. The run's
+  the rest with the run's workers minus 1, min 1); every stage and each stage-1 lane gets its own
+  `--output=e2e-results/<ts>/stage-<n>[<lane>]/` (a runner `--output <dir>` becomes the parent:
+  `<dir>/stage-<n>[<lane>]/`), so no stage's start clears another's traces and screenshots. The run's
   files go to `rockcut-ui/e2e-results/<ts>/` (gitignored), which Playwright never clears. Tests cut off
   by Ctrl-C count as not run.
 

@@ -22,7 +22,10 @@
 // After the last stage comes `=== E2E SUMMARY ===` and the summary table.
 // The run's files (each stage's or lane's JSON results, the `--list` files and
 // summary.md) go to e2e-results/<ts>/, outside test-results/, which every
-// Playwright run clears.
+// Playwright run clears. Each stage, and each lane of a multi-lane stage, gets
+// its own `--output` there too (e2e-results/<ts>/stage-<n>[<lane>]/), so no
+// stage's start clears another's traces and screenshots. A `--output <dir>`
+// given to the runner becomes the parent instead: <dir>/stage-<n>[<lane>]/.
 // Exit 1 if any test failed or didn't run, else 0.
 
 import { spawn } from 'node:child_process'
@@ -102,6 +105,7 @@ function parseArgs(argv) {
   const pass = [] // everything but --workers, in order, for stages 1+
   const setupPass = [] // only the options stage 0 keeps
   let workers = [] // --workers / -j as given (a lane may set its own)
+  let output = null // --output as given: the parent of every stage's outputDir
   let filtered = false // a file/folder filter or a grep
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -120,11 +124,15 @@ function parseArgs(argv) {
       workers = group
       continue
     }
+    if (name === '--output') {
+      output = group.length === 2 ? group[1] : a.slice(a.indexOf('=') + 1)
+      continue
+    }
     pass.push(...group)
     if (['-g', '--grep', '--grep-invert'].includes(name)) filtered = true
     if (SETUP_OPTS.has(name)) setupPass.push(...group)
   }
-  return { pass, setupPass, workers, filtered }
+  return { pass, setupPass, workers, output, filtered }
 }
 
 // ---------------------------------------------------------------------------
@@ -244,13 +252,16 @@ function stamp(d) {
 const mins = (ms) => (ms / 60000).toFixed(1)
 
 async function main() {
-  const { pass, setupPass, workers, filtered } = parseArgs(process.argv.slice(2))
+  const { pass, setupPass, workers, output, filtered } = parseArgs(process.argv.slice(2))
   const started = new Date()
   const t = stamp(started)
   const ts = `${t.year}${t.month}${t.day}-${t.hour}${t.minute}${t.second}`
   // Not under test-results/: each Playwright run clears its outputDir.
   const outDir = path.join(ROOT, 'e2e-results', ts)
   mkdirSync(outDir, { recursive: true })
+  // Each stage's or lane's Playwright outputDir (traces, screenshots,
+  // error-context) lives under this, one folder each: a run clears only its own.
+  const outputBase = output ? path.resolve(ROOT, output) : outDir
 
   if (Number(t.hour) >= 23 && !filtered) {
     console.log(`=== E2E WARNING: started ${t.hour}:${t.minute} ${TZ}; a full run may cross midnight and date-dependent tests may fail (5911) ===`)
@@ -323,14 +334,14 @@ async function main() {
       const share = Math.max(1, Math.floor((totalWorkers - fixed) / Math.max(1, free.length)))
       for (const lane of active) {
         lane.useWorkers = lane.workers || share
-        // Each lane its own outputDir: a Playwright run clears its outputDir
-        // when it starts, which would delete the other lane's traces mid-run.
-        lane.extra = [`--workers=${lane.useWorkers}`, `--output=test-results/lane-${lane.name}`]
+        lane.extra = [`--workers=${lane.useWorkers}`]
         console.log(`--- E2E stage ${stage.n} lane ${lane.id}: ${lane.label} · workers ${lane.useWorkers} ---`)
       }
     } else {
       active[0].extra = stage.n === 0 ? [] : workers
     }
+    // Every child its own outputDir (Playwright clears it when the run starts).
+    for (const lane of active) lane.extra.push(`--output=${path.relative(ROOT, path.join(outputBase, `stage-${lane.name}`))}`)
 
     const t0 = Date.now()
     await Promise.all(active.map(async (lane) => {
