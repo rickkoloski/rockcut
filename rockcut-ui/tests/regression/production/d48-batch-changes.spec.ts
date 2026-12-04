@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, dayPx, dragToLane, gantt, Made, openGantt, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, batchOf, dayPx, dragToLane, gantt, Made, openGantt, said, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D48 §3.11 (task 3): the batch and step dialogs' changes. Add step (P65–P67),
 // Add a ramp (P68), Change ramp… (P69), Remove step (P70–P71), Add / remove
@@ -50,7 +50,7 @@ test('P65–P66: Add step: an addition slotted between FDH and Set temp 58°, ma
   await pick(page, 'add-step-after', `add-step-after-${fdh.id}`)
   await pick(page, 'add-step-leads', `add-step-leads-${t58.id}`)
   await page.getByTestId('add-step-dialog-save').click()
-  await expect(snack(page)).toHaveText(`Addition - raspberry puree added to ${b.label}.`)
+  await expect(snack(page)).toHaveText(said`Addition - raspberry puree added to ${b}.`)
 
   const after = await batchOf(b.id)
   const added = stepOf(after, 'Addition - raspberry puree')
@@ -72,7 +72,7 @@ test('P67: Something else needs a name; with one it is added', async ({ page }) 
   await expect(page.getByTestId('add-step-dialog')).toContainText('Give the step a name.')
   await page.getByTestId('add-step-name').fill('Check the valve')
   await page.getByTestId('add-step-dialog-save').click()
-  await expect(snack(page)).toHaveText(`Check the valve added to ${b.label}.`)
+  await expect(snack(page)).toHaveText(said`Check the valve added to ${b}.`)
   expect(stepOf(await batchOf(b.id), 'Check the valve').marker).toBe(false)
 })
 
@@ -87,7 +87,7 @@ test('P68: Add a ramp 60° → 40° at 10° a day: three chained Set temp steps'
   await page.getByTestId('add-ramp-first-on').fill(first)
   await expect(page.getByTestId('add-ramp-preview')).toContainText('3 Set temp steps: 60°, 50°, 40°')
   await page.getByTestId('add-ramp-dialog-save').click()
-  await expect(snack(page)).toHaveText(`Ramp added to ${b.label}: 60°, 50°, 40°.`)
+  await expect(snack(page)).toHaveText(said`Ramp added to ${b}: 60°, 50°, 40°.`)
   const after = await batchOf(b.id)
   expect(['Set temp - 60°', 'Set temp - 50°', 'Set temp - 40°'].map((n) => stepOf(after, n).due_on)).toEqual([first, addDays(first, 1), addDays(first, 2)])
   expect(links(after)).toEqual(expect.arrayContaining(['Set temp - 60° → Set temp - 50°', 'Set temp - 50° → Set temp - 40°']))
@@ -135,7 +135,7 @@ test('P70–P71: Remove FDH: its links pass through; Brew day has no Remove', as
   await expect(page.getByTestId(`batch-step-remove-${stepOf(b, 'Brew day').id}`)).toHaveCount(0)
   await page.getByTestId(`batch-step-remove-${stepOf(b, 'FDH').id}`).click()
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
-  await expect(snack(page)).toHaveText(`FDH removed from ${b.label}.`)
+  await expect(snack(page)).toHaveText(said`FDH removed from ${b}.`)
   const after = await batchOf(b.id)
   expect(after.steps.some((s) => s.name === 'FDH')).toBe(false)
   expect(links(after)).toContain('Brew day → Set temp - 58°')
@@ -171,7 +171,7 @@ test('P72, P74: Add a Filter into a Serving tank, then remove it from the step d
   await page.getByTestId('step-remove').click()
   await expect(page.getByRole('dialog').last()).toContainText(`The beer stays in ${fv.name}`)
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
-  await expect(snack(page)).toHaveText(`Filter removed: ${b.label} stays in ${fv.name}.`)
+  await expect(snack(page)).toHaveText(said`Filter removed: ${b} stays in ${fv.name}.`)
   after = await batchOf(b.id)
   expect(after.vessels).toHaveLength(1)
   expect(after.steps.some((s) => s.name === 'Filter')).toBe(false)
@@ -200,7 +200,7 @@ test('P83–P84: a planned batch changes template (keeping its added step) and b
   // Picking starts the save and nothing on screen has answered yet: wait for the brand.
   await expect.poll(async () => (await batchOf(b.id)).brand_id).toBe(other.id)
   after = await batchOf(b.id)
-  await expect(snack(page)).toHaveText(`${b.label} is now ${after.label}.`)
+  await expect(snack(page)).toHaveText(said`${b} is now ${after}.`)
 })
 
 test.describe('a short window', () => {
@@ -222,7 +222,7 @@ test.describe('a short window', () => {
     await expect(page.getByTestId(`gantt-lane-${target.id}`)).toHaveAttribute('data-drop', 'true')
     await expect(page.getByTestId('gantt-drag-hint')).toContainText(`→ ${target.name}`)
     await page.mouse.up()
-    await expect(snack(page)).toHaveText(`${b.label} → ${target.name}.`)
+    await expect(snack(page)).toHaveText(said`${b} → ${target.name}.`)
     await expect(page.getByTestId(`gantt-row-${target.id}`).getByTestId(`gantt-bar-${b.id}-0`)).toBeVisible()
 
     // Sideways: held at the right edge, the dates scroll and the hint counts on.

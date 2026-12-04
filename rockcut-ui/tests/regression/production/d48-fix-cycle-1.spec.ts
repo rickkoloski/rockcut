@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, dragBy, gantt, Made, openGantt, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, dragBy, gantt, Made, openGantt, saying, snack, stepOf, today, type SBatch } from './schedule'
 import { closeSettings, openSettings } from '../settingsMenu'
 
 // D48 DEV gate fix cycle 1 (lead decisions 2): days outside the beer's stay
@@ -96,8 +96,8 @@ test('M2, minors 6 and 8: a split parent can’t be deleted or resized; a part s
   const x = xs.reduce((best, x) => (Math.abs(box.x + x - cx) > Math.abs(box.x + best - cx) ? x : best))
   expect(Math.hypot(box.x + x - cx, box.y + box.height / 2 - cy)).toBeGreaterThan(6)
   await bar.click({ position: { x, y: box.height / 2 } })
-  const pn = (await batchOf(b.id)).p_number
-  await expect(page.getByTestId('batch-dialog-pnumber')).toHaveText(`${pn}.2 · the real number is set when the parent’s brew day is checked off`)
+  // The parent's P-number, any one: another worker's batch may renumber it (D70 §3.6).
+  await expect(page.getByTestId('batch-dialog-pnumber')).toHaveText(/^P\d+\.2 · the real number is set when the parent’s brew day is checked off$/)
   await expect(page.getByTestId('batch-delete')).toHaveCount(0)
   await page.getByTestId('batch-dialog-close').click()
 
@@ -149,8 +149,8 @@ test('minors 9, 10, 11: the zoom tooltip; a two-batch move names both; Ctrl+Spac
   await expect(page.getByTestId('gantt-selection-count')).toHaveText('2 steps selected')
   await dragBy(page, cFdh, 1)
   await expect(page.getByTestId('move-prompt-sub')).toHaveText('2 batches · 2 steps moved 1 day later')
-  await expect(page.getByTestId(`move-following-batch-${a.id}`)).toContainText(a.label)
-  await expect(page.getByTestId(`move-following-batch-${c.id}`)).toContainText(c.label)
+  await expect(page.getByTestId(`move-following-batch-${a.id}`)).toContainText(saying`${a}`)
+  await expect(page.getByTestId(`move-following-batch-${c.id}`)).toContainText(saying`${c}`)
   await page.getByTestId('move-cancel').click()
 })
 

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, Made, openGantt, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, batchOf, Made, openGantt, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D48 DEV gate fix cycle 5 (lead decisions 6): a split batch moves as one
 // tree (Y1), the Split waits for brew day (Y2), and Brand and Template are
@@ -50,10 +50,10 @@ test('Y1: Move all on the parent’s Brew day lists the parts under their labels
   await expect(page.getByTestId('move-prompt')).toBeVisible()
   await expect(page.getByTestId('move-default-move_all')).toBeVisible()
   // One batch and its parts, not "3 batches" (Matt); separate batches keep "N batches" (d48-fix-cycle-1).
-  await expect(page.getByTestId('move-prompt-sub')).toHaveText(`${b.label} and its 2 parts · Brew day moved 7 days later`)
+  await expect(page.getByTestId('move-prompt-sub')).toHaveText(said`${b} and its 2 parts · Brew day moved 7 days later`)
   for (const p of [p1, p2]) {
     const group = page.getByTestId(`move-following-batch-${p.id}`)
-    await expect(group).toContainText(p.label)
+    await expect(group).toContainText(saying`${p}`)
     await expect(group).toContainText('Carb')
     await expect(group).toContainText('Package')
   }
@@ -70,7 +70,7 @@ test('Y1: Move all on the parent’s Brew day lists the parts under their labels
   const splitDate = page.getByTestId(`batch-step-date-${split.id}`)
   await splitDate.fill(addDays(split.due_on, 3))
   await splitDate.press('Enter')
-  await expect(snack(page)).toHaveText(`Split - Transfer moved 3 days later, with ${p1.label} and ${p2.label}.`)
+  await expect(snack(page)).toHaveText(said`Split - Transfer moved 3 days later, with ${p1} and ${p2}.`)
   expect(stepOf(await batchOf(p2.id), 'Carb').due_on).toBe(addDays(carb, 3))
   expect((await schedule()).flags.filter((f) => f.kind === 'out_of_order' && f.batch_ids.includes(p2.id))).toEqual([])
   await page.getByTestId('batch-dialog-close').click()
@@ -98,7 +98,7 @@ test('Y2 and Y3: the Split’s check-off waits for brew day; Brand and Template 
   await expect(page.getByTestId('step-dialog-error')).toHaveText('Check off brew day first.')
   await page.keyboard.press('Escape')
   const after = await batchOf(b.id)
-  expect([after.status, after.p_number, stepOf(after, 'Split - Transfer').done_on]).toEqual(['planned', b.p_number, null])
+  expect([after.status, after.p_number, stepOf(after, 'Split - Transfer').done_on]).toEqual(['planned', expect.stringMatching(/^P\d+$/), null])
 
   // Y3 on a part: locked too.
   await expect(page.getByTestId('step-dialog')).toHaveCount(0)

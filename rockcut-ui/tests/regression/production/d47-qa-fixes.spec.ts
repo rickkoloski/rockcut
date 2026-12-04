@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addOutage, apiAs } from './helpers'
 import { painted } from '../settle'
-import { addDays, addProcess, batchOf, dayPx, dragBy, followToLane, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, dayPx, dragBy, followToLane, Made, openGantt, saying, schedule, snack, stepOf, today, type SBatch } from './schedule'
 
 // D47 DEV QA fix cycle 1 (lead decisions 4): M1 typing a date, M2 a batch
 // number with a leading #, M3 a full Package checked off early, and the
@@ -76,7 +76,8 @@ test('M1: typing 12152026 into a step date opens one prompt, for Dec 15, once co
 test('M2: "#40" is 40: refused as a duplicate at brew day and in the batch dialog; the field shows the saved number', async ({ page }) => {
   const brand = await made.brand('Altruism')
   const a = await made.plan({ brand_id: brand.id, template: ALE, brew_on: today() })
-  const taken = (await schedule()).batches.find((x) => x.batch_number && /^\d+$/.test(x.batch_number))!
+  // A seed batch: another worker's may be deleted under the test (D70 §3.6).
+  const taken = (await schedule()).batches.find((x) => !x.label.includes('[TEST-TEMP]') && x.batch_number && /^\d+$/.test(x.batch_number))!
   await openGantt(page)
   await page.getByTestId(`gantt-step-${stepOf(a, 'Brew day').id}`).click()
   await page.getByTestId('step-check-off').click()
@@ -237,7 +238,7 @@ test('N7, N2: a bar dragged away and back opens nothing and moves nothing; the h
   const [x, y] = [box.x + 30, box.y + box.height / 2]
   const px = await dayPx(page)
   await page.mouse.move(x, y)
-  await expect(page.getByRole('tooltip')).toContainText(b.label)
+  await expect(page.getByRole('tooltip')).toContainText(saying`${b}`)
   await page.mouse.down()
   await page.mouse.move(x + 6, y, { steps: 3 })
   await page.mouse.move(x + 3 * px, y, { steps: 8 })
@@ -255,7 +256,7 @@ test('N7, N2: a bar dragged away and back opens nothing and moves nothing; the h
   // Not again until the pointer moves.
   await expect(page.getByRole('tooltip')).toHaveCount(0)
   await page.mouse.move(x + 4, y + 1)
-  await expect(page.getByRole('tooltip')).toContainText(b.label)
+  await expect(page.getByRole('tooltip')).toContainText(saying`${b}`)
 })
 
 test('N3: near the window’s right edge the drag hint flips to the left and stays inside', async ({ page }) => {

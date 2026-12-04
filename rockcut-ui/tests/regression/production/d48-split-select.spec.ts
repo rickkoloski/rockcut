@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, dragBy, Made, openGantt, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, batchOf, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D48 task 4: splits and Undo split (P75–P82, P89, P110), multi-select and
 // Shift-drag (P85, P86, P88, P113), clean / dirty marks (P114–P117). Each
@@ -58,11 +58,11 @@ test('P75, P110: Split - Filter, 12 bbl stays, 8 bbl to another tank: labels, ow
   const rowHeight = async () => (await page.getByTestId(`gantt-row-${fv.id}`).boundingBox())!.height
   const before = await rowHeight()
   await splitThroughDialog(page, { day, method: 'filter', parts: [{ tank: 'stay', volume: 12 }, { tank: s1.id, volume: 8 }] })
-  await expect(snack(page)).toContainText(`${b.label} split on`)
-  await expect(snack(page)).toContainText(`${b.label}.1 (12 bbl) stays in ${fv.name}; ${b.label}.2 (8 bbl) → ${s1.name}.`)
+  await expect(snack(page)).toContainText(saying`${b} split on`)
+  await expect(snack(page)).toContainText(saying`${b}.1 (12 bbl) stays in ${fv.name}; ${b}.2 (8 bbl) → ${s1.name}.`)
 
   const parts = await partsOf(b)
-  expect(parts.map((p) => p.label)).toEqual([`${b.label}.1`, `${b.label}.2`])
+  expect(parts.map((p) => p.label)).toEqual([expect.stringMatching(said`${b}.1`), expect.stringMatching(said`${b}.2`)])
   expect(parts.map((p) => p.vessels[0].tank_id)).toEqual([fv.id, s1.id])
   expect(stepOf(await batchOf(b.id), 'Split - Filter').due_on).toBe(day)
   for (const p of parts) {
@@ -87,7 +87,7 @@ test('P76–P78: the volumes must add up, two parts can’t share a tank; no par
   await openBatch(page, b)
   await splitThroughDialog(page, { day, parts: [{ tank: 'stay', volume: 12 }, { tank: a.id, volume: 6 }] })
   await expect(page.getByTestId('split-total')).toHaveText('Total 18 of 20 bbl')
-  await expect(page.getByTestId('split-dialog-error')).toContainText(`The parts add up to 18 bbl, but ${b.label} is 20 bbl.`)
+  await expect(page.getByTestId('split-dialog-error')).toContainText(saying`The parts add up to 18 bbl, but ${b} is 20 bbl.`)
 
   await pick(page, 'split-tank-0', `split-tank-0-${a.id}`)
   await page.getByTestId('split-volume-1').fill('8')
@@ -148,8 +148,12 @@ test('P79–P82: parts move on their own; planned parts take the number at brew 
   // P82: a planned batch's parts are P-numbered, then take its number at brew day.
   const later = await planned('Altruism', [fv.id], 30)
   await api.post(`${P}/batches/${later.id}/split`, { data: { due_on: addDays(later.steps[0].due_on, 16), parts: [{ stays: true, volume_bbl: 10 }, { volume_bbl: 10 }] } })
-  const pn = (await batchOf(later.id)).p_number
-  expect((await partsOf(later)).map((x) => x.label.split(' ').at(-1))).toEqual([`${pn}.1`, `${pn}.2`])
+  // The parent and its parts from one read: another worker's batch may renumber them between two (D70 §3.6).
+  const sched = await schedule()
+  const pn = sched.batches.find((x) => x.id === later.id)!.p_number
+  expect(pn).toMatch(/^P\d+$/)
+  const parts = sched.batches.filter((x) => x.split_parent_id === later.id).sort((x, y) => x.part_number! - y.part_number!)
+  expect(parts.map((x) => x.label.split(' ').at(-1))).toEqual([`${pn}.1`, `${pn}.2`])
 })
 
 test('P85, P86, P88: Ctrl-click selects, the drag moves them together; Assign to…; Shift-click selects a range', async ({ page }) => {
