@@ -53,6 +53,7 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 21:52 | local | b458087 + tags (uncommitted, committed as 7904077) | default (4) | `pnpm e2e --grep @smoke` (**G4** 1) | 43 | 0 | 0 | 0 | 1.9 | 0 | — | Stop 6: +1 skipped (DEV banner), setup 1. Stages 0.0 / 0.8 (a 0.4, b 0.8) / 0.4 / 0.3 / 0.4. |
 | 2026-12-03 21:54 | local | same | default (4) | `pnpm e2e --grep @smoke` (**G4** 2) | 43 | 0 | 0 | 0 | 1.9 | 0 | — | Stop 6: the same; 0 flaky. |
 | 2026-12-03 21:58 | local | 7904077 + a made-up spec edit (restored) | default (4) | `pnpm e2e --changed HEAD`: `channel_urls` + smoke | 48 | 0 | 0 | 0 | 1.9 | 0 | — | Stop 6: smoke added as `file:line` through every stage; +1 skipped. |
+| 2026-12-03 22:27 | local | bd03f7b | 4 (lanes 1 + 3 in stage 1) | all stages, unfiltered (**final local full run, Stop 9**) | 1168 | 0 | 0 | 0 | 73.8 | 0 | — | After a fresh reseed; ended 23:41, before midnight. **All green**, 1 skipped as before. Stages: 1 23.0 (lane a `production` 23.0, lane b 12.2), 2 18.7, 3 23.3, 4 8.7. +4.4 % against the old chained run's 70.7 (inside 5 %); 1.0 min slower than the 19:05 run, from stage 1. No `timeoff` M5 or color-mode clash. |
 
 ---
 
