@@ -48,8 +48,11 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 20:34–21:08 | local | ae5c748 + Stop 5 (uncommitted) | 1 (project's own) | S1 once, then S1–S4 at `--repeat-each=3` (touched specs) | 392 | 0 | 0 | 0 | 34 | 0 | — | Stop 5: S1 31/31; 3×: S1 91, S2 91, S3 103, S4 76 (each total includes setup). |
 | 2026-12-03 21:08 | local | ae5c748 + Stop 5 + shifter (temporary) | 1 | collision check, new specs, `E2E_SHIFT=1` (9 files) | 59 | 1 | 0 | 0 | 5.4 | 0 | — | Stop 5: the one failure is P131's global flag count (not a number). |
 | 2026-12-03 21:14 | local | ae5c748 + old specs + shifter (temporary) | 1 | collision check, the old specs, same files | 50 | 10 | 0 | 0 | 5.8 | 0 | — | Stop 5: every failure a stale P-/X-number. Files restored (`cmp`). |
-| 2026-12-03 21:20–21:30 | local | ae5c748 + Stop 5 (uncommitted) | 1 / chromium default | U1, U2 once: the rest of `production` + `task-board-multi-assignee` | 122 | 0 | 0 | 0 | 10 | 0 | — | Stop 5: `seedState()` changed under them. |
+| 2026-12-03 21:20–21:30 | local | ae5c748 + Stop 5 (uncommitted) | 1 (projects' own) | U1, U2 once: the rest of `production` + `task-board-multi-assignee` | 122 | 0 | 0 | 0 | 10 | 0 | — | Stop 5: `seedState()` changed under them. |
 | 2026-12-03 21:33 | local | 7f3142e + a temporary probe config (deleted) | 4 | `production` alone, without `workers: 1` or `dependencies` (**G10 probe**) | 214 | 4 | 0 | 0 | 8.0 | 0 | — | After a fresh reseed. **No batch-number or seed-schedule failures** (Rick's probe on 2026-11-29: 27 failed, about 22 of them those). The 4 left are D71's or later, as spec §3.6 says: `tanks` P2 reorder (the tank list order), `d48-toolbar` P119 and P121 (the Tanks setting on a shared persona; P121 timed out waiting for a row), and `d56-gantt` S16 (an expanded tank on a shared persona). P131, `d49-task-list`, and P36–P39 passed. Reseeded after. |
+| 2026-12-03 21:52 | local | b458087 + tags (uncommitted, committed as 7904077) | default (4) | `pnpm e2e --grep @smoke` (**G4** 1) | 43 | 0 | 0 | 0 | 1.9 | 0 | — | Stop 6: +1 skipped (DEV banner), setup 1. Stages 0.0 / 0.8 (a 0.4, b 0.8) / 0.4 / 0.3 / 0.4. |
+| 2026-12-03 21:54 | local | same | default (4) | `pnpm e2e --grep @smoke` (**G4** 2) | 43 | 0 | 0 | 0 | 1.9 | 0 | — | Stop 6: the same; 0 flaky. |
+| 2026-12-03 21:58 | local | 7904077 + a made-up spec edit (restored) | default (4) | `pnpm e2e --changed HEAD`: `channel_urls` + smoke | 48 | 0 | 0 | 0 | 1.9 | 0 | — | Stop 6: smoke added as `file:line` through every stage; +1 skipped. |
 
 ---
 
@@ -465,7 +468,9 @@ renumbers under them.
   (d48-split-select, d50-brewhouse-device, steps, tanks) 103/103; S4 (d64-harvest, d49-task-list,
   d49-clean-not-sanitized, gantt-outages) 76/76. 0 failed, 0 flaky.
 - **The rest of `production`** (`seedState()` changed under it) and `brewery/task-board-multi-assignee`
-  (chromium, uses `Made`), once: 34/34 and 88/88.
+  (`brewery-board`, stage 2, uses `Made`; corrected in Stop 6: my Stop 5 reply called it chromium and
+  said it plans a batch beside `production`; it doesn't, stage 2 starts after `production`), once:
+  34/34 and 88/88.
 - **Collision check:** a temporary edit to `schedule.ts` (never committed; `cmp` against the saved
   files after): with `E2E_SHIFT=1`, every `schedule()` read is followed by one more planned and one
   more pencilled `[TEST-TEMP]` batch brewed 250 days ago, so every P- and X-number the spec has just
@@ -488,6 +493,97 @@ renumbers under them.
   `followups-4650:173` 'P109 split', `followups-4650:204` 'P111 partial', `lists:30/43` 'P11/P12
   template', `d49-pencilled:154` 'P133 pre-brew', `templates:158/188/220` 'P15 ramp', 'P16 link',
   'P17 package'). Format checks (`toMatch(/^P\d+$/)`) aren't literals and stay.
+- Lint: the 3 known errors. Both typechecks clean. Self-checks pass. `--list` 1,169.
+
+## Smoke (Stop 6, spec §3.2)
+
+44 existing tests tagged `{ tag: '@smoke' }` (no new tests, no copies; 43 run locally, the DEV banner
+check is skipped off DEV). Picked from G2's per-test durations (`e2e-results/20261203-190556/`, the
+stage JSON): per area, the fastest **passing happy path**, then checked against `impact.ts`: none is in
+`KNOWN_FLAKES`, none in a `SHARED_STATE` test (P30 is in `batches.spec.ts`, whose entry is P36–P39 only;
+`owner.spec.ts` (O2) and `beer-board-device.spec.ts` (S9) were left out whole), no serial groups. Sum of
+G2 seconds: 212.
+
+By area: sign-in and roles 8 (all of `tests/smoke/`), ingredients 5, production 4, recipes and the Brew
+Log 4, Scheduler 3, time off 3, beer board 3, tablets 3 (pairing, a paired tablet, a staff-code action),
+Brewery board 3, Idea Boards 3, Owners 2, the update prompt's non-PWA part 2, messaging 1.
+
+- **"The non-PWA part of the update prompt":** D45's spec has three items: the prompt (service worker
+  only: `pwa-update`, S170–S178, S189), View Schedule's 7-day default (S179–S183), and Hide shifts
+  (S184–S188). The prompt itself has no non-PWA happy path in Playwright (its logic has Vitest:
+  `src/lib/updatePrompt.test.ts`). Picked S179 and S182; Hide shifts is in `SHARED_STATE`, so left out.
+- **Messaging:** one candidate only (`channel_urls` "a normal post"); the other messaging tests are
+  refusals.
+
+| Area | spec:line | Title | G2 s | Why |
+|---|---|---|---|---|
+| sign-in | `smoke/login.spec.ts:9` | login form › a persona can sign in | 3.4 | The UI sign-in (only with SEED_PASSWORD; skipped otherwise) |
+| sign-in | `smoke/login.spec.ts:17` | login form › an inactive persona is refused | 3.1 | The refused sign-in |
+| sign-in | `smoke/roles.spec.ts:18` | owner › sees Admin, Scheduler and every department | 2.8 | Owner nav |
+| sign-in | `smoke/roles.spec.ts:30` | manager (barMgr) › sees Scheduler and Admin, not Brewery | 2.5 | Manager nav |
+| sign-in | `smoke/roles.spec.ts:40` | employee (bartender1) › sees the schedule but no Scheduler or Admin | 2.9 | Employee nav |
+| sign-in | `smoke/roles.spec.ts:49` | brewery employee (brewer1) › sees the Brewery section | 3.3 | Brewery employee nav |
+| sign-in | `smoke/roles.spec.ts:57` | no department (noDept) › gets only the baseline | 2.6 | No-department baseline |
+| sign-in | `smoke/roles.spec.ts:67` | environment banner › DEV shows the banner | 0.1 (skipped) | DEV banner (skipped locally; runs on DEV) |
+| Scheduler | `regression/scheduler/add_dialog_week.spec.ts:23` | dualMgr, viewing next week › Add shift defaults to that week and saves there | 5.4 | Add a shift (fastest Scheduler write) |
+| Scheduler | `regression/scheduler/events_manager.spec.ts:72` | barMgr in the Scheduler › S2: Publish week publishes shifts and events together | 6.0 | Publish week: shifts and events |
+| Scheduler | `regression/scheduler/events_visibility.spec.ts:28` | bartender1 (employee) › S4: sees a published event read-only, with its notes | 4.4 | An employee reads a published event |
+| time off | `regression/timeoff/employee.spec.ts:26` | E1: requests PTO; the badge goes up without a reload and stays; reviewers are told, onc… | 9.1 | Request time off; badge; reviewers told |
+| time off | `regression/timeoff/manager.spec.ts:28` | M1: approves from the Scheduler with a note; chip and badges update without a reload; S… | 8.8 | Approve from the Scheduler |
+| time off | `regression/timeoff/manager.spec.ts:111` | M4: approves a pending request from the agenda | 7.8 | Approve from the agenda |
+| beer board | `regression/taproom/beer-board-staff.spec.ts:17` | as bartender1 › S5/S31: Taproom → Buy-a-Beer Board; add with no code; persists; no History | 6.0 | Open the board and add an entry |
+| beer board | `regression/taproom/beer-board-staff.spec.ts:52` | as bartender1 › S18: one search box matches For or Bought by; columns sort | 3.5 | Search and sort |
+| beer board | `regression/taproom/beer-board-staff.spec.ts:110` | as bartender1 › S8: redeeming the last beer warns, then removes the entry | 6.0 | Redeem (the last beer) |
+| tablets | `regression/devices/pairing.spec.ts:23` | barMgr (manager of the home department) › S2: pairs a tablet from Shared devices; it si… | 12.9 | Pair a tablet (the only pairing happy path) |
+| tablets | `regression/devices/device_session.spec.ts:24` | S6: the tablet’s nav and app bar | 2.5 | A paired tablet's own nav |
+| tablets | `regression/tasks/task-board-tablets.spec.ts:154` | the brewhouse tablet › S44: add a task, 5 idle minutes, the second add asks again | 3.6 | Staff-code action: add a task on the brewhouse tablet (not the beer-board tablet, whose S9 lockout is in SHARED_STATE) |
+| Brewery board | `regression/brewery/task-board-tasks.spec.ts:43` | S6: + Add a task on today adds it at the bottom, unassigned, and it persists | 4.9 | Add a task |
+| Brewery board | `regression/brewery/task-board-tasks.spec.ts:103` | as brewer2 › S8: checking a task on today asks nothing; it shows struck through with ✓ … | 6.9 | Check a task off |
+| Brewery board | `regression/brewery/task-board-tasks.spec.ts:147` | S9a: the menu offers Add notes; it opens the dialog in Notes, and then the card has a n… | 5.6 | Notes from the task menu |
+| production | `regression/production/gantt.spec.ts:18` | brewer1 › P20: tank rows in display order then Unassigned; today line; 6 weeks; every s… | 2.5 | The Gantt draws (rows, today, statuses) |
+| production | `regression/production/batches.spec.ts:144` | P30: drag a planned bar 3 days later: every step moves, no prompt; Undo | 7.1 | Drag a planned bar; Undo |
+| production | `regression/production/steps.spec.ts:31` | P25: drag FDH 2 days later: "Move all following steps" by default, listing them; Apply … | 3.9 | Drag a step: the move prompt |
+| production | `regression/production/steps.spec.ts:96` | P34: checking off "Set temp - 58°" due today sets the tank’s temperature | 3.2 | Check off a step; the tank follows |
+| ingredients | `regression/ingredients/lots.spec.ts:14` | L1: a lot with an opening amount of 12 sacks; extract shows the standard; a changed moi… | 2.7 | Add a lot |
+| ingredients | `regression/ingredients/brewer.spec.ts:330` | B9: a count that matches on-hand is recorded as "Counted, no change"; dates stop at today | 2.7 | A count (no change) |
+| ingredients | `regression/ingredients/manager.spec.ts:15` | breweryMgr (Brewery manager) › M1: a total 2 sacks under on-hand comes off the oldest l… | 3.1 | A count by lot |
+| ingredients | `regression/ingredients/hops.spec.ts:138` | brewer1 › H4: Used in brewing, 6.5 lb Oldest first across two lots; Total reads 37.5 lb | 2.7 | Use from lots, oldest first |
+| ingredients | `regression/ingredients/orders.spec.ts:158` | PO5: first delivery: the line starts on New lot # with the standard specs under Specs; … | 3.3 | Receive an order into a new lot |
+| recipes | `regression/recipes/list.spec.ts:48` | the Brewery dashboard counts recipes and opens Recipes | 2.2 | Recipes from the dashboard |
+| recipes | `regression/recipes/editor.spec.ts:28` | 55 x 1.5 in a grain line, Tab: 82.5 shows and OG changes; after a reload 82.5 stays and… | 8.0 | Edit a line: OG changes, persists |
+| recipes | `regression/recipes/versions.spec.ts:85` | version 1.0 opens read-only and offers Show Brew Log; a draft shows its name | 5.0 | A published version, read-only |
+| recipes | `regression/recipes/brew-log.spec.ts:54` | brewer1 › from [SEED] A, Show Brew Log: one Letter page; the steps and targets as §7; t… | 6.2 | The Brew Log |
+| messaging | `regression/messaging/channel_urls.spec.ts:67` | bartender1 (can post) › a normal post still works and persists after reload | 6.4 | Post a message, persists |
+| Idea Boards | `regression/ideas/idea-boards-smoke.spec.ts:17` | bartender1 › S223: nav → Boards opens the Taproom board with its four lists; the switch… | 2.4 | Open a board |
+| Idea Boards | `regression/ideas/idea-boards-smoke.spec.ts:34` | bartender1 › S224 smoke: a list and a card from the board; the card dialog saves; reloa… | 6.6 | Add a list and a card |
+| Idea Boards | `regression/ideas/idea-boards-smoke.spec.ts:100` | bartender1 › drag a card to another list (mouse) | 4.0 | Drag a card |
+| Owners | `regression/owners/owners-asst.spec.ts:34` | O3: Tasks → Owners; ticks a task and moves one to tomorrow; no History or Edit Daily items | 8.8 | Owners task board |
+| Owners | `regression/owners/owners-asst.spec.ts:72` | O4: Boards → Owners; adds a card; a card the owner locked is refused with the owners wo… | 12.2 | Owners Idea Board: add a card |
+| update prompt (D45 non-PWA) | `regression/scheduler/view_schedule_default.spec.ts:49` | brewer1 › S179: opens on today through today + 6; only those days listed | 2.6 | View Schedule opens on today + 6 |
+| update prompt (D45 non-PWA) | `regression/scheduler/view_schedule_default.spec.ts:80` | S182: taproomDevice › same 7-day default | 2.5 | The same on a shared tablet |
+
+**Selection (step 6):** `SMOKE_TAG = '@smoke'` in `scripts/e2e-select.mjs`. `--changed` reads the smoke
+tests from its `--list` (the JSON's `spec.tags`) and adds each as `file:line` unless its file is already
+selected whole; a full-suite selection adds none. `--dry-run` prints `Smoke: 44 @smoke tests: <n> in the
+selected files already, <m> added` and each added `file:line`; the per-stage expected counts include them.
+A selection with nothing to run (every path needs no tests) stays empty.
+
+### Checks (G4)
+
+- `pnpm e2e --grep @smoke` twice: 21:52 and 21:54, each **1.9 min**, 43 passed, 1 skipped (DEV banner),
+  0 failed, 0 flaky. Stages both times: 0 0.0, 1 0.8 (lane a `production` 0.4, lane b 0.8), 2 0.4,
+  3 0.3, 4 0.4. Well under 6 min, so no stage change suggested: the single-worker stages 2–4 cost about
+  1.1 min together.
+- `--changed HEAD --dry-run` with a made-up line in `src/pages/production/TanksPage.tsx` (restored,
+  `cmp`): `535 tests: projects brewery-board, d58, production; 1 more spec; smoke +36`; `Smoke: 44 @smoke
+  tests: 8 in the selected files already, 36 added` (the 4 production and 4 brewery-board smoke tests are
+  inside their whole projects). 535 = 218 + 233 + 47 + 1 + 36: nothing counted twice. With a made-up line
+  in `src/lib/api.ts`: full suite, `Smoke: 44 @smoke tests, all in the full suite`, stage counts = the
+  suite's (1,168 + setup).
+- A real `--changed HEAD` run with a made-up line in `messaging/channel_urls.spec.ts` (restored, `cmp`):
+  48 tests (its 5 + 43 smoke `file:line`s), every stage, no expected-count warning, green, 1.9 min.
+- `--list --grep @smoke --no-deps`: 44 tests in 28 files (without `--no-deps`, Playwright lists the
+  dependency projects in full: 747).
 - Lint: the 3 known errors. Both typechecks clean. Self-checks pass. `--list` 1,169.
 
 ---
@@ -521,6 +617,8 @@ renumbers under them.
 - **Stop 5:** no stale batch numbers: `schedule.ts` `said`/`saying` (a label with its P-/X-number loose)
   and `renumberings` (the server's renumber list) in 59 assertions of 18 production specs; `seedState()`
   ignores X-numbers and compares status and pencilled; `SHARED_STATE` outcome `reads` and 3 entries.
+- **Stop 6:** 44 existing tests tagged `@smoke` across the spec's areas; `--changed` adds them
+  (`file:line`, never twice); RUNNING.md on smoke.
 
 ### Files Created
 
