@@ -11,9 +11,10 @@ export const DEFAULT_RANGE = 'develop...HEAD'
 const UI_DIR = 'rockcut-ui'
 const TESTS_DIR = `${UI_DIR}/tests`
 
-// Stop 6 hook: once the @smoke tag exists, every --changed run adds the smoke
-// tests (step 6). Until then the selection is the changed specs and entries only.
-export const SMOKE_TAG = null // Stop 6: '@smoke'
+// Step 6 (D70 Stop 6): every --changed run adds the tests tagged @smoke, in
+// every project (spec §3.2, §3.12). scripts/e2e.mjs adds each as file:line
+// unless its whole file is selected already; a full-suite selection has them.
+export const SMOKE_TAG = '@smoke'
 
 function git(repoRoot, args) {
   return execFileSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })

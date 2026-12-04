@@ -296,15 +296,17 @@ async function listAll(outDir, filters) {
   const rootDir = json.config?.rootDir || path.join(ROOT, 'tests')
   const testFiles = {} // repo path → project
   const counts = {} // repo path → tests
+  const smoke = [] // { f, line, project } per test tagged SMOKE_TAG (the JSON drops the '@')
   for (const s of json.suites || []) {
     for (const { spec, test } of walkTests(s)) {
       if (test.projectName === 'setup') continue
       const f = path.relative(REPO, path.join(rootDir, spec.file))
       testFiles[f] = test.projectName
       counts[f] = (counts[f] || 0) + 1
+      if ((spec.tags || []).includes(SMOKE_TAG.replace(/^@/, ''))) smoke.push({ f, line: spec.line, project: test.projectName })
     }
   }
-  return { testFiles, counts }
+  return { testFiles, counts, smoke }
 }
 
 async function selection({ changed, dryRun, pass, outDir, stages }) {
@@ -318,7 +320,7 @@ async function selection({ changed, dryRun, pass, outDir, stages }) {
   let filters = null
 
   if (changed) {
-    const { testFiles, counts } = await listAll(outDir, [])
+    const { testFiles, counts, smoke } = await listAll(outDir, [])
     let paths
     try {
       paths = changedPaths(REPO, changed)
@@ -330,6 +332,15 @@ async function selection({ changed, dryRun, pass, outDir, stages }) {
     for (const v of r.verdicts) console.log(`  ${v.path}  → ${v.verdict}`)
     const files = r.full ? Object.keys(testFiles) : Object.keys(testFiles).filter((f) => r.projects.includes(testFiles[f]) || r.specs.includes(f))
     for (const f of files) perProject[testFiles[f]] = (perProject[testFiles[f]] || 0) + counts[f]
+    // Step 6: smoke. A smoke test whose file is selected whole is in already; the rest run as file:line.
+    // Nothing to run (every path needs no tests) stays nothing: smoke comes with a change that needs tests.
+    const smokeAdded = r.full || files.length === 0 ? [] : smoke.filter((t) => !files.includes(t.f))
+    for (const t of smokeAdded) perProject[t.project] = (perProject[t.project] || 0) + 1
+    const smokeLine = r.full
+      ? `${smoke.length} ${SMOKE_TAG} tests, all in the full suite`
+      : files.length === 0
+        ? `none (nothing to run)`
+        : `${smoke.length} ${SMOKE_TAG} tests: ${smoke.length - smokeAdded.length} in the selected files already, ${smokeAdded.length} added`
     const total = Object.values(perProject).reduce((a, b) => a + b, 0)
     if (r.full) {
       out.line = `full suite (${r.reasons.length} reason${r.reasons.length === 1 ? '' : 's'}: ${r.reasons.slice(0, 3).join('; ')}${r.reasons.length > 3 ? '; …' : ''})`
@@ -337,8 +348,8 @@ async function selection({ changed, dryRun, pass, outDir, stages }) {
       out.line = 'nothing to run (every path needs no tests)'
     } else {
       const extra = r.specs.length ? `; ${r.specs.length} more spec${r.specs.length === 1 ? '' : 's'}` : ''
-      out.line = `${total} tests: projects ${r.projects.join(', ') || 'none'}${extra}`
-      filters = files.map(toFilter).sort()
+      out.line = `${total} tests: projects ${r.projects.join(', ') || 'none'}${extra}; smoke +${smokeAdded.length}`
+      filters = [...files.map(toFilter).sort(), ...smokeAdded.map((t) => `${toFilter(t.f)}:${t.line}`)]
       out.expected = perProject
     }
     console.log(`=== E2E SELECTION: ${out.line} ===`)
@@ -349,11 +360,12 @@ async function selection({ changed, dryRun, pass, outDir, stages }) {
       }
     }
     if (!r.full && r.specs.length) for (const f of r.specs) console.log(`  + ${f}`)
-    console.log(`Smoke: ${SMOKE_TAG ? `${SMOKE_TAG} added` : 'not yet (D70 Stop 6)'}`)
+    console.log(`Smoke: ${smokeLine}`)
+    if (smokeAdded.length) for (const t of smokeAdded) console.log(`  + ${t.f}:${t.line} (${t.project})`)
     if (perProject['pwa-update'] === undefined && r.projects.includes('pwa-update')) {
       console.log('Note: pwa-update is selected but runs only with PWA_UPDATE=1')
     }
-    Object.assign(out, { full: r.full, reasons: r.reasons, verdicts: r.verdicts, projects: r.projects, specs: r.specs, files, entries: r.entries.map((a) => ({ id: a.entry.id, by: a.by })) })
+    Object.assign(out, { full: r.full, reasons: r.reasons, verdicts: r.verdicts, projects: r.projects, specs: r.specs, files, smoke: { total: smoke.length, added: smokeAdded.map((t) => `${t.f}:${t.line}`) }, entries: r.entries.map((a) => ({ id: a.entry.id, by: a.by })) })
     writeFileSync(path.join(outDir, 'selection.json'), JSON.stringify(out, null, 2))
     if (!r.full && files.length === 0) {
       console.log(dryRun ? '=== E2E DRY RUN: nothing run (exit 0) ===' : '=== E2E RESULT: PASS (exit 0) ===')
