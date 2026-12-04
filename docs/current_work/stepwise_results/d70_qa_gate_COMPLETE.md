@@ -45,6 +45,10 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 18:57 | local | eb8013a + `update_prompt` (uncommitted) | 1 (project's own) | `PWA_UPDATE=1 pnpm e2e tests/pwa-update` | 11 | 0 | 0 | 0 | 2.2 | 0 | — | Stop 4, the lead's **pwa-update** check: S173, S177 (×2), and S189 now use `page.clock`. The project took 2.1 min; RUNNING.md says about 3½ min before. Stages 1–4 skipped (no tests). |
 | 2026-12-03 18:59 | local | eb8013a + `update_prompt` (uncommitted) | 1 (project's own) | the same with `--repeat-each=3` | 31 | 0 | 0 | 0 | 6.1 | 0 | — | Stop 4: pwa-update 3×, 0 flaky. |
 | 2026-12-03 19:05 | local | 6e38d14 | 4 (lanes 1 + 3 in stage 1) | all stages, unfiltered (**G2 after Stop 4**) | 1168 | 0 | 0 | 0 | 72.8 | 0 | — | After a fresh reseed. **All green.** 1.3 min faster than the G2 rerun (74.1), in line with spec §3.5's 1–2 min. +3.0 % against the old chained run's 70.7. Stages: 1 22.2 (lane a `production` 22.1, lane b 11.3), 2 18.7, 3 23.1, 4 8.7. The new drag waits held at full load; no color-mode clash. |
+| 2026-12-03 20:34–21:08 | local | ae5c748 + Stop 5 (uncommitted) | 1 (project's own) | S1 once, then S1–S4 at `--repeat-each=3` (touched specs) | 392 | 0 | 0 | 0 | 34 | 0 | — | Stop 5: S1 31/31; 3×: S1 91, S2 91, S3 103, S4 76 (each total includes setup). |
+| 2026-12-03 21:08 | local | ae5c748 + Stop 5 + shifter (temporary) | 1 | collision check, new specs, `E2E_SHIFT=1` (9 files) | 59 | 1 | 0 | 0 | 5.4 | 0 | — | Stop 5: the one failure is P131's global flag count (not a number). |
+| 2026-12-03 21:14 | local | ae5c748 + old specs + shifter (temporary) | 1 | collision check, the old specs, same files | 50 | 10 | 0 | 0 | 5.8 | 0 | — | Stop 5: every failure a stale P-/X-number. Files restored (`cmp`). |
+| 2026-12-03 21:20–21:30 | local | ae5c748 + Stop 5 (uncommitted) | 1 / chromium default | U1, U2 once: the rest of `production` + `task-board-multi-assignee` | 122 | 0 | 0 | 0 | 10 | 0 | — | Stop 5: `seedState()` changed under them. |
 
 ---
 
@@ -358,6 +362,133 @@ helpers cost nothing measurable.
 | `ideas/boards-scenarios.spec.ts` | — | 137.8 | all passed (not timed before) |
 
 
+## No literal batch numbers (Stop 5, spec §3.6)
+
+### The format, and numbering by design
+
+- **API** (`Batches.p_numbers/2`, `batches.ex:71`): computed on every read, never stored. Planned
+  batches only, two sequences: **P** for scheduled ones and **X** for pencilled ones (`b.pencilled`).
+  Each sequence is ordered by the first Brew day's date, then id, and numbered from 1. `number_label/2`:
+  a brewed batch is `#<batch_number>`; a planned one `P2` / `X1`; a split part `P2.1` / `X1.2` / `#40.1`;
+  a planned batch with no Brew day is `""` (label `"<brand> "`). The label is `"<brand> <number>"`.
+  `/schedule` returns `p_number` (`"P2"` / `"X1"`, `null` once brewed) and `label` per batch.
+- **UI:** the label as the API gives it (bars, dialog titles, prompts, snackbars). "Batch numbers
+  updated: Enos P2 → P1, …" (`scheduleText.ts:52`) comes from the write's response: `with_renumbering/1`
+  compares the numbers before and after inside the write's transaction. A message's own label is the
+  page's copy (`BatchDialog` delete) or the response's (`PlanBatchDialog`).
+- **By design:** D46 spec §3.5 ("P-numbers: computed, never stored. Planned top-level batches sorted
+  by first brew day, then by id") and D49 §3.12b ("X1, X2… by brew date, a separate sequence from
+  P-numbers and renumbered the same way"). Global numbering is the product rule, not a bug.
+
+### What the probe's failures really were
+
+No production spec asserts a typed-in `P3` or `X1`. The grep for `[PX]\d+` in expected text finds only
+scenario IDs and `[TEST-TEMP]` names (list below). The failing assertions compare page text with a
+label the spec **read from the API earlier**, usually `made.plan()`'s return value at the top of the
+test. Another worker's batch planned in between shifts the number on the page, so the old label no
+longer matches. The fix pattern is the same idea as the brief's, in one helper (`schedule.ts`):
+
+- `said`…`` / `saying`…``: a tagged template. A batch interpolated as `${b}` becomes its label with
+  the P- or X-number **loose** (`P\d+`); the brand (the spec's own `[TEST-TEMP]` one), the letter
+  (P against X), a part's `.n`, and a brewed `#40` stay exact. Every other value is escaped and exact.
+  `said` matches the whole text (`toHaveText`, `toMatch`); `saying` matches anywhere (`toContainText`).
+- `renumberings(text)`: parses the "Batch numbers updated" list. That list is written in the same
+  transaction as the change, so it's exact even while other batches come and go: the renumbering tests
+  (P21, P60) now prove "+1" / "−1" from it, against their own second batch.
+- Reading the number from the API "for that batch" at assertion time can't be exact either: the read
+  and the page's render are two moments, and another worker can plan between them. So the loose number
+  is the comparison, and the exact checks are the relative ones.
+
+### `seedState()` before and after
+
+- **Before** (`schedule.ts:100`): per seed batch (no `[TEST-TEMP]` in the label), the label with a
+  trailing ` P\d+(\.\d+)?` stripped, plus the batch id; one line per vessel (`tank`), one per step
+  (`due`, `done`). Not compared: the batch's status or pencilled flag. **Not stripped: ` X\d+`**, so the
+  seed's pencilled Oktoberfest (`X1`) moving to `X4` failed the guard.
+- **After:** strips a trailing ` [PX]\d+(\.\d+)?`; adds one line per batch with its `status` and
+  `pencilled`. Compared: id, brand label without the number, status, pencilled, each vessel's tank, each
+  step's due and done day. Never a number.
+
+### Changes
+
+59 assertions in 18 spec files, plus `seedState()`. "Loose" below means `said`/`saying` with the batch
+interpolated: the brand, the letter (P or X), a part's `.n` and every other word stay exact; only the
+digits of a P- or X-number may differ. Paths under `rockcut-ui/tests/regression/production/`.
+
+| file:line | Before | After | Still proves |
+|---|---|---|---|
+| `schedule.ts:91–127` | — | `labelSource`, `said`, `saying`, `renumberings` | The helpers (above) |
+| `schedule.ts:138–152` `seedState()` | label minus ` P\d+`; vessels; steps | label minus ` [PX]\d+`; + status and pencilled per batch | The seed's state, tanks and days never change |
+| `batches.spec.ts:77–85` P21 | snack contains `${batch.label} planned.` and every "X Pa → Pb" from two `pNumbers()` reads around the plan | snack loose `${batch} planned. Batch numbers updated: `; the server's list: every entry +1 (P only), the test's own second batch (+30 days, new) named once, after the new number | Planning renumbers later batches by one and names them |
+| `batches.spec.ts:90` P21 | bar contains `${batch.label} · 20 bbl` | loose | The bar shows the batch with its P-number |
+| `batches.spec.ts:130` P23 | a = b − 1 (one read) | a < b | The first planned keeps the lower number (another batch on that day may come between) |
+| `batches.spec.ts:150` P30, `:222` P32 DEV, `:278` P32, `:289` P33 | snack with `${batch.label}` | loose | Same messages |
+| `batches.spec.ts:300, 348` P36, P40 | `taken` = any batch with a plain number | a seed one (`seedNumbered`) | The duplicate refusal names its batch (another worker's could be deleted meanwhile) |
+| `batches.spec.ts:312` P36 | `Brew day for ${a.label}` | loose | Same |
+| `batches.spec.ts:313, 328` P36, P37 | the input = `next_batch_number` read before the test | `suggested()`: the input = the API's value read just before or just after | The suggestion is the API's next number; a non-plain number doesn't change it |
+| `batches.spec.ts:373` P54 | flag message `toBe` with `${big.label}` | `toMatch` loose | Same message |
+| `batches.spec.ts:386–392` P60 | snack `${doomed.label} deleted.`; every batch's number from two `pNumbers()` reads (−1 if after the doomed one) | snack loose `… deleted. Batch numbers updated: `; the server's list: every entry −1, the test's own later batch named once; that batch still has a P-number | Delete renumbers the later batches by one |
+| `d47-qa-fixes.spec.ts:80` M2 | `taken` = any plain-number batch | a seed one | Same |
+| `d47-qa-fixes.spec.ts:241, 259` N7 | tooltip contains `b.label` | loose | The tooltip names the batch |
+| `d48-batch-changes.spec.ts:53, 75, 90, 138, 174, 203, 225` P65, P67, P68, P70, P74, P83, P84 | snacks with `${b.label}` (P83 also `${after.label}`) | loose | Same messages, brand change included |
+| `d48-fix-cycle-1.spec.ts:100` minor 1 | `${pn}.2 · the real number…`, `pn` read after the click | `/^P\d+\.2 · the real number…$/` | A planned part shows a P-number with its `.2` |
+| `d48-fix-cycle-1.spec.ts:152–153` | prompt groups contain `a.label`, `c.label` | loose | Each batch is named |
+| `d48-fix-cycle-2.spec.ts:66` | `… of ${planned.label} move to …` | loose | Same |
+| `d48-fix-cycle-3.spec.ts:182–185` | flag message `toEqual([message])` and the dialog contains it | `stringMatching` anchored, and `saying` | Same message |
+| `d48-fix-cycle-5.spec.ts:53, 56, 73` Y1 | `${b.label}`, `p.label`, `${p1.label} and ${p2.label}` | loose | The prompt and snack name the parent and parts |
+| `d48-fix-cycle-5.spec.ts:101` Y2 | `p_number` = the one read at the start | `/^P\d+$/` | Still planned with a P-number |
+| `d48-split-select.spec.ts:61, 62, 90` P75, P76 | snack/error with `${b.label}` and `${b.label}.1/.2` | loose | Same |
+| `d48-split-select.spec.ts:65` P75 | parts' labels = `${b.label}.1`, `.2` | `stringMatching` loose | The parts are `.1` and `.2` of their parent |
+| `d48-split-select.spec.ts:152–156` P82 | `pn` and the parts from two reads | parent and parts from one `schedule()` read | Planned parts carry the parent's P-number |
+| `d49-clean-not-sanitized.spec.ts:109` | `${b.label} fills …` | loose | Same |
+| `d49-pencilled.spec.ts:66, 75, 92, 141, 199, 215` P130–P134 | `${b.label}` etc. (X- and P-labels) | loose (X stays X, P stays P) | Same; P130's "+1 X" check on the server list kept |
+| `d49-task-list.spec.ts:91, 96` | `getByText(`${b.label} · Brew day`)` | loose | Shown, then hidden with the toggle |
+| `d50-brewhouse-device.spec.ts:150, 215` | board titles contain, snack | loose | Same |
+| `d56-gantt.spec.ts:41, 49` S16 | `other.label`; options `[a.label, b.label]` | loose | Same |
+| `d64-harvest.spec.ts:284` | `${planned.label} has yeast …` | loose | Same |
+| `flags-cips.spec.ts:52`, `gantt-outages.spec.ts:36`, `steps.spec.ts:67`, `tanks.spec.ts:100` | `${b.label}` / `batch.label` | loose (`steps`: `toContainEqual(stringMatching)`) | Same |
+
+Not changed: brewed labels (`#T…`, `#9…`; stable), and API-to-API comparisons from one read (for
+example P130's `b.label.endsWith(b.p_number)`). Outside `production`: `tasks/task-board-linked`,
+`ingredients/d64*` compare labels too, but their projects run alone (stages 2 and 3), so nothing
+renumbers under them.
+
+`impact.ts` `SHARED_STATE` (new outcome `reads`: changes nothing, reads a value other workers change):
+`d49-task-list` (b: turns brewer1's Show planned batches off for one test), `batches` P36–P39 (reads
+`next_batch_number`), `d49-pencilled` P131 (the Flags chip's global count; see the collision check).
+
+### Checks
+
+- **3× at production's 1 worker** (`pnpm e2e --repeat-each=3`): S1 (batches, d48-fix-cycle-1/2/3/5)
+  91/91; S2 (d47-qa-fixes, d48-batch-changes, d49-pencilled, d56-gantt, flags-cips) 91/91; S3
+  (d48-split-select, d50-brewhouse-device, steps, tanks) 103/103; S4 (d64-harvest, d49-task-list,
+  d49-clean-not-sanitized, gantt-outages) 76/76. 0 failed, 0 flaky.
+- **The rest of `production`** (`seedState()` changed under it) and `brewery/task-board-multi-assignee`
+  (chromium, uses `Made`), once: 34/34 and 88/88.
+- **Collision check:** a temporary edit to `schedule.ts` (never committed; `cmp` against the saved
+  files after): with `E2E_SHIFT=1`, every `schedule()` read is followed by one more planned and one
+  more pencilled `[TEST-TEMP]` batch brewed 250 days ago, so every P- and X-number the spec has just
+  read is one higher on the page: the 4-worker race, at 1 worker. Removed with the test's cleanup.
+  Files: batches, d48-batch-changes, d48-fix-cycle-1/2/4/5, d47-qa-fixes, d49-pencilled,
+  d48-split-select (60 tests).
+  - **Old specs + shifter: 10 failed**, all on a stale number: P21 (expected `Altruism P2 → P5`, got
+    `P3 → P4`), P36 (`… P2` / `… P4`), P60 (`P2 deleted` / `P3 deleted`), N7 (tooltip P3 / P4), P83
+    (`is now … P5` / `P4`), Y1 (P4 / P5), Y2 (`p_number`), P79–P82 (parts' `pn.1`), P131 (`X2 →` /
+    `X3 →`), P134 (`X2 is pencilled in` / `X3`).
+  - **New specs + shifter: 59 passed, 1 failed:** P131 line 101, the Flags chip's count against the
+    API's count of every flag (the shifter's batches add flags between the page's fetch and the read).
+    A global count, not a number; recorded in `SHARED_STATE` and left for G10.
+  - Afterwards, through the API (a throwaway reader spec, counts and labels only): 0 shifter brands or
+    batches. 2 `[TEST-TEMP]` batches and 5 brands remain, all made 19:47–20:15, during the G2 run before
+    Stop 5's first run (20:34): two brewed yeast batches (`#89…`, refused by delete) and their brands,
+    and recipes/ingredients brands. A reseed clears them.
+- **Grep** for `[PX]\d+` in production specs' code (comments, test titles and `describe`s excluded):
+  9 hits, all scenario IDs inside `[TEST-TEMP]` template names (`batches:401` and
+  `followups-4650:173` 'P109 split', `followups-4650:204` 'P111 partial', `lists:30/43` 'P11/P12
+  template', `d49-pencilled:154` 'P133 pre-brew', `templates:158/188/220` 'P15 ramp', 'P16 link',
+  'P17 package'). Format checks (`toMatch(/^P\d+$/)`) aren't literals and stay.
+- Lint: the 3 known errors. Both typechecks clean. Self-checks pass. `--list` 1,169.
+
 ---
 
 ## Implementation Details
@@ -386,6 +517,9 @@ helpers cost nothing measurable.
 - **Stop 4:** every `waitForTimeout` (34) replaced with the app's signal or `page.clock`; the drag helpers
   wait for the Gantt's lifted transform, the grid's scroll frame and dnd-kit's state; 4 pixel positions
   replaced; `settle.ts` `painted()`; two backdrop `data-testid`s; S9 in `SHARED_STATE`.
+- **Stop 5:** no stale batch numbers: `schedule.ts` `said`/`saying` (a label with its P-/X-number loose)
+  and `renumberings` (the server's renumber list) in 59 assertions of 18 production specs; `seedState()`
+  ignores X-numbers and compares status and pencilled; `SHARED_STATE` outcome `reads` and 3 entries.
 
 ### Files Created
 
@@ -431,16 +565,25 @@ helpers cost nothing measurable.
   wait for the app's own armed state instead (the Gantt's lifted element, dnd-kit's `aria-pressed`), so
   `grep waitForTimeout` finds nothing; `LONG_PRESS_MS` and the TouchSensor delay are named in comments,
   not imported (the e2e tsconfig doesn't include `src`).
+- **Stop 5:** the probe's failures weren't literal numbers (no spec types one) but labels read from the
+  API earlier in the test; the fix makes the number loose in those comparisons rather than re-reading it
+  from the API, which would race the page the same way. The renumbering tests (P21, P60) prove "+1" /
+  "−1" from the server's own list against a second batch of their own. P23 asserts "lower", not "one
+  lower".
 
 ---
 
 ## Follow-Up Items
 
-- [ ] Stop 4: `pwa-update/update_prompt.spec.ts` (page.clock in S173, S177 ×2, S189) is uncommitted until
+- [x] Stop 4: (committed in 6e38d14 after the lead's runs) `pwa-update/update_prompt.spec.ts` (page.clock in S173, S177 ×2, S189) is uncommitted until
   the lead's `PWA_UPDATE=1` run passes. S189's "no loop" check now uses `fastForward(5_000)`: a reload
   loop driven by a service-worker event rather than a page timer would need real time again.
 - [ ] Stop 4: remove the before-timing worktree when the lead says (`git worktree remove --force /private/tmp/claude-501/-Users-mgheiser-src-rockcut/f76b63d8-81b4-46a3-986e-ae7f6cc78240/scratchpad/before`;
   detached at `8d4b41d`, `node_modules`/`.playwright-auth`/`.env.test.local` symlinked).
+- [ ] Stop 5: G10 (the lead's 4-worker `production` probe), then a reseed (2 `[TEST-TEMP]` yeast
+  batches and 5 brands from the G2 run at 19:05 are still there).
+- [ ] D71: the collisions Stop 5 leaves (tank order, per-account view state, `d49-task-list`'s toggle,
+  P131's global flag count, P36's `next_batch_number`).
 - [ ] `pwwatch.sh` (local, `~/.config/herdr/`) updated by the lead for the runner's markers (Stop 1, G7).
 - [x] Stop 2: known flakes recorded in `impact.ts` `KNOWN_FLAKES` (Matt, 2026-12-03); `src/lib` split
   into shared and area files (Matt, 2026-12-03; spec decision 2 changed).
