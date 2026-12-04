@@ -74,7 +74,7 @@ feature branch dNN-slug ──PR──▶ develop ──release PR──▶ main
 The order (D44): this local gate → an **independent local QA** (360 px, a slow network, and two people on one record) → the DEV gate (§4: DEV Playwright plus a shorter DEV QA).
 
 - [ ] `cd rockcut_api && MIX_ENV=test mix test`: all green, **once per fix loop and twice at the final gate**. **Format only the files you changed.** Never repo-wide `mix format`, never `mix precommit`.
-- [ ] `cd rockcut-ui && npx tsc --noEmit -p tsconfig.app.json && pnpm exec vite build && pnpm lint`: no new lint errors.
+- [ ] `cd rockcut-ui && npx tsc --noEmit -p tsconfig.app.json && npx tsc --noEmit -p tsconfig.e2e.json && pnpm exec vite build && pnpm lint`: no new lint errors.
 - [ ] `cd rockcut-ui && node scripts/selector-log.mjs --check`: no unmarked rows in `tests/SELECTOR_LOG.md` (§6).
 - [ ] **Fix loops** run `cd rockcut-ui && pnpm e2e --changed`: the specs `tests/impact.ts` selects for the branch's changes, plus every `@smoke` test. Shared code (the `SHARED` list in `tests/impact.ts`) and any path no entry covers get the full suite.
 - [ ] **The final local gate** is one full `cd rockcut-ui && pnpm e2e`: green, **including the new spec(s)** from §6.
@@ -112,7 +112,7 @@ DEV is **shared**, so only one change is on it at a time.
 - **Budget: two fix cycles.** If the third run is still red, stop and post the evidence (spec, line, error, trace/screenshot) to Rick/Matt in conv 80 rather than guessing.
 
 ### DEV gate
-- [ ] Full Playwright suite green on DEV at the PR's SHA
+- [ ] Full Playwright suite green on DEV at the PR's SHA: **0 failed and 0 not run**. A flaky test (passed only on its retry) doesn't block, but it's listed in the verdict (step 7); a known flake that fails still fails.
 - [ ] Independent pass done; every gap either fixed (with a test) or filed as a backlog task and **accepted by Matt**
 - [ ] Verdict posted in the PR → **merge to `develop` with `--no-ff`**, then redeploy `develop` HEAD to DEV and release the claim
 
@@ -140,7 +140,7 @@ A human (Matt) decides *when*. The agent can prepare and run the commands on his
 
 D30's scaffold is the base: `tests/config/{test-env.ts,e2e-targets.json,targets.ts}`, `auth.setup.ts` (per-persona storageState via minted tokens), and `tests/smoke/`. Grow it like this:
 - **Layout:**
-  - `tests/smoke/`: fast, every run.
+  - `tests/smoke/`: the sign-in and role checks (`login.spec.ts`, the UI sign-in, which needs `SEED_PASSWORD`; `roles.spec.ts`, each role's nav and the DEV banner). **Smoke** itself is the `@smoke` tag across folders: 44 existing tests, one or more happy paths per area, run with `pnpm e2e --grep @smoke` (about 2 minutes locally) and added to every `pnpm e2e --changed` (`tests/RUNNING.md`).
   - `tests/regression/<module>/`, with modules `scheduler`, `timeoff`, `availability`, `messaging`, `notifications`, `admin`, `brewery`.
   - One spec file per persona-goal scenario group.
 - **Every spec declares its persona** with `test.use({ storageState: authFile('<key>') })`. It never logs in through the UI; only `smoke/login.spec.ts` uses the form.
