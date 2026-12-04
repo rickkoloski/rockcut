@@ -98,6 +98,10 @@ merged, and not before: its COMPLETE doc's Runs table cites run folders until th
 pnpm e2e --prune 14    # deletes run folders last written over 14 days ago; never the newest; runs nothing
 ```
 
+Whatever the number of days (even `--prune 0`), it never deletes the newest-named run folder, nor any
+folder with a file written in the last 24 hours: a run still going in another terminal keeps its folder.
+Its output names each folder kept for either reason.
+
 ### What a change needs: `pnpm e2e --changed` (D70)
 
 ```bash

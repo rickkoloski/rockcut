@@ -54,7 +54,8 @@
 // and anything that isn't a commit or a range.
 //
 // `--prune <days>` (alone) deletes e2e-results/<ts>/ run folders older than
-// that, never the newest.
+// that, never the newest-named one and never one written in the last 24 hours
+// (a run still going in another terminal keeps its folder).
 
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -577,16 +578,37 @@ async function selection({ changed, workingTree, dryRun, pass, filtered, filterT
   return { ...out, filters }
 }
 
-// `--prune <days>`: delete e2e-results/<ts>/ run folders last written more
-// than <days> days ago. The newest run is always kept.
+// `--prune <days>`: delete e2e-results/<ts>/ run folders last written (the
+// newest mtime of anything in them) more than <days> days ago. Always kept,
+// whatever <days> is: the newest-named run, and any folder written in the last
+// 24 hours (a run still going in another terminal, started before the newest).
+const PRUNE_RECENT_MS = 24 * 3600000
+
+function lastWritten(p) {
+  const st = statSync(p)
+  if (!st.isDirectory()) return st.mtimeMs
+  return readdirSync(p).reduce((m, n) => Math.max(m, lastWritten(path.join(p, n))), st.mtimeMs)
+}
+
 function prune(days) {
   const dir = path.join(ROOT, 'e2e-results')
   const runs = existsSync(dir) ? readdirSync(dir).filter((n) => /^\d{8}-\d{6}$/.test(n) && statSync(path.join(dir, n)).isDirectory()).sort() : []
-  const cutoff = Date.now() - days * 86400000
-  const gone = runs.slice(0, -1).filter((n) => statSync(path.join(dir, n)).mtimeMs < cutoff)
+  const now = Date.now()
+  const cutoff = now - days * 86400000
+  const newest = runs[runs.length - 1]
+  const gone = []
+  const recent = []
+  for (const n of runs.slice(0, -1)) {
+    const t = lastWritten(path.join(dir, n))
+    if (t >= cutoff) continue
+    if (t >= now - PRUNE_RECENT_MS) recent.push(n)
+    else gone.push(n)
+  }
   for (const n of gone) rmSync(path.join(dir, n), { recursive: true, force: true })
-  console.log(`e2e: pruned ${gone.length} run folder(s) older than ${days} day(s) from ${path.relative(ROOT, dir)}/; kept ${runs.length - gone.length} (the newest, ${runs[runs.length - 1] || 'none'}, always)`)
+  console.log(`e2e: pruned ${gone.length} run folder(s) older than ${days} day(s) from ${path.relative(ROOT, dir)}/; kept ${runs.length - gone.length}`)
   for (const n of gone) console.log(`  - ${n}`)
+  if (newest) console.log(`  kept ${newest}: the newest run, always`)
+  for (const n of recent) console.log(`  kept ${n}: written in the last 24 hours (it may be a run still going), always`)
   process.exit(0)
 }
 
