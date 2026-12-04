@@ -44,6 +44,7 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 18:32–18:56 | local | ac97a2e … 7fec369 | default | T (tanks), I1 ×2, IB at `--repeat-each=3` | 268 | 6 | 0 | 0 | 22 | 0 | — | Stop 4 reruns: tanks 19/19; I1 failed 6 again (DOM order), fixed once more, then 73/73; IB 109/109. |
 | 2026-12-03 18:57 | local | eb8013a + `update_prompt` (uncommitted) | 1 (project's own) | `PWA_UPDATE=1 pnpm e2e tests/pwa-update` | 11 | 0 | 0 | 0 | 2.2 | 0 | — | Stop 4, the lead's **pwa-update** check: S173, S177 (×2), and S189 now use `page.clock`. The project took 2.1 min; RUNNING.md says about 3½ min before. Stages 1–4 skipped (no tests). |
 | 2026-12-03 18:59 | local | eb8013a + `update_prompt` (uncommitted) | 1 (project's own) | the same with `--repeat-each=3` | 31 | 0 | 0 | 0 | 6.1 | 0 | — | Stop 4: pwa-update 3×, 0 flaky. |
+| 2026-12-03 19:05 | local | 6e38d14 | 4 (lanes 1 + 3 in stage 1) | all stages, unfiltered (**G2 after Stop 4**) | 1168 | 0 | 0 | 0 | 72.8 | 0 | — | After a fresh reseed. **All green.** 1.3 min faster than the G2 rerun (74.1), in line with spec §3.5's 1–2 min. +3.0 % against the old chained run's 70.7. Stages: 1 22.2 (lane a `production` 22.1, lane b 11.3), 2 18.7, 3 23.1, 4 8.7. The new drag waits held at full load; no color-mode clash. |
 
 ---
 
