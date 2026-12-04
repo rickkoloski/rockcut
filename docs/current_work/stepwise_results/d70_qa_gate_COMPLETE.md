@@ -54,6 +54,12 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 21:54 | local | same | default (4) | `pnpm e2e --grep @smoke` (**G4** 2) | 43 | 0 | 0 | 0 | 1.9 | 0 | — | Stop 6: the same; 0 flaky. |
 | 2026-12-03 21:58 | local | 7904077 + a made-up spec edit (restored) | default (4) | `pnpm e2e --changed HEAD`: `channel_urls` + smoke | 48 | 0 | 0 | 0 | 1.9 | 0 | — | Stop 6: smoke added as `file:line` through every stage; +1 skipped. |
 | 2026-12-03 22:27 | local | bd03f7b | 4 (lanes 1 + 3 in stage 1) | all stages, unfiltered (**final local full run, Stop 9**) | 1168 | 0 | 0 | 0 | 73.8 | 0 | — | After a fresh reseed; ended 23:41, before midnight. **All green**, 1 skipped as before. Stages: 1 23.0 (lane a `production` 23.0, lane b 12.2), 2 18.7, 3 23.3, 4 8.7. +4.4 % against the old chained run's 70.7 (inside 5 %); 1.0 min slower than the 19:05 run, from stage 1. No `timeoff` M5 or color-mode clash. |
+| 2026-12-04 00:34–00:44 | local | e0303e5 → 4a27fc4 (runner uncommitted at first) | — | `--dry-run` and refusals only (nothing run) | — | — | — | — | — | 0 | — | Stop 9 fix: `tests/regression/recipes --dry-run` 70 (was 785, gap 10); a typo filter `e2e: no tests match …` exit 1 (gap 12); `--changed <path>` and bad ranges refused by the runner (gap 11); `--changed --dry-run` takes an uncommitted `TanksPage.tsx` edit and an untracked spec (gap 5); `selector-log.mjs` → "no tests" (gap 6); a bad glob stops a plain run, `… matches no file` (gaps 7, 8). |
+| 2026-12-04 00:35 / 00:41 | local | runner uncommitted / 4a27fc4, + `const = ;` in `d65-fix-4.spec.ts` (restored) | default | `recipes/list.spec.ts` + the broken spec (QA's gap 1 repro) | 3 | 0 | 0 | 1 | 0.3 | 0 | — | Stop 9 **gap 1**: stage 3 `--list failed, exit 1` with the SyntaxError's `file:line` under Problems; stage 4 still ran; FAIL (exit 1). Was PASS (exit 0). |
+| 2026-12-04 00:35 / 00:41 | local | same | default | `tests/regression/ingredients` + `recipes/list.spec.ts` | 3 | 0 | 0 | 264 | 0.3 | 0 | — | Stop 9 **gap 1**: all 264 `ingredients` tests not run (263 recounted without the broken file + its 1); FAIL. |
+| 2026-12-04 00:35 / 00:41 | local | same, + a top-level `throw` outside `--list` (restored) | default | QA's gap 2 repro | 3 | 0 | 0 | 1 | 0.3 | 0 | — | Stop 9 **gap 2**: `(stage 3: Playwright exit 1, crashed: …)` and the row note `crashed, exit 1`; FAIL. |
+| 2026-12-04 00:36 / 00:42 | local | same / 4a27fc4 | default | `d56-gantt.spec.ts` + `recipes/list.spec.ts`, SIGINT to the process group 8 s into stage 1, three forms (plain, `\| tee`, `\| tee -i`) | 3 | 0 | 0 | 15 | — | 0 | — | Stop 9 **gaps 3, 4**: `summary.md` in all three within 1 s; no later-stage `--list` (4 list files: all, 0, 1a, 1b); `tee` loses the printed summary, `tee -i` keeps it; 0 Playwright processes left. Each run: setup passed, 3 + 2 not run, `interrupted`. |
+| 2026-12-04 00:43 | local | 4a27fc4 | default (4) | `pnpm e2e --grep @smoke` | 44 | 0 | 0 | 0 | 1.9 | 0 | — | Stop 9 fix, the brief's smoke run: +1 skipped (DEV banner), setup 1. Stages 0.0 / 0.8 (a 0.4, b 0.8) / 0.4 / 0.3 / 0.4. |
 
 ---
 
@@ -692,6 +698,30 @@ Both typechecks clean; the `impact.ts` self-checks pass; `--list` 1,169; `select
 exit 0. No Playwright run (no spec changed).
 
 ---
+
+## Stop 9 fix cycle: local QA gaps 1–15
+
+QA's report: `~/src/rockcut-d70-qa/d70_local_qa_report.md` (verdict FAIL: gap 1 must-fix). Matt: fix all 15.
+
+| Gap | Fix | Where |
+|---|---|---|
+| 1 (must) | A lane's `--list` that fails (a load error; `No tests found.` is an empty lane, as before) counts its projects as **not run**: recounted by listing the lane's other files (`testMatch`/`testIgnore` from the list JSON's config) plus the broken file's own `test(` calls. The errors go under Problems, later stages still run, exit 1. | `e2e.mjs` |
+| 2 | Run-time crash: `(stage n: Playwright exit n, crashed: …)` and `crashed, exit n` in the note. | `e2e.mjs` |
+| 3 | `summary.md` before printing; EPIPE on stdout/stderr ignored. Watch form `tee -i` in RUNNING.md, workflow §3, the spec and plan. | `e2e.mjs`, docs |
+| 4 | After Ctrl-C, later stages aren't listed; their counts come from the up-front list. | `e2e.mjs` |
+| 5 | `--changed` with no range: `develop...HEAD` + `git diff --name-only HEAD` + untracked; a named range is exactly that range; the CHANGED and SELECTION lines say which. | `e2e-select.mjs`, `e2e.mjs` |
+| 6 | `selector-log.mjs` in `NO_TESTS`; a scan of all 1,789 tracked paths finds none uncovered. | `impact.ts` |
+| 7 | `<where>: <glob> matches no file`. | `impact.ts` |
+| 8 | The self-check runs on every `pnpm e2e`. | `e2e.mjs` |
+| 9 | The two rows QA named, and the same mix-up elsewhere: 26 css rows had their `.first()`/`.nth()`'s position reason, 17 position rows had their selector's reason, 4 position steps were stand-ins with their selector; 4 history notes fixed. 140 stand-in, 508 intentional. | `SELECTOR_LOG.md` |
+| 10 | One up-front `--list --no-deps` with the run's filters: the dry run counts what the stages run. | `e2e.mjs` |
+| 11 | `--changed <x>` checks x is a commit or range (`git rev-parse --verify`); a path gets the runner's refusal. | `e2e.mjs` |
+| 12 | A filter or `--grep` that matches no test: `e2e: no tests match <filter>`, exit 1 (a `--changed` docs-only selection still exits 0). | `e2e.mjs` |
+| 13 | Projects table: every project, its files, its stage and lane, plain Playwright's `dependencies` as a column; `STAGES` named as the source. | RUNNING.md |
+| 14 | Output section: the self-check and up-front list, WARNING, the `(…)` lines, Problems, every note value, PASS, the files, Ctrl-C. | RUNNING.md |
+| 15 | `pnpm e2e --prune <days>` (alone): deletes `<ts>` run folders last written over that many days ago, never the newest. Prune after merge. | `e2e.mjs`, RUNNING.md |
+
+Checks at 4a27fc4: both type checks clean; `pnpm lint` 626 problems (the 3 known `react-hooks` errors, 623 warnings); `selector-log --check` 0 unmarked; smoke 44 passed (Runs).
 
 ## Implementation Details
 
