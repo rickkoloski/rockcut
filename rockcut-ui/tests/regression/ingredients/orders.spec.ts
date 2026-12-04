@@ -155,7 +155,7 @@ test('PO4: Receive short and split: 8 of 10, 5 into the previous lot and 3 into 
   expect(Number(made.on_hand)).toBe(3 * SACK)
 })
 
-test('PO5: first delivery: the line starts on New lot # with the standard specs under Specs; the lot gets them', async ({ page }) => {
+test('PO5: first delivery: the line starts on New lot # with the standard specs under Specs; the lot gets them', { tag: '@smoke' }, async ({ page }) => {
   const { product, supplier, offer } = await makePurchasing('PO5')
   const order = await makeOrder(supplier.id, [{ offerId: offer.id, packs: 2 }])
   const number = tempTag('PO5')

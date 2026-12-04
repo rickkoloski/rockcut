@@ -69,7 +69,7 @@ test.describe('barMgr in the Scheduler', () => {
     expect(recent.filter((n) => `${n.title} ${n.body ?? ''}`.includes(tag) || n.event.includes('schedule_event'))).toEqual([])
   })
 
-  test('S2: Publish week publishes shifts and events together', async ({ page }) => {
+  test('S2: Publish week publishes shifts and events together', { tag: '@smoke' }, async ({ page }) => {
     tag = tempTag('S2 both')
     week = weekMonday(4)
     const api = await apiAs('barMgr')

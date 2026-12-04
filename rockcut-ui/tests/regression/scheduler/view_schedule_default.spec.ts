@@ -46,7 +46,7 @@ async function expectDefaultRange(page: Page) {
 test.describe('brewer1', () => {
   test.use({ storageState: authFile('brewer1') })
 
-  test('S179: opens on today through today + 6; only those days listed', async ({ page }) => {
+  test('S179: opens on today through today + 6; only those days listed', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/schedule')
     await expectDefaultRange(page)
     await expect(shift(page, 'first')).toBeVisible()
@@ -77,7 +77,7 @@ test.describe('brewer1', () => {
 test.describe('S182: taproomDevice', () => {
   test.use({ storageState: authFile('taproomDevice') })
 
-  test('same 7-day default', async ({ page }) => {
+  test('same 7-day default', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/schedule')
     await expect(page.getByTestId('device-chip')).toBeVisible()
     await expectDefaultRange(page)

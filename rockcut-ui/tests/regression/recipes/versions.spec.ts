@@ -82,7 +82,7 @@ test('a draft copied from a draft has its lines; two drafts can’t share a name
   await expect(page.getByTestId('recipe-bar-error')).toHaveText('This recipe already has a draft with that name')
 })
 
-test('version 1.0 opens read-only and offers Show Brew Log; a draft shows its name', async ({ page }) => {
+test('version 1.0 opens read-only and offers Show Brew Log; a draft shows its name', { tag: '@smoke' }, async ({ page }) => {
   await openRecipe(page, A)
   await expect(label(page)).toHaveText('Version 1.0')
   await expect(page.locator('[data-testid^="grid-grist-handle-"]')).toHaveCount(0)

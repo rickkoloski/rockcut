@@ -15,7 +15,7 @@ test.describe('brewer1', () => {
   // D56 decisions 18, 19: the open tanks are on brewer1's account; none left behind.
   test.afterEach(() => resetGanttView())
 
-  test('P20: tank rows in display order then Unassigned; today line; 6 weeks; every status line', async ({ page }) => {
+  test('P20: tank rows in display order then Unassigned; today line; 6 weeks; every status line', { tag: '@smoke' }, async ({ page }) => {
     await openGantt(page)
     const active = (await tanks()).filter((t) => !t.retired_at)
     const rows = page.locator('[data-testid^="gantt-row-"]')

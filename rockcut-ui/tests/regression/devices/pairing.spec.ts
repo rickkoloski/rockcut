@@ -20,7 +20,7 @@ test.afterEach(async () => {
 test.describe('barMgr (manager of the home department)', () => {
   test.use({ storageState: authFile('barMgr') })
 
-  test('S2: pairs a tablet from Shared devices; it signs in and shows last seen', async ({ page, browser }) => {
+  test('S2: pairs a tablet from Shared devices; it signs in and shows last seen', { tag: '@smoke' }, async ({ page, browser }) => {
     tag = tempTag('S2 tablets')
     const device = await createDevice(await apiAs('owner'), tag)
 

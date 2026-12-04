@@ -11,7 +11,7 @@ test.use({ storageState: authFile('brewer2') })
 test.beforeEach(async () => setQuantityDisplay('brewer2', 'packs'))
 test.afterAll(cleanupIngredients)
 
-test('L1: a lot with an opening amount of 12 sacks; extract shows the standard; a changed moisture is marked on the lot only', async ({ page }) => {
+test('L1: a lot with an opening amount of 12 sacks; extract shows the standard; a changed moisture is marked on the lot only', { tag: '@smoke' }, async ({ page }) => {
   const product = await makeProduct('L1 lot', 'brewer2')
   const number = tempTag('L1')
   await page.goto(`/ingredients/products/${product.id}`)

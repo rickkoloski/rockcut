@@ -31,7 +31,7 @@ test.afterEach(async () => {
   await cleanupIdeas()
 })
 
-test('O3: Tasks → Owners; ticks a task and moves one to tomorrow; no History or Edit Daily items', async ({ page }) => {
+test('O3: Tasks → Owners; ticks a task and moves one to tomorrow; no History or Edit Daily items', { tag: '@smoke' }, async ({ page }) => {
   const today = denverToday()
   const tomorrow = addDays(today, 1)
   const tick = await ownersTask('owner', 'O3 Sign lease')
@@ -69,7 +69,7 @@ test('O3: Tasks → Owners; ticks a task and moves one to tomorrow; no History o
   expect(await status('owner', 'GET', `/api/boards/${OWNERS}/tasks/history`)).toBe(200)
 })
 
-test('O4: Boards → Owners; adds a card; a card the owner locked is refused with the owners wording', async ({ page }) => {
+test('O4: Boards → Owners; adds a card; a card the owner locked is refused with the owners wording', { tag: '@smoke' }, async ({ page }) => {
   const list = await tempList('owner', OWNERS, 'O4')
   const locked = await tempCard('owner', OWNERS, list.id, 'O4 Locked')
   expect((await (await apiAs('owner')).post(`/api/idea_boards/${OWNERS}/cards/${locked.id}/lock`)).status()).toBe(200)

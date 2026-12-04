@@ -25,7 +25,7 @@ async function taproomEvent(status: 'draft' | 'published', day: string, notes = 
 test.describe('bartender1 (employee)', () => {
   test.use({ storageState: authFile('bartender1') })
 
-  test('S4: sees a published event read-only, with its notes', async ({ page }) => {
+  test('S4: sees a published event read-only, with its notes', { tag: '@smoke' }, async ({ page }) => {
     tag = tempTag('S4 party')
     week = weekMonday(7)
     const e = await taproomEvent('published', addDays(week, 2))

@@ -151,7 +151,7 @@ test.describe('the brewhouse tablet', () => {
     }
   })
 
-  test('S44: add a task, 5 idle minutes, the second add asks again', async ({ page }) => {
+  test('S44: add a task, 5 idle minutes, the second add asks again', { tag: '@smoke' }, async ({ page }) => {
     const today = denverToday()
     await page.clock.install()
     await page.goto('/tasks/brewery')

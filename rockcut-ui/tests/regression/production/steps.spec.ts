@@ -28,7 +28,7 @@ async function ale(label: string, brewOffset: number, brewed = false): Promise<S
 
 const dot = (page: Page, id: number) => page.getByTestId(`gantt-step-${id}`)
 
-test('P25: drag FDH 2 days later: "Move all following steps" by default, listing them; Apply moves them all', async ({ page }) => {
+test('P25: drag FDH 2 days later: "Move all following steps" by default, listing them; Apply moves them all', { tag: '@smoke' }, async ({ page }) => {
   const b = await ale('Galactic', 1)
   const fdh = stepOf(b, 'FDH')
   await openGantt(page)
@@ -93,7 +93,7 @@ test('P29: a date changed in the batch dialog runs the same prompt; the dialog s
   await expect(page.getByTestId(`batch-step-date-${fdh.id}`)).toHaveValue(addDays(fdh.due_on, 1))
 })
 
-test('P34: checking off "Set temp - 58°" due today sets the tank’s temperature', async ({ page }) => {
+test('P34: checking off "Set temp - 58°" due today sets the tank’s temperature', { tag: '@smoke' }, async ({ page }) => {
   const b = await ale('Crusher', -18, true)
   const tankId = b.vessels[0].tank_id!
   const setTemp = stepOf(b, 'Set temp - 58°')

@@ -25,7 +25,7 @@ const copy = async (page: Page, from: string, label: string) => {
 const GRAIN = '[SEED] Sample 2-Row'
 const amount = (page: Page, section: string, name: string) => row(page, section, name).locator('[data-testid$="-amount-shown"]')
 
-test('55 x 1.5 in a grain line, Tab: 82.5 shows and OG changes; after a reload 82.5 stays and the cell shows 55 x 1.5 when entered', async ({ page }) => {
+test('55 x 1.5 in a grain line, Tab: 82.5 shows and OG changes; after a reload 82.5 stays and the cell shows 55 x 1.5 when entered', { tag: '@smoke' }, async ({ page }) => {
   await copy(page, A, 'E1 math')
   const og = await summary(page, 'og').textContent()
   await typeAmount(page, 'grist', GRAIN, '55 x 1.5', 'Tab')

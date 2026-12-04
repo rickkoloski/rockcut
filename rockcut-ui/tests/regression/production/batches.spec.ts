@@ -141,7 +141,7 @@ test('P23, P24: the first planned keeps the lower P-number; a two-day brew', asy
   await expect(page.getByTestId(`gantt-step-${second.id}`)).toHaveAttribute('aria-label', /^Brew day - 2 of 2 ·/)
 })
 
-test('P30: drag a planned bar 3 days later: every step moves, no prompt; Undo', async ({ page }) => {
+test('P30: drag a planned bar 3 days later: every step moves, no prompt; Undo', { tag: '@smoke' }, async ({ page }) => {
   const brand = await made.brand('Galactic')
   const tank = await made.tank('FV2')
   const batch = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 2), tank_ids: [tank.id] })

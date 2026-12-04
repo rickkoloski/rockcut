@@ -51,7 +51,7 @@ const steps = (page: Page) =>
 test.describe('brewer1', () => {
   test.use({ storageState: authFile('brewer1') })
 
-  test('from [SEED] A, Show Brew Log: one Letter page; the steps and targets as §7; turn 2 says Turn 2; the draft prints its name and "based on 1.0"', async ({ page: editor }, info) => {
+  test('from [SEED] A, Show Brew Log: one Letter page; the steps and targets as §7; turn 2 says Turn 2; the draft prints its name and "based on 1.0"', { tag: '@smoke' }, async ({ page: editor }, info) => {
     await openRecipe(editor, A)
     // Stop 7 gap 1: in its own tab.
     const page = await showBrewLog(editor)

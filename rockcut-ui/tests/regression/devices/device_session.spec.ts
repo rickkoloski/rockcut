@@ -21,7 +21,7 @@ test.afterEach(async () => {
   week = ''
 })
 
-test('S6: the tablet’s nav and app bar', async ({ page }) => {
+test('S6: the tablet’s nav and app bar', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTestId('device-chip')).toContainText('Shared device · Taproom')
   // D54: no "Sign in as me".

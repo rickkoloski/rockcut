@@ -135,7 +135,7 @@ test.describe('brewer1', () => {
     await expect(page.getByTestId(`offer-row-${offer.id}`)).toContainText('$15.0000')
   })
 
-  test('H4: Used in brewing, 6.5 lb Oldest first across two lots; Total reads 37.5 lb', async ({ page }) => {
+  test('H4: Used in brewing, 6.5 lb Oldest first across two lots; Total reads 37.5 lb', { tag: '@smoke' }, async ({ page }) => {
     const product = await makeHopProduct('H4')
     const older = await makeHopLot(product, '4', 30)
     const newer = await makeHopLot(product, '40', 3)

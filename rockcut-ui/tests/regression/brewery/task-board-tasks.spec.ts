@@ -40,7 +40,7 @@ async function openMenu(page: Page, id: number, where: string) {
   await expect(page.getByTestId('task-menu')).toBeVisible()
 }
 
-test('S6: + Add a task on today adds it at the bottom, unassigned, and it persists', async ({ page }) => {
+test('S6: + Add a task on today adds it at the bottom, unassigned, and it persists', { tag: '@smoke' }, async ({ page }) => {
   const title = tempTag('S6 Package FV6')
   const today = denverToday()
   await openBoard(page)
@@ -100,7 +100,7 @@ test.describe('as brewer2', () => {
     expect(notes.filter((n) => n.inserted_at >= since.slice(0, 19) && `${n.title} ${n.body ?? ''}`.includes(title))).toEqual([])
   })
 
-  test('S8: checking a task on today asks nothing; it shows struck through with ✓ Riley; unchecking clears it', async ({ page }) => {
+  test('S8: checking a task on today asks nothing; it shows struck through with ✓ Riley; unchecking clears it', { tag: '@smoke' }, async ({ page }) => {
     const title = tempTag('S8 Package FV6')
     const today = denverToday()
     const task = await createTask(await apiAs('brewer2'), { title, due_on: today })
@@ -144,7 +144,7 @@ test.describe('as brewer2', () => {
   })
 })
 
-test('S9a: the menu offers Add notes; it opens the dialog in Notes, and then the card has a notes icon and Edit notes', async ({ page }) => {
+test('S9a: the menu offers Add notes; it opens the dialog in Notes, and then the card has a notes icon and Edit notes', { tag: '@smoke' }, async ({ page }) => {
   const title = tempTag('S9a Keg Wash')
   const today = denverToday()
   const task = await createTask(await apiAs('brewer1'), { title, due_on: today })
