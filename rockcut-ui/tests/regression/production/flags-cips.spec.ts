@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs, succeeds } from './helpers'
-import { addDays, addProcess, batchOf, dragBy, Made, openGantt, schedule, snack, stepOf, today, undo } from './schedule'
+import { addDays, addProcess, batchOf, dragBy, Made, openGantt, saying, schedule, snack, stepOf, today, undo } from './schedule'
 
 // D47 §3.9 flags and sign-off, §3.10 standalone CIPs, and two people at
 // once: P52, P55–P59, P61.
@@ -49,7 +49,7 @@ test('P55–P57: sign off "No tank assigned" with a note; moving the batch reope
   const chipBefore = await page.getByTestId('gantt-flags').textContent()
   await page.getByTestId('gantt-flags').click()
   const row = page.getByTestId(`flag-${key}`)
-  await expect(row).toContainText(`${b.label} has no tank and fills`)
+  await expect(row).toContainText(saying`${b} has no tank and fills`)
   await row.getByTestId('flag-note').fill('Tank decided on brew morning.')
   await row.getByTestId('flag-ok').click()
   await expect(row.getByTestId('flag-signed-by')).toHaveText(/^Signed off by Jake Brewer · .* · “Tank decided on brew morning\.”$/)

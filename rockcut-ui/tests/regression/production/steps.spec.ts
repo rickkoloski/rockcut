@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { addDays, batchOf, dragBy, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, batchOf, dragBy, Made, openGantt, said, schedule, snack, stepOf, today, type SBatch } from './schedule'
 import { resetGanttView } from './d56'
 
 // D47 §3.5/§3.7 moving and checking off steps, and the step dialog: P25–P29,
@@ -64,7 +64,7 @@ test('P26: "Move only FDH" past the ramp warns; after Apply the "Steps out of or
   expect((await moved).status()).toBe(200)
   await expect(snack(page)).toContainText('FDH moved 6 days later')
   const flags = (await schedule()).flags.filter((f) => f.kind === 'out_of_order' && f.batch_ids.includes(b.id))
-  expect(flags.map((f) => f.message)).toContain(`${b.label}: Set temp - 58° is before FDH, the step it follows.`)
+  expect(flags.map((f) => f.message)).toContainEqual(expect.stringMatching(said`${b}: Set temp - 58° is before FDH, the step it follows.`))
   expect(stepOf(await batchOf(b.id), 'Set temp - 58°').due_on).toBe(stepOf(b, 'Set temp - 58°').due_on)
 })
 

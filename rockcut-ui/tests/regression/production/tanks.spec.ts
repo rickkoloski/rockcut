@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { activeTankIds, createTank, openBreweryNav, retireTanks, shortTag, tanks } from './helpers'
-import { addDays, Made, today } from './schedule'
+import { addDays, Made, said, today } from './schedule'
 import { settingsItem } from '../settingsMenu'
 
 const madeSchedule = new Made()
@@ -97,7 +97,7 @@ test.describe('as brewer1', () => {
     await page.goto('/brewery/production/tanks')
     await page.getByTestId(`tank-retire-${tank.id}`).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Retire' }).click()
-    await expect(page.getByTestId('tanks-error')).toHaveText(`Unfinished steps are planned in this tank: ${batch.label}. Move them first.`)
+    await expect(page.getByTestId('tanks-error')).toHaveText(said`Unfinished steps are planned in this tank: ${batch}. Move them first.`)
     await expect(page.getByTestId(`tank-name-${tank.id}`)).toBeVisible()
     // The batch goes first, then the tank can be retired (afterAll).
     await madeSchedule.cleanup()

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, apiAs } from './helpers'
-import { batchOf, Made, openGantt, snack, stepOf, today, type SBatch } from './schedule'
+import { batchOf, Made, openGantt, said, snack, stepOf, today, type SBatch } from './schedule'
 import { pickSetting } from '../settingsMenu'
 import { resetGanttView } from './d56'
 
@@ -38,7 +38,7 @@ test('S16: two batches in FV3; expand it and pick one in "Label by": its rows by
     await expect(p.getByTestId(`gantt-label-by-${tank.id}`)).toHaveValue(String(named.id))
     await expect(p.getByTestId(`gantt-step-row-${namedStep}`)).toBeVisible()
     await expect(p.getByTestId(`gantt-step-batch-${namedStep}`)).toHaveCount(0)
-    await expect(p.getByTestId(`gantt-step-batch-${otherStep}`)).toHaveText(other.label)
+    await expect(p.getByTestId(`gantt-step-batch-${otherStep}`)).toHaveText(said`${other}`)
   }
 
   await openGantt(page)
@@ -46,7 +46,7 @@ test('S16: two batches in FV3; expand it and pick one in "Label by": its rows by
   await page.getByTestId(`gantt-caret-${tank.id}`).click()
   await saved
   const picker = page.getByTestId(`gantt-label-by-${tank.id}`)
-  await expect(picker.locator('option')).toHaveText([a.label, b.label])
+  await expect(picker.locator('option')).toHaveText([said`${a}`, said`${b}`])
   saved = viewSaved(page)
   await picker.selectOption(String(b.id))
   await saved
