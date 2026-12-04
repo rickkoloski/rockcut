@@ -39,6 +39,9 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 13:20 | local | 0498d4f + Stop 3 (uncommitted) | 1 | `owners` O2 alone (`-g "O2:"`) | 1 | 0 | 0 | 0 | 0.3 | 0 | — | Stop 3: O2 after its restore moved to `afterEach`; 17.1 s. |
 | 2026-12-03 13:26 | local | 0498d4f + Stop 3 (uncommitted) | default | `pnpm e2e`, `E2E_RETRIES=1`, throwaway `g5.spec.ts` | 1 | 1 | 1 | 0 | 0.1 | 1 | — | Stop 3 **G5 (local)**: "fails on attempt 0" is flaky (JSON `0:failed, 1:passed`), with `known flake: timing` from a temporary KNOWN_FLAKES line; "fails both" is failed (`0:failed, 1:failed`); 0 not run; exit 1. Spec deleted, `impact.ts` restored (`cmp`). |
 | 2026-12-03 13:30 | local | 0498d4f + Stop 3 (uncommitted) | 1 | O2 (`owners`) and d63-stop-3 "the equation, the slurry density…" (`ingredients`), `E2E_RETRIES=1` | 0 | 0 | 2 | 0 | — | 2 | — | Stop 3 **G6 (local)**: each made to fail on attempt 0 after its shared change (office1 in Owners; Brewery settings changed), local edits restored (`cmp`). Both flaky; O2's retry starts by asserting office1 is Office-only (passed: restored by `afterEach`). office1's memberships and the Brewery settings read through the API (throwaway reader spec, breweryMgr and owner) are the same after the run as before it. |
+| 2026-12-03 13:42–14:03 | local (worktree at `8d4b41d`) | 8d4b41d | default | 8 groups (P1–P4, R7, I1, C, B), 1 pass each | 229 | 8 | 0 | 0 | 21 | 0 | — | Stop 4 **before times**. The 8 failures are the setup stage, once per run (the worktree's `mix` has no deps; the existing auth files were used). |
+| 2026-12-03 14:03–15:09 | local | 9a9f2f8 and earlier (Stop 4, uncommitted then) | default | groups P1–P4, C, B, I1, I2, R7 at `--repeat-each=3` | 738 | 9 | 0 | 0 | 64 | 0 | — | Stop 4: 9 failures were my own signals (tanks P2 ×3, d63-stop-2 2 tests ×3); fixed. IB not started (15:00 stop). |
+| 2026-12-03 18:32–18:56 | local | ac97a2e … 7fec369 | default | T (tanks), I1 ×2, IB at `--repeat-each=3` | 268 | 6 | 0 | 0 | 22 | 0 | — | Stop 4 reruns: tanks 19/19; I1 failed 6 again (DOM order), fixed once more, then 73/73; IB 109/109. |
 
 ---
 
@@ -234,6 +237,126 @@ self-check fails if one names a spec that isn't there.
 
 ---
 
+## Fixed waits, pixel positions, drag pauses, page.clock (Stop 4, spec §3.4, §3.5)
+
+**Count:** `grep -rn waitForTimeout rockcut-ui/tests`: **34 before** (19 files, as the plan listed), **0 after**.
+No pause was kept: even the long-press holds wait for the app's own signal (the Gantt lifts the armed
+element; dnd-kit sets `aria-pressed`), and the app constants they stand in for are named in comments.
+The `pwa-update` edits (page.clock in S173, S177 ×2, S189) are in the working tree, not committed: the
+lead runs `pwa-update` (`PWA_UPDATE=1`).
+
+**Change log** (every fixed wait, drag pause and pixel position; file:line as before the change):
+
+| Where | Before | After |
+|---|---|---|
+| `production/device.ts:61` `longPress` | `waitForTimeout(650)` hold | Held until the Gantt arms the drag: the dot is lifted (`opacity: 0.9`, GanttGrid `lifted`). The app's `LONG_PRESS_MS` (450, `Gantt/useTimelineDrag.ts`) is named in the comment; not imported (the e2e tsconfig doesn't include `src`, and the module imports React). |
+| `production/device.ts:76` `touchDragBy` | `waitForTimeout(650)` hold | Same: held until armed. |
+| `production/device.ts:79` `touchDragBy` | `waitForTimeout(100)` before letting go | `expect.poll` until the lifted element's transform shows the snapped days (`liftedX`). |
+| `production/schedule.ts:261` `dragBy` | `waitForTimeout(100)` before letting go | `expect.poll` on `liftedX(el)` / px = the days (new `liftedX` helper: the `translate(snap(dx) × dayPx)` the Gantt draws). |
+| `production/schedule.ts:308` `followToLane` | `waitForTimeout(40)` per step, up to 200 | `nextScroll`: waits for the grid's next auto-scroll frame (scrollTop/Left change, at most 1 s), then looks at the lane again. `dragToLane`'s `tick` (page.clock) path unchanged. |
+| `production/d47-qa-fixes.spec.ts:47` | `waitForTimeout(300)` after typing a date | `expect(input).toHaveValue(target)` (every keystroke in), `painted`, then no prompt and no move request. |
+| `production/d47-qa-fixes.spec.ts:246` | `waitForTimeout(300)` after a drag back to its start | The drag hint is gone, `painted`, then nothing opened. |
+| `production/d47-qa-fixes.spec.ts:290` | `waitForTimeout(200)` after the 61 s refetch | The refetched tank's row (`gantt-lane-<id>`) is in the grid behind the open menu. |
+| `production/batches.spec.ts:251` | `waitForTimeout(300)` after a double-click on Apply | `painted`. |
+| `production/tanks.spec.ts:132` | `waitForTimeout(150)` before the drop | dnd-kit has made room: the top row's sortable wrapper is shifted down (`translateY > 0`) before `mouse.up`. (First try waited for the DOM order, which dnd-kit changes only on the drop: failed 3/3, fixed.) |
+| `production/d48-fix-cycle-1.spec.ts:90` | `waitForTimeout(600)` for `CLICK_THROUGH_MS` (500) to pass | The bar is clicked more than `CLICK_THROUGH_PX` (6) from where Close was pressed, so the guard can't apply; asserted. |
+| `production/d56-gantt.spec.ts:102` | `waitForTimeout(7000)` | `page.clock.install()` before `openGantt`, `fastForward(7_000)`. |
+| `production/d49-undo-retry.spec.ts:70` | `waitForTimeout(7_000)` | Same. |
+| `ingredients/d63-stop-2.spec.ts:159` touch | `waitForTimeout(400)` hold | Held until dnd-kit picks it up (`aria-pressed="true"` on the list's own handle; TouchSensor delay 250 ms in `SortableLists.tsx`). |
+| `ingredients/d63-stop-2.spec.ts:161` touch | `waitForTimeout(100)` before letting go | `expect.poll` until `onto` is shifted down to make room (`shiftedBy`, its sortable wrapper's `translateY`). |
+| `ingredients/d63-stop-2.spec.ts:224, 226` keyboard | `waitForTimeout(100)`, `(250)` | Picked up (`aria-pressed` on the list's own handle: `.first()`, as the drag overlay draws a second one), then `a` shifted down to make room, then Space. (First tries: strict mode on the overlay's handle, then the DOM order: failed 3/3 each, fixed.) |
+| `ingredients/d63-stop-2.spec.ts:490` | 4 s of sampling every 50 ms | A MutationObserver records every order shown from that point; the test waits for both held saves' answers (`answers` = 2) and `painted`, then reads the record. |
+| `ingredients/d62-fix-cycle-2.spec.ts:40` | `waitForTimeout(600)` | The new list's option is visible, then the menu is still open (`aria-expanded`, listbox visible). |
+| `ingredients/d64.spec.ts:63` `refusedBeforeSending` | `waitForTimeout(300)` | The browser's `invalid` event on the empty required field (FormDialog is a `<form>`): the submit was stopped. |
+| `ingredients/d65.spec.ts:222` | `waitForTimeout(500)` | The `/api/ingredients` answer and `painted`: the moment "No products" would show. |
+| `recipes/stop7.spec.ts:660, 663` | `waitForTimeout(6_000)`, `(5_000)` | `page.clock.install()` before the reload; `fastForward(6_000)`, `(5_000)` (each removal's own 10 s Undo). |
+| `recipes/stop9.spec.ts:105` | a loop with `waitForTimeout(100)` | `expect.poll` releasing the held saves until 3 are sent. |
+| `tasks/task-board-d56.spec.ts:69` | `waitForTimeout(300)` before `loads.me` is 0 | No pause: a read here would also make the later `loads.me` of 1 fail. |
+| `tasks/task-board-d56.spec.ts:83` | `waitForTimeout(500)` after the failed /api/me | The 500 answer (`waitForResponse`), then one MessageChannel task (after React's render; page.clock is installed, so no frames). |
+| `ideas/list-drag.spec.ts:65` | `waitForTimeout(500)` | `painted`, then the server order. |
+| `ideas/boards-scenarios.spec.ts:598` | `waitForTimeout(800)` | The menu is gone (`idea-list-menu-items-<id>` count 0), then the input is still focused. |
+| `ui/theme.spec.ts:146` | `waitForTimeout(800)` | The message is visible first, then Escape and a click. |
+| `devices/stray_401.spec.ts` gap 2 | real time: 2 × `expect.poll`/`waitForResponse` up to 25 s, `setTimeout(90_000)` | `page.clock.install()`, `fastForward(10_000)` for each recheck; default timeout. |
+| `pwa-update/update_prompt.spec.ts:88` S173 | `waitForTimeout(12_000)` | `page.clock.install()` before `openOnA`; `fastForward(12_000)` (past `TABLET_RELOAD_DELAY_MS`). |
+| `pwa-update/update_prompt.spec.ts:134` S177 | `waitForTimeout(15_000)`; then a 45 s poll | `fastForward(15_000)`; after Escape `fastForward(30_000)` (`TABLET_RECHECK_MS`), then a 15 s poll. |
+| `pwa-update/update_prompt.spec.ts:164` S177 acting | `waitForTimeout(15_000)`; then a 45 s poll | Same. |
+| `pwa-update/update_prompt.spec.ts:189, 196` S189 | `waitForTimeout(5_000)`, `(3_000)` | `page.clock.install()` before `goto`; `fastForward(5_000)`, `(3_000)` (the page's reload fallback timer). |
+| **Pixel** `settingsMenu.ts:44` | `page.mouse.click(2, 2)` | `settings-menu-backdrop` (new `data-testid`) clicked at its own (2, 2). |
+| **Pixel** `ui/theme.spec.ts:148` | `page.mouse.click(5, 400)` | `getByRole('main').click({ position: { x: 4, y: 4 } })`: the page's own margin. |
+| **Pixel** `brewery/task-board-d52.spec.ts:70` | `page.mouse.move(0, 0)` | `getByRole('main').hover({ position: { x: 4, y: 4 } })`. |
+| **Pixel** `brewery/task-board-phone.spec.ts:343` | `page.mouse.click(180, 40)` | `task-menu-backdrop` (new `data-testid`) clicked 40 px down its middle. |
+
+New test helper: `tests/regression/settle.ts` `painted(page)` (two animation frames): for "nothing happened" checks after an event, once React has rendered.
+
+**`data-testid`s added (product code, no behavior change):** `settings-menu-backdrop` (`components/SettingsMenu.tsx`, the Menu's `slotProps.backdrop`), `task-menu-backdrop` (`pages/tasks/TaskMenu.tsx`, the phone sheet Drawer's `slotProps.backdrop`).
+
+**App races:** none found. Three of my own first signals were wrong and failed 3/3 (`tanks`: DOM order
+during a dnd-kit drag; `d63-stop-2`: the drag overlay's second handle, then DOM order); each was fixed
+and rerun 3/3.
+
+**`beer-board-device` S9** (the Stop 3 note): recorded in `impact.ts` `SHARED_STATE` with outcome
+`expires`: the wrong code counts toward the Taproom tablet's lockout (5 in 10 minutes,
+`StaffCodes.RateLimiter`, in the API's memory, no reset API), and a retry adds one. Not fixed.
+
+**`--repeat-each=3` through `pnpm e2e`** (file groups under ~10 min; setup counts 1 per run):
+
+| Group | Files | Result | Wall min |
+|---|---|---|---|
+| P1 | production: batches, d48-fix-cycle-1, d48-fix-cycle-2 | 73/73 | 5.7 |
+| P2 | production: d47-qa-fixes, d48-batch-changes, d49-pencilled, d49-undo-retry | 73/73 | 5.7 |
+| P3 | production: d48-split-select, d50-brewhouse-device, d50-brewhouse-touch, d50-fix1, d48-fix-cycle-4 | 88/88 | 7.3 |
+| P4 | production: d56-gantt, flags-cips, pre-brew, steps, tanks | 91 passed, 3 failed (tanks P2, my signal) | 9.1 |
+| T | production: tanks (after the fix) | 19/19 | 2.0 |
+| C | stray_401, theme, list-drag, stop9, d58/settings (settingsMenu.ts) | 115/115 | 5.1 |
+| B | task-board-phone, task-board-d52, task-board-d56 | 100/100 | 9.1 |
+| I1 | ingredients: d63-stop-2, d62-fix-cycle-2 | 67 passed, 6 failed (strict mode); then 67/6 again (DOM order) | 6.2, 6.8 |
+| I1 | after the second fix | 73/73 | 6.4 |
+| I2 | ingredients: d64, d65 | 52/52 | 5.3 |
+| R7 | recipes: stop7 | 79/79 | 11.5 |
+| IB | ideas: boards-scenarios | 109/109 | 7.0 |
+
+0 flaky in every group.
+
+**Per-file times** (seconds; before = one pass on `8d4b41d` in a temporary worktree, the same file
+filter; after = the 3-repeat total ÷ 3). The gains are where `page.clock` replaced real waiting; the drag
+helpers cost nothing measurable.
+
+| File | Before | After | Result |
+|---|---|---|---|
+| `production/batches.spec.ts` | 79.1 | 78.1 | all passed |
+| `production/d48-fix-cycle-1.spec.ts` | 20.6 | 19.8 | all passed |
+| `production/d48-fix-cycle-2.spec.ts` | 13.8 | 14.0 | all passed |
+| `production/d47-qa-fixes.spec.ts` | 40.3 | 40.0 | all passed |
+| `production/d48-batch-changes.spec.ts` | 34.6 | 34.0 | all passed |
+| `production/d49-pencilled.spec.ts` | 30.7 | 30.5 | all passed |
+| `production/d49-undo-retry.spec.ts` | 14.4 | 7.3 | all passed |
+| `production/d48-fix-cycle-4.spec.ts` | 17.1 | 16.5 | all passed |
+| `production/d48-split-select.spec.ts` | 41.8 | 41.4 | all passed |
+| `production/d50-brewhouse-device.spec.ts` | 55.6 | 54.5 | all passed |
+| `production/d50-brewhouse-touch.spec.ts` | 13.6 | 13.7 | all passed |
+| `production/d50-fix1.spec.ts` | 11.3 | 11.0 | all passed |
+| `production/d56-gantt.spec.ts` | 29.8 | 22.4 | all passed |
+| `production/flags-cips.spec.ts` | 25.8 | 25.5 | all passed |
+| `production/pre-brew.spec.ts` | 60.3 | 60.0 | all passed |
+| `production/steps.spec.ts` | 31.3 | 30.9 | all passed |
+| `d58/settings.spec.ts` | 57.5 | 57.3 | all passed |
+| `devices/stray_401.spec.ts` | 93.8 | 72.8 | all passed |
+| `ideas/list-drag.spec.ts` | 13.6 | 13.9 | all passed |
+| `recipes/stop9.spec.ts` | 20.1 | 20.2 | all passed |
+| `ui/theme.spec.ts` | 47.0 | 51.2 | all passed |
+| `brewery/task-board-d52.spec.ts` | 28.3 | 28.4 | all passed |
+| `brewery/task-board-phone.spec.ts` | 131.5 | 132.8 | all passed |
+| `tasks/task-board-d56.spec.ts` | 19.0 | 18.1 | all passed |
+| `production/tanks.spec.ts` | 32.8 | 36.4 | all passed (rerun after the fix) |
+| `ingredients/d62-fix-cycle-2.spec.ts` | 31.4 | 30.1 | all passed |
+| `ingredients/d63-stop-2.spec.ts` | 85.9 | 85.8 | all passed (after two fixes) |
+| `recipes/stop7.spec.ts` | 239.9 | 226.1 | all passed |
+| `ingredients/d64.spec.ts`, `d65.spec.ts` | — | 36.9, 64.0 | all passed (no clock or drag change, not timed before) |
+| `ideas/boards-scenarios.spec.ts` | — | 137.8 | all passed (not timed before) |
+
+
+---
+
 ## Implementation Details
 
 ### What Was Built
@@ -257,6 +380,9 @@ self-check fails if one names a spec that isn't there.
 - **Stop 3:** `retries` 1 on DEV only (`E2E_RETRIES` for local checks); the `afterAll`/serial check of 81
   files (68 a, 6 b, 5 c, 0 d), O2's restore in `afterEach`, `impact.ts` `SHARED_STATE` with a self-check;
   RUNNING.md on retries.
+- **Stop 4:** every `waitForTimeout` (34) replaced with the app's signal or `page.clock`; the drag helpers
+  wait for the Gantt's lifted transform, the grid's scroll frame and dnd-kit's state; 4 pixel positions
+  replaced; `settle.ts` `painted()`; two backdrop `data-testid`s; S9 in `SHARED_STATE`.
 
 ### Files Created
 
@@ -298,11 +424,20 @@ self-check fails if one names a spec that isn't there.
 - **Stop 2:** `--changed` refuses a file filter or `--grep` (the selection is the filter).
 - **Stop 2:** couplings fire for a project selected whole or for a spec that **changed**; a spec only
   added by an entry (e.g. `d63-stop-3` from a recipes change) doesn't set off its project's couplings.
+- **Stop 4:** the long-press holds aren't kept as pauses (the brief expected `longPress` to stay): they
+  wait for the app's own armed state instead (the Gantt's lifted element, dnd-kit's `aria-pressed`), so
+  `grep waitForTimeout` finds nothing; `LONG_PRESS_MS` and the TouchSensor delay are named in comments,
+  not imported (the e2e tsconfig doesn't include `src`).
 
 ---
 
 ## Follow-Up Items
 
+- [ ] Stop 4: `pwa-update/update_prompt.spec.ts` (page.clock in S173, S177 ×2, S189) is uncommitted until
+  the lead's `PWA_UPDATE=1` run passes. S189's "no loop" check now uses `fastForward(5_000)`: a reload
+  loop driven by a service-worker event rather than a page timer would need real time again.
+- [ ] Stop 4: remove the before-timing worktree when the lead says (`git worktree remove --force /private/tmp/claude-501/-Users-mgheiser-src-rockcut/f76b63d8-81b4-46a3-986e-ae7f6cc78240/scratchpad/before`;
+  detached at `8d4b41d`, `node_modules`/`.playwright-auth`/`.env.test.local` symlinked).
 - [ ] `pwwatch.sh` (local, `~/.config/herdr/`) updated by the lead for the runner's markers (Stop 1, G7).
 - [x] Stop 2: known flakes recorded in `impact.ts` `KNOWN_FLAKES` (Matt, 2026-12-03); `src/lib` split
   into shared and area files (Matt, 2026-12-03; spec decision 2 changed).
