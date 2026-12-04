@@ -63,6 +63,28 @@ table's **misses** column; and show that `pnpm e2e --changed <the loop's range>
 --dry-run` now selects it. A glob that matches no file stops the runner, so
 remove or fix entries for files that move.
 
+### Smoke: `@smoke` (D70)
+
+About 45 existing tests tagged `@smoke` (Playwright's `tag` option, not the title): the fastest stable
+happy path of each area (sign-in and roles, Scheduler, time off, the beer board, tablet pairing and a
+staff code, the Brewery board, the production Gantt, ingredients, recipes and the Brew Log, messaging,
+Idea Boards, Owners, View Schedule's 7-day default). The list, with why each was picked, is in
+`docs/current_work/stepwise_results/d70_qa_gate_COMPLETE.md` (Stop 6).
+
+```bash
+pnpm e2e --grep @smoke                              # through the stages; about 2 min locally
+npx playwright test --list --grep @smoke --no-deps  # the set (without --no-deps, dependency projects list in full)
+```
+
+`pnpm e2e --changed` adds every `@smoke` test to its selection (as `file:line`, unless the whole file is
+selected already; a full-suite selection has them all); `--dry-run` prints the smoke count.
+
+**Adding or removing one:** add `{ tag: '@smoke' }` as the test's second argument
+(`test('…', { tag: '@smoke' }, async …)`), or take it out. Pick a fast, stable happy path: not in
+`impact.ts` `KNOWN_FLAKES` or `SHARED_STATE`, no heavy `[TEST-TEMP]` setup, never a new copy of a test.
+Every area keeps at least one; replace a removed one in the same commit, and update the list in the
+COMPLETE doc. Keep `pnpm e2e --grep @smoke` under 6 minutes.
+
 ### Retries (D70)
 
 - **DEV only:** `E2E_TARGET=dev` runs with one retry (`playwright.config.ts`, spec §3.3); local runs
