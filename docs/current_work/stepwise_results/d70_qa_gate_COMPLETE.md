@@ -42,6 +42,8 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 13:42–14:03 | local (worktree at `8d4b41d`) | 8d4b41d | default | 8 groups (P1–P4, R7, I1, C, B), 1 pass each | 229 | 8 | 0 | 0 | 21 | 0 | — | Stop 4 **before times**. The 8 failures are the setup stage, once per run (the worktree's `mix` has no deps; the existing auth files were used). |
 | 2026-12-03 14:03–15:09 | local | 9a9f2f8 and earlier (Stop 4, uncommitted then) | default | groups P1–P4, C, B, I1, I2, R7 at `--repeat-each=3` | 738 | 9 | 0 | 0 | 64 | 0 | — | Stop 4: 9 failures were my own signals (tanks P2 ×3, d63-stop-2 2 tests ×3); fixed. IB not started (15:00 stop). |
 | 2026-12-03 18:32–18:56 | local | ac97a2e … 7fec369 | default | T (tanks), I1 ×2, IB at `--repeat-each=3` | 268 | 6 | 0 | 0 | 22 | 0 | — | Stop 4 reruns: tanks 19/19; I1 failed 6 again (DOM order), fixed once more, then 73/73; IB 109/109. |
+| 2026-12-03 18:57 | local | eb8013a + `update_prompt` (uncommitted) | 1 (project's own) | `PWA_UPDATE=1 pnpm e2e tests/pwa-update` | 11 | 0 | 0 | 0 | 2.2 | 0 | — | Stop 4, the lead's **pwa-update** check: S173, S177 (×2), and S189 now use `page.clock`. The project took 2.1 min; RUNNING.md says about 3½ min before. Stages 1–4 skipped (no tests). |
+| 2026-12-03 18:59 | local | eb8013a + `update_prompt` (uncommitted) | 1 (project's own) | the same with `--repeat-each=3` | 31 | 0 | 0 | 0 | 6.1 | 0 | — | Stop 4: pwa-update 3×, 0 flaky. |
 
 ---
 
