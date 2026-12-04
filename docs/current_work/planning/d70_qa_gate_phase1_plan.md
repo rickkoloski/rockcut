@@ -8,7 +8,7 @@ works in `~/src/rockcut`.
 - Each stop is one or more commits that leave `npx playwright test` green. We can stop after any of them.
 - **No product behavior changes.** The only app edits are `data-testid` attributes, and only where a
   fixed test needs one.
-- Long runs go in their own herdr tab with `2>&1 | tee <log>` and a status split; never `> log`.
+- Long runs go in their own herdr tab with `2>&1 | tee -i <log>` (`-i`: Ctrl-C leaves `tee` to log the summary) and a status split; never `> log`.
   Start full runs before 23:00 Denver.
 - Fix loops in D70 already follow the new rule: the affected specs plus smoke (once smoke exists), and
   the full suite at the end of a stop only if the stop touched shared code or the runner itself.

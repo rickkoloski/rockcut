@@ -76,8 +76,8 @@ The order (D44): this local gate → an **independent local QA** (360 px, a slow
 - [ ] `cd rockcut_api && MIX_ENV=test mix test`: all green, **once per fix loop and twice at the final gate**. **Format only the files you changed.** Never repo-wide `mix format`, never `mix precommit`.
 - [ ] `cd rockcut-ui && npx tsc --noEmit -p tsconfig.app.json && npx tsc --noEmit -p tsconfig.e2e.json && pnpm exec vite build && pnpm lint`: no new lint errors.
 - [ ] `cd rockcut-ui && node scripts/selector-log.mjs --check`: no unmarked rows in `tests/SELECTOR_LOG.md` (§6).
-- [ ] **Fix loops** run `cd rockcut-ui && pnpm e2e --changed`: the specs `tests/impact.ts` selects for the branch's changes, plus every `@smoke` test. Shared code (the `SHARED` list in `tests/impact.ts`) and any path no entry covers get the full suite.
-- [ ] **The final local gate** is one full `cd rockcut-ui && pnpm e2e`: green, **including the new spec(s)** from §6.
+- [ ] **Fix loops** run `cd rockcut-ui && pnpm e2e --changed`: the specs `tests/impact.ts` selects for the branch's changes (`develop...HEAD` plus uncommitted and untracked files), plus every `@smoke` test. Shared code (the `SHARED` list in `tests/impact.ts`) and any path no entry covers get the full suite.
+- [ ] **The final local gate** is one full `cd rockcut-ui && pnpm e2e`: green, **including the new spec(s)** from §6. To watch it and keep a log: `pnpm e2e 2>&1 | tee -i <log>` (`-i`, so Ctrl-C doesn't stop `tee` before the summary).
 - [ ] **A miss** (a spec that fails at a later run but the fix loop's `--changed` didn't select) adds or fixes its entry in `tests/impact.ts` on the same branch before the gate passes, and is counted in the COMPLETE doc's Runs table (misses column). How: `tests/RUNNING.md`.
 - [ ] **Bug fixes:** the new test **fails with the fix reverted and passes with it restored**. Actually revert and re-run; judging it by eye doesn't count. Record both runs in the PR.
 - [ ] **Writes are persist-verified:** do the action, reload or navigate away, come back, and confirm it's still there. An optimistic UI update or a 200 isn't proof.

@@ -101,7 +101,7 @@ Requirements:
   JSON results are kept (`test-results/e2e-<timestamp>/`, gitignored) for the Runs table and the
   timeout report.
 - **Exit code** non-zero if any test failed or did not run.
-- **Watchable:** the output goes to stdout in the line reporter's format, so `2>&1 | tee log` and a status
+- **Watchable:** the output goes to stdout in the line reporter's format, so `2>&1 | tee -i log` (`-i`: Ctrl-C leaves `tee` to log the summary) and a status
   split keep working. Each stage prints a header, and the end prints an unmistakable summary marker.
   `pwwatch.sh` (local only, `~/.config/herdr/`) is updated to read across stages and to stop on that
   marker instead of on the first stage's summary.
