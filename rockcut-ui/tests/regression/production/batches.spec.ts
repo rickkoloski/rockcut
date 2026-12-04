@@ -2,12 +2,13 @@ import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addTemplateStep, apiAs, createTemplate, retireAll, stepTypes, tempTag } from './helpers'
 import { painted } from '../settle'
-import { addDays, addProcess, batchOf, dayPx, dragBy, dragToLane, Made, openGantt, pNumbers, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, dayPx, dragBy, dragToLane, Made, openGantt, pNumbers, renumberings, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D47 §3.5–§3.6 planning batches, their numbers, moving and re-tanking bars,
 // and the flags planning raises: P21–P24, P30–P33, P36–P40, P53, P54, P60,
 // P109, P112. Each test works on its own [TEST-TEMP] brand and tanks.
-// P-number assertions are relative: other planned batches exist.
+// P-number assertions are relative: other planned batches exist, and another
+// worker's can shift a number at any moment (D70 §3.6: `said`, `renumberings`).
 
 test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1400 } })
 
@@ -22,14 +23,8 @@ test.afterEach(async () => {
 const ALE = '[SEED] Standard ale'
 const LAGER = '[SEED] Lager with transfer'
 
-/** "Enos P2 → P3" for every planned batch whose number changed. */
-async function renumberedSince(before: Map<number, string>): Promise<string[]> {
-  const after = await pNumbers()
-  const sched = await schedule()
-  return [...after]
-    .filter(([id, p]) => before.has(id) && before.get(id) !== p)
-    .map(([id, p]) => `${sched.batches.find((b) => b.id === id)!.label.replace(/ P\d+$/, '')} ${before.get(id)} → ${p}`)
-}
+/** A brewed batch with a plain number from the seed: never deleted or renumbered under a spec. */
+const seedNumbered = async () => (await schedule()).batches.find((x) => !x.label.includes('[TEST-TEMP]') && x.batch_number && /^\d+$/.test(x.batch_number))!
 
 async function pickOption(page: Page, select: string, option: string) {
   await page.getByTestId(select).click()
@@ -51,6 +46,18 @@ async function planThroughDialog(page: Page, f: { brand: number; template: strin
   await expect(page.getByTestId('plan-dialog')).toBeHidden()
 }
 
+/**
+ * The number prompt's suggestion: the API's next batch number, read just before
+ * and just after (another worker's brew day can change it between; D70 §3.6).
+ */
+async function suggested(page: Page, before: string): Promise<string> {
+  const input = page.getByTestId('number-input')
+  await expect(input).not.toHaveValue('')
+  const shown = await input.inputValue()
+  expect([before, (await schedule()).next_batch_number]).toContain(shown)
+  return shown
+}
+
 const newest = async (brandId: number): Promise<SBatch> => {
   const b = (await schedule()).batches.filter((x) => x.brand_id === brandId).sort((a, c) => c.id - a.id)[0]
   made.batches.push(b.id)
@@ -60,20 +67,27 @@ const newest = async (brandId: number): Promise<SBatch> => {
 test('P21: Plan batch: ghosted with its P-number; later planned batches renumber, named in the message', async ({ page }) => {
   const brand = await made.brand('Galactic')
   const tank = await made.tank('FV3')
-  const before = await pNumbers()
+  // Its own later batch: planning before it must move it up one (D70: relative, as other batches exist).
+  await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 30) })
   await openGantt(page)
   await addProcess(page, 'plan')
   await planThroughDialog(page, { brand: brand.id, template: ALE, brewOn: addDays(today(), 1), volume: 20, tanks: [tank.id] })
   const batch = await newest(brand.id)
   expect(batch.p_number).toMatch(/^P\d+$/)
-  const renumbered = await renumberedSince(before)
-  await expect(snack(page)).toContainText(`${batch.label} planned.`)
-  for (const r of renumbered) await expect(snack(page)).toContainText(r)
+  await expect(snack(page)).toContainText(saying`${batch} planned. Batch numbers updated: `)
+  const text = (await snack(page).textContent())!
+  const n = Number(text.match(/ P(\d+) planned\./)![1])
+  const moved = renumberings(text)
+  // Every batch it renumbered moved up exactly one; its own later one is named, after it.
+  expect(moved.filter((r) => r.letter !== 'P' || r.to !== r.from + 1)).toEqual([])
+  const own = moved.filter((r) => r.brand === brand.name)
+  expect(own).toHaveLength(1)
+  expect(own[0].to).toBeGreaterThan(n)
 
   await page.reload()
   const bar = page.getByTestId(`gantt-bar-${batch.id}-0`)
   await expect(bar).toHaveAttribute('data-planned', 'true')
-  await expect(bar).toContainText(`${batch.label} · 20 bbl`)
+  await expect(bar).toContainText(saying`${batch} · 20 bbl`)
   await expect(page.getByTestId(`gantt-row-${tank.id}`).getByTestId(`gantt-bar-${batch.id}-0`)).toBeVisible()
 })
 
@@ -112,7 +126,8 @@ test('P23, P24: the first planned keeps the lower P-number; a two-day brew', asy
   const a = await made.plan({ brand_id: brand.id, template: ALE, brew_on: day })
   const b = await made.plan({ brand_id: brand.id, template: ALE, brew_on: day })
   const nums = await pNumbers()
-  expect(Number(nums.get(a.id)!.slice(1))).toBe(Number(nums.get(b.id)!.slice(1)) - 1)
+  // Lower, not exactly one lower: another worker's batch on that day may come between (D70 §3.6).
+  expect(Number(nums.get(a.id)!.slice(1))).toBeLessThan(Number(nums.get(b.id)!.slice(1)))
 
   await openGantt(page)
   await addProcess(page, 'plan')
@@ -132,7 +147,7 @@ test('P30: drag a planned bar 3 days later: every step moves, no prompt; Undo', 
   const batch = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 2), tank_ids: [tank.id] })
   await openGantt(page)
   await dragBy(page, page.getByTestId(`gantt-bar-${batch.id}-0`), 3, 0, { x: 30 })
-  await expect(snack(page)).toContainText(`${batch.label}: every step 3 days later.`)
+  await expect(snack(page)).toContainText(saying`${batch}: every step 3 days later.`)
   await expect(page.getByTestId('move-prompt')).toHaveCount(0)
   let after = await batchOf(batch.id)
   for (const s of batch.steps) expect(after.steps.find((x) => x.id === s.id)!.due_on).toBe(addDays(s.due_on, 3))
@@ -204,7 +219,7 @@ test('P32 on DEV: a refetch in the middle of a drag (someone adds a tank) neithe
   await expect(page.getByTestId(`gantt-row-${added.id}`)).toBeVisible()
   await expect(page.getByTestId(`gantt-lane-${target.id}`)).toHaveAttribute('data-drop', 'true')
   await page.mouse.up()
-  await expect(snack(page)).toHaveText(`${batch.label} → ${target.name}.`)
+  await expect(snack(page)).toHaveText(said`${batch} → ${target.name}.`)
   expect((await batchOf(batch.id)).vessels).toEqual([{ vessel_index: 0, tank_id: target.id }])
 })
 
@@ -260,7 +275,7 @@ test('P32, P33: drag the after-transfer part to another tank, then a part to Una
   await openGantt(page)
   await dragToLane(page, page.getByTestId(`gantt-bar-${batch.id}-1`), `gantt-lane-${s1.id}`)
   await page.mouse.up()
-  await expect(snack(page)).toHaveText(`${batch.label} (after transfer) → ${s1.name}.`)
+  await expect(snack(page)).toHaveText(said`${batch} (after transfer) → ${s1.name}.`)
   expect((await batchOf(batch.id)).vessels).toEqual([
     { vessel_index: 0, tank_id: fv7.id },
     { vessel_index: 1, tank_id: s1.id },
@@ -271,7 +286,7 @@ test('P32, P33: drag the after-transfer part to another tank, then a part to Una
   await page.reload()
   await dragToLane(page, page.getByTestId(`gantt-bar-${soon.id}-0`), 'gantt-lane-unassigned')
   await page.mouse.up()
-  await expect(snack(page)).toHaveText(`${soon.label} → Unassigned.`)
+  await expect(snack(page)).toHaveText(said`${soon} → Unassigned.`)
   await expect(page.getByTestId('gantt-row-unassigned').getByTestId(`gantt-bar-${soon.id}-0`)).toBeVisible()
   const flag = (await schedule()).flags.find((f) => f.kind === 'no_tank' && f.batch_ids.includes(soon.id))
   expect(flag?.message).toMatch(/has no tank and fills/)
@@ -282,8 +297,7 @@ test('P36–P39: the brew-day number: suggestion, duplicates, a non-plain number
   const brand = await made.brand('Altruism')
   const a = await made.plan({ brand_id: brand.id, template: ALE, brew_on: today() })
   const b = await made.plan({ brand_id: brand.id, template: ALE, brew_on: today() })
-  const next = (await schedule()).next_batch_number
-  const taken = (await schedule()).batches.find((x) => x.batch_number && /^\d+$/.test(x.batch_number))!
+  const taken = await seedNumbered()
 
   // P39: the API refuses a planned brew day without a number.
   const api = await apiAs('brewer1')
@@ -291,11 +305,12 @@ test('P36–P39: the brew-day number: suggestion, duplicates, a non-plain number
   expect(res.status()).toBe(422)
   expect((await res.json()).error).toBe('batch_number_required')
 
+  const before = (await schedule()).next_batch_number
   await openGantt(page)
   await page.getByTestId(`gantt-step-${stepOf(a, 'Brew day').id}`).click()
   await page.getByTestId('step-check-off').click()
-  await expect(page.getByTestId('number-prompt')).toContainText(`Brew day for ${a.label}`)
-  await expect(page.getByTestId('number-input')).toHaveValue(next)
+  await expect(page.getByTestId('number-prompt')).toContainText(saying`Brew day for ${a}`)
+  const next = await suggested(page, before)
   await page.getByTestId('number-input').fill(taken.batch_number!)
   await page.getByTestId('number-save').click()
   await expect(page.getByTestId('number-helper')).toHaveText(`#${taken.batch_number} is already ${taken.label}.`)
@@ -306,10 +321,11 @@ test('P36–P39: the brew-day number: suggestion, duplicates, a non-plain number
   await expect(snack(page)).toContainText(`is #${next}b.`)
   expect((await batchOf(a.id)).label).toMatch(new RegExp(`#${next}b$`))
 
-  // P37: the suggestion is still `next`; "<next>B" is a duplicate.
+  // P37: the suggestion is still the API's (a non-plain number doesn't count); "<next>B" is a duplicate.
+  const before2 = (await schedule()).next_batch_number
   await page.getByTestId(`gantt-step-${stepOf(b, 'Brew day').id}`).click()
   await page.getByTestId('step-check-off').click()
-  await expect(page.getByTestId('number-input')).toHaveValue(next)
+  await suggested(page, before2)
   await page.getByTestId('number-input').fill(`${next}B`)
   await page.getByTestId('number-save').click()
   await expect(page.getByTestId('number-helper')).toHaveText(new RegExp(`^#${next}B is already .*#${next}b\\.$`))
@@ -329,7 +345,7 @@ test('P40: a brewed batch’s number changes in the batch dialog; a taken one is
   const batch = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), -3) })
   const tag = `T${Date.now().toString(36).slice(-5)}`
   await made.checkOff(stepOf(batch, 'Brew day'), tag)
-  const taken = (await schedule()).batches.find((x) => x.batch_number && /^\d+$/.test(x.batch_number))!
+  const taken = await seedNumbered()
   await openGantt(page)
   await page.getByTestId(`gantt-bar-${batch.id}-0`).click()
   await page.getByTestId('batch-number').fill(`${tag}x`)
@@ -354,25 +370,27 @@ test('P53, P54: planned into a tank before the last batch’s CIP: overlap and d
   const fv5 = await made.tank('FV5')
   const big = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 40), volume: 30, tank_ids: [fv5.id] })
   const flag = (await schedule()).flags.find((f) => f.kind === 'too_big' && f.batch_ids.includes(big.id))!
-  expect(flag.message).toBe(`${big.label} (30 bbl) is bigger than ${fv5.name} (20 bbl).`)
+  expect(flag.message).toMatch(said`${big} (30 bbl) is bigger than ${fv5.name} (20 bbl).`)
 })
 
 test('P60: Delete planned batch: gone, P-numbers renumber', async ({ page }) => {
   const brand = await made.brand('Enos')
   const doomed = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 1) })
-  const before = await pNumbers()
+  // Its own later batch: the delete must move it down one (D70: relative, as other batches exist).
+  const later = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 30) })
   await openGantt(page)
   await page.getByTestId(`gantt-bar-${doomed.id}-0`).click()
   await page.getByTestId('batch-delete').click()
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByTestId('batch-dialog')).toBeHidden()
-  await expect(snack(page)).toContainText(`${doomed.label} deleted.`)
+  await expect(snack(page)).toContainText(saying`${doomed} deleted. Batch numbers updated: `)
+  // The list is the server's, written with the delete: every batch it names moved down exactly one.
+  const moved = renumberings((await snack(page).textContent())!)
+  expect(moved.filter((r) => r.letter !== 'P' || r.to !== r.from - 1)).toEqual([])
+  expect(moved.filter((r) => r.brand === brand.name)).toHaveLength(1)
   const after = await pNumbers()
   expect(after.has(doomed.id)).toBe(false)
-  for (const [id, p] of after) {
-    const was = Number(before.get(id)!.slice(1))
-    expect(Number(p.slice(1))).toBe(was > Number(doomed.p_number!.slice(1)) ? was - 1 : was)
-  }
+  expect(after.get(later.id)).toMatch(/^P\d+$/)
   await page.reload()
   await expect(page.getByTestId(`gantt-bar-${doomed.id}-0`)).toHaveCount(0)
 })
