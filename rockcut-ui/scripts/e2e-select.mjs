@@ -91,8 +91,17 @@ export function selfCheck(repoRoot) {
   return [...unmatchedGlobs(files), ...areaFileProblems(repoRoot, files), ...flakeProblems(repoRoot, files)]
 }
 
-export function changedPaths(repoRoot, range) {
-  return git(repoRoot, ['diff', '--name-only', range]).split('\n').filter(Boolean)
+/**
+ * The changed paths: `git diff --name-only <range>`. With `workingTree` (the
+ * default `--changed`, no range given), also the uncommitted changes (`git diff
+ * --name-only HEAD`) and the untracked files that aren't ignored: a fix loop
+ * selects for the change being worked on, committed or not.
+ */
+export function changedPaths(repoRoot, range, { workingTree = false } = {}) {
+  const lines = (args) => git(repoRoot, args).split('\n').filter(Boolean)
+  const paths = lines(['diff', '--name-only', range])
+  if (workingTree) paths.push(...lines(['diff', '--name-only', 'HEAD']), ...lines(['ls-files', '--others', '--exclude-standard']))
+  return [...new Set(paths)].sort()
 }
 
 // ── Helpers under tests/: which specs import them (step 3) ────────────────
