@@ -594,8 +594,11 @@ export const KNOWN_FLAKES: Flake[] = [
 // their own [TEST-TEMP] rows, or set what each test needs in beforeEach (a).
 export type SharedState = {
   spec: string
-  /** b: put back per test; c: a serial group; expires: not put back, it runs out by itself. */
-  outcome: 'b' | 'c' | 'expires'
+  /**
+   * b: put back per test; c: a serial group; expires: not put back, it runs out by itself;
+   * reads: changes nothing, but reads a value other workers' tests change (D70 Stop 5).
+   */
+  outcome: 'b' | 'c' | 'expires' | 'reads'
   dependsOn: 'shared data' | 'order'
   /** What the spec changes. */
   what: string
@@ -700,6 +703,30 @@ export const SHARED_STATE: SharedState[] = [
     what: "S9's wrong code counts toward the Taproom tablet's lockout (5 wrong codes in 10 min, StaffCodes.RateLimiter, kept in the API's memory); a retry adds another",
     restore: 'none: no API resets it; the count runs out after 10 minutes',
     source: 'D37; D70 Stop 3 and 4',
+  },
+  {
+    spec: `${T}/production/d49-task-list.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "\"the Task list follows Show planned batches\" turns brewer1's Show planned batches off: another worker's brewer1 test sees no planned-batch tasks meanwhile",
+    restore: "the test's finally turns it back on",
+    source: 'D49; #6262 Part E',
+  },
+  {
+    spec: `${T}/production/batches.spec.ts`,
+    outcome: 'reads',
+    dependsOn: 'shared data',
+    what: "P36–P39: the brew-day number suggestion is the API's next_batch_number, over every batch; another worker's brew day (yeast.ts brews plain numbers) changes it. The check takes the value read just before or just after (D70 Stop 5), so two changes in that window still fail it",
+    restore: 'nothing to put back',
+    source: '#6262 Part E; D70 Stop 5',
+  },
+  {
+    spec: `${T}/production/d49-pencilled.spec.ts`,
+    outcome: 'reads',
+    dependsOn: 'shared data',
+    what: "P131: the Flags chip's count against the API's count of every un-muted flag; another worker's batch adds or removes flags between the page's fetch and the spec's read (D70 Stop 5 collision check failed it)",
+    restore: 'nothing to put back',
+    source: 'D70 Stop 5',
   },
 ]
 
