@@ -25,12 +25,36 @@ git or chat). No spec needs it.
 
 ## Run
 
+### `pnpm e2e` (D70)
+
 ```bash
 cd rockcut-ui
-npx playwright test                    # local (default)
-E2E_TARGET=dev npx playwright test     # DEV (needs `fly` logged in)
-npx playwright test tests/smoke/roles.spec.ts
+pnpm e2e                               # the whole suite, local (default), through the stages below
+E2E_TARGET=dev pnpm e2e --workers=2    # DEV (needs `fly` logged in)
+pnpm e2e tests/regression/recipes      # a file or folder filter, or --grep, passes through
 ```
+
+`pnpm e2e` (`scripts/e2e.mjs`) runs the Playwright projects in stages. Every stage after 0 runs with
+`--no-deps`, so a failure in one stage never skips the next; the stage order keeps every guarantee the
+config's `dependencies` give (why each project is kept apart: `tests/impact.ts`). `E2E_TARGET`,
+`--workers`, `--grep`, and a file or folder filter pass through to every stage; `--output <dir>` sets the
+folder the stages' outputs go under.
+
+| Stage | Projects | Why it waits for the stage before |
+|---|---|---|
+| 0 | `setup` | Mints the persona tokens once; runs unfiltered. |
+| 1 | lane a: `production` (1 worker); lane b: `chromium`, `idea-boards`, `owners`, `timeoff` (the run's workers minus 1, at least 1) | The two lanes run at the same time, so `production`, the longest single-worker project, starts at once. |
+| 2 | `brewery-board`, `board-replace` | After `production` (D49: production steps are Brewery board tasks) and after `chromium` (D37: Replace clears the whole beer board). |
+| 3 | `ingredients` | After `brewery-board` (D64: its specs brew batches and make board tasks). |
+| 4 | `recipes`, `d58` | After `ingredients` (D68: Brewery settings; D58, D64: the same personas' board settings and the Brewery board). |
+| 5 | `pwa-update` | Only with `PWA_UPDATE=1`; last and alone. |
+
+Output: each stage under `=== E2E stage <n>/<N>: … ===` (stage 1 adds a `--- E2E stage 1 lane <id>: … ---`
+line per lane), then `=== E2E SUMMARY ===` (per project: passed, failed, flaky, skipped, not run,
+minutes) and `=== E2E RESULT: PASS|FAIL (exit <n>) ===`. Exit 1 if any test failed or didn't run. The
+run's files (each stage's JSON, `summary.md`, and each stage's or lane's traces and screenshots in
+`stage-<n>[<lane>]/`) go to `e2e-results/<ts>/` (gitignored), which no later run clears. Ctrl-C stops
+every stage; the tests it cut off count as not run.
 
 ### What a change needs: `pnpm e2e --changed` (D70)
 
@@ -52,8 +76,7 @@ suite**: a gap costs time, never coverage. `--changed` takes no file filter or
 
 `src/lib`, `src/components` and `src/hooks` are shared, except the **area files** an entry lists
 by name (a file only one area's code imports); the runner stops if an area file is imported from
-another area. **`KNOWN_FLAKES`** in `impact.ts` lists known flaky tests with what they depend on; the
-summary marks a matching failure `known flake: <depends on>` (it still fails the run).
+another area.
 
 **When a run finds a miss** (the final full run or the DEV run fails a spec the
 fix loop's `--changed` didn't select): add or fix the entry in `tests/impact.ts`
@@ -65,7 +88,7 @@ remove or fix entries for files that move.
 
 ### Smoke: `@smoke` (D70)
 
-About 45 existing tests tagged `@smoke` (Playwright's `tag` option, not the title): the fastest stable
+44 existing tests tagged `@smoke` (Playwright's `tag` option, not the title): the fastest stable
 happy path of each area (sign-in and roles, Scheduler, time off, the beer board, tablet pairing and a
 staff code, the Brewery board, the production Gantt, ingredients, recipes and the Brew Log, messaging,
 Idea Boards, Owners, View Schedule's 7-day default). The list, with why each was picked, is in
@@ -84,6 +107,26 @@ selected already; a full-suite selection has them all); `--dry-run` prints the s
 `impact.ts` `KNOWN_FLAKES` or `SHARED_STATE`, no heavy `[TEST-TEMP]` setup, never a new copy of a test.
 Every area keeps at least one; replace a removed one in the same commit, and update the list in the
 COMPLETE doc. Keep `pnpm e2e --grep @smoke` under 6 minutes.
+
+### Retries (D70)
+
+- **DEV only:** `E2E_TARGET=dev` runs with one retry (`playwright.config.ts`, spec §3.3); local runs
+  have none. `E2E_RETRIES=1` forces it locally, only to check the retry path itself.
+- **Flaky means "look at it":** a test that fails and then passes on its retry is counted **flaky** in
+  `pnpm e2e`'s summary, never passed, and listed under Flaky. It is a finding: fix it, or record it in
+  `KNOWN_FLAKES` (below) or as a 5911 line. A test that fails both attempts is failed.
+
+### Known flakes and shared state: `KNOWN_FLAKES`, `SHARED_STATE` (D70)
+
+- **`KNOWN_FLAKES`** in `tests/impact.ts` lists known flaky tests (spec, `line` or `title`, what it
+  depends on, the source, a note). The summary marks a matching failed or flaky test
+  `known flake: <depends on>`; it still counts as failed (or flaky), and a failure still fails the run.
+- **`SHARED_STATE`** lists the specs that change or read shared state. A spec that changes shared state
+  (not `[TEST-TEMP]`) puts it back per test (`afterEach` or `try/finally`) or runs as a serial group, so
+  a retry starts from the restored state. A failed attempt's worker runs its `afterAll` before the retry
+  starts in a fresh worker (Playwright 1.63, checked in D70 Stop 3).
+- A new flaky or possibly non-deterministic test gets an entry in one of them (or a 5911 line) in the
+  change that finds it; `pnpm e2e --changed --dry-run` checks that each points at a real spec (and a flake at a test line).
 
 ### Stand-in selectors: `SELECTOR_LOG.md` (D70)
 
@@ -107,19 +150,6 @@ queries and test ids aren't listed.
   error; `playwright/no-nth-methods` and `playwright/no-raw-locators` are warnings until the log is
   cleared.
 
-### Retries (D70)
-
-- **DEV only:** `E2E_TARGET=dev` runs with one retry (`playwright.config.ts`, spec §3.3); local runs
-  have none. `E2E_RETRIES=1` forces it locally, only to check the retry path itself.
-- **Flaky means "look at it":** a test that fails and then passes on its retry is counted **flaky** in
-  `pnpm e2e`'s summary, never passed, and listed under Flaky. It is a finding: fix it, or record it in
-  `tests/impact.ts` `KNOWN_FLAKES` (spec, `line` or `title`, what it depends on, the source, a note) or
-  as a 5911 line. A test that fails both attempts is failed.
-- **A spec that changes shared state** (not `[TEST-TEMP]`) puts it back per test (`afterEach` or
-  `try/finally`) or runs as a serial group, so a retry starts from the restored state; it is listed in
-  `impact.ts` `SHARED_STATE`. A failed attempt's worker runs its `afterAll` before the retry starts in a
-  fresh worker (Playwright 1.63, checked in D70 Stop 3).
-
 ### Projects
 
 | Project | Runs | Notes |
@@ -128,11 +158,20 @@ queries and test ids aren't listed.
 | `chromium` | every spec except Replace | Parallel. |
 | `production` | `regression/production/*.spec.ts` (D46–D49) | One worker, beside `chromium`. Tanks, step types and templates are shared lists, and a reorder names every active row. |
 | `brewery-board` | `task-board-*.spec.ts` (D38–D43) | One worker, beside `chromium`, **after `production`** (D49: the schedule's steps are tasks on the Brewery board, so a production spec's batches would change the board under a board spec). "Move all to today" moves every open past task on the one shared board, so these specs mustn't overlap. Drag specs use a tall viewport so no drag has to scroll. Their clean-up leaves linked tasks alone; those go with their batches. If a `production` test fails, Playwright doesn't run this project: rerun it with `--no-deps`. |
-| `owners` | `regression/owners/*.spec.ts` (D59 O1–O13) | One worker, beside `chromium`. O2 puts `office1` in Owners for a while (restored in `afterAll`), which the other files assert against, and the Owners boards are shared. |
+| `owners` | `regression/owners/*.spec.ts` (D59 O1–O13) | One worker, beside `chromium`. O2 puts `office1` in Owners for a while (restored in `afterEach`, D70 Stop 3), which the other files assert against, and the Owners boards are shared. |
 | `d58` | `regression/d58/*.spec.ts` (D58 S1–S27) | One worker, beside `chromium`, **after `ingredients`** (so after `brewery-board`): board settings are per account on the server (D58), and these specs change the same personas' boards and add a repeat task on the Brewery board. Run alone with `--no-deps`. |
 | `ingredients` | `regression/ingredients/*.spec.ts` (D60) | One worker, beside `chromium`. **After `brewery-board`** (D64: its specs brew batches and make Brewery board tasks, so it can't run beside the schedule or board specs). Run alone with `--no-deps`. The packs/total toggle is per account on the server and the specs set brewer1's, brewer2's and breweryMgr's. Each spec makes its own `[TEST-TEMP]` products and lots; a product whose lots have movements can't be deleted through the API, so it's left inactive for the next `mix rockcut.synthetic.setup`. D62: the hop reference seed puts 27 hop products and 28 real lots (Matt's cooler) on every environment; specs make their own `[TEST-TEMP]` hops and only read the seeded ones. |
 | `board-replace` | `regression/taproom/beer-board-replace.spec.ts` (D37 S25, S28) | Import → Replace clears the **whole shared board**. One worker, and it starts only after `chromium` has finished. Each test snapshots the board and restores it after. |
 | `pwa-update` | `pwa-update/*.spec.ts` (D45 S170–S177, S189) | **Only with `PWA_UPDATE=1`**, so not in the default run. One worker. Builds the app twice and serves it with `vite preview` on :4173. See below. |
+
+**Running one project with `npx playwright test`.** The config keeps its `dependencies`, so a plain
+`npx playwright test` still runs the old chained way:
+
+```bash
+npx playwright test                    # local (default)
+E2E_TARGET=dev npx playwright test     # DEV (needs `fly` logged in)
+npx playwright test tests/smoke/roles.spec.ts
+```
 
 **Playwright runs a dependency project in full, whatever path you filter
 on.** Because `board-replace` depends on `chromium`, `npx playwright test
@@ -161,11 +200,12 @@ rollout) also builds the last release before D45 (`OLD_RELEASE` in
 starts and stops the preview server itself; :4173 must be free.
 
 ```bash
-PWA_UPDATE=1 npx playwright test --project=pwa-update   # about 3½ minutes
+PWA_UPDATE=1 pnpm e2e tests/pwa-update                    # setup, then stage 5; about 2 minutes
+PWA_UPDATE=1 npx playwright test --project=pwa-update   # the same, without the runner
 ```
 
-It uses the shared tablets' real 10 s / 30 s waits (`src/lib/updatePrompt.ts`)
-and Playwright's clock for the once-a-day check. The S177 "Acting as" test adds
+It uses Playwright's clock for the shared tablets' 10 s / 30 s waits (`src/lib/updatePrompt.ts`,
+D70 Stop 4) and for the once-a-day check. The S177 "Acting as" test adds
 one `[TEST-TEMP]` task to the Brewery board and removes it, so don't run it
 beside the `brewery-board` project.
 
