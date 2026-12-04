@@ -139,7 +139,10 @@ export const NO_TESTS: string[] = [
   'rockcut_api/docker-entrypoint.sh',
   'rockcut_api/rel/**',
   'rockcut-ui/nginx.conf',
-  'rockcut-ui/scripts/{check-bundle-versions.mjs,gen-pwa-icons.cjs}',
+  // Tooling with no tests of its own: a bundle check, the icon generator, the
+  // selector log (tests/SELECTOR_LOG.md). The runner's own scripts (e2e.mjs,
+  // e2e-select.mjs) are in SHARED: a change to them runs the full suite.
+  'rockcut-ui/scripts/{check-bundle-versions.mjs,gen-pwa-icons.cjs,selector-log.mjs}',
   'rockcut_api/priv/static/**',
   // This file: a change to it is checked by `pnpm e2e --dry-run` (the D-check).
   'rockcut-ui/tests/impact.ts',
@@ -788,7 +791,7 @@ export function unmatchedGlobs(files: string[]): string[] {
   for (const [where, g] of all) {
     for (const alt of expand(g)) {
       const re = toRegExp(alt)
-      if (!files.some((f) => re.test(f))) bad.push(`${where}: ${alt}${alt === g ? '' : ` (from ${g})`}`)
+      if (!files.some((f) => re.test(f))) bad.push(`${where}: ${alt}${alt === g ? '' : ` (from ${g})`} matches no file`)
     }
   }
   return bad
