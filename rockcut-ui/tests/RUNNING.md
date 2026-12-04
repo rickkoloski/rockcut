@@ -85,6 +85,28 @@ selected already; a full-suite selection has them all); `--dry-run` prints the s
 Every area keeps at least one; replace a removed one in the same commit, and update the list in the
 COMPLETE doc. Keep `pnpm e2e --grep @smoke` under 6 minutes.
 
+### Stand-in selectors: `SELECTOR_LOG.md` (D70)
+
+`tests/SELECTOR_LOG.md` lists every raw `locator()` with a CSS, text or XPath selector and every
+`.nth()` / `.first()` / `.last()` under `tests/`, each marked **stand-in** (with the `data-testid` it
+needs and the component that would carry it) or **intentional: because…**. Role, label and text
+queries and test ids aren't listed.
+
+- **How it's used:** stand-ins are fixed in this order: a flaky test's first (its `KNOWN_FLAKES` cause),
+  then any spec a deliverable touches, in that same change (add the test id in the component, use it
+  in the spec), then a sweep after D66 for what's left. Intentional lines stay.
+- **Refresh:** `node scripts/selector-log.mjs` rewrites the counts and the list from the code and keeps
+  each row's testid, component, mark and notes by its id (file, kind, expression and occurrence, not the
+  line), so moved code keeps its mark. It prints what's new (unmarked until someone reads and marks
+  it), what's gone, and what moved. `node scripts/selector-log.mjs --check` changes nothing and exits 1
+  if the log is stale or has unmarked rows.
+- **A fix strikes its line:** replacing a stand-in removes it from the code, so the next refresh drops
+  the row and names it; refresh in the same commit as the fix. A new raw locator or `.nth()` comes in
+  unmarked: mark it in the log (edit its cells) before merging.
+- **Lint** (`eslint-plugin-playwright`, `tests/**` only): `playwright/no-wait-for-timeout` is an
+  error; `playwright/no-nth-methods` and `playwright/no-raw-locators` are warnings until the log is
+  cleared.
+
 ### Retries (D70)
 
 - **DEV only:** `E2E_TARGET=dev` runs with one retry (`playwright.config.ts`, spec §3.3); local runs
