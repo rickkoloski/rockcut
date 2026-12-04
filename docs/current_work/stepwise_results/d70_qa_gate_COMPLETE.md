@@ -49,6 +49,7 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-03 21:08 | local | ae5c748 + Stop 5 + shifter (temporary) | 1 | collision check, new specs, `E2E_SHIFT=1` (9 files) | 59 | 1 | 0 | 0 | 5.4 | 0 | — | Stop 5: the one failure is P131's global flag count (not a number). |
 | 2026-12-03 21:14 | local | ae5c748 + old specs + shifter (temporary) | 1 | collision check, the old specs, same files | 50 | 10 | 0 | 0 | 5.8 | 0 | — | Stop 5: every failure a stale P-/X-number. Files restored (`cmp`). |
 | 2026-12-03 21:20–21:30 | local | ae5c748 + Stop 5 (uncommitted) | 1 / chromium default | U1, U2 once: the rest of `production` + `task-board-multi-assignee` | 122 | 0 | 0 | 0 | 10 | 0 | — | Stop 5: `seedState()` changed under them. |
+| 2026-12-03 21:33 | local | 7f3142e + a temporary probe config (deleted) | 4 | `production` alone, without `workers: 1` or `dependencies` (**G10 probe**) | 214 | 4 | 0 | 0 | 8.0 | 0 | — | After a fresh reseed. **No batch-number or seed-schedule failures** (Rick's probe on 2026-11-29: 27 failed, about 22 of them those). The 4 left are D71's or later, as spec §3.6 says: `tanks` P2 reorder (the tank list order), `d48-toolbar` P119 and P121 (the Tanks setting on a shared persona; P121 timed out waiting for a row), and `d56-gantt` S16 (an expanded tank on a shared persona). P131, `d49-task-list`, and P36–P39 passed. Reseeded after. |
 
 ---
 
