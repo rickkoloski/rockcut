@@ -37,9 +37,10 @@ async function otherMaltster(page: Page, press: 'click' | 'tap') {
   // No second open: the menu stays open (not only fading out with the new
   // list in it), the hop grower is there and the value is unchanged.
   await expect(d.getByTestId('product-maltster').locator('[role="combobox"]')).toHaveAttribute('aria-expanded', 'true')
-  await page.waitForTimeout(600)
-  await expect(page.getByRole('listbox')).toBeVisible()
+  // D70: the new list is in (was a 600 ms pause), and the menu is still open, not fading out.
   await expect(page.getByRole('option', { name: re(hop.company.name) })).toBeVisible()
+  await expect(d.getByTestId('product-maltster').locator('[role="combobox"]')).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('listbox')).toBeVisible()
   await expect(page.getByTestId('product-maltster-other')).toHaveCount(0)
   await expect(shown).toHaveText('Rahr')
   await page.getByRole('option', { name: re(hop.company.name) })[press]()
