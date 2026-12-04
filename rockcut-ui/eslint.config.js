@@ -3,6 +3,7 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
+import playwright from 'eslint-plugin-playwright'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
@@ -18,6 +19,18 @@ export default defineConfig([
     languageOptions: {
       ecmaVersion: 2020,
       globals: globals.browser,
+    },
+  },
+  {
+    // D70 (spec §3.8): Playwright smells in tests/ only. Fixed waits are an error (Stop 4 left none);
+    // .nth()/.first()/.last() and raw locator() stay warnings until tests/SELECTOR_LOG.md is cleared.
+    // The plugin's other recommended rules are off for now (D70 COMPLETE doc lists what they'd flag).
+    files: ['tests/**/*.ts'],
+    plugins: { playwright },
+    rules: {
+      'playwright/no-wait-for-timeout': 'error',
+      'playwright/no-nth-methods': 'warn',
+      'playwright/no-raw-locators': 'warn',
     },
   },
   {
