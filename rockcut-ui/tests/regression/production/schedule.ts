@@ -36,6 +36,7 @@ export interface SBatch {
   p_number: string | null
   batch_number: string | null
   status: string
+  pencilled: boolean
   split_parent_id: number | null
   part_number: number | null
   vessels: { vessel_index: number; tank_id: number | null }[]
@@ -87,24 +88,63 @@ export async function pNumbers(): Promise<Map<number, string>> {
   return new Map((await schedule()).batches.filter((b) => b.p_number).map((b) => [b.id, b.p_number!]))
 }
 
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * D70 §3.6: a batch label as a RegExp source with its P- or X-number loose.
+ * Those numbers count every planned batch (D46 §3.5, D49 §3.12b), so another
+ * worker's batch can shift one between a spec reading a label and the page
+ * showing it. The brand (the spec's own [TEST-TEMP] one), the letter, and a
+ * part's ".n" stay exact; a brewed "#40" stays exact.
+ */
+export const labelSource = (label: string) => esc(label).replace(/ ([PX])\d+(?=(\\\.\d+)?$)/, ' $1\\d+')
+
+type Said = string | number | { label: string }
+const source = (strings: TemplateStringsArray, values: Said[]) =>
+  strings.reduce((out, s, i) => {
+    const v = values[i - 1]
+    return out + (typeof v === 'object' ? labelSource(v.label) : esc(String(v))) + esc(s)
+  })
+
+/** The whole text, a batch (`${b}`) standing for its label with any number: said`${b} → ${tank.name}.` */
+export const said = (strings: TemplateStringsArray, ...values: Said[]) => new RegExp(`^${source(strings, values)}$`)
+/** The same, anywhere in the text (for toContainText). */
+export const saying = (strings: TemplateStringsArray, ...values: Said[]) => new RegExp(source(strings, values))
+
+/**
+ * The "Batch numbers updated: Enos P2 → P3, …" list in a message, by brand.
+ * The server writes it in the same transaction as the change, so it's exact
+ * even while other batches come and go: the place for relative checks.
+ */
+export function renumberings(text: string): { brand: string; letter: string; from: number; to: number }[] {
+  const list = text.match(/Batch numbers updated: (.*)\.$/)?.[1]
+  if (!list) return []
+  return list.split(', ').map((entry) => {
+    const m = entry.match(/^(.*) ([PX])(\d+) → [PX](\d+)$/)
+    if (!m) throw new Error(`not a renumbering: ${entry}`)
+    return { brand: m[1], letter: m[2], from: Number(m[3]), to: Number(m[4]) }
+  })
+}
+
 export async function templateId(name: string): Promise<number> {
   return (await templates()).find((t) => t.name === name)!.id
 }
 
-/** What a spec made; `cleanup()` in afterAll removes it (brewed batches are un-checked first). */
 /**
- * The seed batches (no `[TEST-TEMP]` in the label) as one line per vessel and
- * step: what a spec must never change (BRIEF rule 4; DEV run 5 found one
- * moved). Compared before and after each test by `Made`.
+ * The seed batches (no `[TEST-TEMP]` in the label) as one line per batch,
+ * vessel and step: what a spec must never change (BRIEF rule 4; DEV run 5
+ * found one moved). Compared before and after each test by `Made`.
  */
 export async function seedState(): Promise<string[]> {
   const sched = await schedule()
   return sched.batches
     .filter((b) => !b.label.includes('[TEST-TEMP]'))
-    // By id, not label: a spec's planned batch may shift the seed's P-numbers (allowed).
+    // By id, never by number: any planned batch, a spec's own or another worker's,
+    // may shift the seed's P- or X-numbers (D70 §3.6; allowed). Its state, tanks and days may not change.
     .flatMap((b) => {
-      const name = `${b.label.replace(/ P\d+(\.\d+)?$/, '')} (batch ${b.id})`
+      const name = `${b.label.replace(/ [PX]\d+(\.\d+)?$/, '')} (batch ${b.id})`
       return [
+        `${name}: ${b.status}${b.pencilled ? ', pencilled' : ''}`,
         ...b.vessels.map((v) => `${name} vessel ${v.vessel_index}: tank ${v.tank_id}`),
         ...b.steps.map((st) => `${name} ${st.name} (step ${st.id}): due ${st.due_on}, done ${st.done_on}`),
       ]
@@ -112,6 +152,7 @@ export async function seedState(): Promise<string[]> {
     .sort()
 }
 
+/** What a spec made; `cleanup()` in afterAll removes it (brewed batches are un-checked first). */
 export class Made {
   brands: number[] = []
   tanks: number[] = []
