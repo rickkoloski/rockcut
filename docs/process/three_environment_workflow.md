@@ -71,9 +71,14 @@ feature branch dNN-slug ──PR──▶ develop ──release PR──▶ main
    With Playwright MCP, do the `setItem` through its evaluate/run-JS tool, so no human has to type a login.
 
 ### Local gate: all must pass before DEV
-- [ ] `cd rockcut_api && MIX_ENV=test mix test`: all green. **Format only the files you changed.** Never repo-wide `mix format`, never `mix precommit`.
-- [ ] `cd rockcut-ui && npx tsc --noEmit -p tsconfig.app.json && pnpm exec vite build && pnpm lint`
-- [ ] `cd rockcut-ui && npx playwright test`: local suite green, **including the new spec(s)** from §6.
+The order (D44): this local gate → an **independent local QA** (360 px, a slow network, and two people on one record) → the DEV gate (§4: DEV Playwright plus a shorter DEV QA).
+
+- [ ] `cd rockcut_api && MIX_ENV=test mix test`: all green, **once per fix loop and twice at the final gate**. **Format only the files you changed.** Never repo-wide `mix format`, never `mix precommit`.
+- [ ] `cd rockcut-ui && npx tsc --noEmit -p tsconfig.app.json && pnpm exec vite build && pnpm lint`: no new lint errors.
+- [ ] `cd rockcut-ui && node scripts/selector-log.mjs --check`: no unmarked rows in `tests/SELECTOR_LOG.md` (§6).
+- [ ] **Fix loops** run `cd rockcut-ui && pnpm e2e --changed`: the specs `tests/impact.ts` selects for the branch's changes, plus every `@smoke` test. Shared code (the `SHARED` list in `tests/impact.ts`) and any path no entry covers get the full suite.
+- [ ] **The final local gate** is one full `cd rockcut-ui && pnpm e2e`: green, **including the new spec(s)** from §6.
+- [ ] **A miss** (a spec that fails at a later run but the fix loop's `--changed` didn't select) adds or fixes its entry in `tests/impact.ts` on the same branch before the gate passes, and is counted in the COMPLETE doc's Runs table (misses column). How: `tests/RUNNING.md`.
 - [ ] **Bug fixes:** the new test **fails with the fix reverted and passes with it restored**. Actually revert and re-run; judging it by eye doesn't count. Record both runs in the PR.
 - [ ] **Writes are persist-verified:** do the action, reload or navigate away, come back, and confirm it's still there. An optimistic UI update or a 200 isn't proof.
 - [ ] Committed and pushed; the PR is open against `develop` with the handoff note (below).
@@ -91,7 +96,7 @@ DEV is **shared**, so only one change is on it at a time.
 2. **Deploy the SHA:** a clean checkout of that SHA, then `fly deploy -c fly.dev.toml --remote-only --build-arg GIT_SHA=$(git rev-parse HEAD)` in `rockcut_api`, then `fly deploy -c fly.dev.toml --remote-only --build-arg VITE_GIT_SHA=$(git rev-parse HEAD)` in `rockcut-ui` (task 4669: the build records the commit). Start the machine if it came up `stopped`.
 3. **Pre-flight** (the `RUNNING.md` table), *plus* **run `synthetic_status`, then `seed_synthetic()`**. Setup heals personas, rebuilds `[SEED]` scenario data *relative to this week* and deletes `[TEST-TEMP]` rows. **Always run it before a DEV session**; that's what keeps the data from being a week old.
 4. **Confirm what's actually on DEV:** `curl -s https://rockcut-api-dev.fly.dev/api/health` shows `"sha"` == the SHA under test (the full 40 characters), and the DEV ribbon shows its first 7 (`DEV · 4a5921c`). `fly releases -a rockcut-api-dev` and `fly releases -a rockcut-ui-dev` show the image you just built. Don't trust memory or a doc (§8, build SHA).
-5. **Automated:** `E2E_TARGET=dev npx playwright test`, the full regression suite, not just smoke.
+5. **Automated:** `cd rockcut-ui && E2E_TARGET=dev pnpm e2e`, the full regression suite once per DEV deploy, with one retry on DEV (a test that passes only on its retry is **flaky**, not passed). After a DEV fix and redeploy, `E2E_TARGET=dev pnpm e2e --changed <range>` runs what the fix needs, unless the fix touched shared code; then the full suite again.
 6. **Independent pass:** the author doesn't grade their own work. Start a **fresh** agent (a new Claude Code session, or a sub-agent) and give it **only**:
    - the persona keys;
    - the spec's scenario list;
@@ -100,7 +105,7 @@ DEV is **shared**, so only one change is on it at a time.
    - **not** your implementation notes.
 
    Its charter is *"find a path that breaks this as a real user"*. It reports each gap as **path → expected → observed → repro**, and it doesn't fix anything.
-7. **Verdict in the PR:** SHA tested, pass/fail counts, independent-pass gaps (or "none found"), and any box-only findings.
+7. **Verdict in the PR:** SHA tested, pass/fail counts, duration, workers, the not-run count, independent-pass gaps (or "none found"), and any box-only findings. List **every flaky and possibly non-deterministic test** (one that passes and fails on the same code, or depends on order, timing, the clock or date, shared state, or data left by other tests), each **fixed or filed (5911), not just rerun**, with `KNOWN_FLAKES` and `SHARED_STATE` in `tests/impact.ts` updated to match. A known flake still counts as a failure.
 
 **A box-only finding** (fails on DEV, passed locally) is normal:
 - Fix it on the same branch, add a test that would have caught it (the revert-and-rerun rule), redeploy and re-run.
@@ -141,7 +146,10 @@ D30's scaffold is the base: `tests/config/{test-env.ts,e2e-targets.json,targets.
 - **Every spec declares its persona** with `test.use({ storageState: authFile('<key>') })`. It never logs in through the UI; only `smoke/login.spec.ts` uses the form.
 - **Negative personas matter as much as positive ones.** For each gated page or action: the allowed persona succeeds, and a disallowed persona gets the right refusal (redirect, hidden control, or API 403 *with a visible error*). Matt's 81853 found exactly this gap: `/brands` etc. show a blank table to non-brewery users. That becomes a regression spec in D31.
 - **Selectors:** `data-testid` first, then role + accessible name. Never CSS classes or text that copy edits will change. Add the `data-testid` to the component in the same PR.
-- **No `waitForTimeout`.** Wait for the real signal: a network response, a visible element, a URL. An arbitrary sleep is a bug report.
+  - The ones that still stand in for a test id are logged in `rockcut-ui/tests/SELECTOR_LOG.md` (each marked stand-in or intentional), and lint warns on new ones (`playwright/no-nth-methods`, `playwright/no-raw-locators`).
+  - The order: a flaky test's stand-ins first; then any spec a deliverable touches gets its logged stand-ins fixed in that change (the refresh drops their lines); then a sweep after D66 for the rest.
+  - **The exception:** a test smell that becomes too flaky to be of value and holds up the deliverable in progress: pause, fix only that flake, log it in the Runs table, and continue. Don't widen it.
+- **No `waitForTimeout`.** Wait for the real signal: a network response, a visible element, a URL. An arbitrary sleep is a bug report, and a lint error (`playwright/no-wait-for-timeout`).
 - **Test data:** anything a spec creates is named `[TEST-TEMP] …`, and the spec cleans up after itself. `setup` removes whatever leaks.
 - **Persist-verify** every write: act, then `page.reload()`, then assert.
 - **Every bug fix adds or extends a spec** at the level the bug lived: ExUnit for API logic, Playwright for UI flow.
@@ -169,9 +177,9 @@ Keep it; it's the stronger design. Minted 8-hour tokens mean no spec and no agen
 
 ```
 spec (persona scenarios) → branch dNN-slug from develop → build + browser-drive as personas (tokens)
-→ LOCAL GATE (mix test · tsc/vite/lint · playwright local · revert-and-rerun · persist-verify)
-→ PR to develop with SHA + LIMITATIONS
-→ claim DEV → deploy SHA → seed_synthetic() → playwright E2E_TARGET=dev → independent pass → verdict
+→ LOCAL GATE (mix test · tsc/vite/lint · selector log · pnpm e2e --changed loops, then one full pnpm e2e · revert-and-rerun · persist-verify)
+→ independent local QA (360 px · slow network · two people on one record) → PR to develop with SHA + LIMITATIONS
+→ claim DEV → deploy SHA → seed_synthetic() → E2E_TARGET=dev pnpm e2e → independent pass → verdict (flaky and non-deterministic tests listed)
 → DEV GATE → merge --no-ff to develop → release DEV
 → (Matt says go) release PR develop→main → tag → deploy tag → prod smoke (Matt logs in) → record versions
 → close out: COMPLETE.md, CLAUDE.md table, handoff
