@@ -586,6 +586,110 @@ A selection with nothing to run (every path needs no tests) stays empty.
   dependency projects in full: 747).
 - Lint: the 3 known errors. Both typechecks clean. Self-checks pass. `--list` 1,169.
 
+## The selector log and the lint rules (Stop 7, spec §3.7, §3.8)
+
+### The log
+
+`rockcut-ui/scripts/selector-log.mjs` (TypeScript's parser, no new dependency) writes
+`rockcut-ui/tests/SELECTOR_LOG.md`: every raw `locator()` / `frameLocator()` call with a CSS, text or
+XPath selector (a dynamic one counts too), and every `.nth()`, `.first()`, `.last()`, under `tests/`, with
+file:line, project (a helper's: the projects of the specs that import it), kind and the expression.
+`getByText` isn't listed (the optional item): role, label and text queries are fine (conv 80), and a
+text query that stands in for a test id shows up through its `.first()` when it's ambiguous.
+
+Marks are kept by a row id: a hash of file, kind, expression and its occurrence among identical
+expressions in that file (no line number). The marks live in the log's own cells and are read back on
+each refresh. A refresh prints new (unmarked), gone (dropped) and moved rows; `--check` exits 1 when the
+log is stale or has unmarked rows.
+
+**All 648 items read and marked: 144 stand-in, 504 intentional, 0 unmarked.**
+
+| kind | items | stand-in | intentional |
+|---|---|---|---|
+| css (raw `locator()`) | 433 | 79 | 354 |
+| `.first()` | 152 | 56 | 96 |
+| `.nth()` | 27 | 2 | 25 |
+| `.last()` | 16 | 6 | 10 |
+| xpath | 12 | 1 | 11 |
+| css (dynamic selector) | 8 | 0 | 8 |
+
+| project | items | stand-in | intentional |
+|---|---|---|---|
+| recipes | 165 | 19 | 146 |
+| ingredients | 127 | 33 | 94 |
+| chromium | 119 | 49 | 70 |
+| production | 70 | 9 | 61 |
+| brewery-board | 66 | 8 | 58 |
+| idea-boards | 45 | 1 | 44 |
+| helpers used by several projects | 21 | 5 | 16 |
+| timeoff | 19 | 12 | 7 |
+| d58 | 5 | 3 | 2 |
+| owners | 5 | 2 | 3 |
+| pwa-update | 4 | 3 | 1 |
+| board-replace | 2 | 0 | 2 |
+
+**Where test ids pay off most** (stand-ins by component): `App.tsx` 68 (the nav drawer paper, nav items
+and section headings, logo, badges: one `nav-drawer` test id on the Drawer paper alone covers 44),
+`PageTitle.tsx` 11 (`header h1`; a `page-title` id), the yeast products table 6, `pages/timeoff/TimeOff.tsx`
+6 (request cards found by note text), `WeekGrid.tsx` 6 (row ⋮ menus and row totals). Then
+`HistoryDialog.tsx`, `ConfirmDialog.tsx` and `BrewLogPage.tsx`, 5 each.
+
+**Most intentional rows are test-id families:** a prefix or suffix match on test ids (`[data-testid^="grid-grist-row-"]`,
+`[data-testid$="-amount-shown"]`), where the full id carries a database id the test finds by name; the
+recipe editor alone has about 100. Others: the native input inside a test-id'd MUI field; MUI Select's
+inner element; the rows of a test-id'd table (the Brew Log is a printed table); the newest snackbar or
+History entry; dnd-kit's own attributes and live region; order and position checks. Each row says which.
+
+**Refresh evidence:** two refreshes in a row: the second prints "no change". Three blank lines put at the
+top of `ui/layout.spec.ts` (temporary): "moved (mark kept): 21", e.g. `7051a55a` 49 → 52, still
+"stand-in · page-title · PageTitle.tsx"; reverted (`cmp`), refreshed, and the log is byte-identical to
+the committed one. A scratch spec with a raw locator and `.nth()`: "new (unmarked until read): 2",
+`--check` "STALE"; deleted: "gone (dropped): 2", unmarked 0.
+
+### Lint
+
+`eslint-plugin-playwright` 2.12.2 (`pnpm add -D`), flat config, `files: ['tests/**/*.ts']` only, the
+three rules named in its README (not its whole `flat/recommended`):
+
+| rule | level | starting count |
+|---|---|---|
+| `playwright/no-wait-for-timeout` | error | 0 |
+| `playwright/no-nth-methods` | warn | 195 |
+| `playwright/no-raw-locators` | warn | 428 |
+
+`pnpm lint`: 626 problems, the 3 known errors and 623 warnings. The log lists 648: it also counts
+template-literal and dynamic selectors the rule skips, and every call on a line (lint reports 428
+messages on 419 lines).
+
+**The plugin's other recommended rules** (run once with a temporary config, deleted): they'd add **9
+errors** (`no-networkidle` 3, `prefer-web-first-assertions` 4, `valid-title` 2) and warnings
+(`consistent-spacing-between-blocks` 226, `no-conditional-in-test` 77, `no-conditional-expect` 47,
+`expect-expect` 11, `prefer-to-have-length` 9, `prefer-hooks-in-order` 7, `no-skipped-test` 3,
+`prefer-to-have-count` 2, `no-force-option` 1). Left off; for later.
+
+**G8:** a scratch spec (never committed) with `page.waitForTimeout(500)` and
+`page.locator('.MuiDrawer-paper').getByRole('button').nth(2)`: `eslint` exits 1 with
+`4:9 error … playwright/no-wait-for-timeout`, and warns `playwright/no-raw-locators` (5:9) and
+`playwright/no-nth-methods` (5:62). Deleted.
+
+### D66 carry-in: the 3 `react-hooks` errors (spec A1)
+
+`pnpm lint` fails on `develop` with three `react-hooks/set-state-in-effect` errors ("Calling setState
+synchronously within an effect can trigger cascading renders"), each a dialog resetting its fields in an
+effect when it opens:
+
+- `rockcut-ui/src/pages/batches/BatchFormDialog.tsx:45`
+- `rockcut-ui/src/pages/batches/BatchLogEntryDialog.tsx:32`
+- `rockcut-ui/src/pages/batches/BrewTurnDialog.tsx:28`
+
+D70 leaves them (Matt, A1): D66 rebuilds these dialogs (brew day), so it fixes them there, for example by
+keying the dialog's form on the record so it remounts, or setting the fields from the open handler.
+
+### Checks
+
+Both typechecks clean; the `impact.ts` self-checks pass; `--list` 1,169; `selector-log.mjs --check`
+exit 0. No Playwright run (no spec changed).
+
 ---
 
 ## Implementation Details
@@ -619,6 +723,9 @@ A selection with nothing to run (every path needs no tests) stays empty.
   ignores X-numbers and compares status and pencilled; `SHARED_STATE` outcome `reads` and 3 entries.
 - **Stop 6:** 44 existing tests tagged `@smoke` across the spec's areas; `--changed` adds them
   (`file:line`, never twice); RUNNING.md on smoke.
+- **Stop 7:** `scripts/selector-log.mjs` and `tests/SELECTOR_LOG.md` (648 items, all marked: 144
+  stand-in, 504 intentional); `eslint-plugin-playwright` on `tests/**` (fixed wait error, nth and raw
+  locator warn); RUNNING.md on the log; the D66 carry-in.
 
 ### Files Created
 
@@ -683,6 +790,10 @@ A selection with nothing to run (every path needs no tests) stays empty.
   batches and 5 brands from the G2 run at 19:05 are still there).
 - [ ] D71: the collisions Stop 5 leaves (tank order, per-account view state, `d49-task-list`'s toggle,
   P131's global flag count, P36's `next_batch_number`).
+- [ ] **D66 carry-in (A1):** the 3 `react-hooks/set-state-in-effect` errors in `BatchFormDialog.tsx:45`,
+  `BatchLogEntryDialog.tsx:32`, `BrewTurnDialog.tsx:28` (Stop 7 section).
+- [ ] The selector log's 144 stand-ins: flaky first, touched specs in their change, a sweep after D66;
+  the plugin's other recommended rules (9 errors, ~390 warnings) for later.
 - [ ] `pwwatch.sh` (local, `~/.config/herdr/`) updated by the lead for the runner's markers (Stop 1, G7).
 - [x] Stop 2: known flakes recorded in `impact.ts` `KNOWN_FLAKES` (Matt, 2026-12-03); `src/lib` split
   into shared and area files (Matt, 2026-12-03; spec decision 2 changed).
