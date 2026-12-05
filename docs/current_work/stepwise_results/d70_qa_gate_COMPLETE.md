@@ -60,6 +60,11 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-04 00:35 / 00:41 | local | same, + a top-level `throw` outside `--list` (restored) | default | QA's gap 2 repro | 3 | 0 | 0 | 1 | 0.3 | 0 | — | Stop 9 **gap 2**: `(stage 3: Playwright exit 1, crashed: …)` and the row note `crashed, exit 1`; FAIL. |
 | 2026-12-04 00:36 / 00:42 | local | same / 4a27fc4 | default | `d56-gantt.spec.ts` + `recipes/list.spec.ts`, SIGINT to the process group 8 s into stage 1, three forms (plain, `\| tee`, `\| tee -i`) | 3 | 0 | 0 | 15 | — | 0 | — | Stop 9 **gaps 3, 4**: `summary.md` in all three within 1 s; no later-stage `--list` (4 list files: all, 0, 1a, 1b); `tee` loses the printed summary, `tee -i` keeps it; 0 Playwright processes left. Each run: setup passed, 3 + 2 not run, `interrupted`. |
 | 2026-12-04 00:43 | local | 4a27fc4 | default (4) | `pnpm e2e --grep @smoke` | 44 | 0 | 0 | 0 | 1.9 | 0 | — | Stop 9 fix, the brief's smoke run: +1 skipped (DEV banner), setup 1. Stages 0.0 / 0.8 (a 0.4, b 0.8) / 0.4 / 0.3 / 0.4. |
+| 2026-12-04 10:52 | DEV | cfa43ba | 2 | all stages, unfiltered (DEV run 1, after a reseed; lead) | 1154 | 6 | 9 | 0 | 83.2 | 0 | — | DEV API at 1 shared CPU, 512 MB. Failed: BB1 `d49-undo-retry:33`, `brands-settings:86`, `brew-log:54`, `:146`, `editor:43`, `:139`. Flaky: `staff-codes:174`, `d64-scenarios:182`, `d65-fix-3:127`, `managers:165`, `brew-log:136`, `:194`, `carry-ins:17`, `editor:106`, `:186`. 500s from DEV at 19:06:20–24Z. Verdicts: "Stop 9 DEV fix cycle 1". Log `~/src/rockcut-d70-runs/dev-full-20261204-1052.log`. |
+| 2026-12-04 12:16 | DEV | cfa43ba | 2 | `recipes` + BB1 (run 1's failures, alone; lead) | 72 | 0 | 0 | 0 | 6.9 | 0 | — | Run 1b: all passed, 0 flaky. |
+| 2026-12-04 16:05 | DEV | cfa43ba | 2 | all stages, unfiltered (DEV run 2; lead) | 1165 | 1 | 3 | 0 | 49.7 | 0 | — | DEV API scaled to shared-cpu-2x, 2 GB (workflow §4, `e1a808a`): 83.2 → 49.7 min. Failed: `d65-fix-3:127` (an app bug, below). Flaky: `d52:130`, `brands-settings:120` (test races, fixed), `editor:139` (DEV load). |
+| 2026-12-04 16:58–17:07 | local | cfa43ba + scratch copies (deleted) | default | `d65-fix-3` gap 2 (desktop grain), scratch copies (7 runs, setup not counted) | 18 | 6 | 0 | 0 | — | 0 | — | DEV fix cycle 1, item 1: CPU ×4 (6 of 6 pass) and a focus probe (4 of 4) on the dev server; against the production build (served by `page.route`): 1 of 4 fail, as on DEV; Enter instrumented: 5 of 6 land in the search box; typing one key at a time keeps only the first character (the app bug). |
+| 2026-12-04 17:11–17:18 | local | cfa43ba + d52 / brands-settings fixes (fb15c74, 52d62aa) and scratch copies (deleted) | default | `d52:130` and `brands-settings:120`, scratch copies (19 runs, setup not counted) | 32 | 5 | 0 | 0 | — | 0 | — | DEV fix cycle 1, item 2. d52: API delays and a narrow first viewport don't fail it; the gear 26 px low for 1.5 s after load does (old 2 of 2 fail); new 2 of 2 pass, fails if it never settles (as it should), 5 of 5 unheld. brands-settings: PATCH held 1.5 s, old 2 of 2 fail with "68 · Ale" as on DEV, new 2 of 2 pass, 5 of 5 unheld. |
 
 ---
 
@@ -722,6 +727,26 @@ QA's report: `~/src/rockcut-d70-qa/d70_local_qa_report.md` (verdict FAIL: gap 1 
 | 15 | `pnpm e2e --prune <days>` (alone): deletes `<ts>` run folders last written over that many days ago, never the newest. Prune after merge. | `e2e.mjs`, RUNNING.md |
 
 Checks at 4a27fc4: both type checks clean; `pnpm lint` 626 problems (the 3 known `react-hooks` errors, 623 warnings); `selector-log --check` 0 unmarked; smoke 44 passed (Runs).
+
+## Stop 9 DEV fix cycle 1: the failed and flaky tests of DEV runs 1 and 2
+
+From each trace (`e2e-results/20261204-105207/`, `…-160523/`): the actions before the failure beside the
+page's API calls. *DEV load* = the server slower than the wait, and the test passed on retry, alone (run 1b) or
+in run 2; those are in `KNOWN_FLAKES` (`c0d9830`). *Test race* = fixed and proved locally.
+
+| Test | Run | Verdict | Evidence |
+|---|---|---|---|
+| `ingredients/d65-fix-3.spec.ts:127` | 1 flaky, 2 failed | **app bug** (waiting on Matt) | After the search narrows the list, its first option takes focus (MUI's menu item focus); the menu's `onEntered` puts it back in the search box ~20 ms later, and Enter lands there. A person typing one key at a time on Add keeps only the first character. Test and `ProductDialog.tsx` unchanged until decided. |
+| `ui/d52.spec.ts:130` | 2 flaky | test race, fixed (`fb15c74`) | Two boxes read once as the page first drew, 52 px apart; the frames after show one row. Now polled. |
+| `recipes/brands-settings.spec.ts:120` | 2 flaky | test race, fixed (`52d62aa`) | Save is disabled while saving, so the test left the page with the PATCH in flight (trace: `-1`, cancelled) and the recipe showed 68. Now waits for the 200. |
+| `ingredients/d64-scenarios.spec.ts:182` | 1 flaky | **not settled** | Not DEV load (every call < 1.1 s). The goto to Brinks loaded, and 3 ms later the same tab loaded `/brewery/production` again; no Brinks call in 5 s. No desktop code path found; `sw.ts` re-navigates pages on a takeover, but only one `sw.js` install in that context. Not in `KNOWN_FLAKES`. |
+| `production/d49-undo-retry.spec.ts:33` (BB1) | 1 failed | DEV load | 23 s of slow setup writes (2–5 s each) before the Gantt, then the 30 s timeout. The 422 un-check was the cleanup beside the timed-out test (the test's own un-check got 200), then the retry's dialog waited on a 2.7 s check-off and a schedule read. Passed in run 2. |
+| `taproom/staff-codes.spec.ts:174` | 1 flaky | DEV load | PUT memberships 4.1 s within Save. |
+| `d58/managers.spec.ts:165` | 1 flaky | DEV load (known) | Password changes 4.6–5.1 s; 30 s timeout. |
+| `recipes/brands-settings.spec.ts:86`, `brew-log.spec.ts:54`, `:136`, `:194` | 1 | DEV load | The Brew Log waits on `/api/me` (1.5–2.8 s), then the recipe (1.4–3.5 s), then `brew_log`, past 5 s. |
+| `recipes/brew-log.spec.ts:146`, `carry-ins.spec.ts:17`, `editor.spec.ts:106`, `:186` | 1 | DEV load | One save past the 5 s "Saved" wait (line POST 7.4 s; PATCH 5.05 s; PATCH and DELETE still going). |
+| `recipes/editor.spec.ts:43` | 1 failed | DEV load, with 500s | A line PATCH and the product reads got 500s at 19:06:20–24Z ("Not saved. Retry"); the retry's reload waited past 5 s. |
+| `recipes/editor.spec.ts:139` | 1 failed, 2 flaky | DEV load | Scale saves each line in turn: 5 PATCHes at 0.2–1.8 s on the 2 GB box, past 5 s. |
 
 ## Implementation Details
 
