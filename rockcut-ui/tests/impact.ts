@@ -567,7 +567,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/ui/d52.spec.ts`,
-    line: 235,
+    line: 239,
     dependsOn: 'timing',
     source: '5911 (2026-11-17 handoff)',
     note: '4232 Publish week: the click-then-reload race pattern',

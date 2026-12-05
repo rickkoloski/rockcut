@@ -660,16 +660,16 @@ Stand-ins by the component that would carry the test id:
 | `6d79467e` | regression/ui/d52.spec.ts:91 | chromium | first | `drawer.getByRole('button', { name: 'Brewery', exact: true }).first()` | nav-section-<key> | App.tsx | stand-in | nav section heading; Brewery is a section and a channel |
 | `8a77eef4` | regression/ui/d52.spec.ts:117 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
 | `e9b5d312` | regression/ui/d52.spec.ts:117 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `0d68c5ea` | regression/ui/d52.spec.ts:139 | chromium | first | `page.locator('.MuiDataGrid-row').first()` |  |  | intentional: any one of identical items; which one doesn't matter |  |
-| `fc8b9aa8` | regression/ui/d52.spec.ts:139 | chromium | css | `locator('.MuiDataGrid-row')` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | any first row: the grid has loaded |
-| `8d64457a` | regression/ui/d52.spec.ts:159 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `c7a3f957` | regression/ui/d52.spec.ts:159 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `f2cd84be` | regression/ui/d52.spec.ts:173 | chromium | css | `locator('[data-testid^="shift-chip-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
-| `eaa993a5` | regression/ui/d52.spec.ts:174 | chromium | first | `chips.first()` |  |  | intentional: any one of identical items; which one doesn't matter |  |
-| `86422ee5` | regression/ui/d52.spec.ts:180 | chromium | first | `drafts.first()` |  |  | intentional: any one of identical items; which one doesn't matter |  |
-| `0bda133f` | regression/ui/d52.spec.ts:180 | chromium | first | `published.first()` |  |  | intentional: any one of identical items; which one doesn't matter |  |
-| `6bcb84f8` | regression/ui/d52.spec.ts:211 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `35dd86b3` | regression/ui/d52.spec.ts:211 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `0d68c5ea` | regression/ui/d52.spec.ts:143 | chromium | first | `page.locator('.MuiDataGrid-row').first()` |  |  | intentional: any one of identical items; which one doesn't matter |  |
+| `fc8b9aa8` | regression/ui/d52.spec.ts:143 | chromium | css | `locator('.MuiDataGrid-row')` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | any first row: the grid has loaded |
+| `8d64457a` | regression/ui/d52.spec.ts:163 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `c7a3f957` | regression/ui/d52.spec.ts:163 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `f2cd84be` | regression/ui/d52.spec.ts:177 | chromium | css | `locator('[data-testid^="shift-chip-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
+| `eaa993a5` | regression/ui/d52.spec.ts:178 | chromium | first | `chips.first()` |  |  | intentional: any one of identical items; which one doesn't matter |  |
+| `86422ee5` | regression/ui/d52.spec.ts:184 | chromium | first | `drafts.first()` |  |  | intentional: any one of identical items; which one doesn't matter |  |
+| `0bda133f` | regression/ui/d52.spec.ts:184 | chromium | first | `published.first()` |  |  | intentional: any one of identical items; which one doesn't matter |  |
+| `6bcb84f8` | regression/ui/d52.spec.ts:215 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `35dd86b3` | regression/ui/d52.spec.ts:215 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
 | `de3af56f` | regression/ui/layout.spec.ts:14 | chromium | last | `page.locator('.MuiDrawer-paper:visible').last()` | nav-drawer | App.tsx | stand-in | nav Drawer paper; the visible one of the desktop and phone drawers |
 | `a3cc264f` | regression/ui/layout.spec.ts:14 | chromium | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper; the visible one of the desktop and phone drawers |
 | `5c29a690` | regression/ui/layout.spec.ts:15 | chromium | first | `drawer.locator('.MuiListItemText-primary').first()` | nav-item-<key> | App.tsx | stand-in | nav list; top-level labels in order, read from MUI list classes |
