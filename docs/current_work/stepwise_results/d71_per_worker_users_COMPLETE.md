@@ -35,6 +35,9 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 13:54 | local | `824ee1c` | 1 | `ideas/boards-scenarios.spec.ts` (board people pickers) | 36 | 0 | 0 | 0 | 2.3 | 0 | — | |
 | 2026-12-06 14:03 | local | `71e440b` + picker edits (committed as `8cac88a`) | 1 (config) | `brewery-board`: multi-assignee, recurring, tasks, linked (the 9 picker tests' files) | 68 | 0 | 0 | 0 | 5.9 | 0 | — | Choice A: the 9 pick the original brewer1/brewer2. All 9 pass, and the rest of their files. |
 | 2026-12-06 14:10 | local | `1f0f293` | 4 (lanes: production 1, rest 3) | `pnpm e2e`, all stages (lead; end of Stop 2, copies on in `production` and `brewery-board` at 1 worker) | 1166 | 0 | 0 | 0 | 72.5 | 0 | — | After a fresh reseed. 3 skipped (known). Stages 0.0 / 22.1 (a 22.1, b 11.3) / 18.7 / 22.9 / 8.7. D70 final local: 73.8. Results `e2e-results/20261206-141035/`. |
+| 2026-12-06 15:39 | local (lead) | `7057bbc` + probe config (temporary) | 4 | `production` alone, no `workers: 1` (**U5 probe 1**), after a reseed | 216 | 2 | 0 | 0 | 7.9 | 0 | — | Stop 3. `batches` P32 (:220): another worker's tanks/batches above the target changed in the mid-drag refetch, moving its row from under the pointer (the drop correctly follows the pointer by tank id). `d48-toolbar` P119 (:61): looped over a tank list read at the start; another worker retired one (caret gone). Both fixed (below). Log: `rockcut-d71-runs/probe1-20261206-1539.log`. |
+| 2026-12-06 16:00 | local | P32/P119 fixes (committed as below) + probe config | 4 | `production`: `batches.spec.ts`, `d48-toolbar.spec.ts` | 21 | 0 | 0 | 0 | 0.9 | 0 | — | Rerun of probe 1's two failures. |
+| 2026-12-06 16:02 | local | same | 4 | `production`: batches, d48-toolbar, tanks, followups-4650 | 36 | 0 | 0 | 0 | 1.4 | 0 | — | The same beside the two tank-reorder files (the most tank churn). |
 
 ---
 
@@ -159,6 +162,23 @@ this stays worker-safe at 4 workers.
 | `tasks/task-board-linked.spec.ts:200` P96–P98 | picks original brewer2 |
 
 ---
+
+## Stop 3: the global-data collisions (spec 3.3)
+
+| Test | Compared against before | Now |
+|---|---|---|
+| `tanks.spec.ts` P2 | index `before.length - 2` / last in the whole list | its neighbours at the time: after Up, directly above the tank that was above it (in the order the page sent and the API saved, and on the page); after the drag, first and directly above the tank that was first (sent and saved), then first on reload and for brewer2. A save refused as stale (`invalid_order`: another worker added or retired a tank since the page loaded) is retried from a fresh page, up to 3 times |
+| `followups-4650.spec.ts` item 10 | the API's list for the tank above | the page's list; checked in the sent and saved order; stale save retried |
+| P2 and item 10 together | — | take turns through `withTankOrderLock()` (`production/helpers.ts`, a lock directory in the OS temp dir, a dead holder's taken over): a reorder saves the whole list, so two at once undo each other. Each retires its own tank inside the lock; no order snapshot put back (each moves only its own tank, and one worker's snapshot would undo another's move mid-test). `retireTanks(…, order)` retries a stale reorder |
+| `d49-pencilled.spec.ts` P131 | a later API read of every un-muted flag | the newest schedule response the page received (`pageSchedules(page).latest()`), counted as `flagChip` counts (every flag but muted ones) |
+| `batches.spec.ts` P36–P39 | `next_batch_number` read just before or just after | the check-off preview the number prompt was filled from (`POST …/steps/<id>/complete`, `preview: true`) |
+| `batches.spec.ts` P32 (probe 1) | the target lane still under the pointer after the refetch | if another worker's rows above moved the target from under the pointer in that refetch, the pointer follows it before the check (a cancelled drag or a stale-layout drop still fails) |
+| `d48-toolbar.spec.ts` P119 (probe 1) | the API's tank list read at the start; its first two tanks | two seeded tanks as the mix; the carets the page shows at each check (retried if one goes meanwhile); "open every tank" repeats until none is closed |
+| `d49-task-list.spec.ts`, `d48-toolbar` P121, `d56-gantt` S16 | — | resolved by the copies (passed in probe 1) |
+
+`SHARED_STATE`: removed d49-task-list, task-board-linked (brewer1's Show planned batches: the worker's copy),
+batches P36–P39 and d49-pencilled P131; task-board-hide-shifts and task-board-ui now name only what's
+still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
 
 ## Stop 5 notes
 
