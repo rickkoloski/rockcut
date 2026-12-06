@@ -14,7 +14,7 @@ test.afterEach(cleanupIdeas)
 test.describe('bartender1', () => {
   test.use({ storageState: authFile('bartender1'), viewport: { width: 1600, height: 1000 } })
 
-  test('S223: nav → Boards opens the Taproom board with its four lists; the switcher has Taproom and Company', async ({ page }) => {
+  test('S223: nav → Boards opens the Taproom board with its four lists; the switcher has Taproom and Company', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/')
     await page.getByRole('button', { name: 'Boards', exact: true }).click()
     await expect(page).toHaveURL(/\/boards\/bar$/)
@@ -31,7 +31,7 @@ test.describe('bartender1', () => {
     await expect(page).toHaveURL(/\/boards\/bar$/)
   })
 
-  test('S224 smoke: a list and a card from the board; the card dialog saves; reload keeps it all; back closes it', async ({ page }) => {
+  test('S224 smoke: a list and a card from the board; the card dialog saves; reload keeps it all; back closes it', { tag: '@smoke' }, async ({ page }) => {
     await openIdeas(page, '/boards/bar')
     // The list, through the UI; its id from the reply so clean-up finds it.
     await page.getByTestId('idea-add-list').click()
@@ -97,7 +97,7 @@ test.describe('bartender1', () => {
     await expect(page).toHaveURL(/\/boards\/bar$/)
   })
 
-  test('drag a card to another list (mouse)', async ({ page }) => {
+  test('drag a card to another list (mouse)', { tag: '@smoke' }, async ({ page }) => {
     const a = await tempList('bartender1', 'bar', 'Drag from')
     const b = await tempList('bartender1', 'bar', 'Drag to')
     const card = await tempCard('bartender1', 'bar', a.id, 'Dragged')

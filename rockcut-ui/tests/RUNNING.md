@@ -25,26 +25,213 @@ git or chat). No spec needs it.
 
 ## Run
 
+### `pnpm e2e` (D70)
+
 ```bash
 cd rockcut-ui
+pnpm e2e                               # the whole suite, local (default), through the stages below
+E2E_TARGET=dev pnpm e2e --workers=2    # DEV (needs `fly` logged in)
+pnpm e2e tests/regression/recipes      # a file or folder filter, or --grep, passes through
+pnpm e2e 2>&1 | tee -i e2e.log         # to watch and keep a log: tee -i, so Ctrl-C leaves tee running
+```
+
+`pnpm e2e` (`scripts/e2e.mjs`) runs the Playwright projects in stages. Every stage after 0 runs with
+`--no-deps`, so a failure in one stage never skips the next; the stage order keeps every guarantee the
+config's `dependencies` give (why each project is kept apart: `tests/impact.ts`). `E2E_TARGET`,
+`--workers`, `--grep`, and a file or folder filter pass through to every stage; `--output <dir>` sets the
+folder the stages' outputs go under.
+
+| Stage | Projects | Why it waits for the stage before |
+|---|---|---|
+| 0 | `setup` | Mints the persona tokens once; runs unfiltered. |
+| 1 | lane a: `production` (1 worker); lane b: `chromium`, `idea-boards`, `owners`, `timeoff` (the run's workers minus 1, at least 1) | The two lanes run at the same time, so `production`, the longest single-worker project, starts at once. |
+| 2 | `brewery-board`, `board-replace` | After `production` (D49: production steps are Brewery board tasks) and after `chromium` (D37: Replace clears the whole beer board). |
+| 3 | `ingredients` | After `brewery-board` (D64: its specs brew batches and make board tasks). |
+| 4 | `recipes`, `d58` | After `ingredients` (D68: Brewery settings; D58, D64: the same personas' board settings and the Brewery board). |
+| 5 | `pwa-update` | Only with `PWA_UPDATE=1`; last and alone. |
+
+The source is `STAGES` in `scripts/e2e.mjs`, whose comments carry the full why; this table is a copy to
+read, and `playwright.config.ts` points there too. Change them together. Which files each project holds:
+[Projects](#projects).
+
+**Before stage 0**, every run checks `tests/impact.ts` (a glob that matches no file, an area file
+imported from another area, or a known flake that points at no test stops the runner with one line per
+problem, exit 2), then lists the whole run once (`--list --no-deps` with its filters). A file filter or
+`--grep` that matches no test stops there: `e2e: no tests match <filter>`, exit 1.
+
+**Output:**
+- `=== E2E WARNING: started 23:… ===` before stage 0: an unfiltered run started at 23:00 Denver or later
+  may cross midnight, and date-dependent tests may fail (5911). It's a warning; the run goes on.
+- Each stage under `=== E2E stage <n>/<N>: … ===`; stage 1 adds a `--- E2E stage 1 lane <id>: … · workers
+  <w> ---` line per lane, and the lanes' lines interleave. Lines in parentheses are the runner's own:
+  `(skipped: no tests match)`, `(not run: interrupted)`, `(stage <n>: --list failed, exit <n>: <error>; …
+  not run)` and `(stage <n>: Playwright exit <n>, crashed: <error>)`.
+- `=== E2E SUMMARY ===`: one row per project (passed, failed, flaky, skipped, not run, minutes, note), a
+  TOTAL row, then Totals, the wall clock per stage, the args, the results folder, **Failed** and
+  **Flaky** (`file:line  title  [project]`, with `known flake: …` for a test in `KNOWN_FLAKES`), and
+  **Problems** when there are any: a list that failed (each load error with its `file:line`), a child that
+  crashed or exited non-zero with no failed test, an error outside any test, a `--changed` stage whose
+  `--list` found more or fewer tests than the selection meant, or "no tests match".
+- The **note** column: empty when the project ran; `no tests` (its lane ran, it had none); `lane skipped,
+  no tests` / `stage skipped, no tests` (nothing listed, nothing started); `interrupted` (Ctrl-C; its tests
+  count as not run, `, count unknown` when the up-front list failed); `list failed, exit <n>` (a spec
+  didn't load: all its projects' tests count as not run, recounted without the broken file plus that
+  file's own `test(` calls); `crashed, exit <n>` (the child died while running: what it hadn't run counts
+  as not run).
+- `=== E2E RESULT: PASS|FAIL (exit <n>) ===` last. **PASS** = 0 failed, 0 not run, no Problems, not
+  interrupted. A flaky test doesn't fail the run (it's listed: see Retries).
+
+The run's files go to `e2e-results/<ts>/` (gitignored): `list-all.json` (the up-front list), each lane's
+`list-<n>[<lane>].json` and `stage-<n>[<lane>].json`, `selection.json` (`--changed`), `summary.md`, and
+each stage's or lane's traces and screenshots in `stage-<n>[<lane>]/`. No run clears another's.
+
+**Ctrl-C** stops every stage; the tests it cut off and every later stage count as not run (later
+stages aren't listed again: their counts come from the up-front list), and the summary comes at once.
+`summary.md` is written before the summary is printed. Under `| tee`, Ctrl-C also stops a plain `tee`,
+so the log loses the summary: use `tee -i`.
+
+**Pruning `e2e-results/`:** each run leaves a folder there (a full run about 4 MB with no failures,
+more with traces; D70's builds left 223 folders, 327 MB, in two days). Prune when a deliverable is
+merged, and not before: its COMPLETE doc's Runs table cites run folders until then.
+
+```bash
+pnpm e2e --prune 14    # deletes run folders last written over 14 days ago; never the newest; runs nothing
+```
+
+Whatever the number of days (even `--prune 0`), it never deletes the newest-named run folder, nor any
+folder with a file written in the last 24 hours: a run still going in another terminal keeps its folder.
+Its output names each folder kept for either reason.
+
+### What a change needs: `pnpm e2e --changed` (D70)
+
+```bash
+pnpm e2e --changed --dry-run                 # develop...HEAD + the working tree: what it would run, runs nothing
+pnpm e2e --changed                           # run it, through the same stages as a full run
+pnpm e2e --changed main...HEAD --workers=4   # exactly that range (commits only)
+```
+
+With no range, `--changed` takes `develop...HEAD` **plus the working tree**: uncommitted changes
+(`git diff --name-only HEAD`) and untracked files that aren't ignored (a new spec), so a fix loop needn't
+commit first. A range you name is exactly that range. The CHANGED and SELECTION lines say which
+(`· from develop...HEAD + the working tree (uncommitted and untracked)`). A path where the range goes
+(`--changed tests/regression/recipes`) is refused: `--changed` takes no file filter.
+
+The selection comes from `tests/impact.ts`, the recorded test knowledge: which
+specs each part of the app needs, and the couplings between projects (each with
+its why and where it was learned). The runner prints every changed path with what
+it selected, then `=== E2E SELECTION: … ===` and each entry it applied. A changed
+spec runs itself; a changed helper runs the specs that import it. A path in
+`SHARED` (`src/lib`, components, hooks, auth, routing, migrations, seeds, the
+harness) or a path no entry covers ("no entry: add one") runs the **full
+suite**: a gap costs time, never coverage. `--changed` takes no file filter or
+`--grep`. The SELECTION counts, here and in a plain `--dry-run`, are what the stages would run (listed
+`--no-deps`, as the stages are) and leave out `setup`, which always runs as stage 0.
+
+`src/lib`, `src/components` and `src/hooks` are shared, except the **area files** an entry lists
+by name (a file only one area's code imports); the runner stops if an area file is imported from
+another area.
+
+**When a run finds a miss** (the final full run or the DEV run fails a spec the
+fix loop's `--changed` didn't select): add or fix the entry in `tests/impact.ts`
+that would have selected it, with a one-line `why` and its `source` (the
+deliverable, run or task), on the same branch; record the miss in the Runs
+table's **misses** column; and show that `pnpm e2e --changed <the loop's range>
+--dry-run` now selects it. A glob that matches no file stops every `pnpm e2e` (the self-check runs
+first, `<entry>: <glob> matches no file`), so remove or fix entries for files that move.
+
+### Smoke: `@smoke` (D70)
+
+44 existing tests tagged `@smoke` (Playwright's `tag` option, not the title): the fastest stable
+happy path of each area (sign-in and roles, Scheduler, time off, the beer board, tablet pairing and a
+staff code, the Brewery board, the production Gantt, ingredients, recipes and the Brew Log, messaging,
+Idea Boards, Owners, View Schedule's 7-day default). The list, with why each was picked, is in
+`docs/current_work/stepwise_results/d70_qa_gate_COMPLETE.md` (Stop 6).
+
+```bash
+pnpm e2e --grep @smoke                              # through the stages; about 2 min locally
+npx playwright test --list --grep @smoke --no-deps  # the set (without --no-deps, dependency projects list in full)
+```
+
+`pnpm e2e --changed` adds every `@smoke` test to its selection (as `file:line`, unless the whole file is
+selected already; a full-suite selection has them all); `--dry-run` prints the smoke count.
+
+**Adding or removing one:** add `{ tag: '@smoke' }` as the test's second argument
+(`test('…', { tag: '@smoke' }, async …)`), or take it out. Pick a fast, stable happy path: not in
+`impact.ts` `KNOWN_FLAKES` or `SHARED_STATE`, no heavy `[TEST-TEMP]` setup, never a new copy of a test.
+Every area keeps at least one; replace a removed one in the same commit, and update the list in the
+COMPLETE doc. Keep `pnpm e2e --grep @smoke` under 6 minutes.
+
+### Retries (D70)
+
+- **DEV only:** `E2E_TARGET=dev` runs with one retry (`playwright.config.ts`, spec §3.3); local runs
+  have none. `E2E_RETRIES=1` forces it locally, only to check the retry path itself.
+- **Flaky means "look at it":** a test that fails and then passes on its retry is counted **flaky** in
+  `pnpm e2e`'s summary, never passed, and listed under Flaky. It is a finding: fix it, or record it in
+  `KNOWN_FLAKES` (below) or as a 5911 line. A test that fails both attempts is failed.
+
+### Known flakes and shared state: `KNOWN_FLAKES`, `SHARED_STATE` (D70)
+
+- **`KNOWN_FLAKES`** in `tests/impact.ts` lists known flaky tests (spec, `line` or `title`, what it
+  depends on, the source, a note). The summary marks a matching failed or flaky test
+  `known flake: <depends on>`; it still counts as failed (or flaky), and a failure still fails the run.
+- **`SHARED_STATE`** lists the specs that change or read shared state. A spec that changes shared state
+  (not `[TEST-TEMP]`) puts it back per test (`afterEach` or `try/finally`) or runs as a serial group, so
+  a retry starts from the restored state. A failed attempt's worker runs its `afterAll` before the retry
+  starts in a fresh worker (Playwright 1.63, checked in D70 Stop 3).
+- A new flaky or possibly non-deterministic test gets an entry in one of them (or a 5911 line) in the
+  change that finds it; every `pnpm e2e` checks first that each points at a real spec (and a flake at a test line).
+
+### Stand-in selectors: `SELECTOR_LOG.md` (D70)
+
+`tests/SELECTOR_LOG.md` lists every raw `locator()` with a CSS, text or XPath selector and every
+`.nth()` / `.first()` / `.last()` under `tests/`, each marked **stand-in** (with the `data-testid` it
+needs and the component that would carry it) or **intentional: because…**. Role, label and text
+queries and test ids aren't listed.
+
+- **How it's used:** stand-ins are fixed in this order: a flaky test's first (its `KNOWN_FLAKES` cause),
+  then any spec a deliverable touches, in that same change (add the test id in the component, use it
+  in the spec), then a sweep after D66 for what's left. Intentional lines stay.
+- **Refresh:** `node scripts/selector-log.mjs` rewrites the counts and the list from the code and keeps
+  each row's testid, component, mark and notes by its id (file, kind, expression and occurrence, not the
+  line), so moved code keeps its mark. It prints what's new (unmarked until someone reads and marks
+  it), what's gone, and what moved. `node scripts/selector-log.mjs --check` changes nothing and exits 1
+  if the log is stale or has unmarked rows.
+- **A fix strikes its line:** replacing a stand-in removes it from the code, so the next refresh drops
+  the row and names it; refresh in the same commit as the fix. A new raw locator or `.nth()` comes in
+  unmarked: mark it in the log (edit its cells) before merging.
+- **Lint** (`eslint-plugin-playwright`, `tests/**` only): `playwright/no-wait-for-timeout` is an
+  error; `playwright/no-nth-methods` and `playwright/no-raw-locators` are warnings until the log is
+  cleared.
+
+### Projects
+
+Which files each project holds (`testMatch` in `playwright.config.ts`) and where it runs under `pnpm
+e2e` (the stage list above, from `STAGES` in `scripts/e2e.mjs`). The last column is plain `npx
+playwright test`, which keeps the config's `dependencies`.
+
+| Project | Files | `pnpm e2e` | Notes | `npx playwright test` depends on |
+|---|---|---|---|---|
+| `setup` | `auth.setup.ts` | stage 0 | Mints persona tokens once. | (none) |
+| `chromium` | every `*.spec.ts` no other project owns (its `testIgnore` lists theirs: `task-board-*`, `beer-board-replace`, `pwa-update/`, and `regression/` `production`, `ideas`, `owners`, `d58`, `timeoff`, `ingredients`, `recipes`) | stage 1, lane b | Parallel: the run's workers minus 1 (at least 1). | `setup` |
+| `production` | `regression/production/` (D46–D50) | stage 1, lane a | One worker, in a lane of its own so it starts at once. Tanks, step types and templates are shared lists, and a reorder names every active row. | `setup` |
+| `idea-boards` | `regression/ideas/` (D53) | stage 1, lane b | One worker: the Idea Boards are shared. | `setup` |
+| `owners` | `regression/owners/` (D59 O1–O13) | stage 1, lane b | One worker. O2 puts `office1` in Owners for a while (restored in `afterEach`, D70 Stop 3), which the other files assert against, and the Owners boards are shared. | `setup` |
+| `timeoff` | `regression/timeoff/` (D44) | stage 1, lane b | One worker: badge counts are every pending request. | `setup` |
+| `brewery-board` | `task-board-*.spec.ts` (D38–D43) | stage 2 | One worker. After `production` (D49: the schedule's steps are tasks on the Brewery board). "Move all to today" moves every open past task on the one shared board, so these specs mustn't overlap. Drag specs use a tall viewport so no drag has to scroll. Their clean-up leaves linked tasks alone; those go with their batches. | `setup`, `production` |
+| `board-replace` | `regression/taproom/beer-board-replace.spec.ts` (D37 S25, S28) | stage 2 | One worker. After `chromium`: Import → Replace clears the **whole shared board**. Each test snapshots the board and restores it after. | `setup`, `chromium` |
+| `ingredients` | `regression/ingredients/` (D60–D65) | stage 3 | One worker. After `brewery-board` (D64: its specs brew batches and make Brewery board tasks). The packs/total toggle is per account on the server and the specs set brewer1's, brewer2's and breweryMgr's. Each spec makes its own `[TEST-TEMP]` products and lots; a product whose lots have movements can't be deleted through the API, so it's left inactive for the next `mix rockcut.synthetic.setup`. D62: the hop reference seed puts 27 hop products and 28 real lots (Matt's cooler) on every environment; specs make their own `[TEST-TEMP]` hops and only read the seeded ones. | `setup`, `brewery-board` |
+| `recipes` | `regression/recipes/` (D68) | stage 4 | One worker. After `ingredients`: it changes the Brewery settings that ingredients' d63-stop-3 reads. | `setup`, `ingredients` |
+| `d58` | `regression/d58/` (D58 S1–S27) | stage 4 | One worker. After `ingredients` (so after `brewery-board`): board settings are per account on the server (D58), and these specs change the same personas' boards and add a repeat task on the Brewery board. | `setup`, `ingredients` |
+| `pwa-update` | `pwa-update/` (D45 S170–S177, S189) | stage 5 | **Only with `PWA_UPDATE=1`**, so not in the default run. One worker, last and alone. Builds the app twice and serves it with `vite preview` on :4173. See below. | `setup` |
+
+**Running one project with `npx playwright test`.** The config keeps its `dependencies`, so a plain
+`npx playwright test` still runs the old chained way:
+
+```bash
 npx playwright test                    # local (default)
 E2E_TARGET=dev npx playwright test     # DEV (needs `fly` logged in)
 npx playwright test tests/smoke/roles.spec.ts
 ```
-
-### Projects
-
-| Project | Runs | Notes |
-|---|---|---|
-| `setup` | `auth.setup.ts` | Mints persona tokens; every other project depends on it. |
-| `chromium` | every spec except Replace | Parallel. |
-| `production` | `regression/production/*.spec.ts` (D46–D49) | One worker, beside `chromium`. Tanks, step types and templates are shared lists, and a reorder names every active row. |
-| `brewery-board` | `task-board-*.spec.ts` (D38–D43) | One worker, beside `chromium`, **after `production`** (D49: the schedule's steps are tasks on the Brewery board, so a production spec's batches would change the board under a board spec). "Move all to today" moves every open past task on the one shared board, so these specs mustn't overlap. Drag specs use a tall viewport so no drag has to scroll. Their clean-up leaves linked tasks alone; those go with their batches. If a `production` test fails, Playwright doesn't run this project: rerun it with `--no-deps`. |
-| `owners` | `regression/owners/*.spec.ts` (D59 O1–O13) | One worker, beside `chromium`. O2 puts `office1` in Owners for a while (restored in `afterAll`), which the other files assert against, and the Owners boards are shared. |
-| `d58` | `regression/d58/*.spec.ts` (D58 S1–S27) | One worker, beside `chromium`, **after `ingredients`** (so after `brewery-board`): board settings are per account on the server (D58), and these specs change the same personas' boards and add a repeat task on the Brewery board. Run alone with `--no-deps`. |
-| `ingredients` | `regression/ingredients/*.spec.ts` (D60) | One worker, beside `chromium`. **After `brewery-board`** (D64: its specs brew batches and make Brewery board tasks, so it can't run beside the schedule or board specs). Run alone with `--no-deps`. The packs/total toggle is per account on the server and the specs set brewer1's, brewer2's and breweryMgr's. Each spec makes its own `[TEST-TEMP]` products and lots; a product whose lots have movements can't be deleted through the API, so it's left inactive for the next `mix rockcut.synthetic.setup`. D62: the hop reference seed puts 27 hop products and 28 real lots (Matt's cooler) on every environment; specs make their own `[TEST-TEMP]` hops and only read the seeded ones. |
-| `board-replace` | `regression/taproom/beer-board-replace.spec.ts` (D37 S25, S28) | Import → Replace clears the **whole shared board**. One worker, and it starts only after `chromium` has finished. Each test snapshots the board and restores it after. |
-| `pwa-update` | `pwa-update/*.spec.ts` (D45 S170–S177, S189) | **Only with `PWA_UPDATE=1`**, so not in the default run. One worker. Builds the app twice and serves it with `vite preview` on :4173. See below. |
 
 **Playwright runs a dependency project in full, whatever path you filter
 on.** Because `board-replace` depends on `chromium`, `npx playwright test
@@ -73,11 +260,12 @@ rollout) also builds the last release before D45 (`OLD_RELEASE` in
 starts and stops the preview server itself; :4173 must be free.
 
 ```bash
-PWA_UPDATE=1 npx playwright test --project=pwa-update   # about 3½ minutes
+PWA_UPDATE=1 pnpm e2e tests/pwa-update                    # setup, then stage 5; about 2 minutes
+PWA_UPDATE=1 npx playwright test --project=pwa-update   # the same, without the runner
 ```
 
-It uses the shared tablets' real 10 s / 30 s waits (`src/lib/updatePrompt.ts`)
-and Playwright's clock for the once-a-day check. The S177 "Acting as" test adds
+It uses Playwright's clock for the shared tablets' 10 s / 30 s waits (`src/lib/updatePrompt.ts`,
+D70 Stop 4) and for the once-a-day check. The S177 "Acting as" test adds
 one `[TEST-TEMP]` task to the Brewery board and removes it, so don't run it
 beside the `brewery-board` project.
 

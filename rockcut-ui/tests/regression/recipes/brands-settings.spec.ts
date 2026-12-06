@@ -126,7 +126,11 @@ test('Ale and Lager on Brewery → Settings: a manager changes Ale’s knockout;
   await page.getByTestId('knockout-save-Ale').click()
   await expect(page.getByTestId('knockout-error-Ale')).toContainText('must be between 32 and 100')
   await input.fill('67')
+  // D70 DEV run 2: Save is disabled while the save is still going, so leaving the page then cut it
+  // off and the recipe showed 68. Its reply comes first.
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/brand_categories/${ale.id}`))
   await page.getByTestId('knockout-save-Ale').click()
+  expect((await saved).status()).toBe(200)
   await expect(page.getByTestId('knockout-save-Ale')).toBeDisabled()
   await openRecipe(page, A)
   // Stop 4 carry-in a: A has no knockout of its own; the category's shows.

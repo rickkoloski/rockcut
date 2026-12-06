@@ -66,7 +66,8 @@ test('S17: Show planned batches changed in browser A; browser B picks it up when
 
     // Back within the minute: no read. A minute on: read, and the card goes, with no reload.
     await backOnScreen(pageB)
-    await pageB.waitForTimeout(300)
+    // D70: no pause (was 300 ms). A read started here would also be counted
+    // by the `loads.me` of 1 checked after the minute below.
     expect(loads.me).toBe(0)
     await expect(card(pageB, c.id, c.due_on!)).toBeVisible()
     await pageB.clock.fastForward('01:01')
@@ -77,10 +78,14 @@ test('S17: Show planned batches changed in browser A; browser B picks it up when
     // A shows them again, but B's /api/me fails: B stays as it was, quietly.
     await setSetting(page, 'board-settings', 'board-hide-planned', false)
     await pageB.route('**/api/me', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }))
+    // D70: the failed answer has arrived and been handled (was a 500 ms pause).
+    const failed = pageB.waitForResponse((r) => new URL(r.url()).pathname === '/api/me' && r.status() === 500)
     await pageB.clock.fastForward('01:01')
     await backOnScreen(pageB)
     await expect.poll(() => loads.me).toBe(2)
-    await pageB.waitForTimeout(500)
+    await failed
+    // A task queued after React's render of that answer (React schedules through MessageChannel, which page.clock doesn't fake).
+    await pageB.evaluate(() => new Promise<void>((done) => { const c = new MessageChannel(); c.port1.onmessage = () => done(); c.port2.postMessage(0) }))
     await expect(pageB.getByTestId('server-unreachable')).toHaveCount(0)
     await expect(pageB.getByRole('alert')).toHaveCount(0)
     await expect(card(pageB, c.id, c.due_on!)).toHaveCount(0)

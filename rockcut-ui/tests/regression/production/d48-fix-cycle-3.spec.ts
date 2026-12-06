@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, addProcess, batchOf, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, Made, openGantt, saying, schedule, snack, stepOf, today, type SBatch } from './schedule'
 import { dayLabel } from '../../../src/lib/gantt'
 
 // D48 DEV gate fix cycle 3 (lead decisions 4): refusals clear when the
@@ -179,8 +179,8 @@ test('R4: a Move only that puts the way back before the way out is allowed and f
   expect(transferInto(await batchOf(planned.id), 2).due_on).toBe(addDays(out, -1))
 
   const mine = (await schedule()).flags.filter((f) => f.batch_ids.includes(planned.id))
-  const message = `${planned.label}'s transfers are out of order: on ${dayLabel(addDays(out, -1))} the beer goes into ${a.name}, which it's already in.`
-  expect(mine.filter((f) => f.kind === 'transfer_order').map((f) => f.message)).toEqual([message])
+  const message = saying`${planned}'s transfers are out of order: on ${dayLabel(addDays(out, -1))} the beer goes into ${a.name}, which it's already in.`
+  expect(mine.filter((f) => f.kind === 'transfer_order').map((f) => f.message)).toEqual([expect.stringMatching(new RegExp(`^${message.source}$`))])
   expect(mine.filter((f) => f.kind === 'dirty_fill')).toEqual([])
   await expect(page.getByTestId('batch-flags')).toContainText(message)
 })

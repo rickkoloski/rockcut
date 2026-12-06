@@ -1,0 +1,889 @@
+// D70 (spec §3.12, decision 8): recorded test knowledge.
+//
+// What we learn about how the app and the suite interact is written down once,
+// here, and `pnpm e2e --changed [range]` (scripts/e2e.mjs) uses it to pick the
+// specs a change needs. Nobody re-derives it by judgment on each run.
+//
+// How the runner reads it (plan, Stop 2):
+//   1. `git diff --name-only <range>`.
+//   2. A path in NO_TESTS needs nothing (checked first: a Vitest file under
+//      src/lib is not shared code). A path in SHARED → the full suite, unless
+//      an entry lists it by name (no wildcard): see "Area files" below.
+//   3. A changed spec → that spec. A changed helper under tests/ → the specs
+//      that import it (directly or through other helpers), else its folder.
+//   4. Every other path must match an entry's `when.paths`. A path no entry
+//      covers → the full suite, printed as "no entry: add one".
+//   5. Entries whose `when.projects` names a selected project are applied
+//      until nothing new is added (production → brewery-board → d58, …).
+//   6. (Stop 6) the @smoke tests.
+//
+// Globs are from the repo root: `**` any depth, `*` within one folder,
+// `{a,b}` either. Every glob must match a tracked file (`pnpm e2e --dry-run`
+// fails loudly on one that doesn't).
+//
+// Area files (Matt, 2026-12-03): src/lib, src/components and src/hooks are
+// SHARED, except the files an entry lists by name. A file is an area file when
+// only that area's code imports it (an import scan, 2026-12-03, recorded here
+// as data). The runner's self-check fails when an area file is imported from
+// code outside the entries that list it: move it to SHARED, or list it under
+// that area too. If unsure, a file stays shared.
+//
+// KNOWN_FLAKES (Matt, 2026-12-03): tests that have failed and passed on the
+// same code, with what they depend on. The summary marks a failed or flaky
+// test that matches one ("known flake: …"); it still counts as failed.
+//
+// A miss is a discovery (spec §3.12, "How it learns"): when a full or DEV run
+// fails a spec a fix loop's `--changed` didn't select, add or fix the entry
+// that would have selected it, with its why and source, on the same branch.
+// See tests/RUNNING.md.
+
+export type Entry = {
+  /** Short and stable: 'production-steps-are-board-tasks'. */
+  id: string
+  kind: 'coupling' | 'area'
+  /** Paths (globs from the repo root), or "this project is selected". */
+  when: { paths?: string[]; projects?: string[] }
+  /** What to add: whole projects, or specs (globs from the repo root). */
+  run: { projects?: string[]; specs?: string[] }
+  /** One line. */
+  why: string
+  /** Where it was learned: a deliverable, a run, a task ('D49', '5911', …). */
+  source: string
+}
+
+export type Flake = {
+  /** The spec, from the repo root. */
+  spec: string
+  /** The test's line (test(...) or test.describe(...)), or a title prefix; neither = the whole file. */
+  line?: number
+  title?: string
+  dependsOn: 'timing' | 'touch drag' | 'DEV load' | 'shared data' | 'clock or date' | 'order'
+  /** Deliverable, run, or 5911. */
+  source: string
+  note: string
+}
+
+const API = 'rockcut_api/lib/rockcut_api'
+const WEB = 'rockcut_api/lib/rockcut_api_web'
+const CTL = `${WEB}/controllers`
+const UI = 'rockcut-ui/src'
+const T = 'rockcut-ui/tests/regression'
+
+// Paths used by more than one entry.
+const TASK_BOARD_CODE = [
+  `${API}/tasks.ex`,
+  `${API}/tasks/**`,
+  `${CTL}/{task_board_controller,daily_controller,task_errors}.ex`,
+  `${WEB}/plugs/task_board.ex`,
+  `${UI}/pages/tasks/**`,
+]
+const IDEA_BOARD_CODE = [
+  `${API}/idea_boards.ex`,
+  `${API}/idea_boards/**`,
+  `${CTL}/idea_*.ex`,
+  `${WEB}/plugs/idea_board.ex`,
+  `${UI}/pages/ideas/**`,
+  `${UI}/components/dnd/DropTarget.tsx`, // area file
+]
+
+/** Shared code (spec §2 decision 2): any change runs the full suite. */
+export const SHARED: string[] = [
+  // UI: shared code, app shell, routing, auth screens, build and deps.
+  `${UI}/lib/**`,
+  `${UI}/components/**`,
+  `${UI}/hooks/**`,
+  `${UI}/{App.tsx,main.tsx,ThemeRoot.tsx,theme.ts,App.css,index.css,datagrid-extended.d.ts}`,
+  `${UI}/assets/**`,
+  `${UI}/pages/{Login,Splash}.tsx`,
+  `${UI}/pages/auth/**`,
+  'rockcut-ui/vendor/**',
+  'rockcut-ui/public/**',
+  'rockcut-ui/{index.html,vite.config.ts,postcss.config.js,package.json,pnpm-lock.yaml,pnpm-workspace.yaml,.npmrc}',
+  'rockcut-ui/{tsconfig.json,tsconfig.app.json,tsconfig.node.json,tsconfig.e2e.json}',
+  // Tests: the harness every spec runs on.
+  'rockcut-ui/playwright.config.ts',
+  'rockcut-ui/tests/auth.setup.ts',
+  'rockcut-ui/tests/config/**',
+  'rockcut-ui/scripts/{e2e.mjs,e2e-select.mjs}',
+  // API: auth, sessions, staff codes, access, routing, plumbing.
+  `${API}/{accounts,authz,sessions,tokens,staff_codes}.ex`,
+  `${API}/{accounts,authz,sessions,staff_codes}/**`,
+  `${API}/{application,repo,changeset,ids,release}.ex`,
+  `${WEB}/{router,endpoint,telemetry,gettext}.ex`,
+  'rockcut_api/lib/{rockcut_api,rockcut_api_web}.ex',
+  `${WEB}/plugs/{auth_plug,device_gate,module_access_plug,param_ids,parsers,password_reset_gate,path_ids}.ex`,
+  `${CTL}/{fallback_controller,error_json,json_helpers,staff_code_acting,staff_code_controller,session_controller,me_controller,health_controller}.ex`,
+  // API: data every spec stands on.
+  'rockcut_api/priv/repo/migrations/**',
+  'rockcut_api/priv/repo/seeds.exs',
+  'rockcut_api/priv/repo/seeds/**',
+  `${API}/seeds/**`,
+  'rockcut_api/lib/mix/tasks/rockcut.synthetic.ex',
+  'rockcut_api/priv/gettext/**',
+  'rockcut_api/config/**',
+  'rockcut_api/{mix.exs,mix.lock,package.json,package-lock.json}',
+]
+
+/** Changes that need no Playwright run. */
+export const NO_TESTS: string[] = [
+  '**/*.md',
+  'docs/**',
+  'rockcut_api/test/**', // ExUnit
+  `${UI}/**/*.test.ts`, // Vitest
+  'rockcut-ui/{vitest.config.ts,eslint.config.js}',
+  'rockcut_api/.formatter.exs',
+  '**/{.gitignore,.dockerignore}',
+  // Deploy-only: the DEV gate's full run covers these (workflow §4).
+  '**/{Dockerfile,Dockerfile.dev,fly.toml,fly.dev.toml}',
+  'docker-compose.yml',
+  'rockcut_api/docker-entrypoint.sh',
+  'rockcut_api/rel/**',
+  'rockcut-ui/nginx.conf',
+  // Tooling with no tests of its own: a bundle check, the icon generator, the
+  // selector log (tests/SELECTOR_LOG.md). The runner's own scripts (e2e.mjs,
+  // e2e-select.mjs) are in SHARED: a change to them runs the full suite.
+  'rockcut-ui/scripts/{check-bundle-versions.mjs,gen-pwa-icons.cjs,selector-log.mjs}',
+  'rockcut_api/priv/static/**',
+  // This file: a change to it is checked by `pnpm e2e --dry-run` (the D-check).
+  'rockcut-ui/tests/impact.ts',
+  // Not routed (a developer page).
+  `${UI}/pages/{ComponentShowcase.tsx,componentSections.ts}`,
+]
+
+export const ENTRIES: Entry[] = [
+  // ── Couplings: shared data and cross-area behavior ──────────────────────
+  {
+    id: 'production-steps-are-board-tasks',
+    kind: 'coupling',
+    when: { projects: ['production'] },
+    run: { projects: ['brewery-board'] },
+    why: 'production steps are tasks on the Brewery board, so a schedule change shows on the board specs',
+    source: 'D49 (playwright.config.ts, RUNNING.md)',
+  },
+  {
+    id: 'ingredients-brew-batches-and-make-board-tasks',
+    kind: 'coupling',
+    when: { projects: ['ingredients'] },
+    run: { projects: ['production', 'brewery-board'] },
+    why: "ingredients specs brew batches and make Brewery board tasks, which the schedule and board specs' seed checks see (costly: all of production, ~20 min; kept whole, Matt 2026-12-03)",
+    source: 'D64 (playwright.config.ts; fix 70b8944 "D64 specs leave no tasks on the Brewery board")',
+  },
+  {
+    id: 'd58-shares-the-brewery-board',
+    kind: 'coupling',
+    when: { projects: ['brewery-board'] },
+    run: { projects: ['d58'] },
+    why: "d58 changes the personas' own board settings and the Brewery board, as brewery-board does",
+    source: 'D58 (playwright.config.ts, RUNNING.md)',
+  },
+  {
+    id: 'recipes-change-brewery-settings',
+    kind: 'coupling',
+    when: { projects: ['recipes'] },
+    run: { specs: [`${T}/ingredients/d63-stop-3.spec.ts`] },
+    why: "recipes specs change the shared Brewery settings (IBU equation), Ale's knockout and [SEED] brand targets, which d63-stop-3 reads",
+    source: 'D68 Stop 3 (playwright.config.ts)',
+  },
+  {
+    id: 'brewery-settings',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/brewery_settings.ex`,
+        `${API}/brewery_settings/**`,
+        `${CTL}/brewery_settings_controller.ex`,
+        `${UI}/pages/brewery/{BrewerySettingsPage,BrewerySettingsDialog,AleLagerSection}.tsx`,
+        `${UI}/pages/brewery/brewerySettingsKey.ts`,
+        `${UI}/lib/brewerySettings.ts`, // area file
+      ],
+    },
+    run: { projects: ['recipes'], specs: [`${T}/ingredients/d63-stop-3.spec.ts`] },
+    why: 'the Brewery settings page (D63) feeds the recipe math (D68); d63-stop-3 and the recipes specs read it',
+    source: 'D63, D68 (playwright.config.ts recipes comment)',
+  },
+  {
+    id: 'beer-board-replace-clears-the-board',
+    kind: 'coupling',
+    when: { paths: [`${API}/beer_board.ex`, `${API}/beer_board/**`, `${CTL}/beer_board*_controller.ex`, `${UI}/pages/taproom/**`, `${UI}/lib/beerBoard.ts`, `${T}/taproom/**`] },
+    run: { projects: ['board-replace'] },
+    why: 'Import → Replace clears the whole shared Buy-a-Beer board; it runs alone after chromium',
+    source: 'D37 (playwright.config.ts, RUNNING.md)',
+  },
+  {
+    id: 'owners-department-boards',
+    kind: 'coupling',
+    when: { paths: [...TASK_BOARD_CODE, ...IDEA_BOARD_CODE] },
+    run: { projects: ['owners'] },
+    why: 'the Owners department has its own task board and Idea Board, which every owners file uses (and O2 puts office1 in Owners for a while)',
+    source: 'D59 (playwright.config.ts owners comment, CLAUDE.md D59)',
+  },
+  {
+    id: 'yeast-harvest-on-the-gantt-and-board',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/yeast/**`,
+        `${CTL}/yeast_*.ex`,
+        `${UI}/pages/production/HarvestDialog.tsx`,
+        `${UI}/pages/batches/BatchYeastSection.tsx`,
+        `${UI}/pages/ingredients/{BrinkDialogs,BrinkSettings,BrinksPage,PitchDialog,YeastSettingsDialog}.tsx`,
+      ],
+    },
+    run: {
+      projects: ['ingredients'],
+      specs: [`${T}/production/d64-harvest*.spec.ts`, `${T}/tasks/task-board-d64-harvest.spec.ts`],
+    },
+    why: 'the yeast_harvest step has its Harvest dialog on the Gantt, the board and the brewhouse device; brinks make Count and Clean board tasks',
+    source: 'D64',
+  },
+
+  // ── Areas: app code → the specs that exercise it ────────────────────────
+  {
+    id: 'area-production',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/production.ex`,
+        `${API}/production/**`,
+        `${CTL}/production_*.ex`,
+        `${UI}/pages/production/**`,
+        // Area files. lib/production.ts, gantt.ts, testResults.ts, harvest.ts and
+        // yeast.ts are imported from other areas too (brands, the boards, View
+        // Schedule, batches, hooks/useAuth), so they stay shared; codedApi.ts
+        // stays shared by the lead's call (device writes in any area).
+        `${UI}/lib/undoSnack.ts`,
+        `${UI}/hooks/useRefusal.ts`,
+      ],
+    },
+    run: { projects: ['production'], specs: [`${T}/devices/brewhouse_show_planned.spec.ts`] },
+    why: 'the production schedule and setup; tanks, phases, step types and templates are shared lists and a reorder names every active row (one worker)',
+    source: 'D46–D50 (playwright.config.ts production comment)',
+  },
+  {
+    id: 'area-task-boards',
+    kind: 'area',
+    when: {
+      paths: [...TASK_BOARD_CODE, `${UI}/pages/brewery/{BreweryDashboard,TodaysTasksCard}.tsx`],
+    },
+    run: { projects: ['brewery-board'] },
+    why: 'department task boards; "Move all to today" moves every open past task on the one shared board',
+    source: 'D38–D42, D53 (playwright.config.ts brewery-board comment)',
+  },
+  {
+    id: 'area-idea-boards',
+    kind: 'area',
+    when: { paths: IDEA_BOARD_CODE },
+    run: { projects: ['idea-boards'] },
+    why: "Idea Boards are shared, and a list's position counts every list on its board",
+    source: 'D53 (playwright.config.ts idea-boards comment)',
+  },
+  {
+    id: 'area-ingredients',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/ingredients.ex`,
+        `${API}/ingredients/**`,
+        `${API}/brewing/{ingredient,ingredient_lot,ingredient_category,category_field_definition}.ex`,
+        `${CTL}/{ingredient_category,ingredient,ingredient_lot,ingredient_product,ingredient_reorder,ingredient_totals}_controller.ex`,
+        `${CTL}/{contract,purchase_order,supplier_offer,party,feature_type,category_field_definition,hop_use_list,inventory_movement}_controller.ex`,
+        `${UI}/pages/ingredients/**`,
+        `${UI}/pages/settings/**`,
+        // Area files.
+        `${UI}/lib/{libraryView,purchasing,saveQueue,tsv}.ts`,
+        `${UI}/components/{ConvertButton,CopyTableButton,HideUsedUpSwitch,QuantityInput,QuantityToggle}.tsx`,
+        `${UI}/hooks/useStrainTypes.ts`,
+      ],
+    },
+    run: { projects: ['ingredients'] },
+    why: 'the ingredient library, lots, purchasing, contracts and totals; the packs/lb toggle is per account',
+    source: 'D60–D65 (playwright.config.ts ingredients comment)',
+  },
+  {
+    id: 'area-recipes',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/recipes.ex`,
+        `${API}/recipes/**`,
+        `${CTL}/{recipe_controller,recipe_json,recipe_version_controller}.ex`,
+        'rockcut_api/lib/mix/tasks/rockcut.import_recipes.ex',
+        `${UI}/pages/recipes/**`,
+        // Area files (lib/recipes.ts is shared: brands and the Brewery dashboard import it).
+        `${UI}/lib/{amountExpr,brewLogFit,cellRules,draftQueue,recipeFormat}.ts`,
+      ],
+    },
+    run: { projects: ['recipes'] },
+    why: 'the recipe editor, versions and the Brew Log',
+    source: 'D68',
+  },
+  {
+    id: 'area-brands-and-batches',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/brewing.ex`,
+        `${API}/brewing/{brand,brand_category,batch,batch_log_entry,brew_turn,ranges}.ex`,
+        `${API}/formulas/**`,
+        `${CTL}/{brand_controller,brand_category_controller,batch_controller,batch_log_entry_controller,brew_turn_controller,formula_controller}.ex`,
+        `${UI}/pages/brands/**`,
+        `${UI}/pages/batches/**`,
+      ],
+    },
+    run: {
+      projects: ['production', 'ingredients', 'recipes'],
+      specs: [`${T}/brewery/{brand-ranges,route_gating}.spec.ts`],
+    },
+    why: 'brands and batches: production batches, recipes (brand categories and targets) and the yeast/ingredient batch pages use them; range checks on every brewing number',
+    source: 'D47, D51, D64, D68 (the specs that read /brands and /batches)',
+  },
+  {
+    id: 'area-scheduling',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/{scheduling,availability,calendar_feeds}.ex`,
+        `${API}/{scheduling,availability,calendar_feeds}/**`,
+        `${CTL}/{shift,shift_template,schedule_template,schedule_event,position,roster,calendar,calendar_feed,availability}_controller.ex`,
+        `${UI}/pages/schedule/**`,
+        `${UI}/pages/availability/**`,
+        `${UI}/lib/{conflicts,positions}.ts`, // area files
+      ],
+    },
+    run: {
+      projects: ['brewery-board', 'timeoff'],
+      specs: [
+        `${T}/scheduler/**/*.spec.ts`,
+        `${T}/ui/{schedule,position-menu,d52,layout}.spec.ts`,
+        `${T}/devices/availability_errors.spec.ts`,
+      ],
+    },
+    why: "the Scheduler and View Schedule; the boards' day header shows the published schedule; time off is reviewed from the Scheduler",
+    source: 'D11–D17, D25, D32, D38 (board schedule header), D44',
+  },
+  {
+    id: 'area-time-off',
+    kind: 'area',
+    when: { paths: [`${API}/time_off.ex`, `${API}/time_off/**`, `${CTL}/time_off_controller.ex`, `${UI}/pages/timeoff/**`] },
+    run: {
+      projects: ['timeoff'],
+      specs: [`${T}/scheduler/time_off_*.spec.ts`, `${T}/brewery/task-board-header.spec.ts`],
+    },
+    why: 'time off requests; badge counts are every pending request a person sees (one worker)',
+    source: 'D16, D44 (playwright.config.ts timeoff comment)',
+  },
+  {
+    id: 'area-taproom',
+    kind: 'area',
+    when: { paths: [`${API}/beer_board.ex`, `${API}/beer_board/**`, `${CTL}/beer_board*_controller.ex`, `${UI}/pages/taproom/**`, `${UI}/lib/beerBoard.ts`] },
+    run: { specs: [`${T}/taproom/*.spec.ts`] },
+    why: 'the Buy-a-Beer board and its tablet',
+    source: 'D37',
+  },
+  {
+    id: 'area-devices',
+    kind: 'area',
+    when: { paths: [`${API}/devices.ex`, `${API}/devices/**`, `${CTL}/{device_controller,device_token_controller}.ex`, `${UI}/pages/devices/**`] },
+    run: { specs: [`${T}/devices/*.spec.ts`] },
+    why: 'shared devices: pairing, tokens, the read-only tablet',
+    source: 'D33, D54, D55',
+  },
+  {
+    id: 'area-messaging',
+    kind: 'area',
+    when: { paths: [`${API}/messaging.ex`, `${API}/messaging/**`, `${CTL}/message_controller.ex`, `${UI}/pages/messages/**`, `${UI}/lib/channels.ts`] },
+    run: { projects: ['owners'], specs: [`${T}/messaging/*.spec.ts`] },
+    why: 'team channels; the Owners channel is checked by the owners specs',
+    source: 'D23, D59',
+  },
+  {
+    id: 'area-notifications',
+    kind: 'area',
+    when: {
+      paths: [
+        `${API}/{notifications,reminders,mailer,mailer_noop}.ex`,
+        `${API}/{notifications,reminders}/**`,
+        `${CTL}/{notification_controller,notification_preference_controller,push_controller}.ex`,
+      ],
+    },
+    run: {
+      projects: ['timeoff', 'owners'],
+      specs: [
+        `${T}/ui/notification-prefs.spec.ts`,
+        `${T}/brewery/task-board-tasks.spec.ts`,
+        `${T}/scheduler/{events_manager,calendar_feed_rotation}.spec.ts`,
+      ],
+    },
+    why: 'notifications and reminders; these are the specs that read /api/notifications (reminders have no Playwright spec)',
+    source: 'D18, D21, D22 (specs found by grep, 2026-12-03)',
+  },
+  {
+    id: 'area-people',
+    kind: 'area',
+    when: {
+      paths: [
+        `${CTL}/{user_controller,membership_controller,department_controller,owner_activity_controller}.ex`,
+        `${UI}/pages/users/**`,
+        `${UI}/pages/activity/**`,
+        `${UI}/pages/profile/**`,
+        `${UI}/lib/{activity,userRoles}.ts`, // area files
+      ],
+    },
+    run: {
+      projects: ['d58', 'owners'],
+      specs: [`${T}/auth/*.spec.ts`, `${T}/taproom/staff-codes.spec.ts`, `${T}/devices/shared_devices_admin.spec.ts`, `${T}/ui/theme.spec.ts`],
+    },
+    why: 'Users & Roles, departments, profile and owner activity; d58 covers who manages whom',
+    source: 'D10, D34, D58, D59',
+  },
+  {
+    id: 'area-home-and-not-found',
+    kind: 'area',
+    when: { paths: [`${UI}/pages/{Home,NotFound}.tsx`] },
+    run: { specs: [`${T}/ui/layout.spec.ts`, `${T}/devices/unknown_url.spec.ts`, 'rockcut-ui/tests/smoke/*.spec.ts'] },
+    why: 'the landing page and "not found" pages',
+    source: 'D26, D55',
+  },
+  {
+    id: 'area-service-worker',
+    kind: 'area',
+    when: { paths: [`${UI}/sw.ts`, `${UI}/lib/swNavigation.ts`] },
+    run: { projects: ['pwa-update'], specs: [`${T}/devices/sw_navigation.spec.ts`] },
+    why: 'the service worker; pwa-update runs only with PWA_UPDATE=1',
+    source: 'D19, D45',
+  },
+]
+
+
+// ── Known flakes (Matt, 2026-12-03) ─────────────────────────────────────────
+// Not recorded, with why: T9 (`brewery/recipe_sort_order`, D63; its spec went
+// in D68 9748523 and the wait race was fixed in D68 Stop 0); O9 (owners, cause
+// found and fixed: `settingsMenu.ts` `choiceOptions` waits, COVERAGE.md 5911);
+// S183 (fixed, 258ea0f). S185, P4 and P79–P82 (handoffs 2026-11-19, 2026-11-23)
+// can't be pinned to one test: the IDs name several specs or none.
+export const KNOWN_FLAKES: Flake[] = [
+  {
+    spec: `${T}/brewery/task-board-phone.spec.ts`,
+    line: 546,
+    dependsOn: 'touch drag',
+    source: 'D68 local final run; 5911; fails every time on DEV with planned batches on today (DEV 2026-12-06); D71',
+    note: "S73's touch-drag timing (passed alone). Not D64's S73 failure: that was a real regression ([SEED] yeast tasks on the board, fix 70b8944)",
+  },
+  {
+    spec: `${T}/tasks/task-board-follow-ups.spec.ts`,
+    line: 119,
+    dependsOn: 'DEV load',
+    source: '5911 (D61, D65, D68 DEV runs)',
+    note: 'S123: failed on DEV, passed on rerun',
+  },
+  {
+    spec: `${T}/d58/sweep.spec.ts`,
+    title: 'S16',
+    dependsOn: 'DEV load',
+    source: '5911 (D61, D64, D65 DEV runs)',
+    note: 'S16: 500s on schedule reads under its burst of clicks (D64); passes alone',
+  },
+  {
+    spec: `${T}/d58/managers.spec.ts`,
+    dependsOn: 'DEV load',
+    source: '5911 (D64 DEV "managers 12/13"); D68 DEV; D70 DEV run 1 (gaps 12, 13 at line 165: password changes 4.6–5.1 s, the 30 s timeout; passed on retry)',
+    note: 'the record names the file, not one test; passed alone',
+  },
+  {
+    spec: `${T}/owners/owner.spec.ts`,
+    line: 287,
+    dependsOn: 'DEV load',
+    source: 'D68 DEV run',
+    note: 'O13: passed alone',
+  },
+  {
+    spec: `${T}/ingredients/refusals.spec.ts`,
+    line: 38,
+    dependsOn: 'DEV load',
+    source: 'D68 DEV run',
+    note: 'R2: the record says "R2" and two specs have one; recorded on both',
+  },
+  {
+    spec: `${T}/production/d48-fix-cycle-3.spec.ts`,
+    title: 'R2',
+    dependsOn: 'DEV load',
+    source: 'D68 DEV run',
+    note: 'R2: the record says "R2" and two specs have one; recorded on both',
+  },
+  {
+    spec: `${T}/ui/schedule.spec.ts`,
+    line: 121,
+    dependsOn: 'timing',
+    source: '5911 (2026-11-17 handoff); D68',
+    note: 'S160: Scheduler Move mode',
+  },
+  {
+    spec: `${T}/ingredients/d63-fix-2.spec.ts`,
+    line: 76,
+    dependsOn: 'DEV load',
+    source: 'D63 DEV run',
+    note: '"an offer": still fails now and then on DEV',
+  },
+  {
+    spec: `${T}/ingredients/d63-stop-2.spec.ts`,
+    dependsOn: 'DEV load',
+    source: 'D63 DEV run',
+    note: 'timed out on DEV; 18 of 18 with a longer limit (D68 Stop 0 cleanup limit)',
+  },
+  {
+    spec: `${T}/production/steps.spec.ts`,
+    line: 50,
+    dependsOn: 'DEV load',
+    source: 'D63 DEV run',
+    note: "P26: 5 of 5 rested; its wait fixed in D68 Stop 0",
+  },
+  {
+    spec: `${T}/ingredients/d65-stop2.spec.ts`,
+    line: 180,
+    dependsOn: 'DEV load',
+    source: 'D65 DEV run (db7595e)',
+    note: 'one of the three long D65 tests timed out (the record doesn\'t say which); test.slow() added, 5e7029f',
+  },
+  {
+    spec: `${T}/ingredients/d65-stop2.spec.ts`,
+    line: 298,
+    dependsOn: 'DEV load',
+    source: 'D65 DEV run (db7595e)',
+    note: 'as above',
+  },
+  {
+    spec: `${T}/ingredients/d65.spec.ts`,
+    line: 70,
+    dependsOn: 'DEV load',
+    source: 'D65 DEV run (db7595e)',
+    note: 'as above',
+  },
+  {
+    spec: `${T}/tasks/task-board-d56.spec.ts`,
+    line: 103,
+    dependsOn: 'timing',
+    source: '5911 (2026-11-17 handoff)',
+    note: 'S19: the click-then-reload race pattern',
+  },
+  {
+    spec: `${T}/ui/d52.spec.ts`,
+    line: 239,
+    dependsOn: 'timing',
+    source: '5911 (2026-11-17 handoff)',
+    note: '4232 Publish week: the click-then-reload race pattern',
+  },
+  {
+    spec: `${T}/production/d48-fix-cycle-1.spec.ts`,
+    title: 'a phone',
+    dependsOn: 'shared data',
+    source: '5911 (2026-11-23 handoff)',
+    note: 'phone scroll fails with leftover QA batches, passes after a reseed (cause not proven)',
+  },
+  {
+    spec: `${T}/timeoff/manager.spec.ts`,
+    line: 128,
+    dependsOn: 'timing',
+    source: 'D70 G2 rerun',
+    note: 'M5: ECONNRESET on GET /api/notifications under full local load (a dropped connection, not an assertion)',
+  },
+  {
+    spec: `${T}/production/d49-undo-retry.spec.ts`,
+    line: 33,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'BB1: failed twice; 2–5 s API writes, 23 s before the Gantt opened, then the 30 s timeout; the 422 un-check was the cleanup running beside the timed-out test, not the test\'s own un-check (200). Passed in run 2',
+  },
+  {
+    spec: `${T}/taproom/staff-codes.spec.ts`,
+    line: 174,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'S48: Save waits on PUT memberships (4.1 s) and the staff code, past the 5 s wait; passed on retry',
+  },
+  {
+    spec: `${T}/recipes/brands-settings.spec.ts`,
+    line: 86,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'failed twice: the Brew Log waits on /api/me (2.3 s), then the recipe (2.7 s), then brew_log, past 5 s; passed alone (run 1b)',
+  },
+  {
+    spec: `${T}/recipes/brew-log.spec.ts`,
+    line: 54,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'failed twice: recipe_versions 3.4 s, then the Brew Log chain past 5 s; passed alone (run 1b) and in run 2',
+  },
+  {
+    spec: `${T}/recipes/brew-log.spec.ts`,
+    line: 136,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'the Brew Log chain (/api/me 1.5 s, recipe 1.4 s, brew_log) past 5 s; passed on retry',
+  },
+  {
+    spec: `${T}/recipes/brew-log.spec.ts`,
+    line: 146,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'failed twice: adding a line took 7.4 s, past the 5 s "Saved" wait; passed alone (run 1b) and in run 2',
+  },
+  {
+    spec: `${T}/recipes/brew-log.spec.ts`,
+    line: 194,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'the Brew Log chain (/api/me 2.8 s, then the recipe) past 5 s; passed on retry',
+  },
+  {
+    spec: `${T}/recipes/carry-ins.spec.ts`,
+    line: 17,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'PATCH of the version 5.05 s, past the 5 s "Saved" wait; passed on retry',
+  },
+  {
+    spec: `${T}/recipes/editor.spec.ts`,
+    line: 43,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'failed twice: 500s from DEV at 19:06:20–24Z (a line PATCH and the product reads), then a reload past 5 s; passed alone (run 1b) and in run 2',
+  },
+  {
+    spec: `${T}/recipes/editor.spec.ts`,
+    line: 106,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'a line PATCH still going at 5 s; passed on retry',
+  },
+  {
+    spec: `${T}/recipes/editor.spec.ts`,
+    line: 139,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB); D70 DEV run 2 (20261204-160523, API shared-cpu-2x, 2 GB)',
+    note: 'run 1 failed twice (the yield PATCH still going at 5 s); run 2 flaky: Scale saves each line in turn (5 PATCHes, 0.2–1.8 s each), past the 5 s "Saved" wait. Passed alone (run 1b)',
+  },
+  {
+    spec: `${T}/recipes/editor.spec.ts`,
+    line: 186,
+    dependsOn: 'DEV load',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'the line DELETE still going at 5 s (ingredient_categories 4.8 s); passed on retry',
+  },
+  {
+    spec: `${T}/ingredients/d64-scenarios.spec.ts`,
+    line: 182,
+    dependsOn: 'timing',
+    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
+    note: 'not settled: same-tab reload to /brewery/production, DEV run 1 (3 ms after the page change to Brinks; no Brinks call in 5 s, every call under 1.1 s). The test now names it if it happens again; passed on retry',
+  },
+]
+
+// ── Shared state a spec changes and puts back (D70 Stop 3, spec §3.3, §3.12) ──
+// Each spec whose tests change shared (not [TEST-TEMP]) state, and how a failed
+// attempt is undone before a DEV retry: (b) restored per test (afterEach or
+// try/finally), (c) a serial group, which Playwright 1.63 reruns as a whole
+// after the group's afterAll (checked in Stop 3). Not KNOWN_FLAKES: a failure
+// here is a real failure. The other 68 spec files with an afterAll only remove
+// their own [TEST-TEMP] rows, or set what each test needs in beforeEach (a).
+export type SharedState = {
+  spec: string
+  /**
+   * b: put back per test; c: a serial group; expires: not put back, it runs out by itself;
+   * reads: changes nothing, but reads a value other workers' tests change (D70 Stop 5).
+   */
+  outcome: 'b' | 'c' | 'expires' | 'reads'
+  dependsOn: 'shared data' | 'order'
+  /** What the spec changes. */
+  what: string
+  /** Where it's put back. */
+  restore: string
+  source: string
+}
+
+export const SHARED_STATE: SharedState[] = [
+  {
+    spec: `${T}/owners/owner.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "O2 puts office1 in Owners (other owners files assert office1 isn't)",
+    restore: "the O2 group's afterEach (was afterAll, D70 Stop 3)",
+    source: 'D59; D70 Stop 3',
+  },
+  {
+    spec: `${T}/d58/settings.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "the personas' board settings (brewer1, bartender1, owner, breweryMgr, both tablets)",
+    restore: 'resetBoardSettingsAroundEach(), and afterAll',
+    source: 'D58',
+  },
+  {
+    spec: `${T}/brewery/task-board-hide-shifts.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "Hide shifts in brewer1's and the Taproom tablet's board settings",
+    restore: 'resetBoardSettingsAroundEach()',
+    source: 'D45, D58',
+  },
+  {
+    spec: `${T}/tasks/task-board-linked.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "brewer1's Show planned batches",
+    restore: 'afterEach puts it back on',
+    source: 'D49',
+  },
+  {
+    spec: `${T}/recipes/brands-settings.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "the IBU equation (Brewery settings), Ale's knockout, [SEED] brand attenuation and knockout",
+    restore: 'afterEach runs the restores each test registers before its change',
+    source: 'D68 Stop 3',
+  },
+  {
+    spec: `${T}/ingredients/d63-stop-3.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: 'the one Brewery settings row',
+    restore: 'beforeEach and afterEach save the starting values',
+    source: 'D63 Stop 3, D68',
+  },
+  {
+    spec: `${T}/taproom/beer-board-replace.spec.ts`,
+    outcome: 'c',
+    dependsOn: 'shared data',
+    what: 'Import → Replace clears the whole Buy-a-Beer board',
+    restore: 'serial; each test snapshots the board in beforeEach and replaces it back in afterEach',
+    source: 'D37',
+  },
+  {
+    spec: `${T}/ui/position-menu.spec.ts`,
+    outcome: 'c',
+    dependsOn: 'shared data',
+    what: "the owner's color mode",
+    restore: 'serial; afterAll sets it back to light',
+    source: 'D43',
+  },
+  {
+    spec: `${T}/ui/schedule.spec.ts`,
+    outcome: 'c',
+    dependsOn: 'shared data',
+    what: 'S160–S161 Move mode: the roster order',
+    restore: 'serial group; beforeAll saves the order, afterAll puts it back',
+    source: 'D43',
+  },
+  {
+    spec: `${T}/ui/task-board-ui.spec.ts`,
+    outcome: 'c',
+    dependsOn: 'shared data',
+    what: "the Daily card's ticks today and yesterday; breweryMgr's color mode",
+    restore: 'serial group; afterEach and afterAll put them back',
+    source: 'D43',
+  },
+  {
+    spec: `${T}/ui/theme.spec.ts`,
+    outcome: 'c',
+    dependsOn: 'shared data',
+    what: "the owner's, a [TEST-TEMP] person's and the brewhouse tablet's color mode",
+    restore: 'serial; beforeEach and afterAll set light',
+    source: 'D43',
+  },
+  {
+    spec: `${T}/taproom/beer-board-device.spec.ts`,
+    outcome: 'expires',
+    dependsOn: 'shared data',
+    what: "S9's wrong code counts toward the Taproom tablet's lockout (5 wrong codes in 10 min, StaffCodes.RateLimiter, kept in the API's memory); a retry adds another",
+    restore: 'none: no API resets it; the count runs out after 10 minutes',
+    source: 'D37; D70 Stop 3 and 4',
+  },
+  {
+    spec: `${T}/production/d49-task-list.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "\"the Task list follows Show planned batches\" turns brewer1's Show planned batches off: another worker's brewer1 test sees no planned-batch tasks meanwhile",
+    restore: "the test's finally turns it back on",
+    source: 'D49; #6262 Part E',
+  },
+  {
+    spec: `${T}/production/batches.spec.ts`,
+    outcome: 'reads',
+    dependsOn: 'shared data',
+    what: "P36–P39: the brew-day number suggestion is the API's next_batch_number, over every batch; another worker's brew day (yeast.ts brews plain numbers) changes it. The check takes the value read just before or just after (D70 Stop 5), so two changes in that window still fail it",
+    restore: 'nothing to put back',
+    source: '#6262 Part E; D70 Stop 5',
+  },
+  {
+    spec: `${T}/production/d49-pencilled.spec.ts`,
+    outcome: 'reads',
+    dependsOn: 'shared data',
+    what: "P131: the Flags chip's count against the API's count of every un-muted flag; another worker's batch adds or removes flags between the page's fetch and the spec's read (D70 Stop 5 collision check failed it)",
+    restore: 'nothing to put back',
+    source: 'D70 Stop 5',
+  },
+]
+
+/** The KNOWN_FLAKES entry for a test, if any. */
+export function knownFlake(spec: string, line: number, titlePath: string[]): Flake | undefined {
+  return KNOWN_FLAKES.find(
+    (f) =>
+      f.spec === spec &&
+      (f.line !== undefined ? f.line === line : f.title !== undefined ? titlePath.some((t) => t.startsWith(f.title as string)) : true),
+  )
+}
+
+// ── Glob matching (shared with scripts/e2e.mjs) ───────────────────────────
+function expand(glob: string): string[] {
+  const m = glob.match(/\{([^{}]*)\}/)
+  if (!m || m.index === undefined) return [glob]
+  const [head, tail] = [glob.slice(0, m.index), glob.slice(m.index + m[0].length)]
+  return m[1].split(',').flatMap((alt) => expand(head + alt + tail))
+}
+
+function toRegExp(glob: string): RegExp {
+  let re = ''
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i]
+    if (c === '*' && glob[i + 1] === '*') {
+      // `**/` = any folders (or none); `**` at the end = anything.
+      if (glob[i + 2] === '/') {
+        re += '(?:.*/)?'
+        i += 2
+      } else {
+        re += '.*'
+        i += 1
+      }
+    } else if (c === '*') re += '[^/]*'
+    else if (c === '?') re += '[^/]'
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  }
+  return new RegExp(`^${re}$`)
+}
+
+const cache = new Map<string, RegExp[]>()
+export function matches(path: string, globs: string[]): boolean {
+  return globs.some((g) => {
+    let res = cache.get(g)
+    if (!res) cache.set(g, (res = expand(g).map(toRegExp)))
+    return res.some((r) => r.test(path))
+  })
+}
+
+/** Every glob (each `{a,b}` alternative too) must match a file in the tree
+ * (tracked, or new and not ignored). */
+export function unmatchedGlobs(files: string[]): string[] {
+  const all: [string, string][] = [
+    ...SHARED.map((g) => ['SHARED', g] as [string, string]),
+    ...NO_TESTS.map((g) => ['NO_TESTS', g] as [string, string]),
+    ...ENTRIES.flatMap((e) => [...(e.when.paths || []), ...(e.run.specs || [])].map((g) => [e.id, g] as [string, string])),
+  ]
+  const bad: string[] = []
+  for (const [where, g] of all) {
+    for (const alt of expand(g)) {
+      const re = toRegExp(alt)
+      if (!files.some((f) => re.test(f))) bad.push(`${where}: ${alt}${alt === g ? '' : ` (from ${g})`} matches no file`)
+    }
+  }
+  return bad
+}

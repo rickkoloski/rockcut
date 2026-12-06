@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs, createTemplate, retireAll, stepTypes, tempTag, template } from './helpers'
-import { addDays, addProcess, Made, openGantt, schedule, snack, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, Made, openGantt, saying, schedule, snack, today, undo, type SBatch } from './schedule'
 
 // D49 §3.12a Clean not sanitized: the Mark… list (mockup B), the CIP
 // variants (CIP & Sanitize, CIP - no sani, Sanitize) and the soft "Filling a
@@ -106,7 +106,7 @@ test('P123: a fill after it is flagged "isn\'t sanitized" (soft): sign off; a do
   await openGantt(page)
   await page.getByTestId('gantt-flags').click()
   const row = page.getByTestId(`flag-unsanitized_fill:${b.id}.0`)
-  await expect(row).toContainText(`${b.label} fills ${s1.name}, which isn't sanitized.`)
+  await expect(row).toContainText(saying`${b} fills ${s1.name}, which isn't sanitized.`)
   await row.getByTestId('flag-ok').click()
   await expect(row.getByTestId('flag-signed-by')).toBeVisible()
   await page.getByTestId('flags-close').click()

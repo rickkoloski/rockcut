@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { addDays, batchOf, dragBy, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, batchOf, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, today, type SBatch } from './schedule'
 import { apiAs } from '../scheduler/helpers'
 import { doneActing, enterCode, firstName, retireCoded, staffWithCode, type Coded } from './device'
 
@@ -147,7 +147,7 @@ test('D1: Plan batch with a code; its P-number and its linked tasks on the Brewe
   expect(b.p_number).toMatch(/^P\d+$/)
   const board = (await (await apiAs('brewer1')).get(`/api/boards/brewery/tasks?from=${brewOn}&to=${addDays(brewOn, 30)}`)).json()
   const titles = JSON.stringify(await board)
-  expect(titles).toContain(`${b.label} · Brew day`)
+  expect(titles).toMatch(saying`${b} · Brew day`)
 })
 
 test('D2: Mark OK on a flag with a code: signed off by that person, on the device', async ({ page }) => {
@@ -212,7 +212,7 @@ test('D7: Add step to a batch with a code', async ({ page }) => {
   await page.getByTestId('add-step-day').fill(addDays(today(), 12))
   await page.getByTestId('add-step-dialog-save').click()
   await enterCode(page, brewerA!.code)
-  await expect(snack(page)).toHaveText(`Dry hop 2 added to ${b.label}.`)
+  await expect(snack(page)).toHaveText(said`Dry hop 2 added to ${b}.`)
   expect(stepOf(await batchOf(b.id), 'Dry hop 2').due_on).toBe(addDays(today(), 12))
 })
 

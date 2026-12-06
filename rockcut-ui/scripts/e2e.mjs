@@ -1,0 +1,868 @@
+#!/usr/bin/env node
+// D70 (spec §3.1): the E2E runner that keeps going. `pnpm e2e [playwright args]`
+//
+// Runs the Playwright projects in stages. Every stage after 0 runs with
+// `--no-deps`, so a failure in one stage never stops the next (today's
+// `dependencies` chain skips everything after a failed project). The stage
+// order keeps every guarantee the config's `dependencies` give: no project
+// runs beside one it is kept apart from today.
+//
+// A stage is one or more lanes; each lane is one `npx playwright test` child,
+// and a stage's lanes run at the same time (stage 1 only: `production` gets a
+// lane of its own so it starts at t = 0). The next stage starts when every
+// lane has finished.
+//
+// `npx playwright test` is unchanged: playwright.config.ts keeps its
+// `dependencies`, and its comments point here.
+//
+// Output: each child's line reporter streams straight through, under a
+// `=== E2E stage <n>/<N>: <projects> ===` header; a stage with more than one
+// lane then prints one `--- E2E stage <n> lane <id>: <projects> · workers <w> ---`
+// line per lane, and the lanes' lines interleave (each has its own [n/N]).
+// After the last stage comes `=== E2E SUMMARY ===` and the summary table.
+// The run's files (each stage's or lane's JSON results, the `--list` files and
+// summary.md) go to e2e-results/<ts>/, outside test-results/, which every
+// Playwright run clears. Each stage, and each lane of a multi-lane stage, gets
+// its own `--output` there too (e2e-results/<ts>/stage-<n>[<lane>]/), so no
+// stage's start clears another's traces and screenshots. A `--output <dir>`
+// given to the runner becomes the parent instead: <dir>/stage-<n>[<lane>]/.
+// Exit 1 if any test failed or didn't run, else 0. A lane whose `--list`
+// fails (a spec that doesn't load) isn't an empty lane: its projects count as
+// not run, the error goes under Problems, the later stages still run, and the
+// run exits 1. A child that crashes while running says so on a `(stage …)`
+// line and in its rows' note. A file filter or --grep that matches no test:
+// `e2e: no tests match …`, exit 1. Ctrl-C: summary.md is written before the
+// summary is printed (under `| tee`, use `tee -i` to keep the log going), and
+// later stages aren't listed: their counts come from the up-front list.
+//
+// Every run first checks tests/impact.ts (a glob that matches no file, an area
+// file imported from another area, or a known flake that points at no test
+// stops the runner, exit 2), then lists the whole suite once (`--list
+// --no-deps`, with the run's filters) for the dry run, the counts and "no tests
+// match".
+//
+// `--changed [range]` (Stop 2, spec §3.12) runs only what tests/impact.ts says
+// the changes need, through the same stages (scripts/e2e-select.mjs). With no
+// range: develop...HEAD plus the working tree (uncommitted and untracked
+// files); a range given is exactly that range. It prints `=== E2E CHANGED: …
+// ===`, one line per changed path, `=== E2E SELECTION: … · from <what> ===`
+// and the entries applied, each with its why and source. `--dry-run` prints
+// the selection and the stages it would run, then `=== E2E DRY RUN: nothing
+// run ===`, and runs nothing. In the summary, a failed or flaky test in
+// KNOWN_FLAKES ends with `known flake: <depends on>` (it still counts).
+// `--changed` refuses a file filter or a --grep (the selection is the filter),
+// and anything that isn't a commit or a range.
+//
+// `--prune <days>` (alone) deletes e2e-results/<ts>/ run folders older than
+// that, never the newest-named one and never one written in the last 24 hours
+// (a run still going in another terminal keeps its folder).
+
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DEFAULT_RANGE, SMOKE_TAG, changedPaths, select, selfCheck, toFilter } from './e2e-select.mjs'
+import { knownFlake } from '../tests/impact.ts'
+
+// ---------------------------------------------------------------------------
+// Stages. Order matters; projects in one stage run side by side. `lanes`
+// (optional) splits a stage into children that run at the same time; a lane
+// with `workers` gets that many, and the stage's other lanes share the rest.
+// ---------------------------------------------------------------------------
+const STAGES = [
+  // Stage 0: mints the persona tokens once; every later stage reuses the auth
+  // files (replaces every project's `dependencies: ['setup']`). Runs
+  // unfiltered, as Playwright runs a dependency in full whatever the filter.
+  { projects: ['setup'] },
+  // Stage 1: projects that depend only on `setup` today and already run side
+  // by side (each one-at-a-time project keeps its own `workers: 1`).
+  // Two lanes: `production` (about 20 min one at a time, the longest link in
+  // the chain) in a child of its own so it starts at t = 0; in one child,
+  // Playwright ran the other projects' tests first and production started
+  // ~5½ min late (G2, 2026-12-02). Workers: production's lane gets 1 (its
+  // config `workers: 1`), the other lane the run's total minus 1 (min 1), so
+  // the machine runs as many browsers at once as a single child would.
+  {
+    projects: ['chromium', 'production', 'idea-boards', 'owners', 'timeoff'],
+    lanes: [
+      { id: 'a', projects: ['production'], workers: 1 },
+      { id: 'b', projects: ['chromium', 'idea-boards', 'owners', 'timeoff'] },
+    ],
+  },
+  // Stage 2: `brewery-board` after `production` (D49: production steps are
+  // tasks on the Brewery board); `board-replace` after `chromium` (D37: Import
+  // → Replace clears the whole shared Buy-a-Beer board).
+  { projects: ['brewery-board', 'board-replace'] },
+  // Stage 3: `ingredients` after `brewery-board` (D64: its specs brew batches
+  // and make Brewery board tasks, which the schedule and board specs' seed
+  // checks would see).
+  { projects: ['ingredients'] },
+  // Stage 4: `recipes` after `ingredients` (D68: changes the Brewery settings
+  // that ingredients' d63-stop-3 reads); `d58` after `ingredients` (D58: same
+  // personas' board settings and the Brewery board; D64 put it last so its
+  // load flakes (5911) can't skip ingredients).
+  { projects: ['recipes', 'd58'] },
+  // Stage 5: `pwa-update` (D45), only with PWA_UPDATE=1, as in the config.
+  // Last, alone: it serves two builds on :4173 and its S177 adds a task to
+  // the Brewery board.
+  { projects: ['pwa-update'], only: () => !!process.env.PWA_UPDATE },
+]
+
+// Flags the runner sets itself per stage.
+const OWNED_FLAGS = ['--project', '--no-deps', '--reporter', '--list', '--only-changed']
+// Playwright options that take a value (so their value isn't a file filter).
+const VALUE_OPTS = new Set([
+  '-c', '--config', '-g', '--grep', '--grep-invert', '-j', '--workers', '--repeat-each', '--retries',
+  '--timeout', '--global-timeout', '--max-failures', '--shard', '--output', '--trace', '--tsconfig',
+  '--update-snapshots', '-u', '--update-source-method',
+])
+// Options that stage 0 (setup) keeps; the rest only filter or tune the tests.
+const SETUP_OPTS = new Set(['-c', '--config', '--tsconfig'])
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const REPO = path.resolve(ROOT, '..')
+const TZ = 'America/Denver'
+
+function die(msg) {
+  console.error(`e2e: ${msg}`)
+  process.exit(2)
+}
+
+// ---------------------------------------------------------------------------
+// Arguments
+// ---------------------------------------------------------------------------
+function parseArgs(argv) {
+  const pass = [] // everything but --workers, in order, for stages 1+
+  const setupPass = [] // only the options stage 0 keeps
+  let workers = [] // --workers / -j as given (a lane may set its own)
+  let output = null // --output as given: the parent of every stage's outputDir
+  let filtered = false // a file/folder filter or a grep
+  const fileFilters = [] // the file/folder filters, as given
+  const filterText = [] // the filters as given, for "no tests match …"
+  let changed = null // --changed [range]
+  let workingTree = false // --changed with no range: develop...HEAD plus the working tree
+  let dryRun = false
+  let prune = null // --prune <days>
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--') continue
+    const name = a.startsWith('-') ? a.split('=')[0] : null
+    if (name === '--dry-run') {
+      dryRun = true
+      continue
+    }
+    if (name === '--changed') {
+      // The range is `--changed=<range>` or the next argument when it isn't an option.
+      if (a.includes('=')) changed = a.slice(a.indexOf('=') + 1)
+      else if (i + 1 < argv.length && !argv[i + 1].startsWith('-')) changed = argv[++i]
+      else {
+        changed = DEFAULT_RANGE
+        workingTree = true
+      }
+      continue
+    }
+    if (name === '--prune') {
+      const v = a.includes('=') ? a.slice(a.indexOf('=') + 1) : argv[++i]
+      if (!/^\d+$/.test(v || '')) die('--prune takes a number of days: pnpm e2e --prune 14')
+      prune = Number(v)
+      continue
+    }
+    if (name && OWNED_FLAGS.includes(name)) die(`${name} is set by the runner per stage; run npx playwright test for that.`)
+    if (!name) {
+      pass.push(a)
+      fileFilters.push(a)
+      filterText.push(a)
+      filtered = true
+      continue
+    }
+    const takesValue = VALUE_OPTS.has(name) && !a.includes('=')
+    const group = takesValue && i + 1 < argv.length ? [a, argv[++i]] : [a]
+    if (['-j', '--workers'].includes(name)) {
+      workers = group
+      continue
+    }
+    if (name === '--output') {
+      output = group.length === 2 ? group[1] : a.slice(a.indexOf('=') + 1)
+      continue
+    }
+    pass.push(...group)
+    if (['-g', '--grep', '--grep-invert'].includes(name)) {
+      filtered = true
+      filterText.push(group.join(' '))
+    }
+    if (SETUP_OPTS.has(name)) setupPass.push(...group)
+  }
+  if (prune !== null && (pass.length || workers.length || output || changed || dryRun)) {
+    die('--prune runs alone: pnpm e2e --prune <days>')
+  }
+  if (changed && filtered) {
+    die('--changed picks the specs itself; it takes no file filter or --grep. Run without --changed to filter by hand.')
+  }
+  return { pass, setupPass, workers, output, filtered, fileFilters, filterText, changed, workingTree, dryRun, prune }
+}
+
+// `--changed <x>`: x must be a commit or a range (a..b, a...b). A path gets the
+// runner's own refusal, not git's "ambiguous argument".
+function checkRange(range) {
+  const sides = range.split(/\.\.\.?/).filter(Boolean)
+  const ok = sides.length > 0 && sides.every((s) => {
+    try {
+      execFileSync('git', ['-C', REPO, 'rev-parse', '--verify', '--quiet', `${s}^{commit}`], { stdio: 'ignore' })
+      return true
+    } catch {
+      return false
+    }
+  })
+  if (ok) return
+  if (existsSync(path.resolve(process.cwd(), range)) || existsSync(path.resolve(ROOT, range)) || existsSync(path.resolve(REPO, range))) {
+    die(`--changed picks the specs itself; it takes no file filter (${range} is a path, not a git range). Run without --changed to filter by hand.`)
+  }
+  die(`--changed ${range}: not a commit or a git range (a..b, a...b)`)
+}
+
+// ---------------------------------------------------------------------------
+// Playwright JSON
+// ---------------------------------------------------------------------------
+function* walkTests(suite, titles = []) {
+  // The top-level suite's title is the file; describes add their titles.
+  const here = suite.file && suite.title === suite.file ? titles : [...titles, suite.title]
+  for (const spec of suite.specs || []) {
+    for (const t of spec.tests || []) {
+      yield { spec, test: t, titlePath: [...here, spec.title] }
+    }
+  }
+  for (const s of suite.suites || []) yield* walkTests(s, here)
+}
+
+function readJson(file) {
+  if (!existsSync(file)) return null
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function listedPerProject(json) {
+  const counts = {}
+  for (const s of json.suites || []) {
+    for (const { test } of walkTests(s)) counts[test.projectName] = (counts[test.projectName] || 0) + 1
+  }
+  return counts
+}
+
+// A `--list` child's outcome. Playwright exits 1 with errors[] "No tests found."
+// when the filters match nothing in the listed projects: that's an empty lane,
+// not a failure. Any other error (a spec that doesn't load: syntax error, bad
+// import), a non-zero exit with no such error, or no JSON at all: the list failed.
+const NO_TESTS_FOUND = /^Error: No tests found/
+function listOutcome(res, json) {
+  const errors = json?.errors || []
+  const loadErrors = errors.filter((e) => !NO_TESTS_FOUND.test(e.message || ''))
+  const empty = errors.length > 0 && loadErrors.length === 0
+  const failed = !json || loadErrors.length > 0 || (res.code !== 0 && !empty)
+  return { failed, empty, loadErrors }
+}
+const errorLine = (e) => {
+  const where = e.location ? ` (${path.relative(ROOT, e.location.file)}:${e.location.line})` : ''
+  return `${(e.message || e.value || 'unknown error').split('\n')[0]}${where}`
+}
+
+// The config's projects as the JSON gives them: testMatch/testIgnore are
+// "/regex/flags" strings, matched against a spec's absolute path.
+function projectMatchers(json) {
+  const re = (s) => {
+    const m = /^\/(.*)\/([a-z]*)$/s.exec(s)
+    return m ? new RegExp(m[1], m[2]) : { test: (f) => f.includes(s) }
+  }
+  return Object.fromEntries((json?.config?.projects || []).map((p) => [p.name, {
+    dir: p.testDir,
+    match: (p.testMatch || []).map(re),
+    ignore: (p.testIgnore || []).map(re),
+  }]))
+}
+function walkFiles(dir) {
+  const out = []
+  if (!existsSync(dir)) return out
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.') || name === 'node_modules') continue
+    const p = path.join(dir, name)
+    if (statSync(p).isDirectory()) out.push(...walkFiles(p))
+    else if (/\.[cm]?[jt]sx?$/.test(name)) out.push(p)
+  }
+  return out
+}
+// A file filter as Playwright reads it: a regex over the absolute path, with an optional :line[:col].
+function parseFilter(f) {
+  const m = /^(.*?)((?::\d+){1,2})?$/.exec(f)
+  const slash = /^\/(.*)\/([gi]*)$/.exec(m[1])
+  return { re: slash ? new RegExp(slash[1], slash[2].replace('g', '')) : new RegExp(m[1], 'i'), suffix: m[2] || '' }
+}
+// About how many tests a file that won't load holds: its test( calls (at least 1).
+function staticCount(abs) {
+  try {
+    return Math.max(1, (readFileSync(abs, 'utf8').match(/^\s*test(?:\.(?:only|skip|fixme|fail|slow))?\s*\(/gm) || []).length)
+  } catch {
+    return 1
+  }
+}
+
+// A lane whose --list failed: count what it would have run, so its projects
+// show as not run (never 0). List the lane again without the files that don't
+// load (a few rounds, in case more than one is broken), and add each broken
+// file's own test( count. Returns { counts, broken } or null when an error has
+// no file to leave out.
+async function recount(lane, listJson, opts, fileFilters, outDir) {
+  const matchers = projectMatchers(listJson)
+  const broken = new Set()
+  let errors = listOutcome(lane.list, listJson).loadErrors
+  for (let round = 0; round < 5; round++) {
+    if (errors.some((e) => !e.location?.file)) return null
+    for (const e of errors) broken.add(e.location.file)
+    const files = [] // { abs, project, filter }
+    for (const p of lane.projects) {
+      const m = matchers[p]
+      if (!m) continue
+      for (const abs of walkFiles(m.dir)) {
+        if (!m.match.some((r) => r.test(abs)) || m.ignore.some((r) => r.test(abs))) continue
+        const rel = path.relative(ROOT, abs)
+        if (!fileFilters.length) files.push({ abs, project: p, filter: rel })
+        for (const f of fileFilters) {
+          const { re, suffix } = parseFilter(f)
+          if (re.test(abs)) files.push({ abs, project: p, filter: `${rel}${suffix}` })
+        }
+      }
+    }
+    const counts = {}
+    for (const x of files.filter((x) => broken.has(x.abs))) counts[x.project] = (counts[x.project] || 0) + (x.filter.includes(':') ? 1 : staticCount(x.abs))
+    const rest = [...new Set(files.filter((x) => !broken.has(x.abs)).map((x) => x.filter))]
+    if (!rest.length) return { counts, broken: [...broken] }
+    const file = path.join(outDir, `list-${lane.name}-recount.json`)
+    const res = await run(['--list', ...lane.projects.map((p) => `--project=${p}`), '--no-deps', ...opts, ...rest, '--reporter=json'], { PLAYWRIGHT_JSON_OUTPUT_NAME: file }, { quiet: true })
+    const json = readJson(file)
+    const o = listOutcome(res, json)
+    if (!o.failed) {
+      for (const [p, n] of Object.entries(o.empty ? {} : listedPerProject(json))) counts[p] = (counts[p] || 0) + n
+      return { counts, broken: [...broken] }
+    }
+    if (!o.loadErrors.length) return null
+    errors = o.loadErrors
+  }
+  return null
+}
+
+// status (Playwright's own): expected | unexpected | flaky | skipped.
+// A test with no results never ran (e.g. interrupted, --max-failures).
+function resultsPerProject(json) {
+  const rootDir = json.config?.rootDir || path.join(ROOT, 'tests')
+  const per = {}
+  const failed = []
+  const flaky = []
+  for (const s of json.suites || []) {
+    for (const { spec, test, titlePath } of walkTests(s)) {
+      const p = (per[test.projectName] ||= { passed: 0, failed: 0, flaky: 0, skipped: 0, ran: 0, start: Infinity, end: 0 })
+      const results = test.results || []
+      // Cut off by Ctrl-C: Playwright says `skipped`, with a last result
+      // `interrupted`. It didn't run to the end, so it counts as not run.
+      if (results.length === 0 || results[results.length - 1].status === 'interrupted') continue
+      p.ran++
+      for (const r of results) {
+        const st = Date.parse(r.startTime)
+        if (!Number.isNaN(st)) {
+          p.start = Math.min(p.start, st)
+          p.end = Math.max(p.end, st + (r.duration || 0))
+        }
+      }
+      const where = `${path.relative(ROOT, path.join(rootDir, spec.file))}:${spec.line}`
+      // A test in tests/impact.ts KNOWN_FLAKES says so; it still counts as failed.
+      const known = knownFlake(path.relative(path.resolve(ROOT, '..'), path.join(rootDir, spec.file)), spec.line, titlePath)
+      const line = `${where}  ${titlePath.filter(Boolean).join(' › ')}  [${test.projectName}]${known ? `  known flake: ${known.dependsOn}` : ''}`
+      if (test.status === 'expected') p.passed++
+      else if (test.status === 'flaky') {
+        p.flaky++
+        flaky.push(line)
+      } else if (test.status === 'skipped') p.skipped++
+      else {
+        p.failed++
+        failed.push(line)
+      }
+    }
+  }
+  return { per, failed, flaky, errors: json.errors || [] }
+}
+
+// ---------------------------------------------------------------------------
+// Children
+// ---------------------------------------------------------------------------
+const children = new Set()
+let interrupted = false
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    // The terminal sends Ctrl-C to every child (one process group), so a
+    // SIGINT isn't forwarded (a second one makes Playwright quit without
+    // cleaning up); a SIGTERM is. Either way no further stage starts.
+    interrupted = true
+    if (sig === 'SIGTERM') for (const c of children) c.kill(sig)
+  })
+}
+// Under `pnpm e2e … | tee log`, Ctrl-C reaches `tee` too and it exits; the
+// next write to the closed pipe is an EPIPE. Ignore it: the runner still
+// finishes and writes summary.md (`tee -i` keeps the log going: RUNNING.md).
+for (const s of [process.stdout, process.stderr]) {
+  s.on('error', (e) => {
+    if (e.code !== 'EPIPE') throw e
+  })
+}
+
+function run(args, env, { quiet = false } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn('npx', ['playwright', 'test', ...args], {
+      cwd: ROOT,
+      env: { ...process.env, ...env },
+      stdio: quiet ? ['ignore', 'ignore', 'pipe'] : 'inherit',
+    })
+    children.add(child)
+    let stderr = ''
+    child.stderr?.on('data', (d) => (stderr += d))
+    child.on('close', (code, signal) => {
+      children.delete(child)
+      resolve({ code: code ?? (signal ? 128 : 1), signal, stderr })
+    })
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+function stamp(d) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }).formatToParts(d).map((p) => [p.type, p.value]),
+  )
+  return parts
+}
+
+const mins = (ms) => (ms / 60000).toFixed(1)
+
+// ---------------------------------------------------------------------------
+// --changed and --dry-run (Stop 2)
+// ---------------------------------------------------------------------------
+// One `--list --no-deps` of every project, with the run's filters (as the
+// stages list them): each spec's project and test count. `ok` is false when the
+// list failed (a spec that doesn't load); `total` leaves out setup.
+async function listAll(outDir, filters) {
+  const file = path.join(outDir, 'list-all.json')
+  const res = await run(['--list', '--no-deps', ...filters, '--reporter=json'], { PLAYWRIGHT_JSON_OUTPUT_NAME: file }, { quiet: true })
+  const json = readJson(file)
+  const o = listOutcome(res, json)
+  const testFiles = {} // repo path → project
+  const counts = {} // repo path → tests
+  const perProject = {} // project → tests
+  const smoke = [] // { f, line, project } per test tagged SMOKE_TAG (the JSON drops the '@')
+  if (o.failed) return { ok: false, res, errors: o.loadErrors, testFiles, counts, perProject, smoke, total: 0 }
+  const rootDir = json.config?.rootDir || path.join(ROOT, 'tests')
+  for (const s of json.suites || []) {
+    for (const { spec, test } of walkTests(s)) {
+      if (test.projectName === 'setup') continue
+      const f = path.relative(REPO, path.join(rootDir, spec.file))
+      testFiles[f] = test.projectName
+      counts[f] = (counts[f] || 0) + 1
+      perProject[test.projectName] = (perProject[test.projectName] || 0) + 1
+      if ((spec.tags || []).includes(SMOKE_TAG.replace(/^@/, ''))) smoke.push({ f, line: spec.line, project: test.projectName })
+    }
+  }
+  const total = Object.values(perProject).reduce((a, b) => a + b, 0)
+  return { ok: true, res, errors: [], testFiles, counts, perProject, smoke, total }
+}
+
+function listFailedText(all) {
+  return all.errors.length ? all.errors.map(errorLine).join('\n  ') : `exit ${all.res.code}${all.res.stderr ? `: ${all.res.stderr.trim().split('\n')[0]}` : ''}`
+}
+
+// A filter that matches no test: one clear line, exit 1 (plain Playwright says "No tests found").
+function noTestsMatch(outDir, filterText) {
+  const text = `e2e: no tests match ${filterText.join(' ')}\n\n=== E2E RESULT: FAIL (exit 1) ===`
+  writeFileSync(path.join(outDir, 'summary.md'), `${text}\n`)
+  console.log(text)
+  process.exit(1)
+}
+
+async function selection({ changed, workingTree, dryRun, pass, filtered, filterText, outDir, stages, all }) {
+  const out = { range: changed || null }
+  let perProject = {} // project → tests that would run
+  let filters = null
+
+  if (changed) {
+    if (!all.ok) die(`--changed: --list of the whole suite failed, so nothing can be selected; fix it first:\n  ${listFailedText(all)}`)
+    const { testFiles, counts, smoke } = all
+    let paths
+    try {
+      paths = changedPaths(REPO, changed, { workingTree })
+    } catch (e) {
+      die(`git diff --name-only ${changed} failed: ${(e.stderr || e.message || '').toString().trim()}`)
+    }
+    const from = workingTree ? `${changed} + the working tree (uncommitted and untracked)` : changed
+    out.from = from
+    const r = select({ repoRoot: REPO, paths, testFiles })
+    console.log(`=== E2E CHANGED: ${from}: ${paths.length} paths ===`)
+    for (const v of r.verdicts) console.log(`  ${v.path}  → ${v.verdict}`)
+    const files = r.full ? Object.keys(testFiles) : Object.keys(testFiles).filter((f) => r.projects.includes(testFiles[f]) || r.specs.includes(f))
+    for (const f of files) perProject[testFiles[f]] = (perProject[testFiles[f]] || 0) + counts[f]
+    // Step 6: smoke. A smoke test whose file is selected whole is in already; the rest run as file:line.
+    // Nothing to run (every path needs no tests) stays nothing: smoke comes with a change that needs tests.
+    const smokeAdded = r.full || files.length === 0 ? [] : smoke.filter((t) => !files.includes(t.f))
+    for (const t of smokeAdded) perProject[t.project] = (perProject[t.project] || 0) + 1
+    const smokeLine = r.full
+      ? `${smoke.length} ${SMOKE_TAG} tests, all in the full suite`
+      : files.length === 0
+        ? `none (nothing to run)`
+        : `${smoke.length} ${SMOKE_TAG} tests: ${smoke.length - smokeAdded.length} in the selected files already, ${smokeAdded.length} added`
+    const total = Object.values(perProject).reduce((a, b) => a + b, 0)
+    if (r.full) {
+      out.line = `full suite (${r.reasons.length} reason${r.reasons.length === 1 ? '' : 's'}: ${r.reasons.slice(0, 3).join('; ')}${r.reasons.length > 3 ? '; …' : ''})`
+    } else if (files.length === 0) {
+      out.line = 'nothing to run (every path needs no tests)'
+    } else {
+      const extra = r.specs.length ? `; ${r.specs.length} more spec${r.specs.length === 1 ? '' : 's'}` : ''
+      out.line = `${total} tests: projects ${r.projects.join(', ') || 'none'}${extra}; smoke +${smokeAdded.length}`
+      filters = [...files.map(toFilter).sort(), ...smokeAdded.map((t) => `${toFilter(t.f)}:${t.line}`)]
+      out.expected = perProject
+    }
+    out.line += ` · from ${from}`
+    console.log(`=== E2E SELECTION: ${out.line} ===`)
+    if (r.entries.length) {
+      console.log(`Entries applied (${r.entries.length}):`)
+      for (const { entry, by } of r.entries) {
+        console.log(`  ${entry.id} [${entry.source}] (by ${[...new Set(by)].slice(0, 3).join(', ')}${by.length > 3 ? ', …' : ''}): ${entry.why}`)
+      }
+    }
+    if (!r.full && r.specs.length) for (const f of r.specs) console.log(`  + ${f}`)
+    console.log(`Smoke: ${smokeLine}`)
+    if (smokeAdded.length) for (const t of smokeAdded) console.log(`  + ${t.f}:${t.line} (${t.project})`)
+    if (perProject['pwa-update'] === undefined && r.projects.includes('pwa-update')) {
+      console.log('Note: pwa-update is selected but runs only with PWA_UPDATE=1')
+    }
+    Object.assign(out, { full: r.full, reasons: r.reasons, verdicts: r.verdicts, projects: r.projects, specs: r.specs, files, smoke: { total: smoke.length, added: smokeAdded.map((t) => `${t.f}:${t.line}`) }, entries: r.entries.map((a) => ({ id: a.entry.id, by: a.by })) })
+    writeFileSync(path.join(outDir, 'selection.json'), JSON.stringify(out, null, 2))
+    if (!r.full && files.length === 0) {
+      console.log(dryRun ? '=== E2E DRY RUN: nothing run (exit 0) ===' : '=== E2E RESULT: PASS (exit 0) ===')
+      process.exit(0)
+    }
+  } else {
+    // --dry-run alone: the stages the given arguments would run (listed --no-deps, as the stages are).
+    if (!all.ok) {
+      console.log(`=== E2E SELECTION: --list failed ===\n  ${listFailedText(all)}`)
+      console.log('=== E2E DRY RUN: --list failed, nothing run (exit 1) ===')
+      process.exit(1)
+    }
+    if (filtered && all.total === 0) noTestsMatch(outDir, filterText)
+    perProject = all.perProject
+    out.line = `${all.total} tests (no --changed)`
+    console.log(`=== E2E SELECTION: ${out.line} ===`)
+  }
+
+  if (dryRun) {
+    console.log('Stages:')
+    for (const st of stages) {
+      for (const l of st.lanes || [{ id: '', projects: st.projects }]) {
+        const parts = l.projects.map((p) => `${p} ${st.n === 0 ? 1 : perProject[p] || 0}`)
+        console.log(`  stage ${st.n}${l.id ? ` lane ${l.id}` : ''}: ${parts.join(', ')}`)
+      }
+    }
+    console.log(`Selection: ${path.relative(ROOT, path.join(outDir, changed ? 'selection.json' : 'list-all.json'))}`)
+    console.log('=== E2E DRY RUN: nothing run (exit 0) ===')
+    process.exit(0)
+  }
+  return { ...out, filters }
+}
+
+// `--prune <days>`: delete e2e-results/<ts>/ run folders last written (the
+// newest mtime of anything in them) more than <days> days ago. Always kept,
+// whatever <days> is: the newest-named run, and any folder written in the last
+// 24 hours (a run still going in another terminal, started before the newest).
+const PRUNE_RECENT_MS = 24 * 3600000
+
+function lastWritten(p) {
+  const st = statSync(p)
+  if (!st.isDirectory()) return st.mtimeMs
+  return readdirSync(p).reduce((m, n) => Math.max(m, lastWritten(path.join(p, n))), st.mtimeMs)
+}
+
+function prune(days) {
+  const dir = path.join(ROOT, 'e2e-results')
+  const runs = existsSync(dir) ? readdirSync(dir).filter((n) => /^\d{8}-\d{6}$/.test(n) && statSync(path.join(dir, n)).isDirectory()).sort() : []
+  const now = Date.now()
+  const cutoff = now - days * 86400000
+  const newest = runs[runs.length - 1]
+  const gone = []
+  const recent = []
+  for (const n of runs.slice(0, -1)) {
+    const t = lastWritten(path.join(dir, n))
+    if (t >= cutoff) continue
+    if (t >= now - PRUNE_RECENT_MS) recent.push(n)
+    else gone.push(n)
+  }
+  for (const n of gone) rmSync(path.join(dir, n), { recursive: true, force: true })
+  console.log(`e2e: pruned ${gone.length} run folder(s) older than ${days} day(s) from ${path.relative(ROOT, dir)}/; kept ${runs.length - gone.length}`)
+  for (const n of gone) console.log(`  - ${n}`)
+  if (newest) console.log(`  kept ${newest}: the newest run, always`)
+  for (const n of recent) console.log(`  kept ${n}: written in the last 24 hours (it may be a run still going), always`)
+  process.exit(0)
+}
+
+async function main() {
+  const { pass, setupPass, workers, output, filtered, fileFilters, filterText, changed, workingTree, dryRun, prune: pruneDays } = parseArgs(process.argv.slice(2))
+  if (pruneDays !== null) prune(pruneDays)
+  if (changed) checkRange(changed)
+  // tests/impact.ts's self-check, on every run (it's fast): a glob that matches
+  // no file, an area file imported from another area, a known flake that
+  // points at no test.
+  const bad = selfCheck(REPO)
+  if (bad.length) {
+    die(`tests/impact.ts self-check: ${bad.length} problem(s); fix them first:\n  ${bad.join('\n  ')}`)
+  }
+  const started = new Date()
+  const t = stamp(started)
+  const ts = `${t.year}${t.month}${t.day}-${t.hour}${t.minute}${t.second}`
+  // Not under test-results/: each Playwright run clears its outputDir.
+  const outDir = path.join(ROOT, 'e2e-results', ts)
+  mkdirSync(outDir, { recursive: true })
+  // Each stage's or lane's Playwright outputDir (traces, screenshots,
+  // error-context) lives under this, one folder each: a run clears only its own.
+  const outputBase = output ? path.resolve(ROOT, output) : outDir
+
+  // ---- The whole run's list, then --changed / --dry-run (Stop 2) ----
+  // One --list --no-deps up front (with the run's filters; unfiltered for
+  // --changed, which picks its own): the selection, the dry run's counts, a
+  // filter that matches nothing, and the counts of stages an interrupt skips.
+  const stages = STAGES.map((s, n) => ({ ...s, n })).filter((s) => !s.only || s.only())
+  const all = await listAll(outDir, changed ? [] : pass)
+  const sel = changed || dryRun ? await selection({ changed, workingTree, dryRun, pass, filtered, filterText, outDir, stages, all }) : {}
+  if (!changed && filtered && all.ok && all.total === 0) noTestsMatch(outDir, filterText)
+  if (sel.filters) {
+    pass.push(...sel.filters)
+    fileFilters.push(...sel.filters)
+  }
+  // Each project's planned count, for a stage an interrupt skips (null: unknown).
+  const planned = sel.expected || (all.ok && !sel.filters ? all.perProject : null)
+  const opts = pass.filter((a) => !fileFilters.includes(a)) // pass without its file filters
+
+  if (Number(t.hour) >= 23 && !filtered && !sel.filters) {
+    console.log(`=== E2E WARNING: started ${t.hour}:${t.minute} ${TZ}; a full run may cross midnight and date-dependent tests may fail (5911) ===`)
+  }
+
+  const N = stages[stages.length - 1].n
+  const rows = [] // one per project
+  const failed = []
+  const flaky = []
+  const problems = []
+  const stageTimes = []
+  let anyListed = false // a stage after setup listed a test (or failed to list)
+
+  for (const stage of stages) {
+    const label = stage.projects.join(', ')
+    const rowFor = (p, extra) => ({ stage: stage.n, project: p, passed: 0, failed: 0, flaky: 0, skipped: 0, notRun: 0, min: '', note: '', ...extra })
+    // One lane unless the stage names its lanes; a lane's files are
+    // stage-<n><id>.json / list-<n><id>.json (stage-<n>.json with one lane).
+    const lanes = (stage.lanes || [{ id: '', projects: stage.projects }]).map((l) => {
+      const name = `${stage.n}${l.id}`
+      const projArgs = l.projects.map((p) => `--project=${p}`)
+      const args = stage.n === 0 ? [...projArgs, ...setupPass] : [...projArgs, '--no-deps', ...pass]
+      return { ...l, name, args, label: l.projects.join(', '), listFile: path.join(outDir, `list-${name}.json`), jsonFile: path.join(outDir, `stage-${name}.json`) }
+    })
+
+    console.log(`=== E2E stage ${stage.n}/${N}: ${label} ===`)
+
+    // After Ctrl-C, a later stage isn't listed (that takes seconds per lane):
+    // its projects count as not run from the up-front list.
+    const skipInterrupted = () => {
+      for (const lane of lanes) {
+        for (const p of lane.projects) {
+          const n = stage.n === 0 ? 1 : planned ? planned[p] || 0 : lane.listed?.[p]
+          rows.push(rowFor(p, { notRun: n || 0, note: n === undefined ? 'interrupted, count unknown' : 'interrupted' }))
+        }
+      }
+      console.log('(not run: interrupted)')
+    }
+    if (interrupted) {
+      skipInterrupted()
+      continue
+    }
+
+    // List each lane first, one after another, with the same filters: an
+    // empty lane or stage is skipped, not failed, and "not run" = listed minus
+    // the tests with results. A list that fails (a spec that doesn't load)
+    // isn't an empty lane: its projects count as not run, and the run fails.
+    for (const lane of lanes) {
+      if (interrupted) break
+      const w = stage.n === 0 ? [] : workers
+      lane.list = await run(['--list', ...lane.args, ...w, '--reporter=json'], { PLAYWRIGHT_JSON_OUTPUT_NAME: lane.listFile }, { quiet: true })
+      const listJson = readJson(lane.listFile)
+      const o = listOutcome(lane.list, listJson)
+      lane.listFailed = o.failed
+      lane.listed = o.failed ? null : o.empty ? {} : listedPerProject(listJson)
+      lane.total = lane.listed ? Object.values(lane.listed).reduce((a, b) => a + b, 0) : 0
+      lane.configWorkers = listJson?.config?.workers
+      if (o.failed && !interrupted) {
+        // Count what the lane would have run: the up-front list if it worked, else a recount without the broken files.
+        const rc = all.ok && !sel.filters ? { counts: all.perProject, broken: [] } : await recount(lane, listJson, stage.n === 0 ? setupPass : [...opts, ...w], stage.n === 0 ? [] : fileFilters, outDir)
+        lane.failedCounts = rc?.counts || null
+        const why = o.loadErrors.length ? o.loadErrors.map(errorLine) : [`exit ${lane.list.code}${lane.list.stderr ? `: ${lane.list.stderr.trim().split('\n')[0]}` : ''}`]
+        console.log(`(stage ${lane.name}: --list failed, exit ${lane.list.code}: ${why[0]}${why.length > 1 ? ` (+${why.length - 1} more)` : ''}; ${lane.label} not run)`)
+        for (const l of why) problems.push(`stage ${lane.name} (${lane.label}): --list failed, exit ${lane.list.code}: ${l}`)
+      }
+    }
+    if (interrupted) {
+      skipInterrupted()
+      continue
+    }
+
+    // A --changed selection knows how many tests each project should list; a
+    // file filter that matched more or less than meant shows up here.
+    if (sel.expected && stage.n > 0) {
+      const want = stage.projects.reduce((a, p) => a + (sel.expected[p] || 0), 0)
+      const got = lanes.reduce((a, l) => a + l.total, 0)
+      if (want !== got) {
+        const msg = `stage ${stage.n}: the selection meant ${want} tests, --list found ${got}`
+        console.log(`(warning: ${msg})`)
+        problems.push(msg)
+      }
+    }
+
+    for (const lane of lanes.filter((l) => l.listFailed)) {
+      for (const p of lane.projects) {
+        const n = lane.failedCounts ? lane.failedCounts[p] || 0 : undefined
+        rows.push(rowFor(p, { notRun: n || 0, note: `list failed, exit ${lane.list.code}${n === undefined ? ', count unknown' : ''}` }))
+      }
+    }
+    if (stage.n > 0) anyListed ||= lanes.some((l) => l.total > 0 || l.listFailed)
+    const active = lanes.filter((l) => l.listed && l.total > 0)
+    for (const lane of lanes.filter((l) => l.listed && l.total === 0)) {
+      for (const p of lane.projects) rows.push(rowFor(p, { note: lanes.length > 1 ? 'lane skipped, no tests' : 'stage skipped, no tests' }))
+    }
+    if (active.length === 0) {
+      if (lanes.every((l) => l.listed)) {
+        console.log('(skipped: no tests match)')
+        stageTimes.push(`${stage.n} skipped`)
+      }
+      continue
+    }
+
+    // Workers: with more than one lane running, a lane with its own `workers`
+    // keeps them and the others share what's left of the run's total (the
+    // requested --workers, else the config's default), at least 1 each.
+    if (active.length > 1) {
+      const totalWorkers = active[0].configWorkers || 1
+      const fixed = active.filter((l) => l.workers).reduce((a, l) => a + l.workers, 0)
+      const free = active.filter((l) => !l.workers)
+      const share = Math.max(1, Math.floor((totalWorkers - fixed) / Math.max(1, free.length)))
+      for (const lane of active) {
+        lane.useWorkers = lane.workers || share
+        lane.extra = [`--workers=${lane.useWorkers}`]
+        console.log(`--- E2E stage ${stage.n} lane ${lane.id}: ${lane.label} · workers ${lane.useWorkers} ---`)
+      }
+    } else {
+      active[0].extra = stage.n === 0 ? [] : workers
+    }
+    // Every child its own outputDir (Playwright clears it when the run starts).
+    for (const lane of active) lane.extra.push(`--output=${path.relative(ROOT, path.join(outputBase, `stage-${lane.name}`))}`)
+
+    const t0 = Date.now()
+    await Promise.all(active.map(async (lane) => {
+      lane.res = await run([...lane.args, ...lane.extra, '--reporter=line,json'], { PLAYWRIGHT_JSON_OUTPUT_NAME: lane.jsonFile })
+      lane.ms = Date.now() - t0
+    }))
+    const stageMs = Date.now() - t0
+    stageTimes.push(`${stage.n} ${mins(stageMs)}m${active.length > 1 ? ` (${active.map((l) => `${l.id} ${mins(l.ms)}m`).join(', ')})` : ''}`)
+
+    for (const lane of active) {
+      const { res, listed } = lane
+      const json = readJson(lane.jsonFile)
+      if (!json) {
+        // A crash (config error, killed): everything listed in the lane is not run.
+        // After Ctrl-C (under `| tee`, a child can die on the closed pipe) it's the interrupt, not a crash.
+        const what = interrupted ? 'interrupted' : `crashed, exit ${res.code}`
+        console.log(`(stage ${lane.name}: Playwright exit ${res.code}${res.signal ? ` (${res.signal})` : ''}, ${interrupted ? 'interrupted' : 'crashed'} with no JSON results; ${lane.label} not run)`)
+        problems.push(`stage ${lane.name} (${lane.label}): Playwright exited ${res.code}${res.signal ? ` (${res.signal})` : ''} with no JSON results${interrupted ? ' (after Ctrl-C)' : ''}`)
+        for (const p of lane.projects) rows.push(rowFor(p, { notRun: listed[p] || 0, note: what }))
+        continue
+      }
+      const r = resultsPerProject(json)
+      failed.push(...r.failed)
+      flaky.push(...r.flaky)
+      for (const e of r.errors) problems.push(`stage ${lane.name} (${lane.label}): Playwright exited ${res.code}: ${errorLine(e)}`)
+      // Errors outside any test (a spec that throws at load while running): a crash.
+      const crashed = r.errors.length > 0 && res.code !== 0 && !interrupted
+      if (crashed) console.log(`(stage ${lane.name}: Playwright exit ${res.code}, crashed: ${errorLine(r.errors[0])}${r.errors.length > 1 ? ` (+${r.errors.length - 1} more)` : ''})`)
+      const laneRows = []
+      for (const p of lane.projects) {
+        const c = r.per[p] || { passed: 0, failed: 0, flaky: 0, skipped: 0, ran: 0, start: Infinity, end: 0 }
+        const notRun = Math.max(0, (listed[p] || 0) - c.ran)
+        laneRows.push(rowFor(p, {
+          passed: c.passed, failed: c.failed, flaky: c.flaky, skipped: c.skipped, notRun,
+          min: c.end > c.start ? mins(c.end - c.start) : (listed[p] ? '0.0' : ''),
+          note: listed[p] ? (notRun && interrupted ? 'interrupted' : crashed && notRun ? `crashed, exit ${res.code}` : '') : 'no tests',
+        }))
+      }
+      // A crash that left no test unrun still says so on the lane's first row.
+      if (crashed && !interrupted && !laneRows.some((x) => x.note.startsWith('crashed'))) laneRows[0].note = `crashed, exit ${res.code}`
+      rows.push(...laneRows)
+      const anyBad = laneRows.some((x) => x.failed || x.notRun)
+      if (res.code !== 0 && !anyBad && r.errors.length === 0) {
+        problems.push(`stage ${lane.name} (${lane.label}): Playwright exited ${res.code} with no failed test`)
+      }
+    }
+    // Rows in the stage's own project order, whatever order the lanes finished.
+    const order = (x) => (x.stage === stage.n ? stage.projects.indexOf(x.project) : -1)
+    const mine = rows.filter((x) => x.stage === stage.n).sort((a, b) => order(a) - order(b))
+    rows.splice(rows.length - mine.length, mine.length, ...mine)
+  }
+
+  // ---- Summary ----
+  // A filter that matched nothing in any stage (the up-front list usually stops this first).
+  if (filtered && !anyListed && !interrupted) problems.push(`no tests match ${filterText.join(' ')}`)
+  const wallMs = Date.now() - started.getTime()
+  const sum = (k) => rows.reduce((a, x) => a + (x[k] || 0), 0)
+  const tot = { passed: sum('passed'), failed: sum('failed'), flaky: sum('flaky'), skipped: sum('skipped'), notRun: sum('notRun') }
+  const total = tot.passed + tot.failed + tot.flaky + tot.skipped + tot.notRun
+  const head = ['stage', 'project', 'passed', 'failed', 'flaky', 'skipped', 'not run', 'min', 'note']
+  const body = rows.map((x) => [x.stage, x.project, x.passed, x.failed, x.flaky, x.skipped, x.notRun, x.min, x.note])
+  body.push(['', 'TOTAL', tot.passed, tot.failed, tot.flaky, tot.skipped, tot.notRun, mins(wallMs), `${total} tests`])
+  const table = [head, head.map(() => '---'), ...body].map((r) => `| ${r.join(' | ')} |`)
+
+  const ok = tot.failed === 0 && tot.notRun === 0 && problems.length === 0 && !interrupted
+  const lines = [
+    '=== E2E SUMMARY ===',
+    '',
+    ...table,
+    '',
+    `Totals: ${total} tests: ${tot.passed} passed, ${tot.failed} failed, ${tot.flaky} flaky, ${tot.skipped} skipped, ${tot.notRun} not run`,
+    `Wall clock: ${mins(wallMs)} min (stages: ${stageTimes.join(', ') || 'none'})`,
+    `Started: ${t.year}-${t.month}-${t.day} ${t.hour}:${t.minute} ${TZ} · args: ${process.argv.slice(2).join(' ') || '(none)'} · target: ${process.env.E2E_TARGET || 'local'}`,
+    ...(sel.line ? [`Selection: ${sel.line}`] : []),
+    `Results: ${path.relative(ROOT, outDir)}/`,
+    '',
+    `Failed (${failed.length}):`,
+    ...(failed.length ? failed.map((l) => `  ${l}`) : ['  none']),
+    `Flaky (${flaky.length}):`,
+    ...(flaky.length ? flaky.map((l) => `  ${l}`) : ['  none']),
+    ...(problems.length ? ['Problems:', ...problems.map((l) => `  ${l}`)] : []),
+    ...(interrupted ? ['Interrupted: later stages not run.'] : []),
+    '',
+    `=== E2E RESULT: ${ok ? 'PASS' : 'FAIL'} (exit ${ok ? 0 : 1}) ===`,
+  ]
+  const text = lines.join('\n')
+  // summary.md first: after Ctrl-C under `| tee`, stdout may be a closed pipe.
+  writeFileSync(path.join(outDir, 'summary.md'), `${text}\n`)
+  console.log(`\n${text}`)
+  // Let stdout drain (to a pipe it's asynchronous) before exiting.
+  process.exitCode = ok ? 0 : 1
+  process.stdout.write('', () => process.exit(ok ? 0 : 1))
+}
+
+main().catch((e) => {
+  console.error(e)
+  process.exit(2)
+})

@@ -67,7 +67,8 @@ test.describe('brewer1', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('task-dialog')).toHaveCount(0)
 
-    await page.mouse.move(0, 0)
+    // D70: off the icon, onto the page's own margin (was the page's (0, 0)).
+    await page.getByRole('main').hover({ position: { x: 4, y: 4 } })
     await icon.hover()
     await popup.click()
     await expect(page.getByTestId('task-notes-input')).toBeFocused()

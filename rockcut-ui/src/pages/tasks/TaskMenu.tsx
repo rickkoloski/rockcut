@@ -141,7 +141,7 @@ export default function TaskMenu({ anchor, card, canMoveUp, canMoveDown, sheet, 
         open
         onClose={dismiss}
         disableRestoreFocus
-        slotProps={{ paper: { 'data-testid': 'task-menu', 'data-variant': 'sheet', sx: { borderTopLeftRadius: 12, borderTopRightRadius: 12, pb: 1 } } as object }}
+        slotProps={{ paper: { 'data-testid': 'task-menu', 'data-variant': 'sheet', sx: { borderTopLeftRadius: 12, borderTopRightRadius: 12, pb: 1 } }, backdrop: { 'data-testid': 'task-menu-backdrop' } } as object}
       >
         <MenuList autoFocusItem>{items}</MenuList>
       </Drawer>

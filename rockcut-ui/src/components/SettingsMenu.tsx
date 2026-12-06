@@ -74,7 +74,7 @@ export function SettingsGear({
         disableRestoreFocus
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { minWidth } } }}
+        slotProps={{ paper: { sx: { minWidth } }, backdrop: { 'data-testid': 'settings-menu-backdrop' } as object }}
       >
         {flatten(children(close))}
       </Menu>

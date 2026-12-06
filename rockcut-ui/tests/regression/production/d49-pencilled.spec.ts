@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, addProcess, batchOf, dragToLane, Made, openGantt, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, dragToLane, Made, openGantt, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 import { Setup } from './d56'
 
 // D49 §3.12b Pencilled batches: P130–P134 on the Gantt. The rules in full
@@ -63,7 +63,7 @@ test('P130: Plan batch → Pencil in, Unassigned: an X-number, faded and labeled
   expect(b.p_number).toMatch(/^X\d+$/)
   expect(b.label.endsWith(` ${b.p_number}`)).toBe(true)
   // The snackbar names it, and any pencilled batch brewed later moves up one X-number.
-  expect(text.startsWith(`${b.label} pencilled in.`)).toBe(true)
+  expect(text.match(/^(.*) pencilled in\./)?.[1]).toMatch(said`${b}`)
   for (const [, from, to] of text.matchAll(/X(\d+) → X(\d+)/g)) expect(Number(to)).toBe(Number(from) + 1)
   const bar = page.getByTestId('gantt-row-unassigned').getByTestId(`gantt-bar-${b.id}-0`)
   await expect(bar).toHaveAttribute('data-pencilled', 'true')
@@ -72,7 +72,7 @@ test('P130: Plan batch → Pencil in, Unassigned: an X-number, faded and labeled
   expect((await flagsOf(b.id)).map((f) => f.kind)).not.toContain('no_tank')
 
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
-  await expect(page.getByTestId('batch-dialog-title')).toHaveText(b.label)
+  await expect(page.getByTestId('batch-dialog-title')).toHaveText(said`${b}`)
   await expect(page.getByTestId('batch-dialog-sub')).toContainText('pencilled in')
   // Persisted: still pencilled after a reload.
   await page.reload()
@@ -89,7 +89,7 @@ test('P131, P132: dragged into a tank over a scheduled batch: a muted overlap, n
   // P131: into FV6 over Galactic: it moves.
   await dragToLane(page, page.getByTestId(`gantt-bar-${x.id}-0`), `gantt-lane-${fv6.id}`)
   await page.mouse.up()
-  await expect(snack(page)).toHaveText(`${x.label} → ${fv6.name}.`)
+  await expect(snack(page)).toHaveText(said`${x} → ${fv6.name}.`)
   expect((await fresh(x.id)).vessels[0].tank_id).toBe(fv6.id)
 
   const mine = await flagsOf(x.id)
@@ -138,7 +138,7 @@ test('P133: a scheduled planned batch → Pencil in: back to an X-number; refuse
   await expect(snack(page)).toContainText('is pencilled in.')
   const after = await fresh(b.id)
   expect(after.p_number).toMatch(/^X\d+$/)
-  await expect(page.getByTestId('batch-dialog-title')).toHaveText(after.label)
+  await expect(page.getByTestId('batch-dialog-title')).toHaveText(said`${after}`)
   await expect(page.getByTestId('batch-schedule')).toBeVisible()
   await page.getByTestId('batch-dialog-close').click()
   await expect(page.getByTestId(`gantt-bar-${b.id}-0`)).toHaveAttribute('data-pencilled', 'true')
@@ -196,7 +196,7 @@ test('P134: checking off brew day on a pencilled batch: "Schedule this batch fir
   await page.getByTestId(`gantt-step-${brew.id}`).click()
   await page.getByTestId('step-check-off').click()
   await expect(page.getByTestId('schedule-prompt')).toContainText('Schedule this batch first.')
-  await expect(page.getByTestId('schedule-prompt')).toContainText(`${x.label} is pencilled in.`)
+  await expect(page.getByTestId('schedule-prompt')).toContainText(saying`${x} is pencilled in.`)
   await page.getByTestId('schedule-prompt-cancel').click()
   await expect(page.getByTestId('schedule-prompt')).toBeHidden()
   expect((await fresh(x.id)).pencilled).toBe(true)
@@ -212,7 +212,7 @@ test('P134: checking off brew day on a pencilled batch: "Schedule this batch fir
   await expect(page.getByTestId('number-prompt')).toBeVisible()
   const scheduled = await fresh(x.id)
   expect(scheduled.p_number).toMatch(/^P\d+$/)
-  await expect(page.getByTestId('number-prompt')).toContainText(`Brew day for ${scheduled.label}`)
+  await expect(page.getByTestId('number-prompt')).toContainText(saying`Brew day for ${scheduled}`)
   await page.getByTestId('number-input').fill(`T${Date.now() % 1_000_000}`)
   await page.getByTestId('number-save').click()
   await expect(page.getByTestId('number-prompt')).toBeHidden()

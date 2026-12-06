@@ -36,6 +36,7 @@ export interface SBatch {
   p_number: string | null
   batch_number: string | null
   status: string
+  pencilled: boolean
   split_parent_id: number | null
   part_number: number | null
   vessels: { vessel_index: number; tank_id: number | null }[]
@@ -87,24 +88,63 @@ export async function pNumbers(): Promise<Map<number, string>> {
   return new Map((await schedule()).batches.filter((b) => b.p_number).map((b) => [b.id, b.p_number!]))
 }
 
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * D70 §3.6: a batch label as a RegExp source with its P- or X-number loose.
+ * Those numbers count every planned batch (D46 §3.5, D49 §3.12b), so another
+ * worker's batch can shift one between a spec reading a label and the page
+ * showing it. The brand (the spec's own [TEST-TEMP] one), the letter, and a
+ * part's ".n" stay exact; a brewed "#40" stays exact.
+ */
+export const labelSource = (label: string) => esc(label).replace(/ ([PX])\d+(?=(\\\.\d+)?$)/, ' $1\\d+')
+
+type Said = string | number | { label: string }
+const source = (strings: TemplateStringsArray, values: Said[]) =>
+  strings.reduce((out, s, i) => {
+    const v = values[i - 1]
+    return out + (typeof v === 'object' ? labelSource(v.label) : esc(String(v))) + esc(s)
+  })
+
+/** The whole text, a batch (`${b}`) standing for its label with any number: said`${b} → ${tank.name}.` */
+export const said = (strings: TemplateStringsArray, ...values: Said[]) => new RegExp(`^${source(strings, values)}$`)
+/** The same, anywhere in the text (for toContainText). */
+export const saying = (strings: TemplateStringsArray, ...values: Said[]) => new RegExp(source(strings, values))
+
+/**
+ * The "Batch numbers updated: Enos P2 → P3, …" list in a message, by brand.
+ * The server writes it in the same transaction as the change, so it's exact
+ * even while other batches come and go: the place for relative checks.
+ */
+export function renumberings(text: string): { brand: string; letter: string; from: number; to: number }[] {
+  const list = text.match(/Batch numbers updated: (.*)\.$/)?.[1]
+  if (!list) return []
+  return list.split(', ').map((entry) => {
+    const m = entry.match(/^(.*) ([PX])(\d+) → [PX](\d+)$/)
+    if (!m) throw new Error(`not a renumbering: ${entry}`)
+    return { brand: m[1], letter: m[2], from: Number(m[3]), to: Number(m[4]) }
+  })
+}
+
 export async function templateId(name: string): Promise<number> {
   return (await templates()).find((t) => t.name === name)!.id
 }
 
-/** What a spec made; `cleanup()` in afterAll removes it (brewed batches are un-checked first). */
 /**
- * The seed batches (no `[TEST-TEMP]` in the label) as one line per vessel and
- * step: what a spec must never change (BRIEF rule 4; DEV run 5 found one
- * moved). Compared before and after each test by `Made`.
+ * The seed batches (no `[TEST-TEMP]` in the label) as one line per batch,
+ * vessel and step: what a spec must never change (BRIEF rule 4; DEV run 5
+ * found one moved). Compared before and after each test by `Made`.
  */
 export async function seedState(): Promise<string[]> {
   const sched = await schedule()
   return sched.batches
     .filter((b) => !b.label.includes('[TEST-TEMP]'))
-    // By id, not label: a spec's planned batch may shift the seed's P-numbers (allowed).
+    // By id, never by number: any planned batch, a spec's own or another worker's,
+    // may shift the seed's P- or X-numbers (D70 §3.6; allowed). Its state, tanks and days may not change.
     .flatMap((b) => {
-      const name = `${b.label.replace(/ P\d+(\.\d+)?$/, '')} (batch ${b.id})`
+      const name = `${b.label.replace(/ [PX]\d+(\.\d+)?$/, '')} (batch ${b.id})`
       return [
+        `${name}: ${b.status}${b.pencilled ? ', pencilled' : ''}`,
         ...b.vessels.map((v) => `${name} vessel ${v.vessel_index}: tank ${v.tank_id}`),
         ...b.steps.map((st) => `${name} ${st.name} (step ${st.id}): due ${st.due_on}, done ${st.done_on}`),
       ]
@@ -112,6 +152,7 @@ export async function seedState(): Promise<string[]> {
     .sort()
 }
 
+/** What a spec made; `cleanup()` in afterAll removes it (brewed batches are un-checked first). */
 export class Made {
   brands: number[] = []
   tanks: number[] = []
@@ -247,6 +288,12 @@ export async function dayPx(page: Page): Promise<number> {
   return (await page.getByTestId('gantt-dates').boundingBox())!.width / days
 }
 
+/**
+ * The x the Gantt has drawn `el` at during a drag: its lifted style is
+ * `translate(snapped days × px, …)` (GanttGrid `lifted`). 0 when not lifted.
+ */
+export const liftedX = (el: Locator) => el.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform === 'none' ? '' : getComputedStyle(e).transform).m41)
+
 /** Drag `el` by whole days (and `dy` pixels) with the mouse, in small steps. */
 export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?: { x?: number }) {
   await el.scrollIntoViewIfNeeded()
@@ -258,7 +305,8 @@ export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?:
   await page.mouse.down()
   await page.mouse.move(x + Math.sign(days || 1) * 6, y + Math.sign(dy) * 6, { steps: 3 })
   await page.mouse.move(x + days * px, y + dy, { steps: 12 })
-  await page.waitForTimeout(100)
+  // D70: let go once the Gantt has drawn the element at the new day (was a 100 ms pause).
+  await expect.poll(async () => Math.round((await liftedX(el)) / px)).toBe(days)
   await page.mouse.up()
 }
 
@@ -278,6 +326,22 @@ export async function dragToLane(page: Page, el: Locator, laneId: string, x = 20
   await page.mouse.down()
   await page.mouse.move(px, py + 6, { steps: 3 })
   await followToLane(page, px, laneId, py, tick)
+}
+
+/**
+ * D70: wait for the grid's auto-scroll to move it (a frame of D48's edge
+ * scroll), at most 1 s, instead of a fixed 40 ms step; the caller then looks
+ * at the lane again.
+ */
+async function nextScroll(page: Page) {
+  await gantt(page).evaluate(
+    (e) =>
+      new Promise<void>((done) => {
+        const [top, left, t0] = [e.scrollTop, e.scrollLeft, performance.now()]
+        const look = () => (e.scrollTop !== top || e.scrollLeft !== left || performance.now() - t0 > 1000 ? done() : requestAnimationFrame(look))
+        requestAnimationFrame(look)
+      }),
+  )
 }
 
 /** During a drag: move to the middle of the row `laneId`, waiting in the edge zone while the grid scrolls to it. */
@@ -305,7 +369,7 @@ export async function followToLane(page: Page, px: number, laneId: string, start
     const y = mid >= bottom ? Math.max(grid.y + grid.height - 8, from + 20) : Math.min(grid.y + 47 + 8, from - 20)
     await page.mouse.move(px, y, { steps: 3 })
     if (tick) await tick()
-    else await page.waitForTimeout(40)
+    else await nextScroll(page)
   }
   throw new Error(`${laneId} never scrolled into the grid`)
 }

@@ -75,7 +75,8 @@ test.describe('taproomDevice, server down mid-session', () => {
   test.use({ storageState: authFile('taproomDevice') })
 
   test('gap 2: /api/beer_board 401 with /api/me 503, then 200: banner, then the board loads', async ({ page }) => {
-    test.setTimeout(90_000)
+    // D70: the app's 10 s recheck runs on page.clock, not in real time (was up to 2 × 25 s of polling).
+    await page.clock.install()
     await page.goto('/')
     await expect(page.getByTestId('device-chip')).toBeVisible()
     const token = await storedToken(page)
@@ -99,16 +100,16 @@ test.describe('taproomDevice, server down mid-session', () => {
     await expect(page.getByText("Couldn't load the board.")).toBeVisible()
     // It rechecks on start-up's schedule (every 10 s), still paired.
     const before = meCalls
-    await expect.poll(() => meCalls, { timeout: 25_000 }).toBeGreaterThan(before)
+    await page.clock.fastForward(10_000)
+    await expect.poll(() => meCalls).toBeGreaterThan(before)
     expect(await storedToken(page)).toBe(token)
     await expect(page.getByTestId('device-unpaired-notice')).toHaveCount(0)
 
     // The server's back: the next recheck clears the banner and the board loads.
     await page.unroute('**/api/beer_board')
     await page.unroute('**/api/me')
-    const board = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/beer_board' && r.status() === 200, {
-      timeout: 25_000,
-    })
+    const board = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/beer_board' && r.status() === 200)
+    await page.clock.fastForward(10_000)
     await board
     await expect(page.getByTestId('server-unreachable')).toHaveCount(0)
     await expect(page.getByText("Couldn't load the board.")).toHaveCount(0)

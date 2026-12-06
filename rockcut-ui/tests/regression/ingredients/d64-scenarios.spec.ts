@@ -206,6 +206,13 @@ test('co-ferment: two strains pitched into a batch harvest as "Co-ferment … ge
   await d.getByRole('button', { name: 'Save' }).click()
   await expect(snack(page)).toContainText(`20 lb → ${tb.name}`)
   await page.goto('/ingredients/brinks')
+  // D70 DEV run 1, not settled (KNOWN_FLAKES): 3 ms after this page change the same tab reloaded
+  // /brewery/production, and the Brinks page never came. If the row doesn't come, the address says
+  // whether that happened again, before the row's own failure.
+  await expect(page.getByTestId(`brink-row-${tb.id}`)).toBeVisible().catch(async (e) => {
+    expect(new URL(page.url()).pathname, 'not settled (D70 DEV run 1): the tab went back to the Gantt after the page change to Brinks').toBe('/ingredients/brinks')
+    throw e
+  })
   await expect(page.getByTestId(`brink-row-${tb.id}`)).toContainText(/Co-ferment: (US-05 \+ S-04|S-04 \+ US-05) · gen 1/)
 
   // The repitch: 10 lb of the co-ferment into #E; its harvest fills the same co-ferment, gen 2.

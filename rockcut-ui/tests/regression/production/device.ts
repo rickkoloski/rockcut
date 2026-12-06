@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { apiAs } from '../scheduler/helpers'
 import { createTempPerson, retireTempPerson, type TempPerson } from '../auth/helpers'
-import { dayPx } from './schedule'
+import { dayPx, liftedX } from './schedule'
 
 // D50 helpers: the brewhouse device on the schedule. Codes belong to
 // [TEST-TEMP] people (set by their department's manager), so persona codes
@@ -52,13 +52,22 @@ const middle = async (el: Locator) => {
   return [b.x + b.width / 2, b.y + b.height / 2] as [number, number]
 }
 
+/**
+ * D70: a finger held on `el` until the Gantt arms the drag. The hold is the
+ * gesture: the app arms after LONG_PRESS_MS (450 ms, Gantt/useTimelineDrag.ts),
+ * and then lifts the element (`opacity: 0.9`, GanttGrid `lifted`). Waiting
+ * for that replaces the fixed 650 ms hold.
+ */
+async function holdUntilArmed(el: Locator) {
+  await expect(el).toHaveCSS('opacity', '0.9')
+}
+
 /** A long-press let go without moving: the Gantt's selection mode (D48). */
 export async function longPress(page: Page, el: Locator) {
   const touch = await fingers(page)
   const at = await middle(el)
   await touch('touchStart', [at])
-  // The Gantt's LONG_PRESS_MS is 450.
-  await page.waitForTimeout(650)
+  await holdUntilArmed(el)
   await touch('touchEnd', [])
 }
 
@@ -73,9 +82,10 @@ export async function touchDragBy(page: Page, el: Locator, days: number) {
   const [x, y] = await middle(el)
   const px = await dayPx(page)
   await touch('touchStart', [[x, y]])
-  await page.waitForTimeout(650)
+  await holdUntilArmed(el)
   const to = x + days * px
   for (let i = 1; i <= 12; i++) await touch('touchMove', [[x + ((to - x) * i) / 12, y]])
-  await page.waitForTimeout(100)
+  // D70: let go once the move is drawn (was a 100 ms pause).
+  await expect.poll(async () => Math.round((await liftedX(el)) / px)).toBe(days)
   await touch('touchEnd', [])
 }

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { batchOf, openGantt, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { batchOf, openGantt, said, snack, stepOf, today, undo, type SBatch } from './schedule'
 import { apiAs } from './helpers'
 import { addCount, brink, brinkAnswer, fillHarvest, history, pitchFrom, Yeast, yeastProduct } from './yeast'
 
@@ -281,6 +281,6 @@ test('Stop 4: Delete planned batch is refused once yeast went into it, with the 
   await page.getByTestId(`gantt-bar-${planned.id}-0`).click()
   await page.getByTestId('batch-delete').click()
   await page.getByRole('dialog', { name: 'Delete planned batch' }).getByRole('button', { name: 'Delete' }).click()
-  await expect(page.getByTestId('batch-dialog-error')).toHaveText(`${planned.label} has yeast pitched into it or harvested from it. Remove those first.`)
+  await expect(page.getByTestId('batch-dialog-error')).toHaveText(said`${planned} has yeast pitched into it or harvested from it. Remove those first.`)
   expect(await batchOf(planned.id)).toBeTruthy()
 })

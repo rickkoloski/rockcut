@@ -45,7 +45,7 @@ test('A and B by brand: version in use and A’s one-draft badge; a blank New re
   await expect(page.getByTestId(`recipes-row-${id}`)).toContainText('Retired')
 })
 
-test('the Brewery dashboard counts recipes and opens Recipes', async ({ page }) => {
+test('the Brewery dashboard counts recipes and opens Recipes', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/')
   const nav = page.locator('.MuiDrawer-paper:visible')
   const item = nav.getByText('Dashboard', { exact: true })

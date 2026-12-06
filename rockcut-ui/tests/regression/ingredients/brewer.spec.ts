@@ -327,7 +327,7 @@ test('B10: a lot a recipe line prefers shows Delete disabled with the reason (ga
   }
 })
 
-test('B9: a count that matches on-hand is recorded as "Counted, no change"; dates stop at today', async ({ page }) => {
+test('B9: a count that matches on-hand is recorded as "Counted, no change"; dates stop at today', { tag: '@smoke' }, async ({ page }) => {
   const product = await makeProduct('B9 count')
   await makeLot(product, 3, 4)
   await page.goto(`/ingredients/products/${product.id}`)

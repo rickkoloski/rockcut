@@ -14,7 +14,7 @@ test.afterEach(async () => {
 test.describe('as bartender1', () => {
   test.use({ storageState: authFile('bartender1') })
 
-  test('S5/S31: Taproom → Buy-a-Beer Board; add with no code; persists; no History', async ({ page }) => {
+  test('S5/S31: Taproom → Buy-a-Beer Board; add with no code; persists; no History', { tag: '@smoke' }, async ({ page }) => {
     const name = tempTag('Pat')
     await page.goto('/')
     await page.getByRole('button', { name: 'Taproom' }).click()
@@ -49,7 +49,7 @@ test.describe('as bartender1', () => {
     await expect(row.locator('[data-field=imported_at]')).toHaveText('')
   })
 
-  test('S18: one search box matches For or Bought by; columns sort', async ({ page }) => {
+  test('S18: one search box matches For or Bought by; columns sort', { tag: '@smoke' }, async ({ page }) => {
     const tag = tempTag('S18')
     const api = await apiAs('bartender1')
     for (const [r, p, n] of [[`${tag} Zed`, 'Chris', 2], [`${tag} Amy`, 'Lee', 5], [`${tag} Chris`, 'Bo', 1]] as const) {
@@ -107,7 +107,7 @@ test.describe('as bartender1', () => {
     ])
   })
 
-  test('S8: redeeming the last beer warns, then removes the entry', async ({ page }) => {
+  test('S8: redeeming the last beer warns, then removes the entry', { tag: '@smoke' }, async ({ page }) => {
     const e = await addEntry(2, 'S8')
     created.push(e.id)
     await page.goto('/taproom/beer-board')

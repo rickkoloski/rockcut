@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, dragToLane, Made, openGantt, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, batchOf, dragToLane, Made, openGantt, saying, snack, stepOf, today, type SBatch } from './schedule'
 import { dayLabel } from '../../../src/lib/gantt'
 
 // D48 DEV gate fix cycle 2 (lead decisions 3): no transfer into the tank the
@@ -63,7 +63,7 @@ test('N1: Into leaves out the next tank; the preview refuses it and doesn’t co
   expect(names).not.toContain('CIP')
   expect(preview).toContain(`${a.name} gets a CIP & Sanitize that day.`)
   await page.getByTestId('add-transfer-dialog-save').click()
-  await expect(snack(page)).toContainText(`${count} step${count === '1' ? '' : 's'} of ${planned.label} move to ${d.name}`)
+  await expect(snack(page)).toContainText(saying`${count} step${count === '1' ? '' : 's'} of ${planned} move to ${d.name}`)
 
   // The actual move: a → d → b → c, and the CIP on the template transfer's day now cleans d, the tank that transfer leaves.
   const after = await batchOf(planned.id)

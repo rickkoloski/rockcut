@@ -615,6 +615,12 @@ defmodule RockcutApiWeb.ProductionBatchChangesControllerTest do
     complete =
       &call(&1, :post, "/api/production/steps/#{&2.id}/complete", %{done_on: &2.due_on})
 
+    # Enos's P-number, read as the app does while the batch is still planned
+    # (the refused Undo labels it with the Split un-done). P-numbers go by
+    # brew day: this one is relative to today and setup's is a fixed date.
+    p = Production.Batches.p_numbers()[batch.id]
+    assert p =~ ~r/^P\d+$/
+
     # QA's path A: brewer1 checks off the Split, brewer2 a part's Transfer.
     checked = complete.(ctx["brewer1"], named(batch, "Split - Transfer"))
     assert checked.status == 200
@@ -627,7 +633,7 @@ defmodule RockcutApiWeb.ProductionBatchChangesControllerTest do
              {422,
               %{
                 "error" => "part_exit_done",
-                "message" => "Mark Enos P1.2: Transfer not done first."
+                "message" => "Mark Enos #{p}.2: Transfer not done first."
               }}
 
     assert named(batch, "Split - Transfer").done_on

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { activeTankIds, createTank, openBreweryNav, retireTanks, shortTag, tanks } from './helpers'
-import { addDays, Made, today } from './schedule'
+import { addDays, Made, said, today } from './schedule'
 import { settingsItem } from '../settingsMenu'
 
 const madeSchedule = new Made()
@@ -97,7 +97,7 @@ test.describe('as brewer1', () => {
     await page.goto('/brewery/production/tanks')
     await page.getByTestId(`tank-retire-${tank.id}`).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Retire' }).click()
-    await expect(page.getByTestId('tanks-error')).toHaveText(`Unfinished steps are planned in this tank: ${batch.label}. Move them first.`)
+    await expect(page.getByTestId('tanks-error')).toHaveText(said`Unfinished steps are planned in this tank: ${batch}. Move them first.`)
     await expect(page.getByTestId(`tank-name-${tank.id}`)).toBeVisible()
     // The batch goes first, then the tank can be retired (afterAll).
     await madeSchedule.cleanup()
@@ -129,7 +129,13 @@ test.describe('P2: reorder', () => {
     await page.mouse.move(from.x + from.width / 2, from.y - 20, { steps: 5 })
     // Over the upper part of the first row: it lands above it.
     await page.mouse.move(from.x + from.width / 2, top.y + top.height / 4, { steps: 25 })
-    await page.waitForTimeout(150)
+    // D70: dnd-kit has made room there before the drop (was a 150 ms pause):
+    // during a drag it shifts the rows with transforms (the DOM order changes
+    // only on the drop), so the top row's sortable wrapper moves down.
+    const topRow = page.locator('[data-testid^="tanks-list-row-"]').first().locator('xpath=..')
+    await expect
+      .poll(() => topRow.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform === 'none' ? '' : getComputedStyle(e).transform).m42))
+      .toBeGreaterThan(0)
     await page.mouse.up()
     await expect(names(page).first()).toHaveText(tank.name)
     await expect.poll(async () => (await activeTankIds())[0]).toBe(tank.id)

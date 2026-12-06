@@ -64,7 +64,7 @@ test.describe('bartender1 (can post)', () => {
     await expect(box).toHaveValue('this send will be refused')
   })
 
-  test('a normal post still works and persists after reload', async ({ page }) => {
+  test('a normal post still works and persists after reload', { tag: '@smoke' }, async ({ page }) => {
     // [TEST-TEMP] messages are removed by the synthetic setup (there's no delete API for messages).
     const body = tempTag('3939 hello')
     await page.goto('/messages/all')

@@ -143,9 +143,10 @@ test.describe('a Brewery person ([TEST-TEMP], in place of brewer1)', () => {
     await page.getByTestId('account-menu').click()
     await page.getByTestId('theme-dark').click()
     // As QA did: Escape and a click elsewhere don't dismiss the message before it can be read.
-    await page.waitForTimeout(800)
+    // D70: once the message shows (was an 800 ms pause); "elsewhere" is the page's own margin (was (5, 400)).
+    await expect(page.getByText('Couldn’t save your theme. Try again.')).toBeVisible()
     await page.keyboard.press('Escape')
-    await page.mouse.click(5, 400)
+    await page.getByRole('main').click({ position: { x: 4, y: 4 } })
     await expect(page.getByText('Couldn’t save your theme. Try again.')).toBeVisible()
     await expect.poll(() => bodyBg(page)).toBe(LIGHT_BG)
     await page.getByTestId('account-menu').click()

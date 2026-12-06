@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addOutage } from './helpers'
-import { addDays, Made, openGantt, schedule, snack, today, undo } from './schedule'
+import { addDays, Made, openGantt, saying, schedule, snack, today, undo } from './schedule'
 
 // D47 §3.6 out of service on the Gantt (D46 tested the Tanks page): P6–P10.
 // The tank ⋯ panel, a tap on an empty spot, the band.
@@ -33,7 +33,7 @@ test('P6, P9, P10: ⋯ → Mark out of service names the planned batch; band, ta
   await page.getByTestId(`gantt-tank-menu-${tank.id}`).click()
   await page.getByTestId('tank-panel-mark-out').click()
   await fillPeriod(page, from, to, 'Replace door gasket')
-  await expect(page.getByTestId('outage-planned')).toContainText(b.label)
+  await expect(page.getByTestId('outage-planned')).toContainText(saying`${b}`)
   await page.getByTestId('outage-save').click()
   await expect(page.getByTestId('outage-dialog')).toBeHidden()
   await page.getByTestId('tank-panel').getByRole('button', { name: 'Close' }).click()

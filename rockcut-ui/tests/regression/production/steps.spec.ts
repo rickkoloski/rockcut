@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { addDays, batchOf, dragBy, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, batchOf, dragBy, Made, openGantt, said, schedule, snack, stepOf, today, type SBatch } from './schedule'
 import { resetGanttView } from './d56'
 
 // D47 §3.5/§3.7 moving and checking off steps, and the step dialog: P25–P29,
@@ -28,7 +28,7 @@ async function ale(label: string, brewOffset: number, brewed = false): Promise<S
 
 const dot = (page: Page, id: number) => page.getByTestId(`gantt-step-${id}`)
 
-test('P25: drag FDH 2 days later: "Move all following steps" by default, listing them; Apply moves them all', async ({ page }) => {
+test('P25: drag FDH 2 days later: "Move all following steps" by default, listing them; Apply moves them all', { tag: '@smoke' }, async ({ page }) => {
   const b = await ale('Galactic', 1)
   const fdh = stepOf(b, 'FDH')
   await openGantt(page)
@@ -64,7 +64,7 @@ test('P26: "Move only FDH" past the ramp warns; after Apply the "Steps out of or
   expect((await moved).status()).toBe(200)
   await expect(snack(page)).toContainText('FDH moved 6 days later')
   const flags = (await schedule()).flags.filter((f) => f.kind === 'out_of_order' && f.batch_ids.includes(b.id))
-  expect(flags.map((f) => f.message)).toContain(`${b.label}: Set temp - 58° is before FDH, the step it follows.`)
+  expect(flags.map((f) => f.message)).toContainEqual(expect.stringMatching(said`${b}: Set temp - 58° is before FDH, the step it follows.`))
   expect(stepOf(await batchOf(b.id), 'Set temp - 58°').due_on).toBe(stepOf(b, 'Set temp - 58°').due_on)
 })
 
@@ -93,7 +93,7 @@ test('P29: a date changed in the batch dialog runs the same prompt; the dialog s
   await expect(page.getByTestId(`batch-step-date-${fdh.id}`)).toHaveValue(addDays(fdh.due_on, 1))
 })
 
-test('P34: checking off "Set temp - 58°" due today sets the tank’s temperature', async ({ page }) => {
+test('P34: checking off "Set temp - 58°" due today sets the tank’s temperature', { tag: '@smoke' }, async ({ page }) => {
   const b = await ale('Crusher', -18, true)
   const tankId = b.vessels[0].tank_id!
   const setTemp = stepOf(b, 'Set temp - 58°')

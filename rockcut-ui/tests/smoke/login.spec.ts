@@ -6,7 +6,7 @@ import { personas, seedPassword } from '../config/test-env'
 test.describe('login form', () => {
   test.skip(!seedPassword, 'SEED_PASSWORD not set — login-flow specs skipped')
 
-  test('a persona can sign in', async ({ page }) => {
+  test('a persona can sign in', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/')
     await page.getByLabel('Email').fill(personas.brewer1.email)
     await page.getByTestId('login-password').locator('input').fill(seedPassword!)
@@ -14,7 +14,7 @@ test.describe('login form', () => {
     await expect(page.getByText('View Schedule').first()).toBeVisible()
   })
 
-  test('an inactive persona is refused', async ({ page }) => {
+  test('an inactive persona is refused', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/')
     await page.getByLabel('Email').fill(personas.inactive.email)
     await page.getByTestId('login-password').locator('input').fill(seedPassword!)

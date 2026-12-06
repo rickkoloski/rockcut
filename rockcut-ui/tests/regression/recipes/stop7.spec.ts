@@ -631,6 +631,7 @@ test.describe('inactive', () => {
       await saved(page)
     }
     try {
+      await page.clock.install() // D70: each removal's 10 s Undo, without waiting for it
       await page.reload()
       await expect(page.getByTestId(`grist-${inactiveId}-inactive`)).toHaveText('inactive')
       const before = await names()
@@ -657,10 +658,10 @@ test.describe('inactive', () => {
 
       // Each removal's own 10 s: the first goes off the bar, the second stays.
       await removeAt(0)
-      await page.waitForTimeout(6_000)
+      await page.clock.fastForward(6_000)
       const second = (await names())[0]
       await removeAt(0)
-      await page.waitForTimeout(5_000)
+      await page.clock.fastForward(5_000)
       await expect(page.getByTestId('recipe-undo-bar')).toHaveText(new RegExp(`Removed ${second.replace(/[[\]]/g, '\\$&')}`))
       await page.getByTestId('recipe-undo').click()
       await saved(page)

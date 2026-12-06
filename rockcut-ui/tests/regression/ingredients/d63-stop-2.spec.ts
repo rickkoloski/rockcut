@@ -1,5 +1,6 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test'
 import { authFile, type PersonaKey } from '../../config/test-env'
+import { painted } from '../settle'
 import {
   addDays,
   adoptParty,
@@ -120,6 +121,14 @@ const rows = (page: Page) => page.locator(`[data-testid^="${LIST}-row-"]`)
 const shown = (page: Page) => rows(page).evaluateAll((els, p) => els.map((e) => Number(e.getAttribute('data-testid')!.slice(p.length))), `${LIST}-row-`)
 const row = (page: Page, id: number) => page.getByTestId(`${LIST}-row-${id}`)
 const handle = (page: Page, id: number) => page.getByTestId(`${LIST}-handle-${id}`)
+/**
+ * D70: how far dnd-kit has shifted a row down during a drag (its sortable
+ * wrapper's translateY). The DOM order changes only on the drop, so a row
+ * that makes room for the dragged one shows it this way. The list's own row,
+ * not the drag overlay's copy.
+ */
+const shiftedBy = (page: Page, id: number) =>
+  row(page, id).first().locator('xpath=..').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform === 'none' ? '' : getComputedStyle(e).transform).m42)
 const inUse = (page: Page, id: number) => page.getByTestId(`use-order-in-use-${id}`)
 const up = (page: Page, id: number) => page.getByTestId(`${LIST}-up-${id}`)
 const down = (page: Page, id: number) => page.getByTestId(`${LIST}-down-${id}`)
@@ -156,9 +165,13 @@ async function touchAbove(page: Page, id: number, onto: number) {
   const to = (await row(page, onto).boundingBox())!
   const [x, y0, y1] = [from.x + from.width / 2, from.y + from.height / 2, to.y + to.height / 4]
   await touch('touchStart', [[x, y0]])
-  await page.waitForTimeout(400)
+  // D70: held until dnd-kit picks it up (the shared layer's 250 ms TouchSensor
+  // delay, components/dnd/SortableLists.tsx; was a 400 ms hold) ...
+  // The list's own handle (the drag overlay draws a second one with the same test id).
+  await expect(handle(page, id).first()).toHaveAttribute('aria-pressed', 'true')
   for (let i = 1; i <= 15; i++) await touch('touchMove', [[x, y0 + ((y1 - y0) * i) / 15]])
-  await page.waitForTimeout(100)
+  // ... and let go once `onto` has moved down to make room (was a 100 ms pause).
+  await expect.poll(() => shiftedBy(page, onto)).toBeGreaterThan(0)
   await touch('touchEnd', [])
 }
 
@@ -221,9 +234,10 @@ test.describe('the list', () => {
 
     await handle(page, b).focus()
     await page.keyboard.press('Space')
-    await page.waitForTimeout(100)
+    // D70: picked up, then moved, before the drop (were 100 and 250 ms pauses).
+    await expect(handle(page, b).first()).toHaveAttribute('aria-pressed', 'true') // the list's own, not the overlay's
     await page.keyboard.press('ArrowUp')
-    await page.waitForTimeout(250)
+    await expect.poll(() => shiftedBy(page, a)).toBeGreaterThan(0)
     await page.keyboard.press('Space')
     await expectShown(page, [c, b, a])
     await expectOrder(hop, [c, b, a])
@@ -477,18 +491,28 @@ test.describe('two brewers, and a slow or broken network', () => {
       await new Promise((done) => setTimeout(done, 1500))
       await r.continue()
     })
+    // D70: both saves' answers, counted as they arrive (the second is sent after the first answers).
+    let answers = 0
+    page.on('response', (r) => {
+      if (r.url().endsWith('/api/hop_use_lists/order')) answers += 1
+    })
     await up(page, c).click()
     await expectShown(page, [a, c, b])
     await up(page, c).click()
     await expectShown(page, [c, a, b])
     expect(sent).toEqual([[a, c, b]])
-    // Neither answer puts the list back on the way.
-    const seen = new Set<string>()
-    const until = Date.now() + 4000
-    while (Date.now() < until) {
-      seen.add((await shown(page)).join())
-      await page.waitForTimeout(50)
-    }
+    // Neither answer puts the list back on the way: every order the list
+    // shows from here until both answers are in and drawn (D70: recorded as
+    // it changes, instead of sampling every 50 ms for 4 s).
+    await page.evaluate((prefix) => {
+      const w = window as unknown as { d70Orders: string[] }
+      const order = () => Array.from(document.querySelectorAll(`[data-testid^="${prefix}"]`)).map((e) => e.getAttribute('data-testid')!.slice(prefix.length)).join()
+      w.d70Orders = [order()]
+      new MutationObserver(() => w.d70Orders.push(order())).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-testid'] })
+    }, `${LIST}-row-`)
+    await expect.poll(() => answers, { timeout: 10_000 }).toBe(2)
+    await painted(page)
+    const seen = new Set(await page.evaluate(() => (window as unknown as { d70Orders: string[] }).d70Orders))
     expect([...seen]).toEqual([[c, a, b].join()])
     expect(sent).toEqual([[a, c, b], [c, a, b]])
     await expectOrder(hop, [c, a, b])
