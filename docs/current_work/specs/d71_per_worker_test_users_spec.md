@@ -146,7 +146,7 @@ Each test reads only what's its own, or compares against the very response the p
 | U1 | The lead, `mix rockcut.synthetic.setup` locally, then `synthetic_status` | 12 copies, active, not schedulable, each in its original's departments with its role; no `[SEED]` tasks on them. |
 | U2 | The lead, `seed_synthetic()` on DEV, then `synthetic_status` | Same as U1 on DEV. Prod is untouched (the guard). |
 | U3 | owner, View Schedule and the Scheduler, local | No copy appears in the roster or the grid. |
-| U4 | breweryMgr, the Brewery task board's assignee picker, local | Copies appear (option B); every spec that counts the picker's people passes. |
+| U4 | breweryMgr, the Brewery task board's assignee picker, local | *Changed 2026-12-06 (Matt, Stop 2):* the picker is built from the roster, so copies (not schedulable) never appear, like `hidden`. Tests that pick an assignee pick the **original** brewer1/brewer2; every spec that lists or counts people passes. |
 | U5 | The lead, `pnpm e2e --project production --workers 4` after a reseed, twice | Green both times, including P2, P119, P121, P131, P36–P39, S16, and `d49-task-list`. |
 | U6 | The lead, `pnpm e2e` full local run, twice, after a reseed each | Green both times with `production` and `brewery-board` at 4 workers; 0 not run; time recorded in the Runs table. |
 | U7 | The lead, S73 on DEV after a fresh reseed | Passes 5 of 5 alone and in the full DEV run. |
