@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { addDays, apiAs, card, getBoard, mouseDrag, openBoard, setBoardCheck, type ApiCard } from '../brewery/taskBoardHelpers'
+import { addDays, apiAs, card, getBoard, mouseDrag, openBoard, originalId, setBoardCheck, type ApiCard } from '../brewery/taskBoardHelpers'
 import { batchOf, Made, schedule, snack, stepOf, today, type SBatch, type SStep } from '../production/schedule'
 import { setSetting, settingOn } from '../settingsMenu'
 import { enterCode, firstName, retireCoded, staffWithCode, type Coded } from '../production/device'
@@ -201,7 +201,8 @@ test('P96–P98: Edit says where it comes from; notes and assignee go to the ste
   const { batch } = await ale('Crusher', 2)
   const fdh = stepOf(batch, 'FDH')
   const c = (await linked(fdh.id))!
-  const brewer2 = (await (await (await apiAs('brewer2')).get('/api/me')).json()).user.id as number
+  // D71: the picker offers the original brewer2, not this worker's copy.
+  const brewer2 = await originalId('brewer2')
   await openAround(page, c.due_on!)
   await card(page, c.id, c.due_on!).click()
   await page.getByTestId('task-menu-edit').click()

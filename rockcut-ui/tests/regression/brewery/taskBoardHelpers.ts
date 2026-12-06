@@ -1,5 +1,6 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { addDays, apiAs, apiAsOriginal, denverToday, denverUtc, tempTag } from '../scheduler/helpers'
+import type { PersonaKey } from '../../config/test-env'
 
 // Shared helpers for the D38 task board specs (tests/regression/brewery/task-board-*.spec.ts).
 // They run in their own one-worker project (playwright.config.ts): "Move all to
@@ -156,6 +157,15 @@ export async function toggleAssignees(page: Page, ids: number[]) {
   for (const id of ids) await page.getByTestId(`task-assignee-option-${id}`).click()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId(`task-assignee-option-${ids[0]}`)).toHaveCount(0)
+}
+
+/**
+ * D71: the original persona's user id, never the worker's copy: for picking
+ * someone in the task boards' assignee picker, which lists the roster only
+ * (`originalName` in test-env.ts).
+ */
+export async function originalId(key: PersonaKey): Promise<number> {
+  return userId(await apiAsOriginal(key))
 }
 
 /** The persona's user id, from /api/me. */

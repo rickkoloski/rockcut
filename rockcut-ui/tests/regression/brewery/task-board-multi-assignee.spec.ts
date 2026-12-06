@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { authFile, personaName, personaInitials } from '../../config/test-env'
+import { authFile, originalInitials, originalName, personaName, personaInitials } from '../../config/test-env'
 import {
   addDays,
   apiAs,
@@ -11,6 +11,7 @@ import {
   denverToday,
   getBoard,
   openBoard,
+  originalId,
   tempTag,
   toggleAssignees,
   userId,
@@ -60,13 +61,14 @@ test.describe('as brewer1', () => {
     const day = denverToday()
     const task = await createTask(api, { title: tempTag('S216'), due_on: day })
     created.push(task.id)
-    const [brewer2, floater] = [await userId(await apiAs('brewer2')), await userId(await apiAs('floater'))]
+    // D71: the picker offers the original brewer2, not this worker's copy.
+    const [brewer2, floater] = [await originalId('brewer2'), await userId(await apiAs('floater'))]
 
     await openBoard(page)
     await openEdit(page, task.id, day)
     await expect(page.getByTestId('task-assignee-select')).toHaveText('Anyone')
     await toggleAssignees(page, [brewer2, floater])
-    await expect(page.getByTestId(`task-assignee-chip-${brewer2}`)).toHaveText(personaName('brewer2'))
+    await expect(page.getByTestId(`task-assignee-chip-${brewer2}`)).toHaveText(originalName('brewer2'))
     await expect(page.getByTestId(`task-assignee-chip-${floater}`)).toHaveText('Jordan Float')
 
     const saved = boardWrite(page, new RegExp(`^/api/boards/brewery/tasks/${task.id}$`), 'PATCH')
@@ -74,7 +76,7 @@ test.describe('as brewer1', () => {
     expect((await saved).request().postDataJSON()).toEqual({ assignee_ids: [brewer2, floater] })
 
     await page.reload()
-    await expect(page.getByTestId(`task-assignee-${task.id}:${day}`)).toHaveText(personaInitials('brewer2'))
+    await expect(page.getByTestId(`task-assignee-${task.id}:${day}`)).toHaveText(originalInitials('brewer2'))
     await expect(page.getByTestId(`task-assignee-${task.id}:${day}-1`)).toHaveText('JF')
     const after = await cardOn(api, task.id, day)
     expect(ids(after)).toEqual([brewer2, floater])
@@ -83,16 +85,17 @@ test.describe('as brewer1', () => {
 
   test('adding a task with two people, from the Add dialog', async ({ page }) => {
     const day = denverToday()
-    const [me, brewer2] = [await userId(await apiAs('brewer1')), await userId(await apiAs('brewer2'))]
+    // D71: the picker offers the originals, not this worker's copies.
+    const [brewer1, brewer2] = [await originalId('brewer1'), await originalId('brewer2')]
     await openBoard(page)
     await page.getByTestId(`day-add-${day}`).click()
     await page.getByTestId('task-title-input').fill(tempTag('S216 add'))
-    await toggleAssignees(page, [me, brewer2])
+    await toggleAssignees(page, [brewer1, brewer2])
     const saved = boardWrite(page, /^\/api\/boards\/brewery\/tasks$/)
     await saveDialog(page).click()
     const task = (await (await saved).json()).data
     created.push(task.id)
-    expect(ids(task)).toEqual([me, brewer2])
+    expect(ids(task)).toEqual([brewer1, brewer2])
   })
 
   test('up to three sets of initials, then +N; the tooltip names everyone', async ({ page }) => {
@@ -371,7 +374,8 @@ test.describe('as breweryMgr', () => {
       const api = await apiAs('breweryMgr')
       const board = await getBoard(api, fdh.due_on!, fdh.due_on!)
       const c = board.days[0].cards.find((x) => x.production?.step_id === fdh.id)!
-      const [brewer1, brewer2] = [await userId(await apiAs('brewer1')), await userId(await apiAs('brewer2'))]
+      // D71: the picker offers the originals, not this worker's copies.
+      const [brewer1, brewer2] = [await originalId('brewer1'), await originalId('brewer2')]
 
       const refused = await api.patch(`/api/boards/brewery/tasks/${c.id}`, { data: { assignee_ids: [brewer1, brewer2] } })
       expect(refused.status()).toBe(422)
@@ -390,7 +394,7 @@ test.describe('as breweryMgr', () => {
       await expect(dialog).toBeHidden()
 
       await page.reload()
-      await expect(page.getByTestId(`task-assignee-${c.id}:${c.due_on}`)).toHaveText(personaInitials('brewer2'))
+      await expect(page.getByTestId(`task-assignee-${c.id}:${c.due_on}`)).toHaveText(originalInitials('brewer2'))
       expect((await batchOf(b.id)).steps.find((s) => s.id === fdh.id)!.assignee_id).toBe(brewer2)
       expect(ids((await getBoard(api, c.due_on!, c.due_on!)).days[0].cards.find((x) => x.id === c.id)!)).toEqual([brewer2])
     } finally {
@@ -490,7 +494,8 @@ test.describe('the brewhouse tablet', () => {
     const mgr = await apiAs('breweryMgr')
     const task = await createTask(mgr, { title: tempTag('S222'), due_on: day })
     created.push(task.id)
-    const [brewer1, brewer2] = [await userId(await apiAs('brewer1')), await userId(await apiAs('brewer2'))]
+    // D71: the picker offers the originals, not this worker's copies.
+    const [brewer1, brewer2] = [await originalId('brewer1'), await originalId('brewer2')]
 
     await page.goto('/tasks/brewery')
     await expect(page.getByTestId('board-grid')).toBeVisible({ timeout: 20_000 })
@@ -503,8 +508,8 @@ test.describe('the brewhouse tablet', () => {
     await expect(page.getByTestId('task-dialog')).toHaveCount(0)
 
     await page.reload()
-    await expect(page.getByTestId(`task-assignee-${task.id}:${day}`)).toHaveText(personaInitials('brewer1'))
-    await expect(page.getByTestId(`task-assignee-${task.id}:${day}-1`)).toHaveText(personaInitials('brewer2'))
+    await expect(page.getByTestId(`task-assignee-${task.id}:${day}`)).toHaveText(originalInitials('brewer1'))
+    await expect(page.getByTestId(`task-assignee-${task.id}:${day}-1`)).toHaveText(originalInitials('brewer2'))
     expect(ids(await cardOn(mgr, task.id, day))).toEqual([brewer1, brewer2])
 
     const res = await mgr.get('/api/boards/brewery/tasks/history', { params: { task_id: task.id } })
@@ -566,7 +571,8 @@ test.describe('at phone width', () => {
   test('back closes the list first, then the dialog; the dialog stays usable', async ({ page }) => {
     const api = await apiAs('brewer1')
     const day = denverToday()
-    const [me, brewer2] = [await userId(api), await userId(await apiAs('brewer2'))]
+    // D71: the picker offers the original brewer2, not this worker's copy.
+    const [me, brewer2] = [await userId(api), await originalId('brewer2')]
     const task = await createTask(api, { title: tempTag('Phone'), due_on: day, assignee_ids: [me] })
     created.push(task.id)
 

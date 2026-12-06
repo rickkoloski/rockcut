@@ -1,8 +1,9 @@
 import { test, expect, type Page } from '@playwright/test'
-import { authFile, personaInitials } from '../../config/test-env'
+import { authFile, authFileOf, originalInitials } from '../../config/test-env'
 import {
   addDays,
   apiAs,
+  apiAsOriginal,
   boardWrite,
   card,
   cleanupTasks,
@@ -12,10 +13,10 @@ import {
   getBoard,
   listKeys,
   openBoard,
+  originalId,
   setBoardCheck,
   tempTag,
   toggleAssignees,
-  userId,
 } from './taskBoardHelpers'
 import { pickSetting, setSetting, settingOn } from '../settingsMenu'
 import { resetBoardSettingsAroundEach } from '../boardSettings'
@@ -73,13 +74,15 @@ test.describe('as brewer2', () => {
     await openBoard(page)
     await openMenu(page, task.id, today)
     await page.getByTestId('task-menu-edit').click()
-    const brewer1Id = await userId(await apiAs('brewer1'))
+    // D71: the picker offers the original brewer1, not this worker's copy, so
+    // the My tasks and notification checks below are the original's too.
+    const brewer1Id = await originalId('brewer1')
     await toggleAssignees(page, [brewer1Id])
     const saved = boardWrite(page, new RegExp(`^/api/boards/brewery/tasks/${task.id}$`), 'PATCH')
     await saveDialog(page).click()
     await saved
     await page.reload()
-    await expect(page.getByTestId(`task-assignee-${task.id}:${today}`)).toHaveText(personaInitials('brewer1'))
+    await expect(page.getByTestId(`task-assignee-${task.id}:${today}`)).toHaveText(originalInitials('brewer1'))
 
     // brewer2's My tasks doesn't show it.
     await pickSetting(page, 'board-settings', 'board-filter', 'mine')
@@ -88,7 +91,7 @@ test.describe('as brewer2', () => {
     await expect(card(page, task.id, today)).toHaveCount(0)
 
     // brewer1's My tasks does.
-    const ctx = await browser.newContext({ storageState: authFile('brewer1'), viewport: { width: 1600, height: 1000 } })
+    const ctx = await browser.newContext({ storageState: authFileOf('brewer1'), viewport: { width: 1600, height: 1000 } })
     const other = await ctx.newPage()
     await openBoard(other)
     await pickSetting(other, 'board-settings', 'board-filter', 'mine')
@@ -96,7 +99,7 @@ test.describe('as brewer2', () => {
     await expect(other.locator(`[data-testid^="task-"][data-done]`).filter({ hasNot: other.getByTestId(/^task-assignee-/) })).toHaveCount(0)
     await ctx.close()
 
-    const notes = (await (await (await apiAs('brewer1')).get('/api/notifications')).json()).data as { title: string; body: string | null; inserted_at: string }[]
+    const notes = (await (await (await apiAsOriginal('brewer1')).get('/api/notifications')).json()).data as { title: string; body: string | null; inserted_at: string }[]
     expect(notes.filter((n) => n.inserted_at >= since.slice(0, 19) && `${n.title} ${n.body ?? ''}`.includes(title))).toEqual([])
   })
 

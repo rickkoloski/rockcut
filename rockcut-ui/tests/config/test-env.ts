@@ -187,10 +187,23 @@ export const personaName = (key: PersonaKey) => personas[resolvePersona(key)].na
  * app's rule (`initials()` in src/lib/tasks.ts: first and last word): `JB`, or
  * `JW` for `Jake Brewer W1`.
  */
-export function personaInitials(key: PersonaKey): string {
-  const parts = personaName(key).trim().split(/\s+/)
+export const personaInitials = (key: PersonaKey) => initialsOf(personaName(key))
+
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/)
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase()
 }
+
+/**
+ * D71 (Matt, choice A): the task boards' assignee picker is the department's
+ * roster, which leaves out the copies (`schedulable: false`). A test that
+ * picks brewer1 / brewer2 there picks the original; these give its name and
+ * initials. In a copying project no other worker signs in as an original.
+ */
+export const originalName = (key: PersonaKey) => personas[key].name
+
+/** D71: the original's initials (`JB`), as `originalName`. */
+export const originalInitials = (key: PersonaKey) => initialsOf(originalName(key))
 
 /** D71: the email of `key` in this spec, resolved as `personaName`. */
 export const personaEmail = (key: PersonaKey) => personas[resolvePersona(key)].email
