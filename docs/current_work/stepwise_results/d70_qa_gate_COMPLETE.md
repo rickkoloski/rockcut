@@ -68,6 +68,10 @@ run that a later run failed (spec §3.12; from Stop 2 on).
 | 2026-12-04 17:21 | local | 7378b41 | default (4) | `pnpm e2e --grep @smoke` | 44 | 0 | 0 | 0 | 1.9 | 0 | — | DEV fix cycle 1, the brief's smoke run: +1 skipped (DEV banner), setup 1. Stages 0.0 / 0.8 (a 0.4, b 0.8) / 0.4 / 0.3 / 0.4. Type checks pass; lint 3 known errors, 623 warnings; `selector-log --check` 0 unmarked. |
 | 2026-12-06 10:00–10:12 | local | 445f122 (old) / 4dedd55, ed023d0 (new) + scratch copies (deleted) | default | `d65-fix-3:127` desktop grain (production build via `page.route`) and the whole file; `d64-scenarios:182` | 64 | 2 | 0 | 0 | — | 0 | — | DEV fix cycle 1, Matt's decisions (6 runs, setup not counted). d65: old 1 of 8 fail on the production build (the listbox, as on DEV); new 16 of 16, and 16 of 16 again counting Enters (4 of 32 picks took a second); the file ×5 on the dev server 40 of 40. d64: a scratch copy sent back to the Gantt fails with "not settled (D70 DEV run 1): the tab went back to the Gantt…" (expected); the real test 3 of 3. |
 | 2026-12-06 10:14 | local | ed023d0 | default (4) | `pnpm e2e --grep @smoke` | 44 | 0 | 0 | 0 | 1.9 | 0 | — | The smoke run after Matt's decisions: +1 skipped (DEV banner), setup 1. Stages 0.0 / 0.8 (a 0.4, b 0.8) / 0.4 / 0.3 / 0.4. Type checks pass; lint 3 known errors, 623 warnings; `selector-log --check` 0 unmarked. |
+| 2026-12-06 10:18 | DEV | ee049a1 | 2 | all stages, unfiltered (DEV run 3; lead) | 1167 | 1 | 1 | 0 | 65.3 | 0 | — | DEV API shared-cpu-2x, 2 GB. Failed: S73 `task-board-phone:546`, both tries (the move write's wait timed out): **the DEV gate's one exception, carried to D71** (Matt; below). Flaky: `d63-stop-2:394` (known, DEV load). Stages 0.1 / 17.9 (a 17.9, b 16.2) / 18.0 / 22.9 / 6.3. Results `e2e-results/20261206-101847/`. |
+| 2026-12-06 11:24 | DEV | ee049a1 | 1 | S73 alone, `--repeat-each=5` (lead) | 0 | 5 | 0 | 0 | 5.6 | 0 | — | Every try fails as in run 3 (Unfinished 36). `e2e-results/20261206-112448/`. |
+| 2026-12-06 11:30 | local | ee049a1 | 1 | S73 alone, `--repeat-each=3`, after a local reseed (lead) | 3 | 0 | 0 | 0 | 0.5 | 0 | — | `e2e-results/20261206-113049/`. |
+| 2026-12-06 11:31 | DEV | ee049a1 | 1 | S73 alone, `--repeat-each=3`, after a fresh DEV reseed (lead) | 0 | 3 | 0 | 0 | 3.3 | 0 | — | Every try fails; the planned-batch cards are back after the reseed. `e2e-results/20261206-113130/`. |
 | 2026-12-06 11:42 | local | ee049a1 + a read-only scratch spec (deleted) | default | `brewery-board`: one scratch test that reads brewer1's board | 1 | 0 | 0 | 0 | — | 0 | — | S73 look (lead): the local board today has Unfinished 6 (4 [SEED], 2 production) and 7 cards on 12/6 (4 [SEED], 3 production); DEV run 3 had Unfinished 36 and 12 on 12/6 (10 before S73's own two). Nothing written. |
 
 ---
@@ -752,6 +756,32 @@ in run 2; those are in `KNOWN_FLAKES` (`c0d9830`). *Test race* = fixed and prove
 | `recipes/editor.spec.ts:43` | 1 failed | DEV load, with 500s | A line PATCH and the product reads got 500s at 19:06:20–24Z ("Not saved. Retry"); the retry's reload waited past 5 s. |
 | `recipes/editor.spec.ts:139` | 1 failed, 2 flaky | DEV load | Scale saves each line in turn: 5 PATCHes at 0.2–1.8 s on the 2 GB box, past 5 s. |
 
+### S73: the DEV gate's one exception, carried to D71 (Matt, 2026-12-06)
+
+S73 (`brewery/task-board-phone.spec.ts:546`, a touch drag from the Unfinished card to between today's first
+and second) fails every time on DEV since Sunday 12-06: run 3 both tries, alone 5 of 5, and 3 of 3 after a fresh
+DEV reseed. It passes locally (3 of 3 after a reseed) and passed in both Friday DEV runs. Nothing touching it
+changed between `cfa43ba` and `ee049a1`. Matt accepted it as the gate's one exception; no S73 change in D70.
+
+**Findings (from the traces):** the lift (0.3 s) and the trip down to today's list (0.65 s) are quick, so the
+long Unfinished card (36) isn't what fails. Today's list is: on DEV it has 13 cards in the drag (10 of the
+board's own, 6 of them planned-batch production cards such as "FV6 · Crusher P2 · Transfer", plus S73's three),
+against 7 locally with no planned batches (Friday's DEV list: 7). The drag first brings the list's bottom on
+screen, which puts the target, second in the list, near the top; aiming at it, the drag chases it up, the page
+scrolls, and the card is let go in the Unfinished card ("It stays where it was"), so no move is written and the
+wait for it times out. The planned batches come back with a reseed, and which day their steps fall on decides
+the list's length, so it depends on the date. One part isn't pinned down: the trace keeps no boxes, and the
+drop-spot check ("9 of 13") and the frames don't fully agree on where the drift starts.
+
+**D71 carry-in, the fixes (any of them):**
+1. Test-side, smallest: S73 turns brewer1's "Show planned batches" off for the test (the spec already resets
+   board settings around each test); check that it takes the planned-batch cards off both lists.
+2. Test-side, sturdier: `touchDrag` aims at the target card itself, kept mid-screen, instead of the list's
+   bottom first, and `dropSpot` reads the cards' order in the DOM rather than by their tops mid-drag.
+3. D71's own fix: per-worker hidden test users, each with its own settings and no other batches on its board.
+4. Data: the DEV reseed removes or reschedules the planned batches' overdue steps (or the seed stops making
+   them), so DEV's Unfinished card is near local's (6).
+
 ### D66 Stop 0 carry-in: the maker search loses typing after the first key (Matt, 2026-12-04)
 
 Found in DEV runs 1 and 2 (`d65-fix-3.spec.ts:127`). `ProductDialog.tsx`, the "Other maltster…" /
@@ -877,6 +907,7 @@ D70 retry (`toPass` around arrows and Enter) in the same change. Today's app fai
   P131's global flag count, P36's `next_batch_number`).
 - [ ] **D66 carry-in (A1):** the 3 `react-hooks/set-state-in-effect` errors in `BatchFormDialog.tsx:45`,
   `BatchLogEntryDialog.tsx:32`, `BrewTurnDialog.tsx:28` (Stop 7 section).
+- [ ] **D71 carry-in (Matt):** S73, the DEV gate's one exception (planned batches on today; fixes 1–4 in "Stop 9 DEV fix cycle 1").
 - [ ] **D66 Stop 0 carry-in (Matt):** the maker search loses typing after the first key on Add (`ProductDialog.tsx`);
   steps, fix and the stricter test in "Stop 9 DEV fix cycle 1". Take out `d65-fix-3`'s retry with it.
 - [ ] The selector log's 144 stand-ins: flaky first, touched specs in their change, a sweep after D66;

@@ -466,7 +466,7 @@ export const KNOWN_FLAKES: Flake[] = [
     spec: `${T}/brewery/task-board-phone.spec.ts`,
     line: 546,
     dependsOn: 'touch drag',
-    source: 'D68 local final run; 5911',
+    source: 'D68 local final run; 5911; fails every time on DEV with planned batches on today (DEV 2026-12-06); D71',
     note: "S73's touch-drag timing (passed alone). Not D64's S73 failure: that was a real regression ([SEED] yeast tasks on the board, fix 70b8944)",
   },
   {
