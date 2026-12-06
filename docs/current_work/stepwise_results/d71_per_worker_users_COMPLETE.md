@@ -2,7 +2,7 @@
 
 **Spec:** `specs/d71_per_worker_test_users_spec.md` · **Plan:** `planning/d71_per_worker_test_users_plan.md`
 **Branch:** `d71-per-worker-users`, from `develop` @ `ee41456`
-**Completed:** in progress (Stop 1 done 2026-12-06)
+**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 built, one open question for the lead)
 
 **Fallback point (#6722 §5):** tag `pre-d71-2026-12-06` → `ee4145697ce8eb414787ec2b5e186f5a77c0e669`.
 DEV snapshot `vs_Z7YonnZYMlkiX85GDbK` (2026-12-06, 5-day retention); a fresh one is taken right before
@@ -26,6 +26,13 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | When (Denver) | Where | SHA | Workers | Projects | Passed | Failed | Flaky | Not run | Min | Reruns | Misses | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-06 12:37 | local | `245f461` + Stop 1 (committed as `945d703`, `d06f4ed`) | ExUnit (max_cases 16) | `mix test` (full ExUnit, not Playwright) | 3,317 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.5 | 0 | — | Stop 1. D70 ended at 3,310; +7 in `d71_worker_copies_test.exs`. Seed tests alone (`test/rockcut_api/seeds/`): 92 passed. `mix compile --warnings-as-errors` clean. |
+| 2026-12-06 13:06 | local | `dc7c9d9` + name edits (committed as `824ee1c`) | 1 (config) | `production` only, `--no-deps`, copies on (W1) | 218 | 0 | 0 | 0 | 18.3 | 0 | — | Stop 2 U4 run. All green with the copies. |
+| 2026-12-06 13:25 | local | same | 1 (config) | `brewery-board` only, `--no-deps`, copies on (W1) | 222 | 11 | 0 | 0 | 22.6 | 0 | — | Stop 2 U4 run. 2 initials (`JW` for `Jake Brewer W1`): fixed. 9 can't pick a copy in the assignee picker (roster excludes `schedulable: false`): **open, see "Stop 2: people lists"**. |
+| 2026-12-06 13:46 | local | `824ee1c` | 1 | `brewery-board`: multi-assignee :98, :523 and `ui/task-board-ui.spec.ts` | 10 | 0 | 0 | 0 | 0.5 | 0 | — | Rerun of the 2 initials failures + the Daily restore change. |
+| 2026-12-06 13:50 | local | `824ee1c` | default (4) | `chromium`: 14 people-list files (below) | 102 | 0 | 0 | 0 (1 skipped: DEV banner) | 2.0 | 0 | — | Copies exist for everyone; nothing to fix. |
+| 2026-12-06 13:52 | local | `824ee1c` | 1 | `timeoff` (whole project: reviewers, notifications) | 27 | 0 | 0 | 0 | 1.6 | 0 | — | breweryMgr copies are Brewery managers; no count changed. |
+| 2026-12-06 13:53 | local | `824ee1c` | 1 | `d58/managers.spec.ts` (every manager lists everyone) | 11 | 0 | 0 | 0 | 0.9 | 0 | — | |
+| 2026-12-06 13:54 | local | `824ee1c` | 1 | `ideas/boards-scenarios.spec.ts` (board people pickers) | 36 | 0 | 0 | 0 | 2.3 | 0 | — | |
 
 ---
 
@@ -77,9 +84,65 @@ Stub: per stop, in Runs.
 
 ---
 
-## People lists and counts fixed (spec 3.2, Stop 2)
+## Stop 2: the copies in the suite (spec 3.2)
 
-Stub.
+- `tests/config/test-env.ts`: the 12 copies generated from `WORKER_COPY_OF` (mirrors `worker_copies/0`),
+  `WorkerCopyKey` in `PersonaKey`, `isWorkerCopy()`, `personaName()`, `personaEmail()`,
+  `personaInitials()`, `resolvePersona()`; `authFile()` resolves, `authFileOf()` doesn't.
+  `auth.setup.ts` checks the mint returned exactly the suite's active personas (copies included).
+- **The switch:** `COPYING_PROJECTS` (production, brewery-board) holds the two projects' file patterns;
+  `playwright.config.ts` uses them as those projects' `testMatch`. A spec copies when its file matches.
+  The file comes from `test.info().file` in a test or hook, and from the stack while the file loads
+  (`test.use({ storageState: authFile(…) })`, before any `test.info()`). Why not an env var or a project
+  option: a worker knows its parallel index but not its project at load time; `npx playwright test` runs
+  every project in one process tree; the runner's stage 2 runs `brewery-board` beside `board-replace`.
+  Works the same under `npx playwright test` and `pnpm e2e`.
+- **Index:** `TEST_PARALLEL_INDEX` 0–3 → W1–W4, error at ≥ 4. The index is numbered across the whole
+  run, not per project (the U8 probe, run beside `chromium`, got W2). Safe while every Playwright child
+  that runs a copying project has at most 4 workers (the default on an 8-core Mac); `--workers 5+` on a
+  child that runs `production` or `brewery-board` fails loudly. Relevant to Stop 5's lane layout.
+- **U8 / U9** (throwaway probe, not committed): a `production` spec, at load and in the test:
+  `tests/.playwright-auth/brewer1W2.json` (W2: it ran beside `chromium`; at 1 worker alone, W1);
+  `personaName('brewer1')` = `Jake Brewer W2`; `owner` unchanged. A `chromium` spec:
+  `tests/.playwright-auth/brewer1.json`, `Jake Brewer`.
+- `apiAs()` (`scheduler/helpers.ts`, the only definition; the others re-export it) caches by resolved
+  file; `apiAsOriginal()` for putting back what the seed's own person did.
+
+## Stop 2: people lists
+
+Names and initials (production, brewery-board), all "how the expected value is got", not what's checked:
+
+| Spec | Was | Now |
+|---|---|---|
+| `brewery/task-board-header.spec.ts:75, 88, 114` | "Jake Brewer · …", "Riley Wort · …" | `personaName` |
+| `brewery/task-board-history.spec.ts:86, 89` | "Assigned Jake Brewer …", meta | `personaName` |
+| `brewery/task-board-multi-assignee.spec.ts:69, 117, 129, 360` | chip, tooltip, menu header, History | `personaName` |
+| `brewery/task-board-multi-assignee.spec.ts:77, 107, 393, 506, 507, 536` | `JB` / `RW` | `personaInitials` (copy: `JW`, `RW`) |
+| `brewery/task-board-tasks.spec.ts:82` | `JB` | `personaInitials` |
+| `tasks/task-board-departments.spec.ts:162` | "Jake Brewer must be a Taproom member" | `personaName` |
+| `tasks/task-board-qa-followups.spec.ts:67` | "removed Riley Wort, Morgan Mash" | `personaName` |
+| `ui/task-board-ui.spec.ts:97–103` | re-ticked the seed's Daily ticks via `apiAs` (would be the copy) | `apiAsOriginal`, so the seed's "who" stays |
+| `production/d48-split-select.spec.ts:186, 187, 257` | menu item, snackbar, tooltip | `personaName` (menu item `exact: true`: `Riley Wort` is a prefix of the copies' names) |
+| `production/d49-task-list.spec.ts:65` | "Riley Wort" | `personaName` |
+| `production/flags-cips.spec.ts:55, 67` | "Signed off by Jake Brewer" | `personaName` |
+| `production/steps.spec.ts:136, 150, 151, 155` | option, aria-label, `RW` | `personaName` (option `exact: true`), `personaInitials` |
+
+`production/gantt.spec.ts:68` (`· JB`) stays: that step is the seed's, assigned to the original brewer1.
+
+People-list specs outside the two projects, run once with the copies present, all green, nothing changed:
+`smoke/roles`, `ui/schedule`, `ui/d52`, `ui/layout`, `ui/notification-prefs`,
+`scheduler/calendar_feed_rotation`, `scheduler/events_manager`, `scheduler/time_off_conflicts`,
+`auth/manager_removes_member`, `auth/profile`, `devices/shared_devices_admin`, `taproom/staff-codes`,
+`messaging/channel_urls`, `brewery/route_gating`; the `timeoff` project; `d58/managers`;
+`ideas/boards-scenarios`.
+
+**Open (lead): the copies can't be picked in the task boards' assignee picker.** The picker is the
+department's roster (`TaskDialog` `members: RosterEntry[]`; `Accounts.list_roster/1` keeps
+`schedulable == true`), so a `schedulable: false` copy is never an option, the same as `hidden`. Spec U4
+expected them there. 9 `brewery-board` tests time out waiting for `task-assignee-option-<copy id>`:
+multi-assignee :58 (S216), :84, :363 (S220), :488 (S222), :566; recurring :315 (S60/S69/S61), :439 (G1);
+tasks :66 (S7); linked :200 (P96–P98). Not fixed (a product rule, not a name or a count).
+
 
 ---
 
