@@ -737,10 +737,10 @@ in run 2; those are in `KNOWN_FLAKES` (`c0d9830`). *Test race* = fixed and prove
 
 | Test | Run | Verdict | Evidence |
 |---|---|---|---|
-| `ingredients/d65-fix-3.spec.ts:127` | 1 flaky, 2 failed | **app bug** (waiting on Matt) | After the search narrows the list, its first option takes focus (MUI's menu item focus); the menu's `onEntered` puts it back in the search box ~20 ms later, and Enter lands there. A person typing one key at a time on Add keeps only the first character. Test and `ProductDialog.tsx` unchanged until decided. |
+| `ingredients/d65-fix-3.spec.ts:127` | 1 flaky, 2 failed | **app bug**, carried to D66 Stop 0 (Matt); the test retries (`4dedd55`) | After the search narrows the list, its first option takes focus (MUI's menu item focus); the menu's `onEntered` puts it back in the search box ~20 ms later, and Enter lands there. A person typing one key at a time on Add keeps only the first character (carry-in below). The desktop pick now retries arrows and Enter until the list closes: on the production build the old test failed 1 of 8, the new one passed 16 of 16 (4 of 32 picks took a second Enter), and the file 5 times on the dev server 40 of 40. |
 | `ui/d52.spec.ts:130` | 2 flaky | test race, fixed (`fb15c74`) | Two boxes read once as the page first drew, 52 px apart; the frames after show one row. Now polled. |
 | `recipes/brands-settings.spec.ts:120` | 2 flaky | test race, fixed (`52d62aa`) | Save is disabled while saving, so the test left the page with the PATCH in flight (trace: `-1`, cancelled) and the recipe showed 68. Now waits for the 200. |
-| `ingredients/d64-scenarios.spec.ts:182` | 1 flaky | **not settled** | Not DEV load (every call < 1.1 s). The goto to Brinks loaded, and 3 ms later the same tab loaded `/brewery/production` again; no Brinks call in 5 s. No desktop code path found; `sw.ts` re-navigates pages on a takeover, but only one `sw.js` install in that context. Not in `KNOWN_FLAKES`. |
+| `ingredients/d64-scenarios.spec.ts:182` | 1 flaky | **not settled** | Not DEV load (every call < 1.1 s). The goto to Brinks loaded, and 3 ms later the same tab loaded `/brewery/production` again; no Brinks call in 5 s. No desktop code path found; `sw.ts` re-navigates pages on a takeover, but only one `sw.js` install in that context. In `KNOWN_FLAKES` (timing, "not settled", `ed023d0`); if the Brinks row doesn't come, the test now checks the address first and names the reload. |
 | `production/d49-undo-retry.spec.ts:33` (BB1) | 1 failed | DEV load | 23 s of slow setup writes (2–5 s each) before the Gantt, then the 30 s timeout. The 422 un-check was the cleanup beside the timed-out test (the test's own un-check got 200), then the retry's dialog waited on a 2.7 s check-off and a schedule read. Passed in run 2. |
 | `taproom/staff-codes.spec.ts:174` | 1 flaky | DEV load | PUT memberships 4.1 s within Save. |
 | `d58/managers.spec.ts:165` | 1 flaky | DEV load (known) | Password changes 4.6–5.1 s; 30 s timeout. |
@@ -748,6 +748,31 @@ in run 2; those are in `KNOWN_FLAKES` (`c0d9830`). *Test race* = fixed and prove
 | `recipes/brew-log.spec.ts:146`, `carry-ins.spec.ts:17`, `editor.spec.ts:106`, `:186` | 1 | DEV load | One save past the 5 s "Saved" wait (line POST 7.4 s; PATCH 5.05 s; PATCH and DELETE still going). |
 | `recipes/editor.spec.ts:43` | 1 failed | DEV load, with 500s | A line PATCH and the product reads got 500s at 19:06:20–24Z ("Not saved. Retry"); the retry's reload waited past 5 s. |
 | `recipes/editor.spec.ts:139` | 1 failed, 2 flaky | DEV load | Scale saves each line in turn: 5 PATCHes at 0.2–1.8 s on the 2 GB box, past 5 s. |
+
+### D66 Stop 0 carry-in: the maker search loses typing after the first key (Matt, 2026-12-04)
+
+Found in DEV runs 1 and 2 (`d65-fix-3.spec.ts:127`). `ProductDialog.tsx`, the "Other maltster…" /
+"Other manufacturer…" / "Other lab…" search, on **Add** (no maker chosen yet). Edit is fine: the current maker
+keeps focus.
+
+1. Ingredient Library → Add → Maltster product (any product dialog with a maker).
+2. Open the Maltster list and choose **Other maltster…**; the full list opens with the search box focused.
+3. Type a company's name one key at a time, about 150 ms apart.
+4. Only the first letter stays in the box: after it the list narrows, MUI gives the narrowed list's first
+   option focus (no value is chosen, so the first item takes it), and every later key goes to the list's
+   jump-to-letter. In the dev server and the production build alike. When the narrowing comes inside the
+   menu's opening transition, its `onEntered` puts focus back in the box ~20 ms later, so an Enter in
+   between does nothing (the DEV test failure).
+
+**Suggested fix:** while the full list shows, don't let the menu focus an item: `MenuProps={{
+disableAutoFocusItem: showAll, … }}` on the maker `Select` (`ProductDialog.tsx` ~line 321). The search box
+already takes focus (`onEntered` and the `setTimeout` after "Other …"), and its ArrowDown already moves into
+the list.
+
+**The stricter test to add with it** (`d65-fix-3.spec.ts` `pickOther`, desktop): after "Other …", wait for
+the search box's focus; type the fragment with `pressSequentially(…, { delay: 150 })` and check the box holds
+all of it and keeps focus; then ArrowDown until the maker's option `toBeFocused`, and one Enter. Take out the
+D70 retry (`toPass` around arrows and Enter) in the same change. Today's app fails the typing check.
 
 ## Implementation Details
 
@@ -849,6 +874,8 @@ in run 2; those are in `KNOWN_FLAKES` (`c0d9830`). *Test race* = fixed and prove
   P131's global flag count, P36's `next_batch_number`).
 - [ ] **D66 carry-in (A1):** the 3 `react-hooks/set-state-in-effect` errors in `BatchFormDialog.tsx:45`,
   `BatchLogEntryDialog.tsx:32`, `BrewTurnDialog.tsx:28` (Stop 7 section).
+- [ ] **D66 Stop 0 carry-in (Matt):** the maker search loses typing after the first key on Add (`ProductDialog.tsx`);
+  steps, fix and the stricter test in "Stop 9 DEV fix cycle 1". Take out `d65-fix-3`'s retry with it.
 - [ ] The selector log's 144 stand-ins: flaky first, touched specs in their change, a sweep after D66;
   the plugin's other recommended rules (9 errors, ~390 warnings) for later.
 - [ ] `pwwatch.sh` (local, `~/.config/herdr/`) updated by the lead for the runner's markers (Stop 1, G7).
