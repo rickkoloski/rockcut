@@ -34,6 +34,7 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 13:53 | local | `824ee1c` | 1 | `d58/managers.spec.ts` (every manager lists everyone) | 11 | 0 | 0 | 0 | 0.9 | 0 | — | |
 | 2026-12-06 13:54 | local | `824ee1c` | 1 | `ideas/boards-scenarios.spec.ts` (board people pickers) | 36 | 0 | 0 | 0 | 2.3 | 0 | — | |
 | 2026-12-06 14:03 | local | `71e440b` + picker edits (committed as `8cac88a`) | 1 (config) | `brewery-board`: multi-assignee, recurring, tasks, linked (the 9 picker tests' files) | 68 | 0 | 0 | 0 | 5.9 | 0 | — | Choice A: the 9 pick the original brewer1/brewer2. All 9 pass, and the rest of their files. |
+| 2026-12-06 14:10 | local | `1f0f293` | 4 (lanes: production 1, rest 3) | `pnpm e2e`, all stages (lead; end of Stop 2, copies on in `production` and `brewery-board` at 1 worker) | 1166 | 0 | 0 | 0 | 72.5 | 0 | — | After a fresh reseed. 3 skipped (known). Stages 0.0 / 22.1 (a 22.1, b 11.3) / 18.7 / 22.9 / 8.7. D70 final local: 73.8. Results `e2e-results/20261206-141035/`. |
 
 ---
 
