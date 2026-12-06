@@ -39,6 +39,10 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 16:00 | local | P32/P119 fixes (committed as below) + probe config | 4 | `production`: `batches.spec.ts`, `d48-toolbar.spec.ts` | 21 | 0 | 0 | 0 | 0.9 | 0 | — | Rerun of probe 1's two failures. |
 | 2026-12-06 16:02 | local | same | 4 | `production`: batches, d48-toolbar, tanks, followups-4650 | 36 | 0 | 0 | 0 | 1.4 | 0 | — | The same beside the two tank-reorder files (the most tank churn). |
 | 2026-12-06 15:52 | local (lead) | `54bc089` + probe config (temporary) | 4 | `production` alone, no `workers: 1` (**U5 probe 2**), after a reseed | 217 | 1 | 0 | 0 | 8.3 | 0 | — | Stop 3. `batches` P32 again (:248). Trace: pointer over the target at y 1068; the refetch removed or shrank a row above both the source and the target, so both moved up ~54 px; the follow put the pointer on the target's new middle (y 1014), only 10 px from the drag's start (1004). The Gantt counts a lane change only past `TRACK_H/2` (27 px) of pointer travel plus scroll since the drag began (`GanttGrid` :294, :643), so no drop target. Not test-fixable reliably (the target can land on the start point); isolation proposed to the lead. Log: `rockcut-d71-runs/probe2-20261206-1552.log`. |
+| 2026-12-06 16:03 | local | `67fb59d` + P32 under the lock (uncommitted) + probe config | 4, `--repeat-each=10` | `production`: batches P32 (:220), tanks.spec, followups-4650 (160 tests) | 147 | 13 | 0 | 0 | 6.3 | 0 | — | Lead's check of the P32 isolation. 7× P1 "listed last" (another copy's tank added between save and reload: a real race, rarer at 1×); P2 and P32 timeouts: the lock's wait counted against the 30 s test timeout. Fixed: P1 as P3 (after every tank active before it), the lock's wait added to the timeout. |
+| 2026-12-06 16:10 | local | same + those fixes | 4, `--repeat-each=10` | same 160 | 149 | 11 | 0 | 0 | 7.0 | 0 | — | P32 10/10. P2 10× drag made no room: 25+ active tanks overflowed the 1400 px window (the drag uses screen positions); the Gantt/Set up test counted rows against a later API read. Fixed: P2 sizes the window to the list; the row check against the schedule the page drew. |
+| 2026-12-06 16:17 | local | same + those fixes | 4, `--repeat-each=10` | same 160 | 158 | 2 | 0 | 0 | 5.9 | 0 | — | `pageSchedules` read a body after the page navigated away (now skipped); P2 refused as stale 3× running (now up to 5 tries, as the API helpers). |
+| 2026-12-06 16:24 | local | same + those fixes (committed as below) | 4, `--repeat-each=10` | same 160 | 160 | 0 | 0 | 0 | 6.2 | 0 | — | Green: P32 10/10, P2 10/10, item 10 10/10. Then `d49-pencilled` at 4 workers: 5 passed. |
 
 ---
 
@@ -173,11 +177,15 @@ this stays worker-safe at 4 workers.
 | P2 and item 10 together | — | take turns through `withTankOrderLock()` (`production/helpers.ts`, a lock directory in the OS temp dir, a dead holder's taken over): a reorder saves the whole list, so two at once undo each other. Each retires its own tank inside the lock; no order snapshot put back (each moves only its own tank, and one worker's snapshot would undo another's move mid-test). `retireTanks(…, order)` retries a stale reorder |
 | `d49-pencilled.spec.ts` P131 | a later API read of every un-muted flag | the newest schedule response the page received (`pageSchedules(page).latest()`), counted as `flagChip` counts (every flag but muted ones) |
 | `batches.spec.ts` P36–P39 | `next_batch_number` read just before or just after | the check-off preview the number prompt was filled from (`POST …/steps/<id>/complete`, `preview: true`) |
-| `batches.spec.ts` P32 (probe 1) | the target lane still under the pointer after the refetch | if another worker's rows above moved the target from under the pointer in that refetch, the pointer follows it before the check (a cancelled drag or a stale-layout drop still fails) |
+| `batches.spec.ts` P32 (probes 1, 2) | the target lane under the pointer after the refetch, with other workers' rows above it free to change | unchanged drag; its two tanks go to the top of the order (`tanksFirst`) inside `withTankOrderLock()`, so the refetch changes no row above the target; both retired inside the lock. Probe 1's "follow the target" workaround removed: it failed in probe 2 (the travel rule, below) |
+| `tanks.spec.ts` P1 (repeat run) | last in the list | after every tank active before it was added (as P3), on the page after Save and after a reload |
+| `tanks.spec.ts` Gantt and Set up (repeat run) | row count against a later API read | the rows against the tanks of the schedule the page drew |
+| `tanks.spec.ts` P2 drag (repeat run) | a 1400 px window | the window sized to the whole list before the drag (it uses screen positions) |
+| `withTankOrderLock()` (repeat run) | — | the time spent waiting for the lock is added to the test's timeout |
 | `d48-toolbar.spec.ts` P119 (probe 1) | the API's tank list read at the start; its first two tanks | two seeded tanks as the mix; the carets the page shows at each check (retried if one goes meanwhile); "open every tank" repeats until none is closed |
 | `d49-task-list.spec.ts`, `d48-toolbar` P121, `d56-gantt` S16 | — | resolved by the copies (passed in probe 1) |
 
-`SHARED_STATE`: removed d49-task-list, task-board-linked (brewer1's Show planned batches: the worker's copy),
+`SHARED_STATE` (P32 added as `lock` after probe 2): removed d49-task-list, task-board-linked (brewer1's Show planned batches: the worker's copy),
 batches P36–P39 and d49-pencilled P131; task-board-hide-shifts and task-board-ui now name only what's
 still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
 
@@ -188,6 +196,16 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
   `brewery-board` gets at most 4 workers in all, counting the other projects it runs beside.
 
 ---
+
+## Found, not fixed
+
+- **Gantt drag: a lane change counts the pointer's travel, not the row under it** (probe 2, P32's trace).
+  `GanttGrid.tsx:294` (the drop highlight) and `:643` (the drop) treat a bar as changing rows only when
+  the pointer has moved more than `TRACK_H / 2` (27 px, scroll included) since the drag began, then take
+  the row under the pointer. If a refetch mid-drag shifts the rows (a row above removed or shrunk), the
+  pointer can sit over another tank's row less than 27 px from where it started: no highlight, and the
+  drop stays in the source tank. P32's own scenario (a refetch mid-drag), with a row above changing
+  instead of a tank added below. Matt decides on a backlog item; D71 changes no product behavior.
 
 ## Deviations from Spec
 
