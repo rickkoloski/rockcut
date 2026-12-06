@@ -240,11 +240,13 @@ test.describe('as brewer2', () => {
   test('P18: Duplicate "[SEED] Standard ale", rename it; editing the copy leaves the original', async ({ page }) => {
     const original = (await templates()).find((t) => t.name === '[SEED] Standard ale')!
     const before = await template(original.id)
-    const known = new Set((await templates()).map((t) => t.id))
     await page.goto('/brewery/production/templates')
+    // D71: the copy is the one the Duplicate call made (another worker's new template isn't "new" to this test).
+    const duplicated = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/production/templates/${original.id}/duplicate`)
     await page.getByTestId(`template-duplicate-${original.id}`).click()
-    await expect.poll(async () => (await templates()).some((t) => !known.has(t.id))).toBe(true)
-    const copy = (await templates()).find((t) => !known.has(t.id))!
+    const res = await duplicated
+    expect(res.status()).toBe(201)
+    const copy = ((await res.json()) as { data: { id: number; name: string } }).data
     made.push(copy.id)
     expect(copy.name).toMatch(/^Copy of \[SEED\] Standard ale/)
 

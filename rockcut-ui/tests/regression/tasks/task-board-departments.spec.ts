@@ -264,7 +264,7 @@ test.describe('barMgr (Taproom manager)', () => {
   test('S107–S108: Set up Daily checks adds the Taproom card; History shows Taproom events only', async ({ page }) => {
     const today = denverToday()
     const brewery = await apiAs('breweryMgr')
-    const breweryItems = (await (await brewery.get('/api/boards/brewery/daily_items')).json()).data as unknown[]
+    const breweryItems = (await (await brewery.get('/api/boards/brewery/daily_items')).json()).data as { id: number; name: string }[]
     // Something on the Brewery board meanwhile, which the Taproom's History mustn't show.
     const breweryTask = await createTask(await apiAs('floater'), 'brewery', { title: tempTag('S108 Brewery only'), due_on: today })
 
@@ -281,7 +281,8 @@ test.describe('barMgr (Taproom manager)', () => {
       (r) => new URL(r.url()).pathname === '/api/boards/bar/daily_items' && r.request().method() === 'POST' && r.ok(),
     )
     await page.getByTestId('daily-items-add').click()
-    dailyItems.push({ dept: 'bar', id: (await (await added).json()).data.id })
+    const barItem = (await (await added).json()).data.id as number
+    dailyItems.push({ dept: 'bar', id: barItem })
     await page.getByTestId('daily-items-close').click()
 
     await expect(page.getByTestId(`daily-count-${today}`)).toHaveText('Daily 0/1')
@@ -289,8 +290,12 @@ test.describe('barMgr (Taproom manager)', () => {
     await expect(page.getByTestId(`daily-count-${today}`)).toHaveText('Daily 0/1')
     await openSettings(page, 'board-settings')
     await expect(page.getByTestId('board-menu-daily-items')).toHaveText('Edit Daily items')
-    // The Brewery's card still has its own items.
-    expect(((await (await brewery.get('/api/boards/brewery/daily_items')).json()).data as unknown[]).length).toBe(breweryItems.length)
+    // The Brewery's card still has its own items. D71: by id, not by count: other workers
+    // add and remove [TEST-TEMP] Brewery Daily items meanwhile; the seeded ones stay, and
+    // the Taproom's new item isn't among them.
+    const breweryNow = ((await (await brewery.get('/api/boards/brewery/daily_items')).json()).data as { id: number }[]).map((i) => i.id)
+    for (const item of breweryItems.filter((i) => !i.name.startsWith('[TEST-TEMP]'))) expect(breweryNow).toContain(item.id)
+    expect(breweryNow).not.toContain(barItem)
 
     await page.getByTestId('board-menu-history').click()
     const history = page.getByTestId('history-dialog')

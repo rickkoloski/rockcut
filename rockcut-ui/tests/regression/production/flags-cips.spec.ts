@@ -28,11 +28,15 @@ test('P52: Add CIP & Sanitize, already done, on Serving 1: "Sani 0 days", the di
   await page.getByTestId(`cip-tank-${s1.id}`).click()
   await expect(page.getByTestId('cip-day')).toHaveValue(today())
   await page.getByTestId('cip-done').check()
+  // D71: this test's CIP is the one its Save made (not any new one in Serving 1: another worker's).
+  const recorded = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/production/cips')
   await page.getByTestId('cip-add-dialog').getByRole('button', { name: 'Save' }).click()
+  const res = await recorded
+  expect(res.status()).toBe(201)
+  seedCips.push(((await res.json()) as { data: { cip: { id: number } } }).data.cip.id)
   await expect(page.getByTestId('cip-add-dialog')).toBeHidden()
   await expect(snack(page)).toHaveText('CIP & Sanitize recorded in Serving 1.')
   const after = await schedule()
-  seedCips.push(...after.cips.filter((c) => c.tank_id === s1.id && !before.cips.some((b) => b.id === c.id)).map((c) => c.id))
   await expect(page.getByTestId(`gantt-status-${s1.id}`)).toHaveText('Sani 0 days')
   expect(after.flags.some((f) => f.kind === 'dirty_no_cip' && f.tank_id === s1.id)).toBe(false)
 

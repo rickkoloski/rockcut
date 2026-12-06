@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { authFile, type PersonaKey } from '../../config/test-env'
 import { apiAs, tanks } from './helpers'
-import { addDays, addProcess, dayPx, gantt, openGantt, schedule, today } from './schedule'
+import { addDays, addProcess, dayPx, gantt, openGantt, pageSchedules, schedule, today } from './schedule'
 import { pickSetting, settingValue } from '../settingsMenu'
 import { resetGanttView } from './d56'
 
@@ -16,12 +16,14 @@ test.describe('brewer1', () => {
   test.afterEach(() => resetGanttView())
 
   test('P20: tank rows in display order then Unassigned; today line; 6 weeks; every status line', { tag: '@smoke' }, async ({ page }) => {
+    const drawn = pageSchedules(page)
     await openGantt(page)
-    const active = (await tanks()).filter((t) => !t.retired_at)
+    // D71: the tanks of the schedule the page drew (other workers add and retire tanks meanwhile).
     const rows = page.locator('[data-testid^="gantt-row-"]')
-    await expect(rows).toHaveCount(active.length + 1)
-    for (const [i, t] of active.entries()) await expect(rows.nth(i)).toHaveAttribute('data-testid', `gantt-row-${t.id}`)
-    await expect(rows.last()).toHaveAttribute('data-testid', 'gantt-row-unassigned')
+    await expect(async () => {
+      const active = (await drawn.latest()).tanks
+      expect(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual([...active.map((t) => `gantt-row-${t.id}`), 'gantt-row-unassigned'])
+    }).toPass()
     // Its header is opaque, like the tanks': the chart doesn't show through when scrolled (minor 2).
     const bg = await page.getByTestId('gantt-unassigned-head').evaluate((e) => getComputedStyle(e).backgroundColor)
     expect(bg).toMatch(/^rgb\(|^rgba\(.*, 1\)$/)
@@ -75,7 +77,13 @@ test.describe('brewer1', () => {
     await pickSetting(page, 'gantt-settings', 'gantt-expand', 'collapse')
     await expect(page.locator('[data-testid^="gantt-step-row-"]')).toHaveCount(0)
     await pickSetting(page, 'gantt-settings', 'gantt-expand', 'expand')
-    for (const t of sched.tanks) await expect(page.getByTestId(`gantt-caret-${t.id}`)).toHaveAttribute('aria-expanded', 'true')
+    // D71: every tank the page shows now (other workers retire and add tanks meanwhile; look again if one goes).
+    const carets = page.locator('[data-testid^="gantt-caret-"]')
+    await expect(async () => {
+      const ids = await carets.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!))
+      expect(ids.length).toBeGreaterThan(9)
+      for (const id of ids) await expect(page.getByTestId(id)).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 })
+    }).toPass()
     await pickSetting(page, 'gantt-settings', 'gantt-expand', 'collapse')
   })
 
@@ -124,9 +132,13 @@ test.describe('P2 on the Gantt: brewer2 sees the tank order', () => {
 
   test('the rows follow the Tanks list order', async ({ page }) => {
     await openGantt(page)
+    const shown = await page.locator('[data-testid^="gantt-row-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!))
     const ids = (await tanks(await apiAs('brewer2'))).filter((t) => !t.retired_at).map((t) => `gantt-row-${t.id}`)
-    const shown = await page.locator('[data-testid^="gantt-row-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))
-    expect(shown).toEqual([...ids, 'gantt-row-unassigned'])
+    // D71: in the same order, over the tanks in both: other workers add and retire
+    // [TEST-TEMP] tanks between the page's load and this read.
+    expect(shown.at(-1)).toBe('gantt-row-unassigned')
+    expect(shown.filter((r) => ids.includes(r))).toEqual(ids.filter((r) => shown.includes(r)))
+    expect(shown.filter((r) => ids.includes(r)).length).toBeGreaterThan(9)
   })
 })
 
