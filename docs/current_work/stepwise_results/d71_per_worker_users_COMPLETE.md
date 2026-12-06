@@ -43,6 +43,11 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 16:10 | local | same + those fixes | 4, `--repeat-each=10` | same 160 | 149 | 11 | 0 | 0 | 7.0 | 0 | — | P32 10/10. P2 10× drag made no room: 25+ active tanks overflowed the 1400 px window (the drag uses screen positions); the Gantt/Set up test counted rows against a later API read. Fixed: P2 sizes the window to the list; the row check against the schedule the page drew. |
 | 2026-12-06 16:17 | local | same + those fixes | 4, `--repeat-each=10` | same 160 | 158 | 2 | 0 | 0 | 5.9 | 0 | — | `pageSchedules` read a body after the page navigated away (now skipped); P2 refused as stale 3× running (now up to 5 tries, as the API helpers). |
 | 2026-12-06 16:24 | local | same + those fixes (committed as below) | 4, `--repeat-each=10` | same 160 | 160 | 0 | 0 | 0 | 6.2 | 0 | — | Green: P32 10/10, P2 10/10, item 10 10/10. Then `d49-pencilled` at 4 workers: 5 passed. |
+| 2026-12-06 16:31 | local (lead) | `5e9e82d` + probe config (temporary) | 4 | `production` alone (**U5 probe 3**), after a reseed | 217 | 1 | 0 | 0 | 8.5 | 0 | — | Stop 3. `templates` P18 (:249): "the new template" = the first not in a set read before; it picked another worker's `[TEST-TEMP] Lager with transfer …`. Fixed from the Duplicate call's own response, and the same pattern swept (below). Log: `rockcut-d71-runs/probe3-20261206-1631.log`. |
+| 2026-12-06 16:42 | local | P18 + sweep fixes, probe config also uncapping `brewery-board` (temporary) | 4 | `production`: templates, flags-cips, gantt; `brewery-board`: task-board-departments | 38 | 1 | 0 | 0 | 1.6 | 0 | — | Sweep check 1. `gantt` P46 (:80): looped over a tank list read earlier; another worker retired one. Fixed (the carets the page shows). |
+| 2026-12-06 16:43 | local | same | 4 | same | 39 | 0 | 0 | 0 | 1.6 | 0 | — | Sweep check 2 (before the P46 fix; passed). |
+| 2026-12-06 16:45 | local | + P46 fix (committed as below) | 4 | same | 39 | 0 | 0 | 0 | 1.5 | 0 | — | Sweep check 3. |
+| 2026-12-06 16:47 | local | same | 4 | same | 39 | 0 | 0 | 0 | 1.6 | 0 | — | Sweep check 4. Probe config put back to `production` only. |
 
 ---
 
@@ -182,6 +187,12 @@ this stays worker-safe at 4 workers.
 | `tanks.spec.ts` Gantt and Set up (repeat run) | row count against a later API read | the rows against the tanks of the schedule the page drew |
 | `tanks.spec.ts` P2 drag (repeat run) | a 1400 px window | the window sized to the whole list before the drag (it uses screen positions) |
 | `withTankOrderLock()` (repeat run) | — | the time spent waiting for the lock is added to the test's timeout |
+| `templates.spec.ts` P18 (probe 3) | the first template not in a set read before | the Duplicate call's own response (`POST …/templates/<id>/duplicate`, 201) |
+| `flags-cips.spec.ts` P52 (sweep) | its CIP = any new CIP in the seed tank Serving 1 (could claim and delete another worker's) | the Add CIP call's own response (`POST …/cips`, 201) |
+| `task-board-departments.spec.ts` S107 (sweep) | the Brewery's Daily item count before and after | by id: the seeded Brewery items are all still there, and the Taproom's new item isn't among them |
+| `gantt.spec.ts` P20 (sweep) | row count and order against a later API read | the rows against the tanks of the schedule the page drew |
+| `gantt.spec.ts` "rows follow the Tanks list order" (sweep) | the rows equal a later Tanks list read | same order over the tanks in both (and at least the seeded ones), Unassigned last |
+| `gantt.spec.ts` P46 (sweep run 1) | Expand all checked over a tank list read earlier | the carets the page shows, looked at again if one goes |
 | `d48-toolbar.spec.ts` P119 (probe 1) | the API's tank list read at the start; its first two tanks | two seeded tanks as the mix; the carets the page shows at each check (retried if one goes meanwhile); "open every tank" repeats until none is closed |
 | `d49-task-list.spec.ts`, `d48-toolbar` P121, `d56-gantt` S16 | — | resolved by the copies (passed in probe 1) |
 
@@ -190,6 +201,12 @@ batches P36–P39 and d49-pencilled P131; task-board-hide-shifts and task-board-
 still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
 
 ## Stop 5 notes
+
+- **For `brewery-board` at 4 workers** (seen in the Stop 3 sweep, not changed: they're on the shared
+  Brewery board, Stop 5's run decides): `brewery/task-board-future.spec.ts:54` and `:128` (the new or moved
+  task is last on the shared Future list), `:129` (`slice(-2)` of a day's cards), and
+  `brewery/task-board-daily.spec.ts:125` S26 (ticks every active item on the shared Daily card but the
+  last, and counts it).
 
 - `TEST_PARALLEL_INDEX` is numbered across the whole Playwright run, not per project, so the lane
   worker totals must keep every copying worker's index below 4: any child that runs `production` or
@@ -205,7 +222,7 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
   the row under the pointer. If a refetch mid-drag shifts the rows (a row above removed or shrunk), the
   pointer can sit over another tank's row less than 27 px from where it started: no highlight, and the
   drop stays in the source tank. P32's own scenario (a refetch mid-drag), with a row above changing
-  instead of a tank added below. Matt decides on a backlog item; D71 changes no product behavior.
+  instead of a tank added below. Matt (2026-12-06): kept as a note, no backlog item. D71 changes no product behavior.
 
 ## Deviations from Spec
 
