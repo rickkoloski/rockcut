@@ -90,12 +90,12 @@ defmodule RockcutApi.Seeds.SyntheticTest do
     end
 
     test "is idempotent" do
-      assert {:ok, 20} = Synthetic.setup()
+      assert {:ok, 32} = Synthetic.setup()
       first = counts()
-      assert {:ok, 20} = Synthetic.setup()
+      assert {:ok, 32} = Synthetic.setup()
       assert counts() == first
-      # 18 people + 2 tablets (D33, D40; D59's ownersAsst).
-      assert first[User] == 20
+      # 18 people + 2 tablets (D33, D40; D59's ownersAsst) + D71's 12 worker copies.
+      assert first[User] == 32
     end
 
     test "every active persona authenticates; inactive does not" do
@@ -352,7 +352,7 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       bartender = Accounts.get_user_by_email("bartender1@rockcut-test.com")
       Repo.insert!(%Message{channel_key: "all", user_id: bartender.id, body: "agent chatter"})
 
-      assert {:ok, 20} = Synthetic.reset()
+      assert {:ok, 32} = Synthetic.reset()
       assert counts() == baseline
     end
   end
@@ -381,8 +381,8 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       {:ok, _} = Synthetic.setup()
       tokens = Synthetic.mint_tokens()
       # 17 active people + the taproomDevice and breweryDevice tablets (D33,
-      # D40) + D34's spare sessions.
-      assert map_size(tokens) == 20
+      # D40) + D34's spare sessions + D71's 12 worker copies.
+      assert map_size(tokens) == 32
       assert %{email: "bartender2@rockcut-test.com", tokens: spares} = tokens["spares"]
       assert length(spares) == 40 and length(Enum.uniq(spares)) == 40
       assert "dev_" <> _ = tokens["taproomDevice"].token
