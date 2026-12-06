@@ -1,8 +1,8 @@
 import { test, expect, type Page, type Response } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { addTemplateStep, apiAs, createTemplate, retireAll, stepTypes, tempTag } from './helpers'
+import { addTemplateStep, apiAs, createTemplate, retireAll, stepTypes, tanksFirst, tempTag, withTankOrderLock } from './helpers'
 import { painted } from '../settle'
-import { addDays, addProcess, batchOf, dayPx, dragBy, dragToLane, followToLane, Made, openGantt, pNumbers, renumberings, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, dayPx, dragBy, dragToLane, Made, openGantt, pNumbers, renumberings, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D47 §3.5–§3.6 planning batches, their numbers, moving and re-tanking bars,
 // and the flags planning raises: P21–P24, P30–P33, P36–P40, P53, P54, P60,
@@ -218,17 +218,31 @@ test('D56 DEV gap 19: a brewed bar dragged 2 days earlier would put a phase mark
 })
 
 test('P32 on DEV: a refetch in the middle of a drag (someone adds a tank) neither cancels it nor moves the drop', async ({ page }) => {
+  // D71 (lead, probe 2): the refetch must change only the rows below the
+  // target. Other workers' tanks and batches above it can change in the same
+  // refetch and slide the target from under the pointer (the drag counts a
+  // lane change by the pointer's travel, so following it can't always work).
+  // So its two tanks go to the top of the order, where no row is above them,
+  // inside the tank-order lock (the other tests that reorder take turns with
+  // it), and are retired inside the lock (the order is as before without them).
+  await withTankOrderLock(async () => {
+    try {
+      await p32(page)
+    } finally {
+      await made.cleanup()
+    }
+  })
+})
+
+async function p32(page: Page) {
   const brand = await made.brand('Galactic')
   const [fv, target] = [await made.tank('FV'), await made.tank('Serving')]
+  await tanksFirst([fv.id, target.id])
   const batch = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 3), tank_ids: [fv.id] })
   await page.clock.install()
   await openGantt(page)
-  const bar = page.getByTestId(`gantt-bar-${batch.id}-0`)
-  await bar.scrollIntoViewIfNeeded()
-  const px = (await bar.boundingBox())!.x + 20
-  const tick = () => page.clock.runFor(48)
   // The rows can be below the grid's fold: the drag scrolls it (D48).
-  await dragToLane(page, bar, `gantt-lane-${target.id}`, 20, tick)
+  await dragToLane(page, page.getByTestId(`gantt-bar-${batch.id}-0`), `gantt-lane-${target.id}`, 20, () => page.clock.runFor(48))
   await expect(page.getByTestId(`gantt-lane-${target.id}`)).toHaveAttribute('data-drop', 'true')
 
   // Another person adds a tank; the minute's refetch arrives mid-drag.
@@ -237,19 +251,11 @@ test('P32 on DEV: a refetch in the middle of a drag (someone adds a tank) neithe
   await page.clock.fastForward(61_000)
   await refetched
   await expect(page.getByTestId(`gantt-row-${added.id}`)).toBeVisible()
-  // D71: the drop goes to the row under the pointer, by tank id, in the latest
-  // layout. The added tank goes last, below the target; but other workers'
-  // tanks and batches above the target can change in the same refetch and
-  // move its row from under the pointer. Then follow it (the drag is still
-  // live: a cancelled one fails below, and a drop by a stale layout fails the
-  // tank check at the end).
-  if ((await page.getByTestId(`gantt-lane-${target.id}`).getAttribute('data-drop')) !== 'true')
-    await followToLane(page, px, `gantt-lane-${target.id}`, undefined, tick)
   await expect(page.getByTestId(`gantt-lane-${target.id}`)).toHaveAttribute('data-drop', 'true')
   await page.mouse.up()
   await expect(snack(page)).toHaveText(said`${batch} → ${target.name}.`)
   expect((await batchOf(batch.id)).vessels).toEqual([{ vessel_index: 0, tank_id: target.id }])
-})
+}
 
 test('minor 5: a bar dropped over the tank column, or a dot outside the chart, is not moved', async ({ page }) => {
   const brand = await made.brand('Enos')

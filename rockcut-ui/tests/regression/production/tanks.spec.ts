@@ -1,7 +1,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { activeTankIds, createTank, openBreweryNav, retireTanks, shortTag, tanks, withTankOrderLock, tankReorder } from './helpers'
-import { addDays, Made, said, today } from './schedule'
+import { addDays, Made, pageSchedules, said, today } from './schedule'
 import { settingsItem } from '../settingsMenu'
 
 const madeSchedule = new Made()
@@ -40,14 +40,22 @@ test.describe('as brewer1', () => {
     await page.getByTestId('tank-capacity').fill('30')
     await page.getByTestId('tank-location').click()
     await page.getByTestId('tank-location-brewhouse').click()
+    // D71: "last" means after every tank active before it was added: other
+    // workers add tanks meanwhile, after it (as P3).
+    const before = await activeTankIds()
     await page.getByTestId('tank-dialog').getByRole('button', { name: 'Save' }).click()
     await expect(page.getByTestId('tank-dialog')).toBeHidden()
-    await expect(names(page).last()).toHaveText(name)
-
-    await page.reload()
-    await expect(names(page).last()).toHaveText(name)
     const saved = (await tanks()).find((t) => t.name === name)!
     made.push(saved.id)
+    const lastOfBefore = async () => {
+      await expect(page.getByTestId(`tank-name-${saved.id}`)).toHaveText(name)
+      const shown = await pageIds(page)
+      for (const id of before) expect(shown.indexOf(id)).toBeLessThan(shown.indexOf(saved.id))
+    }
+    await lastOfBefore()
+
+    await page.reload()
+    await lastOfBefore()
     expect(saved).toMatchObject({ kind: 'unitank', capacity_bbl: 30, location: 'brewhouse', retired_at: null })
     await expect(page.getByTestId(`tank-name-${saved.id}`).locator('..')).toContainText('Unitank · 30 bbl · Brewhouse')
   })
@@ -166,6 +174,10 @@ async function reorderTest(page: Page, browser: Browser) {
 
 /** Drag the tank by its handle over the upper part of the first row: it lands above it. */
 async function dragAboveFirst(page: Page, tankId: number) {
+  // D71: every row on screen, however many tanks other workers have added meanwhile.
+  const tall = await page.evaluate(() => document.documentElement.scrollHeight)
+  const view = page.viewportSize()!
+  if (tall > view.height) await page.setViewportSize({ width: view.width, height: tall + 100 })
   const handle = page.getByTestId(`tanks-list-handle-${tankId}`)
   const from = (await handle.boundingBox())!
   const top = (await page.locator('[data-testid^="tanks-list-row-"]').first().boundingBox())!
@@ -188,18 +200,20 @@ test.describe('the Gantt and its Set up menu (D47)', () => {
   test.use({ storageState: authFile('brewer1') })
 
   test('Brewery → Production opens the Gantt; Set up reaches the setup pages; no Batches entry', async ({ page }) => {
+    const drawn = pageSchedules(page)
     await openBreweryNav(page, 'Production')
     await expect(page).toHaveURL(/\/brewery\/production$/)
     await expect(page.getByTestId('gantt')).toBeVisible()
     await expect(page.getByTestId('gantt-row-unassigned')).toBeVisible()
     await expect(page.locator('.MuiDrawer-paper:visible').getByText('Batches', { exact: true })).toHaveCount(0)
 
-    // P1: the tanks in display order are the Gantt's rows, then Unassigned.
-    const active = (await tanks()).filter((t) => !t.retired_at)
+    // P1: the tanks in display order are the Gantt's rows, then Unassigned. D71: the
+    // tanks of the schedule the page drew (other workers add and retire tanks meanwhile).
     const rows = page.locator('[data-testid^="gantt-row-"]')
-    await expect(rows).toHaveCount(active.length + 1)
-    await expect(rows.last()).toHaveAttribute('data-testid', 'gantt-row-unassigned')
-    await expect(rows.nth(active.length - 1)).toHaveAttribute('data-testid', `gantt-row-${active.at(-1)!.id}`)
+    await expect(async () => {
+      const active = (await drawn.latest()).tanks
+      expect(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual([...active.map((t) => `gantt-row-${t.id}`), 'gantt-row-unassigned'])
+    }).toPass()
 
     for (const [item, url] of [
       ['gantt-setup-tanks', /\/tanks$/],

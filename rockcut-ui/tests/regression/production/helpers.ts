@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -84,6 +84,8 @@ const alive = (pid: number) => {
  */
 export async function withTankOrderLock<T>(fn: () => Promise<T>): Promise<T> {
   const pidFile = path.join(TANK_ORDER_LOCK, 'pid')
+  // Waiting for the lock doesn't use up the test's own time: it's added to the timeout.
+  const waitStart = Date.now()
   for (;;) {
     try {
       mkdirSync(TANK_ORDER_LOCK)
@@ -101,6 +103,8 @@ export async function withTankOrderLock<T>(fn: () => Promise<T>): Promise<T> {
       else await new Promise((r) => setTimeout(r, 200))
     }
   }
+  const info = test.info()
+  info.setTimeout(info.timeout + (Date.now() - waitStart))
   try {
     return await fn()
   } finally {
@@ -112,7 +116,7 @@ export async function withTankOrderLock<T>(fn: () => Promise<T>): Promise<T> {
  * D71: `act` loads the Tanks page and reorders on it. The API takes a new
  * order only as exactly the active tanks (`invalid_order` otherwise), and other
  * workers add and retire `[TEST-TEMP]` tanks meanwhile, so a save refused that
- * way is tried again from a fresh page (up to 3 times). Any other answer fails.
+ * way is tried again from a fresh page (up to 5 times). Any other answer fails.
  */
 export async function tankReorder(page: Page, act: () => Promise<void>): Promise<{ sent: number[]; saved: number[] }> {
   for (let attempt = 1; ; attempt++) {
@@ -124,7 +128,24 @@ export async function tankReorder(page: Page, act: () => Promise<void>): Promise
       return { sent: (res.request().postDataJSON() as { ids: number[] }).ids, saved: active.map((t) => t.id) }
     }
     const stale = res.status() === 422 && (await res.json()).error === 'invalid_order'
-    expect(stale && attempt < 3, `reorder returned ${res.status()}`).toBe(true)
+    expect(stale && attempt < 5, `reorder returned ${res.status()}`).toBe(true)
+  }
+}
+
+/**
+ * D71: put `ids` (a spec's own tanks) at the top of the active order, the rest
+ * after them as they are. Call inside `withTankOrderLock`. Another worker can
+ * add or retire a tank between the read and the reorder (`invalid_order`):
+ * read again and retry.
+ */
+export async function tanksFirst(ids: number[]) {
+  const api = await apiAs('brewer1')
+  for (let attempt = 1; ; attempt++) {
+    const active = await activeTankIds()
+    const res = await api.post(`${P}/tanks/reorder`, { data: { ids: [...ids, ...active.filter((id) => !ids.includes(id))] } })
+    if (res.ok()) return
+    if (attempt < 5 && res.status() === 422 && (await res.json()).error === 'invalid_order') continue
+    throw new Error(`tanksFirst returned ${res.status()} ${await res.text()}`)
   }
 }
 

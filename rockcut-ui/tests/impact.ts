@@ -810,6 +810,14 @@ export const SHARED_STATE: SharedState[] = [
     restore: 'withTankOrderLock() with tanks.spec P2; retires its tank inside the lock; a stale save is retried',
     source: 'D71 Stop 3',
   },
+  {
+    spec: `${T}/production/batches.spec.ts`,
+    outcome: 'lock',
+    dependsOn: 'order',
+    what: "P32 puts its two tanks at the top of the order (tanksFirst) so a mid-drag refetch can change no row above its target (other workers' rows above slid it from under the pointer: probes 1 and 2)",
+    restore: 'withTankOrderLock() with tanks.spec P2 and followups-4650 item 10; retires both tanks (and its batch) inside the lock, which leaves the order as before',
+    source: 'D71 Stop 3 (probe 2)',
+  },
 ]
 
 /** The KNOWN_FLAKES entry for a test, if any. */

@@ -77,16 +77,18 @@ export { addDays }
  * worker's batches can change in between.
  */
 export function pageSchedules(page: Page) {
-  const seen: Promise<Sched>[] = []
+  // A body is gone once the page navigates away: that response is skipped.
+  const seen: Promise<Sched | null>[] = []
   page.on('response', (r) => {
     if (r.request().method() === 'GET' && r.ok() && new URL(r.url()).pathname === `${P}/schedule`)
-      seen.push(r.json().then((b: { data: Sched }) => b.data))
+      seen.push(r.json().then((b: { data: Sched }) => b.data, () => null))
   })
   return {
-    /** The newest schedule the page received. */
+    /** The newest schedule the page received (and could still read). */
     latest: async (): Promise<Sched> => {
-      expect(seen.length, 'the page has loaded no schedule').toBeGreaterThan(0)
-      return seen[seen.length - 1]
+      const read = (await Promise.all(seen)).filter((s): s is Sched => s !== null)
+      expect(read.length, 'the page has loaded no schedule').toBeGreaterThan(0)
+      return read[read.length - 1]
     },
   }
 }
