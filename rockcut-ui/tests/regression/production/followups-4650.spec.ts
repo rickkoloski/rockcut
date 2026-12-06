@@ -1,9 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import {
-  activeTankIds,
-  apiAs,
   addTemplateStep,
+  apiAs,
   createTank,
   createTemplate,
   pick,
@@ -11,8 +10,10 @@ import {
   retireTanks,
   shortTag,
   stepTypes,
-  tempTag,
+  tankReorder,
   template,
+  tempTag,
+  withTankOrderLock,
 } from './helpers'
 
 // D47 task 0: task 4650 (the D46 recheck's N1–N4 and item 10) and the
@@ -236,55 +237,63 @@ test('P111: Package - Partial isn’t the tank’s exit and adds no CIP', async 
   await expect(page.getByTestId('template-issue-vessel_has_no_exit')).toBeVisible()
 })
 
+// Item 10's tanks (D71: retired by the test itself, inside the tank-order lock).
+const madeTanks: number[] = []
+
 test.describe('item 10: ordered lists drag by a handle', () => {
-  const madeTanks: number[] = []
-  let order: number[] = []
-  test.beforeAll(async () => {
-    order = await activeTankIds()
-  })
+  // D71: no order snapshot put back: this moves only its own tank, which it
+  // retires; a snapshot put back would undo another worker's move mid-test.
   test.afterAll(async () => {
-    await retireTanks(madeTanks.splice(0), order)
+    await retireTanks(madeTanks.splice(0))
   })
 
+  // D71: one reorder test at a time across workers (withTankOrderLock, as tanks.spec P2).
   test('the row isn’t a button; the handle is, and moves the row with the keyboard', async ({ page }) => {
-    const tank = await createTank(shortTag('Handle'))
-    madeTanks.push(tank.id)
-    await page.goto('/brewery/production/tanks')
-    const row = page.getByTestId(`tanks-list-row-${tank.id}`)
+    await withTankOrderLock(() => handleTest(page))
+  })
+})
+
+async function handleTest(page: Page) {
+  const tank = await createTank(shortTag('Handle'))
+  madeTanks.push(tank.id)
+  await page.goto('/brewery/production/tanks')
+  const row = page.getByTestId(`tanks-list-row-${tank.id}`)
+  await expect(row).toBeVisible()
+  // No role="button" around the row's own buttons.
+  expect(await row.evaluate((el) => !!el.closest('[role="button"]'))).toBe(false)
+  expect(await row.locator('[role="button"] button').count()).toBe(0)
+
+  const handle = page.getByTestId(`tanks-list-handle-${tank.id}`)
+  await expect(handle).toHaveAttribute('role', 'button')
+  await expect(page.getByRole('button', { name: `Drag ${tank.name}` })).toBeVisible()
+
+  // Relative to the tank above it on the page: other tests add and retire tanks
+  // meanwhile (P5 on DEV; D71: 4 workers), and a save refused as stale is tried
+  // again from a fresh page (`tankReorder`).
+  const name = tank.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const live = page.locator('[id^="DndLiveRegion"]')
+  let above = 0
+  let tries = 0
+  const moved = await tankReorder(page, async () => {
+    if (tries++) await page.goto('/brewery/production/tanks')
     await expect(row).toBeVisible()
-    // No role="button" around the row's own buttons.
-    expect(await row.evaluate((el) => !!el.closest('[role="button"]'))).toBe(false)
-    expect(await row.locator('[role="button"] button').count()).toBe(0)
-
-    const handle = page.getByTestId(`tanks-list-handle-${tank.id}`)
-    await expect(handle).toHaveAttribute('role', 'button')
-    await expect(page.getByRole('button', { name: `Drag ${tank.name}` })).toBeVisible()
-
-    // Relative to the tank above it: other tests may add tanks meanwhile (P5 on DEV).
-    const before = await activeTankIds()
-    const above = before[before.indexOf(tank.id) - 1]
     // dnd-kit's live region: wait for each step before the next key.
-    const shown = await page.locator('[data-testid^="tanks-list-row-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))
-    const pos = shown.indexOf(`tanks-list-row-${tank.id}`) + 1
-    const live = page.locator('[id^="DndLiveRegion"]')
+    const shown = await page.locator('[data-testid^="tanks-list-row-"]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-testid')!.replace('tanks-list-row-', ''))))
+    const pos = shown.indexOf(tank.id) + 1
+    above = shown[pos - 2]
     await handle.focus()
     await page.keyboard.press('Space')
     // "Picked up …", at once replaced by "…: list, position <pos> of <n>." (over its own place).
-    const name = tank.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     await expect(live).toHaveText(new RegExp(`^(Picked up ${name}\\.|${name}: .*position ${pos} of ${shown.length}\\.)`))
     await page.keyboard.press('ArrowUp')
     await expect(live).toHaveText(new RegExp(`^${name}: .*position ${pos - 1} of ${shown.length}\\.`))
     await page.keyboard.press('Space')
     await expect(live).toContainText(`Dropped ${tank.name}, `)
-    await expect
-      .poll(async () => {
-        const ids = await activeTankIds()
-        return ids.indexOf(above) - ids.indexOf(tank.id)
-      })
-      .toBe(1)
-    await page.reload()
-    await expect(row).toBeVisible()
-    const rows = await page.locator('[data-testid^="tanks-list-row-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))
-    expect(rows.indexOf(`tanks-list-row-${above}`) - rows.indexOf(`tanks-list-row-${tank.id}`)).toBe(1)
   })
-})
+  for (const ids of [moved.sent, moved.saved]) expect(ids.indexOf(above) - ids.indexOf(tank.id)).toBe(1)
+  await page.reload()
+  await expect(row).toBeVisible()
+  const rows = await page.locator('[data-testid^="tanks-list-row-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))
+  expect(rows.indexOf(`tanks-list-row-${above}`) - rows.indexOf(`tanks-list-row-${tank.id}`)).toBe(1)
+  await retireTanks([madeTanks.splice(madeTanks.indexOf(tank.id), 1)[0]])
+}

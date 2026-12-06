@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Response } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addTemplateStep, apiAs, createTemplate, retireAll, stepTypes, tempTag } from './helpers'
 import { painted } from '../settle'
@@ -47,15 +47,31 @@ async function planThroughDialog(page: Page, f: { brand: number; template: strin
 }
 
 /**
- * The number prompt's suggestion: the API's next batch number, read just before
- * and just after (another worker's brew day can change it between; D70 §3.6).
+ * D71: the check-off preview the page asks for when a step is ticked
+ * (`POST …/steps/<id>/complete` with `preview: true`); its `next_batch_number`
+ * fills the number prompt. Call before the click.
  */
-async function suggested(page: Page, before: string): Promise<string> {
+const checkOffPreview = (page: Page, stepId: number) =>
+  page.waitForResponse(
+    (r) =>
+      r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === `/api/production/steps/${stepId}/complete` &&
+      (r.request().postDataJSON() as { preview?: boolean } | null)?.preview === true,
+  )
+
+/**
+ * The number prompt's suggestion: the API's next batch number, from the very
+ * preview the prompt was filled from (D71: was a read before and after, which
+ * another worker's brew day could change in between; D70 §3.6).
+ */
+async function suggested(page: Page, preview: Promise<Response>): Promise<string> {
+  const res = await preview
+  expect(res.status()).toBe(200)
+  const used = ((await res.json()) as { data: { preview: { next_batch_number: string } } }).data.preview.next_batch_number
   const input = page.getByTestId('number-input')
-  await expect(input).not.toHaveValue('')
-  const shown = await input.inputValue()
-  expect([before, (await schedule()).next_batch_number]).toContain(shown)
-  return shown
+  await expect(input).toHaveValue(used)
+  expect(used).not.toBe('')
+  return used
 }
 
 const newest = async (brandId: number): Promise<SBatch> => {
@@ -305,12 +321,12 @@ test('P36–P39: the brew-day number: suggestion, duplicates, a non-plain number
   expect(res.status()).toBe(422)
   expect((await res.json()).error).toBe('batch_number_required')
 
-  const before = (await schedule()).next_batch_number
   await openGantt(page)
   await page.getByTestId(`gantt-step-${stepOf(a, 'Brew day').id}`).click()
+  const previewA = checkOffPreview(page, stepOf(a, 'Brew day').id)
   await page.getByTestId('step-check-off').click()
   await expect(page.getByTestId('number-prompt')).toContainText(saying`Brew day for ${a}`)
-  const next = await suggested(page, before)
+  const next = await suggested(page, previewA)
   await page.getByTestId('number-input').fill(taken.batch_number!)
   await page.getByTestId('number-save').click()
   await expect(page.getByTestId('number-helper')).toHaveText(`#${taken.batch_number} is already ${taken.label}.`)
@@ -322,10 +338,10 @@ test('P36–P39: the brew-day number: suggestion, duplicates, a non-plain number
   expect((await batchOf(a.id)).label).toMatch(new RegExp(`#${next}b$`))
 
   // P37: the suggestion is still the API's (a non-plain number doesn't count); "<next>B" is a duplicate.
-  const before2 = (await schedule()).next_batch_number
   await page.getByTestId(`gantt-step-${stepOf(b, 'Brew day').id}`).click()
+  const previewB = checkOffPreview(page, stepOf(b, 'Brew day').id)
   await page.getByTestId('step-check-off').click()
-  await suggested(page, before2)
+  await suggested(page, previewB)
   await page.getByTestId('number-input').fill(`${next}B`)
   await page.getByTestId('number-save').click()
   await expect(page.getByTestId('number-helper')).toHaveText(new RegExp(`^#${next}B is already .*#${next}b\\.$`))

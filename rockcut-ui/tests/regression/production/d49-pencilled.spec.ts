@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, addProcess, batchOf, dragToLane, Made, openGantt, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, chipCount, dragToLane, Made, openGantt, pageSchedules, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 import { Setup } from './d56'
 
 // D49 §3.12b Pencilled batches: P130–P134 on the Gantt. The rules in full
@@ -84,6 +84,7 @@ test('P131, P132: dragged into a tank over a scheduled batch: a muted overlap, n
   const brand = await made.brand('Galactic')
   const sched = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 3), tank_ids: [fv6.id] })
   const x = await pencilled('Oktoberfest', 6)
+  const drawn = pageSchedules(page)
   await openGantt(page)
 
   // P131: into FV6 over Galactic: it moves.
@@ -97,8 +98,11 @@ test('P131, P132: dragged into a tank over a scheduled batch: a muted overlap, n
   expect(mine.every((f) => f.muted)).toBe(true)
   // The scheduled batch keeps its own, open.
   expect((await flagsOf(sched.id)).find((f) => f.kind === 'tank_overlap')?.muted).toBe(false)
-  const counted = (await schedule()).flags.filter((f) => !(f as unknown as { muted: boolean }).muted).length
-  await expect(page.getByTestId('gantt-flags')).toHaveText(new RegExp(`^${counted} flags?( ·|$)`))
+  // D71: the chip against the schedule the page drew it from (other workers' flags come and go).
+  await expect(async () => {
+    const counted = chipCount(await drawn.latest())
+    await expect(page.getByTestId('gantt-flags')).toHaveText(new RegExp(`^${counted} flags?( ·|$)`), { timeout: 1_000 })
+  }).toPass()
   await expect(page.getByTestId(`gantt-badge-${x.id}-0`)).toHaveCount(0)
 
   await page.getByTestId('gantt-flags').click()

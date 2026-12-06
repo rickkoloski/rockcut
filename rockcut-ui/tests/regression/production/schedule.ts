@@ -53,6 +53,8 @@ export interface SFlag {
   tank_id: number | null
   signed_off: boolean
   was_signed_off: boolean
+  /** D49: a pencilled batch's flags: listed, not counted. */
+  muted?: boolean
 }
 
 export interface Sched {
@@ -67,6 +69,30 @@ export interface Sched {
 
 export const today = () => denverToday()
 export { addDays }
+
+/**
+ * D71: the schedule responses this page gets, newest last; call before the
+ * page loads. The Gantt draws from the newest one, so a check of what it shows
+ * compares with `latest()`, not with a later read of the API, which another
+ * worker's batches can change in between.
+ */
+export function pageSchedules(page: Page) {
+  const seen: Promise<Sched>[] = []
+  page.on('response', (r) => {
+    if (r.request().method() === 'GET' && r.ok() && new URL(r.url()).pathname === `${P}/schedule`)
+      seen.push(r.json().then((b: { data: Sched }) => b.data))
+  })
+  return {
+    /** The newest schedule the page received. */
+    latest: async (): Promise<Sched> => {
+      expect(seen.length, 'the page has loaded no schedule').toBeGreaterThan(0)
+      return seen[seen.length - 1]
+    },
+  }
+}
+
+/** The number on the toolbar's Flags chip for a schedule: every flag but the muted ones (`flagChip` / `counted` in src/lib/gantt.ts). */
+export const chipCount = (s: Sched) => s.flags.filter((f) => !f.muted).length
 
 async function ok<T>(res: Awaited<ReturnType<APIRequestContext['get']>>, status = 200): Promise<T> {
   expect(res.status(), await res.text()).toBe(status)

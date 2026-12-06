@@ -690,9 +690,10 @@ export type SharedState = {
   spec: string
   /**
    * b: put back per test; c: a serial group; expires: not put back, it runs out by itself;
-   * reads: changes nothing, but reads a value other workers' tests change (D70 Stop 5).
+   * reads: changes nothing, but reads a value other workers' tests change (D70 Stop 5);
+   * lock: takes turns with the other specs that change it, across workers (D71 Stop 3).
    */
-  outcome: 'b' | 'c' | 'expires' | 'reads'
+  outcome: 'b' | 'c' | 'expires' | 'reads' | 'lock'
   dependsOn: 'shared data' | 'order'
   /** What the spec changes. */
   what: string
@@ -722,17 +723,9 @@ export const SHARED_STATE: SharedState[] = [
     spec: `${T}/brewery/task-board-hide-shifts.spec.ts`,
     outcome: 'b',
     dependsOn: 'shared data',
-    what: "Hide shifts in brewer1's and the Taproom tablet's board settings",
+    what: "Hide shifts in the Taproom tablet's board settings (brewer1's is the worker's own copy since D71)",
     restore: 'resetBoardSettingsAroundEach()',
-    source: 'D45, D58',
-  },
-  {
-    spec: `${T}/tasks/task-board-linked.spec.ts`,
-    outcome: 'b',
-    dependsOn: 'shared data',
-    what: "brewer1's Show planned batches",
-    restore: 'afterEach puts it back on',
-    source: 'D49',
+    source: 'D45, D58; D71 Stop 3',
   },
   {
     spec: `${T}/recipes/brands-settings.spec.ts`,
@@ -778,9 +771,9 @@ export const SHARED_STATE: SharedState[] = [
     spec: `${T}/ui/task-board-ui.spec.ts`,
     outcome: 'c',
     dependsOn: 'shared data',
-    what: "the Daily card's ticks today and yesterday; breweryMgr's color mode",
-    restore: 'serial group; afterEach and afterAll put them back',
-    source: 'D43',
+    what: "the Daily card's ticks today and yesterday (breweryMgr's color mode is the worker's own copy's since D71)",
+    restore: "serial group; afterEach and afterAll put them back (the seed's ticks as the original people, apiAsOriginal)",
+    source: 'D43; D71 Stop 3',
   },
   {
     spec: `${T}/ui/theme.spec.ts`,
@@ -798,29 +791,24 @@ export const SHARED_STATE: SharedState[] = [
     restore: 'none: no API resets it; the count runs out after 10 minutes',
     source: 'D37; D70 Stop 3 and 4',
   },
+  // D71 Stop 3 resolved and removed: d49-task-list (brewer1's Show planned batches: the worker's
+  // copy), task-board-linked (the same), batches P36–P39 (the suggestion against the check-off
+  // preview the prompt used), d49-pencilled P131 (the chip against the schedule the page drew).
   {
-    spec: `${T}/production/d49-task-list.spec.ts`,
-    outcome: 'b',
-    dependsOn: 'shared data',
-    what: "\"the Task list follows Show planned batches\" turns brewer1's Show planned batches off: another worker's brewer1 test sees no planned-batch tasks meanwhile",
-    restore: "the test's finally turns it back on",
-    source: 'D49; #6262 Part E',
+    spec: `${T}/production/tanks.spec.ts`,
+    outcome: 'lock',
+    dependsOn: 'order',
+    what: 'P2 reorders the active tanks (a reorder saves the whole list, so two at once undo each other); its tank is first until it retires it',
+    restore: "withTankOrderLock() with followups-4650 item 10; the test retires its tank inside the lock (no order snapshot put back: it moves only its own tank). A save refused as stale (invalid_order) is retried from a fresh page",
+    source: 'D71 Stop 3',
   },
   {
-    spec: `${T}/production/batches.spec.ts`,
-    outcome: 'reads',
-    dependsOn: 'shared data',
-    what: "P36–P39: the brew-day number suggestion is the API's next_batch_number, over every batch; another worker's brew day (yeast.ts brews plain numbers) changes it. The check takes the value read just before or just after (D70 Stop 5), so two changes in that window still fail it",
-    restore: 'nothing to put back',
-    source: '#6262 Part E; D70 Stop 5',
-  },
-  {
-    spec: `${T}/production/d49-pencilled.spec.ts`,
-    outcome: 'reads',
-    dependsOn: 'shared data',
-    what: "P131: the Flags chip's count against the API's count of every un-muted flag; another worker's batch adds or removes flags between the page's fetch and the spec's read (D70 Stop 5 collision check failed it)",
-    restore: 'nothing to put back',
-    source: 'D70 Stop 5',
+    spec: `${T}/production/followups-4650.spec.ts`,
+    outcome: 'lock',
+    dependsOn: 'order',
+    what: 'item 10 moves its tank up one with the keyboard (a reorder saves the whole list)',
+    restore: 'withTankOrderLock() with tanks.spec P2; retires its tank inside the lock; a stale save is retried',
+    source: 'D71 Stop 3',
   },
 ]
 

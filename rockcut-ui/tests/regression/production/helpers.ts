@@ -1,4 +1,7 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { addDays, apiAs, denverToday, tempTag } from '../scheduler/helpers'
 
 // Shared helpers for the D46 production setup specs. Every row a spec makes
@@ -62,14 +65,84 @@ export async function addOutage(tankId: number, starts_on: string, ends_on: stri
   return ok<{ id: number }>(await (await apiAs('brewer1')).post(`${P}/tanks/${tankId}/outages`, { data: { starts_on, ends_on, reason } }), 201)
 }
 
+const TANK_ORDER_LOCK = path.join(tmpdir(), 'rockcut-e2e-tank-order.lock')
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * D71: the tests that reorder tanks (tanks.spec P2, followups-4650 item 10)
+ * take turns, across workers. A reorder saves the page's whole list, so two at
+ * once would undo each other's move. A lock directory, removed when `fn` ends;
+ * one left by a worker that died is taken over.
+ */
+export async function withTankOrderLock<T>(fn: () => Promise<T>): Promise<T> {
+  const pidFile = path.join(TANK_ORDER_LOCK, 'pid')
+  for (;;) {
+    try {
+      mkdirSync(TANK_ORDER_LOCK)
+      writeFileSync(pidFile, String(process.pid))
+      break
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+      let holder = 0
+      try {
+        holder = Number(readFileSync(pidFile, 'utf8'))
+      } catch {
+        // Just made; its pid is on the way.
+      }
+      if (holder && !alive(holder)) rmSync(TANK_ORDER_LOCK, { recursive: true, force: true })
+      else await new Promise((r) => setTimeout(r, 200))
+    }
+  }
+  try {
+    return await fn()
+  } finally {
+    rmSync(TANK_ORDER_LOCK, { recursive: true, force: true })
+  }
+}
+
+/**
+ * D71: `act` loads the Tanks page and reorders on it. The API takes a new
+ * order only as exactly the active tanks (`invalid_order` otherwise), and other
+ * workers add and retire `[TEST-TEMP]` tanks meanwhile, so a save refused that
+ * way is tried again from a fresh page (up to 3 times). Any other answer fails.
+ */
+export async function tankReorder(page: Page, act: () => Promise<void>): Promise<{ sent: number[]; saved: number[] }> {
+  for (let attempt = 1; ; attempt++) {
+    const saved = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/tanks/reorder'))
+    await act()
+    const res = await saved
+    if (res.ok()) {
+      const active = ((await res.json()).data as { id: number; retired_at: string | null }[]).filter((t) => !t.retired_at)
+      return { sent: (res.request().postDataJSON() as { ids: number[] }).ids, saved: active.map((t) => t.id) }
+    }
+    const stale = res.status() === 422 && (await res.json()).error === 'invalid_order'
+    expect(stale && attempt < 3, `reorder returned ${res.status()}`).toBe(true)
+  }
+}
+
 /** Retire tanks a spec made (and put the active order back if given). */
 export async function retireTanks(ids: number[], order?: number[]) {
   const api = await apiAs('brewer1')
   for (const id of ids) await succeeds(api.delete(`${P}/tanks/${id}`), `retire tank ${id}`)
   if (order) {
-    const active = await activeTankIds()
-    const kept = order.filter((id) => active.includes(id))
-    await succeeds(api.post(`${P}/tanks/reorder`, { data: { ids: [...kept, ...active.filter((id) => !kept.includes(id))] } }), 'put the tank order back')
+    // D71: another worker can add or retire a tank between the read and the
+    // reorder (`invalid_order`, 422); read again and retry.
+    for (let attempt = 1; ; attempt++) {
+      const active = await activeTankIds()
+      const kept = order.filter((id) => active.includes(id))
+      const res = await api.post(`${P}/tanks/reorder`, { data: { ids: [...kept, ...active.filter((id) => !kept.includes(id))] } })
+      if (res.ok()) break
+      if (attempt < 5 && res.status() === 422 && (await res.json()).error === 'invalid_order') continue
+      throw new Error(`Cleanup: put the tank order back returned ${res.status()} ${await res.text()}`)
+    }
   }
 }
 
