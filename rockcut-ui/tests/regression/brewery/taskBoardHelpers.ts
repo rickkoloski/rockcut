@@ -1,11 +1,11 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
-import { addDays, apiAs, denverToday, denverUtc, tempTag } from '../scheduler/helpers'
+import { addDays, apiAs, apiAsOriginal, denverToday, denverUtc, tempTag } from '../scheduler/helpers'
 
 // Shared helpers for the D38 task board specs (tests/regression/brewery/task-board-*.spec.ts).
 // They run in their own one-worker project (playwright.config.ts): "Move all to
 // today" moves every open past task, so two board specs mustn't overlap.
 
-export { addDays, apiAs, denverToday, denverUtc, tempTag }
+export { addDays, apiAs, apiAsOriginal, denverToday, denverUtc, tempTag }
 
 export interface ApiTask {
   id: number

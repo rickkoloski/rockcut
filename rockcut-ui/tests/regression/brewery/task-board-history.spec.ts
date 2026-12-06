@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaName } from '../../config/test-env'
 import {
   addDays,
   apiAs,
@@ -83,10 +83,10 @@ test('S10: History lists added, assigned, completed, uncompleted, moved and dele
     `Moved ${title} from ${day} to Future`,
     `Marked ${title} not done (was done ${day})`,
     `Completed ${title}`,
-    `Assigned Jake Brewer to ${title}`,
+    `Assigned ${personaName('brewer1')} to ${title}`,
     `Added ${title} to ${day}`,
   ])
-  for (const [, who] of rows) expect(who).toMatch(meta('Jake Brewer', today))
+  for (const [, who] of rows) expect(who).toMatch(meta(personaName('brewer1'), today))
 })
 
 test('S10: a finished-elsewhere completion and Daily ticks read in words', async ({ page }) => {

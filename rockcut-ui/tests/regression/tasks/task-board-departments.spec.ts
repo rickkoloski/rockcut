@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { authFile, type PersonaKey } from '../../config/test-env'
+import { authFile, type PersonaKey, personaName } from '../../config/test-env'
 import { addDays, apiAs, denverToday, denverUtc, setBoardCheck, tempTag, userId } from '../brewery/taskBoardHelpers'
 import { apiWith, contextWith, createTempPerson, retireTempPerson, signIn, type TempPerson } from '../auth/helpers'
 import { openUser } from '../taproom/helpers'
@@ -159,7 +159,7 @@ test.describe('bartender1 (Taproom only)', () => {
     const api = await apiAs('bartender1')
     const res = await api.post('/api/boards/bar/tasks', { data: { title: tempTag('S105'), due_on: denverToday(), assignee_id: brewer1 } })
     expect(res.status()).toBe(422)
-    expect((await res.json()).errors.assignee_ids).toEqual(['Jake Brewer must be a Taproom member'])
+    expect((await res.json()).errors.assignee_ids).toEqual([`${personaName('brewer1')} must be a Taproom member`])
   })
 })
 

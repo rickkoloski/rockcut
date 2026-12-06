@@ -182,6 +182,16 @@ export function resolvePersona(key: PersonaKey): PersonaKey {
 /** D71: the name the UI shows for `key` in this spec (`Jake Brewer`, or `Jake Brewer W1` in a copying project). */
 export const personaName = (key: PersonaKey) => personas[resolvePersona(key)].name
 
+/**
+ * D71: the initials the board and the Gantt show for `key` in this spec, by the
+ * app's rule (`initials()` in src/lib/tasks.ts: first and last word): `JB`, or
+ * `JW` for `Jake Brewer W1`.
+ */
+export function personaInitials(key: PersonaKey): string {
+  const parts = personaName(key).trim().split(/\s+/)
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase()
+}
+
 /** D71: the email of `key` in this spec, resolved as `personaName`. */
 export const personaEmail = (key: PersonaKey) => personas[resolvePersona(key)].email
 

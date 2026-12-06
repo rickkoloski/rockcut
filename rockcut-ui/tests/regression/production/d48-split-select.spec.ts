@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaName } from '../../config/test-env'
 import { apiAs } from './helpers'
 import { addDays, batchOf, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
@@ -183,8 +183,8 @@ test('P85, P86, P88: Ctrl-click selects, the drag moves them together; Assign to
   // P86: four ramp steps → Assign to Riley Wort.
   for (const n of ['Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°']) await dot(n).click({ modifiers: ['ControlOrMeta'] })
   await page.getByTestId('gantt-selection-assign').click()
-  await page.getByRole('menuitem', { name: 'Riley Wort' }).click()
-  await expect(snack(page)).toHaveText('4 steps assigned to Riley Wort.')
+  await page.getByRole('menuitem', { name: personaName('brewer2'), exact: true }).click()
+  await expect(snack(page)).toHaveText(`4 steps assigned to ${personaName('brewer2')}.`)
   const assigned = await batchOf(b.id)
   for (const n of ['Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°']) expect(stepOf(assigned, n).assignee_id).not.toBeNull()
   await page.getByTestId('gantt-selection-done').click()
@@ -254,7 +254,7 @@ test('P115, P114, P117: Mark dirty, a fill flags it; Mark clean with a note clea
   await expect(marker).toHaveAttribute('data-state', 'clean')
   await marker.hover()
   // By its text: the pointer may pass over a bar on its way and leave that tooltip open too.
-  await expect(page.getByRole('tooltip').filter({ hasText: /^Marked clean/ })).toHaveText(/^Marked clean & sanitized by Jake Brewer · .* · “Hosed and sanitized after the gasket job”$/)
+  await expect(page.getByRole('tooltip').filter({ hasText: /^Marked clean/ })).toHaveText(new RegExp(`^Marked clean & sanitized by ${personaName('brewer1')} · .* · “Hosed and sanitized after the gasket job”$`))
 
   // P117: Remove it from History: back to dirty; Undo brings it back.
   await page.getByTestId(`gantt-tank-menu-${tank.id}`).click()

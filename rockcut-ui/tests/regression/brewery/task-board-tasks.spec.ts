@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaInitials } from '../../config/test-env'
 import {
   addDays,
   apiAs,
@@ -79,7 +79,7 @@ test.describe('as brewer2', () => {
     await saveDialog(page).click()
     await saved
     await page.reload()
-    await expect(page.getByTestId(`task-assignee-${task.id}:${today}`)).toHaveText('JB')
+    await expect(page.getByTestId(`task-assignee-${task.id}:${today}`)).toHaveText(personaInitials('brewer1'))
 
     // brewer2's My tasks doesn't show it.
     await pickSetting(page, 'board-settings', 'board-filter', 'mine')

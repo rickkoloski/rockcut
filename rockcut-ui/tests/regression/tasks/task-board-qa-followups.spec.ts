@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaName } from '../../config/test-env'
 import { addDays, apiAs, card, cleanupTasks, denverToday, openBoard, tempTag, userId } from '../brewery/taskBoardHelpers'
 
 // D53 Part 2 stage 7 (spec §4.8), the task-board follow-ups the UI shows:
@@ -64,7 +64,7 @@ test('gap 4: History names everyone a following edit took off later occurrences'
   await mgrPage.getByTestId('board-settings').click()
   await mgrPage.getByTestId('board-menu-history').click()
   const entry = mgrPage.locator('[data-testid^="history-text-"]').first()
-  await expect(entry).toContainText('removed Riley Wort, Morgan Mash')
+  await expect(entry).toContainText(`removed ${personaName('brewer2')}, ${personaName('breweryMgr')}`)
   await expect(entry).toContainText('(this and following)')
   await mgrPage.close()
 })

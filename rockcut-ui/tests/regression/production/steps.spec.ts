@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaName, personaInitials } from '../../config/test-env'
 import { addDays, batchOf, dragBy, Made, openGantt, said, schedule, snack, stepOf, today, type SBatch } from './schedule'
 import { resetGanttView } from './d56'
 
@@ -133,7 +133,7 @@ test('P41–P44: add to the name, a temperature, an assignee (initials), notes',
   await dot(page, pdh.id).click()
   await page.getByTestId('step-detail').fill('#2')
   await page.getByTestId('step-assignee').click()
-  await page.getByRole('option', { name: 'Riley Wort' }).click()
+  await page.getByRole('option', { name: personaName('brewer2'), exact: true }).click()
   await page.getByTestId('step-notes').fill('Watch the glycol on FV4')
   await page.getByTestId('step-dialog-save').click()
   await expect(page.getByTestId('step-dialog')).toBeHidden()
@@ -147,12 +147,12 @@ test('P41–P44: add to the name, a temperature, an assignee (initials), notes',
   const after = await batchOf(b.id)
   expect(after.steps.find((s) => s.id === pdh.id)).toMatchObject({ name: 'PDH - #2', notes: 'Watch the glycol on FV4' })
   expect(after.steps.find((s) => s.id === st.id)!.name).toBe('Set temp - 52°')
-  await expect(dot(page, pdh.id)).toHaveAttribute('aria-label', /^PDH - #2 · .* · Riley Wort · Watch the glycol on FV4$/)
-  await expect(page.getByTestId(`gantt-initials-${pdh.id}`)).toHaveText('RW')
+  await expect(dot(page, pdh.id)).toHaveAttribute('aria-label', new RegExp(`^PDH - #2 · .* · ${personaName('brewer2')} · Watch the glycol on FV4$`))
+  await expect(page.getByTestId(`gantt-initials-${pdh.id}`)).toHaveText(personaInitials('brewer2'))
   await expect(dot(page, st.id)).toHaveAttribute('aria-label', /^Set temp - 52° ·/)
   // Expanded: the step's line shows its name and initials.
   await page.getByTestId(`gantt-caret-${b.vessels[0].tank_id}`).click()
-  await expect(page.getByTestId(`gantt-diamond-${pdh.id}`)).toContainText('PDH - #2 · RW')
+  await expect(page.getByTestId(`gantt-diamond-${pdh.id}`)).toContainText(`PDH - #2 · ${personaInitials('brewer2')}`)
   await page.getByTestId(`gantt-caret-${b.vessels[0].tank_id}`).click()
 })
 

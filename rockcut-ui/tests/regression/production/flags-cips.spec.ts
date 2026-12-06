@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaName } from '../../config/test-env'
 import { apiAs, succeeds } from './helpers'
 import { addDays, addProcess, batchOf, dragBy, Made, openGantt, saying, schedule, snack, stepOf, today, undo } from './schedule'
 
@@ -52,7 +52,7 @@ test('P55–P57: sign off "No tank assigned" with a note; moving the batch reope
   await expect(row).toContainText(saying`${b} has no tank and fills`)
   await row.getByTestId('flag-note').fill('Tank decided on brew morning.')
   await row.getByTestId('flag-ok').click()
-  await expect(row.getByTestId('flag-signed-by')).toHaveText(/^Signed off by Jake Brewer · .* · “Tank decided on brew morning\.”$/)
+  await expect(row.getByTestId('flag-signed-by')).toHaveText(new RegExp(`^Signed off by ${personaName('brewer1')} · .* · “Tank decided on brew morning\\.”$`))
   await page.getByTestId('flags-close').click()
   const signed = Number((chipBefore!.match(/(\d+) signed off/) ?? [0, 0])[1]) + 1
   await expect(page.getByTestId('gantt-flags')).toContainText(`${signed} signed off`)
@@ -64,7 +64,7 @@ test('P55–P57: sign off "No tank assigned" with a note; moving the batch reope
   await expect(page.getByTestId('move-prompt')).toBeHidden()
   await expect(page.getByTestId(`gantt-badge-${b.id}-0`)).toHaveText('!')
   await page.getByTestId('gantt-flags').click()
-  await expect(row.getByTestId('flag-was-signed')).toHaveText('Was signed off by Jake Brewer, but something changed since.')
+  await expect(row.getByTestId('flag-was-signed')).toHaveText(`Was signed off by ${personaName('brewer1')}, but something changed since.`)
 
   // P57: signed off again, then Remove sign-off: open again.
   await row.getByTestId('flag-ok').click()

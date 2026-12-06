@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test'
-import { authFile, type PersonaKey } from '../../config/test-env'
+import { authFile, authFileOf, type PersonaKey } from '../../config/test-env'
 import { activeProfile } from '../../config/targets'
 import { localInputToUtc } from '../../../src/lib/datetime'
 
@@ -13,20 +13,36 @@ export const API_TIMEOUT_MS = 20_000
 // context per call left an open connection behind each time; on DEV, fresh
 // connections then intermittently hung before reaching the app. Never dispose
 // a client returned by apiAs().
-const clients = new Map<PersonaKey, Promise<APIRequestContext>>()
+// D71: keyed by the storageState file, so a worker copy and its original never share a client.
+const clients = new Map<string, Promise<APIRequestContext>>()
 
-/** An API client acting as `persona`, using the token the auth setup already minted. */
+/**
+ * An API client acting as `persona`, using the token the auth setup already minted.
+ * D71: in a copying project, brewer1 / brewer2 / breweryMgr are the worker's copy (`authFile`).
+ */
 export function apiAs(persona: PersonaKey): Promise<APIRequestContext> {
-  let client = clients.get(persona)
+  return clientFor(authFile(persona))
+}
+
+/**
+ * D71: exactly `persona`, never the worker's copy: only to put back something the
+ * seed's own person did (a seeded tick, say), so the seed's "who" stays the same.
+ */
+export function apiAsOriginal(persona: PersonaKey): Promise<APIRequestContext> {
+  return clientFor(authFileOf(persona))
+}
+
+function clientFor(file: string): Promise<APIRequestContext> {
+  let client = clients.get(file)
   if (!client) {
-    const state = JSON.parse(readFileSync(authFile(persona), 'utf8'))
+    const state = JSON.parse(readFileSync(file, 'utf8'))
     const token = state.origins[0].localStorage.find((e: { name: string }) => e.name === 'rockcut_token').value
     client = request.newContext({
       baseURL: activeProfile().apiUrl,
       extraHTTPHeaders: { Authorization: `Bearer ${token}` },
       timeout: API_TIMEOUT_MS,
     })
-    clients.set(persona, client)
+    clients.set(file, client)
   }
   return client
 }

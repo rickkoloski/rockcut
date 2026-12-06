@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaName, personaInitials } from '../../config/test-env'
 import {
   addDays,
   apiAs,
@@ -66,7 +66,7 @@ test.describe('as brewer1', () => {
     await openEdit(page, task.id, day)
     await expect(page.getByTestId('task-assignee-select')).toHaveText('Anyone')
     await toggleAssignees(page, [brewer2, floater])
-    await expect(page.getByTestId(`task-assignee-chip-${brewer2}`)).toHaveText('Riley Wort')
+    await expect(page.getByTestId(`task-assignee-chip-${brewer2}`)).toHaveText(personaName('brewer2'))
     await expect(page.getByTestId(`task-assignee-chip-${floater}`)).toHaveText('Jordan Float')
 
     const saved = boardWrite(page, new RegExp(`^/api/boards/brewery/tasks/${task.id}$`), 'PATCH')
@@ -74,7 +74,7 @@ test.describe('as brewer1', () => {
     expect((await saved).request().postDataJSON()).toEqual({ assignee_ids: [brewer2, floater] })
 
     await page.reload()
-    await expect(page.getByTestId(`task-assignee-${task.id}:${day}`)).toHaveText('RW')
+    await expect(page.getByTestId(`task-assignee-${task.id}:${day}`)).toHaveText(personaInitials('brewer2'))
     await expect(page.getByTestId(`task-assignee-${task.id}:${day}-1`)).toHaveText('JF')
     const after = await cardOn(api, task.id, day)
     expect(ids(after)).toEqual([brewer2, floater])
@@ -104,7 +104,7 @@ test.describe('as brewer1', () => {
 
     await openBoard(page)
     const key = `${task.id}:${day}`
-    await expect(page.getByTestId(`task-assignee-${key}`)).toHaveText('JB')
+    await expect(page.getByTestId(`task-assignee-${key}`)).toHaveText(personaInitials('brewer1'))
     await expect(page.getByTestId(`task-assignee-${key}-2`)).toHaveText('JF')
     await expect(page.getByTestId(`task-assignee-${key}-3`)).toHaveCount(0)
     await expect(page.getByTestId(`task-assignee-more-${key}`)).toHaveText('+1')
@@ -114,7 +114,7 @@ test.describe('as brewer1', () => {
     expect(words.width).toBeGreaterThan(whole.width * 0.5)
     expect(more.x + more.width).toBeLessThanOrEqual(whole.x + whole.width)
     await page.getByTestId(`task-assignees-${key}`).hover()
-    await expect(page.getByRole('tooltip')).toHaveText('Jake Brewer, Riley Wort, Jordan Float, Morgan Mash')
+    await expect(page.getByRole('tooltip')).toHaveText(`${personaName('brewer1')}, ${personaName('brewer2')}, Jordan Float, ${personaName('breweryMgr')}`)
   })
 
   test('the menu names everyone; emptying the list is unassigned', async ({ page }) => {
@@ -126,7 +126,7 @@ test.describe('as brewer1', () => {
 
     await openBoard(page)
     await card(page, task.id, day).getByTestId(`task-title-${task.id}:${day}`).click()
-    await expect(page.getByTestId('task-menu-header')).toContainText('Jake Brewer, Riley Wort')
+    await expect(page.getByTestId('task-menu-header')).toContainText(`${personaName('brewer1')}, ${personaName('brewer2')}`)
     await page.getByTestId('task-menu-edit').click()
 
     // "Anyone" clears everybody and closes the list.
@@ -357,7 +357,7 @@ test.describe('as breweryMgr', () => {
     await settingsItem(page, 'board-settings', 'board-menu-history')
     const rows = page.getByTestId('history-list').locator(`li[data-task-id="${task.id}"]`)
     await expect(rows.nth(0)).toContainText(`Removed Jordan Float from ${title}`)
-    await expect(rows.nth(1)).toContainText(`Assigned Riley Wort, Jordan Float to ${title}`)
+    await expect(rows.nth(1)).toContainText(`Assigned ${personaName('brewer2')}, Jordan Float to ${title}`)
   })
 
   test('S220: a linked task keeps its single picker and one person; two through the API → 422', async ({ page }) => {
@@ -390,7 +390,7 @@ test.describe('as breweryMgr', () => {
       await expect(dialog).toBeHidden()
 
       await page.reload()
-      await expect(page.getByTestId(`task-assignee-${c.id}:${c.due_on}`)).toHaveText('RW')
+      await expect(page.getByTestId(`task-assignee-${c.id}:${c.due_on}`)).toHaveText(personaInitials('brewer2'))
       expect((await batchOf(b.id)).steps.find((s) => s.id === fdh.id)!.assignee_id).toBe(brewer2)
       expect(ids((await getBoard(api, c.due_on!, c.due_on!)).days[0].cards.find((x) => x.id === c.id)!)).toEqual([brewer2])
     } finally {
@@ -503,8 +503,8 @@ test.describe('the brewhouse tablet', () => {
     await expect(page.getByTestId('task-dialog')).toHaveCount(0)
 
     await page.reload()
-    await expect(page.getByTestId(`task-assignee-${task.id}:${day}`)).toHaveText('JB')
-    await expect(page.getByTestId(`task-assignee-${task.id}:${day}-1`)).toHaveText('RW')
+    await expect(page.getByTestId(`task-assignee-${task.id}:${day}`)).toHaveText(personaInitials('brewer1'))
+    await expect(page.getByTestId(`task-assignee-${task.id}:${day}-1`)).toHaveText(personaInitials('brewer2'))
     expect(ids(await cardOn(mgr, task.id, day))).toEqual([brewer1, brewer2])
 
     const res = await mgr.get('/api/boards/brewery/tasks/history', { params: { task_id: task.id } })
@@ -533,7 +533,7 @@ test.describe('at phone width', () => {
     await page.goto('/brewery')
     const chips = page.getByTestId(`todays-task-people-${task.id}`)
     await expect(chips.locator('[data-testid^="todays-task-person-"]')).toHaveCount(4)
-    await expect(page.getByTestId(`todays-task-person-${task.id}-${people[0]}`)).toHaveText('JB')
+    await expect(page.getByTestId(`todays-task-person-${task.id}-${people[0]}`)).toHaveText(personaInitials('brewer1'))
     // First browser run: the chips took the row and split around a title squeezed to 8 lines.
     const row = (await page.getByTestId(`todays-task-person-${task.id}-${people[0]}`).boundingBox())!
     const last = (await page.getByTestId(`todays-task-person-${task.id}-${people[3]}`).boundingBox())!
