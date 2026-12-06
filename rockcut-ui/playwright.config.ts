@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { activeProfile } from './tests/config/targets'
+import { COPYING_PROJECTS } from './tests/config/test-env'
 
 // Local secrets for login-flow specs (gitignored): SEED_PASSWORD=...
 if (existsSync('.env.test.local')) {
@@ -44,18 +45,21 @@ export default defineConfig({
     },
     // One worker, after `production` (D38, D49; tests/impact.ts).
     // Runner: stage 2, after `production` in stage 1 (scripts/e2e.mjs STAGES).
+    // D71: signs in as its worker's copies of brewer1, brewer2 and breweryMgr
+    // (COPYING_PROJECTS, tests/config/test-env.ts).
     {
       name: 'brewery-board',
-      testMatch: /task-board-.*\.spec\.ts/,
+      testMatch: COPYING_PROJECTS['brewery-board'],
       dependencies: ['setup', 'production'],
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
     // One worker: shared lists (D46; tests/impact.ts).
     // Runner: stage 1, lane a (scripts/e2e.mjs STAGES).
+    // D71: signs in as its worker's copies (COPYING_PROJECTS).
     {
       name: 'production',
-      testMatch: /regression\/production\/.*\.spec\.ts/,
+      testMatch: COPYING_PROJECTS.production,
       dependencies: ['setup'],
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
