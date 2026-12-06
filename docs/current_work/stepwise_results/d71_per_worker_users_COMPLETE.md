@@ -2,7 +2,7 @@
 
 **Spec:** `specs/d71_per_worker_test_users_spec.md` · **Plan:** `planning/d71_per_worker_test_users_plan.md`
 **Branch:** `d71-per-worker-users`, from `develop` @ `ee41456`
-**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 built, one open question for the lead)
+**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06)
 
 **Fallback point (#6722 §5):** tag `pre-d71-2026-12-06` → `ee4145697ce8eb414787ec2b5e186f5a77c0e669`.
 DEV snapshot `vs_Z7YonnZYMlkiX85GDbK` (2026-12-06, 5-day retention); a fresh one is taken right before
@@ -27,12 +27,13 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-06 12:37 | local | `245f461` + Stop 1 (committed as `945d703`, `d06f4ed`) | ExUnit (max_cases 16) | `mix test` (full ExUnit, not Playwright) | 3,317 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.5 | 0 | — | Stop 1. D70 ended at 3,310; +7 in `d71_worker_copies_test.exs`. Seed tests alone (`test/rockcut_api/seeds/`): 92 passed. `mix compile --warnings-as-errors` clean. |
 | 2026-12-06 13:06 | local | `dc7c9d9` + name edits (committed as `824ee1c`) | 1 (config) | `production` only, `--no-deps`, copies on (W1) | 218 | 0 | 0 | 0 | 18.3 | 0 | — | Stop 2 U4 run. All green with the copies. |
-| 2026-12-06 13:25 | local | same | 1 (config) | `brewery-board` only, `--no-deps`, copies on (W1) | 222 | 11 | 0 | 0 | 22.6 | 0 | — | Stop 2 U4 run. 2 initials (`JW` for `Jake Brewer W1`): fixed. 9 can't pick a copy in the assignee picker (roster excludes `schedulable: false`): **open, see "Stop 2: people lists"**. |
+| 2026-12-06 13:25 | local | same | 1 (config) | `brewery-board` only, `--no-deps`, copies on (W1) | 222 | 11 | 0 | 0 | 22.6 | 0 | — | Stop 2 U4 run. 2 initials (`JW` for `Jake Brewer W1`): fixed. 9 can't pick a copy in the assignee picker (roster excludes `schedulable: false`): fixed by Matt's choice A, 14:03 row. |
 | 2026-12-06 13:46 | local | `824ee1c` | 1 | `brewery-board`: multi-assignee :98, :523 and `ui/task-board-ui.spec.ts` | 10 | 0 | 0 | 0 | 0.5 | 0 | — | Rerun of the 2 initials failures + the Daily restore change. |
 | 2026-12-06 13:50 | local | `824ee1c` | default (4) | `chromium`: 14 people-list files (below) | 102 | 0 | 0 | 0 (1 skipped: DEV banner) | 2.0 | 0 | — | Copies exist for everyone; nothing to fix. |
 | 2026-12-06 13:52 | local | `824ee1c` | 1 | `timeoff` (whole project: reviewers, notifications) | 27 | 0 | 0 | 0 | 1.6 | 0 | — | breweryMgr copies are Brewery managers; no count changed. |
 | 2026-12-06 13:53 | local | `824ee1c` | 1 | `d58/managers.spec.ts` (every manager lists everyone) | 11 | 0 | 0 | 0 | 0.9 | 0 | — | |
 | 2026-12-06 13:54 | local | `824ee1c` | 1 | `ideas/boards-scenarios.spec.ts` (board people pickers) | 36 | 0 | 0 | 0 | 2.3 | 0 | — | |
+| 2026-12-06 14:03 | local | `71e440b` + picker edits (committed as `8cac88a`) | 1 (config) | `brewery-board`: multi-assignee, recurring, tasks, linked (the 9 picker tests' files) | 68 | 0 | 0 | 0 | 5.9 | 0 | — | Choice A: the 9 pick the original brewer1/brewer2. All 9 pass, and the rest of their files. |
 
 ---
 
@@ -136,13 +137,33 @@ People-list specs outside the two projects, run once with the copies present, al
 `messaging/channel_urls`, `brewery/route_gating`; the `timeoff` project; `d58/managers`;
 `ideas/boards-scenarios`.
 
-**Open (lead): the copies can't be picked in the task boards' assignee picker.** The picker is the
-department's roster (`TaskDialog` `members: RosterEntry[]`; `Accounts.list_roster/1` keeps
-`schedulable == true`), so a `schedulable: false` copy is never an option, the same as `hidden`. Spec U4
-expected them there. 9 `brewery-board` tests time out waiting for `task-assignee-option-<copy id>`:
-multi-assignee :58 (S216), :84, :363 (S220), :488 (S222), :566; recurring :315 (S60/S69/S61), :439 (G1);
-tasks :66 (S7); linked :200 (P96–P98). Not fixed (a product rule, not a name or a count).
+**The assignee picker (resolved, Matt's choice A, spec U4 updated in `71e440b`).** The task boards'
+picker is the department's roster (`TaskDialog` `members: RosterEntry[]`; `Accounts.list_roster/1` keeps
+`schedulable == true`), so a copy is never an option, the same as `hidden`. The tests that pick brewer1 or
+brewer2 there pick the **original** instead: `originalId(key)` (`taskBoardHelpers.ts`, through
+`apiAsOriginal`), `originalName(key)` and `originalInitials(key)` (`test-env.ts`); expected names and
+initials are the original's. Inside the copying projects no other worker signs in as an original, so
+this stays worker-safe at 4 workers.
 
+| Test | Change |
+|---|---|
+| `brewery/task-board-multi-assignee.spec.ts:58` S216 | picks original brewer2; chip `originalName`, initials `originalInitials` |
+| `brewery/task-board-multi-assignee.spec.ts:84` (Add dialog) | picks original brewer1 + brewer2 (was "me", the copy) |
+| `brewery/task-board-multi-assignee.spec.ts:363` S220 | original brewer1/brewer2 (picker, the 422 call, the step's assignee); `originalInitials` |
+| `brewery/task-board-multi-assignee.spec.ts:488` S222 | picks original brewer1 + brewer2; `originalInitials` |
+| `brewery/task-board-multi-assignee.spec.ts:566` (phone, back) | picks original brewer2; the task's starting "me" stays the copy |
+| `brewery/task-board-recurring.spec.ts:315` S60/S69/S61 | picks original brewer2 |
+| `brewery/task-board-recurring.spec.ts:439` G1 | picks original brewer1 (was "me") |
+| `brewery/task-board-tasks.spec.ts:66` S7 | picks original brewer1; its My tasks page (`authFileOf`) and notifications (`apiAsOriginal`) are the original's |
+| `tasks/task-board-linked.spec.ts:200` P96–P98 | picks original brewer2 |
+
+---
+
+## Stop 5 notes
+
+- `TEST_PARALLEL_INDEX` is numbered across the whole Playwright run, not per project, so the lane
+  worker totals must keep every copying worker's index below 4: any child that runs `production` or
+  `brewery-board` gets at most 4 workers in all, counting the other projects it runs beside.
 
 ---
 
