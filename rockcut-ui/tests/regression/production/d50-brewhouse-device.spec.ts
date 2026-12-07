@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { addDays, batchOf, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, batchOf, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, templateId, today, type SBatch } from './schedule'
 import { apiAs } from '../scheduler/helpers'
 import { doneActing, enterCode, firstName, retireCoded, staffWithCode, type Coded } from './device'
 
@@ -115,7 +115,8 @@ test('P106: Tanks, Templates and Phases & steps open read-only', async ({ page }
   await expect(page.getByTestId('setup-read-only')).toBeVisible()
   await expect(page.getByTestId('template-new')).toHaveCount(0)
   await expect(page.locator('[data-testid^="template-duplicate-"], [data-testid^="template-retire-"]')).toHaveCount(0)
-  await page.locator('[data-testid^="template-link-"]').first().click()
+  // D71: a seed template (the first link could be another worker's [TEST-TEMP] one, retired meanwhile).
+  await page.getByTestId(`template-link-${await templateId('[SEED] Standard ale')}`).click()
   await expect(page.getByTestId('template-entries')).toBeVisible()
   await expect(page.getByTestId('setup-read-only')).toBeVisible()
   for (const id of ['template-add-step', 'template-add-marker', 'template-add-ramp', 'template-rename']) await expect(page.getByTestId(id)).toHaveCount(0)

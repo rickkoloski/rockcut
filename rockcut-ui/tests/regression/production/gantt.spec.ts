@@ -3,7 +3,7 @@ import { authFile, type PersonaKey } from '../../config/test-env'
 import { apiAs, tanks } from './helpers'
 import { addDays, addProcess, dayPx, gantt, openGantt, pageSchedules, schedule, today } from './schedule'
 import { pickSetting, settingValue } from '../settingsMenu'
-import { resetGanttView } from './d56'
+import { resetGanttView, resetGanttViewAfter } from './d56'
 
 // D47 §3.6/§3.8 the Gantt as a view: P20, P46–P51, P62–P64, and the Gantt
 // side of P1/P2 (row order). Read-only against the [SEED] schedule (the
@@ -13,7 +13,9 @@ import { resetGanttView } from './d56'
 test.describe('brewer1', () => {
   test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1300 } })
   // D56 decisions 18, 19: the open tanks are on brewer1's account; none left behind.
-  test.afterEach(() => resetGanttView())
+  // D71: and none found either (another test's late save; resetGanttViewAfter).
+  test.beforeEach(() => resetGanttView())
+  test.afterEach(({ page }) => resetGanttViewAfter(page))
 
   test('P20: tank rows in display order then Unassigned; today line; 6 weeks; every status line', { tag: '@smoke' }, async ({ page }) => {
     const drawn = pageSchedules(page)

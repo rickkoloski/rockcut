@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, addProcess, gantt, openGantt, schedule, today } from './schedule'
 import { choiceOptions, pickSetting, settingValue } from '../settingsMenu'
-import { resetGanttView } from './d56'
+import { resetGanttView, resetGanttViewAfter } from './d56'
 
 // D48 Task 0 (§3.6 "Toolbar changes in D48"): Today, the zoom menu, the
 // Collapse all | ● | Expand all switch, Add process ▾ and the compact
@@ -26,7 +26,8 @@ async function pickZoom(page: Page, weeks: number) {
 }
 
 test.beforeEach(() => resetGanttView())
-test.afterEach(() => resetGanttView())
+// D71: after the page's own view saves (resetGanttViewAfter).
+test.afterEach(({ page }) => resetGanttViewAfter(page))
 
 test.describe('brewer1', () => {
   test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1300 } })
