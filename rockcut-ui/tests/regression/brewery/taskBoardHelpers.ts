@@ -316,10 +316,28 @@ export async function touchDrag(page: Page, source: Locator, list: Locator, befo
   await touch('touchStart', [[x, y]])
   await expect(page.locator(LIFTED)).toHaveCount(1)
 
-  // Where the finger goes: the middle of `before`, or just inside the list's bottom edge.
+  // `before`'s layout slot on screen: where it's drawn, less the shift dnd-kit draws it with.
+  // D71 (S73 local, the placeholder settling one below `before`): dnd-kit hit-tests the finger
+  // against each card's slot without its transform (`getTransformAgnosticClientRect`), so a
+  // finger at the middle of where a shifted card is drawn can be over the next card's slot.
+  const slot = async () => {
+    const r = await before!.evaluate((e) => {
+      const card = (e.closest('[aria-roledescription="sortable"]') as HTMLElement | null) ?? (e as HTMLElement)
+      const box = card.getBoundingClientRect()
+      const t = getComputedStyle(card).transform
+      const dy = t && t !== 'none' ? new DOMMatrix(t).m42 : 0
+      return { top: box.top - dy, height: box.height }
+    })
+    return r
+  }
+  // Where the finger goes: the middle of `before`'s slot, or just inside the list's bottom edge.
   const target = async () => {
-    const b = (await (before ?? list).boundingBox())!
-    return before ? b.y + b.height / 2 : b.y + b.height - 4
+    if (before) {
+      const b = await slot()
+      return b.top + b.height / 2
+    }
+    const b = (await list.boundingBox())!
+    return b.y + b.height - 4
   }
   // 1. Bring the target into the middle of the screen. A finger resting near an edge makes
   //    @dnd-kit scroll the page; it rests at the edge toward the target until the target is
@@ -337,14 +355,30 @@ export async function touchDrag(page: Page, source: Locator, list: Locator, befo
     throw new Error(`target at ${Math.round(t)}, still scrolling`)
   }).toPass({ timeout: 20_000, intervals: [100] })
 
-  // 2. Aim at it, reading its box again each time, until the placeholder shows there.
-  //    Onto `before` from just below it, so the placeholder slides in front of it (from
-  //    above it would go after); with no `before`, into the list's bottom edge (it goes last).
+  // 2. Aim, reading the boxes again each time, until the placeholder shows there. With no
+  //    `before`, into the list's bottom edge (it goes last). With `before`: within a list the
+  //    lifted card takes the place of the card under the finger, after it if the lifted card is
+  //    above it now and before it if below (as any sortable list). So the finger goes to
+  //    `before`'s slot when the lifted card is below it, else to the slot of the card just
+  //    before `before` (the lifted card's own, if it's already there). D71 (S73 local): the
+  //    finger crossing the list on its way in can put the lifted card above `before`; aiming
+  //    at `before` then moved it past.
   await expect(async () => {
     if (before) {
-      const b = (await before.boundingBox())!
-      await slide(b.y + b.height + 12, 4)
-      await slide(await target(), 4)
+      const aim = await list.evaluate((el, beforeEl) => {
+        const items = Array.from(el.querySelectorAll<HTMLElement>('[aria-roledescription="sortable"]'))
+        const a = items.findIndex((e) => e.getAttribute('aria-pressed') === 'true')
+        const t = items.findIndex((e) => e.contains(beforeEl))
+        if (a < 0 || t < 0) return null
+        const card = a > t ? items[t] : items[t - 1]
+        // Its slot: where it's drawn, less the shift dnd-kit draws it with (see `slot`).
+        const r = card.getBoundingClientRect()
+        const cs = getComputedStyle(card).transform
+        const dy = cs && cs !== 'none' ? new DOMMatrix(cs).m42 : 0
+        return r.top - dy + r.height / 2
+      }, await before.elementHandle())
+      // Not in this list yet: head for `before`'s slot, which takes it in.
+      await slide(aim ?? (await target()), 4)
     } else {
       await slide(await target(), 4)
     }
