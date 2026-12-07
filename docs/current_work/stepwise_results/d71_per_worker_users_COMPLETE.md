@@ -63,6 +63,9 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 17:51 | local (lead) | `e95ff33` + probe config (temporary) | 4, `--repeat-each=2` | `production` alone (**U5 probe 9**), after a reseed | 435 | 1 | 0 | 0 | 17.2 | 0 | — | Stop 3. The one failure is an **app 500**, not a test: `d50-brewhouse-touch` (:64) got `FunctionClauseError` at `GET /api/production/schedule` (`Date.to_gregorian_days(nil)` in `Flags.overlaps/2`). Investigated below (Found, not fixed). Log: `rockcut-d71-runs/probe910-20261206-1751.log` (~line 335). |
 | 2026-12-06 18:09 | local (lead) | same | 4, `--repeat-each=2` | `production` alone (**U5 probe 10**), after a reseed | 436 | 0 | 0 | 0 | 17.0 | 0 | — | Stop 3. Green. Same log. |
 | 2026-12-06 18:40 | local | P13 moved (committed as below) | 1 | `production-solo` (P13) + `production/lists.spec` | 4 | 0 | 0 | 0 | 0.3 | 0 | — | P13 in its own project; lists.spec without it. `pnpm e2e --dry-run`: stage 4 `recipes 70, d58 47, production-solo 1`. |
+| 2026-12-06 18:30 | local | `f21e3e2` + the new test only (no fix) | ExUnit | `schedule_read_consistency_test.exs` | 1 | 1 | 0 | 0 | 0.0 | 0 | — | The race test without the fix: `FunctionClauseError` in `Date.to_iso_days/1` ← `Flags.overlaps/2` (`flags.ex:117`) ← `Flags.compute/2` (`:70`), probe 9's stack. |
+| 2026-12-06 18:37 | local | + the fix (committed as below) | ExUnit | `schedule_read_consistency_test.exs`; `test/rockcut_api/production/`; the production schedule and device controller tests | 2; 296; 31 | 0 | 0 | 0 | 0.3 | 0 | — | With the fix. |
+| 2026-12-06 18:39 | local | same | ExUnit (max_cases 16) | full `mix test` | 3,319 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.5 | 0 | — | +2 (the new file). `mix compile --warnings-as-errors` clean; `mix format` on the two touched files. |
 
 ---
 
@@ -249,6 +252,39 @@ excludes the folder; `impact.ts` coupling `production-solo-with-production` (any
 it too); `RUNNING.md` stage and project tables. The `steps.spec` `KNOWN_FLAKES` line moved to 52 (the
 audit's two added lines).
 
+## Stop 3: the schedule read in one transaction (Matt, after probe 9; spec note `f21e3e2`)
+
+The one app change in D71 (a fix, not new behavior). Probe 9's 500 at `GET /api/production/schedule`:
+`Schedule.batches/2` read batches, vessels and steps in separate queries outside a transaction, and with
+one SQLite connection (`pool_size` 1 in dev and prod) another request's write could run between two of
+them. A planned batch deleted (`Batches.delete_planned/1`: steps, links, vessels in one commit) after the
+vessels read and before the steps read came back with vessels and no steps; its part had no fill and no
+days, so `start` was nil (`parts.ex:93`), and `Flags.overlaps/2` (`flags.ex:117`) raised
+`FunctionClauseError`. Any change that removes a vessel with its steps in one commit (a transfer
+removed, Undo of a plan or split) had the same shape. A real user could hit it, rarely: a Gantt refetch
+(every minute and on focus; the brewhouse tablet) in the same few milliseconds as someone's delete; that
+request failed until the next refetch; no data harmed.
+
+- **Fix:** `Schedule.load/3` reads everything in one `Repo.transaction/1` (the old body is now
+  `read/3`); its contract is unchanged (`{:ok, sched}`, `{:error, :range_invalid}`). The queries see one
+  moment, and a write waits for the read (about 0.1 to 0.4 s here), as writes already wait for each
+  other on one connection. `Signoffs.muted?/1` reads through `load/3`, so it's covered too.
+- **Test:** `test/rockcut_api/production/schedule_read_consistency_test.exs`. A `:telemetry` handler on
+  the repo's queries starts `Batches.delete_planned/1` in another process right after the
+  `batch_vessels` read and gives it up to 300 ms before the read goes on. Without the fix the delete runs
+  in between and the load raises probe 9's error and stack; with it the delete waits for the read's
+  transaction, and the batch comes back whole (or not at all), with its steps and tank. Plus the range
+  check, unchanged.
+- **Other multi-query reads on the same data, checked, not changed** (no crash on a mid-read delete;
+  at worst one response mixes two moments, gone on the next refetch):
+  - `Tasks.board/5` (the Brewery board, also the Gantt's Task list): tasks, then their production steps
+    by preload. A step deleted in between leaves that task's `production_step` nil for one response;
+    `TaskLink.describe/1` handles nil (the card shows without its step name). Wrapping it would hold the
+    one connection for the whole board read (many queries per board, more for All departments).
+  - `Schedule.batches/2` from the write responses (`render_write/4`, after the write's own
+    transaction) and from `ConditionMarks.parts_in/1`: `production_batch/1` only serializes the lists,
+    and `Parts.emptied?/1` is false for a part with no steps, so no crash.
+
 ## Stop 3: the audit of positions and counts over shared lists (after probe 8)
 
 Every `.first()`, `.last()`, `.nth()`, index, `toHaveCount` and length in `production/*.spec.ts` and the
@@ -282,34 +318,6 @@ rows are gone with the code; the four new prefix locators (`lists` `afterEvery`,
   pointer can sit over another tank's row less than 27 px from where it started: no highlight, and the
   drop stays in the source tank. P32's own scenario (a refetch mid-drag), with a row above changing
   instead of a tank added below. Matt (2026-12-06): kept as a note, no backlog item. D71 changes no product behavior.
-
-- **App: `GET /api/production/schedule` can 500 when a batch is deleted mid-read** (probe 9,
-  `d50-brewhouse-touch` :64). Investigated only; no app change.
-  - **Cause:** `Schedule.batches/2` (`schedule.ex:169`) reads batches, then vessels, then steps as
-    separate queries, outside a transaction. With one SQLite connection (`pool_size` 1 in dev and
-    prod), another request's whole write transaction can run between two of them. If a planned batch is
-    deleted (`Batches.delete_planned/1`: steps, links and vessels go in one commit) after the vessels
-    read and before the steps read, the batch comes back with its vessels and no steps. Its part then
-    has no fill and no days, so `start` is nil (`parts.ex:93`), and `Flags.overlaps/2` sorts every
-    tank's live parts by `Date.to_gregorian_days(start)` (`flags.ex:117`): `FunctionClauseError`.
-    Any batch with a tank is enough; `sort_by` computes every key. The same shape fits any change that
-    removes a vessel with its steps in one commit (removing a transfer, Undo of a split or a plan).
-  - **Reproduced** (ExUnit, a throwaway file, deleted): plan a batch in a tank; a `:telemetry` handler
-    on the repo's queries runs `Batches.delete_planned/1` right after the `batch_vessels` read;
-    `Schedule.load/3` raises the same error with the same stack (`Date.to_iso_days(nil)` ←
-    `Date.to_gregorian_days/1` ← `Flags.overlaps/2` at `flags.ex:117`). Without the interleaving, a
-    batch whose steps are all gone doesn't crash: it isn't selected (the ids come from the steps). So
-    it's the read between two commits, not a stored data state.
-  - **Can a real user hit it?** Yes, rarely: one person loads or refetches the Gantt (every minute,
-    and on focus; the brewhouse tablet sits on it) at the moment another deletes a planned batch,
-    removes a transfer, or undoes a plan or split. The window is a few milliseconds. Effect: that
-    schedule request fails; the Gantt shows its error until the next refetch or a reload. No data is
-    harmed.
-  - **Smallest fix (for Matt):** read the schedule in one transaction: wrap `Schedule.load/3`'s queries
-    in `Repo.transaction/1`. SQLite then gives them one snapshot, and with one connection writes wait
-    for the read (about 0.1 to 0.4 s here), as they already wait for each other. A narrower guard,
-    skipping parts with a nil `start` in `Parts.build/1`, would stop this crash but leave the read
-    mixing two moments.
 
 ## Deviations from Spec
 
