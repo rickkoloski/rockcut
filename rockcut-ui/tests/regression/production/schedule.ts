@@ -325,10 +325,21 @@ export const liftedX = (el: Locator) => el.evaluate((e) => new DOMMatrix(getComp
 /** Drag `el` by whole days (and `dy` pixels) with the mouse, in small steps. */
 export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?: { x?: number }) {
   await el.scrollIntoViewIfNeeded()
-  const box = (await el.boundingBox())!
   const px = await dayPx(page)
-  const x = box.x + (at?.x ?? box.width / 2)
-  const y = box.y + box.height / 2
+  // D71 (probe 11, P55–P57): press only where `el` is the topmost element, its box read
+  // again each time: a dialog's backdrop still fading out, or a refetch that re-laid the
+  // rows (the Unassigned lane stacks every worker's batches), would otherwise take the press.
+  let [x, y] = [0, 0]
+  await expect
+    .poll(async () => {
+      const box = (await el.boundingBox())!
+      ;[x, y] = [box.x + (at?.x ?? box.width / 2), box.y + box.height / 2]
+      return el.evaluate((e, [px, py]) => {
+        const top = document.elementFromPoint(px, py)
+        return !!top && (top === e || e.contains(top))
+      }, [x, y])
+    })
+    .toBe(true)
   await page.mouse.move(x, y)
   await page.mouse.down()
   await page.mouse.move(x + Math.sign(days || 1) * 6, y + Math.sign(dy) * 6, { steps: 3 })
