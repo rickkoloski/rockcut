@@ -54,10 +54,12 @@ test('AA1 path A: owner checks off the Split, breweryMgr a part’s Transfer; th
     await openGantt(page2)
 
     // The owner checks off the Split on its day: the snackbar offers Undo.
+    // D71 (probe 6): the owner's batch dialog stays open meanwhile, which keeps the Undo
+    // snackbar up (`snackAutoHide`: none while a dialog is open). Closed, it hides after
+    // 6 s, and breweryMgr's reload, bar and check-off took 6.5 s at 4 workers.
     await openBatch(page, b)
     await checkOffOnItsDay(page, stepOf(b, 'Split - Transfer'))
     await expect(snack(page)).toHaveText('Split - Transfer done.')
-    await page.getByTestId('batch-dialog-close').click()
 
     // breweryMgr checks off part 2's Transfer, allowed now the Split is done.
     await page2.reload()
@@ -71,6 +73,7 @@ test('AA1 path A: owner checks off the Split, breweryMgr a part’s Transfer; th
     const after = await part2()
     expect([after.status, stepOf(after, 'Transfer').done_on]).toEqual(['fermenting', transfer.due_on])
     expect(stepOf(await batchOf(b.id), 'Split - Transfer').done_on).toBe(splitOn)
+    await page.getByTestId('batch-dialog-close').click()
   } finally {
     await owner.close()
     await manager.close()
