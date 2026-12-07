@@ -56,6 +56,10 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 17:03 | local (lead) | `7c3d259` + probe config (temporary) | 4 | `production` alone (**U5 probe 5**), after a reseed | 218 | 0 | 0 | 0 | 8.4 | 0 | — | Stop 3. Green. Log: `rockcut-d71-runs/probe56-20261206-1703.log`. |
 | 2026-12-06 17:12 | local (lead) | same | 4 | `production` alone (**U5 probe 6**), after a reseed | 217 | 1 | 0 | 0 | 8.8 | 0 | — | Stop 3. `d48-fix-cycle-7` AA1 path A (:32), timeout. Trace: load, not a collision (all its own rows). The owner closed the batch dialog at 12.3 s, so its Undo snackbar hid at 18.3 s (6 s, `snackAutoHide`); breweryMgr's reload (2.3 s), bar (1.8 s) and check-off (1.6 s) in the second browser ended at 18.8 s, and the owner's Undo click waited for a button that had gone. Fixed: the owner's batch dialog stays open until after the Undo (the app keeps an Undo snackbar up while a dialog is open). Same log. |
 | 2026-12-06 17:22 | local | AA1 fix (committed as below) + probe config | 4, `--repeat-each=5` | `production`: d48-fix-cycle-7, batches | 85 | 0 | 0 | 0 | 3.4 | 0 | — | AA1 5/5 beside batches.spec 80/80. |
+| 2026-12-06 17:26 | local (lead) | `632a380` + probe config (temporary) | 4 | `production` alone (**U5 probe 7**), after a reseed | 217 | 1 | 0 | 0 | — | 0 | — | Stop 3. `lists` P11 (:18): the new step type checked as `.last()` of the list; another worker's `[TEST-TEMP] Fining …` was last. Log: `rockcut-d71-runs/probe78-20261206-1726.log`. |
+| 2026-12-06 17:35 | local (lead) | same | 4 | `production` alone (**U5 probe 8**), after a reseed | 217 | 1 | 0 | 0 | — | 0 | — | Stop 3. `gantt` P46 (:62): FV4 already open when the page loaded (DOM snapshots: "Collapse FV4" before the click, "Expand FV4" after), so the click closed it. The worker's brewer1 copy carried FV4 open from an earlier test: a caret click saves at once, and one still on its way when a test ended (d48-toolbar P121 clicks FV4 and ends) can land after that test's afterEach reset; gantt.spec reset only after. Same log. After these two, the lead switched to a systematic audit (below). |
+| 2026-12-06 17:47 | local | audit fixes (committed as below) + probe config | 4 | `production`: gantt, steps, d48-toolbar, d56-gantt, lists, d50-brewhouse-device | 42 | 0 | 0 | 0 | 1.3 | 0 | — | Audit check 1. |
+| 2026-12-06 17:49 | local | same | 4 | same | 42 | 0 | 0 | 0 | 1.4 | 0 | — | Audit check 2. |
 
 ---
 
@@ -229,6 +233,30 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
 
 ---
 
+## Stop 3: the audit of positions and counts over shared lists (after probe 8)
+
+Every `.first()`, `.last()`, `.nth()`, index, `toHaveCount` and length in `production/*.spec.ts` and the
+`production` helpers, read against one question: is the list one that other workers add to or change
+(step types, templates, tanks, phases, batches, Gantt rows, menus of those)?
+
+| Where | Over | Verdict | Change |
+|---|---|---|---|
+| `lists.spec.ts` P11 (`.last()` of step types) | shared | collision (probe 7) | the new type by its id, after every type active before it was added (`afterEvery`) |
+| `lists.spec.ts` new phase (`.last()` of phases) | shared | collision | the same, for phases |
+| `d50-brewhouse-device.spec.ts` P106 (`.first()` template link) | shared (a `[TEST-TEMP]` template can sort first and be retired before the click) | collision | the seed template's own link (`templateId('[SEED] Standard ale')`) |
+| `gantt.spec.ts` P46 (probe 8) | the worker's own view, carried between its tests | collision with the worker's own earlier test | `resetGanttView()` before each test in `gantt.spec` and `steps.spec` (as `d48-toolbar`, `d56-gantt`); every Gantt-view afterEach now `resetGanttViewAfter(page)`: waits for the page's own view saves (`networkidle`) before resetting |
+| `tanks.spec.ts` P1, P2, the Gantt/Set up rows; `gantt.spec` P20, P46 loop, Tanks-order test; `d48-toolbar` P119 | shared | fixed earlier in Stop 3 | (rows above) |
+| `tanks.spec.ts` drag `.first()` rows; `followups-4650` rows | shared, under `withTankOrderLock` | safe | — |
+| `gantt.spec.ts` `.first()` move-all / move-only link | any link on the page (only ever more) | safe | — |
+| `d48-toolbar` `slice(0, 2)` | seeded tanks only (`[TEST-TEMP]` filtered out) | safe | — |
+| `schedule.ts` `snack()` `.last()`; `d48-batch-changes` dialog `.last()`; `d48-split-select`, `d50-links` confirm `.last()`; `templates.spec` entry `.first()`, option `.first()`; `pre-brew` entry `.first()` | the test's own page, dialog, template or batch | safe | — |
+| `d52-gantt` preview counts; `d49-task-list`, `qa-fixes`, `gantt-outages`, `d48-fix-cycle-*` counts | the seed template (never changed) or the test's own rows | safe | — |
+| `helpers.ts` `idOf()` `.first()` | unused by `production` (recipes only) | n/a | — |
+
+`tests/SELECTOR_LOG.md` refreshed (`node scripts/selector-log.mjs`): the fixed `.last()` / `.first()`
+rows are gone with the code; the four new prefix locators (`lists` `afterEvery`, `gantt` P20 and P46,
+`d48-toolbar` P119) marked intentional with a D71 note. `--check`: up to date, 0 unmarked.
+
 ## Found, not fixed
 
 - **Gantt drag: a lane change counts the pointer's travel, not the row under it** (probe 2, P32's trace).
@@ -238,6 +266,14 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
   pointer can sit over another tank's row less than 27 px from where it started: no highlight, and the
   drop stays in the source tank. P32's own scenario (a refetch mid-drag), with a row above changing
   instead of a tank added below. Matt (2026-12-06): kept as a note, no backlog item. D71 changes no product behavior.
+
+- **`lists.spec.ts` P13 renames the built-in Transfer step type** to "Rack" for about a second and back
+  (try/finally). It can't use a row of its own: built-in types are seed-only. Template steps take their
+  type's name live, and a batch step copies it when planned, so in that second another worker's template
+  view shows "Rack", or a batch planned from a Transfer template gets a "Rack" step and its
+  `stepOf(…, 'Transfer')` fails. Not seen in probes 1–8. Options for the lead: leave it (a one-second
+  window); or move P13 to a one-worker spot outside `production`'s run (for example a project of its
+  own, run when `production` isn't).
 
 ## Deviations from Spec
 
