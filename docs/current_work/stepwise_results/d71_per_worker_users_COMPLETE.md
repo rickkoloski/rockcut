@@ -2,7 +2,7 @@
 
 **Spec:** `specs/d71_per_worker_test_users_spec.md` · **Plan:** `planning/d71_per_worker_test_users_plan.md`
 **Branch:** `d71-per-worker-users`, from `develop` @ `ee41456`
-**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06)
+**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06; Stop 3 done 2026-12-06)
 
 **Fallback point (#6722 §5):** tag `pre-d71-2026-12-06` → `ee4145697ce8eb414787ec2b5e186f5a77c0e669`.
 DEV snapshot `vs_Z7YonnZYMlkiX85GDbK` (2026-12-06, 5-day retention); a fresh one is taken right before
@@ -69,6 +69,8 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 18:44 | local (lead) | `88a3f8d` + probe config; API restarted with the schedule-read fix | 4, `--repeat-each=2` | `production` alone (**U5 probe 11**, 217 tests now that P13 moved), after a reseed | 431 | 3 | 0 | 0 | 16.6 | 0 | — | Stop 3. (a) `flags-cips` P55–P57 (:49, at `schedule.ts:337`): the drag never lifted (offset 0): the press missed the no-tank batch's Brew day dot in the shared Unassigned lane (a dialog backdrop still fading out, or a re-stacked lane after a refetch; no trace left, probe 12 cleared `test-results/`). (b) `pre-brew` DEV gap 11 (:221), both repeats: Brew day still on the old day at :245. Apply closes the prompt, then posts the move; the test read the batch on the prompt closing, before the move's answer. More likely now that a write can queue behind other workers' schedule reads (one connection, the read transaction); the test's read, not the app. Log: `rockcut-d71-runs/probe1112-20261206-1844.log`. |
 | 2026-12-06 19:05 | local (lead) | same | 4, `--repeat-each=2` | `production` alone (**U5 probe 12**), after a reseed | 434 | 0 | 0 | 0 | 17.8 | 0 | — | Stop 3. Green. Same log. |
 | 2026-12-06 19:21 | local | probe-11 fixes (committed as below) + probe config | 4, `--repeat-each=3` | `production`: flags-cips, pre-brew and every other `dragBy` user (d47-qa-fixes, d50-fix1, batches, d50-brewhouse-device, steps, d48-split-select, d48-fix-cycle-1) | 228 | 0 | 0 | 0 | 9.2 | 0 | — | Green. |
+| 2026-12-06 (evening) | local (lead) | `3b14acb` + probe config (temporary) | 4, `--repeat-each=2` | `production` alone (**U5 probe 13**), after a reseed | 434 | 0 | 0 | 0 | 17.7 | 0 | — | Stop 3. Green. Traces kept in `rockcut-ui/e2e-results/probe-13/`. |
+| 2026-12-06 (evening) | local (lead) | same | 4, `--repeat-each=2` | `production` alone (**U5 probe 14**), after a reseed | 434 | 0 | 0 | 0 | 18.0 | 0 | — | Stop 3. Green. **U5 met** (probes 12, 13 and 14 green in a row). Probe config deleted after. |
 
 ---
 
@@ -195,6 +197,23 @@ this stays worker-safe at 4 workers.
 ---
 
 ## Stop 3: the global-data collisions (spec 3.3)
+
+**Summary.** `production` alone at 4 workers (U5), 14 probes after a reseed each (the last six with
+`--repeat-each=2`): green three times in a row (probes 12–14, 434 of 434, about 18 min against 1 worker's
+~20). Every probe failure was found from its trace and fixed at the cause, never with a retry or a wait:
+
+- **Global data a test read whole** (spec §3.3): P131, P36–P39, then what the probes turned up: positions,
+  counts and "the new row" over shared lists (tanks, step types, phases, templates, Gantt rows), page
+  assertions checked against a later API read instead of what the page drew (`pageSchedules`), and a
+  systematic audit of every position and count over a shared list (below).
+- **Shared rows a test changed:** the tank order (P2, item 10, P32 under `withTankOrderLock`), the seed's
+  Serving 1 (P52 now on its own tank), the built-in Transfer step type (P13 in `production-solo`).
+- **The worker's own carried state:** the Gantt view left open by a late save (`resetGanttViewAfter`).
+- **Timing at 4 workers:** AA1's Undo window, a move read before its save (gap 11), a press on a
+  moving or covered dot (`dragBy`).
+- **One app fix** (Matt): the schedule read in one transaction (probe 9's 500).
+- `d49-task-list`, P119, P121 and S16 were resolved by the copies (Stop 2). `SHARED_STATE` updated; the
+  candidates for `brewery-board` at 4 workers are in "Stop 5 notes".
 
 | Test | Compared against before | Now |
 |---|---|---|
