@@ -53,6 +53,9 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 16:59 | local | same | 4 | same | 18 | 0 | 0 | 0 | 0.5 | 0 | — | Fix check 2. |
 | 2026-12-06 17:01 | local | P52 on its own tank (committed as below) | 4 | `production`: flags-cips, gantt | 13 | 0 | 0 | 0 | 0.4 | 0 | — | Serving 1 fix check 1 (P52 beside P49–P51). |
 | 2026-12-06 17:02 | local | same | 4 | same | 13 | 0 | 0 | 0 | 0.4 | 0 | — | Serving 1 fix check 2. |
+| 2026-12-06 17:03 | local (lead) | `7c3d259` + probe config (temporary) | 4 | `production` alone (**U5 probe 5**), after a reseed | 218 | 0 | 0 | 0 | 8.4 | 0 | — | Stop 3. Green. Log: `rockcut-d71-runs/probe56-20261206-1703.log`. |
+| 2026-12-06 17:12 | local (lead) | same | 4 | `production` alone (**U5 probe 6**), after a reseed | 217 | 1 | 0 | 0 | 8.8 | 0 | — | Stop 3. `d48-fix-cycle-7` AA1 path A (:32), timeout. Trace: load, not a collision (all its own rows). The owner closed the batch dialog at 12.3 s, so its Undo snackbar hid at 18.3 s (6 s, `snackAutoHide`); breweryMgr's reload (2.3 s), bar (1.8 s) and check-off (1.6 s) in the second browser ended at 18.8 s, and the owner's Undo click waited for a button that had gone. Fixed: the owner's batch dialog stays open until after the Undo (the app keeps an Undo snackbar up while a dialog is open). Same log. |
+| 2026-12-06 17:22 | local | AA1 fix (committed as below) + probe config | 4, `--repeat-each=5` | `production`: d48-fix-cycle-7, batches | 85 | 0 | 0 | 0 | 3.4 | 0 | — | AA1 5/5 beside batches.spec 80/80. |
 
 ---
 
@@ -201,6 +204,7 @@ this stays worker-safe at 4 workers.
 | `gantt.spec.ts` "rows follow the Tanks list order" (sweep) | the rows equal a later Tanks list read | same order over the tanks in both (and at least the seeded ones), Unassigned last |
 | `gantt.spec.ts` P46 (sweep run 1) | Expand all checked over a tank list read earlier | the carets the page shows, looked at again if one goes |
 | `flags-cips.spec.ts` P52 (lead, after probe 4) | a done CIP on the seed's Serving 1, whose line and flag `gantt` P49–P51 check literally at the same time | a `[TEST-TEMP]` serving tank of its own, marked dirty 8 days ago (the same "Empty · dirty N days · no CIP planned" line and `dirty_no_cip` flag, now checked first); same CIP, "Sani 0 days", flag cleared, Undo. Its CIP goes with its tank (`Made`). Sweep: no other `production` test writes a seed tank's state (CIPs, condition marks, outages, edits and retires all target the test's own tanks); P49–P51 now own Serving 1 alone |
+| `d48-fix-cycle-7.spec.ts` AA1 path A (probe 6) | the owner closed the batch dialog, then waited for breweryMgr's steps in a second browser before Undo; the snackbar hides 6 s after the dialog closes | the owner's batch dialog stays open until after the Undo, which keeps the snackbar up (`snackAutoHide`); load, not data: no `test.slow()` (the limit was the 6 s window, not the 30 s test) |
 | `d48-toolbar.spec.ts` P119 (probe 1) | the API's tank list read at the start; its first two tanks | two seeded tanks as the mix; the carets the page shows at each check (retried if one goes meanwhile); "open every tank" repeats until none is closed |
 | `d49-task-list.spec.ts`, `d48-toolbar` P121, `d56-gantt` S16 | — | resolved by the copies (passed in probe 1) |
 
