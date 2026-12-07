@@ -71,6 +71,11 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 19:21 | local | probe-11 fixes (committed as below) + probe config | 4, `--repeat-each=3` | `production`: flags-cips, pre-brew and every other `dragBy` user (d47-qa-fixes, d50-fix1, batches, d50-brewhouse-device, steps, d48-split-select, d48-fix-cycle-1) | 228 | 0 | 0 | 0 | 9.2 | 0 | — | Green. |
 | 2026-12-06 (evening) | local (lead) | `3b14acb` + probe config (temporary) | 4, `--repeat-each=2` | `production` alone (**U5 probe 13**), after a reseed | 434 | 0 | 0 | 0 | 17.7 | 0 | — | Stop 3. Green. Traces kept in `rockcut-ui/e2e-results/probe-13/`. |
 | 2026-12-06 (evening) | local (lead) | same | 4, `--repeat-each=2` | `production` alone (**U5 probe 14**), after a reseed | 434 | 0 | 0 | 0 | 18.0 | 0 | — | Stop 3. Green. **U5 met** (probes 12, 13 and 14 green in a row). Probe config deleted after. |
+| 2026-12-06 20:28 | local | `ac81e0f` + Stop 4 (first version) | 1 (config) | `brewery-board`: task-board-phone × 3; the other drag specs (range, daily, daily-items, recurring, drag, future, linked); `idea-boards`: smoke, scenarios | 66; 68; 47 | 0; 3; 0 | 0 | 0 | 16.0 | 0 | — | Stop 4. S13, S23d, S23e (`mouseDrag` between two tasks): the new `dropSpot` had dropped the "still moving" settle; `mouseDrag` reads `before`'s box once the placeholder is last, so it read a sliding card's box (its DEV S23e hazard). Settle gate put back; the three passed (3 of 3). |
+| 2026-12-07 11:48 | local | `89b1d82` (fresh tokens: the 8-hour ones had run out overnight) | 1 | the same | 66; 71; 42 | 0; 0; 5 | 0 | 0 | 70.3 | 0 | — | The 5 `idea-boards` failures (bartender1 scenarios, 5–16 min each, the board never loaded): **the Mac was asleep** (pmset: repeated sleeps 12:01–12:56, full wake 12:56), not D71 or the API. Rerun at 12:59: 47 of 47, 2.8 min. |
+| 2026-12-07 13:02 | local (lead) | `89b1d82` after a reseed | 1 | S73 (`task-board-phone.spec.ts:549`, by title), `--repeat-each=3` | 2 | 1 | 0 | 0 | 0.6 | 0 | — | U-S73 check 1. The failure: the placeholder settled one below `before` ("3 of 10, with the target card at 2") for the whole 15 s. Log: `rockcut-d71-runs/s73-local-20261207-1302.log`; traces `rockcut-ui/e2e-results/s73-local/`. |
+| 2026-12-07 13:04 | local | + aim at the target's layout slot | 1 | task-board-phone × 5 | 105 | 5 | 0 | 0 | 12.1 | 0 | — | S73 5 of 5 failed, same state. A dump at the failure: the finger crossing today's list on its way in had already put the lifted card just before `before` (DOM order); aiming at `before` then moved it past (in a sortable list the lifted card takes the place of the card under the finger, after it from above). Fixed: aim chosen from the DOM order (below). The rest of this run and my debug runs after it overlapped with my own still-running mouse-drag stage (same worker copy, same board): not counted. |
+| 2026-12-07 13:53 | local | the final `touchDrag` (committed as below), nothing else running | 1 | task-board-phone × 5; the other drag specs; `idea-boards` smoke, scenarios | 110; 69; 47 | 0; 2; 0 | 0 | 0 | 54.4 | 0 | — | S73 5 of 5 in the phone runs. The 2 failures (`daily-items` S28 ×2, 17 min each, the board still loading): **the Mac went to idle sleep on battery** at 14:05:23, between two separately caffeinated runs, and woke at 14:39 (pmset). Rerun at once: `task-board-daily-items` 10 of 10, 52 s. |
 
 ---
 
@@ -245,6 +250,34 @@ this stays worker-safe at 4 workers.
 `SHARED_STATE` (P32 added as `lock` after probe 2): removed d49-task-list, task-board-linked (brewer1's Show planned batches: the worker's copy),
 batches P36–P39 and d49-pencilled P131; task-board-hide-shifts and task-board-ui now name only what's
 still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
+
+## Stop 4: S73 (spec 3.4)
+
+- **Fix 3:** S73 turns its worker's brewer1 copy's Show planned batches off for the test (`PUT
+  /api/me/show_planned_batches` as the copy, put back in `afterEach` through `restores`) and first checks
+  that no planned-batch card (`task-planned-…`) is in the Unfinished card or today's list.
+- **Fix 2, `touchDrag`:** after the long press lifts the card (it waits for the lift, not a time), the
+  finger rests at the screen's edge toward the target, so @dnd-kit scrolls the page, until the target
+  (`before`'s middle, or the list's bottom edge) is between 30% and 70% of the screen; it used to rest
+  until the list's bottom was on screen, which put a `before` near the top on a long list. Then it aims,
+  re-reading the boxes each try, until `dropSpot` says the placeholder is there:
+  - aiming by **layout slots**: dnd-kit hit-tests the finger against each card's slot without its
+    transform (`getTransformAgnosticClientRect`), so a slot is a card's box less the shift it's drawn
+    with;
+  - choosing the card **from the DOM order**: within a list the lifted card takes the place of the card
+    under the finger, after it if the lifted card is above it, before it if below. So the finger goes to
+    `before`'s slot when the lifted card is below it, else to the slot of the card just before `before`
+    (the lifted card's own when it's already there: the finger crossing the list on its way in often
+    puts it there).
+- **`dropSpot`** reads order from the DOM: each card's layout slot (`offsetTop`) plus the shift dnd-kit
+  set for it (its inline `style.transform`, the target value), not boxes measured mid-drag. It still says
+  "still moving" while a card slides: `mouseDrag` reads `before`'s box once the placeholder is last and
+  needs nothing shifting then.
+- **Other drag users:** `touchDrag` is only in `task-board-phone.spec.ts` (S15 ×2, S72, S73, S74);
+  `dropSpot` also serves `mouseDrag` (`task-board-range`, `-daily`, `-daily-items`, `-recurring`,
+  `-drag`, `-future`, `tasks/task-board-linked`, `ideas/idea-boards-smoke`, `ideas/boards-scenarios`):
+  all green (Runs).
+- U7 (DEV 5 of 5) is at the gate.
 
 ## Stop 5 notes
 
