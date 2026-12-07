@@ -36,14 +36,15 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 | d58 | 5 |
 | owners | 5 |
 | pwa-update | 4 |
-| brewery-board, ingredients, production | 4 |
 | board-replace, brewery-board, chromium, d58, owners | 4 |
 | chromium, timeoff | 4 |
 | brewery-board, d58, idea-boards, ingredients, owners, production, pwa-update | 3 |
+| brewery-board, chromium, ingredients, production | 3 |
 | board-replace, brewery-board, chromium, d58, owners, production, timeoff | 3 |
 | board-replace | 2 |
 | chromium, idea-boards, owners | 1 |
 | brewery-board, ingredients, production, recipes | 1 |
+| brewery-board, ingredients, production | 1 |
 | brewery-board, chromium, production | 1 |
 
 Stand-ins by the component that would carry the test id:
@@ -378,10 +379,10 @@ Stand-ins by the component that would carry the test id:
 | `a46d8f71` | regression/production/gantt.spec.ts:86 | production | css | `locator('[data-testid^="gantt-step-row-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none of these controls (count 0) |
 | `26b68bc3` | regression/production/gantt.spec.ts:89 | production | css | `locator('[data-testid^="gantt-caret-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | D71: the tanks the page shows now, for Expand all; P46 |
 | `bd3a88ec` | regression/production/gantt.spec.ts:145 | production | css | `locator('[data-testid^="gantt-row-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the rows in order |
-| `a62cd2c1` | regression/production/helpers.ts:22 | brewery-board, ingredients, production | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `16d068f7` | regression/production/helpers.ts:202 | brewery-board, ingredients, production | first | `page.locator(selector).first()` |  |  | intentional: the caller passes a test-id selector; reads the id from the first match |  |
-| `4724ce79` | regression/production/helpers.ts:202 | brewery-board, ingredients, production | css (dynamic) | `locator(selector)` |  |  | intentional: the caller passes a test-id selector; reads the id from the first match |  |
-| `d17546cb` | regression/production/lists.spec.ts:19 | production | css | `locator(`[data-testid^="${list}-name-"]`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | D71: the rows' ids, so a new row is checked after every earlier one (was `.last()`: other workers add rows); P11 and the phase test |
+| `a62cd2c1` | regression/production/helpers.ts:22 | brewery-board, chromium, ingredients, production | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `16d068f7` | regression/production/helpers.ts:202 | brewery-board, chromium, ingredients, production | first | `page.locator(selector).first()` |  |  | intentional: the caller passes a test-id selector; reads the id from the first match |  |
+| `4724ce79` | regression/production/helpers.ts:202 | brewery-board, chromium, ingredients, production | css (dynamic) | `locator(selector)` |  |  | intentional: the caller passes a test-id selector; reads the id from the first match |  |
+| `d17546cb` | regression/production/lists.spec.ts:20 | production | css | `locator(`[data-testid^="${list}-name-"]`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | D71: the rows' ids, so a new row is checked after every earlier one (was `.last()`: other workers add rows); P11 and the phase test |
 | `3019698e` | regression/production/pre-brew.spec.ts:74 | production | first | `page.locator('[data-testid^="entry-name-"]').first()` |  |  | intentional: the n-th item by design (the test checks order or position) | a pre-brew step sorts first |
 | `2c4557e0` | regression/production/pre-brew.spec.ts:74 | production | css | `locator('[data-testid^="entry-name-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | a pre-brew step sorts first |
 | `18a35572` | regression/production/qa-fixes.spec.ts:76 | production | css | `locator('label')` |  |  | intentional: the field label text inside the test-id'd dialog (which label shows is under test) |  |

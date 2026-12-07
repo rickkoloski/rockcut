@@ -2,9 +2,10 @@ import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addTemplateStep, apiAs, createTemplate, phases, retireAll, shortTag, stepTypes, tempTag, template } from './helpers'
 
-// D46 §3.3 Phases & steps: P11–P13. Changes go to [TEST-TEMP] rows; seeded
+// D46 §3.3 Phases & steps: P11–P12. Changes go to [TEST-TEMP] rows; seeded
 // rows are only read (P12 uses a [TEST-TEMP] stand-in for Fining, so the
-// seed list stays as it is for the other specs).
+// seed list stays as it is for the other specs). D71: P13 renames the built-in
+// Transfer type, so it runs alone in `production-solo` (regression/production-solo/).
 
 test.use({ storageState: authFile('brewer1') })
 
@@ -73,24 +74,6 @@ test('P12: retire a step type a template uses: gone from the picker; the templat
   await page.getByTestId('entry-type').click()
   await expect(page.getByTestId(`entry-type-${type.id}`)).toHaveCount(0)
   expect((await template(t.id)).steps.map((s) => s.name)).toContain(name)
-})
-
-test('P13: a built-in type (Transfer) has Edit but no Retire; renaming works', async ({ page }) => {
-  const transfer = (await stepTypes()).find((t) => t.built_in && t.name === 'Transfer')!
-  await page.goto('/brewery/production/lists')
-  await expect(page.getByTestId(`step_types-name-${transfer.id}`)).toHaveText('Transfer')
-  await expect(page.getByTestId(`step_types-retire-${transfer.id}`)).toHaveCount(0)
-  await page.getByTestId(`step_types-edit-${transfer.id}`).click()
-  await expect(page.getByTestId('step-type-built-in')).toContainText('You can rename it, but not retire it.')
-  await page.getByTestId('step-type-name').fill('Rack')
-  await page.getByTestId('step-type-dialog').getByRole('button', { name: 'Save' }).click()
-  try {
-    await expect(page.getByTestId(`step_types-name-${transfer.id}`)).toHaveText('Rack')
-  } finally {
-    await (await apiAs('brewer1')).patch(`/api/production/step_types/${transfer.id}`, { data: { name: 'Transfer' } })
-  }
-  const refused = await (await apiAs('brewer1')).delete(`/api/production/step_types/${transfer.id}`)
-  expect(refused.status()).toBe(422)
 })
 
 test('a new phase takes a palette color, persists, and can be recolored', async ({ page }) => {

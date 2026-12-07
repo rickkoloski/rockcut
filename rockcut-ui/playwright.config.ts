@@ -39,7 +39,7 @@ export default defineConfig({
     {
       name: 'chromium',
       testMatch: /.*\.spec\.ts/,
-      testIgnore: [/beer-board-replace\.spec\.ts/, /task-board-.*\.spec\.ts/, /pwa-update\//, /regression\/production\//, /regression\/ideas\//, /regression\/owners\//, /regression\/d58\//, /regression\/timeoff\//, /regression\/ingredients\//, /regression\/recipes\//],
+      testIgnore: [/beer-board-replace\.spec\.ts/, /task-board-.*\.spec\.ts/, /pwa-update\//, /regression\/production\//, /regression\/production-solo\//, /regression\/ideas\//, /regression\/owners\//, /regression\/d58\//, /regression\/timeoff\//, /regression\/ingredients\//, /regression\/recipes\//],
       dependencies: ['setup'],
       use: { ...devices['Desktop Chrome'] },
     },
@@ -106,6 +106,16 @@ export default defineConfig({
       name: 'ingredients',
       testMatch: /regression\/ingredients\/.*\.spec\.ts/,
       dependencies: ['setup', 'brewery-board'],
+      workers: 1,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      // D71: one worker, after `ingredients` (so after `production` and `brewery-board`):
+      // P13 renames the shared built-in Transfer step type (tests/impact.ts).
+      // Runner: stage 4, after `ingredients` in stage 3 (scripts/e2e.mjs STAGES).
+      name: 'production-solo',
+      testMatch: /regression\/production-solo\/.*\.spec\.ts/,
+      dependencies: ['setup', 'ingredients'],
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },

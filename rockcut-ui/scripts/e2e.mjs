@@ -100,8 +100,11 @@ const STAGES = [
   // Stage 4: `recipes` after `ingredients` (D68: changes the Brewery settings
   // that ingredients' d63-stop-3 reads); `d58` after `ingredients` (D58: same
   // personas' board settings and the Brewery board; D64 put it last so its
-  // load flakes (5911) can't skip ingredients).
-  { projects: ['recipes', 'd58'] },
+  // load flakes (5911) can't skip ingredients); `production-solo` after
+  // `ingredients` (D71: P13 renames the built-in Transfer step type, so it never
+  // runs beside production, brewery-board or ingredients; recipes and d58 don't
+  // read step types).
+  { projects: ['recipes', 'd58', 'production-solo'] },
   // Stage 5: `pwa-update` (D45), only with PWA_UPDATE=1, as in the config.
   // Last, alone: it serves two builds on :4173 and its S177 adds a task to
   // the Brewery board.

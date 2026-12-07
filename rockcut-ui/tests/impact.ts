@@ -177,6 +177,14 @@ export const ENTRIES: Entry[] = [
     source: 'D58 (playwright.config.ts, RUNNING.md)',
   },
   {
+    id: 'production-solo-with-production',
+    kind: 'coupling',
+    when: { projects: ['production'] },
+    run: { projects: ['production-solo'] },
+    why: "production-solo's P13 (moved from production/lists.spec) renames the shared built-in Transfer step type; it runs alone in stage 4, and goes with any production run",
+    source: 'D71 Stop 3 (lead)',
+  },
+  {
     id: 'recipes-change-brewery-settings',
     kind: 'coupling',
     when: { projects: ['recipes'] },
@@ -532,7 +540,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/production/steps.spec.ts`,
-    line: 50,
+    line: 52,
     dependsOn: 'DEV load',
     source: 'D63 DEV run',
     note: "P26: 5 of 5 rested; its wait fixed in D68 Stop 0",
