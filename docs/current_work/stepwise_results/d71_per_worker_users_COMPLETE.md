@@ -51,6 +51,8 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 16:50 | local (lead) | `e53eeac` + probe config (temporary) | 4 | `production` alone (**U5 probe 4**), after a reseed | 217 | 1 | 0 | 0 | 8.5 | 0 | — | Stop 3. `gantt` P20 @smoke (:35): each status line against a later `schedule()` read; another worker put tank 13273 out of service in between (page: "Out of service · Valve repair", read: "Empty · clean"). Fixed against the schedule the page drew; same shape swept (P47). Log from the lead's run tab. |
 | 2026-12-06 16:59 | local | P20 + P47 fixes (committed as below) | 4 | `production`: gantt, out-of-service, gantt-outages | 18 | 0 | 0 | 0 | 0.5 | 0 | — | Fix check 1, beside the outage specs. |
 | 2026-12-06 16:59 | local | same | 4 | same | 18 | 0 | 0 | 0 | 0.5 | 0 | — | Fix check 2. |
+| 2026-12-06 17:01 | local | P52 on its own tank (committed as below) | 4 | `production`: flags-cips, gantt | 13 | 0 | 0 | 0 | 0.4 | 0 | — | Serving 1 fix check 1 (P52 beside P49–P51). |
+| 2026-12-06 17:02 | local | same | 4 | same | 13 | 0 | 0 | 0 | 0.4 | 0 | — | Serving 1 fix check 2. |
 
 ---
 
@@ -198,6 +200,7 @@ this stays worker-safe at 4 workers.
 | `gantt.spec.ts` P47 (probe 4 sweep) | FV4's status line in the tooltip from a read after the page loaded | from the schedule the page drew |
 | `gantt.spec.ts` "rows follow the Tanks list order" (sweep) | the rows equal a later Tanks list read | same order over the tanks in both (and at least the seeded ones), Unassigned last |
 | `gantt.spec.ts` P46 (sweep run 1) | Expand all checked over a tank list read earlier | the carets the page shows, looked at again if one goes |
+| `flags-cips.spec.ts` P52 (lead, after probe 4) | a done CIP on the seed's Serving 1, whose line and flag `gantt` P49–P51 check literally at the same time | a `[TEST-TEMP]` serving tank of its own, marked dirty 8 days ago (the same "Empty · dirty N days · no CIP planned" line and `dirty_no_cip` flag, now checked first); same CIP, "Sani 0 days", flag cleared, Undo. Its CIP goes with its tank (`Made`). Sweep: no other `production` test writes a seed tank's state (CIPs, condition marks, outages, edits and retires all target the test's own tanks); P49–P51 now own Serving 1 alone |
 | `d48-toolbar.spec.ts` P119 (probe 1) | the API's tank list read at the start; its first two tanks | two seeded tanks as the mix; the carets the page shows at each check (retried if one goes meanwhile); "open every tank" repeats until none is closed |
 | `d49-task-list.spec.ts`, `d48-toolbar` P121, `d56-gantt` S16 | — | resolved by the copies (passed in probe 1) |
 
@@ -209,10 +212,7 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
 
 - **Probe 4 sweep, the rest of `production`:** every other page assertion with an expected value from a
   `schedule()` read is about the test's own batches or tanks (filtered by their ids), or the seed
-  template (never changed). Not the same shape, but a possible collision on a shared seed row:
-  `gantt.spec.ts` P49–P51 asserts Serving 1's literal line ("Empty · dirty 8 days · no CIP planned") and
-  its flag, while `flags-cips.spec.ts` P52 records a done CIP on that same Serving 1, then undoes it. Not
-  seen in probes 1–4; left for the lead (options: P52 on a dirty tank of its own, or both under one lock).
+  template (never changed).
 - **For `brewery-board` at 4 workers** (seen in the Stop 3 sweep, not changed: they're on the shared
   Brewery board, Stop 5's run decides): `brewery/task-board-future.spec.ts:54` and `:128` (the new or moved
   task is last on the shared Future list), `:129` (`slice(-2)` of a day's cards), and
