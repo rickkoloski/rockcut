@@ -48,6 +48,9 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 16:43 | local | same | 4 | same | 39 | 0 | 0 | 0 | 1.6 | 0 | — | Sweep check 2 (before the P46 fix; passed). |
 | 2026-12-06 16:45 | local | + P46 fix (committed as below) | 4 | same | 39 | 0 | 0 | 0 | 1.5 | 0 | — | Sweep check 3. |
 | 2026-12-06 16:47 | local | same | 4 | same | 39 | 0 | 0 | 0 | 1.6 | 0 | — | Sweep check 4. Probe config put back to `production` only. |
+| 2026-12-06 16:50 | local (lead) | `e53eeac` + probe config (temporary) | 4 | `production` alone (**U5 probe 4**), after a reseed | 217 | 1 | 0 | 0 | 8.5 | 0 | — | Stop 3. `gantt` P20 @smoke (:35): each status line against a later `schedule()` read; another worker put tank 13273 out of service in between (page: "Out of service · Valve repair", read: "Empty · clean"). Fixed against the schedule the page drew; same shape swept (P47). Log from the lead's run tab. |
+| 2026-12-06 16:59 | local | P20 + P47 fixes (committed as below) | 4 | `production`: gantt, out-of-service, gantt-outages | 18 | 0 | 0 | 0 | 0.5 | 0 | — | Fix check 1, beside the outage specs. |
+| 2026-12-06 16:59 | local | same | 4 | same | 18 | 0 | 0 | 0 | 0.5 | 0 | — | Fix check 2. |
 
 ---
 
@@ -191,6 +194,8 @@ this stays worker-safe at 4 workers.
 | `flags-cips.spec.ts` P52 (sweep) | its CIP = any new CIP in the seed tank Serving 1 (could claim and delete another worker's) | the Add CIP call's own response (`POST …/cips`, 201) |
 | `task-board-departments.spec.ts` S107 (sweep) | the Brewery's Daily item count before and after | by id: the seeded Brewery items are all still there, and the Taproom's new item isn't among them |
 | `gantt.spec.ts` P20 (sweep) | row count and order against a later API read | the rows against the tanks of the schedule the page drew |
+| `gantt.spec.ts` P20 status lines (probe 4) | each tank's status line against a later `schedule()` read | against the schedule the page drew (`pageSchedules`), all lines in one look, retried until they agree |
+| `gantt.spec.ts` P47 (probe 4 sweep) | FV4's status line in the tooltip from a read after the page loaded | from the schedule the page drew |
 | `gantt.spec.ts` "rows follow the Tanks list order" (sweep) | the rows equal a later Tanks list read | same order over the tanks in both (and at least the seeded ones), Unassigned last |
 | `gantt.spec.ts` P46 (sweep run 1) | Expand all checked over a tank list read earlier | the carets the page shows, looked at again if one goes |
 | `d48-toolbar.spec.ts` P119 (probe 1) | the API's tank list read at the start; its first two tanks | two seeded tanks as the mix; the carets the page shows at each check (retried if one goes meanwhile); "open every tank" repeats until none is closed |
@@ -202,6 +207,12 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
 
 ## Stop 5 notes
 
+- **Probe 4 sweep, the rest of `production`:** every other page assertion with an expected value from a
+  `schedule()` read is about the test's own batches or tanks (filtered by their ids), or the seed
+  template (never changed). Not the same shape, but a possible collision on a shared seed row:
+  `gantt.spec.ts` P49–P51 asserts Serving 1's literal line ("Empty · dirty 8 days · no CIP planned") and
+  its flag, while `flags-cips.spec.ts` P52 records a done CIP on that same Serving 1, then undoes it. Not
+  seen in probes 1–4; left for the lead (options: P52 on a dirty tank of its own, or both under one lock).
 - **For `brewery-board` at 4 workers** (seen in the Stop 3 sweep, not changed: they're on the shared
   Brewery board, Stop 5's run decides): `brewery/task-board-future.spec.ts:54` and `:128` (the new or moved
   task is last on the shared Future list), `:129` (`slice(-2)` of a day's cards), and
