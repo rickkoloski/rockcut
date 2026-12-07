@@ -60,6 +60,9 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 17:35 | local (lead) | same | 4 | `production` alone (**U5 probe 8**), after a reseed | 217 | 1 | 0 | 0 | — | 0 | — | Stop 3. `gantt` P46 (:62): FV4 already open when the page loaded (DOM snapshots: "Collapse FV4" before the click, "Expand FV4" after), so the click closed it. The worker's brewer1 copy carried FV4 open from an earlier test: a caret click saves at once, and one still on its way when a test ended (d48-toolbar P121 clicks FV4 and ends) can land after that test's afterEach reset; gantt.spec reset only after. Same log. After these two, the lead switched to a systematic audit (below). |
 | 2026-12-06 17:47 | local | audit fixes (committed as below) + probe config | 4 | `production`: gantt, steps, d48-toolbar, d56-gantt, lists, d50-brewhouse-device | 42 | 0 | 0 | 0 | 1.3 | 0 | — | Audit check 1. |
 | 2026-12-06 17:49 | local | same | 4 | same | 42 | 0 | 0 | 0 | 1.4 | 0 | — | Audit check 2. |
+| 2026-12-06 17:51 | local (lead) | `e95ff33` + probe config (temporary) | 4, `--repeat-each=2` | `production` alone (**U5 probe 9**), after a reseed | 435 | 1 | 0 | 0 | 17.2 | 0 | — | Stop 3. The one failure is an **app 500**, not a test: `d50-brewhouse-touch` (:64) got `FunctionClauseError` at `GET /api/production/schedule` (`Date.to_gregorian_days(nil)` in `Flags.overlaps/2`). Investigated below (Found, not fixed). Log: `rockcut-d71-runs/probe910-20261206-1751.log` (~line 335). |
+| 2026-12-06 18:09 | local (lead) | same | 4, `--repeat-each=2` | `production` alone (**U5 probe 10**), after a reseed | 436 | 0 | 0 | 0 | 17.0 | 0 | — | Stop 3. Green. Same log. |
+| 2026-12-06 18:40 | local | P13 moved (committed as below) | 1 | `production-solo` (P13) + `production/lists.spec` | 4 | 0 | 0 | 0 | 0.3 | 0 | — | P13 in its own project; lists.spec without it. `pnpm e2e --dry-run`: stage 4 `recipes 70, d58 47, production-solo 1`. |
 
 ---
 
@@ -233,6 +236,19 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
 
 ---
 
+## Stop 3: P13 in a project of its own (lead, after probe 8)
+
+`lists.spec` P13 renames the built-in Transfer step type to "Rack" for about a second (built-in types
+are seed-only, so it can't use a row of its own). Template steps show their type's name live and a batch
+step copies it when planned, so it must never run beside a test that plans from a Transfer template or
+reads the name. Moved to `regression/production-solo/step-type-rename.spec.ts`, project
+`production-solo` (one worker, `dependencies: ['setup', 'ingredients']`, not copying), runner stage 4
+beside `recipes` and `d58` (neither reads step types or touches production; `ingredients`, the last
+stage before, plans from its own `[TEST-TEMP]` template with no Transfer). `chromium`'s `testIgnore`
+excludes the folder; `impact.ts` coupling `production-solo-with-production` (any `production` run takes
+it too); `RUNNING.md` stage and project tables. The `steps.spec` `KNOWN_FLAKES` line moved to 52 (the
+audit's two added lines).
+
 ## Stop 3: the audit of positions and counts over shared lists (after probe 8)
 
 Every `.first()`, `.last()`, `.nth()`, index, `toHaveCount` and length in `production/*.spec.ts` and the
@@ -266,14 +282,6 @@ rows are gone with the code; the four new prefix locators (`lists` `afterEvery`,
   pointer can sit over another tank's row less than 27 px from where it started: no highlight, and the
   drop stays in the source tank. P32's own scenario (a refetch mid-drag), with a row above changing
   instead of a tank added below. Matt (2026-12-06): kept as a note, no backlog item. D71 changes no product behavior.
-
-- **`lists.spec.ts` P13 renames the built-in Transfer step type** to "Rack" for about a second and back
-  (try/finally). It can't use a row of its own: built-in types are seed-only. Template steps take their
-  type's name live, and a batch step copies it when planned, so in that second another worker's template
-  view shows "Rack", or a batch planned from a Transfer template gets a "Rack" step and its
-  `stepOf(…, 'Transfer')` fails. Not seen in probes 1–8. Options for the lead: leave it (a one-second
-  window); or move P13 to a one-worker spot outside `production`'s run (for example a project of its
-  own, run when `production` isn't).
 
 ## Deviations from Spec
 
