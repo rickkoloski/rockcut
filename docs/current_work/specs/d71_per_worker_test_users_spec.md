@@ -34,6 +34,11 @@ D71 gives each worker its own copy of the people whose settings tests change, ma
 read only what's theirs, and then runs `production` and `brewery-board` at 4 workers. It changes **no
 product behavior**. App changes, if any, are `data-testid` attributes a fixed test needs.
 
+*One product change (Matt, 2026-12-06, Stop 3):* `Schedule.load/3` reads in one transaction. A probe at 4 workers
+caught a 500 on `GET /api/production/schedule` when another request deleted a planned batch between the load's
+reads (a batch in a tank with no steps, so a part with no start; `Flags.overlaps/2` crashed). A real user could
+hit it rarely (a Gantt refetch during someone else's delete or undo). Recorded in the COMPLETE doc.
+
 ## 2. Decisions (Matt, 2026-12-06)
 
 1. **Four copies per copied persona**, one per worker (Playwright `parallelIndex` 0–3).
