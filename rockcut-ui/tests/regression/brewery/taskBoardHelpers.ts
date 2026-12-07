@@ -180,14 +180,24 @@ const LIFTED = '[aria-roledescription="sortable"][aria-pressed="true"]'
  * Where the lifted item's placeholder shows in `list`, once nothing in it is
  * still sliding: 'ok' when it's just before `before` (or last, with no
  * `before`), else a few words for the failure message.
+ *
+ * D71 (fix 2): read from the DOM, not from boxes measured mid-drag. Within a
+ * list dnd-kit shows the gap by shifting the cards with transforms (the DOM
+ * order changes only when the item moves to another list), so each card's
+ * place is its layout slot (`offsetTop`, which transforms don't move) plus the
+ * shift dnd-kit set for it (its inline `style.transform`: the target, not a
+ * value mid-animation). Scrolling and sliding don't change it.
  */
 async function dropSpot(list: Locator, before?: Locator) {
   return list.evaluate(
     (el, beforeEl) => {
-      const items = Array.from(el.querySelectorAll('[aria-roledescription="sortable"]'))
+      const items = Array.from(el.querySelectorAll<HTMLElement>('[aria-roledescription="sortable"]'))
+      // Not while a card is still sliding: callers read boxes once this says 'ok' (mouseDrag
+      // reads `before` with the placeholder last; a box read mid-slide is a stale spot).
       if (items.some((e) => e.getAnimations().length > 0)) return 'still moving'
-      const top = (e: Element) => e.getBoundingClientRect().top
-      const shown = items.sort((a, b) => top(a) - top(b))
+      const shift = (e: HTMLElement) => (e.style.transform && e.style.transform !== 'none' ? new DOMMatrix(e.style.transform).m42 : 0)
+      const place = new Map(items.map((e) => [e, e.offsetTop + shift(e)]))
+      const shown = items.sort((a, b) => place.get(a)! - place.get(b)!)
       const at = shown.findIndex((e) => e.getAttribute('aria-pressed') === 'true')
       if (at < 0) return 'not in this list'
       if (!beforeEl) return at === shown.length - 1 ? 'ok' : `${at + 1} of ${shown.length}, not last`
@@ -278,11 +288,15 @@ export async function mouseDrag(page: Page, source: Locator, list: Locator, befo
 
 /**
  * D39: a long-press drag with a finger (CDP touch events) from `source` into
- * `list`, at its end or just before `before`. While the list is off screen
- * the finger rests at the screen's top or bottom edge, so @dnd-kit scrolls the
- * page, until the list is well on screen; then, as `mouseDrag` does, it aims
- * at the list's bottom edge and lets go only once the placeholder shows where
- * it should.
+ * `list`, at its end or just before `before`, letting go only once the
+ * placeholder shows where it should (`dropSpot`).
+ *
+ * D71 (fix 2; D70's S73 findings): it aims at the target itself (`before`, or
+ * the list's bottom edge with no `before`), kept in the middle of the screen.
+ * It used to rest at an edge until the list's bottom was on screen first; on a
+ * long list that put a `before` near the top, the finger chased it up, the
+ * page scrolled under it, and the card was let go in the wrong list. Each step
+ * reads the target's box again: the page can scroll while the item is lifted.
  */
 export async function touchDrag(page: Page, source: Locator, list: Locator, before?: Locator) {
   const cdp = await page.context().newCDPSession(page)
@@ -298,46 +312,44 @@ export async function touchDrag(page: Page, source: Locator, list: Locator, befo
     for (let i = 1; i <= steps; i++) await touch('touchMove', [[x, from + ((to - from) * i) / steps]])
     y = to
   }
+  // The long press lifts it (the board's touch sensor has a press delay); wait for the lift, not a time.
   await touch('touchStart', [[x, y]])
   await expect(page.locator(LIFTED)).toHaveCount(1)
 
-  // Rest at an edge until the list's bottom is well inside the screen.
-  const margin = 140
+  // Where the finger goes: the middle of `before`, or just inside the list's bottom edge.
+  const target = async () => {
+    const b = (await (before ?? list).boundingBox())!
+    return before ? b.y + b.height / 2 : b.y + b.height - 4
+  }
+  // 1. Bring the target into the middle of the screen. A finger resting near an edge makes
+  //    @dnd-kit scroll the page; it rests at the edge toward the target until the target is
+  //    between 30% and 70% of the screen (or the page can't scroll further that way).
+  const [high, low] = [vp.height * 0.3, vp.height * 0.7]
   await expect(async () => {
-    const b = (await list.boundingBox())!
-    const bottom = b.y + b.height
+    const t = await target()
     const [atTop, atEnd] = await page.evaluate(() => [
       window.scrollY <= 0,
       Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight,
     ])
-    // Scrolled as far as it goes, or the list's bottom is well on screen.
-    if (bottom > vp.height - margin && !atEnd) await slide(vp.height - 4, 4)
-    else if (bottom < margin && !atTop) await slide(4, 4)
+    if (t > low && !atEnd) await slide(vp.height - 4, 4)
+    else if (t < high && !atTop) await slide(4, 4)
     else return
-    throw new Error(`list bottom at ${Math.round(bottom)}, still scrolling`)
+    throw new Error(`target at ${Math.round(t)}, still scrolling`)
   }).toPass({ timeout: 20_000, intervals: [100] })
 
-  // Into its bottom edge (the placeholder goes last), aiming again as lists
-  // reflow. Heading for `before`, it only needs to be in the list: cards
-  // finished there from other days stay below it.
+  // 2. Aim at it, reading its box again each time, until the placeholder shows there.
+  //    Onto `before` from just below it, so the placeholder slides in front of it (from
+  //    above it would go after); with no `before`, into the list's bottom edge (it goes last).
   await expect(async () => {
-    const b = (await list.boundingBox())!
-    await slide(b.y + b.height - 4, 3)
-    const spot = await dropSpot(list)
-    if (before) expect(['not in this list', 'still moving']).not.toContain(spot)
-    else expect(spot).toBe('ok')
-  }).toPass({ timeout: 10_000 })
-  if (before) {
-    // Onto `before` from below, so the placeholder slides in front of it (from
-    // above it would go after). Aim again if the lists moved under the finger.
-    await expect(async () => {
-      let b = (await before.boundingBox())!
+    if (before) {
+      const b = (await before.boundingBox())!
       await slide(b.y + b.height + 12, 4)
-      b = (await before.boundingBox())!
-      await slide(b.y + b.height / 2, 4)
-      await expect.poll(() => dropSpot(list, before), { timeout: 2_000 }).toBe('ok')
-    }).toPass({ timeout: 15_000 })
-  }
+      await slide(await target(), 4)
+    } else {
+      await slide(await target(), 4)
+    }
+    await expect.poll(() => dropSpot(list, before), { timeout: 2_000 }).toBe('ok')
+  }).toPass({ timeout: 15_000 })
   await touch('touchEnd', [])
 }
 

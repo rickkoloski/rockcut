@@ -13,11 +13,11 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 
 ## Counts
 
-**638 items: 140 stand-in, 498 intentional, 0 unmarked.**
+**640 items: 140 stand-in, 500 intentional, 0 unmarked.**
 
 | kind | items |
 |---|---|
-| css | 434 |
+| css | 436 |
 | first | 151 |
 | nth | 24 |
 | xpath | 12 |
@@ -29,7 +29,7 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 | recipes | 165 |
 | ingredients | 127 |
 | chromium | 119 |
-| brewery-board | 66 |
+| brewery-board | 68 |
 | production | 60 |
 | idea-boards | 45 |
 | timeoff | 19 |
@@ -136,11 +136,13 @@ Stand-ins by the component that would carry the test id:
 | `f4b3b346` | regression/brewery/task-board-multi-assignee.spec.ts:468 | brewery-board | first | `page.getByTestId('history-dialog').locator(`li[data-task-id="${shared.id}"]`).first()` |  |  | intentional: the newest of repeated elements (the latest snackbar, notice or row) | History lists newest first; the latest entry for the task |
 | `62cc9fcd` | regression/brewery/task-board-multi-assignee.spec.ts:468 | brewery-board | css | `locator(`li[data-task-id="${shared.id}"]`)` |  |  | intentional: History entries by the app's own data-task-id (HistoryDialog.tsx); the entry has a test id by event id, not by task | History lists newest first; the latest entry for the task |
 | `614f3681` | regression/brewery/task-board-multi-assignee.spec.ts:540 | brewery-board | css | `locator('[data-testid^="todays-task-person-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
-| `b225868b` | regression/brewery/task-board-phone.spec.ts:84 | brewery-board | css | `locator('[data-testid^="day-"][data-today]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the today column |
-| `61e6cb92` | regression/brewery/task-board-phone.spec.ts:89 | brewery-board | css | `locator('[data-stop]')` |  |  | intentional: the phone strip's own data-stop attribute, read in order |  |
-| `85255cff` | regression/brewery/task-board-phone.spec.ts:434 | brewery-board | css | `locator('[data-stop]')` |  |  | intentional: the phone strip's own data-stop attribute, read in order |  |
-| `a11fc295` | regression/brewery/task-board-phone.spec.ts:440 | brewery-board | css | `locator('[data-stop]')` |  |  | intentional: the phone strip's own data-stop attribute, read in order |  |
-| `5c12f812` | regression/brewery/task-board-phone.spec.ts:478 | brewery-board | css | `locator('[data-testid="unfinished-card"], [data-testid^="day-"][data-today], [data-testid="future-list"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the three phone views |
+| `b225868b` | regression/brewery/task-board-phone.spec.ts:87 | brewery-board | css | `locator('[data-testid^="day-"][data-today]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the today column |
+| `61e6cb92` | regression/brewery/task-board-phone.spec.ts:92 | brewery-board | css | `locator('[data-stop]')` |  |  | intentional: the phone strip's own data-stop attribute, read in order |  |
+| `85255cff` | regression/brewery/task-board-phone.spec.ts:437 | brewery-board | css | `locator('[data-stop]')` |  |  | intentional: the phone strip's own data-stop attribute, read in order |  |
+| `a11fc295` | regression/brewery/task-board-phone.spec.ts:443 | brewery-board | css | `locator('[data-stop]')` |  |  | intentional: the phone strip's own data-stop attribute, read in order |  |
+| `5c12f812` | regression/brewery/task-board-phone.spec.ts:481 | brewery-board | css | `locator('[data-testid="unfinished-card"], [data-testid^="day-"][data-today], [data-testid="future-list"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the three phone views |
+| `c1fe6504` | regression/brewery/task-board-phone.spec.ts:574 | brewery-board | css | `locator('[data-testid^="task-planned-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | D71 S73: no planned-batch card in this list (count 0) |
+| `945479b3` | regression/brewery/task-board-phone.spec.ts:575 | brewery-board | css | `locator('[data-testid^="task-planned-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | D71 S73: no planned-batch card in this list (count 0) |
 | `73a59788` | regression/brewery/task-board-range.spec.ts:109 | brewery-board | css (dynamic) | `locator(lifted)` |  |  | intentional: dnd-kit's own sortable attributes (the lifted card) |  |
 | `2cb1cea9` | regression/brewery/task-board-range.spec.ts:118 | brewery-board | css (dynamic) | `locator(lifted)` |  |  | intentional: dnd-kit's own sortable attributes (the lifted card) |  |
 | `1e250bd2` | regression/brewery/task-board-range.spec.ts:119 | brewery-board | css (dynamic) | `locator(lifted)` |  |  | intentional: dnd-kit's own sortable attributes (the lifted card) |  |
@@ -152,8 +154,8 @@ Stand-ins by the component that would carry the test id:
 | `eb03a8ea` | regression/brewery/task-board-range.spec.ts:247 | brewery-board | css | `locator('[data-testid^="day-title-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
 | `40606437` | regression/brewery/task-board-tasks.spec.ts:99 | brewery-board | css | `locator(`[data-testid^="task-"][data-done]`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | cards with no assignee chip (count 0) |
 | `924ea77f` | regression/brewery/taskBoardHelpers.ts:129 | brewery-board, d58, idea-boards, ingredients, owners, production, pwa-update | css | `locator('[data-testid^="task-"][data-done]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the cards of one list, in order (task-<key> with data-done) |
-| `4f08d3ab` | regression/brewery/taskBoardHelpers.ts:252 | brewery-board, d58, idea-boards, ingredients, owners, production, pwa-update | css (dynamic) | `locator(LIFTED)` |  |  | intentional: the board's lifted-card state (one card lifted during a drag) |  |
-| `a09bb383` | regression/brewery/taskBoardHelpers.ts:302 | brewery-board, d58, idea-boards, ingredients, owners, production, pwa-update | css (dynamic) | `locator(LIFTED)` |  |  | intentional: the board's lifted-card state (one card lifted during a drag) |  |
+| `4f08d3ab` | regression/brewery/taskBoardHelpers.ts:259 | brewery-board, d58, idea-boards, ingredients, owners, production, pwa-update | css (dynamic) | `locator(LIFTED)` |  |  | intentional: the board's lifted-card state (one card lifted during a drag) |  |
+| `a09bb383` | regression/brewery/taskBoardHelpers.ts:314 | brewery-board, d58, idea-boards, ingredients, owners, production, pwa-update | css (dynamic) | `locator(LIFTED)` |  |  | intentional: the board's lifted-card state (one card lifted during a drag) |  |
 | `32e561a0` | regression/d58/follow-ups.spec.ts:32 | d58 | css | `locator('.MuiDialog-paper')` | import-dialog | pages/taproom (beer board import) | stand-in | Dialog paper; measured for its frame |
 | `e3b13fa9` | regression/d58/follow-ups.spec.ts:49 | d58 | first | `page.getByText(entry.recipient_name).first()` | history-row-<id> | pages/taproom (beer board History) | stand-in | the name may show in several rows; first is enough |
 | `ae394791` | regression/d58/managers.spec.ts:283 | d58 | first | `breweryGroup.getByRole('button', { name: 'Deactivate' }).first()` |  |  | intentional: any one of identical items; which one doesn't matter | any Deactivate in the Brewery group |

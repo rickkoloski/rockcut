@@ -28,8 +28,11 @@ import { putBoardSettings, resetBoardSettingsAroundEach } from '../boardSettings
 test.use({ storageState: authFile('brewer1'), viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true })
 
 const created: number[] = []
+// D71: settings a test changes on its worker's brewer1 copy, put back after it.
+const restores: (() => Promise<unknown>)[] = []
 test.afterEach(async () => {
   await cleanupTasks(created.splice(0))
+  for (const restore of restores.splice(0)) await restore()
 })
 
 // D38's tests are about the one-day view; phones start in the vertical view
@@ -545,6 +548,12 @@ test.describe(VERTICAL, () => {
 
   test('S73: in the one-day view on today, a task from the Unfinished card goes between today\'s first and second', async ({ page }) => {
     const api = await apiAs('brewer1')
+    // D71 (fix 3; D70's S73 findings): this worker's brewer1 copy, with Show planned batches off,
+    // so the planned batches' production cards don't make today's list long (on DEV it grew to
+    // 13 cards and the drag chased the target up the screen). Put back after the test.
+    const showing = ((await (await api.get('/api/me')).json()) as { show_planned_batches?: boolean }).show_planned_batches !== false
+    expect((await api.put('/api/me/show_planned_batches', { data: { show_planned_batches: false } })).status()).toBe(200)
+    restores.push(() => api.put('/api/me/show_planned_batches', { data: { show_planned_batches: showing } }))
     const late = await createTask(api, { title: tempTag('S73 yesterday'), due_on: addDays(today(), -1) })
     created.push(late.id)
     // Two tasks at the top of today: put them first.
@@ -560,6 +569,10 @@ test.describe(VERTICAL, () => {
     await openBoard(page)
     await page.getByTestId('board-view-day').click()
     await expect(page.getByTestId('phone-day')).toHaveAttribute('data-stop', today())
+    // The setting took: no planned-batch card in the Unfinished card or today's list.
+    await expect(card(page, late.id, 'unfinished')).toBeVisible()
+    await expect(page.getByTestId('unfinished-card').locator('[data-testid^="task-planned-"]')).toHaveCount(0)
+    await expect(page.getByTestId(`day-list-${today()}`).locator('[data-testid^="task-planned-"]')).toHaveCount(0)
     const moved = boardWrite(page, new RegExp(`/${late.id}/move$`))
     await touchDrag(page, card(page, late.id, 'unfinished'), page.getByTestId(`day-list-${today()}`), card(page, second.id, today()))
     expect((await moved).request().postDataJSON()).toEqual({ due_on: today(), before_id: second.id })
