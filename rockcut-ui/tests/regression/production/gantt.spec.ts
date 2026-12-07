@@ -31,8 +31,14 @@ test.describe('brewer1', () => {
     expect(await settingValue(page, 'gantt-settings', 'gantt-zoom')).toBe('6 weeks')
     expect(await page.getByTestId('gantt-from').inputValue()).toBe(addDays(today(), -7))
 
-    const sched = await schedule()
-    for (const s of sched.statuses) await expect(page.getByTestId(`gantt-status-${s.tank_id}`)).toHaveText(s.line)
+    // D71: every status line against the schedule the page drew it from (another worker's
+    // outage or batch can change a tank's line between the page's fetch and a later read).
+    await expect(async () => {
+      const statuses = (await drawn.latest()).statuses
+      expect(statuses.length).toBeGreaterThan(9)
+      const shown = await page.locator('[data-testid^="gantt-status-"]').evaluateAll((els) => Object.fromEntries(els.map((e) => [e.getAttribute('data-testid'), e.textContent])))
+      for (const st of statuses) expect(shown[`gantt-status-${st.tank_id}`], `tank ${st.tank_id}`).toBe(st.line)
+    }).toPass()
   })
 
   test('P49–P51: the seed’s tank statuses; Serving 1 is dirty with its flag', async ({ page }) => {
@@ -88,8 +94,10 @@ test.describe('brewer1', () => {
   })
 
   test('P47: « shows names only, the full name and status on hover; remembered', async ({ page }) => {
+    // D71: the status line from the schedule the page drew (not a later read).
+    const drawn = pageSchedules(page)
     await openGantt(page)
-    const sched = await schedule()
+    const sched = await drawn.latest()
     const fv4 = sched.statuses.find((s) => s.batch_label === 'Crusher #42')!
     const name = sched.tanks.find((t) => t.id === fv4.tank_id)!.name
     // Shown in full as the name's title (minor 6).
