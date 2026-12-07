@@ -283,6 +283,34 @@ rows are gone with the code; the four new prefix locators (`lists` `afterEvery`,
   drop stays in the source tank. P32's own scenario (a refetch mid-drag), with a row above changing
   instead of a tank added below. Matt (2026-12-06): kept as a note, no backlog item. D71 changes no product behavior.
 
+- **App: `GET /api/production/schedule` can 500 when a batch is deleted mid-read** (probe 9,
+  `d50-brewhouse-touch` :64). Investigated only; no app change.
+  - **Cause:** `Schedule.batches/2` (`schedule.ex:169`) reads batches, then vessels, then steps as
+    separate queries, outside a transaction. With one SQLite connection (`pool_size` 1 in dev and
+    prod), another request's whole write transaction can run between two of them. If a planned batch is
+    deleted (`Batches.delete_planned/1`: steps, links and vessels go in one commit) after the vessels
+    read and before the steps read, the batch comes back with its vessels and no steps. Its part then
+    has no fill and no days, so `start` is nil (`parts.ex:93`), and `Flags.overlaps/2` sorts every
+    tank's live parts by `Date.to_gregorian_days(start)` (`flags.ex:117`): `FunctionClauseError`.
+    Any batch with a tank is enough; `sort_by` computes every key. The same shape fits any change that
+    removes a vessel with its steps in one commit (removing a transfer, Undo of a split or a plan).
+  - **Reproduced** (ExUnit, a throwaway file, deleted): plan a batch in a tank; a `:telemetry` handler
+    on the repo's queries runs `Batches.delete_planned/1` right after the `batch_vessels` read;
+    `Schedule.load/3` raises the same error with the same stack (`Date.to_iso_days(nil)` ←
+    `Date.to_gregorian_days/1` ← `Flags.overlaps/2` at `flags.ex:117`). Without the interleaving, a
+    batch whose steps are all gone doesn't crash: it isn't selected (the ids come from the steps). So
+    it's the read between two commits, not a stored data state.
+  - **Can a real user hit it?** Yes, rarely: one person loads or refetches the Gantt (every minute,
+    and on focus; the brewhouse tablet sits on it) at the moment another deletes a planned batch,
+    removes a transfer, or undoes a plan or split. The window is a few milliseconds. Effect: that
+    schedule request fails; the Gantt shows its error until the next refetch or a reload. No data is
+    harmed.
+  - **Smallest fix (for Matt):** read the schedule in one transaction: wrap `Schedule.load/3`'s queries
+    in `Repo.transaction/1`. SQLite then gives them one snapshot, and with one connection writes wait
+    for the read (about 0.1 to 0.4 s here), as they already wait for each other. A narrower guard,
+    skipping parts with a nil `start` in `Parts.build/1`, would stop this crash but leave the read
+    mixing two moments.
+
 ## Deviations from Spec
 
 - None so far.
