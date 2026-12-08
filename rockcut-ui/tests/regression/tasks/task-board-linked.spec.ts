@@ -1,9 +1,13 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, apiAs, card, getBoard, mouseDrag, openBoard, originalId, setBoardCheck, type ApiCard } from '../brewery/taskBoardHelpers'
-import { batchOf, Made, schedule, snack, stepOf, today, type SBatch, type SStep } from '../production/schedule'
+import { batchOf, labelSource, Made, schedule, snack, stepOf, today, type SBatch, type SStep } from '../production/schedule'
 import { setSetting, settingOn } from '../settingsMenu'
 import { enterCode, firstName, retireCoded, staffWithCode, type Coded } from '../production/device'
+import { BREWERY_DEVICE, lockBeforeEach, unlockAfterEach } from '../workerLock'
+
+/** D71: a linked task's title ("<tank> · <batch> P3 · <step>") with its P-number loose: any planned batch can renumber it. */
+const looseTitle = (title: string) => new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ P\d+ · /, ' P\\d+ · ')}$`)
 
 // D49 §3.12: production steps on the Brewery board (P90–P101, P103, P108,
 // P125, and the board side of P130/P132/P133/P135). Named task-board-* so it
@@ -248,9 +252,10 @@ test('P99, P100: Delete takes it off the task list (the step stays; Undo brings 
   expect((await step(fdh.id)) as unknown as { on_task_list: boolean }).toMatchObject({ on_task_list: false })
 
   await page.getByTestId('gantt-undo').click()
-  await expect.poll(async () => (await linked(fdh.id))?.title).toBe(c.title)
+  // D71 (probe 1): its P-number loose (another worker's planned batch can renumber it meanwhile).
+  await expect.poll(async () => (await linked(fdh.id))?.title).toMatch(looseTitle(c.title))
   await reloadBoard(page)
-  await expect(page.getByText(c.title, { exact: true })).toBeVisible()
+  await expect(page.getByText(looseTitle(c.title))).toBeVisible()
 
   // P100: off again, then on from the step dialog (the schedule's Open link).
   await (await apiAs('brewer1')).patch(`${P}/steps/${fdh.id}`, { data: { on_task_list: false } })
@@ -339,7 +344,8 @@ test('P130, P132, P133, P135: a pencilled batch has no tasks, whatever the toggl
   expect((await api.post(`${P}/batches/${batch.id}/schedule`)).status()).toBe(200)
   const scheduled = await batchOf(batch.id)
   expect(scheduled.p_number).toMatch(/^P\d+$/)
-  expect((await linked(fdh.id))!.title).toContain(` · ${scheduled.label} · FDH`)
+  // D71 (probe 1): the P-number loose (other workers' planned batches renumber them).
+  expect((await linked(fdh.id))!.title).toMatch(new RegExp(` · ${labelSource(scheduled.label)} · FDH$`))
 
   // P133: pencilled in again, they go.
   expect((await api.post(`${P}/batches/${batch.id}/pencil`)).status()).toBe(200)
@@ -411,6 +417,9 @@ test("QA 3: the Dashboard's Today's tasks card follows Show planned batches, wit
 // Brewery member's, as in task-board-tablets).
 test.describe('the brewhouse tablet (D50: with a staff code)', () => {
   test.use({ storageState: authFile('breweryDevice') })
+  // D71: the brewhouse tablet is one shared device: its tests take turns across workers (BREWERY_DEVICE).
+  lockBeforeEach(BREWERY_DEVICE)
+  unlockAfterEach(BREWERY_DEVICE)
   let coded: Coded | null = null
   test.beforeAll(async () => {
     coded = await staffWithCode('D50 board')

@@ -5,6 +5,7 @@ import { expectNoSidewaysScroll } from '../ingredients/helpers'
 import { batchOf, snack, stepOf, today, type SBatch } from '../production/schedule'
 import { enterCode, retireCoded, staffWithCode, type Coded } from '../production/device'
 import { addCount, brink, fillHarvest, history, Yeast, yeastProduct } from '../production/yeast'
+import { BREWERY_DEVICE, lockBeforeEach, unlockAfterEach } from '../workerLock'
 
 // D64 Stop 3 (spec §5.1, §8, decision 13): the Yeast harvest step's linked
 // task on the Brewery board checks off through the same Harvest dialog as the
@@ -61,6 +62,9 @@ test('a person checks off the linked task: the Harvest dialog, the harvest saved
 
 test.describe('the brewhouse device (D50 staff codes)', () => {
   test.use({ storageState: authFile('breweryDevice') })
+  // D71: the brewhouse tablet is one shared device: its tests take turns across workers (BREWERY_DEVICE).
+  lockBeforeEach(BREWERY_DEVICE)
+  unlockAfterEach(BREWERY_DEVICE)
   let brewer: Coded | null = null
   let bartender: Coded | null = null
   test.beforeAll(async () => {

@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
-import { addDays, apiAs, apiAsOriginal, denverToday, denverUtc, tempTag } from '../scheduler/helpers'
+import { addDays, apiAs, apiAsOriginal, carriesTag, denverToday, denverUtc, takeMadeTags, tempTag } from '../scheduler/helpers'
 import type { PersonaKey } from '../../config/test-env'
 
 // Shared helpers for the D38 task board specs (tests/regression/brewery/task-board-*.spec.ts).
@@ -88,23 +88,27 @@ export async function futureTitles(api: APIRequestContext): Promise<string[]> {
 }
 
 /**
- * Delete every `[TEST-TEMP]` task this spec could have left (a recurring
- * one with its later occurrences): the ids it created, plus a sweep of the Unfinished card, the Future list and a month
- * either side of today. D49: not the linked tasks (a `[TEST-TEMP]` tank's or
- * brand's): deleting one takes a production spec's step off the task list,
- * and they go with their batches in the production specs' own clean-up.
+ * Delete the tasks this worker's tests made (a recurring one with its later
+ * occurrences): the ids given, plus a sweep of the Unfinished card, the Future
+ * list and a month either side of today for titles carrying a tag this worker
+ * made (`tempTag`; tasks made through the UI, a split series' new occurrences).
+ * D71 (probe 1): never another worker's `[TEST-TEMP]` tasks; it used to sweep
+ * them all, which deleted other workers' tasks mid-test. Leftovers from a run
+ * that died go with the reseed's clean-up. D49: not the linked tasks (a
+ * `[TEST-TEMP]` tank's or brand's): they go with their batches.
  */
 export async function cleanupTasks(ids: number[]) {
   const api = await apiAs('breweryMgr')
   const today = denverToday()
   const seen = new Set(ids)
+  const tags = takeMadeTags()
   for (const [from, to] of [
     [addDays(today, -31), addDays(today, -1)],
     [today, addDays(today, 30)],
   ]) {
     const board = await getBoard(api, from, to)
     for (const c of [...board.unfinished, ...board.future, ...board.days.flatMap((d) => d.cards)]) {
-      if (c.title.startsWith('[TEST-TEMP]') && !c.production) seen.add(c.id)
+      if (c.title.startsWith('[TEST-TEMP]') && !c.production && carriesTag(c.title, tags)) seen.add(c.id)
     }
   }
   for (const id of seen) {
@@ -482,6 +486,8 @@ export async function setCheck(api: APIRequestContext, date: string, itemId: num
  * retired.
  */
 export async function restoreDailyItems(defaults: ApiDailyItem[]) {
+  // D71 (probe 1): nothing to put back without the defaults (from an empty list it would retire every item).
+  if (defaults.length === 0) return
   const api = await apiAs('breweryMgr')
   const isDefault = (item: ApiDailyItem) => defaults.some((d) => d.id === item.id)
   // Every other item goes first, so a retired default has room (and its name) to come back.

@@ -1,6 +1,7 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, apiAs, card, dailyItems, denverToday, restoreDailyItems, setCheck, tempTag, type ApiDailyItem } from '../brewery/taskBoardHelpers'
+import { carriesTag, takeMadeTags } from '../scheduler/helpers'
 import { apiWith, contextWith, createTempPerson, retireTempPerson, signIn, throwawayPassword, type TempPerson } from '../auth/helpers'
 import { pickSetting, setSetting, settingOn, settingValue, settingsItem } from '../settingsMenu'
 import { resetBoardSettingsAroundEach } from '../boardSettings'
@@ -35,7 +36,8 @@ test.afterEach(async () => {
     const res = await owner.delete(`/api/boards/${dept}/tasks/${id}`, { params: { scope: 'following', changed: 'remove' } })
     expect([204, 404, 410]).toContain(res.status())
   }
-  for (const dept of ['bar', 'brewery']) await cleanupDailyItems(owner, dept)
+  const tags = takeMadeTags()
+  for (const dept of ['bar', 'brewery']) await cleanupDailyItems(owner, dept, tags)
   await retireTempPerson(person)
   person = null
 })
@@ -54,14 +56,19 @@ async function allItems(api: APIRequestContext, dept: string): Promise<(ApiDaily
   return (await res.json()).data
 }
 
-/** `[TEST-TEMP]` Daily items: active ones retired, then the never-ticked retired ones deleted (D42). */
-async function cleanupDailyItems(api: APIRequestContext, dept: string) {
+/**
+ * This test's `[TEST-TEMP]` Daily items: active ones retired, then the never-ticked retired ones
+ * deleted (D42). D71 (probe 1): only the ones carrying this worker's tags (`tempTag`), never
+ * another worker's: it used to sweep every `[TEST-TEMP]` item, mid-test for the Daily tests.
+ */
+async function cleanupDailyItems(api: APIRequestContext, dept: string, tags: string[]) {
+  const mine = (item: ApiDailyItem) => item.name.startsWith('[TEST-TEMP]') && carriesTag(item.name, tags)
   for (const item of await allItems(api, dept)) {
-    if (item.active && item.name.startsWith('[TEST-TEMP]'))
+    if (item.active && mine(item))
       expect((await api.patch(`/api/boards/${dept}/daily_items/${item.id}`, { data: { active: false } })).status()).toBe(200)
   }
   for (const item of await allItems(api, dept)) {
-    if (!item.active && item.deletable && item.name.startsWith('[TEST-TEMP]'))
+    if (!item.active && item.deletable && mine(item))
       expect((await api.delete(`/api/boards/${dept}/daily_items/${item.id}`)).status()).toBe(204)
   }
 }
@@ -214,12 +221,17 @@ test.describe('as breweryMgr', () => {
 
   // D71: the Daily card is one per board and shared; its tests take turns across workers (BREWERY_DAILY).
   lockBeforeEach(BREWERY_DAILY)
+  // D71 (probe 1): put back only items this test read as the defaults, under the lock (a restore
+  // from an empty or stale list retires every item).
+  let readDefaults = false
   test.beforeEach(async () => {
+    readDefaults = false
     defaults = await dailyItems(await apiAs('breweryMgr'))
     expect(defaults.length).toBe(4)
+    readDefaults = true
   })
   test.afterEach(async () => {
-    await restoreDailyItems(defaults)
+    if (readDefaults) await restoreDailyItems(defaults)
     if (untick) await setCheck(await apiAs('breweryMgr'), today(), Number(untick), false)
     untick = null
   })

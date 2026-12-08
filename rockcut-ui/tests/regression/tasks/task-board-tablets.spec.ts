@@ -17,7 +17,7 @@ import {
 import { createTempPerson, retireTempPerson, type TempPerson } from '../auth/helpers'
 import { boardManagerItems, choiceOptions } from '../settingsMenu'
 import { contrastOf } from '../ui/contrast'
-import { BREWERY_DAILY, withWorkerLock } from '../workerLock'
+import { BREWERY_DAILY, withWorkerLock, BREWERY_DEVICE, lockBeforeEach, unlockAfterEach } from '../workerLock'
 
 // D40 (D38 spec §3.4, D41 item 6, plan decisions 1–4): the shared tablets on
 // their department's board. S9g, S42–S46 and S68 on the brewhouse tablet;
@@ -69,6 +69,9 @@ test.afterEach(async () => {
 
 test.describe('the brewhouse tablet', () => {
   test.use({ storageState: authFile('breweryDevice') })
+  // D71: the brewhouse tablet is one shared device: its tests take turns across workers (BREWERY_DEVICE).
+  lockBeforeEach(BREWERY_DEVICE)
+  unlockAfterEach(BREWERY_DEVICE)
 
   test('S42: opens on the Brewery board; no switcher, History, Edit Daily items or My tasks', async ({ page }) => {
     await page.goto('/')
@@ -251,6 +254,9 @@ for (const [label, viewport] of [
 ] as const) {
   test.describe(`the brewhouse tablet at ${label} width`, () => {
     test.use({ storageState: authFile('breweryDevice'), viewport })
+    // D71: the brewhouse tablet is one shared device: its tests take turns across workers (BREWERY_DEVICE).
+    lockBeforeEach(BREWERY_DEVICE)
+    unlockAfterEach(BREWERY_DEVICE)
 
     test('the Acting as banner stays in view as the board scrolls', async ({ page }) => {
       const today = denverToday()

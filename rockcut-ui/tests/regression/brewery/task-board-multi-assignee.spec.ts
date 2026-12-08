@@ -22,6 +22,7 @@ import { batchOf, Made, stepOf, today as productionToday } from '../production/s
 import { pickSetting, settingsItem } from '../settingsMenu'
 import { putBoardSettings, resetBoardSettingsAroundEach } from '../boardSettings'
 import { openUser } from '../taproom/helpers'
+import { BREWERY_DEVICE, lockBeforeEach, unlockAfterEach } from '../workerLock'
 
 // D53 Part 1 (§3, S216–S220, S222, lead decision 3): several people on a task.
 // S221's push is ExUnit's (`task_board_multi_assignee_test`, the scanner's clock
@@ -474,6 +475,9 @@ test.describe('as owner', () => {
 
 test.describe('the brewhouse tablet', () => {
   test.use({ storageState: authFile('breweryDevice') })
+  // D71: the brewhouse tablet is one shared device: its tests take turns across workers (BREWERY_DEVICE).
+  lockBeforeEach(BREWERY_DEVICE)
+  unlockAfterEach(BREWERY_DEVICE)
 
   let brewer: { person: TempPerson; code: string } | null = null
 

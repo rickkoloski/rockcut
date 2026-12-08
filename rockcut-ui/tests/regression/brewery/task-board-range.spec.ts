@@ -10,10 +10,10 @@ import {
   createTask,
   denverToday,
   fitViewportToBoard,
-  getBoard,
   listKeys,
   mouseDrag,
   openBoard,
+  pageBoards,
   tempTag,
 } from './taskBoardHelpers'
 import { pickSetting, settingValue } from '../settingsMenu'
@@ -48,6 +48,7 @@ test('S18: the Unfinished card comes first and lists open past tasks with their 
   created.push(a.id, b.id, done.id)
   await completeTask(api, done.id, 'planned_day')
 
+  const drawn = pageBoards(page)
   await openBoard(page)
   const unfinished = page.getByTestId('unfinished-card')
   await expect(card(page, a.id, 'unfinished')).toBeVisible()
@@ -60,9 +61,9 @@ test('S18: the Unfinished card comes first and lists open past tasks with their 
   const u = (await unfinished.boundingBox())!
   const t = (await page.getByTestId(`day-${today()}`).boundingBox())!
   expect(u.x).toBeLessThan(t.x)
-  // Its order is the API's: oldest day first.
-  const board = await getBoard(api, today(), today())
-  await expect.poll(() => listKeys(page, 'unfinished-list')).toEqual(board.unfinished.map((c) => c.key))
+  // Its order is the API's: oldest day first. D71 (probe 1): the board the page drew, not a later
+  // read (other workers' overdue tasks come and go meanwhile).
+  await expect(async () => expect(await listKeys(page, 'unfinished-list')).toEqual((await drawn.latest()).unfinished.map((c) => c.key))).toPass()
 })
 
 test('S19: dragging a task out of the Unfinished card onto day 2 moves it there', async ({ page }) => {

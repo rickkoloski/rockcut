@@ -49,8 +49,22 @@ function clientFor(file: string): Promise<APIRequestContext> {
 
 /** A unique `[TEST-TEMP]` title/notes tag for one test run (specs run in parallel). */
 export function tempTag(label: string): string {
-  return `[TEST-TEMP] ${label} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const tag = `[TEST-TEMP] ${label} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  madeTags.push(tag)
+  return tag
 }
+
+/**
+ * D71: every tag this worker made since the last `takeMadeTags()`, so a clean-up
+ * can sweep the rows its own tests made (through the UI too) and never another
+ * worker's: the tags are unique, and a worker runs one test at a time.
+ */
+const madeTags: string[] = []
+export const takeMadeTags = () => madeTags.splice(0)
+
+/** Whether `name` carries one of `tags` (a name can be a tag cut to a length limit, at least 24 characters). */
+export const carriesTag = (name: string, tags: string[]) =>
+  tags.some((t) => name.includes(t) || (name.length >= 24 && t.startsWith(name)))
 
 /** Today in Denver as "YYYY-MM-DD". */
 export function denverToday(): string {

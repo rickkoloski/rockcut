@@ -29,15 +29,20 @@ const ticks: { date: string; id: number }[] = []
 
 // D71: the Daily card is one per board and shared; its tests take turns across workers (BREWERY_DAILY).
 lockBeforeEach(BREWERY_DAILY)
+// D71 (probe 1): put back only items this test read as the defaults, under the lock. A restore
+// from an empty or stale list (a test that failed before reading them) retires every item.
+let readDefaults = false
 test.beforeEach(async () => {
+  readDefaults = false
   defaults = await dailyItems(await apiAs('breweryMgr'))
   expect(defaults.map((i) => i.name), 'the Daily items should start as the four defaults').toEqual(DEFAULT_DAILY_ITEMS)
+  readDefaults = true
 })
 
 test.afterEach(async () => {
   const api = await apiAs('breweryMgr')
   // Items first: a retired item's tick comes off by restoring it, which needs room on the list.
-  await restoreDailyItems(defaults)
+  if (readDefaults) await restoreDailyItems(defaults)
   for (const t of ticks.splice(0)) await removeTick(api, t.date, t.id)
 })
 

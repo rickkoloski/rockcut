@@ -487,7 +487,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/tasks/task-board-follow-ups.spec.ts`,
-    line: 120,
+    line: 127,
     dependsOn: 'DEV load',
     source: '5911 (D61, D65, D68 DEV runs)',
     note: 'S123: failed on DEV, passed on rerun',
@@ -850,6 +850,22 @@ export const SHARED_STATE: SharedState[] = [
     what,
     restore: `BREWERY_DAILY (tests/regression/workerLock.ts), ${how}; each test puts its own changes back`,
     source: 'D71 Stop 5',
+  })),
+  // D71 Stop 5 (probe 1): the brewhouse tablet is one shared device (its staff-code acting window
+  // and its wrong-code limit); its tests take turns across workers.
+  ...[
+    ['brewery/task-board-d52.spec.ts', "the 'breweryDevice (a shared tablet)' describe"],
+    ['brewery/task-board-multi-assignee.spec.ts', "the 'the brewhouse tablet' describe (S222, a staff code)"],
+    ['tasks/task-board-d64-harvest.spec.ts', "the 'the brewhouse device' describe (staff codes, a refused code)"],
+    ['tasks/task-board-linked.spec.ts', "the 'the brewhouse tablet' describe (a staff code)"],
+    ['tasks/task-board-tablets.spec.ts', 'the brewhouse tablet describes: staff codes, the acting window, wrong codes (S45, S46)'],
+  ].map(([spec, what]): SharedState => ({
+    spec: `${T}/${spec}`,
+    outcome: 'lock',
+    dependsOn: 'shared data',
+    what,
+    restore: 'BREWERY_DEVICE (tests/regression/workerLock.ts), lockBeforeEach / unlockAfterEach in the describe',
+    source: 'D71 Stop 5 (probe 1)',
   })),
   {
     spec: `${T}/brewery-solo/unfinished-and-future.spec.ts`,

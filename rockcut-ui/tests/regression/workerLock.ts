@@ -26,6 +26,11 @@ async function acquire(name: string) {
   const dir = dirOf(name)
   const pidFile = path.join(dir, 'pid')
   const waitStart = Date.now()
+  // D71 (probe 1): no timeout while waiting (a queue of other workers' tests can take
+  // longer than a test's own time); the test's time starts again once it's held.
+  const info = test.info()
+  const timeout = info.timeout
+  info.setTimeout(0)
   for (;;) {
     try {
       mkdirSync(dir)
@@ -46,8 +51,7 @@ async function acquire(name: string) {
       else await new Promise((r) => setTimeout(r, 200))
     }
   }
-  const info = test.info()
-  info.setTimeout(info.timeout + (Date.now() - waitStart))
+  info.setTimeout(timeout + (Date.now() - waitStart))
 }
 
 const release = (name: string) => rmSync(dirOf(name), { recursive: true, force: true })
@@ -76,3 +80,10 @@ export const unlockAfterAll = (name: string) => test.afterAll(() => release(name
 
 /** The Brewery board's Daily card (its items, their order and cap, each day's ticks): one per board. */
 export const BREWERY_DAILY = 'brewery-daily'
+
+/**
+ * The brewhouse tablet (`breweryDevice`): one shared device, not copied per worker. Its staff-code
+ * "Acting as" window and its wrong-code limit (StaffCodes.RateLimiter, per device) are its own,
+ * so the tests that use it take turns (D71 probe 1).
+ */
+export const BREWERY_DEVICE = 'brewery-device'
