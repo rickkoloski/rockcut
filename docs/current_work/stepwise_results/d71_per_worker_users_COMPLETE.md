@@ -2,7 +2,7 @@
 
 **Spec:** `specs/d71_per_worker_test_users_spec.md` · **Plan:** `planning/d71_per_worker_test_users_plan.md`
 **Branch:** `d71-per-worker-users`, from `develop` @ `ee41456`
-**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06; Stop 3 done 2026-12-06)
+**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06; Stop 3 done 2026-12-06; Stop 4 done 2026-12-07)
 
 **Fallback point (#6722 §5):** tag `pre-d71-2026-12-06` → `ee4145697ce8eb414787ec2b5e186f5a77c0e669`.
 DEV snapshot `vs_Z7YonnZYMlkiX85GDbK` (2026-12-06, 5-day retention); a fresh one is taken right before
@@ -76,6 +76,8 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-07 13:02 | local (lead) | `89b1d82` after a reseed | 1 | S73 (`task-board-phone.spec.ts:549`, by title), `--repeat-each=3` | 2 | 1 | 0 | 0 | 0.6 | 0 | — | U-S73 check 1. The failure: the placeholder settled one below `before` ("3 of 10, with the target card at 2") for the whole 15 s. Log: `rockcut-d71-runs/s73-local-20261207-1302.log`; traces `rockcut-ui/e2e-results/s73-local/`. |
 | 2026-12-07 13:04 | local | + aim at the target's layout slot | 1 | task-board-phone × 5 | 105 | 5 | 0 | 0 | 12.1 | 0 | — | S73 5 of 5 failed, same state. A dump at the failure: the finger crossing today's list on its way in had already put the lifted card just before `before` (DOM order); aiming at `before` then moved it past (in a sortable list the lifted card takes the place of the card under the finger, after it from above). Fixed: aim chosen from the DOM order (below). The rest of this run and my debug runs after it overlapped with my own still-running mouse-drag stage (same worker copy, same board): not counted. |
 | 2026-12-07 13:53 | local | the final `touchDrag` (committed as below), nothing else running | 1 | task-board-phone × 5; the other drag specs; `idea-boards` smoke, scenarios | 110; 69; 47 | 0; 2; 0 | 0 | 0 | 54.4 | 0 | — | S73 5 of 5 in the phone runs. The 2 failures (`daily-items` S28 ×2, 17 min each, the board still loading): **the Mac went to idle sleep on battery** at 14:05:23, between two separately caffeinated runs, and woke at 14:39 (pmset). Rerun at once: `task-board-daily-items` 10 of 10, 52 s. |
+| 2026-12-07 14:50 | local (lead) | `b86b44b` after a reseed, caffeinated | 1 | S73 (by title), `--repeat-each=3` | 3 | 0 | 0 | 0 | 0.5 | 0 | — | Stop 4 check, set 1. |
+| 2026-12-07 21:58 | local (lead) | same, after a fresh reseed, caffeinated | 1 | S73 (by title), `--repeat-each=3` | 3 | 0 | 0 | 0 | 0.4 | 0 | — | Stop 4 check, set 2. Stop 4 done. |
 
 ---
 
@@ -278,6 +280,8 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
   `-drag`, `-future`, `tasks/task-board-linked`, `ideas/idea-boards-smoke`, `ideas/boards-scenarios`):
   all green (Runs).
 - U7 (DEV 5 of 5) is at the gate.
+- **Done (2026-12-07):** S73 locally, two sets of 3 after a fresh reseed each: 3 of 3 and 3 of 3; the
+  phone spec 110 of 110 (× 5) and every other drag spec green.
 
 ## Stop 5 notes
 
