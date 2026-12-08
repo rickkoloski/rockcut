@@ -317,6 +317,23 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
 | `taskBoardHelpers` `dropSpot`, `LIFTED` counts | the lifted card | safe | — |
 
 - **Config (item 3):** `production` and `brewery-board` without `workers: 1`; their comments say why.
+- **Runner (item 4):** stages come from `stagesFor(layout)`; `E2E_LAYOUT=a|b|c` picks stage 1's layout
+  (a: `production` lane 2 + lane b the rest; b: `production` 4 + lane b 3; c: `production` alone at 4 as
+  stage 1, its old lane-b projects as stage 2, every later stage one up). Default `a`, provisional until
+  the measurement. Stage 2 is two lanes: `brewery-board` at 4, `board-replace` the rest. **The index rule
+  is enforced:** lanes that run `production` or `brewery-board` have fixed workers (capped by a smaller
+  `--workers`); `checkIndexRule` works out every child's workers before anything runs (`--dry-run`
+  included) and stops with the lanes over `WORKER_COUNT` (exit 2), and the lane setup checks again on
+  the lanes that actually run. The copying projects and the limit come from `tests/config/test-env.ts`
+  (`COPYING_PROJECTS`, `WORKER_COUNT`). Checked with a temporary copy whose `brewery-board` lane had 6:
+  refused, with the lane named. `--dry-run` now shows `· workers <n>` on each stage line and the layout.
+- **`impact.ts` (item 5):** `area-production` and `area-task-boards` say why they're parallel now (source
+  D71 Stop 5); `SHARED_STATE` adds the six Daily-card specs (`lock`, `BREWERY_DAILY`) and `brewery-solo`;
+  `task-board-ui`'s entry says its serial group holds the lock. `--changed` selects as before (plus
+  `brewery-solo` with `brewery-board`, `production-solo` with `production`).
+- **Header lines (item 6):** the format is unchanged; `--- E2E stage <n> lane <id>: … · workers <w> ---`
+  now also shows for the `brewery-board` stage (lanes a, b), and layout c numbers the stages one higher
+  from stage 2 on (`pwwatch.sh`).
 - **`KNOWN_FLAKES`:** S73's line (wrong since Stop 4: `pnpm e2e`'s self-check would have refused) and
   S123's, moved by these edits.
 
