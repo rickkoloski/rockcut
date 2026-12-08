@@ -82,6 +82,8 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-07 22:50 | local | + brewery-solo (committed as below) | 1 | `brewery-solo`; `brewery-board`: task-board-range, -future | 3; 13 | 0 | 0 | 0 | 1.7 | 0 | — | First brewery-solo try: S20 and S23h failed (the original brewer1's board settings, a filter left on from earlier runs, hid tasks from the counts; range/future had reset them around each test); `resetBoardSettingsAroundEach()` added, 3 of 3. |
 | 2026-12-07 22:36 | local (lead) | `1ca8c43` | 4 | `brewery-board` alone (**probe 1**), after a reseed | 147 | 82 | 0 | 1 | 9.0 | 0 | — | Stop 5. Triage below ("brewery-board probe 1 triage"): 57 from `cleanupTasks` deleting every `[TEST-TEMP]` task on the board, 19 from a Daily-lock timeout that emptied the Daily card, 3 brewhouse-device, 2 P-number labels, 1 page-vs-read. Log: `rockcut-d71-runs/bb-probe1-20261207-2236.log`; traces `rockcut-ui/test-results/bb-probe-1/`. |
 | 2026-12-07 23:01 | local | probe-1 fixes (committed as below), no reseed | 1 | `brewery-board`: daily-items, follow-ups, tablets, linked, range, access, d64-harvest | 55 | 15 | 0 | 0 | 4.5 | 0 | — | All 15 are the Daily-card tests, failing at their start: the dev DB still has probe 1's damage (all four default Daily items retired by the old empty-list restore; checked through the API). The new guard makes them fail at once instead of restoring from a bad list. Needs the reseed before probe 2. |
+| 2026-12-07 23:06 | local (lead) | `8168109` | 4 | `brewery-board` alone (**probe 2**), after a reseed | 196 | 33 | 0 | 1 | 7.4 | 0 | — | Stop 5. 82 → 33. Triage below: ~28 from the Daily card still broken from probe 1 (the reseed didn't restore it), 3 own-row positions, 1 exact P-label, 1 `S124` position. Log: `rockcut-d71-runs/bb-probe2-20261207-2306.log`; traces `rockcut-ui/test-results/bb-probe-2/`. |
+| 2026-12-07 23:16 | local | probe-2 fixes (committed as below), no reseed | 1 | `brewery-board` -g S23e, S124, S15 (bottom), P99/P100; ExUnit `test/rockcut_api/seeds/` | 4; 93 | 0 | 0 | 0 | 0.5; 0.7 | 0 | — | The non-Daily fixes, and the seed's new default-Daily-items heal (its ExUnit test included). The Daily ones need the reseed. |
 
 ---
 
@@ -380,6 +382,20 @@ tail shows up about half as often (fewer neighbours at a time), so perhaps half 
 runtime saving is smaller (about 22 min to roughly 12, against roughly 7–9 at 4). Recommendation: fix
 1–5, probe at 4; if two or three rounds still turn up new collisions, settle `brewery-board` at 2 for D71
 and leave 4 for later.
+
+## brewery-board probe 2 triage (2026-12-07)
+
+196 passed, 33 failed, 1 not run, 7.4 min (probe 1: 82 failed).
+
+| Cause | Tests | Evidence | Fix |
+|---|---|---|---|
+| **The reseed never restored the Daily card**: probe 1's cascade retired all four default Brewery Daily items, and the synthetic `setup` deletes `[TEST-TEMP]` items but doesn't reactivate retired defaults (only `reset/0` did, `restore_daily_items`). Every Daily test, and every test that needs the Daily card on the page, failed from the start | ~28 (daily-items 10, daily 5, follow-ups' breweryMgr describe 4, task-board-ui S163, S151 ×2, header S2, phone S70, departments S103, S104, S118, history S10, tablets S43) | daily-items S28, the first Daily test: "the Daily items should start as the four defaults"; the API after the run: Backups, Gravities, Pressures, Temps all `active: false` | **Seed:** `setup` now puts the four defaults back, active and in order, deleting nothing (`heal_default_daily_items/0`; ExUnit in `d71_worker_copies_test.exs`). With probe 1's fixes (no more empty-list restore, own-tag clean-ups), nothing should retire them mid-run again |
+| "Last" or "the last three" on a shared list | 2 | future S23e: three other workers' Future tasks after its [a, t, b]; phone S15: another worker's visitor after its visitors | **Own rows:** its cards next to each other / before the visitors, only newcomers between |
+| A task's exact position compared | 1 | follow-ups S124: position 3 → 2 (another worker's Taproom task went) | **Own rows:** the day's cards in the same order around it |
+| An exact title with a P-number (a second spot missed in probe 1's fix) | 1 | linked P99 :270 | **Loose label** (`looseTitle`) |
+
+`KNOWN_FLAKES` S73's line moved again (to 575) with the phone edit; line-pinned entries break on every edit
+above them (a title match would be steadier: a later change, not D71's).
 
 ## Stop 5 notes
 
