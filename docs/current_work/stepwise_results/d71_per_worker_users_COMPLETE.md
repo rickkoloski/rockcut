@@ -394,7 +394,7 @@ and leave 4 for later.
 | A task's exact position compared | 1 | follow-ups S124: position 3 → 2 (another worker's Taproom task went) | **Own rows:** the day's cards in the same order around it |
 | An exact title with a P-number (a second spot missed in probe 1's fix) | 1 | linked P99 :270 | **Loose label** (`looseTitle`) |
 
-`KNOWN_FLAKES` S73's line moved again (to 575) with the phone edit; line-pinned entries break on every edit
+`KNOWN_FLAKES` S73's line moved again (to 573) with the phone edit; line-pinned entries break on every edit
 above them (a title match would be steadier: a later change, not D71's).
 
 ## Stop 5 notes
