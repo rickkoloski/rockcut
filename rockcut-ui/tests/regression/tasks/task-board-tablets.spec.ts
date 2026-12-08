@@ -102,7 +102,9 @@ test.describe('the brewhouse tablet', () => {
 
     await page.reload()
     await expect(page.getByTestId(`task-check-${t.id}:${today}`)).toBeChecked()
-    const [latest] = await history()
+    // D71 (probe 3): the newest entry for its own task (the board's History is shared: another
+    // worker's Daily untick came in on top).
+    const [latest] = (await history()).filter((h) => h.title === t.title)
     expect(latest).toMatchObject({ action: 'completed', actor_name: brewer!.person.name, on_shared_device: true })
   })
 
@@ -319,7 +321,8 @@ test.describe('the Taproom tablet', () => {
 
       await page.reload()
       await expect(page.getByText(title)).toBeVisible()
-      const [latest] = await history('bar', 'barMgr')
+      // D71 (probe 3): the newest entry for its own task (the Taproom board's History is shared too).
+      const [latest] = (await history('bar', 'barMgr')).filter((h) => h.title === title)
       expect(latest).toMatchObject({ action: 'created', actor_name: bartender.person.name, on_shared_device: true })
     } finally {
       const owner = await apiAs('owner')
