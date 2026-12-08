@@ -92,6 +92,8 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-08 ~13:27 | local (lead) | same | 4, `--repeat-each=2` | `brewery-board` alone (**probe 6**), after a reseed | 457 | 3 | 0 | 0 | 19.0 | 0 | — | Stop 5. d56 S19 ×2 (the same P-number), departments S119 at phone width (:533) ×1: the owner's one-day setting reset by S118/S119's `beforeEach` in another worker before the page loaded (below). Same log; traces `rockcut-ui/test-results/bb-probe-6/`. |
 | 2026-12-08 13:47 | local | probe-5/6 fixes (committed as below), no reseed, caffeinated as one script | 4 | `brewery-board`: d56, linked, and the seven files with `resetBoardSettingsAroundEach` (departments, follow-ups, multi-assignee, tasks, phone, range, hide-shifts) | 125 | 0 | 0 | 0 | 4.8 | 0 | — | Fix check 1. |
 | 2026-12-08 13:52 | local | same | 4 | same | 125 | 0 | 0 | 0 | 5.2 | 0 | — | Fix check 2. `tsc -p tsconfig.e2e.json` clean, lint 0 errors on the touched files, `selector-log --check` up to date (regenerated: a line moved in `schedule.ts`), `pnpm e2e --dry-run` exit 0. |
+| 2026-12-08 | local (lead) | `2f53ab0` | 4 | `brewery-board` alone (**probe 7**), after a reseed | 230 | 0 | 0 | 0 | 9.8 | 0 | — | Stop 5. Green. |
+| 2026-12-08 | local (lead) | same | 4, `--repeat-each=2` | `brewery-board` alone (**probe 8**), after a reseed | 460 | 0 | 0 | 0 | 18.9 | 0 | — | Stop 5. Green: `brewery-board` at 4 workers green twice (the brief's check). Next: the layout runs (a, b, c). |
 
 ---
 
