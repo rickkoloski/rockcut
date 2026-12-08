@@ -44,14 +44,29 @@ folder the stages' outputs go under.
 | Stage | Projects | Why it waits for the stage before |
 |---|---|---|
 | 0 | `setup` | Mints the persona tokens once; runs unfiltered. |
-| 1 | lane a: `production` (1 worker); lane b: `chromium`, `idea-boards`, `owners`, `timeoff` (the run's workers minus 1, at least 1) | The two lanes run at the same time, so `production`, the longest single-worker project, starts at once. |
-| 2 | `brewery-board`, `board-replace` | After `production` (D49: production steps are Brewery board tasks) and after `chromium` (D37: Replace clears the whole beer board). |
+| 1 | lane a: `production`; lane b: `chromium`, `idea-boards`, `owners`, `timeoff` (workers by layout, below) | The two lanes run at the same time, so `production`, the longest project, starts at once. |
+| 2 | lane a: `brewery-board` (4 workers); lane b: `board-replace` | After `production` (D49: production steps are Brewery board tasks) and after `chromium` (D37: Replace clears the whole beer board). D71: `brewery-board` in a lane of its own, so its child's workers are its own (the index rule). |
 | 3 | `ingredients` | After `brewery-board` (D64: its specs brew batches and make board tasks). |
 | 4 | `recipes`, `d58`, `production-solo` | After `ingredients` (D68: Brewery settings; D58, D64: the same personas' board settings and the Brewery board; D71: P13 renames the shared built-in Transfer step type, so never beside `production`, `brewery-board` or `ingredients`). |
 | 5 | `brewery-solo` | Alone, after stage 4 (D71): S20/S21, S23h and S23i act on a whole shared Brewery board list (every overdue or Future task); not beside `d58`, which reads the Brewery board and the same personas. |
 | 6 | `pwa-update` | Only with `PWA_UPDATE=1`; last and alone. |
 
-The source is `STAGES` in `scripts/e2e.mjs`, whose comments carry the full why; this table is a copy to
+**Stage 1's layout (D71), `E2E_LAYOUT=a|b|c`** (default `a`):
+
+| Layout | Stage 1 |
+|---|---|
+| `a` | lane a `production` 2 workers; lane b the run's total minus 2 (at least 1) |
+| `b` | lane a `production` 4; lane b 3 (7 browsers at once) |
+| `c` | `production` alone at 4 as stage 1; lane b's projects become stage 2, and every later stage moves up one |
+
+**The index rule (D71):** `production` and `brewery-board` sign each worker in as its own copies of
+brewer1, brewer2 and breweryMgr, picked by `TEST_PARALLEL_INDEX`, which Playwright numbers across one
+`npx playwright test` child. So a child that runs either has at most 4 workers in all (`WORKER_COUNT`,
+`tests/config/test-env.ts`). Their lanes have fixed workers (capped by a smaller `--workers`), and the
+runner checks every child before anything runs, `--dry-run` included: a layout or `--workers` that
+would break it stops the run with the lanes over it, exit 2. `--dry-run` shows each lane's workers.
+
+The source is `stagesFor()` in `scripts/e2e.mjs`, whose comments carry the full why; this table is a copy to
 read, and `playwright.config.ts` points there too. Change them together. Which files each project holds:
 [Projects](#projects).
 
@@ -63,8 +78,9 @@ problem, exit 2), then lists the whole run once (`--list --no-deps` with its fil
 **Output:**
 - `=== E2E WARNING: started 23:… ===` before stage 0: an unfiltered run started at 23:00 Denver or later
   may cross midnight, and date-dependent tests may fail (5911). It's a warning; the run goes on.
-- Each stage under `=== E2E stage <n>/<N>: … ===`; stage 1 adds a `--- E2E stage 1 lane <id>: … · workers
-  <w> ---` line per lane, and the lanes' lines interleave. Lines in parentheses are the runner's own:
+- Each stage under `=== E2E stage <n>/<N>: … ===`; a stage with lanes (stage 1 in layouts a and b, and
+  the `brewery-board` stage) adds a `--- E2E stage <n> lane <id>: … · workers <w> ---` line per lane, and
+  the lanes' lines interleave. Lines in parentheses are the runner's own:
   `(skipped: no tests match)`, `(not run: interrupted)`, `(stage <n>: --list failed, exit <n>: <error>; …
   not run)` and `(stage <n>: Playwright exit <n>, crashed: <error>)`.
 - `=== E2E SUMMARY ===`: one row per project (passed, failed, flaky, skipped, not run, minutes, note), a
@@ -214,11 +230,11 @@ playwright test`, which keeps the config's `dependencies`.
 |---|---|---|---|---|
 | `setup` | `auth.setup.ts` | stage 0 | Mints persona tokens once. | (none) |
 | `chromium` | every `*.spec.ts` no other project owns (its `testIgnore` lists theirs: `task-board-*`, `beer-board-replace`, `pwa-update/`, and `regression/` `production`, `production-solo`, `brewery-solo`, `ideas`, `owners`, `d58`, `timeoff`, `ingredients`, `recipes`) | stage 1, lane b | Parallel: the run's workers minus 1 (at least 1). | `setup` |
-| `production` | `regression/production/` (D46–D50) | stage 1, lane a | One worker, in a lane of its own so it starts at once. Tanks, step types and templates are shared lists, and a reorder names every active row. | `setup` |
+| `production` | `regression/production/` (D46–D50) | stage 1, lane a (layout c: stage 1 alone) | Parallel since D71 (2 or 4 workers by layout, at most 4): each worker as its own copies; tests read their own rows or what the page drew; the tank order takes turns (`withTankOrderLock`); P13 is in `production-solo`. In a lane of its own so it starts at once. | `setup` |
 | `idea-boards` | `regression/ideas/` (D53) | stage 1, lane b | One worker: the Idea Boards are shared. | `setup` |
 | `owners` | `regression/owners/` (D59 O1–O13) | stage 1, lane b | One worker. O2 puts `office1` in Owners for a while (restored in `afterEach`, D70 Stop 3), which the other files assert against, and the Owners boards are shared. | `setup` |
 | `timeoff` | `regression/timeoff/` (D44) | stage 1, lane b | One worker: badge counts are every pending request. | `setup` |
-| `brewery-board` | `task-board-*.spec.ts` (D38–D43) | stage 2 | One worker. After `production` (D49: the schedule's steps are tasks on the Brewery board). "Move all to today" moves every open past task on the one shared board, so these specs mustn't overlap. Drag specs use a tall viewport so no drag has to scroll. Their clean-up leaves linked tasks alone; those go with their batches. | `setup`, `production` |
+| `brewery-board` | `task-board-*.spec.ts` (D38–D43) | stage 2, lane a (layout c: stage 3) | Parallel since D71 (4 workers, its own lane): each worker as its own copies; tests check their own tasks against what was there before, or what the page drew; the Daily card takes turns (`BREWERY_DAILY`, `tests/regression/workerLock.ts`); the whole-list tests (Move all to today, S23h, S23i) are in `brewery-solo`. After `production` (D49: the schedule's steps are tasks on the Brewery board). Drag specs use a tall viewport so no list ends near the screen's bottom. | `setup`, `production` |
 | `board-replace` | `regression/taproom/beer-board-replace.spec.ts` (D37 S25, S28) | stage 2 | One worker. After `chromium`: Import → Replace clears the **whole shared board**. Each test snapshots the board and restores it after. | `setup`, `chromium` |
 | `ingredients` | `regression/ingredients/` (D60–D65) | stage 3 | One worker. After `brewery-board` (D64: its specs brew batches and make Brewery board tasks). The packs/total toggle is per account on the server and the specs set brewer1's, brewer2's and breweryMgr's. Each spec makes its own `[TEST-TEMP]` products and lots; a product whose lots have movements can't be deleted through the API, so it's left inactive for the next `mix rockcut.synthetic.setup`. D62: the hop reference seed puts 27 hop products and 28 real lots (Matt's cooler) on every environment; specs make their own `[TEST-TEMP]` hops and only read the seeded ones. | `setup`, `brewery-board` |
 | `production-solo` | `regression/production-solo/` (D71: P13, from `production/lists.spec`) | stage 4 | One worker. After `ingredients`: P13 renames the built-in Transfer step type, which template steps show live and batch steps copy when planned. | `setup`, `ingredients` |

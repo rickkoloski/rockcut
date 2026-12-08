@@ -272,8 +272,8 @@ export const ENTRIES: Entry[] = [
       ],
     },
     run: { projects: ['production'], specs: [`${T}/devices/brewhouse_show_planned.spec.ts`] },
-    why: 'the production schedule and setup; tanks, phases, step types and templates are shared lists and a reorder names every active row (one worker)',
-    source: 'D46–D50 (playwright.config.ts production comment)',
+    why: 'the production schedule and setup; tanks, phases, step types and templates are shared lists and a reorder names every active row (D71: parallel, each worker as its own copies; tests read their own rows; the tank order under withTankOrderLock; P13 in production-solo)',
+    source: 'D46–D50 (playwright.config.ts production comment); D71 Stop 5',
   },
   {
     id: 'area-task-boards',
@@ -282,8 +282,8 @@ export const ENTRIES: Entry[] = [
       paths: [...TASK_BOARD_CODE, `${UI}/pages/brewery/{BreweryDashboard,TodaysTasksCard}.tsx`],
     },
     run: { projects: ['brewery-board'] },
-    why: 'department task boards; "Move all to today" moves every open past task on the one shared board',
-    source: 'D38–D42, D53 (playwright.config.ts brewery-board comment)',
+    why: 'department task boards, one shared board each (D71: parallel, each worker as its own copies; "Move all to today" and the other whole-list tests in brewery-solo, coupled; the Daily card under BREWERY_DAILY)',
+    source: 'D38–D42, D53 (playwright.config.ts brewery-board comment); D71 Stop 5',
   },
   {
     id: 'area-idea-boards',
@@ -788,8 +788,8 @@ export const SHARED_STATE: SharedState[] = [
     outcome: 'c',
     dependsOn: 'shared data',
     what: "the Daily card's ticks today and yesterday (breweryMgr's color mode is the worker's own copy's since D71)",
-    restore: "serial group; afterEach and afterAll put them back (the seed's ticks as the original people, apiAsOriginal)",
-    source: 'D43; D71 Stop 3',
+    restore: "serial group holding BREWERY_DAILY (workerLock.ts) from its beforeAll to its afterAll; afterEach and afterAll put them back (the seed's ticks as the original people, apiAsOriginal)",
+    source: 'D43; D71 Stop 3, Stop 5',
   },
   {
     spec: `${T}/ui/theme.spec.ts`,
@@ -833,6 +833,31 @@ export const SHARED_STATE: SharedState[] = [
     what: "P32 puts its two tanks at the top of the order (tanksFirst) so a mid-drag refetch can change no row above its target (other workers' rows above slid it from under the pointer: probes 1 and 2)",
     restore: 'withTankOrderLock() with tanks.spec P2 and followups-4650 item 10; retires both tanks (and its batch) inside the lock, which leaves the order as before',
     source: 'D71 Stop 3 (probe 2)',
+  },
+  // D71 Stop 5: the Brewery board's Daily card (items, order, the 12-item cap, each day's ticks)
+  // is one per board; these change it or count it, and take turns across workers.
+  ...[
+    ['brewery/task-board-daily.spec.ts', 'every test: ticks today and past days, counts the card', 'lockBeforeEach / unlockAfterEach (after the restores)'],
+    ['brewery/task-board-daily-items.spec.ts', 'every test: adds, reorders, renames, retires Daily items (up to the 12-item cap)', 'lockBeforeEach / unlockAfterEach (after the restores)'],
+    ['tasks/task-board-follow-ups.spec.ts', 'the breweryMgr describe (S127, S128, S133, …): Daily items, the cap', 'lockBeforeEach / unlockAfterEach in the describe'],
+    ['brewery/task-board-history.spec.ts', "S10: a Daily tick and untick, and the newest Daily History entries", 'withWorkerLock'],
+    ['tasks/task-board-tablets.spec.ts', 'S43: ticks Temps and Pressures on the brewhouse tablet', 'withWorkerLock'],
+    ['tasks/task-board-dashboard.spec.ts', "S50: the Today's tasks card's Daily count", 'withWorkerLock'],
+  ].map(([spec, what, how]): SharedState => ({
+    spec: `${T}/${spec}`,
+    outcome: 'lock',
+    dependsOn: 'shared data',
+    what,
+    restore: `BREWERY_DAILY (tests/regression/workerLock.ts), ${how}; each test puts its own changes back`,
+    source: 'D71 Stop 5',
+  })),
+  {
+    spec: `${T}/brewery-solo/unfinished-and-future.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: 'S20/S21 move every overdue task to today; S23h moves every overdue task away; S23i moves every Future task away',
+    restore: 'afterEach (and the S20 describe) moves them back; runs alone: project brewery-solo, one worker, runner stage 5 (lead)',
+    source: 'D71 Stop 5',
   },
 ]
 

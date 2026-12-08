@@ -8,9 +8,10 @@
 // runs beside one it is kept apart from today.
 //
 // A stage is one or more lanes; each lane is one `npx playwright test` child,
-// and a stage's lanes run at the same time (stage 1 only: `production` gets a
-// lane of its own so it starts at t = 0). The next stage starts when every
-// lane has finished.
+// and a stage's lanes run at the same time (`production` gets a lane of its
+// own so it starts at t = 0; D71: `brewery-board` one too, for the index rule
+// below). The next stage starts when every lane has finished. Stage 1's layout:
+// E2E_LAYOUT=a|b|c (see stagesFor).
 //
 // `npx playwright test` is unchanged: playwright.config.ts keeps its
 // `dependencies`, and its comments point here.
@@ -58,62 +59,136 @@
 // (a run still going in another terminal keeps its folder).
 
 import { execFileSync, spawn } from 'node:child_process'
+import os from 'node:os'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_RANGE, SMOKE_TAG, changedPaths, select, selfCheck, toFilter } from './e2e-select.mjs'
 import { knownFlake } from '../tests/impact.ts'
+import { COPYING_PROJECTS, WORKER_COUNT } from '../tests/config/test-env.ts'
 
 // ---------------------------------------------------------------------------
 // Stages. Order matters; projects in one stage run side by side. `lanes`
 // (optional) splits a stage into children that run at the same time; a lane
-// with `workers` gets that many, and the stage's other lanes share the rest.
+// with `workers` gets that many (or the run's --workers, if fewer), and the
+// stage's other lanes share the rest.
+//
+// D71 Stop 5: `production` and `brewery-board` run in parallel, each worker as
+// its own copies of brewer1, brewer2 and breweryMgr, picked by
+// TEST_PARALLEL_INDEX, which is numbered across one `npx playwright test`
+// child. So any child that runs one of them has at most WORKER_COUNT (4)
+// workers in all: those lanes have fixed workers, and `checkIndexRule` stops the
+// run (and --dry-run) before anything starts if a layout or --workers breaks it.
+// Stage 1's layout is switchable for the D71 measurement, E2E_LAYOUT=a|b|c:
+//   a: `production` lane 2 workers, the other lane the run's total minus 2;
+//   b: `production` lane 4, the other lane 3 (7 browsers at once);
+//   c: `production` in a stage of its own at 4, then stage 1's other projects.
+// The default is DEFAULT_LAYOUT.
 // ---------------------------------------------------------------------------
-const STAGES = [
-  // Stage 0: mints the persona tokens once; every later stage reuses the auth
-  // files (replaces every project's `dependencies: ['setup']`). Runs
-  // unfiltered, as Playwright runs a dependency in full whatever the filter.
-  { projects: ['setup'] },
-  // Stage 1: projects that depend only on `setup` today and already run side
-  // by side (each one-at-a-time project keeps its own `workers: 1`).
-  // Two lanes: `production` (about 20 min one at a time, the longest link in
-  // the chain) in a child of its own so it starts at t = 0; in one child,
-  // Playwright ran the other projects' tests first and production started
-  // ~5½ min late (G2, 2026-12-02). Workers: production's lane gets 1 (its
-  // config `workers: 1`), the other lane the run's total minus 1 (min 1), so
-  // the machine runs as many browsers at once as a single child would.
-  {
-    projects: ['chromium', 'production', 'idea-boards', 'owners', 'timeoff'],
-    lanes: [
-      { id: 'a', projects: ['production'], workers: 1 },
-      { id: 'b', projects: ['chromium', 'idea-boards', 'owners', 'timeoff'] },
-    ],
-  },
-  // Stage 2: `brewery-board` after `production` (D49: production steps are
-  // tasks on the Brewery board); `board-replace` after `chromium` (D37: Import
-  // → Replace clears the whole shared Buy-a-Beer board).
-  { projects: ['brewery-board', 'board-replace'] },
-  // Stage 3: `ingredients` after `brewery-board` (D64: its specs brew batches
-  // and make Brewery board tasks, which the schedule and board specs' seed
-  // checks would see).
-  { projects: ['ingredients'] },
-  // Stage 4: `recipes` after `ingredients` (D68: changes the Brewery settings
-  // that ingredients' d63-stop-3 reads); `d58` after `ingredients` (D58: same
-  // personas' board settings and the Brewery board; D64 put it last so its
-  // load flakes (5911) can't skip ingredients); `production-solo` after
-  // `ingredients` (D71: P13 renames the built-in Transfer step type, so it never
-  // runs beside production, brewery-board or ingredients; recipes and d58 don't
-  // read step types).
-  { projects: ['recipes', 'd58', 'production-solo'] },
-  // Stage 5: `brewery-solo`, alone (D71): S20/S21, S23h and S23i act on a whole shared
-  // Brewery board list (every overdue task, every Future task); after stage 4 and not beside
-  // d58, which reads the Brewery board and the same personas' settings.
-  { projects: ['brewery-solo'] },
-  // Stage 6: `pwa-update` (D45), only with PWA_UPDATE=1, as in the config.
-  // Last, alone: it serves two builds on :4173 and its S177 adds a task to
-  // the Brewery board.
-  { projects: ['pwa-update'], only: () => !!process.env.PWA_UPDATE },
-]
+const DEFAULT_LAYOUT = 'a'
+const LAYOUTS = ['a', 'b', 'c']
+const STAGE1_REST = ['chromium', 'idea-boards', 'owners', 'timeoff']
+
+function stagesFor(layout) {
+  const stage1 =
+    layout === 'c'
+      ? [
+          // `production` first and alone, at 4 (D71 layout c).
+          { projects: ['production'], lanes: [{ id: '', projects: ['production'], workers: 4 }] },
+          // Then the projects that depend only on `setup` and already run side by side.
+          { projects: STAGE1_REST },
+        ]
+      : [
+          // Projects that depend only on `setup` and run side by side, in two lanes:
+          // `production` (the longest link in the chain) in a child of its own so it starts at
+          // t = 0 (in one child Playwright ran the others first and production started ~5½ min
+          // late, G2 2026-12-02), and the rest. D71: production's lane 2 workers (a) or 4 (b).
+          {
+            projects: ['chromium', 'production', 'idea-boards', 'owners', 'timeoff'],
+            lanes: [
+              { id: 'a', projects: ['production'], workers: layout === 'b' ? 4 : 2 },
+              layout === 'b' ? { id: 'b', projects: STAGE1_REST, workers: 3 } : { id: 'b', projects: STAGE1_REST },
+            ],
+          },
+        ]
+  return [
+    // Stage 0: mints the persona tokens once; every later stage reuses the auth
+    // files (replaces every project's `dependencies: ['setup']`). Runs
+    // unfiltered, as Playwright runs a dependency in full whatever the filter.
+    { projects: ['setup'] },
+    ...stage1,
+    // `brewery-board` after `production` (D49: production steps are tasks on the
+    // Brewery board); `board-replace` after `chromium` (D37: Import → Replace clears
+    // the whole shared Buy-a-Beer board). D71: `brewery-board` in a lane of its own at
+    // 4, so its child's index rule is simply its own workers.
+    {
+      projects: ['brewery-board', 'board-replace'],
+      lanes: [
+        { id: 'a', projects: ['brewery-board'], workers: 4 },
+        { id: 'b', projects: ['board-replace'] },
+      ],
+    },
+    // `ingredients` after `brewery-board` (D64: its specs brew batches and make
+    // Brewery board tasks, which the schedule and board specs' seed checks would see).
+    { projects: ['ingredients'] },
+    // `recipes` after `ingredients` (D68: changes the Brewery settings that
+    // ingredients' d63-stop-3 reads); `d58` after `ingredients` (D58: same personas'
+    // board settings and the Brewery board; D64 put it last so its load flakes (5911)
+    // can't skip ingredients); `production-solo` after `ingredients` (D71: P13 renames
+    // the built-in Transfer step type, so it never runs beside production,
+    // brewery-board or ingredients; recipes and d58 don't read step types).
+    { projects: ['recipes', 'd58', 'production-solo'] },
+    // `brewery-solo`, alone (D71): S20/S21, S23h and S23i act on a whole shared
+    // Brewery board list (every overdue task, every Future task); after the stage
+    // above and not beside d58, which reads the Brewery board and the same personas.
+    { projects: ['brewery-solo'] },
+    // `pwa-update` (D45), only with PWA_UPDATE=1, as in the config. Last, alone: it
+    // serves two builds on :4173 and its S177 adds a task to the Brewery board.
+    { projects: ['pwa-update'], only: () => !!process.env.PWA_UPDATE },
+  ]
+}
+
+const COPYING = Object.keys(COPYING_PROJECTS)
+
+/** The run's total workers: --workers / -j as given (a number or a percentage of the cores), else Playwright's default (half the cores). */
+function totalWorkers(workers) {
+  const cores = os.cpus().length
+  if (!workers.length) return Math.max(1, Math.floor(cores / 2))
+  const v = workers.length === 2 ? workers[1] : workers[0].slice(workers[0].indexOf('=') + 1)
+  if (/^\d+%$/.test(v)) return Math.max(1, Math.floor((cores * Number(v.slice(0, -1))) / 100))
+  if (/^\d+$/.test(v)) return Math.max(1, Number(v))
+  die(`--workers ${v}: a number or a percentage`)
+}
+
+/** Each lane's workers when `lanes` run together on `total`: fixed ones keep theirs (capped by the total), the rest share what's left, at least 1 each. */
+function laneWorkers(lanes, total) {
+  if (lanes.length === 1) return [lanes[0].workers ? Math.min(lanes[0].workers, total) : total]
+  const fixed = lanes.filter((l) => l.workers).reduce((a, l) => a + Math.min(l.workers, total), 0)
+  const free = lanes.filter((l) => !l.workers).length
+  const share = Math.max(1, Math.floor((total - fixed) / Math.max(1, free)))
+  return lanes.map((l) => (l.workers ? Math.min(l.workers, total) : share))
+}
+
+/** D71: a child that runs a copying project has at most WORKER_COUNT workers (TEST_PARALLEL_INDEX picks the copy). */
+function checkIndexRule(stages, total) {
+  const bad = []
+  for (const st of stages) {
+    if (st.n === 0) continue
+    const lanes = st.lanes || [{ id: '', projects: st.projects }]
+    laneWorkers(lanes, total).forEach((w, k) => {
+      const copying = lanes[k].projects.filter((p) => COPYING.includes(p))
+      if (copying.length && w > WORKER_COUNT)
+        bad.push(`stage ${st.n}${lanes[k].id ? ` lane ${lanes[k].id}` : ''} (${lanes[k].projects.join(', ')}): ${w} workers`)
+    })
+  }
+  if (bad.length)
+    die(
+      `a child that runs ${COPYING.join(' or ')} may have at most ${WORKER_COUNT} workers in all: ` +
+        `TEST_PARALLEL_INDEX (numbered across the child) picks each worker's copy, W1–W${WORKER_COUNT} ` +
+        `(tests/config/test-env.ts). Over it:\n  ${bad.join('\n  ')}\n` +
+        `Give those lanes fixed workers of ${WORKER_COUNT} or fewer in STAGES, or run with a smaller --workers.`,
+    )
+}
 
 // Flags the runner sets itself per stage.
 const OWNED_FLAGS = ['--project', '--no-deps', '--reporter', '--list', '--only-changed']
@@ -496,7 +571,7 @@ function noTestsMatch(outDir, filterText) {
   process.exit(1)
 }
 
-async function selection({ changed, workingTree, dryRun, pass, filtered, filterText, outDir, stages, all }) {
+async function selection({ changed, workingTree, dryRun, pass, filtered, filterText, outDir, stages, all, layout, runWorkers }) {
   const out = { range: changed || null }
   let perProject = {} // project → tests that would run
   let filters = null
@@ -571,12 +646,14 @@ async function selection({ changed, workingTree, dryRun, pass, filtered, filterT
   }
 
   if (dryRun) {
-    console.log('Stages:')
+    console.log(`Stages (layout ${layout}, ${runWorkers} workers in all):`)
     for (const st of stages) {
-      for (const l of st.lanes || [{ id: '', projects: st.projects }]) {
+      const lanes = st.lanes || [{ id: '', projects: st.projects }]
+      const w = st.n === 0 ? lanes.map(() => 1) : laneWorkers(lanes, runWorkers)
+      lanes.forEach((l, k) => {
         const parts = l.projects.map((p) => `${p} ${st.n === 0 ? 1 : perProject[p] || 0}`)
-        console.log(`  stage ${st.n}${l.id ? ` lane ${l.id}` : ''}: ${parts.join(', ')}`)
-      }
+        console.log(`  stage ${st.n}${l.id ? ` lane ${l.id}` : ''}: ${parts.join(', ')} · workers ${w[k]}`)
+      })
     }
     console.log(`Selection: ${path.relative(ROOT, path.join(outDir, changed ? 'selection.json' : 'list-all.json'))}`)
     console.log('=== E2E DRY RUN: nothing run (exit 0) ===')
@@ -644,9 +721,16 @@ async function main() {
   // One --list --no-deps up front (with the run's filters; unfiltered for
   // --changed, which picks its own): the selection, the dry run's counts, a
   // filter that matches nothing, and the counts of stages an interrupt skips.
-  const stages = STAGES.map((s, n) => ({ ...s, n })).filter((s) => !s.only || s.only())
+  const layout = process.env.E2E_LAYOUT || DEFAULT_LAYOUT
+  if (!LAYOUTS.includes(layout)) die(`E2E_LAYOUT=${layout}: one of ${LAYOUTS.join(', ')} (stage 1's layout, D71)`)
+  const stages = stagesFor(layout)
+    .filter((s) => !s.only || s.only())
+    .map((s, n) => ({ ...s, n }))
+  // D71: before anything runs (and in --dry-run): no child that runs a copying project over WORKER_COUNT.
+  const runWorkers = totalWorkers(workers)
+  checkIndexRule(stages, runWorkers)
   const all = await listAll(outDir, changed ? [] : pass)
-  const sel = changed || dryRun ? await selection({ changed, workingTree, dryRun, pass, filtered, filterText, outDir, stages, all }) : {}
+  const sel = changed || dryRun ? await selection({ changed, workingTree, dryRun, pass, filtered, filterText, outDir, stages, all, layout, runWorkers }) : {}
   if (!changed && filtered && all.ok && all.total === 0) noTestsMatch(outDir, filterText)
   if (sel.filters) {
     pass.push(...sel.filters)
@@ -757,19 +841,18 @@ async function main() {
       continue
     }
 
-    // Workers: with more than one lane running, a lane with its own `workers`
-    // keeps them and the others share what's left of the run's total (the
-    // requested --workers, else the config's default), at least 1 each.
-    if (active.length > 1) {
-      const totalWorkers = active[0].configWorkers || 1
-      const fixed = active.filter((l) => l.workers).reduce((a, l) => a + l.workers, 0)
-      const free = active.filter((l) => !l.workers)
-      const share = Math.max(1, Math.floor((totalWorkers - fixed) / Math.max(1, free.length)))
-      for (const lane of active) {
-        lane.useWorkers = lane.workers || share
+    // Workers: a lane with its own `workers` keeps them (or the run's total, if
+    // fewer); with more than one lane running, the others share what's left of the
+    // run's total (the requested --workers, else Playwright's default), at least 1
+    // each. D71: the index rule again, on the lanes that actually run.
+    if (active.length > 1 || (active[0].workers && stage.n > 0)) {
+      const w = laneWorkers(active, runWorkers)
+      active.forEach((lane, k) => {
+        lane.useWorkers = w[k]
+        if (lane.projects.some((p) => COPYING.includes(p)) && lane.useWorkers > WORKER_COUNT) die(`stage ${stage.n} lane ${lane.id}: ${lane.useWorkers} workers for ${lane.label}; at most ${WORKER_COUNT} (TEST_PARALLEL_INDEX, D71)`)
         lane.extra = [`--workers=${lane.useWorkers}`]
-        console.log(`--- E2E stage ${stage.n} lane ${lane.id}: ${lane.label} · workers ${lane.useWorkers} ---`)
-      }
+        if (active.length > 1) console.log(`--- E2E stage ${stage.n} lane ${lane.id}: ${lane.label} · workers ${lane.useWorkers} ---`)
+      })
     } else {
       active[0].extra = stage.n === 0 ? [] : workers
     }
