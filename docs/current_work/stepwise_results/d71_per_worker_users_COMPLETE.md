@@ -81,6 +81,7 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-07 22:15 | local | Stop 5 items 1–3 (before brewery-solo; committed as below) | 1 | `brewery-board`: the 12 edited files (future, phone, tasks, history, daily, daily-items, dashboard, linked, qa-followups, tablets, follow-ups, task-board-ui) | 119 | 0 | 0 | 0 | 9.9 | 0 | — | Stop 5 correctness check (not parallel safety: that's the lead's probe). Caffeinated as one script. |
 | 2026-12-07 22:50 | local | + brewery-solo (committed as below) | 1 | `brewery-solo`; `brewery-board`: task-board-range, -future | 3; 13 | 0 | 0 | 0 | 1.7 | 0 | — | First brewery-solo try: S20 and S23h failed (the original brewer1's board settings, a filter left on from earlier runs, hid tasks from the counts; range/future had reset them around each test); `resetBoardSettingsAroundEach()` added, 3 of 3. |
 | 2026-12-07 22:36 | local (lead) | `1ca8c43` | 4 | `brewery-board` alone (**probe 1**), after a reseed | 147 | 82 | 0 | 1 | 9.0 | 0 | — | Stop 5. Triage below ("brewery-board probe 1 triage"): 57 from `cleanupTasks` deleting every `[TEST-TEMP]` task on the board, 19 from a Daily-lock timeout that emptied the Daily card, 3 brewhouse-device, 2 P-number labels, 1 page-vs-read. Log: `rockcut-d71-runs/bb-probe1-20261207-2236.log`; traces `rockcut-ui/test-results/bb-probe-1/`. |
+| 2026-12-07 23:01 | local | probe-1 fixes (committed as below), no reseed | 1 | `brewery-board`: daily-items, follow-ups, tablets, linked, range, access, d64-harvest | 55 | 15 | 0 | 0 | 4.5 | 0 | — | All 15 are the Daily-card tests, failing at their start: the dev DB still has probe 1's damage (all four default Daily items retired by the old empty-list restore; checked through the API). The new guard makes them fail at once instead of restoring from a bad list. Needs the reseed before probe 2. |
 
 ---
 
@@ -351,6 +352,23 @@ the traces (error, page snapshot, network):
 | 3 | **The brewhouse tablet is one shared device** (`breweryDevice`, not copied): its staff-code "Acting as" window and its wrong-code limiter are per device | 3 (tablets S44, S45, the Acting banner) | S45 (a Taproom code refused) found its task already checked: another worker's acting person, or its tasks wiped (cause 1); S44's titles missing its own two tasks | **Lock** around the tablet tests (`brewery-device`), or **solo** (`brewery-solo`), after cause 1 |
 | 4 | **P-numbers shift** (any planned batch renumbers them): a linked task's title compared with a label read earlier | 2 (linked P130, P99) | P130: expected `… P4 · FDH`, got `… P5 · FDH` | **Loose labels** (`labelSource` / `said`, as production since D70) |
 | 5 | **A page compared with a later API read** | 1 (range S18) | S18: the Unfinished list against `board.unfinished` read after the page loaded | **What the page drew** (`pageBoards`) |
+
+**Fixed (2026-12-07, before probe 2):**
+1. `tempTag()` records each tag it makes in the worker (`takeMadeTags`, `carriesTag` in
+   `scheduler/helpers.ts`); `cleanupTasks` deletes the ids it's given plus the board's `[TEST-TEMP]`
+   tasks whose titles carry **this worker's** tags (tasks made through the UI, a split series' new
+   occurrences), never another worker's. The same for `follow-ups`' Daily-item clean-up, which also swept
+   every `[TEST-TEMP]` Daily item (on both boards) after each of its tests.
+2. `workerLock.ts` waits with no test timeout, then gives the test its own time from the moment it holds
+   the lock. `daily-items` and the `follow-ups` breweryMgr describe restore only items they read as the
+   defaults under the lock (`readDefaults`); `restoreDailyItems([])` does nothing.
+3. **The brewhouse tablet: a lock**, `BREWERY_DEVICE`, around the five describes that use `breweryDevice`
+   in `brewery-board` (d52, multi-assignee, d64-harvest, linked, tablets). Not `brewery-solo`: they're
+   about 20 tests, and the lock lets them interleave with the rest instead of lengthening the one-worker
+   tail. Tablets S43 takes the device lock, then the Daily one; nothing takes them the other way round.
+4. Linked P99/P130: the P-number loose (`looseTitle`, `labelSource`).
+5. Range S18: against the board the page drew (`pageBoards`).
+`SHARED_STATE`: the five device describes (`lock`). The `follow-ups` S123 `KNOWN_FLAKES` line moved to 127.
 
 **Work estimate.** Causes 1 and 2 break any parallel run (2 workers as much as 4), so they're needed
 either way: 1 is a helper change plus an audit of tests that make tasks through the UI without pushing
