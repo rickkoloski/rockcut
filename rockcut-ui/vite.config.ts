@@ -61,6 +61,11 @@ export default defineConfig({
     },
   },
   server: {
+    // D71 Stop 5: the E2E runner's results (scripts/e2e.mjs writes e2e-results/<ts>/, outside
+    // test-results/, which Vite already ignores). A failure's trace has .html files, and Vite
+    // full-reloaded every open page for them, failing tests in other workers. Added to Vite's
+    // own ignore list (.git, node_modules, test-results, its cache), not replacing it.
+    watch: { ignored: ['**/e2e-results/**'] },
     proxy: {
       '/api': {
         target: 'http://localhost:4002',
