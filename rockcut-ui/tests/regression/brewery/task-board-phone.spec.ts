@@ -13,9 +13,11 @@ import {
   listKeys,
   moveTask,
   openBoard,
+  pageBoards,
   tempTag,
   touchDrag,
   userId,
+  type ApiBoard,
 } from './taskBoardHelpers'
 import { boardSettingsSaved, pickSetting, settingsItem } from '../settingsMenu'
 import { putBoardSettings, resetBoardSettingsAroundEach } from '../boardSettings'
@@ -53,9 +55,8 @@ const settled = (page: Page) =>
   expect.poll(() => page.evaluate(() => Object.keys(history.state ?? {}).some((k) => k.startsWith('rockcut')))).toBe(false)
 const stop = (page: Page, s: string) => page.getByTestId(s === 'future' ? 'phone-stop-future' : `phone-stop-${s}`)
 
-/** Open tasks per strip stop, as the API sees them (filter All). */
-async function openCounts(from: string, to: string) {
-  const board = await getBoard(await apiAs('brewer1'), from, to)
+/** Open tasks per strip stop in a board response (filter All). */
+function openCounts(board: ApiBoard) {
   const counts: Record<string, number> = {}
   for (const d of board.days) counts[d.date] = d.cards.filter((c) => !c.done).length
   counts.future = board.future.filter((c) => !c.done).length
@@ -106,20 +107,28 @@ test('each strip stop shows its open count, and the counts follow the filter', a
   created.push(mine.id, anyone.id, done.id)
   await completeTask(api, done.id, 'planned_day')
 
+  // D71: the counts against the board response the page drew them from (other workers'
+  // tasks come and go between the page's read and a later one).
+  const drawn = pageBoards(page)
   await openBoard(page)
-  const counts = await openCounts(today(), addDays(today(), 13))
-  for (const [s, n] of Object.entries(counts)) {
-    await expect(page.getByTestId(s === 'future' ? 'phone-stop-count-future' : `phone-stop-count-${s}`)).toHaveText(String(n))
-  }
+  const shown = async (s: string) => page.getByTestId(s === 'future' ? 'phone-stop-count-future' : `phone-stop-count-${s}`).textContent()
+  await expect(async () => {
+    const counts = openCounts(await drawn.latest())
+    for (const [s, n] of Object.entries(counts)) expect(await shown(s), s).toBe(String(n))
+  }).toPass()
 
   // My tasks: the day counts only what's assigned to brewer1.
-  const board = await getBoard(api, day, day)
-  const myOpen = board.days[0].cards.filter((c) => !c.done && c.assignees.some((p) => p.id === me)).length
+  const dayOf = async () => (await drawn.latest()).days.find((d) => d.date === day)!
   await pickSetting(page, 'board-settings', 'board-filter', 'mine')
-  await expect(page.getByTestId(`phone-stop-count-${day}`)).toHaveText(String(myOpen))
+  await expect(async () => {
+    const myOpen = (await dayOf()).cards.filter((c) => !c.done && c.assignees.some((p) => p.id === me)).length
+    expect(await shown(day)).toBe(String(myOpen))
+  }).toPass()
   await pickSetting(page, 'board-settings', 'board-filter', 'unassigned')
-  const unassigned = board.days[0].cards.filter((c) => !c.done && c.assignees.length === 0).length
-  await expect(page.getByTestId(`phone-stop-count-${day}`)).toHaveText(String(unassigned))
+  await expect(async () => {
+    const unassigned = (await dayOf()).cards.filter((c) => !c.done && c.assignees.length === 0).length
+    expect(await shown(day)).toBe(String(unassigned))
+  }).toPass()
 })
 
 test('the arrows and the strip move between days; the Unfinished card shows on today only', async ({ page }) => {
@@ -222,13 +231,19 @@ test('S15: a long press drags a task to the very bottom of today, under a card f
     own.push(t)
   }
 
+  const drawn = pageBoards(page)
   await openBoard(page)
   const list = page.getByTestId(`day-list-${day}`)
-  const keysBefore = await listKeys(page, `day-list-${day}`)
-  // The day's visitors (ours, and any the seed has): the last cards in the list.
-  const visitors = (await getBoard(api, day, day)).days[0].cards.filter((c) => c.due_on !== day).map((c) => `${c.id}:${day}`)
+  // The day's visitors (ours, and any the seed has): the last cards in the list. D71: from the
+  // board the page drew (another worker finishing a task here meanwhile adds a visitor).
+  let keysBefore: string[] = []
+  let visitors: string[] = []
+  await expect(async () => {
+    keysBefore = await listKeys(page, `day-list-${day}`)
+    visitors = (await drawn.latest()).days.find((d) => d.date === day)!.cards.filter((c) => c.due_on !== day).map((c) => `${c.id}:${day}`)
+    expect(keysBefore.slice(-visitors.length)).toEqual(visitors)
+  }).toPass()
   expect(visitors).toContain(`${visitor.id}:${day}`)
-  expect(keysBefore.slice(-visitors.length)).toEqual(visitors)
   const ownCount = keysBefore.length - visitors.length
   const source = page.getByTestId(`task-title-${own[0].id}:${day}`)
   await source.scrollIntoViewIfNeeded()
@@ -420,10 +435,12 @@ test('S23j: the strip\'s Future stop shows the Future list, and its + Add a task
   expect(task.due_on).toBeNull()
   await settled(page)
 
+  const drawn = pageBoards(page)
   await page.reload()
   await stop(page, 'future').click()
   await expect(card(page, task.id, 'future')).toBeVisible()
-  await expect(page.getByTestId('phone-stop-count-future')).toHaveText(String((await openCounts(today(), today())).future))
+  // D71: against the board the page drew (other workers add Future tasks meanwhile).
+  await expect(async () => expect(await page.getByTestId('phone-stop-count-future').textContent()).toBe(String(openCounts(await drawn.latest()).future))).toPass()
 })
 
 test('D52: on a phone, Days shown and the filters are in the settings gear; a custom range still comes from the URL', async ({ page }) => {
@@ -564,7 +581,8 @@ test.describe(VERTICAL, () => {
     await moveTask(api, second.id, today(), top.id)
     await moveTask(api, first.id, today(), second.id)
     const keysBefore = (await getBoard(api, today(), today())).days[0].cards.filter((c) => c.due_on === today()).map((c) => c.id)
-    expect(keysBefore.slice(0, 2)).toEqual([first.id, second.id])
+    // D71: next to each other, in order (another worker can put a task at the top of today meanwhile).
+    expect(keysBefore.indexOf(second.id) - keysBefore.indexOf(first.id)).toBe(1)
 
     await openBoard(page)
     await page.getByTestId('board-view-day').click()
@@ -582,7 +600,9 @@ test.describe(VERTICAL, () => {
     await expect(card(page, late.id, today())).toBeAttached()
     await expect(card(page, late.id, 'unfinished')).toHaveCount(0)
     const keys = await listKeys(page, `day-list-${today()}`)
-    expect(keys.slice(0, 3)).toEqual([`${first.id}:${today()}`, `${late.id}:${today()}`, `${second.id}:${today()}`])
+    // D71: between them, in order, wherever they now are in today's list.
+    const at = keys.indexOf(`${first.id}:${today()}`)
+    expect(keys.slice(at, at + 3)).toEqual([`${first.id}:${today()}`, `${late.id}:${today()}`, `${second.id}:${today()}`])
   })
 
   test('S74: a long press drags a task onto the Future list at the bottom', async ({ page }) => {

@@ -54,6 +54,28 @@ export async function getBoard(api: APIRequestContext, from: string, to: string)
   return (await res.json()).data
 }
 
+/**
+ * D71: the Brewery board responses this page gets, newest last; call before the
+ * page loads. The board (and the Dashboard's Today's tasks card) draws from the
+ * newest one, so a check of what it shows compares with `latest()`, not with a
+ * later read of the API, which other workers' tasks can change in between.
+ */
+export function pageBoards(page: Page) {
+  const seen: Promise<ApiBoard | null>[] = []
+  page.on('response', (r) => {
+    if (r.request().method() === 'GET' && r.ok() && new URL(r.url()).pathname === '/api/boards/brewery/tasks')
+      seen.push(r.json().then((b: { data: ApiBoard }) => b.data, () => null))
+  })
+  return {
+    /** The newest board the page received (and could still read). */
+    latest: async (): Promise<ApiBoard> => {
+      const read = (await Promise.all(seen)).filter((b): b is ApiBoard => b !== null)
+      expect(read.length, 'the page has loaded no board').toBeGreaterThan(0)
+      return read[read.length - 1]
+    },
+  }
+}
+
 /** Titles of one day's cards, in order. */
 export async function dayTitles(api: APIRequestContext, date: string): Promise<string[]> {
   const board = await getBoard(api, date, date)

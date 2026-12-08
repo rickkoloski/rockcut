@@ -63,7 +63,8 @@ test('gap 4: History names everyone a following edit took off later occurrences'
   await openBoard(mgrPage)
   await mgrPage.getByTestId('board-settings').click()
   await mgrPage.getByTestId('board-menu-history').click()
-  const entry = mgrPage.locator('[data-testid^="history-text-"]').first()
+  // D71: the newest entry for its own task (the board's History is shared: other workers' entries come in on top).
+  const entry = mgrPage.getByTestId('history-list').locator(`li[data-task-id="${occ(1).id}"]`).first()
   await expect(entry).toContainText(`removed ${personaName('brewer2')}, ${personaName('breweryMgr')}`)
   await expect(entry).toContainText('(this and following)')
   await mgrPage.close()

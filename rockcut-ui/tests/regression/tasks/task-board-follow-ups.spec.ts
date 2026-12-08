@@ -4,6 +4,7 @@ import { addDays, apiAs, card, dailyItems, denverToday, restoreDailyItems, setCh
 import { apiWith, contextWith, createTempPerson, retireTempPerson, signIn, throwawayPassword, type TempPerson } from '../auth/helpers'
 import { pickSetting, setSetting, settingOn, settingValue, settingsItem } from '../settingsMenu'
 import { resetBoardSettingsAroundEach } from '../boardSettings'
+import { BREWERY_DAILY, lockBeforeEach, unlockAfterEach } from '../workerLock'
 
 // D42 §4, scenarios S121–S140: the required password reset (API and UI), a
 // foreign before_id, the "No one scheduled" header key, deleting a retired
@@ -211,6 +212,8 @@ test.describe('as breweryMgr', () => {
   let defaults: ApiDailyItem[] = []
   let untick: string | null = null
 
+  // D71: the Daily card is one per board and shared; its tests take turns across workers (BREWERY_DAILY).
+  lockBeforeEach(BREWERY_DAILY)
   test.beforeEach(async () => {
     defaults = await dailyItems(await apiAs('breweryMgr'))
     expect(defaults.length).toBe(4)
@@ -220,6 +223,7 @@ test.describe('as breweryMgr', () => {
     if (untick) await setCheck(await apiAs('breweryMgr'), today(), Number(untick), false)
     untick = null
   })
+  unlockAfterEach(BREWERY_DAILY)
 
   test('S127: a retired item ticked once has Restore but no Delete; the API says has_ticks', async ({ page }) => {
     const api = await apiAs('breweryMgr')

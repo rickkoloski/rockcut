@@ -17,6 +17,7 @@ import {
   userId,
 } from './taskBoardHelpers'
 import { boardManagerItems, settingsItem } from '../settingsMenu'
+import { BREWERY_DAILY, withWorkerLock } from '../workerLock'
 
 // D38 §3.8 "Change log", scenarios S10 and S11, and History filtered to one
 // task from its dialog. History is read-only; the writes it lists are made
@@ -90,30 +91,33 @@ test('S10: History lists added, assigned, completed, uncompleted, moved and dele
 })
 
 test('S10: a finished-elsewhere completion and Daily ticks read in words', async ({ page }) => {
-  const brewer = await apiAs('brewer1')
-  const today = denverToday()
-  const planned = addDays(today, -1)
-  const title = tempTag('S10 Carb FV3')
-  const task = await createTask(brewer, { title, due_on: planned })
-  created.push(task.id)
-  await completeTask(brewer, task.id, 'both')
+  // D71: Daily ticks: takes turns with the other Daily tests (BREWERY_DAILY).
+  await withWorkerLock(BREWERY_DAILY, async () => {
+    const brewer = await apiAs('brewer1')
+    const today = denverToday()
+    const planned = addDays(today, -1)
+    const title = tempTag('S10 Carb FV3')
+    const task = await createTask(brewer, { title, due_on: planned })
+    created.push(task.id)
+    await completeTask(brewer, task.id, 'both')
 
-  // A Daily tick and untick on today, with Temps put back as it was.
-  const temps = (await dailyItems(brewer)).find((i) => i.name === 'Temps')!
-  const wasTicked = (await dailyCard(brewer, today)).items.find((i) => i.daily_item_id === temps.id)!.checked
-  try {
-    await setCheck(brewer, today, temps.id, !wasTicked)
-    await setCheck(brewer, today, temps.id, wasTicked)
+    // A Daily tick and untick on today, with Temps put back as it was.
+    const temps = (await dailyItems(brewer)).find((i) => i.name === 'Temps')!
+    const wasTicked = (await dailyCard(brewer, today)).items.find((i) => i.daily_item_id === temps.id)!.checked
+    try {
+      await setCheck(brewer, today, temps.id, !wasTicked)
+      await setCheck(brewer, today, temps.id, wasTicked)
 
-    await openBoard(page)
-    await openHistory(page)
-    expect((await entries(page, task.id))[0][0]).toBe(`Completed ${title} on ${dayLabel(today)}, shown on both days`)
-    const daily = (await entries(page, null)).slice(0, 2).map(([text]) => text)
-    const verbs = wasTicked ? ['Ticked', 'Unticked'] : ['Unticked', 'Ticked']
-    expect(daily).toEqual(verbs.map((v) => `${v} Temps for ${dayLabel(today)}`))
-  } finally {
-    await setCheck(await apiAs('breweryMgr'), today, temps.id, wasTicked)
-  }
+      await openBoard(page)
+      await openHistory(page)
+      expect((await entries(page, task.id))[0][0]).toBe(`Completed ${title} on ${dayLabel(today)}, shown on both days`)
+      const daily = (await entries(page, null)).slice(0, 2).map(([text]) => text)
+      const verbs = wasTicked ? ['Ticked', 'Unticked'] : ['Unticked', 'Ticked']
+      expect(daily).toEqual(verbs.map((v) => `${v} Temps for ${dayLabel(today)}`))
+    } finally {
+      await setCheck(await apiAs('breweryMgr'), today, temps.id, wasTicked)
+    }
+  })
 })
 
 test('Load more shows the next 50', async ({ page }) => {

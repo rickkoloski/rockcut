@@ -48,6 +48,8 @@ test('S6: + Add a task on today adds it at the bottom, unassigned, and it persis
   await page.getByTestId(`day-add-${today}`).click()
   await page.getByTestId('task-title-input').fill(title)
   await expect(page.getByTestId('task-assignee-select')).toHaveText('Anyone')
+  const ownOf = async () => (await getBoard(await apiAs('brewer1'), today, today)).days[0].cards.filter((c) => c.due_on === today).map((c) => c.id)
+  const before = await ownOf()
   const saved = boardWrite(page, /^\/api\/boards\/brewery\/tasks$/)
   await saveDialog(page).click()
   const task = (await (await saved).json()).data
@@ -56,8 +58,9 @@ test('S6: + Add a task on today adds it at the bottom, unassigned, and it persis
   await page.reload()
   await expect(card(page, task.id, today)).toBeVisible()
   // The bottom of today's own tasks (only cards finished there from other days come after).
-  const own = (await getBoard(await apiAs('brewer1'), today, today)).days[0].cards.filter((c) => c.due_on === today)
-  expect(own[own.length - 1].title).toBe(title)
+  // D71: after every one that was there before; other workers add theirs meanwhile, after it.
+  const own = await ownOf()
+  for (const id of before) if (own.includes(id)) expect(own.indexOf(id)).toBeLessThan(own.indexOf(task.id))
   await expect(card(page, task.id, today).getByTestId(`task-assignee-${task.id}:${today}`)).toHaveCount(0)
 })
 

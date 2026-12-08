@@ -1,7 +1,5 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
+import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { withWorkerLock } from '../workerLock'
 import { addDays, apiAs, denverToday, tempTag } from '../scheduler/helpers'
 
 // Shared helpers for the D46 production setup specs. Every row a spec makes
@@ -65,52 +63,12 @@ export async function addOutage(tankId: number, starts_on: string, ends_on: stri
   return ok<{ id: number }>(await (await apiAs('brewer1')).post(`${P}/tanks/${tankId}/outages`, { data: { starts_on, ends_on, reason } }), 201)
 }
 
-const TANK_ORDER_LOCK = path.join(tmpdir(), 'rockcut-e2e-tank-order.lock')
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
 /**
- * D71: the tests that reorder tanks (tanks.spec P2, followups-4650 item 10)
- * take turns, across workers. A reorder saves the page's whole list, so two at
- * once would undo each other's move. A lock directory, removed when `fn` ends;
- * one left by a worker that died is taken over.
+ * D71: the tests that reorder tanks (tanks.spec P2, followups-4650 item 10,
+ * batches P32) take turns, across workers. A reorder saves the page's whole
+ * list, so two at once would undo each other's move (`withWorkerLock`).
  */
-export async function withTankOrderLock<T>(fn: () => Promise<T>): Promise<T> {
-  const pidFile = path.join(TANK_ORDER_LOCK, 'pid')
-  // Waiting for the lock doesn't use up the test's own time: it's added to the timeout.
-  const waitStart = Date.now()
-  for (;;) {
-    try {
-      mkdirSync(TANK_ORDER_LOCK)
-      writeFileSync(pidFile, String(process.pid))
-      break
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
-      let holder = 0
-      try {
-        holder = Number(readFileSync(pidFile, 'utf8'))
-      } catch {
-        // Just made; its pid is on the way.
-      }
-      if (holder && !alive(holder)) rmSync(TANK_ORDER_LOCK, { recursive: true, force: true })
-      else await new Promise((r) => setTimeout(r, 200))
-    }
-  }
-  const info = test.info()
-  info.setTimeout(info.timeout + (Date.now() - waitStart))
-  try {
-    return await fn()
-  } finally {
-    rmSync(TANK_ORDER_LOCK, { recursive: true, force: true })
-  }
-}
+export const withTankOrderLock = <T>(fn: () => Promise<T>): Promise<T> => withWorkerLock('tank-order', fn)
 
 /**
  * D71: `act` loads the Tanks page and reorders on it. The API takes a new

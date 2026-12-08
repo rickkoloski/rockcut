@@ -17,6 +17,7 @@ import {
 import { createTempPerson, retireTempPerson, type TempPerson } from '../auth/helpers'
 import { boardManagerItems, choiceOptions } from '../settingsMenu'
 import { contrastOf } from '../ui/contrast'
+import { BREWERY_DAILY, withWorkerLock } from '../workerLock'
 
 // D40 (D38 spec §3.4, D41 item 6, plan decisions 1–4): the shared tablets on
 // their department's board. S9g, S42–S46 and S68 on the brewhouse tablet;
@@ -103,52 +104,55 @@ test.describe('the brewhouse tablet', () => {
   })
 
   test('S43: tick Temps with a code; a second tick within 5 minutes needs none; History names the person', async ({ page }) => {
-    const today = denverToday()
-    const api = await apiAs('breweryMgr')
-    const items = await dailyItems(api)
-    const [temps, pressures] = ['Temps', 'Pressures'].map((n) => items.find((i) => i.name === n)!)
-    for (const i of [temps, pressures]) await removeTick(api, today, i.id)
-    try {
-      await page.goto('/tasks/brewery')
-      await page.getByTestId(`daily-check-${today}-${temps.id}`).click()
-      await enterCode(page, brewer!.code)
-      await expect(page.getByTestId('acting-banner')).toBeVisible()
-      // Task 4298 (D52): the bar's text reads at 4.5:1 or better, in whichever mode the
-      // tablet is in (other specs switch it), so Light's info blue (2.6:1) is gone.
-      expect(await contrastOf(page.getByTestId('acting-name'))).toBeGreaterThanOrEqual(4.5)
-      await expect(page.getByTestId(`daily-check-${today}-${temps.id}`)).toBeChecked()
-
-      // Within the 5 minutes: no dialog.
-      await setBoardCheck(page.getByTestId(`daily-check-${today}-${pressures.id}`), true)
-      await expect(page.getByTestId('acting-code-dialog')).toHaveCount(0)
-
-      // The box ticks at once (optimistic); the save lands a moment later.
-      // Reading straight away raced it on DEV (D45 DEV run 1), so wait, as the untick below does.
-      await expect
-        .poll(async () => (await dailyCard(api, today)).items.filter((i) => [temps.id, pressures.id].includes(i.daily_item_id)).every((i) => i.checked))
-        .toBe(true)
-      const rows = (await history()).filter((h) => h.title === 'Temps')
-      expect(rows[0]).toMatchObject({ actor_name: brewer!.person.name, on_shared_device: true })
-
-      // D40 DEV qa gap 1: an untick sends the code in the body, never the URL.
-      const untick = page.waitForRequest((r) => r.method() === 'DELETE' && r.url().includes(`/daily_checks/${today}/${temps.id}`))
-      await setBoardCheck(page.getByTestId(`daily-check-${today}-${temps.id}`), false)
-      const req = await untick
-      expect(req.url()).not.toContain('staff_code')
-      expect(req.postDataJSON()).toEqual({ staff_code: brewer!.code })
-      await expect.poll(async () => (await dailyCard(api, today)).items.find((i) => i.daily_item_id === temps.id)?.checked).toBe(false)
-
-      // Done ends it: the next tick asks again.
-      await page.getByTestId('acting-done').click()
-      await expect(page.getByTestId('acting-banner')).toHaveCount(0)
-      await page.getByTestId(`daily-check-${today}-${pressures.id}`).click()
-      await expect(page.getByTestId('acting-code-dialog')).toBeVisible()
-      await page.getByTestId('acting-cancel').click()
-      // Cancelled: nothing changed.
-      await expect(page.getByTestId(`daily-check-${today}-${pressures.id}`)).toBeChecked()
-    } finally {
+    // D71: Daily ticks: takes turns with the other Daily tests (BREWERY_DAILY).
+    await withWorkerLock(BREWERY_DAILY, async () => {
+      const today = denverToday()
+      const api = await apiAs('breweryMgr')
+      const items = await dailyItems(api)
+      const [temps, pressures] = ['Temps', 'Pressures'].map((n) => items.find((i) => i.name === n)!)
       for (const i of [temps, pressures]) await removeTick(api, today, i.id)
-    }
+      try {
+        await page.goto('/tasks/brewery')
+        await page.getByTestId(`daily-check-${today}-${temps.id}`).click()
+        await enterCode(page, brewer!.code)
+        await expect(page.getByTestId('acting-banner')).toBeVisible()
+        // Task 4298 (D52): the bar's text reads at 4.5:1 or better, in whichever mode the
+        // tablet is in (other specs switch it), so Light's info blue (2.6:1) is gone.
+        expect(await contrastOf(page.getByTestId('acting-name'))).toBeGreaterThanOrEqual(4.5)
+        await expect(page.getByTestId(`daily-check-${today}-${temps.id}`)).toBeChecked()
+
+        // Within the 5 minutes: no dialog.
+        await setBoardCheck(page.getByTestId(`daily-check-${today}-${pressures.id}`), true)
+        await expect(page.getByTestId('acting-code-dialog')).toHaveCount(0)
+
+        // The box ticks at once (optimistic); the save lands a moment later.
+        // Reading straight away raced it on DEV (D45 DEV run 1), so wait, as the untick below does.
+        await expect
+          .poll(async () => (await dailyCard(api, today)).items.filter((i) => [temps.id, pressures.id].includes(i.daily_item_id)).every((i) => i.checked))
+          .toBe(true)
+        const rows = (await history()).filter((h) => h.title === 'Temps')
+        expect(rows[0]).toMatchObject({ actor_name: brewer!.person.name, on_shared_device: true })
+
+        // D40 DEV qa gap 1: an untick sends the code in the body, never the URL.
+        const untick = page.waitForRequest((r) => r.method() === 'DELETE' && r.url().includes(`/daily_checks/${today}/${temps.id}`))
+        await setBoardCheck(page.getByTestId(`daily-check-${today}-${temps.id}`), false)
+        const req = await untick
+        expect(req.url()).not.toContain('staff_code')
+        expect(req.postDataJSON()).toEqual({ staff_code: brewer!.code })
+        await expect.poll(async () => (await dailyCard(api, today)).items.find((i) => i.daily_item_id === temps.id)?.checked).toBe(false)
+
+        // Done ends it: the next tick asks again.
+        await page.getByTestId('acting-done').click()
+        await expect(page.getByTestId('acting-banner')).toHaveCount(0)
+        await page.getByTestId(`daily-check-${today}-${pressures.id}`).click()
+        await expect(page.getByTestId('acting-code-dialog')).toBeVisible()
+        await page.getByTestId('acting-cancel').click()
+        // Cancelled: nothing changed.
+        await expect(page.getByTestId(`daily-check-${today}-${pressures.id}`)).toBeChecked()
+      } finally {
+        for (const i of [temps, pressures]) await removeTick(api, today, i.id)
+      }
+    })
   })
 
   test('S44: add a task, 5 idle minutes, the second add asks again', { tag: '@smoke' }, async ({ page }) => {

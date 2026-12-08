@@ -355,14 +355,17 @@ test("decision 8.3: on the Dashboard's Today's tasks card, brew day opens its st
   made.cips.push(cip.id)
   // The card lists today's first five open tasks: put these two first.
   const [brewTask, cipTask] = [(await linked(brew.id))!, (await linked(cip.id))!]
-  for (const t of [cipTask, brewTask]) {
-    const first = (await getBoard(api, today(), today())).days[0].cards[0]
-    expect((await api.post(`/api/boards/brewery/tasks/${t.id}/move`, { data: { due_on: today(), before_id: first.id } })).status()).toBe(200)
-  }
-
-  await page.goto('/brewery')
   const list = page.getByTestId('todays-tasks-list')
-  await expect(list).toContainText(cipTask.title)
+  // D71: another worker can put tasks on top of today meanwhile: moved up again until both show.
+  await expect(async () => {
+    for (const t of [cipTask, brewTask]) {
+      const first = (await getBoard(api, today(), today())).days[0].cards[0]
+      if (first.id !== t.id) expect((await api.post(`/api/boards/brewery/tasks/${t.id}/move`, { data: { due_on: today(), before_id: first.id } })).status()).toBe(200)
+    }
+    await page.goto('/brewery')
+    await expect(list).toContainText(cipTask.title, { timeout: 5_000 })
+    await expect(list).toContainText(brewTask.title, { timeout: 5_000 })
+  }).toPass({ timeout: 45_000 })
   // No prompt needed: checked off in the card.
   await page.getByRole('checkbox', { name: `Mark "${cipTask.title}" done` }).click()
   await expect(list).not.toContainText(cipTask.title)
@@ -383,11 +386,13 @@ test("QA 3: the Dashboard's Today's tasks card follows Show planned batches, wit
   const { batch } = await ale('Galactic', 0)
   const api = await apiAs('brewer1')
   const brewTask = (await linked(stepOf(batch, 'Brew day').id))!
-  const first = (await getBoard(api, today(), today())).days[0].cards[0]
-  expect((await api.post(`/api/boards/brewery/tasks/${brewTask.id}/move`, { data: { due_on: today(), before_id: first.id } })).status()).toBe(200)
-
-  await page.goto('/brewery')
-  await expect(page.getByTestId('todays-tasks-list')).toContainText(brewTask.title)
+  // D71: another worker can put tasks on top of today meanwhile: moved up again until it shows.
+  await expect(async () => {
+    const first = (await getBoard(api, today(), today())).days[0].cards[0]
+    if (first.id !== brewTask.id) expect((await api.post(`/api/boards/brewery/tasks/${brewTask.id}/move`, { data: { due_on: today(), before_id: first.id } })).status()).toBe(200)
+    await page.goto('/brewery')
+    await expect(page.getByTestId('todays-tasks-list')).toContainText(brewTask.title, { timeout: 5_000 })
+  }).toPass({ timeout: 45_000 })
   await expect(page.getByTestId(`todays-task-planned-${brewTask.id}`)).toHaveText('Planned batch')
 
   // Off (the afterEach puts it back on): gone from the card, after a reload too.
