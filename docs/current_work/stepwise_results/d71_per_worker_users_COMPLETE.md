@@ -80,6 +80,7 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-07 21:58 | local (lead) | same, after a fresh reseed, caffeinated | 1 | S73 (by title), `--repeat-each=3` | 3 | 0 | 0 | 0 | 0.4 | 0 | — | Stop 4 check, set 2. Stop 4 done. |
 | 2026-12-07 22:15 | local | Stop 5 items 1–3 (before brewery-solo; committed as below) | 1 | `brewery-board`: the 12 edited files (future, phone, tasks, history, daily, daily-items, dashboard, linked, qa-followups, tablets, follow-ups, task-board-ui) | 119 | 0 | 0 | 0 | 9.9 | 0 | — | Stop 5 correctness check (not parallel safety: that's the lead's probe). Caffeinated as one script. |
 | 2026-12-07 22:50 | local | + brewery-solo (committed as below) | 1 | `brewery-solo`; `brewery-board`: task-board-range, -future | 3; 13 | 0 | 0 | 0 | 1.7 | 0 | — | First brewery-solo try: S20 and S23h failed (the original brewer1's board settings, a filter left on from earlier runs, hid tasks from the counts; range/future had reset them around each test); `resetBoardSettingsAroundEach()` added, 3 of 3. |
+| 2026-12-07 22:36 | local (lead) | `1ca8c43` | 4 | `brewery-board` alone (**probe 1**), after a reseed | 147 | 82 | 0 | 1 | 9.0 | 0 | — | Stop 5. Triage below ("brewery-board probe 1 triage"): 57 from `cleanupTasks` deleting every `[TEST-TEMP]` task on the board, 19 from a Daily-lock timeout that emptied the Daily card, 3 brewhouse-device, 2 P-number labels, 1 page-vs-read. Log: `rockcut-d71-runs/bb-probe1-20261207-2236.log`; traces `rockcut-ui/test-results/bb-probe-1/`. |
 
 ---
 
@@ -336,6 +337,31 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
   from stage 2 on (`pwwatch.sh`).
 - **`KNOWN_FLAKES`:** S73's line (wrong since Stop 4: `pnpm e2e`'s self-check would have refused) and
   S123's, moved by these edits.
+
+## brewery-board probe 1 triage (2026-12-07, no fixes yet)
+
+`brewery-board` alone at 4 workers after a reseed: 147 passed, 82 failed, 1 not run (the serial Daily
+group's second test after its first failed), 9.0 min (about 22 at one worker). Grouped from the log and
+the traces (error, page snapshot, network):
+
+| # | Cause | Tests | Example and evidence | Fix shape |
+|---|---|---|---|---|
+| 1 | **`cleanupTasks` deletes every `[TEST-TEMP]` task on the board** (±30 days), not only the ids it's given (`taskBoardHelpers.ts:97`: a D38-era leftovers sweep, safe at one worker). At 4 workers each test's `afterEach` deletes the other workers' tasks mid-test: their cards vanish, their writes get 404/410, and `boardWrite` waits for an OK that never comes | ~57 (access, d52, drag, finish-elsewhere, future, multi-assignee, phone, range S19, recurring, tasks, tablets S9g, history filter, linked…) | S40 (`task-board-access:124`): it creates its task as owner, opens the board, and the page shows other workers' `[TEST-TEMP]` tasks but not its own; its cleanup's `DELETE …/tasks/287198` got **410 Gone** (already deleted), then deleted two other workers' tasks (204). The same in S216 (410, then 204 on another's), S9b, S59 | **Own rows:** `cleanupTasks` deletes only the ids it's given (each test already pushes its ids; audit for tasks made through the UI that aren't pushed). The leftovers sweep goes to the reseed (`cleanup_temp` already deletes `[TEST-TEMP]` tasks) or a one-worker teardown |
+| 2 | **The Daily lock's wait timed out, and the restore then emptied the Daily card.** `acquire` adds the wait to the timeout only after it gets the lock, so a queue over 30 s fails the test in `beforeEach` (G1). Its `afterEach` still runs `restoreDailyItems(defaults)` with `defaults` empty or stale, and that retires every item. From then on every Daily test sees no items or the wrong ones | 19 (daily-items 3, daily 4, follow-ups' breweryMgr 4 + S126, history S10, task-board-ui S163, tablets S43, header S2, phone S70, departments S104 and S118: the Daily card gone) | G1: "Test timeout … while running beforeEach hook" at `lockBeforeEach`; then follow-ups S127–S133 "`expect(defaults.length).toBe(4)` … Received: 0" | **Lock:** no test timeout while waiting (unlimited, then the test's own time from the moment it's held); the restore runs only in a test that holds the lock and read its `defaults` under it. Maybe also one Daily test file (fewer, longer holds) |
+| 3 | **The brewhouse tablet is one shared device** (`breweryDevice`, not copied): its staff-code "Acting as" window and its wrong-code limiter are per device | 3 (tablets S44, S45, the Acting banner) | S45 (a Taproom code refused) found its task already checked: another worker's acting person, or its tasks wiped (cause 1); S44's titles missing its own two tasks | **Lock** around the tablet tests (`brewery-device`), or **solo** (`brewery-solo`), after cause 1 |
+| 4 | **P-numbers shift** (any planned batch renumbers them): a linked task's title compared with a label read earlier | 2 (linked P130, P99) | P130: expected `… P4 · FDH`, got `… P5 · FDH` | **Loose labels** (`labelSource` / `said`, as production since D70) |
+| 5 | **A page compared with a later API read** | 1 (range S18) | S18: the Unfinished list against `board.unfinished` read after the page loaded | **What the page drew** (`pageBoards`) |
+
+**Work estimate.** Causes 1 and 2 break any parallel run (2 workers as much as 4), so they're needed
+either way: 1 is a helper change plus an audit of tests that make tasks through the UI without pushing
+their ids (about 2–3 hours with runs); 2 is small (the lock and the Daily restores, about 1 hour). 3–5 are
+small (about 1 hour together). After those, expect a long tail like `production`'s: one shared board
+means more coupling (every day list, Unfinished, Future, History, the Today's card), so **4 workers**: the
+fixes above, then probe rounds the Stop 3 way, likely 1 to 1½ days. **2 workers**: the same fixes; the
+tail shows up about half as often (fewer neighbours at a time), so perhaps half the probe rounds, but the
+runtime saving is smaller (about 22 min to roughly 12, against roughly 7–9 at 4). Recommendation: fix
+1–5, probe at 4; if two or three rounds still turn up new collisions, settle `brewery-board` at 2 for D71
+and leave 4 for later.
 
 ## Stop 5 notes
 
