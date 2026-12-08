@@ -78,6 +78,8 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-07 13:53 | local | the final `touchDrag` (committed as below), nothing else running | 1 | task-board-phone × 5; the other drag specs; `idea-boards` smoke, scenarios | 110; 69; 47 | 0; 2; 0 | 0 | 0 | 54.4 | 0 | — | S73 5 of 5 in the phone runs. The 2 failures (`daily-items` S28 ×2, 17 min each, the board still loading): **the Mac went to idle sleep on battery** at 14:05:23, between two separately caffeinated runs, and woke at 14:39 (pmset). Rerun at once: `task-board-daily-items` 10 of 10, 52 s. |
 | 2026-12-07 14:50 | local (lead) | `b86b44b` after a reseed, caffeinated | 1 | S73 (by title), `--repeat-each=3` | 3 | 0 | 0 | 0 | 0.5 | 0 | — | Stop 4 check, set 1. |
 | 2026-12-07 21:58 | local (lead) | same, after a fresh reseed, caffeinated | 1 | S73 (by title), `--repeat-each=3` | 3 | 0 | 0 | 0 | 0.4 | 0 | — | Stop 4 check, set 2. Stop 4 done. |
+| 2026-12-07 22:15 | local | Stop 5 items 1–3 (before brewery-solo; committed as below) | 1 | `brewery-board`: the 12 edited files (future, phone, tasks, history, daily, daily-items, dashboard, linked, qa-followups, tablets, follow-ups, task-board-ui) | 119 | 0 | 0 | 0 | 9.9 | 0 | — | Stop 5 correctness check (not parallel safety: that's the lead's probe). Caffeinated as one script. |
+| 2026-12-07 22:50 | local | + brewery-solo (committed as below) | 1 | `brewery-solo`; `brewery-board`: task-board-range, -future | 3; 13 | 0 | 0 | 0 | 1.7 | 0 | — | First brewery-solo try: S20 and S23h failed (the original brewer1's board settings, a filter left on from earlier runs, hid tasks from the counts; range/future had reset them around each test); `resetBoardSettingsAroundEach()` added, 3 of 3. |
 
 ---
 
@@ -282,6 +284,41 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
 - U7 (DEV 5 of 5) is at the gate.
 - **Done (2026-12-07):** S73 locally, two sets of 3 after a fresh reseed each: 3 of 3 and 3 of 3; the
   phone spec 110 of 110 (× 5) and every other drag spec green.
+
+## Stop 5: two lanes at 4 workers (spec 3.5) (in progress)
+
+- **Vite (item 1):** `vite.config.ts` `server.watch.ignored: ['**/e2e-results/**']`, added to Vite 7.3.7's
+  own list (`.git`, `node_modules`, `test-results`, its cache), not replacing it. The 13:03 reload wasn't
+  reproduced (a new or changed `.html` file under `e2e-results/` reloaded nothing with or without it);
+  kept as hygiene. **Tailwind (noted, left as is, lead):** an edit under `tests/` makes Vite push
+  `hot updated: /src/index.css` to every open page (Tailwind v4 scans tracked files; `e2e-results/` is
+  gitignored, so not scanned). `@source not "../tests"` stopped that but made every test-file edit a
+  **full page reload** instead, and dropped one rule from the built CSS (`.grow`, unused in the app,
+  picked up from the word in `tests/COVERAGE.md`); reverted.
+- **`brewery-board` audit (item 2):** every `.first()`, `.last()`, `.nth()`, index, `slice`,
+  `toHaveCount` and length in its specs and helpers, against the shared lists (a day, Future, the
+  Unfinished card, the Daily card, History, the Today's tasks card):
+
+| Where | Over | Verdict | Change |
+|---|---|---|---|
+| `task-board-future` S23c :54, S23f :128 and :130, S23g :155 | Future list, a day | collision ("last", `slice(-2)`) | after every card that was there before (`afterEvery`), and `there` before `f` |
+| `task-board-future` S23c, S23g: the page's Future list equal to a later API read | Future list | collision | against the board the page drew (`pageBoards`, new in `taskBoardHelpers.ts`) |
+| `task-board-tasks` S6 :60 | today | collision (last of today's own) | after every task of today's that was there before |
+| `task-board-phone` S73 :567, :585 | today | collision (`slice(0, 2)`, `slice(0, 3)`: the top of today) | first and second next to each other; then first, late, second consecutive wherever they are |
+| `task-board-phone` strip counts (each stop, My tasks, Unassigned) and S23j's Future count | every day, Future | collision (a later API read) | against the board the page drew |
+| `task-board-phone` S15 "visitors" | today | collision (a later API read) | the visitors from the board the page drew |
+| `task-board-qa-followups` :66 | History | collision (the newest entry on the board) | the newest entry for its own task (`li[data-task-id]`) |
+| `task-board-dashboard` S50 | Today's tasks card, Daily, Unfinished | collision | against the board the card drew; its task moved to the top until it's first there; under the Daily lock |
+| `task-board-linked` decision 8.3, QA 3 | Today's tasks card (first five) | collision (another worker's top tasks) | moved to the top until the card shows them |
+| Daily card: `task-board-daily` (all), `-daily-items` (all), `follow-ups` breweryMgr describe (S127, S128, S133, …), `history` S10 (Daily entries), `task-board-ui` Daily group (S163, S164), `tablets` S43, S50 | the Daily card (items, order, the 12-item cap, each day's ticks): one per board | can't be its own rows | **cross-worker lock** `BREWERY_DAILY` (`tests/regression/workerLock.ts`; the tank-order lock now uses the same module): per test (`lockBeforeEach` / `unlockAfterEach` after the restores), the serial group from `beforeAll` to `afterAll`, single tests `withWorkerLock`. A worker's own stale lock (a skipped afterEach) is taken over |
+| S20/S21 (Move all to today), S23h (no overdue anywhere), S23i (empties Future) | every overdue or Future task | can't be made worker-safe | moved to `regression/brewery-solo/unfinished-and-future.spec.ts`: project `brewery-solo`, one worker, runner **stage 5 alone** (after stage 4, not beside d58), original personas (lead) |
+| `task-board-drag` `own[0]`, `finish-elsewhere` history length, `multi-assignee` rows by task, recurring lengths, tablets occurrences | the test's own tasks | safe | — |
+| `header`, `range` day-title counts, `phone` strip stops, `departments` menus | the range / the UI, not data | safe | — |
+| `taskBoardHelpers` `dropSpot`, `LIFTED` counts | the lifted card | safe | — |
+
+- **Config (item 3):** `production` and `brewery-board` without `workers: 1`; their comments say why.
+- **`KNOWN_FLAKES`:** S73's line (wrong since Stop 4: `pnpm e2e`'s self-check would have refused) and
+  S123's, moved by these edits.
 
 ## Stop 5 notes
 
