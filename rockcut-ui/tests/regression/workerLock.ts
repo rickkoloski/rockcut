@@ -22,7 +22,7 @@ const alive = (pid: number) => {
   }
 }
 
-async function acquire(name: string) {
+export async function acquireWorkerLock(name: string) {
   const dir = dirOf(name)
   const pidFile = path.join(dir, 'pid')
   const waitStart = Date.now()
@@ -54,15 +54,15 @@ async function acquire(name: string) {
   info.setTimeout(timeout + (Date.now() - waitStart))
 }
 
-const release = (name: string) => rmSync(dirOf(name), { recursive: true, force: true })
+export const releaseWorkerLock = (name: string) => rmSync(dirOf(name), { recursive: true, force: true })
 
 /** Run `fn` holding the lock `name`. */
 export async function withWorkerLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
-  await acquire(name)
+  await acquireWorkerLock(name)
   try {
     return await fn()
   } finally {
-    release(name)
+    releaseWorkerLock(name)
   }
 }
 
@@ -72,11 +72,11 @@ export async function withWorkerLock<T>(name: string, fn: () => Promise<T>): Pro
  * after its other afterEach hooks (Playwright runs a scope's hooks in the order
  * they're declared), so a test's own restores finish before another worker goes.
  */
-export const lockBeforeEach = (name: string) => test.beforeEach(() => acquire(name))
-export const unlockAfterEach = (name: string) => test.afterEach(() => release(name))
+export const lockBeforeEach = (name: string) => test.beforeEach(() => acquireWorkerLock(name))
+export const unlockAfterEach = (name: string) => test.afterEach(() => releaseWorkerLock(name))
 /** The same around a whole (serial) describe: `lockBeforeAll` first among its beforeAll hooks, `unlockAfterAll` last among its afterAll hooks. */
-export const lockBeforeAll = (name: string) => test.beforeAll(() => acquire(name))
-export const unlockAfterAll = (name: string) => test.afterAll(() => release(name))
+export const lockBeforeAll = (name: string) => test.beforeAll(() => acquireWorkerLock(name))
+export const unlockAfterAll = (name: string) => test.afterAll(() => releaseWorkerLock(name))
 
 /** The Brewery board's Daily card (its items, their order and cap, each day's ticks): one per board. */
 export const BREWERY_DAILY = 'brewery-daily'

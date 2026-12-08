@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, apiAs, card, getBoard, openBoard, type ApiCard } from '../brewery/taskBoardHelpers'
-import { batchOf, Made, openGantt, stepOf, today, type SBatch } from '../production/schedule'
+import { batchOf, looseTitle, Made, openGantt, stepOf, today, type SBatch } from '../production/schedule'
 import { setSetting } from '../settingsMenu'
 
 // D56 on the Brewery board: S17 (§3.4, the settings refresh when the app
@@ -126,7 +126,8 @@ test('S19 (5211): take a linked task off the list: the step is still on the Gant
   await page.getByTestId('step-dialog-save').click()
   await expect(page.getByTestId('step-dialog')).toBeHidden()
 
-  await expect.poll(async () => (await linked(fdh.id))?.title).toBe(c.title)
+  // D71 (probe 5): the P-number loose (other workers' planned batches renumber it).
+  await expect.poll(async () => (await linked(fdh.id))?.title).toMatch(looseTitle(c.title))
   const back = (await linked(fdh.id))!
   await openBoard(page, { from: addDays(back.due_on!, -3), to: addDays(back.due_on!, 3) })
   await expect(card(page, back.id, back.due_on!)).toBeVisible()

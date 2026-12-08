@@ -867,6 +867,25 @@ export const SHARED_STATE: SharedState[] = [
     restore: 'BREWERY_DEVICE (tests/regression/workerLock.ts), lockBeforeEach / unlockAfterEach in the describe',
     source: 'D71 Stop 5 (probe 1)',
   })),
+  // D71 Stop 5 (probe 6): a persona that isn't copied per worker (owner, floater, bartender1, …) has
+  // one set of board settings in every worker; resetBoardSettingsAroundEach holds them under a lock
+  // keyed by the account's token from its beforeEach reset to its afterEach reset.
+  ...[
+    'tasks/task-board-departments.spec.ts',
+    'tasks/task-board-follow-ups.spec.ts',
+    'brewery/task-board-multi-assignee.spec.ts',
+    'brewery/task-board-tasks.spec.ts',
+    'brewery/task-board-phone.spec.ts',
+    'brewery/task-board-range.spec.ts',
+    'brewery/task-board-hide-shifts.spec.ts',
+  ].map((spec): SharedState => ({
+    spec: `${T}/${spec}`,
+    outcome: 'lock',
+    dependsOn: 'shared data',
+    what: "the signed-in persona's board settings (S119 at phone width: owner's One day reset by S118's beforeEach in another worker)",
+    restore: 'resetBoardSettingsAroundEach (tests/regression/boardSettings.ts): board-settings-<token hash> lock from its beforeEach to its afterEach, defaults put back at both ends',
+    source: 'D71 Stop 5 (probe 6)',
+  })),
   {
     spec: `${T}/brewery-solo/unfinished-and-future.spec.ts`,
     outcome: 'b',

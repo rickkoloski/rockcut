@@ -127,6 +127,16 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  */
 export const labelSource = (label: string) => esc(label).replace(/ ([PX])\d+(?=(\\\.\d+)?$)/, ' $1\\d+')
 
+/**
+ * D71: a linked task's title ("<tank> · <brand> P3 · <step>", a part "P3.1") as a
+ * RegExp source with its P- or X-number loose, for the same reason as `labelSource`.
+ */
+const titleSource = (title: string) => esc(title).replace(/ ([PX])\d+(?=(\\\.\d+)? · )/, ' $1\\d+')
+/** The whole linked-task title, its P- or X-number loose. */
+export const looseTitle = (title: string) => new RegExp(`^${titleSource(title)}$`)
+/** The same, anywhere in the text (toContainText, a checkbox's name). */
+export const looseTitleIn = (title: string) => new RegExp(titleSource(title))
+
 type Said = string | number | { label: string }
 const source = (strings: TemplateStringsArray, values: Said[]) =>
   strings.reduce((out, s, i) => {
