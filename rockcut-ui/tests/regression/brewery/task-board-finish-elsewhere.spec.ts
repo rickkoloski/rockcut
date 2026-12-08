@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { addDays, apiAs, boardWrite, card, cleanupTasks, createTask, dayLabel, denverToday, getBoard, listKeys, openBoard, tempTag } from './taskBoardHelpers'
+import { addDays, apiAs, boardWrite, card, cleanupTasks, createTask, dayLabel, denverToday, getBoard, listKeys, openBoard, pageBoards, tempTag } from './taskBoardHelpers'
 
 // D38 §3.8 "Finishing a task on another day", scenarios S8a–S8g and S9c. The
 // range runs from three days ago, so a past day and today are both on screen.
@@ -42,6 +42,7 @@ async function finishFromUnfinished(page: Page, id: number, choice: 'planned' | 
 test('S8a: On today: it leaves the Unfinished card and shows on today, after today\'s own tasks, "planned …"', async ({ page }) => {
   const task = await pastTask('S8a Carb FV3')
   const planned = addDays(today(), -2)
+  const drawn = pageBoards(page)
   await openBoard(page, range())
   await expect(card(page, task.id, 'unfinished')).toBeVisible()
   await expect(page.getByTestId(`task-date-${task.id}:unfinished`)).toHaveText(dayLabel(planned))
@@ -51,11 +52,16 @@ test('S8a: On today: it leaves the Unfinished card and shows on today, after tod
   await expect(card(page, task.id, planned)).toHaveCount(0)
   await expect(card(page, task.id, today())).toHaveAttribute('data-done', 'true')
   await expect(page.getByTestId(`task-tag-planned-${task.id}:${today()}`)).toHaveText(`planned ${dayLabel(planned)}`)
-  // After today's own tasks, on screen as in the API.
+  // After today's own tasks, on screen as in the API. D71 (probe 4): the screen against the board
+  // the page drew, not a later read (other workers' tasks come and go on today meanwhile).
   const cards = (await getBoard(await apiAs('brewer1'), today(), today())).days[0].cards
   const mine = cards.findIndex((c) => c.id === task.id)
   expect(mine).toBeGreaterThan(cards.map((c) => c.due_on).lastIndexOf(today()))
-  await expect.poll(() => listKeys(page, `day-list-${today()}`)).toEqual(cards.map((c) => c.key))
+  await expect(async () => {
+    const drew = (await drawn.latest()).days.find((d) => d.date === today())!.cards.map((c) => c.key)
+    expect(drew).toContain(`${task.id}:${today()}`)
+    expect(await listKeys(page, `day-list-${today()}`)).toEqual(drew)
+  }).toPass()
   const completed = (await history(task.id)).find((e) => e.action === 'completed')
   expect(completed?.detail).toMatchObject({ display: 'completed_day', completed_on: today() })
 })

@@ -65,7 +65,9 @@ test('S12: dragging the 3rd task to the top persists after a reload, for brewer2
 
   await page.reload()
   await expect(card(page, c.id, day)).toBeVisible()
-  expect((await listKeys(page, `day-list-${day}`))[0]).toBe(`${c.id}:${day}`)
+  // D71 (probe 4): at the top means above every card that was on the day before (another worker can add one meanwhile).
+  const keys = await listKeys(page, `day-list-${day}`)
+  for (const o of own) if (o.id !== c.id && keys.includes(o.key)) expect(keys.indexOf(`${c.id}:${day}`), o.key).toBeLessThan(keys.indexOf(o.key))
   expect(await orderOf(page, day, [a.id, b.id, c.id])).toEqual([`${c.id}:${day}`, `${a.id}:${day}`, `${b.id}:${day}`])
 
   const ctx = await browser.newContext({ storageState: authFile('brewer2'), viewport: { width: 1600, height: 2200 } })
@@ -123,7 +125,11 @@ test('S14: Escape mid-move puts it back and saves nothing', async ({ page }) => 
   const day = addDays(today(), 5)
   const tasks = await tasksOn(day, ['S14 esc A', 'S14 esc B'])
   await openBoard(page)
-  const before = await listKeys(page, `day-list-${day}`)
+  // D71 (probe 4): its own cards' order (other workers' tasks come and go on the day meanwhile);
+  // "saves nothing" is `moves` below.
+  const ids = tasks.map((t) => t.id)
+  const before = await orderOf(page, day, ids)
+  expect(before).toHaveLength(ids.length)
   const moves: string[] = []
   page.on('request', (r) => /\/api\/boards\/brewery\/tasks\/\d+\/move$/.test(r.url()) && moves.push(r.url()))
 
@@ -132,10 +138,10 @@ test('S14: Escape mid-move puts it back and saves nothing', async ({ page }) => 
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('Escape')
   await expect(page.locator('[aria-live]').filter({ hasText: 'Cancelled' })).toHaveCount(1)
-  expect(await listKeys(page, `day-list-${day}`)).toEqual(before)
+  expect(await orderOf(page, day, ids)).toEqual(before)
   await page.reload()
   await expect(card(page, tasks[0].id, day)).toBeVisible()
-  expect(await listKeys(page, `day-list-${day}`)).toEqual(before)
+  expect(await orderOf(page, day, ids)).toEqual(before)
   expect(moves).toEqual([])
 })
 

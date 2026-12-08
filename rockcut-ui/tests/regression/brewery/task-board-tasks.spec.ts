@@ -237,21 +237,40 @@ test('Move up / Move down move one place within the day, disabled at the ends', 
   const before = (await getBoard(api, day, day)).days[0].cards.map((c) => c.key)
 
   await openBoard(page)
-  await openMenu(page, b.id, day)
+  // D71 (probe 4): the day's last card on the page has no Move down (B was last, but another
+  // worker's task can come after it meanwhile).
+  const lastId = async () => Number((await listKeys(page, `day-list-${day}`)).at(-1)!.split(':')[0])
+  await expect(card(page, b.id, day)).toBeVisible()
+  await openMenu(page, await lastId(), day)
   await expect(page.getByTestId('task-menu-down')).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
+  await openMenu(page, b.id, day)
   const moved = boardWrite(page, new RegExp(`/${b.id}/move$`))
   await page.getByTestId('task-menu-up').click()
   await moved
   await page.reload()
-  const expected = [...before]
-  expected.splice(expected.indexOf(`${b.id}:${day}`), 1)
-  expected.splice(expected.indexOf(`${a.id}:${day}`), 0, `${b.id}:${day}`)
-  await expect.poll(() => listKeys(page, `day-list-${day}`)).toEqual(expected)
+  // Up one place: before the card that was just above it. D71 (probe 4): among the cards that were
+  // on the day before (other workers' tasks come and go meanwhile).
+  const bKey = `${b.id}:${day}`
+  const above = before[before.indexOf(bKey) - 1]
+  const expected = before.filter((k) => k !== bKey)
+  expected.splice(expected.indexOf(above), 0, bKey)
+  await expect(card(page, b.id, day)).toBeVisible()
+  const among = async () => {
+    const now = await listKeys(page, `day-list-${day}`)
+    return [now.filter((k) => before.includes(k)), expected.filter((k) => now.includes(k))]
+  }
+  await expect
+    .poll(async () => {
+      const [got, want] = await among()
+      return got.includes(bKey) && JSON.stringify(got) === JSON.stringify(want)
+    })
+    .toBe(true)
 
-  await openMenu(page, a.id, day)
+  await openMenu(page, await lastId(), day)
   await expect(page.getByTestId('task-menu-down')).toHaveAttribute('aria-disabled', 'true')
   await page.keyboard.press('Escape')
-  const first = expected[0]
+  const first = (await listKeys(page, `day-list-${day}`))[0]
   const [firstId] = first.split(':')
   await openMenu(page, Number(firstId), day)
   await expect(page.getByTestId('task-menu-up')).toHaveAttribute('aria-disabled', 'true')

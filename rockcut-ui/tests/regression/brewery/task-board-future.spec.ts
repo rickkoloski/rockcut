@@ -91,7 +91,9 @@ test('S23d: dragging a Future task onto a day between two tasks puts it there', 
     await expect(card(page, f.id, day)).toBeVisible()
     return listKeys(page, `day-list-${day}`)
   })()
-  expect(keys.slice(keys.indexOf(`${x.id}:${day}`))).toEqual([`${x.id}:${day}`, `${f.id}:${day}`, `${y.id}:${day}`])
+  // D71 (probe 4): next to each other in this order (other workers' tasks can come after them meanwhile).
+  const at = keys.indexOf(`${x.id}:${day}`)
+  expect(keys.slice(at, at + 3)).toEqual([`${x.id}:${day}`, `${f.id}:${day}`, `${y.id}:${day}`])
   await expect(card(page, f.id, 'future')).toHaveCount(0)
 })
 
