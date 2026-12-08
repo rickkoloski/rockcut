@@ -146,6 +146,28 @@ defmodule RockcutApi.Seeds.D71WorkerCopiesTest do
     end
   end
 
+  test "setup puts the default Brewery Daily items back, active and in order (Stop 5, probe 2)" do
+    alias RockcutApi.Tasks.DailyItem
+    {:ok, _} = Synthetic.setup()
+    brewery = Repo.get_by!(RockcutApi.Accounts.Department, key: "brewery")
+
+    items = fn ->
+      Repo.all(from(i in DailyItem, where: i.department_id == ^brewery.id, order_by: i.position))
+    end
+
+    defaults = DailyItem.defaults()
+    assert Enum.map(items.(), & &1.name) == defaults
+
+    # A run that died mid-test: every default retired, and two swapped.
+    for i <- items.(),
+        do: i |> Ecto.Changeset.change(active: false, position: 5 - i.position) |> Repo.update!()
+
+    refute Enum.any?(items.(), & &1.active)
+
+    {:ok, _} = Synthetic.setup()
+    assert Enum.map(items.(), &{&1.name, &1.active}) == Enum.map(defaults, &{&1, true})
+  end
+
   test "outside DEV/local the guard refuses and no copy is made" do
     previous = Application.get_env(:rockcut_api, :deploy_env)
     Application.put_env(:rockcut_api, :deploy_env, "prod")

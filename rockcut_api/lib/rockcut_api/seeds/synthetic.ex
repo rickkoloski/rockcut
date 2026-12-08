@@ -286,6 +286,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
     Repo.transaction(fn ->
       cleanup_temp()
+      heal_default_daily_items()
       users = Map.new(personas(), fn p -> {p.key, upsert_persona(p, hash, depts)} end)
       devices = Map.new(device_personas(), fn d -> {d.key, upsert_device(d, depts)} end)
       sync_staff_codes(users)
@@ -2562,6 +2563,28 @@ defmodule RockcutApi.Seeds.Synthetic do
         ] do
       {:ok, _} =
         Tasks.create(brewery, %{attrs | title: "#{@seed_tag} #{attrs.title}"}, mgr, today)
+    end
+  end
+
+  # D71 (Stop 5, probe 2): setup puts the four default Brewery Daily items back,
+  # active and first in their order (the oldest of each name), deleting nothing:
+  # a run that died mid-test can leave them retired or reordered, and only
+  # reset/0 restored them before. [TEST-TEMP] items went in cleanup_temp/0.
+  defp heal_default_daily_items do
+    case Repo.get_by(Department, key: "brewery") do
+      nil ->
+        :ok
+
+      dept ->
+        defaults = DailyItem.defaults()
+
+        Repo.all(from(i in DailyItem, where: i.department_id == ^dept.id and i.name in ^defaults))
+        |> Enum.sort_by(& &1.id)
+        |> Enum.uniq_by(& &1.name)
+        |> Enum.each(fn item ->
+          position = Enum.find_index(defaults, &(&1 == item.name)) + 1
+          item |> Ecto.Changeset.change(position: position, active: true) |> Repo.update!()
+        end)
     end
   end
 
