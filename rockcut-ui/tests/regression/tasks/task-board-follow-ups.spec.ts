@@ -151,12 +151,21 @@ test('S124: floater moves a Brewery task before a Taproom task: 404, nothing cha
   const api = await apiAs('floater')
   const brewery = await createTask(api, 'brewery', { title: tempTag('S124 brewery'), due_on: today() })
   const taproom = await createTask(api, 'bar', { title: tempTag('S124 taproom'), due_on: today() })
+  const todayIds = async (dept: string) =>
+    ((await (await api.get(`/api/boards/${dept}/tasks`, { params: { from: today(), to: today() } })).json()).data.days[0].cards as { id: number; due_on: string }[]).filter(
+      (c) => c.due_on === today(),
+    )
+  const before = { brewery: (await todayIds('brewery')).map((c) => c.id), bar: (await todayIds('bar')).map((c) => c.id) }
   const res = await api.post(`/api/boards/brewery/tasks/${brewery.id}/move`, { data: { due_on: addDays(today(), 1), before_id: taproom.id } })
   expect(res.status()).toBe(404)
   for (const [dept, t] of [['brewery', brewery], ['bar', taproom]] as const) {
-    const board = (await (await api.get(`/api/boards/${dept}/tasks`, { params: { from: today(), to: today() } })).json()).data
-    const found = board.days[0].cards.find((c: { id: number }) => c.id === t.id)
-    expect(found, `${dept} task still on today`).toMatchObject({ due_on: today(), position: t.position })
+    const now = await todayIds(dept)
+    expect(now.find((c) => c.id === t.id), `${dept} task still on today`).toMatchObject({ due_on: today() })
+    // D71 (probe 2): nothing moved: the day's cards in the same order around it (positions shift
+    // as other workers add and delete tasks on the shared board meanwhile).
+    const ids = now.map((c) => c.id)
+    const common = (xs: number[], ys: number[]) => xs.filter((x) => ys.includes(x))
+    expect(common(ids, before[dept])).toEqual(common(before[dept], ids))
   }
 })
 

@@ -286,7 +286,14 @@ test('S15: a long press drags a task to the very bottom of today, under a card f
   await page.reload()
   await expect(list).toBeVisible()
   const keys = await listKeys(page, `day-list-${day}`)
-  expect(keys.slice(ownCount - 1)).toEqual([`${own[0].id}:${day}`, ...visitors])
+  // D71 (probe 2): just above the visitors, in their order; only cards that weren't there before
+  // the drag (other workers' meanwhile) can come between or after them.
+  const dropped = keys.indexOf(`${own[0].id}:${day}`)
+  const first = keys.indexOf(visitors[0])
+  expect(dropped, 'the dragged task').toBeGreaterThan(-1)
+  expect(dropped).toBeLessThan(first)
+  for (const k of keys.slice(dropped + 1, first)) expect(keysBefore, `${k} between it and the visitors`).not.toContain(k)
+  expect(keys.filter((k) => visitors.includes(k))).toEqual(visitors)
 })
 
 test('S9a: tapping a task opens a bottom sheet; Add notes focuses Notes, and then the sheet says Edit notes', async ({ page }) => {

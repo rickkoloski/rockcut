@@ -110,7 +110,9 @@ test('S23e: dragging a day\'s task onto the Future list between two tasks puts i
   await page.reload()
   await expect(card(page, t.id, 'future')).toBeVisible()
   const keys = await listKeys(page, 'future-items')
-  expect(keys.slice(keys.indexOf(`${a.id}:future`))).toEqual([`${a.id}:future`, `${t.id}:future`, `${b.id}:future`])
+  // D71 (probe 2): next to each other in this order (other workers' Future tasks come after them meanwhile).
+  const at = keys.indexOf(`${a.id}:future`)
+  expect(keys.slice(at, at + 3)).toEqual([`${a.id}:future`, `${t.id}:future`, `${b.id}:future`])
   await expect(card(page, t.id, day)).toHaveCount(0)
 
   const history = (await (await (await apiAs('breweryMgr')).get('/api/boards/brewery/tasks/history', { params: { task_id: String(t.id) } })).json()).data

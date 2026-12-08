@@ -267,7 +267,7 @@ test('P99, P100: Delete takes it off the task list (the step stays; Undo brings 
   await expect.poll(async () => (await linked(fdh.id))?.due_on).toBe(fdh.due_on)
   // On the board after navigating there.
   await openAround(page, fdh.due_on)
-  await expect(page.getByText(c.title, { exact: true })).toBeVisible()
+  await expect(page.getByText(looseTitle(c.title))).toBeVisible()
 })
 
 test('P101: into another tank and with its batch number, the titles follow', async () => {
