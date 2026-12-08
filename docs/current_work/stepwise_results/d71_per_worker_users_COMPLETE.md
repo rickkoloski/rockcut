@@ -85,6 +85,9 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-07 23:06 | local (lead) | `8168109` | 4 | `brewery-board` alone (**probe 2**), after a reseed | 196 | 33 | 0 | 1 | 7.4 | 0 | — | Stop 5. 82 → 33. Triage below: ~28 from the Daily card still broken from probe 1 (the reseed didn't restore it), 3 own-row positions, 1 exact P-label, 1 `S124` position. Log: `rockcut-d71-runs/bb-probe2-20261207-2306.log`; traces `rockcut-ui/test-results/bb-probe-2/`. |
 | 2026-12-07 23:16 | local | probe-2 fixes (committed as below), no reseed | 1 | `brewery-board` -g S23e, S124, S15 (bottom), P99/P100; ExUnit `test/rockcut_api/seeds/` | 4; 93 | 0 | 0 | 0 | 0.5; 0.7 | 0 | — | The non-Daily fixes, and the seed's new default-Daily-items heal (its ExUnit test included). The Daily ones need the reseed. |
 | 2026-12-07 23:18 | local (lead) | `273dee1` | 4 | `brewery-board` alone (**probe 3**), after a reseed | 229 | 1 | 0 | 0 | 8.2 | 0 | — | Stop 5. Only tablets S9g (:91): it took the newest entry on the Brewery board's shared History; another worker's Daily untick (by `Jake Brewer W2`) came in on top. Fixed: the newest entry for its own task (by its unique title), and the Taproom tablet test's (:322) the same way. Not run again (after 23:45). Log: `rockcut-d71-runs/bb-probe3-20261207-2318.log`. |
+| 2026-12-08 12:47 | local (lead) | `5b61160` | 4, `--repeat-each=2` | `brewery-board` alone (**probe 4**), after a reseed | 458 | 2 | 0 | 0 | 17.2 | 0 | — | Stop 5. Both compared a whole shared day list: drag S14 (:138, `listKeys` equal to `before`) and finish-elsewhere S8a (:58, `listKeys(today)` equal to a later API read); another worker's task came or went between. Fixed with the test's own cards, and the same shape swept (below). Log: `rockcut-d71-runs/bb-probe4-20261208-1247.log`. |
+| 2026-12-08 13:12 | local | probe-4 fixes (committed as below) | 4 | `brewery-board`: drag, finish-elsewhere, future, tasks | 32 | 0 | 0 | 0 | 1.4 | 0 | — | Fix check 1 (two earlier tries failed my own new code in "Move up / Move down": a list read before the page drew it, and a poll that passed on an empty list; fixed). |
+| 2026-12-08 13:13 | local | same | 4 | same | 32 | 0 | 0 | 0 | 1.5 | 0 | — | Fix check 2. |
 
 ---
 
@@ -397,6 +400,20 @@ and leave 4 for later.
 
 `KNOWN_FLAKES` S73's line moved again (to 573) with the phone edit; line-pinned entries break on every edit
 above them (a title match would be steadier: a later change, not D71's).
+
+## brewery-board probe 4: whole day lists (2026-12-08)
+
+Every `listKeys(…)` and whole-list `toEqual` in `brewery-board`'s specs and helpers:
+
+| Where | Was | Now |
+|---|---|---|
+| drag S14 (:126–138) | the day's whole list equal to `before` | its own two cards' order (`orderOf`); "saves nothing" stays the no-move-request check |
+| drag S12 (:68) | its card at index 0 | above every card that was on the day before the drag |
+| finish-elsewhere S8a (:58) | the screen equal to a later API read of today | the screen against the board the page drew (`pageBoards`), which has its task |
+| tasks "Move up / Move down" (:249, and the Down-disabled checks) | the whole day equal to an expected list; Down disabled on its own B (last) | among the cards that were on the day before, B moved above the card that was just above it; Down disabled on the day's last card on the page |
+| future S23d (:97) | its three cards as the last three | next to each other in order (as S23e) |
+| phone :212, :540, :609; drag `orderOf`; tasks :206; range :66 and future :54 (against `pageBoards`) | neighbours next to each other, or only its own cards | safe (no one else can put a task between two cards they don't know, and new tasks go at the end) |
+| helpers `dayTitles`, `futureTitles` | whole lists | not used by any spec |
 
 ## Stop 5 notes
 
