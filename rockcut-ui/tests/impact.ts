@@ -177,6 +177,14 @@ export const ENTRIES: Entry[] = [
     source: 'D58 (playwright.config.ts, RUNNING.md)',
   },
   {
+    id: 'brewery-solo-with-brewery-board',
+    kind: 'coupling',
+    when: { projects: ['brewery-board'] },
+    run: { projects: ['brewery-solo'] },
+    why: "brewery-solo's S20/S21, S23h and S23i (moved from task-board-range and -future) act on a whole shared Brewery board list (every overdue or Future task); they run alone in stage 5 and go with any brewery-board run",
+    source: 'D71 Stop 5 (lead)',
+  },
+  {
     id: 'production-solo-with-production',
     kind: 'coupling',
     when: { projects: ['production'] },
@@ -472,14 +480,14 @@ export const ENTRIES: Entry[] = [
 export const KNOWN_FLAKES: Flake[] = [
   {
     spec: `${T}/brewery/task-board-phone.spec.ts`,
-    line: 546,
+    line: 566,
     dependsOn: 'touch drag',
     source: 'D68 local final run; 5911; fails every time on DEV with planned batches on today (DEV 2026-12-06); D71',
     note: "S73's touch-drag timing (passed alone). Not D64's S73 failure: that was a real regression ([SEED] yeast tasks on the board, fix 70b8944)",
   },
   {
     spec: `${T}/tasks/task-board-follow-ups.spec.ts`,
-    line: 119,
+    line: 120,
     dependsOn: 'DEV load',
     source: '5911 (D61, D65, D68 DEV runs)',
     note: 'S123: failed on DEV, passed on rerun',

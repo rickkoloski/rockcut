@@ -105,7 +105,11 @@ const STAGES = [
   // runs beside production, brewery-board or ingredients; recipes and d58 don't
   // read step types).
   { projects: ['recipes', 'd58', 'production-solo'] },
-  // Stage 5: `pwa-update` (D45), only with PWA_UPDATE=1, as in the config.
+  // Stage 5: `brewery-solo`, alone (D71): S20/S21, S23h and S23i act on a whole shared
+  // Brewery board list (every overdue task, every Future task); after stage 4 and not beside
+  // d58, which reads the Brewery board and the same personas' settings.
+  { projects: ['brewery-solo'] },
+  // Stage 6: `pwa-update` (D45), only with PWA_UPDATE=1, as in the config.
   // Last, alone: it serves two builds on :4173 and its S177 adds a task to
   // the Brewery board.
   { projects: ['pwa-update'], only: () => !!process.env.PWA_UPDATE },

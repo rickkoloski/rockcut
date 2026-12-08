@@ -39,29 +39,32 @@ export default defineConfig({
     {
       name: 'chromium',
       testMatch: /.*\.spec\.ts/,
-      testIgnore: [/beer-board-replace\.spec\.ts/, /task-board-.*\.spec\.ts/, /pwa-update\//, /regression\/production\//, /regression\/production-solo\//, /regression\/ideas\//, /regression\/owners\//, /regression\/d58\//, /regression\/timeoff\//, /regression\/ingredients\//, /regression\/recipes\//],
+      testIgnore: [/beer-board-replace\.spec\.ts/, /task-board-.*\.spec\.ts/, /pwa-update\//, /regression\/production\//, /regression\/production-solo\//, /regression\/brewery-solo\//, /regression\/ideas\//, /regression\/owners\//, /regression\/d58\//, /regression\/timeoff\//, /regression\/ingredients\//, /regression\/recipes\//],
       dependencies: ['setup'],
       use: { ...devices['Desktop Chrome'] },
     },
-    // One worker, after `production` (D38, D49; tests/impact.ts).
+    // After `production` (D38, D49: production steps are tasks on the Brewery board; tests/impact.ts).
     // Runner: stage 2, after `production` in stage 1 (scripts/e2e.mjs STAGES).
-    // D71: signs in as its worker's copies of brewer1, brewer2 and breweryMgr
-    // (COPYING_PROJECTS, tests/config/test-env.ts).
+    // D71: parallel (was one worker). Each worker signs in as its own copies of brewer1, brewer2
+    // and breweryMgr (COPYING_PROJECTS, tests/config/test-env.ts), so per-person settings don't
+    // collide; tests check their own tasks against what was there before (D71 Stop 5); the shared
+    // Daily card takes turns (BREWERY_DAILY, tests/regression/workerLock.ts). At most 4 workers
+    // in the child that runs it: TEST_PARALLEL_INDEX picks the copy (the runner checks).
     {
       name: 'brewery-board',
       testMatch: COPYING_PROJECTS['brewery-board'],
       dependencies: ['setup', 'production'],
-      workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // One worker: shared lists (D46; tests/impact.ts).
     // Runner: stage 1, lane a (scripts/e2e.mjs STAGES).
-    // D71: signs in as its worker's copies (COPYING_PROJECTS).
+    // D71: parallel (was one worker: shared lists, D46). Each worker signs in as its own copies
+    // (COPYING_PROJECTS); tests read only their own rows, or what the page drew (D71 Stop 3); the
+    // tank order takes turns (withTankOrderLock); P13, which renames a shared step type, runs in
+    // `production-solo`. At most 4 workers in the child that runs it (TEST_PARALLEL_INDEX).
     {
       name: 'production',
       testMatch: COPYING_PROJECTS.production,
       dependencies: ['setup'],
-      workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
     // One worker: shared Idea Boards (D53; tests/impact.ts).
@@ -119,6 +122,17 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
+    // D71: one worker, alone, after stage 4 (so after `brewery-board`, `ingredients` and `d58`):
+    // S20/S21, S23h and S23i act on a whole shared Brewery board list (every overdue task, every
+    // Future task). Not beside d58, which reads the Brewery board and the same personas. Original
+    // personas (not copying). Runner: stage 5, alone (scripts/e2e.mjs STAGES; tests/impact.ts).
+    {
+      name: 'brewery-solo',
+      testMatch: /regression\/brewery-solo\/.*\.spec\.ts/,
+      dependencies: ['setup', 'recipes', 'd58', 'production-solo'],
+      workers: 1,
+      use: { ...devices['Desktop Chrome'] },
+    },
     {
       // One worker, after `ingredients`: Brewery settings (D68; tests/impact.ts).
       // Runner: stage 4, after `ingredients` in stage 3 (scripts/e2e.mjs STAGES).
@@ -140,7 +154,7 @@ export default defineConfig({
     // D45: the "New version available" prompt, against two builds behind
     // `vite preview` (:4173). Only with PWA_UPDATE=1: it builds the app twice.
     // See tests/RUNNING.md.
-    // Runner: stage 5, last and alone, only with PWA_UPDATE=1 (scripts/e2e.mjs STAGES).
+    // Runner: stage 6, last and alone, only with PWA_UPDATE=1 (scripts/e2e.mjs STAGES).
     ...(process.env.PWA_UPDATE
       ? [
           {
