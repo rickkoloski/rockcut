@@ -88,6 +88,10 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-08 12:47 | local (lead) | `5b61160` | 4, `--repeat-each=2` | `brewery-board` alone (**probe 4**), after a reseed | 458 | 2 | 0 | 0 | 17.2 | 0 | — | Stop 5. Both compared a whole shared day list: drag S14 (:138, `listKeys` equal to `before`) and finish-elsewhere S8a (:58, `listKeys(today)` equal to a later API read); another worker's task came or went between. Fixed with the test's own cards, and the same shape swept (below). Log: `rockcut-d71-runs/bb-probe4-20261208-1247.log`. |
 | 2026-12-08 13:12 | local | probe-4 fixes (committed as below) | 4 | `brewery-board`: drag, finish-elsewhere, future, tasks | 32 | 0 | 0 | 0 | 1.4 | 0 | — | Fix check 1 (two earlier tries failed my own new code in "Move up / Move down": a list read before the page drew it, and a poll that passed on an empty list; fixed). |
 | 2026-12-08 13:13 | local | same | 4 | same | 32 | 0 | 0 | 0 | 1.5 | 0 | — | Fix check 2. |
+| 2026-12-08 13:16 | local (lead) | `fa0fd9f` | 4 | `brewery-board` alone (**probe 5**), after a reseed | 229 | 1 | 0 | 0 | 9.3 | 0 | — | Stop 5. d56 S19 (:129): the linked task's title compared exactly, `P3` → `P2` (another worker's planned batch went). Fixed with the loose title (below). Log: `rockcut-d71-runs/bb-probe56-20261208-1316.log`; traces `rockcut-ui/test-results/bb-probe-5/`. |
+| 2026-12-08 ~13:27 | local (lead) | same | 4, `--repeat-each=2` | `brewery-board` alone (**probe 6**), after a reseed | 457 | 3 | 0 | 0 | 19.0 | 0 | — | Stop 5. d56 S19 ×2 (the same P-number), departments S119 at phone width (:533) ×1: the owner's one-day setting reset by S118/S119's `beforeEach` in another worker before the page loaded (below). Same log; traces `rockcut-ui/test-results/bb-probe-6/`. |
+| 2026-12-08 13:47 | local | probe-5/6 fixes (committed as below), no reseed, caffeinated as one script | 4 | `brewery-board`: d56, linked, and the seven files with `resetBoardSettingsAroundEach` (departments, follow-ups, multi-assignee, tasks, phone, range, hide-shifts) | 125 | 0 | 0 | 0 | 4.8 | 0 | — | Fix check 1. |
+| 2026-12-08 13:52 | local | same | 4 | same | 125 | 0 | 0 | 0 | 5.2 | 0 | — | Fix check 2. `tsc -p tsconfig.e2e.json` clean, lint 0 errors on the touched files, `selector-log --check` up to date (regenerated: a line moved in `schedule.ts`), `pnpm e2e --dry-run` exit 0. |
 
 ---
 
@@ -414,6 +418,25 @@ Every `listKeys(…)` and whole-list `toEqual` in `brewery-board`'s specs and he
 | future S23d (:97) | its three cards as the last three | next to each other in order (as S23e) |
 | phone :212, :540, :609; drag `orderOf`; tasks :206; range :66 and future :54 (against `pageBoards`) | neighbours next to each other, or only its own cards | safe (no one else can put a task between two cards they don't know, and new tasks go at the end) |
 | helpers `dayTitles`, `futureTitles` | whole lists | not used by any spec |
+
+## brewery-board probes 5 and 6 (2026-12-08)
+
+| Cause | Tests | Evidence | Fix |
+|---|---|---|---|
+| **An exact P-number in a linked task's title** (a third spot after linked P99/P130) | d56 S19 (:129), all 3 times | expected `… S19 mxf5aw67mktw P3 · FDH`, got `… P2 · FDH`: the title read before "Take off" vs. after the step dialog put it back; another worker's planned batch went between | `looseTitle` / `looseTitleIn` moved to `production/schedule.ts` (P or X, a part's `.n` exact), used in d56 S19 and every linked-task title in `task-board-linked` |
+| **A shared persona's board settings** (`owner` isn't copied per worker; `fullyParallel` puts a file's tests in different workers) | departments S119 at phone width (:533), once | the test `PUT` the owner's `all` board `phone_view: day` at 13:33:06; S118 and S119 (started just before it, in other workers) reset the owner's settings in `resetBoardSettingsAroundEach`; the page at 13:33:09 opened in **All days** (pressed in the snapshot), so no `phone-stop-*` strip | `resetBoardSettingsAroundEach` holds a lock per account (`board-settings-<token hash>`, sorted when there are several) from its `beforeEach` reset to its `afterEach` reset. A worker's own copies never wait; shared personas' tests in those files take turns. Lock order: settings (file level) before `BREWERY_DAILY` / `BREWERY_DEVICE` (describe level); nothing takes them the other way round |
+
+**Sweep: exact P- or X-numbers** in every `brewery-board` spec and helper (`.title`, `.label`, `said`/`saying`, `toHaveText`/`toContainText`/`getByText`/a checkbox name with a linked task's title):
+
+| Where | Was | Now |
+|---|---|---|
+| d56 S19 :129 | `toBe(c.title)` | `toMatch(looseTitle(c.title))` |
+| linked P90 :77, P101 :277 (`title()`) | `toBe` with `batch.label` | `title()` returns `looseTitle(…)`, `toMatch` |
+| linked decision 8.3 (:371, :378, :382), QA 3 (:398, :410) | brew day's title in `toContainText`, the checkbox's name, `getByText(…, exact)` (a negative check a stale title would pass) | `looseTitleIn` / `looseTitle` |
+| linked P99/P100 (:254–268), P130 (:346) | already loose (probes 1–2) | P99/P100 on the shared `looseTitle`; P130 `labelSource` as before |
+| linked P95 :196 (`#number`), P130 :339 (P stripped), CIP titles | no P-number | safe |
+| dashboard S50 | open tasks' titles | safe: from the board the card drew (`pageBoards`) |
+| d64-harvest, tablets, helpers | no linked-task titles or labels compared | safe |
 
 ## Stop 5 notes
 
