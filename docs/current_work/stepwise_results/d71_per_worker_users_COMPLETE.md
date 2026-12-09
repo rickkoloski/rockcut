@@ -2,7 +2,7 @@
 
 **Spec:** `specs/d71_per_worker_test_users_spec.md` · **Plan:** `planning/d71_per_worker_test_users_plan.md`
 **Branch:** `d71-per-worker-users`, from `develop` @ `ee41456`
-**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06; Stop 3 done 2026-12-06; Stop 4 done 2026-12-07; Stop 5 done 2026-12-08, U6 met; Stop 6 done 2026-12-08; Stop 7 step 1, the final local gate, green 2026-12-08)
+**Completed:** 2026-12-09, **COMPLETE**. Stops 1–3 2026-12-06, Stop 4 2026-12-07, Stops 5–6 2026-12-08, Stop 7 (local gate, local QA, DEV gate) 2026-12-08/09. Verdict: PR #104 comment (https://github.com/rickkoloski/rockcut/pull/104#issuecomment-7545095267). Merged to `develop`, not on prod.
 
 **Fallback point (#6722 §5):** tag `pre-d71-2026-12-06` → `ee4145697ce8eb414787ec2b5e186f5a77c0e669`.
 DEV snapshot `vs_Z7YonnZYMlkiX85GDbK` (2026-12-06, 5-day retention); a fresh one is taken right before
@@ -12,7 +12,38 @@ the first D71 DEV deploy and recorded here.
 
 ## Summary
 
-Stub: filled at close-out.
+`production` and `brewery-board` run at 4 workers instead of 1. Each worker signs in as its own copies of
+brewer1, brewer2 and breweryMgr (12 synthetic `@rockcut-test.com` users, `brewer1W1` … `breweryMgrW4`, not
+schedulable, no staff codes), picked by `authFile()` / `apiAs()` from the worker's index; every other
+project keeps the originals. The tests those two projects share were made worker-safe (own rows, what the
+page drew, loose P-numbers, locks for the tank order, the Brewery Daily card, the brewhouse tablet and
+shared personas' board settings; whole-list tests to `production-solo` / `brewery-solo`). The runner runs
+`production` alone first (layout c) and refuses a child with more than 4 workers on a copying project.
+Full local run: 73.8 min (D70) → 57.3 / 58.4 / 57.6 min. One product change (Matt): the schedule read in
+one transaction (probe 9's 500). DEV gate green on `d44f635` (run 3: 1167 / 0 / 0, 55.4 min at 2 workers).
+
+## Scenarios (U1–U10)
+
+| # | Result | Evidence |
+|---|---|---|
+| U1 | **Met** | Local QA Q1: 12 copies, active, authenticate; SQL: `schedulable=0`, the original's memberships and role, no `[SEED]` rows or staff codes (`synthetic.status` doesn't print departments: QA gap 1). |
+| U2 | **Met** | DEV run 3's log (`dev-gate3-20261209-0015.log`, `synthetic_status` after the 00:15 reseed): the 12 copies exist, active, authenticate. Prod untouched (`Seeds.Guard`; no prod deploy). |
+| U3 | **Met** | Local QA Q2: `/api/roster`, View Schedule and the Scheduler (two weeks each, Add shift's Assignee): 0 copies. |
+| U4 | **Met** (as changed 2026-12-06, Matt's choice A) | Local QA Q3: the Brewery task board's picker lists no copy; the 9 picker tests pick the originals (Runs 14:03, 2026-12-06). The Gantt and Idea Board pickers do list the copies; Matt kept that (2026-12-08). |
+| U5 | **Met** | `production` alone at 4 workers: probes 12, 13, 14 green in a row (434 / 434 each, `--repeat-each=2`). |
+| U6 | **Met** | Two full local runs on `7122faa`, layout c: 1166 / 0, 57.3 and 58.4 min; again 57.6 min on `dcd2268` (Stop 7 local gate). |
+| U7 | **Met** | S73 ×5 alone on DEV, retries off: 5 / 5 (`dev-s73x5-20261209-0111.log`), and passed in DEV run 3. |
+| U8 | **Met** | Stop 2 probe and local QA Q4: a `production` spec gets `brewer1W<n>` for its page and `apiAs` without naming it. |
+| U9 | **Met** | Stop 2 probe and local QA Q5: `chromium`, `production-solo`, `brewery-solo` use the original brewer1. |
+| U10 | **Met** | DEV run 3 on `d44f635`, `E2E_TARGET=dev pnpm e2e --workers=2`: 1167 passed, 0 failed, 0 flaky, 2 skipped, 0 not run, 55.4 min; the copies minted on DEV with the rest. |
+
+## Matt's decisions at close-out
+
+- The copies **stay visible** in the Gantt's "Assigned to" / "Assign to…" and the Idea Board people
+  pickers (2026-12-08; spec §2.5 note, RUNNING, the credentials policy).
+- **S123 stays a known flake** (DEV load; `KNOWN_FLAKES`).
+- **S138's `test.slow()` and a Taproom Daily lock: not added, watch-only** (Found, not fixed).
+- **DEV's 6.5–7 s changed-range fetch: not investigated** (Found, not fixed).
 
 ---
 
@@ -111,6 +142,10 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-08 23:35 | local | fix (committed as `a53f726`) + the same 7 s delay on **every** GET | 4, `--repeat-each=2` | same | 4 | 4 | 0 | 0 | 1.1 | 0 | — | S137, S139 2/2. The range checks all passed; S136 (after the reload) and S138 (its second All-departments open) ran out of the 30 s test time with every load 7 s (4–5 in a row). Harsher than DEV, where the first load took 0.4–4 s. Log: `rockcut-d71-runs/dev-fix1-after-slow7s-2335.log`. |
 | 2026-12-08 23:37 | local | fix + DEV's pattern: 7 s only on a changed range's GET (`from` ≠ today) | 4, `--repeat-each=2` | same | 6 | 2 | 0 | 0 | 0.9 | 0 | — | **S138 2/2** (24.0, 27.9 s), S137 2/2, S139 2/2. S136 2× out of test time at its last step (Next), after three delayed loads; it never failed on DEV. Log: `rockcut-d71-runs/dev-fix1-after-devpattern7s-2337.log`. |
 | 2026-12-08 23:38 | local | `a53f726` (no delay) | 4, `--repeat-each=2` | `brewery-board` `--no-deps`: task-board-follow-ups, task-board-departments, task-board-hide-shifts, task-board-tablets (the lead's owner candidates) | 103 | 1 | 0 | 0 | 3.6 | 0 | — | S136–S140 all green ×2. One failure, not S138's: departments S104 (owner) expected no Daily items on the Taproom board while barMgr's S107–S108 (or S126) had one; an unlocked shared Taproom Daily card ("Found, not fixed"). Log: `rockcut-d71-runs/dev-fix1-after-owner-files-2338.log`. |
+| 2026-12-09 00:03 | DEV (lead) | `1afd373` | 2 | full `E2E_TARGET=dev pnpm e2e --workers=2` (**DEV run 2**), after a DEV reseed | 0 | 0 | 0 | — | 0 | 0 | — | Refused before any test (exit 2) by the runner's `impact.ts` self-check: `KNOWN_FLAKES` S123 at `task-board-follow-ups.spec.ts:127`, "not a test or describe line" (moved by `a53f726`). Fixed by the lead in `d44f635`, redeployed. Log: `rockcut-d71-runs/dev-gate2-20261209-0003.log`. |
+| 2026-12-09 00:15 | DEV (lead) | `d44f635` | 2 (DEV 2x / 2 GB) | full `E2E_TARGET=dev pnpm e2e --workers=2` (**DEV run 3**), after a DEV reseed | 1167 | 0 | 0 | 0 | 55.4 | 0 | — | **Green. U10 met.** 2 skipped. Stages 0.1 / 7.7 / 6.8 / 14.0 (a 14.0, b 0.1) / 20.0 / 6.5 / 0.3. The 12 copies in `synthetic_status` (U2). Log: `rockcut-d71-runs/dev-gate3-20261209-0015.log`. |
+| 2026-12-09 01:11 | DEV (lead) | `d44f635` | 1, `--repeat-each=5`, retries off | S73 (`task-board-phone.spec.ts:573`) alone | 5 | 0 | 0 | 0 | 0.7 | 0 | — | **U7 met** (5 / 5; it also passed in run 3). Log: `rockcut-d71-runs/dev-s73x5-20261209-0111.log`. |
+| 2026-12-09 01:12 | DEV (lead) | `d44f635` | 4 | `production` alone (**A1 measurement**), no reseed after run 3 | 207 | 4 | 6 | 0 | 15.6 | 0 | — | Measurement only (A1), not the gate. Failed: d49-pencilled P131/P132, d49-task-list P102, d49-undo-retry BB1, flags-cips P55–P57; flaky: d49-task-list (Show planned), d56-gantt S16, d64-harvest ×3, pre-brew S6. Slower than 2 workers (run 3 stage 1: 7.7 min). **DEV gate runs stay at `--workers=2`.** Log: `rockcut-d71-runs/dev-prod4w-20261209-0112.log`. |
 
 ---
 
@@ -427,6 +462,19 @@ that counts people there must expect them in every project.
 Checks after the fix-up (on `2c22b99`): lint 3 errors (the known `react-hooks` three) + 615 warnings, as at
 the gate; `tsc -p tsconfig.e2e.json` clean; `selector-log --check` up to date, 0 unmarked.
 
+## DEV gate (Stop 7 step 3, 2026-12-08/09): passed
+
+- **Run 1** (22:24, `4b5299f`): 1165 / 1 / 1 (S123, known). S138 failed: DEV fetch time; DEV fix cycle 1.
+- **Run 2** (00:03, `1afd373`): refused by the runner's `impact.ts` self-check before any test
+  (`KNOWN_FLAKES` S123 at line 127, moved by `a53f726`); the lead fixed it in `d44f635` and redeployed.
+- **Run 3** (00:15, `d44f635`, after a DEV reseed, `--workers=2`, DEV at 2x / 2 GB): **1167 passed, 0 failed,
+  0 flaky, 2 skipped, 0 not run, 55.4 min.** **U10 met.**
+- **S73 ×5** alone on DEV, retries off: 5 / 5. **U7 met.**
+- **A1 measurement:** `production` alone at 4 workers on DEV (01:12, no reseed after run 3): 207 passed,
+  4 failed, 6 flaky, 15.6 min (2-worker DEV stage 1 in run 3: 7.7 min). **DEV gate runs stay at
+  `--workers=2`** (RUNNING says so).
+- Verdict: PR #104 comment (https://github.com/rickkoloski/rockcut/pull/104#issuecomment-7545095267).
+
 ## brewery-board probe 1 triage (2026-12-07, no fixes yet)
 
 `brewery-board` alone at 4 workers after a reseed: 147 passed, 82 failed, 1 not run (the serial Daily
@@ -668,7 +716,12 @@ change: not shared state.
 as on DEV; with the fix and DEV's pattern (only changed ranges slow) S138 passes 2/2. Without the delay,
 S136–S140 pass ×2 beside the lead's owner candidates at 4 workers. Rows in the Runs table.
 
-**Left for the lead.**
+**Lesson.** `a53f726` moved S123's line in `task-board-follow-ups.spec.ts`, and `KNOWN_FLAKES` still named
+line 127: the runner's `impact.ts` self-check refused DEV run 2 before any test (fixed by the lead in
+`d44f635`). The proof runs used `npx playwright test`, which skips that check. After a change that moves a
+test's line in a spec named in `impact.ts`, run `pnpm e2e --dry-run` (the self-check) before handing over.
+
+**Left for the lead** (decided at close-out: see "Matt's decisions").
 - **S138's time budget.** With the fix, S138 under DEV's pattern took 24–28 s of its 30 s test timeout (four
   board loads, two of them 7 s). If DEV's fetches are slower than run 1's, it can time out the test instead
   of the expect. Not changed (a longer timeout is a wait); `test.slow()` on S138 is the one-line option.
@@ -689,7 +742,11 @@ S136–S140 pass ×2 beside the lead's owner candidates at 4 workers. Rows in th
   those boards, while barMgr's S107–S108 (same file) and S126 (`task-board-follow-ups`) add Taproom Daily
   items; at 4 workers with `--repeat-each=2` S104 saw "Edit Daily items". Green in every full run and on
   DEV so far. Likely fix: a `TAPROOM_DAILY` lock (`workerLock.ts`, as `BREWERY_DAILY`) on those three
-  tests and a `SHARED_STATE` entry. Not done: outside S138's box; the lead decides.
+  tests and a `SHARED_STATE` entry. **Matt: not added, watch-only.**
+- **S138's time budget on DEV** (DEV fix cycle 1): 24–28 s of 30 under DEV's fetch times; `test.slow()` is the
+  one-line option. **Matt: not added, watch-only.**
+- **DEV's changed-range board fetch took 6.5–7 s** (DEV run 1; the first load 0.4–4 s). **Matt: not
+  investigated.**
 - **QA gap 1:** `mix rockcut.synthetic.status` prints only exists / active / authenticates, not a
   copy's schedulable flag, departments and role (U1 was checked by SQL).
 - **QA gap 3:** a copy is chosen by `test.info().file`, so a `test()` declared in a helper module gets the
@@ -704,16 +761,27 @@ S136–S140 pass ×2 beside the lead's owner candidates at 4 workers. Rows in th
 
 ## Deviations from Spec
 
-- None so far.
+- **U4 changed** (Matt, 2026-12-06, choice A): the task boards' picker lists the roster, so tests pick the
+  originals there.
+- **§2.5 clarified** (Matt, 2026-12-08): the copies show in lists built from department membership (the
+  Gantt and Idea Board pickers, channels, Managers, time-off reviewers); dated note in the spec.
+- **One product change** (Matt, after probe 9; spec note `f21e3e2`): `Schedule.load/3`'s reads in one
+  transaction.
+- **P13 and the whole-list board tests** moved to `production-solo` / `brewery-solo` (spec §2.8 kept the
+  other single-worker lanes as they were).
+- **DEV gate at `--workers=2`** (A1 answered as suggested; the 4-worker DEV measurement confirmed it).
 
 ---
 
 ## Follow-Up Items
 
-Stub.
+- The watch-only items in "Found, not fixed" (Taproom Daily lock, S138's budget, DEV's changed-range fetch).
+- QA gaps 1, 3, 4 and 7 (Found, not fixed).
+- Next in the series: D67 → D66 → D69.
 
 ---
 
 ## Notes
 
-Stub.
+- Line-pinned `KNOWN_FLAKES` entries break whenever a spec's lines move (S73 twice, S123 once): run
+  `pnpm e2e --dry-run` after editing a spec named in `tests/impact.ts`.
