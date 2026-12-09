@@ -11,6 +11,18 @@ minted tokens.
 1. **Only synthetic personas.** An agent acts only as an identity listed in
    `rockcut-ui/tests/config/test-env.ts` — fictional `@rockcut-test.com` users.
    Never a real person's account, never the prod owner.
+   - **D71 worker copies.** Beside the named personas the list has 12 copies
+     for the parallel Playwright projects: `brewer1`, `brewer2` and
+     `breweryMgr` × W1–W4 (`brewer1W1` … `breweryMgrW4`,
+     `brewer1.w1@rockcut-test.com`, "Jake Brewer W1"), each with its
+     original's memberships. They are **not schedulable** (never on the roster,
+     the Scheduler or an assignee picker), have no staff codes, and exist
+     only where the synthetic seed runs (local and DEV). Prod refuses them
+     like every synthetic account (rule 5).
+   - **An agent acts as a copy only through the Playwright harness**
+     (`authFile()` picks the worker's copy; `rockcut-ui/tests/RUNNING.md`,
+     "Worker copies"), never by hand: a browser agent or a manual check mints
+     a token for a named persona, not a W key.
 2. **Only allowlisted hosts:** `localhost`, `127.0.0.1`,
    `rockcut-ui-dev.fly.dev`, `rockcut-api-dev.fly.dev`. Never
    `rockcut-ui.fly.dev` / `rockcut-api.fly.dev` (prod). Enforced by

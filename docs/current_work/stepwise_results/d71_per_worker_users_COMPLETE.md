@@ -2,7 +2,7 @@
 
 **Spec:** `specs/d71_per_worker_test_users_spec.md` · **Plan:** `planning/d71_per_worker_test_users_plan.md`
 **Branch:** `d71-per-worker-users`, from `develop` @ `ee41456`
-**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06; Stop 3 done 2026-12-06; Stop 4 done 2026-12-07; Stop 5 done 2026-12-08, U6 met)
+**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06; Stop 3 done 2026-12-06; Stop 4 done 2026-12-07; Stop 5 done 2026-12-08, U6 met; Stop 6 done 2026-12-08)
 
 **Fallback point (#6722 §5):** tag `pre-d71-2026-12-06` → `ee4145697ce8eb414787ec2b5e186f5a77c0e669`.
 DEV snapshot `vs_Z7YonnZYMlkiX85GDbK` (2026-12-06, 5-day retention); a fresh one is taken right before
@@ -359,6 +359,16 @@ and `brewery-board` at 4 workers (Runs, above). Layout c chosen from the measure
   from stage 2 on (`pwwatch.sh`).
 - **`KNOWN_FLAKES`:** S73's line (wrong since Stop 4: `pnpm e2e`'s self-check would have refused) and
   S123's, moved by these edits.
+
+## Stop 6: process wording (spec 3.6) (done 2026-12-08)
+
+Docs only, no Playwright. Files changed: `rockcut-ui/tests/RUNNING.md` (Worker copies, Writing a test for
+a copying project, times now, `E2E_LAYOUT=a|b` for measuring, the index rule under `--workers=2`, the
+`chromium` row, copies in setup and never by hand), `docs/process/test-credentials-policy.md` (the copies
+under rule 1; agents act as a copy only through the harness), `rockcut-ui/tests/COVERAGE.md` (the
+"one-worker" `production` / `brewery-board` lines; S20/S21, S23h, S23i and P13 in their solo projects;
+P52 on its own tank). `docs/process/three_environment_workflow.md` unchanged (no gate step changed; it
+names no `--workers`). CLAUDE.md left for close-out.
 
 ## brewery-board probe 1 triage (2026-12-07, no fixes yet)
 
