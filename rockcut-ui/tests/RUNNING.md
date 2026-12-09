@@ -340,6 +340,10 @@ board. What D71 Stops 3 and 5 settled (the cases: the D71 COMPLETE doc):
   `production/schedule.ts`) and find it by id, or by the response of the call that made it (Duplicate,
   Add CIP); never "the first row not in a set read before". Clean up by id or by your own tags
   (`cleanupTasks` deletes only this worker's `tempTag`s), never every `[TEST-TEMP]` row.
+- **A setting that changes the board's range** (span, first day, Next): the board keeps drawing the range
+  it has until the new one's tasks arrive, which took 6.5–7 s on DEV (D71 DEV fix 1, S138). Wait for the
+  page to have that range (`boardRanges(page).loaded(board, from, days)` in
+  `tasks/task-board-follow-ups.spec.ts`) before checking days, not an expect's 5 s.
 - **Compare with what the page drew**, not a later API read another worker can change in between:
   `pageSchedules(page).latest()` (`production/schedule.ts`) and `pageBoards(page).latest()`
   (`brewery/taskBoardHelpers.ts`), set up before the page loads.
