@@ -2,7 +2,7 @@ import { test, expect, type Page, type Response } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addTemplateStep, apiAs, createTemplate, retireAll, stepTypes, tanksFirst, tempTag, withTankOrderLock } from './helpers'
 import { painted } from '../settle'
-import { addDays, addProcess, batchOf, dayPx, dragBy, dragToLane, Made, openGantt, pNumbers, renumberings, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, clearTooltips, dayPx, dragBy, dragToLane, Made, openGantt, pNumbers, renumberings, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D47 §3.5–§3.6 planning batches, their numbers, moving and re-tanking bars,
 // and the flags planning raises: P21–P24, P30–P33, P36–P40, P53, P54, P60,
@@ -356,6 +356,7 @@ test('P36–P39: the brew-day number: suggestion, duplicates, a non-plain number
   expect((await batchOf(a.id)).label).toMatch(new RegExp(`#${next}b$`))
 
   // P37: the suggestion is still the API's (a non-plain number doesn't count); "<next>B" is a duplicate.
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-step-${stepOf(b, 'Brew day').id}`).click()
   const previewB = checkOffPreview(page, stepOf(b, 'Brew day').id)
   await page.getByTestId('step-check-off').click()
@@ -368,6 +369,7 @@ test('P36–P39: the brew-day number: suggestion, duplicates, a non-plain number
   await page.getByTestId('step-dialog-close').click()
 
   // P38: Mark not done frees the number.
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-step-${stepOf(a, 'Brew day').id}`).click()
   await page.getByTestId('step-uncheck').click()
   await expect(snack(page)).toContainText(`#${next}b is planned again; its number is freed.`)

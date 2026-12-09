@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, dragToLane, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, dragToLane, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
 
 // D48 DEV gate fix cycle 4 (lead decisions 5): on a split, the parent's and
 // the staying part's tanks are locked (Matt), the other pickers and a bar
@@ -19,6 +19,7 @@ const made = new Made()
 test.afterEach(() => made.cleanup())
 
 async function openBatch(page: Page, b: { id: number }, vessel = 0) {
+  await clearTooltips(page) // D71: no other worker's bar tooltip over the bar
   await page.getByTestId(`gantt-bar-${b.id}-${vessel}`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
 }

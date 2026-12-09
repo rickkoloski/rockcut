@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile, personaName } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D48 task 4: splits and Undo split (P75–P82, P89, P110), multi-select and
 // Shift-drag (P85, P86, P88, P113), clean / dirty marks (P114–P117). Each
@@ -26,6 +26,7 @@ async function planned(label: string, tanks: (number | null)[] = [], brewIn = 2)
 
 async function openBatch(page: Page, b: SBatch) {
   await openGantt(page)
+  await clearTooltips(page) // D71: no other worker's bar tooltip over the bar
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
 }
@@ -127,6 +128,7 @@ test('P79–P82: parts move on their own; planned parts take the number at brew 
   // P81: a part step done (today's Set temp in part 2): Undo split is refused.
   const due = p2.steps.find((s) => s.due_on <= today() && !s.done_on)!
   await made.checkOff(due)
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await page.getByTestId('batch-undo-split').click()
   await page.getByRole('button', { name: 'Undo split' }).last().click()
@@ -136,6 +138,7 @@ test('P79–P82: parts move on their own; planned parts take the number at brew 
   // P80: done step undone, then Undo split merges back with part 1's schedule.
   await api.post(`${P}/steps/${due.id}/uncomplete`)
   await page.reload()
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${p2.id}-0`).click()
   await page.getByTestId('batch-undo-split').click()
   await page.getByRole('button', { name: 'Undo split' }).last().click()

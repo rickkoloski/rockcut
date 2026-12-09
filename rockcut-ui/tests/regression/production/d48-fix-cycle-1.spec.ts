@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, dragBy, gantt, Made, openGantt, saying, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, clearTooltips, dragBy, gantt, Made, openGantt, saying, snack, stepOf, today, type SBatch } from './schedule'
 import { closeSettings, openSettings } from '../settingsMenu'
 
 // D48 DEV gate fix cycle 1 (lead decisions 2): days outside the beer's stay
@@ -23,6 +23,7 @@ async function planned(label: string, tanks: (number | null)[] = [], brewIn = 21
 }
 
 async function openBatch(page: Page, b: SBatch) {
+  await clearTooltips(page) // D71: no other worker's bar tooltip over the bar
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
 }

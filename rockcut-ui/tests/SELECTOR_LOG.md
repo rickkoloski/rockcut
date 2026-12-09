@@ -13,11 +13,11 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 
 ## Counts
 
-**641 items: 140 stand-in, 501 intentional, 0 unmarked.**
+**642 items: 140 stand-in, 502 intentional, 0 unmarked.**
 
 | kind | items |
 |---|---|
-| css | 436 |
+| css | 437 |
 | first | 152 |
 | nth | 24 |
 | xpath | 12 |
@@ -41,10 +41,10 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 | brewery-board, chromium, d58, idea-boards, ingredients, owners, production, pwa-update | 3 |
 | brewery-board, chromium, ingredients, production | 3 |
 | board-replace, brewery-board, chromium, d58, owners, production, timeoff | 3 |
+| brewery-board, ingredients, production | 2 |
 | board-replace | 2 |
 | chromium, idea-boards, owners | 1 |
 | brewery-board, ingredients, production, recipes | 1 |
-| brewery-board, ingredients, production | 1 |
 | brewery-board, chromium, production | 1 |
 
 Stand-ins by the component that would carry the test id:
@@ -349,9 +349,9 @@ Stand-ins by the component that would carry the test id:
 | `e570d736` | regression/owners/owner.spec.ts:227 | owners | first | `sync.getByText('Taproom', { exact: false }).first()` | calendar-sync-<dept> | Calendar sync dialog | stand-in | department rows; any row naming Taproom |
 | `4dcb7217` | regression/owners/owner.spec.ts:302 | owners | css | `locator('[data-department]')` |  |  | intentional: the app's own data-department attribute, read in order |  |
 | `ed411aca` | regression/production/access.spec.ts:22 | production | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `d12f217e` | regression/production/d48-batch-changes.spec.ts:172 | production | last | `page.getByRole('dialog').last()` | confirm-dialog | ConfirmDialog.tsx | stand-in | the confirm opens over the step dialog |
-| `be772b76` | regression/production/d48-split-select.spec.ts:132 | production | last | `page.getByRole('button', { name: 'Undo split' }).last()` | confirm-ok | ConfirmDialog.tsx | stand-in | confirm button; the confirm's button shares its name with the batch dialog's |
-| `274fac5c` | regression/production/d48-split-select.spec.ts:141 | production | last | `page.getByRole('button', { name: 'Undo split' }).last()` | confirm-ok | ConfirmDialog.tsx | stand-in | confirm button; the confirm's button shares its name with the batch dialog's |
+| `d12f217e` | regression/production/d48-batch-changes.spec.ts:173 | production | last | `page.getByRole('dialog').last()` | confirm-dialog | ConfirmDialog.tsx | stand-in | the confirm opens over the step dialog |
+| `be772b76` | regression/production/d48-split-select.spec.ts:134 | production | last | `page.getByRole('button', { name: 'Undo split' }).last()` | confirm-ok | ConfirmDialog.tsx | stand-in | confirm button; the confirm's button shares its name with the batch dialog's |
+| `274fac5c` | regression/production/d48-split-select.spec.ts:144 | production | last | `page.getByRole('button', { name: 'Undo split' }).last()` | confirm-ok | ConfirmDialog.tsx | stand-in | confirm button; the confirm's button shares its name with the batch dialog's |
 | `23953125` | regression/production/d48-toolbar.spec.ts:68 | production | css | `locator('[data-testid^="gantt-caret-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | D71: the tanks the page shows now (other workers add and retire tanks); P119 |
 | `5dd0bc6d` | regression/production/d48-toolbar.spec.ts:86 | production | css | `locator('[data-testid^="gantt-step-row-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none of these controls (count 0) |
 | `93e90568` | regression/production/d50-brewhouse-device.spec.ts:45 | production | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
@@ -360,7 +360,7 @@ Stand-ins by the component that would carry the test id:
 | `54751f68` | regression/production/d50-brewhouse-device.spec.ts:117 | production | css | `locator('[data-testid^="template-duplicate-"], [data-testid^="template-retire-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none of these controls (count 0) |
 | `e0f23952` | regression/production/d50-brewhouse-device.spec.ts:123 | production | css | `locator('[data-testid^="entry-edit-"], [data-testid^="entry-remove-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none of these controls (count 0) |
 | `d6f15850` | regression/production/d50-brewhouse-device.spec.ts:258 | production | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `dc883e2e` | regression/production/d50-links.spec.ts:101 | production | last | `page.getByRole('button', { name: 'Remove' }).last()` | confirm-ok | ConfirmDialog.tsx | stand-in | confirm button; the confirm's "Remove" over the step dialog's |
+| `dc883e2e` | regression/production/d50-links.spec.ts:102 | production | last | `page.getByRole('button', { name: 'Remove' }).last()` | confirm-ok | ConfirmDialog.tsx | stand-in | confirm button; the confirm's "Remove" over the step dialog's |
 | `255b8902` | regression/production/d52-gantt.spec.ts:74 | production | css | `locator('[data-testid^="preview-step-label-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | counted against the template |
 | `32ae80c5` | regression/production/d52-gantt.spec.ts:75 | production | css | `locator('[data-testid^="preview-diamond-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | counted against the template |
 | `5ce1009d` | regression/production/d52-gantt.spec.ts:76 | production | css | `locator('[data-testid^="preview-link-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | counted against the template |
@@ -393,7 +393,8 @@ Stand-ins by the component that would carry the test id:
 | `a41cec07` | regression/production/qa-fixes.spec.ts:246 | production | css | `locator('.MuiChip-label')` |  |  | intentional: MUI's chip label inside a test-id'd chip |  |
 | `5375581a` | regression/production/qa-fixes.spec.ts:250 | production | css | `locator('.MuiChip-label')` |  |  | intentional: MUI's chip label inside a test-id'd chip |  |
 | `d9b15bf4` | regression/production/qa-fixes.spec.ts:255 | production | css | `locator('.MuiChip-label')` |  |  | intentional: MUI's chip label inside a test-id'd chip |  |
-| `1e601814` | regression/production/schedule.ts:427 | brewery-board, ingredients, production | last | `page.getByTestId('gantt-snack-text').last()` |  |  | intentional: the newest of repeated elements (the latest snackbar, notice or row) | the latest Gantt snackbar |
+| `3840d7fe` | regression/production/schedule.ts:325 | brewery-board, ingredients, production | css | `locator('.MuiTooltip-popper')` |  |  | intentional: any open MUI tooltip, whoever's (getByRole('tooltip') misses one a modal marks aria-hidden) | D71 `clearTooltips` |
+| `1e601814` | regression/production/schedule.ts:442 | brewery-board, ingredients, production | last | `page.getByTestId('gantt-snack-text').last()` |  |  | intentional: the newest of repeated elements (the latest snackbar, notice or row) | the latest Gantt snackbar |
 | `836ce112` | regression/production/tanks.spec.ts:21 | production | css | `locator('[data-testid^="tank-name-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the rows in order |
 | `2b694f40` | regression/production/tanks.spec.ts:60 | production | xpath | `locator('..')` |  |  | intentional: the parent of a test-id'd element, whose wrapper carries the state under test | the row line around a test-id'd name |
 | `5b9723d3` | regression/production/tanks.spec.ts:160 | production | first | `names(page).first()` |  |  | intentional: the n-th item by design (the test checks order or position) | moved to the top |

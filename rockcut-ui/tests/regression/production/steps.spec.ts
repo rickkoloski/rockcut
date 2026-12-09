@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile, personaName, personaInitials } from '../../config/test-env'
-import { addDays, batchOf, dragBy, Made, openGantt, said, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, dragBy, Made, openGantt, said, schedule, snack, stepOf, today, type SBatch } from './schedule'
 import { resetGanttView, resetGanttViewAfter } from './d56'
 
 // D47 §3.5/§3.7 moving and checking off steps, and the step dialog: P25–P29,
@@ -139,9 +139,12 @@ test('P41–P44: add to the name, a temperature, an assignee (initials), notes',
   await page.getByTestId('step-notes').fill('Watch the glycol on FV4')
   await page.getByTestId('step-dialog-save').click()
   await expect(page.getByTestId('step-dialog')).toBeHidden()
+  // D71: the pointer, left where Save was, can be over another worker's batch bar.
+  await clearTooltips(page)
 
   await dot(page, st.id).click()
   await page.getByTestId('step-temperature').fill('52')
+  await clearTooltips(page)
   await page.getByTestId('step-dialog-close').click()
   await expect(page.getByTestId('step-dialog')).toBeHidden()
 

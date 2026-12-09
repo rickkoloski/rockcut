@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, addProcess, batchOf, Made, openGantt, saying, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, clearTooltips, Made, openGantt, saying, schedule, snack, stepOf, today, type SBatch } from './schedule'
 import { dayLabel } from '../../../src/lib/gantt'
 
 // D48 DEV gate fix cycle 3 (lead decisions 4): refusals clear when the
@@ -20,6 +20,7 @@ const made = new Made()
 test.afterEach(() => made.cleanup())
 
 async function openBatch(page: Page, b: SBatch, vessel = 0) {
+  await clearTooltips(page) // D71: no other worker's bar tooltip over the bar
   await page.getByTestId(`gantt-bar-${b.id}-${vessel}`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
 }
@@ -61,6 +62,7 @@ test('R2: Add step, Add a ramp, Change ramp and the batch dialog drop a refusal 
 
   // Change ramp: 1° a day runs past the exit; 10° a day doesn't.
   await page.getByTestId('batch-dialog-close').click()
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-step-${stepOf(b, 'Set temp - 58°').id}`).click()
   await page.getByTestId('step-change-ramp').click()
   await page.getByTestId('change-ramp-change').fill('1')

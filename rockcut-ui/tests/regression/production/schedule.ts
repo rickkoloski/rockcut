@@ -312,6 +312,19 @@ export async function openGantt(page: Page) {
   await expect(page.getByTestId('gantt-inner')).toBeVisible()
 }
 
+/**
+ * D71 (layout a, steps P41–P44): move the pointer off the chart (to the top bar) and wait
+ * until no tooltip is open. A dialog closing leaves the pointer where its button was, over
+ * the chart; with other workers' batches on it, that can be another batch's bar, whose
+ * tooltip opens there. A bar's tooltip is interactive and shown under the dot row, so the
+ * next click (a dot, then the step dialog's Close: tooltips sit above dialogs) lands on the
+ * tooltip, which stays open while the pointer is on it.
+ */
+export async function clearTooltips(page: Page) {
+  await page.mouse.move(page.viewportSize()!.width / 2, 2)
+  await expect(page.locator('.MuiTooltip-popper')).toHaveCount(0)
+}
+
 /** Toolbar → Add process ▾ → Plan batch… or CIP & Sanitize… (D48 §3.6). */
 export async function addProcess(page: Page, which: 'plan' | 'cip') {
   await page.getByTestId('gantt-add-process').click()
@@ -334,6 +347,7 @@ export const liftedX = (el: Locator) => el.evaluate((e) => new DOMMatrix(getComp
 
 /** Drag `el` by whole days (and `dy` pixels) with the mouse, in small steps. */
 export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?: { x?: number }) {
+  await clearTooltips(page) // D71: another worker's bar tooltip would take the press
   await el.scrollIntoViewIfNeeded()
   const px = await dayPx(page)
   // D71 (probe 11, P55–P57): press only where `el` is the topmost element, its box read
@@ -368,6 +382,7 @@ export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?:
  * frames only come when the clock moves.
  */
 export async function dragToLane(page: Page, el: Locator, laneId: string, x = 20, tick?: () => Promise<void>) {
+  await clearTooltips(page) // D71: another worker's bar tooltip would take the press
   await el.scrollIntoViewIfNeeded()
   const box = (await el.boundingBox())!
   const [px, py] = [box.x + x, box.y + box.height / 2]

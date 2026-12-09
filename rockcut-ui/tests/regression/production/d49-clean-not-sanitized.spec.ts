@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs, createTemplate, retireAll, stepTypes, tempTag, template } from './helpers'
-import { addDays, addProcess, Made, openGantt, saying, schedule, snack, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, clearTooltips, Made, openGantt, saying, schedule, snack, today, undo, type SBatch } from './schedule'
 
 // D49 §3.12a Clean not sanitized: the Mark… list (mockup B), the CIP
 // variants (CIP & Sanitize, CIP - no sani, Sanitize) and the soft "Filling a
@@ -173,6 +173,7 @@ test('P126: a batch\'s exit CIP switched to CIP - no sani in the step dialog; th
   expect(await tankFlags(fv.id)).toEqual(['unsanitized_fill'])
   // After a reload, the step dialog still has the variant.
   await page.reload()
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${first.id}-0`).click()
   await page.getByTestId(`batch-step-note-${exitCip.id}`).click()
   await expect(page.getByTestId('step-cip-method')).toContainText('CIP - no sani')
@@ -234,6 +235,7 @@ test('P129: a Sanitize done on a dirty tank (empty-spot menu): still dirty; the 
 
   await afterReload(page, fv.id, 'Empty · dirty 1 day · no CIP planned')
   const s = (await schedule()).cips.find((c) => c.tank_id === fv.id)!
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-cip-${s.id}`).click()
   await expect(page.getByTestId('step-sanitize-dirty')).toHaveText('The tank was dirty: run a CIP first.')
 })

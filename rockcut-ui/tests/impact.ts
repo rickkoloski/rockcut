@@ -604,7 +604,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/production/d49-undo-retry.spec.ts`,
-    line: 33,
+    line: 34,
     dependsOn: 'DEV load',
     source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
     note: 'BB1: failed twice; 2–5 s API writes, 23 s before the Gantt opened, then the 30 s timeout; the 422 un-check was the cleanup running beside the timed-out test, not the test\'s own un-check (200). Passed in run 2',

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, addProcess, batchOf, chipCount, dragToLane, Made, openGantt, pageSchedules, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, chipCount, clearTooltips, dragToLane, Made, openGantt, pageSchedules, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 import { Setup } from './d56'
 
 // D49 §3.12b Pencilled batches: P130–P134 on the Gantt. The rules in full
@@ -71,6 +71,7 @@ test('P130: Plan batch → Pencil in, Unassigned: an X-number, faded and labeled
   expect(Number(await bar.evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(0.5)
   expect((await flagsOf(b.id)).map((f) => f.kind)).not.toContain('no_tank')
 
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await expect(page.getByTestId('batch-dialog-title')).toHaveText(said`${b}`)
   await expect(page.getByTestId('batch-dialog-sub')).toContainText('pencilled in')
@@ -113,6 +114,7 @@ test('P131, P132: dragged into a tank over a scheduled batch: a muted overlap, n
   await page.getByTestId('flags-close').click()
 
   // P132: Schedule this batch: a P-number, drawn normally, flags open.
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${x.id}-0`).click()
   await page.getByTestId('batch-schedule').click()
   await expect(snack(page)).toContainText('is scheduled.')
@@ -161,6 +163,7 @@ test('P133: a scheduled planned batch → Pencil in: back to an X-number; refuse
   const done = await (await apiAs('brewer1')).post(`${P}/steps/${stepOf(planned, prep.name).id}/complete`, { data: { done_on: today(), answer: 'move_only' } })
   expect(done.status(), await done.text()).toBe(200)
   await page.reload()
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${planned.id}-0`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
   await expect(page.getByTestId('batch-pencil')).toHaveCount(0)
