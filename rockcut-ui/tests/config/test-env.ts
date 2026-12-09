@@ -134,7 +134,7 @@ export function isWorkerCopy(nameOrEmail: string | null | undefined): boolean {
  * fixture or `test.info()` exists, and Playwright tells a worker its parallel
  * index (TEST_PARALLEL_INDEX) but not its project. An env var set per runner
  * child doesn't work either: `npx playwright test` runs every project in one
- * run, and the runner's stage 2 runs `brewery-board` beside `board-replace`.
+ * run, and the runner's `brewery-board` stage runs it beside `board-replace`.
  */
 export const COPYING_PROJECTS = {
   production: /regression\/production\/.*\.spec\.ts/,

@@ -181,7 +181,7 @@ export const ENTRIES: Entry[] = [
     kind: 'coupling',
     when: { projects: ['brewery-board'] },
     run: { projects: ['brewery-solo'] },
-    why: "brewery-solo's S20/S21, S23h and S23i (moved from task-board-range and -future) act on a whole shared Brewery board list (every overdue or Future task); they run alone in stage 5 and go with any brewery-board run",
+    why: "brewery-solo's S20/S21, S23h and S23i (moved from task-board-range and -future) act on a whole shared Brewery board list (every overdue or Future task); they run alone in stage 6 and go with any brewery-board run",
     source: 'D71 Stop 5 (lead)',
   },
   {
@@ -189,7 +189,7 @@ export const ENTRIES: Entry[] = [
     kind: 'coupling',
     when: { projects: ['production'] },
     run: { projects: ['production-solo'] },
-    why: "production-solo's P13 (moved from production/lists.spec) renames the shared built-in Transfer step type; it runs alone in stage 4, and goes with any production run",
+    why: "production-solo's P13 (moved from production/lists.spec) renames the shared built-in Transfer step type; it runs in stage 5 (not beside production), and goes with any production run",
     source: 'D71 Stop 3 (lead)',
   },
   {
@@ -891,7 +891,7 @@ export const SHARED_STATE: SharedState[] = [
     outcome: 'b',
     dependsOn: 'shared data',
     what: 'S20/S21 move every overdue task to today; S23h moves every overdue task away; S23i moves every Future task away',
-    restore: 'afterEach (and the S20 describe) moves them back; runs alone: project brewery-solo, one worker, runner stage 5 (lead)',
+    restore: 'afterEach (and the S20 describe) moves them back; runs alone: project brewery-solo, one worker, runner stage 6 (lead)',
     source: 'D71 Stop 5',
   },
 ]

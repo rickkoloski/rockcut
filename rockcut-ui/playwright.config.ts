@@ -35,7 +35,7 @@ export default defineConfig({
   projects: [
     // Runner: stage 0 (scripts/e2e.mjs STAGES).
     { name: 'setup', testMatch: /auth\.setup\.ts/ },
-    // Runner: stage 1 (scripts/e2e.mjs STAGES).
+    // Runner: stage 2, after `production` (layout c; scripts/e2e.mjs STAGES).
     {
       name: 'chromium',
       testMatch: /.*\.spec\.ts/,
@@ -44,7 +44,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     // After `production` (D38, D49: production steps are tasks on the Brewery board; tests/impact.ts).
-    // Runner: stage 2, after `production` in stage 1 (scripts/e2e.mjs STAGES).
+    // Runner: stage 3, after `production` in stage 1 (scripts/e2e.mjs STAGES).
     // D71: parallel (was one worker). Each worker signs in as its own copies of brewer1, brewer2
     // and breweryMgr (COPYING_PROJECTS, tests/config/test-env.ts), so per-person settings don't
     // collide; tests check their own tasks against what was there before (D71 Stop 5); the shared
@@ -56,7 +56,7 @@ export default defineConfig({
       dependencies: ['setup', 'production'],
       use: { ...devices['Desktop Chrome'] },
     },
-    // Runner: stage 1, lane a (scripts/e2e.mjs STAGES).
+    // Runner: stage 1, alone (layout c) (scripts/e2e.mjs STAGES).
     // D71: parallel (was one worker: shared lists, D46). Each worker signs in as its own copies
     // (COPYING_PROJECTS); tests read only their own rows, or what the page drew (D71 Stop 3); the
     // tank order takes turns (withTankOrderLock); P13, which renames a shared step type, runs in
@@ -68,7 +68,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     // One worker: shared Idea Boards (D53; tests/impact.ts).
-    // Runner: stage 1 (scripts/e2e.mjs STAGES).
+    // Runner: stage 2, after `production` (layout c; scripts/e2e.mjs STAGES).
     {
       name: 'idea-boards',
       testMatch: /regression\/ideas\/.*\.spec\.ts/,
@@ -77,7 +77,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     // One worker: O2 puts office1 in Owners for a while; shared Owners boards (D59; tests/impact.ts).
-    // Runner: stage 1 (scripts/e2e.mjs STAGES).
+    // Runner: stage 2, after `production` (layout c; scripts/e2e.mjs STAGES).
     {
       name: 'owners',
       testMatch: /regression\/owners\/.*\.spec\.ts/,
@@ -86,7 +86,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     // One worker, after the Brewery board specs (D58, D64; tests/impact.ts).
-    // Runner: stage 4, after `ingredients` in stage 3 (scripts/e2e.mjs STAGES).
+    // Runner: stage 5, after `ingredients` in stage 4 (scripts/e2e.mjs STAGES).
     {
       name: 'd58',
       testMatch: /regression\/d58\/.*\.spec\.ts/,
@@ -95,7 +95,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     // One worker: badge counts are every pending request (D44; tests/impact.ts).
-    // Runner: stage 1 (scripts/e2e.mjs STAGES).
+    // Runner: stage 2, after `production` (layout c; scripts/e2e.mjs STAGES).
     {
       name: 'timeoff',
       testMatch: /regression\/timeoff\/.*\.spec\.ts/,
@@ -104,7 +104,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     // One worker, after the schedule and board specs (D60, D64; tests/impact.ts).
-    // Runner: stage 3, after `brewery-board` in stage 2 (scripts/e2e.mjs STAGES).
+    // Runner: stage 4, after `brewery-board` in stage 3 (scripts/e2e.mjs STAGES).
     {
       name: 'ingredients',
       testMatch: /regression\/ingredients\/.*\.spec\.ts/,
@@ -115,17 +115,17 @@ export default defineConfig({
     {
       // D71: one worker, after `ingredients` (so after `production` and `brewery-board`):
       // P13 renames the shared built-in Transfer step type (tests/impact.ts).
-      // Runner: stage 4, after `ingredients` in stage 3 (scripts/e2e.mjs STAGES).
+      // Runner: stage 5, after `ingredients` in stage 4 (scripts/e2e.mjs STAGES).
       name: 'production-solo',
       testMatch: /regression\/production-solo\/.*\.spec\.ts/,
       dependencies: ['setup', 'ingredients'],
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D71: one worker, alone, after stage 4 (so after `brewery-board`, `ingredients` and `d58`):
+    // D71: one worker, alone, after stage 5 (so after `brewery-board`, `ingredients` and `d58`):
     // S20/S21, S23h and S23i act on a whole shared Brewery board list (every overdue task, every
     // Future task). Not beside d58, which reads the Brewery board and the same personas. Original
-    // personas (not copying). Runner: stage 5, alone (scripts/e2e.mjs STAGES; tests/impact.ts).
+    // personas (not copying). Runner: stage 6, alone (scripts/e2e.mjs STAGES; tests/impact.ts).
     {
       name: 'brewery-solo',
       testMatch: /regression\/brewery-solo\/.*\.spec\.ts/,
@@ -135,7 +135,7 @@ export default defineConfig({
     },
     {
       // One worker, after `ingredients`: Brewery settings (D68; tests/impact.ts).
-      // Runner: stage 4, after `ingredients` in stage 3 (scripts/e2e.mjs STAGES).
+      // Runner: stage 5, after `ingredients` in stage 4 (scripts/e2e.mjs STAGES).
       name: 'recipes',
       testMatch: /regression\/recipes\/.*\.spec\.ts/,
       dependencies: ['setup', 'ingredients'],
@@ -143,7 +143,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     // Alone, after `chromium`: Replace clears the whole board (D37; tests/impact.ts).
-    // Runner: stage 2, after `chromium` in stage 1 (scripts/e2e.mjs STAGES).
+    // Runner: stage 3, after `chromium` in stage 2 (scripts/e2e.mjs STAGES).
     {
       name: 'board-replace',
       testMatch: /beer-board-replace\.spec\.ts/,
@@ -154,7 +154,7 @@ export default defineConfig({
     // D45: the "New version available" prompt, against two builds behind
     // `vite preview` (:4173). Only with PWA_UPDATE=1: it builds the app twice.
     // See tests/RUNNING.md.
-    // Runner: stage 6, last and alone, only with PWA_UPDATE=1 (scripts/e2e.mjs STAGES).
+    // Runner: stage 7, last and alone, only with PWA_UPDATE=1 (scripts/e2e.mjs STAGES).
     ...(process.env.PWA_UPDATE
       ? [
           {

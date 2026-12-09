@@ -11,7 +11,7 @@
 // and a stage's lanes run at the same time (`production` gets a lane of its
 // own so it starts at t = 0; D71: `brewery-board` one too, for the index rule
 // below). The next stage starts when every lane has finished. Stage 1's layout:
-// E2E_LAYOUT=a|b|c (see stagesFor).
+// E2E_LAYOUT=a|b|c, default c (see stagesFor).
 //
 // `npx playwright test` is unchanged: playwright.config.ts keeps its
 // `dependencies`, and its comments point here.
@@ -79,13 +79,17 @@ import { COPYING_PROJECTS, WORKER_COUNT } from '../tests/config/test-env.ts'
 // child. So any child that runs one of them has at most WORKER_COUNT (4)
 // workers in all: those lanes have fixed workers, and `checkIndexRule` stops the
 // run (and --dry-run) before anything starts if a layout or --workers breaks it.
-// Stage 1's layout is switchable for the D71 measurement, E2E_LAYOUT=a|b|c:
-//   a: `production` lane 2 workers, the other lane the run's total minus 2;
-//   b: `production` lane 4, the other lane 3 (7 browsers at once);
-//   c: `production` in a stage of its own at 4, then stage 1's other projects.
-// The default is DEFAULT_LAYOUT.
+// Stage 1's layout, E2E_LAYOUT=a|b|c (D71 Stop 5 measured all three):
+//   c (the default): `production` in a stage of its own at 4, then the projects
+//     that depend only on `setup` as stage 2, and every later stage one higher;
+//   a: `production` lane 2 workers beside a lane of the others (the run's total minus 2);
+//   b: `production` lane 4 beside the others at 3 (7 browsers at once).
+// Full runs, each after a reseed (2026-12-08): c 60.0 min, green; a 61.9 min, 1
+// failure; b 61.2 min, 14 failures, nearly all timeouts from 7 browsers at once.
+// c is the fastest, the only green one, and has no lane beside `production`. a and b
+// stay for comparison (COMPLETE doc, D71 Stop 5).
 // ---------------------------------------------------------------------------
-const DEFAULT_LAYOUT = 'a'
+const DEFAULT_LAYOUT = 'c'
 const LAYOUTS = ['a', 'b', 'c']
 const STAGE1_REST = ['chromium', 'idea-boards', 'owners', 'timeoff']
 
@@ -93,7 +97,7 @@ function stagesFor(layout) {
   const stage1 =
     layout === 'c'
       ? [
-          // `production` first and alone, at 4 (D71 layout c).
+          // `production` first and alone, at 4 (D71 layout c, the default).
           { projects: ['production'], lanes: [{ id: '', projects: ['production'], workers: 4 }] },
           // Then the projects that depend only on `setup` and already run side by side.
           { projects: STAGE1_REST },
@@ -102,7 +106,8 @@ function stagesFor(layout) {
           // Projects that depend only on `setup` and run side by side, in two lanes:
           // `production` (the longest link in the chain) in a child of its own so it starts at
           // t = 0 (in one child Playwright ran the others first and production started ~5½ min
-          // late, G2 2026-12-02), and the rest. D71: production's lane 2 workers (a) or 4 (b).
+          // late, G2 2026-12-02), and the rest. D71: production's lane 2 workers (a) or 4 (b);
+          // not the default since D71 Stop 5 (see above).
           {
             projects: ['chromium', 'production', 'idea-boards', 'owners', 'timeoff'],
             lanes: [
