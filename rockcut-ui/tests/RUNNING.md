@@ -369,11 +369,13 @@ board. What D71 Stops 3 and 5 settled (the cases: the D71 COMPLETE doc):
   times with `--repeat-each=2`).
 
 **Running one project with `npx playwright test`.** The config keeps its `dependencies`, so a plain
-`npx playwright test` still runs the old chained way:
+`npx playwright test` still runs the old chained way. Anything that runs `production` or
+`brewery-board` takes `--workers=4` (or fewer): plain `npx` isn't checked like `pnpm e2e`, its default is
+half the cores, and a worker index of 4 or more has no copy, so its tests fail at load (D71):
 
 ```bash
-npx playwright test                    # local (default)
-E2E_TARGET=dev npx playwright test     # DEV (needs `fly` logged in)
+npx playwright test --workers=4                    # local (default)
+E2E_TARGET=dev npx playwright test --workers=4     # DEV (needs `fly` logged in)
 npx playwright test tests/smoke/roles.spec.ts
 ```
 
@@ -385,7 +387,7 @@ the suite:
 ```bash
 npx playwright test tests/regression/taproom --project=chromium   # the folder, without Replace
 npx playwright test --project=board-replace --no-deps              # Replace only (auth files must exist)
-npx playwright test --project=brewery-board --no-deps              # the board specs without production first
+npx playwright test --project=brewery-board --no-deps --workers=4  # the board specs without production first
 ```
 
 Never run `beer-board-replace.spec.ts` alongside other specs: anything they
