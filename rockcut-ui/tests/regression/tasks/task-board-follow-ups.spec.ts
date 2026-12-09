@@ -103,6 +103,32 @@ async function openDailyItems(page: Page) {
 }
 
 /** The day columns showing, in order. */
+/**
+ * D71 DEV fix 1 (S138): the board keeps drawing the range it has until the page has the new range's
+ * tasks, and on DEV that GET took 6.5–7 s, more than an expect's 5 s. Record every board range the page
+ * finished loading (start before the page loads); `loaded()` waits until it has `board`'s tasks from
+ * `from` for `days` (any length when `days` is left out). A range it already had counts (on a Monday,
+ * "First day → Monday" asks for nothing new).
+ */
+function boardRanges(page: Page) {
+  const seen = new Set<string>()
+  page.on('requestfinished', async (req) => {
+    const u = new URL(req.url())
+    const m = u.pathname.match(/^\/api\/boards\/([^/]+)\/tasks$/)
+    if (req.method() !== 'GET' || !m || !(await req.response())?.ok()) return
+    seen.add(`${m[1]} ${u.searchParams.get('from')} ${u.searchParams.get('to')}`)
+    seen.add(`${m[1]} ${u.searchParams.get('from')} *`)
+  })
+  return {
+    /** Forget what was loaded (before a reload, which loads the same range again). */
+    reset: () => seen.clear(),
+    loaded: (board: string, from: string, days?: number) =>
+      expect
+        .poll(() => seen.has(`${board} ${from} ${days ? addDays(from, days - 1) : '*'}`), { timeout: 30_000, message: `the page loaded ${board} from ${from}` })
+        .toBe(true),
+  }
+}
+
 async function shownDays(page: Page): Promise<string[]> {
   return page
     .getByTestId('board-grid')
@@ -417,9 +443,11 @@ test.describe('as brewer1', () => {
 
   test('S136: First day → Monday: Mon–Sun of this week, the days before today dimmed and usable; Next → next Monday', async ({ page }) => {
     const mon = mondayOf(today())
+    const ranges = boardRanges(page)
     await openBoard(page, '/tasks/brewery')
     await pickSetting(page, 'board-settings', 'board-span', 7)
     await pickSetting(page, 'board-settings', 'board-first-day', 'monday')
+    await ranges.loaded('brewery', mon, 7)
     await expect(page.getByTestId(`day-${mon}`)).toBeVisible()
     await expect.poll(() => shownDays(page)).toEqual(range(mon, 7))
     for (const d of range(mon, 7)) await expect(page.getByTestId(`day-${d}`)).toHaveAttribute('data-past', String(d < today()))
@@ -431,23 +459,29 @@ test.describe('as brewer1', () => {
       await page.keyboard.press('Escape')
     }
     // Remembered after a reload.
+    ranges.reset()
     await page.reload()
+    await ranges.loaded('brewery', mon, 7)
     expect(await settingValue(page, 'board-settings', 'board-first-day')).toBe('Monday')
     await expect.poll(() => shownDays(page)).toEqual(range(mon, 7))
 
     await page.getByTestId('board-next').click()
+    await ranges.loaded('brewery', addDays(mon, 7), 7)
     await expect(page.getByTestId(`day-${addDays(mon, 7)}`)).toBeVisible()
     await expect.poll(() => shownDays(page)).toEqual(range(addDays(mon, 7), 7))
   })
 
   test('S137: First day → Sunday, 2 weeks: this Sunday through next Saturday; Today returns there', async ({ page }) => {
     const sun = sundayOf(today())
+    const ranges = boardRanges(page)
     await openBoard(page, '/tasks/brewery')
     await pickSetting(page, 'board-settings', 'board-span', 14)
     await pickSetting(page, 'board-settings', 'board-first-day', 'sunday')
+    await ranges.loaded('brewery', sun, 14)
     await expect(page.getByTestId(`day-${sun}`)).toBeVisible()
     await expect.poll(() => shownDays(page)).toEqual(range(sun, 14))
     await page.getByTestId('board-next').click()
+    await ranges.loaded('brewery', addDays(sun, 14), 14)
     await expect(page.getByTestId(`day-${addDays(sun, 14)}`)).toBeVisible()
     await page.getByTestId('board-today').click()
     await expect(page.getByTestId(`day-${sun}`)).toBeVisible()
@@ -470,8 +504,10 @@ test.describe('as brewer1', () => {
 
     test('S139: First day → Monday: the vertical view starts Monday, scrolled to today; one-day opens on today', async ({ page }) => {
       const mon = mondayOf(today())
+      const ranges = boardRanges(page)
       await openBoard(page, '/tasks/brewery')
       await pickSetting(page, 'board-settings', 'board-first-day', 'monday')
+      await ranges.loaded('brewery', mon)
       await expect(page.getByTestId('board-grid')).toHaveAttribute('data-layout', 'vertical')
       await expect(page.getByTestId(`day-${mon}`)).toBeAttached()
       await expect.poll(async () => (await shownDays(page))[0]).toBe(mon)
@@ -501,9 +537,11 @@ test.describe('as owner', () => {
     const tue = addDays(mon, 1)
     const task = await createTask(await apiAs('owner'), 'brewery', { title: tempTag('S138'), due_on: tue })
 
+    const ranges = boardRanges(page)
     await openBoard(page, '/tasks/all')
     await pickSetting(page, 'board-settings', 'board-span', 7)
     await pickSetting(page, 'board-settings', 'board-first-day', 'monday')
+    await ranges.loaded('all', mon, 7)
     await expect(page.getByTestId(`day-${mon}`)).toBeVisible()
     await expect.poll(() => shownDays(page)).toEqual(range(mon, 7))
 
