@@ -2,7 +2,7 @@
 
 **Spec:** `specs/d71_per_worker_test_users_spec.md` · **Plan:** `planning/d71_per_worker_test_users_plan.md`
 **Branch:** `d71-per-worker-users`, from `develop` @ `ee41456`
-**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06; Stop 3 done 2026-12-06; Stop 4 done 2026-12-07)
+**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06; Stop 3 done 2026-12-06; Stop 4 done 2026-12-07; Stop 5 done 2026-12-08, U6 met)
 
 **Fallback point (#6722 §5):** tag `pre-d71-2026-12-06` → `ee4145697ce8eb414787ec2b5e186f5a77c0e669`.
 DEV snapshot `vs_Z7YonnZYMlkiX85GDbK` (2026-12-06, 5-day retention); a fresh one is taken right before
@@ -97,6 +97,8 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-08 14:28 | local (lead) | `ad873fc` | 4 | full `pnpm e2e`, **layout a**, after a reseed | 1165 | 1 | 0 | 0 | 61.9 | 0 | — | Stop 5. Stage 1 19.4 (lane a `production` at 2: 18.5; lane b 19.4), stage 2 10.2, stage 3 23.3, stage 4 8.7, stage 5 0.2; 3 skipped. `production` steps P41–P44 (:129): another worker's bar tooltip (interactive MUI, z-index over the dialog) blocked the step dialog's Close for 30 s; fixed by `clearTooltips` and the sweep (below). Log: `rockcut-d71-runs/layout-a-20261208-1428.log`; results `e2e-results/20261208-142824/`. |
 | 2026-12-08 15:30 | local (lead) | same (my uncommitted P41–P44 and sweep edits were being made during it) | 4 (stage 1: 4 + 3 = 7 browsers) | full `pnpm e2e`, **layout b**, after a reseed | 1152 | 14 | 0 | 0 | 61.2 | 0 | — | Stop 5. Stage 1 19.1 (lane a 16.8, lane b 19.1), stage 2 9.9, stage 3 23.1, stage 4 8.8; 3 skipped. 11 `production` (batches P21, P22; fix-cycle-7 AA1; split-select P79–P82, P115; d48-toolbar P119; d56-gantt S16; d64-harvest Undo; followups-4650 N4b; pre-brew S3; templates P15), 2 `chromium` (d52 :30, :61), 1 `timeoff` (dev-fixes :214): nearly all timeouts in both lanes, from 7 browsers at once (lead). Not fixed: the layout's load. Log: `rockcut-d71-runs/layout-b-20261208-1530.log`; results `e2e-results/20261208-153046/`. |
 | 2026-12-08 16:33 | local (lead) | `ad873fc` + the uncommitted tooltip sweep and the `KNOWN_FLAKES` line fix (committed after as `8e485b5`) | 4 | full `pnpm e2e`, **layout c**, after a reseed | 1166 | 0 | 0 | 0 | 60.0 | 0 | — | Stop 5. **Green.** Stage 1 `production` alone 8.6, stage 2 9.8, stage 3 9.2, stage 4 23.2, stage 5 8.7, stage 6 0.2; 3 skipped. A first attempt at 16:32 refused before stage 0: `KNOWN_FLAKES` d49-undo-retry :33 no longer a test line after the sweep moved BB1 to :34 (fixed). Log: `rockcut-d71-runs/layout-c-20261208-1633.log`; results `e2e-results/20261208-163351/`. **Decision: c is the default** (below). Next: U6, two green full runs. |
+| 2026-12-08 17:52 | local (lead) | `7122faa` | 4 | full `pnpm e2e`, default layout c (**U6 run 1**), after a reseed | 1166 | 0 | 0 | 0 | 57.3 | 0 | — | Stop 5. **Green.** Stage 1 `production` 7.7, stage 2 8.8, stage 3 8.4, stage 4 23.2, stage 5 8.7, stage 6 0.2; 3 skipped. Results `e2e-results/20261208-175244/`. |
+| 2026-12-08 18:50 | local (lead) | same | 4 | full `pnpm e2e`, default layout c (**U6 run 2**), after a reseed | 1166 | 0 | 0 | 0 | 58.4 | 0 | — | Stop 5. **Green.** Stages 8.2, 9.5, 8.5, 23.2, 8.7, 0.2; 3 skipped. Results `e2e-results/20261208-185009/`. **U6 met**: green twice, `production` and `brewery-board` at 4 workers, 0 not run. Stop 5 done. |
 
 ---
 
@@ -302,7 +304,11 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
 - **Done (2026-12-07):** S73 locally, two sets of 3 after a fresh reseed each: 3 of 3 and 3 of 3; the
   phone spec 110 of 110 (× 5) and every other drag spec green.
 
-## Stop 5: two lanes at 4 workers (spec 3.5) (in progress)
+## Stop 5: two lanes at 4 workers (spec 3.5) (done 2026-12-08)
+
+**U6 met** (2026-12-08): two full `pnpm e2e` runs on `7122faa` with the default layout c, each after a
+reseed: 1166 passed, 0 failed, 0 flaky, 0 not run (3 skipped), 57.3 and 58.4 min, with `production`
+and `brewery-board` at 4 workers (Runs, above). Layout c chosen from the measurement (below).
 
 - **Vite (item 1):** `vite.config.ts` `server.watch.ignored: ['**/e2e-results/**']`, added to Vite 7.3.7's
   own list (`.git`, `node_modules`, `test-results`, its cache), not replacing it. The 13:03 reload wasn't
