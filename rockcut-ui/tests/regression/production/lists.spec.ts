@@ -1,12 +1,26 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addTemplateStep, apiAs, createTemplate, phases, retireAll, shortTag, stepTypes, tempTag, template } from './helpers'
 
-// D46 §3.3 Phases & steps: P11–P13. Changes go to [TEST-TEMP] rows; seeded
+// D46 §3.3 Phases & steps: P11–P12. Changes go to [TEST-TEMP] rows; seeded
 // rows are only read (P12 uses a [TEST-TEMP] stand-in for Fining, so the
-// seed list stays as it is for the other specs).
+// seed list stays as it is for the other specs). D71: P13 renames the built-in
+// Transfer type, so it runs alone in `production-solo` (regression/production-solo/).
 
 test.use({ storageState: authFile('brewer1') })
+
+/**
+ * D71: a new row goes last, meaning after every row that was there before it
+ * was added; other workers add [TEST-TEMP] step types and phases meanwhile,
+ * after it.
+ */
+async function afterEvery(page: Page, list: 'step_types' | 'phases', id: number, before: number[]) {
+  await expect(page.getByTestId(`${list}-name-${id}`)).toBeVisible()
+  const shown = await page
+    .locator(`[data-testid^="${list}-name-"]`)
+    .evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-testid')!.split('-').pop())))
+  for (const b of before) if (shown.includes(b)) expect(shown.indexOf(b), `row ${b}`).toBeLessThan(shown.indexOf(id))
+}
 
 const made = { step_types: [] as number[], phases: [] as number[], templates: [] as number[] }
 test.afterAll(async () => {
@@ -20,11 +34,13 @@ test('P11: Add a step type; it is in the template editor’s Add step picker', a
   await page.goto('/brewery/production/lists')
   await page.getByTestId('step-type-add').click()
   await page.getByTestId('step-type-name').fill(name)
+  const before = (await stepTypes()).filter((t) => !t.retired_at).map((t) => t.id)
   await page.getByTestId('step-type-dialog').getByRole('button', { name: 'Save' }).click()
   await expect(page.getByTestId('step-type-dialog')).toBeHidden()
-  await expect(page.locator('[data-testid^="step_types-name-"]').last()).toHaveText(name)
   const type = (await stepTypes()).find((t) => t.name === name)!
   made.step_types.push(type.id)
+  await expect(page.getByTestId(`step_types-name-${type.id}`)).toHaveText(name)
+  await afterEvery(page, 'step_types', type.id, before)
   expect(type).toMatchObject({ built_in: false, retired_at: null })
 
   const t = await createTemplate(tempTag('P11 template'))
@@ -60,24 +76,6 @@ test('P12: retire a step type a template uses: gone from the picker; the templat
   expect((await template(t.id)).steps.map((s) => s.name)).toContain(name)
 })
 
-test('P13: a built-in type (Transfer) has Edit but no Retire; renaming works', async ({ page }) => {
-  const transfer = (await stepTypes()).find((t) => t.built_in && t.name === 'Transfer')!
-  await page.goto('/brewery/production/lists')
-  await expect(page.getByTestId(`step_types-name-${transfer.id}`)).toHaveText('Transfer')
-  await expect(page.getByTestId(`step_types-retire-${transfer.id}`)).toHaveCount(0)
-  await page.getByTestId(`step_types-edit-${transfer.id}`).click()
-  await expect(page.getByTestId('step-type-built-in')).toContainText('You can rename it, but not retire it.')
-  await page.getByTestId('step-type-name').fill('Rack')
-  await page.getByTestId('step-type-dialog').getByRole('button', { name: 'Save' }).click()
-  try {
-    await expect(page.getByTestId(`step_types-name-${transfer.id}`)).toHaveText('Rack')
-  } finally {
-    await (await apiAs('brewer1')).patch(`/api/production/step_types/${transfer.id}`, { data: { name: 'Transfer' } })
-  }
-  const refused = await (await apiAs('brewer1')).delete(`/api/production/step_types/${transfer.id}`)
-  expect(refused.status()).toBe(422)
-})
-
 test('a new phase takes a palette color, persists, and can be recolored', async ({ page }) => {
   const name = shortTag('Souring')
   await page.goto('/brewery/production/lists')
@@ -85,10 +83,13 @@ test('a new phase takes a palette color, persists, and can be recolored', async 
   await page.getByTestId('phase-name').fill(name)
   await page.getByTestId('phase-swatch-rose').click()
   await expect(page.getByTestId('phase-swatch-rose')).toHaveAttribute('aria-checked', 'true')
+  const before = (await phases()).filter((p) => !p.retired_at).map((p) => p.id)
   await page.getByTestId('phase-dialog').getByRole('button', { name: 'Save' }).click()
-  await expect(page.locator('[data-testid^="phases-name-"]').last()).toHaveText(name)
+  await expect(page.getByTestId('phase-dialog')).toBeHidden()
   const phase = (await phases()).find((p) => p.name === name)!
   made.phases.push(phase.id)
+  await expect(page.getByTestId(`phases-name-${phase.id}`)).toHaveText(name)
+  await afterEvery(page, 'phases', phase.id, before)
   expect(phase.color).toBe('rose')
 
   await page.reload()

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { batchOf, openGantt, said, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { batchOf, clearTooltips, openGantt, said, snack, stepOf, today, undo, type SBatch } from './schedule'
 import { apiAs } from './helpers'
 import { addCount, brink, brinkAnswer, fillHarvest, history, pitchFrom, Yeast, yeastProduct } from './yeast'
 
@@ -175,6 +175,7 @@ test('Yeast dumped with a note: no brink changes; the step says so', async ({ pa
   const s = stepOf(await batchOf(b.id), 'Yeast harvest') as ReturnType<typeof stepOf> & { yeast_outcome: string; yeast_note: string }
   expect([s.yeast_outcome, s.yeast_note]).toEqual(['dumped', 'too much trub'])
 
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await dot(page, s.id).click()
   await expect(page.getByTestId('step-dialog-yeast')).toHaveText('Yeast dumped · too much trub')
 })
@@ -190,6 +191,7 @@ test('Mark not done: refused once counted (with the sentence); allowed before, a
   await addCount(tb.id)
 
   const s = stepOf(b, 'Yeast harvest')
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await dot(page, s.id).click()
   await page.getByTestId('step-uncheck').click()
   await expect(page.getByTestId('step-dialog')).toContainText(`${tb.name} has been pitched from or counted since this harvest. The harvest can't be un-checked.`)
@@ -201,6 +203,7 @@ test('Mark not done: refused once counted (with the sentence); allowed before, a
   const api = await apiAs('brewer1')
   for (const c of counts) expect((await api.delete(`/api/yeast/counts/${c.id}?lock_version=${c.lock_version}`)).status()).toBe(204)
   await page.reload()
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await dot(page, s.id).click()
   await page.getByTestId('step-uncheck').click()
   await expect(snack(page)).toHaveText('Yeast harvest is not done.')
@@ -239,6 +242,7 @@ test('Undo of Mark not done is refused: check it off again', async ({ page }) =>
   await fillHarvest(page, { brinkId: tb.id, lb: '30', strainId: us05.id })
   await page.getByTestId('harvest-dialog').getByRole('button', { name: 'Save' }).click()
   await expect(snack(page)).toContainText('Yeast harvest done')
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await dot(page, stepOf(b, 'Yeast harvest').id).click()
   await page.getByTestId('step-uncheck').click()
   await expect(snack(page)).toHaveText('Yeast harvest is not done.')

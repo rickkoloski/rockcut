@@ -11,6 +11,7 @@ import {
   setCheck,
   type ApiDailyCard,
 } from './taskBoardHelpers'
+import { BREWERY_DAILY, lockBeforeEach, unlockAfterEach } from '../workerLock'
 
 // D38 §3.8 Daily card, scenarios S24–S27: ticking today and past days, future
 // days disabled, the amber count, and a card that never drags. Each test puts
@@ -18,6 +19,8 @@ import {
 
 test.use({ storageState: authFile('brewer1'), viewport: { width: 1600, height: 2200 } })
 
+// D71: the Daily card is one per board and shared; its tests take turns across workers (BREWERY_DAILY).
+lockBeforeEach(BREWERY_DAILY)
 const touched: { date: string; id: number; checked: boolean }[] = []
 test.afterEach(async () => {
   const api = await apiAs('breweryMgr')
@@ -162,3 +165,6 @@ test("S27: a Daily card can't be dragged", async ({ page }) => {
   await expect(daily).toBeVisible()
   expect(moves).toBe(0)
 })
+
+// Last of the file's afterEach hooks: the restores above run first.
+unlockAfterEach(BREWERY_DAILY)

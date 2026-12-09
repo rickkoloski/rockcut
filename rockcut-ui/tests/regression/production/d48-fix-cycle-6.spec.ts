@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, Made, openGantt, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, Made, openGantt, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D48 DEV gate fix cycle 6 (lead decisions 7): a split part can't get ahead
 // of its parent's Split (Z1), and a late check-off of the Split names the
@@ -16,6 +16,7 @@ const made = new Made()
 test.afterEach(() => made.cleanup())
 
 async function openBatch(page: Page, b: { id: number }, vessel = 0) {
+  await clearTooltips(page) // D71: no other worker's bar tooltip over the bar
   await page.getByTestId(`gantt-bar-${b.id}-${vessel}`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
 }

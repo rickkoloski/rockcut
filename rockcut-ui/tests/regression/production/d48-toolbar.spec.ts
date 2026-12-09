@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, addProcess, gantt, openGantt, schedule, today } from './schedule'
 import { choiceOptions, pickSetting, settingValue } from '../settingsMenu'
-import { resetGanttView } from './d56'
+import { resetGanttView, resetGanttViewAfter } from './d56'
 
 // D48 Task 0 (§3.6 "Toolbar changes in D48"): Today, the zoom menu, the
 // Collapse all | ● | Expand all switch, Add process ▾ and the compact
@@ -26,7 +26,8 @@ async function pickZoom(page: Page, weeks: number) {
 }
 
 test.beforeEach(() => resetGanttView())
-test.afterEach(() => resetGanttView())
+// D71: after the page's own view saves (resetGanttViewAfter).
+test.afterEach(({ page }) => resetGanttViewAfter(page))
 
 test.describe('brewer1', () => {
   test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1300 } })
@@ -60,9 +61,16 @@ test.describe('brewer1', () => {
 
   test('P119: the Tanks setting follows the carets; Your selection restores the mix; remembered', async ({ page }) => {
     await openGantt(page)
-    const sched = await schedule()
-    const [a, b] = sched.tanks.slice(0, 2).map((t) => t.id)
+    // D71: two seeded tanks (another worker's [TEST-TEMP] tank can be first: tanks.spec P2).
+    const [a, b] = (await schedule()).tanks.filter((t) => !t.name.startsWith('[TEST-TEMP]')).slice(0, 2).map((t) => t.id)
     const caret = (id: number) => page.getByTestId(`gantt-caret-${id}`)
+    // D71: the tanks the page shows now: other workers add and retire [TEST-TEMP] tanks meanwhile.
+    const shownTanks = () => page.locator('[data-testid^="gantt-caret-"]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-testid')!.replace('gantt-caret-', ''))))
+    /** "Your selection": exactly a and b open, among the tanks the page shows (a retired one's caret goes meanwhile: look again). */
+    const onlyMixOpen = () =>
+      expect(async () => {
+        for (const id of await shownTanks()) await expect(caret(id)).toHaveAttribute('aria-expanded', String(id === a || id === b), { timeout: 1_000 })
+      }).toPass()
 
     await setTanks(page, 'collapse')
     expect(await tanksMode(page)).toBe(MODE.collapse)
@@ -80,7 +88,7 @@ test.describe('brewer1', () => {
 
     await setTanks(page, 'mine')
     expect(await tanksMode(page)).toBe(MODE.mine)
-    for (const t of sched.tanks) await expect(caret(t.id)).toHaveAttribute('aria-expanded', String(t.id === a || t.id === b))
+    await onlyMixOpen()
 
     await page.reload()
     // The rows load first (slower on DEV); with none yet the setting reads Collapse all.
@@ -90,11 +98,15 @@ test.describe('brewer1', () => {
     await setTanks(page, 'expand')
     expect(await tanksMode(page)).toBe(MODE.expand)
     await setTanks(page, 'mine')
-    for (const t of sched.tanks) await expect(caret(t.id)).toHaveAttribute('aria-expanded', String(t.id === a || t.id === b))
+    await onlyMixOpen()
 
     // Opening every tank by its caret moves the setting to Expand all (Unassigned has no caret).
-    for (const t of sched.tanks) if (t.id !== a && t.id !== b) await caret(t.id).click()
-    expect(await tanksMode(page)).toBe(MODE.expand)
+    // D71: every tank the page shows, looked at again until none is closed (another worker's
+    // tank can arrive meanwhile, closed).
+    await expect(async () => {
+      for (const id of await shownTanks()) if ((await caret(id).getAttribute('aria-expanded')) !== 'true') await caret(id).click({ timeout: 1_000 })
+      expect(await tanksMode(page)).toBe(MODE.expand)
+    }).toPass()
     await setTanks(page, 'collapse')
   })
 

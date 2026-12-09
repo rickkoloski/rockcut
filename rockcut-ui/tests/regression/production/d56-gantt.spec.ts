@@ -3,7 +3,7 @@ import { authFile } from '../../config/test-env'
 import { addDays, apiAs } from './helpers'
 import { batchOf, Made, openGantt, said, snack, stepOf, today, type SBatch } from './schedule'
 import { pickSetting } from '../settingsMenu'
-import { resetGanttView } from './d56'
+import { resetGanttView, resetGanttViewAfter } from './d56'
 
 // D56 on the Gantt: S16 (§3.3 "Label by", on the account by decision 18, so
 // a second browser has it; with the Tanks setting's "Your selection",
@@ -18,8 +18,9 @@ const P = '/api/production'
 const made = new Made()
 // brewer1's Gantt view starts and ends with nothing expanded (it's on the account now).
 test.beforeEach(() => resetGanttView())
-test.afterEach(async () => {
-  await resetGanttView()
+test.afterEach(async ({ page }) => {
+  // D71: after the page's own view saves (resetGanttViewAfter).
+  await resetGanttViewAfter(page)
   await made.cleanup()
 })
 

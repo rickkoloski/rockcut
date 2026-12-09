@@ -53,6 +53,8 @@ export interface SFlag {
   tank_id: number | null
   signed_off: boolean
   was_signed_off: boolean
+  /** D49: a pencilled batch's flags: listed, not counted. */
+  muted?: boolean
 }
 
 export interface Sched {
@@ -67,6 +69,32 @@ export interface Sched {
 
 export const today = () => denverToday()
 export { addDays }
+
+/**
+ * D71: the schedule responses this page gets, newest last; call before the
+ * page loads. The Gantt draws from the newest one, so a check of what it shows
+ * compares with `latest()`, not with a later read of the API, which another
+ * worker's batches can change in between.
+ */
+export function pageSchedules(page: Page) {
+  // A body is gone once the page navigates away: that response is skipped.
+  const seen: Promise<Sched | null>[] = []
+  page.on('response', (r) => {
+    if (r.request().method() === 'GET' && r.ok() && new URL(r.url()).pathname === `${P}/schedule`)
+      seen.push(r.json().then((b: { data: Sched }) => b.data, () => null))
+  })
+  return {
+    /** The newest schedule the page received (and could still read). */
+    latest: async (): Promise<Sched> => {
+      const read = (await Promise.all(seen)).filter((s): s is Sched => s !== null)
+      expect(read.length, 'the page has loaded no schedule').toBeGreaterThan(0)
+      return read[read.length - 1]
+    },
+  }
+}
+
+/** The number on the toolbar's Flags chip for a schedule: every flag but the muted ones (`flagChip` / `counted` in src/lib/gantt.ts). */
+export const chipCount = (s: Sched) => s.flags.filter((f) => !f.muted).length
 
 async function ok<T>(res: Awaited<ReturnType<APIRequestContext['get']>>, status = 200): Promise<T> {
   expect(res.status(), await res.text()).toBe(status)
@@ -98,6 +126,16 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  * part's ".n" stay exact; a brewed "#40" stays exact.
  */
 export const labelSource = (label: string) => esc(label).replace(/ ([PX])\d+(?=(\\\.\d+)?$)/, ' $1\\d+')
+
+/**
+ * D71: a linked task's title ("<tank> · <brand> P3 · <step>", a part "P3.1") as a
+ * RegExp source with its P- or X-number loose, for the same reason as `labelSource`.
+ */
+const titleSource = (title: string) => esc(title).replace(/ ([PX])\d+(?=(\\\.\d+)? · )/, ' $1\\d+')
+/** The whole linked-task title, its P- or X-number loose. */
+export const looseTitle = (title: string) => new RegExp(`^${titleSource(title)}$`)
+/** The same, anywhere in the text (toContainText, a checkbox's name). */
+export const looseTitleIn = (title: string) => new RegExp(titleSource(title))
 
 type Said = string | number | { label: string }
 const source = (strings: TemplateStringsArray, values: Said[]) =>
@@ -274,6 +312,19 @@ export async function openGantt(page: Page) {
   await expect(page.getByTestId('gantt-inner')).toBeVisible()
 }
 
+/**
+ * D71 (layout a, steps P41–P44): move the pointer off the chart (to the top bar) and wait
+ * until no tooltip is open. A dialog closing leaves the pointer where its button was, over
+ * the chart; with other workers' batches on it, that can be another batch's bar, whose
+ * tooltip opens there. A bar's tooltip is interactive and shown under the dot row, so the
+ * next click (a dot, then the step dialog's Close: tooltips sit above dialogs) lands on the
+ * tooltip, which stays open while the pointer is on it.
+ */
+export async function clearTooltips(page: Page) {
+  await page.mouse.move(page.viewportSize()!.width / 2, 2)
+  await expect(page.locator('.MuiTooltip-popper')).toHaveCount(0)
+}
+
 /** Toolbar → Add process ▾ → Plan batch… or CIP & Sanitize… (D48 §3.6). */
 export async function addProcess(page: Page, which: 'plan' | 'cip') {
   await page.getByTestId('gantt-add-process').click()
@@ -296,11 +347,23 @@ export const liftedX = (el: Locator) => el.evaluate((e) => new DOMMatrix(getComp
 
 /** Drag `el` by whole days (and `dy` pixels) with the mouse, in small steps. */
 export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?: { x?: number }) {
+  await clearTooltips(page) // D71: another worker's bar tooltip would take the press
   await el.scrollIntoViewIfNeeded()
-  const box = (await el.boundingBox())!
   const px = await dayPx(page)
-  const x = box.x + (at?.x ?? box.width / 2)
-  const y = box.y + box.height / 2
+  // D71 (probe 11, P55–P57): press only where `el` is the topmost element, its box read
+  // again each time: a dialog's backdrop still fading out, or a refetch that re-laid the
+  // rows (the Unassigned lane stacks every worker's batches), would otherwise take the press.
+  let [x, y] = [0, 0]
+  await expect
+    .poll(async () => {
+      const box = (await el.boundingBox())!
+      ;[x, y] = [box.x + (at?.x ?? box.width / 2), box.y + box.height / 2]
+      return el.evaluate((e, [px, py]) => {
+        const top = document.elementFromPoint(px, py)
+        return !!top && (top === e || e.contains(top))
+      }, [x, y])
+    })
+    .toBe(true)
   await page.mouse.move(x, y)
   await page.mouse.down()
   await page.mouse.move(x + Math.sign(days || 1) * 6, y + Math.sign(dy) * 6, { steps: 3 })
@@ -319,6 +382,7 @@ export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?:
  * frames only come when the clock moves.
  */
 export async function dragToLane(page: Page, el: Locator, laneId: string, x = 20, tick?: () => Promise<void>) {
+  await clearTooltips(page) // D71: another worker's bar tooltip would take the press
   await el.scrollIntoViewIfNeeded()
   const box = (await el.boundingBox())!
   const [px, py] = [box.x + x, box.y + box.height / 2]

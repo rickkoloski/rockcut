@@ -16,15 +16,16 @@ defmodule RockcutApi.PersonaFixtures do
   @endpoint RockcutApiWeb.Endpoint
 
   @doc """
-  Insert every persona (or only `keys`) plus the departments they reference and
-  the non-assignable `other` department. Returns `%{key => %User{}}` with
+  Insert every named persona (or only `keys`) plus the departments they
+  reference and the non-assignable `other` department. D71's worker copies
+  come only by key, so the parity suite's people stay as they were. Returns `%{key => %User{}}` with
   memberships preloaded, as `AuthPlug` loads them.
   """
   def personas(keys \\ :all) do
     departments()
 
     selected =
-      if keys == :all, do: Synthetic.personas(), else: Enum.map(keys, &Synthetic.persona!/1)
+      if keys == :all, do: Synthetic.base_personas(), else: Enum.map(keys, &Synthetic.persona!/1)
 
     Map.new(selected, fn p -> {p.key, insert_persona(p)} end)
   end

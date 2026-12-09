@@ -60,6 +60,17 @@ export async function resetGanttView(persona: Parameters<typeof apiAs>[0] = 'bre
   expect(res.status(), await res.text()).toBe(200)
 }
 
+/**
+ * D71 (probe 8): reset after the page's own view saves have finished. A caret
+ * click saves at once, and a save still on its way when a test ends could land
+ * after the reset and leave a tank open for the worker's next test (each
+ * worker's brewer1 copy carries its view from test to test).
+ */
+export async function resetGanttViewAfter(page: Page, persona: Parameters<typeof apiAs>[0] = 'brewer1') {
+  await page.waitForLoadState('networkidle')
+  await resetGanttView(persona)
+}
+
 /** Check a step off through the API with a result (and an answer to the move prompt). */
 export async function checkOffResult(step: SStep, body: Record<string, unknown>, persona: Parameters<typeof apiAs>[0] = 'brewer1') {
   const res = await (await apiAs(persona)).post(`${P}/steps/${step.id}/complete`, { data: { done_on: step.due_on, answer: 'move_all', ...body } })

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaName } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D48 task 4: splits and Undo split (P75–P82, P89, P110), multi-select and
 // Shift-drag (P85, P86, P88, P113), clean / dirty marks (P114–P117). Each
@@ -26,6 +26,7 @@ async function planned(label: string, tanks: (number | null)[] = [], brewIn = 2)
 
 async function openBatch(page: Page, b: SBatch) {
   await openGantt(page)
+  await clearTooltips(page) // D71: no other worker's bar tooltip over the bar
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
 }
@@ -127,6 +128,7 @@ test('P79–P82: parts move on their own; planned parts take the number at brew 
   // P81: a part step done (today's Set temp in part 2): Undo split is refused.
   const due = p2.steps.find((s) => s.due_on <= today() && !s.done_on)!
   await made.checkOff(due)
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await page.getByTestId('batch-undo-split').click()
   await page.getByRole('button', { name: 'Undo split' }).last().click()
@@ -136,6 +138,7 @@ test('P79–P82: parts move on their own; planned parts take the number at brew 
   // P80: done step undone, then Undo split merges back with part 1's schedule.
   await api.post(`${P}/steps/${due.id}/uncomplete`)
   await page.reload()
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${p2.id}-0`).click()
   await page.getByTestId('batch-undo-split').click()
   await page.getByRole('button', { name: 'Undo split' }).last().click()
@@ -174,17 +177,19 @@ test('P85, P86, P88: Ctrl-click selects, the drag moves them together; Assign to
   await page.getByTestId('move-only').check()
   await page.getByTestId('move-apply').click()
   await expect(snack(page)).toHaveText('3 steps moved 1 day later.')
+  await clearTooltips(page)
   const after = await batchOf(b.id)
   for (const n of ['PDH', 'FDH', 'Set temp - 58°']) expect(stepOf(after, n).due_on).toBe(addDays(stepOf(b, n).due_on, 1))
   expect(stepOf(after, 'Set temp - 48°').due_on).toBe(stepOf(b, 'Set temp - 48°').due_on)
   await page.getByTestId('gantt-selection-done').click()
   await expect(page.getByTestId('gantt-selection-bar')).toHaveCount(0)
+  await clearTooltips(page)
 
   // P86: four ramp steps → Assign to Riley Wort.
   for (const n of ['Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°']) await dot(n).click({ modifiers: ['ControlOrMeta'] })
   await page.getByTestId('gantt-selection-assign').click()
-  await page.getByRole('menuitem', { name: 'Riley Wort' }).click()
-  await expect(snack(page)).toHaveText('4 steps assigned to Riley Wort.')
+  await page.getByRole('menuitem', { name: personaName('brewer2'), exact: true }).click()
+  await expect(snack(page)).toHaveText(`4 steps assigned to ${personaName('brewer2')}.`)
   const assigned = await batchOf(b.id)
   for (const n of ['Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°']) expect(stepOf(assigned, n).assignee_id).not.toBeNull()
   await page.getByTestId('gantt-selection-done').click()
@@ -254,7 +259,7 @@ test('P115, P114, P117: Mark dirty, a fill flags it; Mark clean with a note clea
   await expect(marker).toHaveAttribute('data-state', 'clean')
   await marker.hover()
   // By its text: the pointer may pass over a bar on its way and leave that tooltip open too.
-  await expect(page.getByRole('tooltip').filter({ hasText: /^Marked clean/ })).toHaveText(/^Marked clean & sanitized by Jake Brewer · .* · “Hosed and sanitized after the gasket job”$/)
+  await expect(page.getByRole('tooltip').filter({ hasText: /^Marked clean/ })).toHaveText(new RegExp(`^Marked clean & sanitized by ${personaName('brewer1')} · .* · “Hosed and sanitized after the gasket job”$`))
 
   // P117: Remove it from History: back to dirty; Undo brings it back.
   await page.getByTestId(`gantt-tank-menu-${tank.id}`).click()

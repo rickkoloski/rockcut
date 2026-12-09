@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaName } from '../../config/test-env'
 import { addDays, apiAs, denverToday, denverUtc, openBoard, tempTag, userId } from './taskBoardHelpers'
 import { settingValue } from '../settingsMenu'
 
@@ -72,7 +72,7 @@ test('S1: two rows of seven days; a published shift shows as "name · position �
   expect(eighth!.y).toBeGreaterThan(first!.y + first!.height - 1)
   expect(Math.abs(eighth!.x - first!.x)).toBeLessThan(2)
 
-  await expect(page.getByTestId(`header-person-${day}-${brewer1Id}`)).toHaveText('Jake Brewer · Brewer · 7:00a–3:00p · 8h')
+  await expect(page.getByTestId(`header-person-${day}-${brewer1Id}`)).toHaveText(`${personaName('brewer1')} · Brewer · 7:00a–3:00p · 8h`)
   await expect(page.getByTestId(`day-header-${day}`)).not.toContainText(tag)
 })
 
@@ -85,7 +85,7 @@ test('S1: two shifts for one person share a line with their total hours', async 
   await createShift(mgr, brewer1Id, day, '14:00', '18:30', true)
 
   await openBoard(page)
-  await expect(page.getByTestId(`header-person-${day}-${brewer1Id}`)).toHaveText('Jake Brewer · Brewer · 6:00a–10:00a, 2:00p–6:30p · 8.5h')
+  await expect(page.getByTestId(`header-person-${day}-${brewer1Id}`)).toHaveText(`${personaName('brewer1')} · Brewer · 6:00a–10:00a, 2:00p–6:30p · 8.5h`)
 })
 
 test('S2: a day without published Brewery shifts says "No one scheduled" (D41) and keeps its Daily card', async ({ page }) => {
@@ -111,7 +111,7 @@ test.describe('as breweryMgr', () => {
 
     expect((await mgr.post(`/api/shifts/${shiftId}/publish`)).status()).toBe(200)
     await page.reload()
-    await expect(page.getByTestId(`header-person-${day}-${brewer2Id}`)).toHaveText('Riley Wort · Brewer · 8:00a–4:00p · 8h')
+    await expect(page.getByTestId(`header-person-${day}-${brewer2Id}`)).toHaveText(`${personaName('brewer2')} · Brewer · 8:00a–4:00p · 8h`)
   })
 })
 

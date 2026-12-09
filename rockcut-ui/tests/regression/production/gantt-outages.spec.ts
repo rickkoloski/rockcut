@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addOutage } from './helpers'
-import { addDays, Made, openGantt, saying, schedule, snack, today, undo } from './schedule'
+import { addDays, clearTooltips, Made, openGantt, saying, schedule, snack, today, undo } from './schedule'
 
 // D47 §3.6 out of service on the Gantt (D46 tested the Tanks page): P6–P10.
 // The tank ⋯ panel, a tap on an empty spot, the band.
@@ -54,6 +54,7 @@ test('P6, P9, P10: ⋯ → Mark out of service names the planned batch; band, ta
   await page.getByTestId('outage-cancel').click()
   await page.getByTestId('tank-panel').getByRole('button', { name: 'Close' }).click()
   await expect(band(page, tank.id)).toHaveCount(1)
+  await clearTooltips(page)
 
   // P10: the band → Delete: the flag clears; Undo brings both back.
   await band(page, tank.id).click()

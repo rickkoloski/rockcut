@@ -29,6 +29,9 @@ defmodule RockcutApi.Seeds.Synthetic do
   every board; `reset/0` also deletes the other boards' Daily items.
   D59: persona `ownersAsst` (Office + Owners employee), a `[SEED]` Owners
   task for `owner` and a `[SEED]` Owners Idea Board card.
+  D71: four per-worker copies each of `brewer1`, `brewer2` and `breweryMgr`
+  (`brewer1W1`… `Jake Brewer W1`, `brewer1.w1@…`; see `worker_copies/0`):
+  the original's memberships, not schedulable, no staff code, no scenario rows.
   D46: tanks FV1–FV7 and Serving 1–2 (restored to their canonical fields and
   order, each setup; D52: Serving 1–4 abbreviated SV1–SV4), their out-of-service periods rebuilt (Serving 2: one
   coming up and one past), and three `[SEED]` process templates.
@@ -199,8 +202,21 @@ defmodule RockcutApi.Seeds.Synthetic do
     schedulable: true
   }
 
-  @doc "Persona definitions as maps (key, email, name, memberships, flags)."
+  # D71: the people whose settings the parallel Playwright lanes change get one
+  # copy per worker (Playwright parallelIndex 0–3 → W1–W4).
+  @worker_copy_of ~w(brewer1 brewer2 breweryMgr)
+  @worker_count 4
+
+  @doc """
+  Persona definitions as maps (key, email, name, memberships, flags): the
+  named personas, then the D71 worker copies (`worker_copies/0`).
+  """
   def personas do
+    base_personas() ++ Enum.map(worker_copies(), &Map.drop(&1, [:original, :worker]))
+  end
+
+  @doc "The named personas only, without the D71 worker copies."
+  def base_personas do
     Enum.map(@personas, fn {key, local, name, memberships, flags} ->
       %{
         key: key,
@@ -211,6 +227,32 @@ defmodule RockcutApi.Seeds.Synthetic do
       }
     end)
   end
+
+  @doc """
+  D71: the per-worker copies, as persona maps plus `original` (the copied
+  persona's key) and `worker` (1–#{@worker_count}). A copy has its original's
+  memberships and roles, the default flags with `schedulable: false` (off the
+  roster and the Scheduler), and ` W<n>` / `.w<n>` on its name and email.
+  The Playwright suite mirrors this list (`tests/config/test-env.ts`).
+  """
+  def worker_copies do
+    for key <- @worker_copy_of, n <- 1..@worker_count do
+      {^key, local, name, memberships, _flags} = List.keyfind(@personas, key, 0)
+
+      %{
+        key: "#{key}W#{n}",
+        original: key,
+        worker: n,
+        email: "#{local}.w#{n}" <> @domain,
+        name: "#{name} W#{n}",
+        memberships: memberships,
+        flags: Map.put(@default_flags, :schedulable, false)
+      }
+    end
+  end
+
+  @doc "D71: true for a worker copy's key (`brewer1W1`…)."
+  def worker_copy?(key), do: Enum.any?(worker_copies(), &(&1.key == key))
 
   @doc "Shared-device persona definitions (D33) as maps (key, email, name, home)."
   def device_personas do
@@ -244,6 +286,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
     Repo.transaction(fn ->
       cleanup_temp()
+      heal_default_daily_items()
       users = Map.new(personas(), fn p -> {p.key, upsert_persona(p, hash, depts)} end)
       devices = Map.new(device_personas(), fn d -> {d.key, upsert_device(d, depts)} end)
       sync_staff_codes(users)
@@ -905,7 +948,8 @@ defmodule RockcutApi.Seeds.Synthetic do
     seed_recipes(u)
 
     # One notification per persona so the bell has something in it (no push/email).
-    for {_key, user} <- u do
+    # D71: not the worker copies, which start with no scenario rows.
+    for {key, user} <- u, not worker_copy?(key) do
       Repo.insert!(%Notification{
         user_id: user.id,
         event: "seed.welcome",
@@ -2519,6 +2563,28 @@ defmodule RockcutApi.Seeds.Synthetic do
         ] do
       {:ok, _} =
         Tasks.create(brewery, %{attrs | title: "#{@seed_tag} #{attrs.title}"}, mgr, today)
+    end
+  end
+
+  # D71 (Stop 5, probe 2): setup puts the four default Brewery Daily items back,
+  # active and first in their order (the oldest of each name), deleting nothing:
+  # a run that died mid-test can leave them retired or reordered, and only
+  # reset/0 restored them before. [TEST-TEMP] items went in cleanup_temp/0.
+  defp heal_default_daily_items do
+    case Repo.get_by(Department, key: "brewery") do
+      nil ->
+        :ok
+
+      dept ->
+        defaults = DailyItem.defaults()
+
+        Repo.all(from(i in DailyItem, where: i.department_id == ^dept.id and i.name in ^defaults))
+        |> Enum.sort_by(& &1.id)
+        |> Enum.uniq_by(& &1.name)
+        |> Enum.each(fn item ->
+          position = Enum.find_index(defaults, &(&1 == item.name)) + 1
+          item |> Ecto.Changeset.change(position: position, active: true) |> Repo.update!()
+        end)
     end
   end
 

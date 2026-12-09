@@ -170,8 +170,9 @@ ExUnit files are under `rockcut_api/test/`; Playwright under `tests/regression/t
 D38's rows only (spec "Delivery split"): S9g, S32–S37a, S42–S48, S49's staff code and S50 are D40;
 S52–S69 are D39. ExUnit files are under `rockcut_api/test/` (`tasks_test` = the context,
 `placement_test` = `tasks/placement_test`, controller = `task_board_controller_test`);
-Playwright under `tests/regression/brewery/`, all `task-board-*` in the one-worker `brewery-board`
-project (see `RUNNING.md`).
+Playwright under `tests/regression/brewery/`, all `task-board-*` in the `brewery-board`
+project (4 workers since D71, each as its own copies; see `RUNNING.md`). D71 moved S20/S21, S23h and
+S23i to `regression/brewery-solo/unfinished-and-future.spec.ts` (project `brewery-solo`, one worker).
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -207,8 +208,8 @@ project (see `RUNNING.md`).
 | S17 | Empty or 201-character title: inline error, nothing saved | Playwright `task-board-tasks` (S17); ExUnit `tasks_test` (title length) |
 | S18 | Unfinished card first: open past tasks with dates, not done tasks or Daily | Playwright `task-board-range` (S18); ExUnit `placement_test` (overdue list), `task_board_test` (Unfinished ignores the range) |
 | S19 | Drag from the Unfinished card onto day 2 | Playwright `task-board-range` (S19) |
-| S20 | Move all to today: confirm; own tasks first, then oldest-first; 3 moves logged | Playwright `task-board-range` (S20, S21); ExUnit `tasks_test` (S20 order and events), controller (count) |
-| S21 | No open past tasks → no Unfinished card | Playwright `task-board-range` (S20, S21), `task-board-future` (S23h) |
+| S20 | Move all to today: confirm; own tasks first, then oldest-first; 3 moves logged | Playwright `brewery-solo/unfinished-and-future` (S20, S21; D71, was `task-board-range`); ExUnit `tasks_test` (S20 order and events), controller (count) |
+| S21 | No open past tasks → no Unfinished card | Playwright `brewery-solo/unfinished-and-future` (S20, S21, S23h; D71, were `task-board-range`, `task-board-future`) |
 | S22 | All-past range: amber edge, Unfinished still lists them, Previous/Next by its length, Today resets | Playwright `task-board-range` (S22) |
 | S23 | Over 31 days: "Up to 31 days", not applied | Playwright `task-board-range` (S23); ExUnit controller (422 `range_too_long`) |
 | S23a | 1 week is this browser's default (reload, Today); another browser opens on 2 weeks | Playwright `task-board-range` (S23a) |
@@ -218,8 +219,8 @@ project (see `RUNNING.md`).
 | S23e | Drag a day's task onto Future between two; History "→ Future" | Playwright `task-board-future` (S23e); ExUnit `tasks_test` (S23e) |
 | S23f | Change day… from Future 5 weeks out; Move to Future | Playwright `task-board-future` (S23f), `task-board-phone` (sheet); ExUnit `tasks_test` (No day → bottom of Future) |
 | S23g | Check a Future task: no dialog, done on today "from Future"; Mark not done → bottom of Future | Playwright `task-board-future` (S23g); ExUnit `tasks_test` (S23g), `placement_test` |
-| S23h | Open Future tasks only: no Unfinished card, no Move all | Playwright `task-board-future` (S23h). The reminder half is D40 (S32) |
-| S23i | Empty Future list still shows its message | Playwright `task-board-future` (S23i) |
+| S23h | Open Future tasks only: no Unfinished card, no Move all | Playwright `brewery-solo/unfinished-and-future` (S23h; D71). The reminder half is D40 (S32) |
+| S23i | Empty Future list still shows its message | Playwright `brewery-solo/unfinished-and-future` (S23i; D71) |
 | S23j | Phone: the strip's Future stop shows the list and its + Add a task | Playwright `task-board-phone` (S23j) |
 | S24 | Tick Temps, Pressures: 2/4 with who and when; brewer2 sees it; untick → 1/4 | Playwright `task-board-daily` (S24 ×2, incl. a refused tick snapping back); ExUnit `daily_test` (tick/untick, events) |
 | S25 | Tomorrow's checks disabled; API 422 | Playwright `task-board-daily` (S25); ExUnit `daily_test` (S25), controller |
@@ -263,7 +264,7 @@ is D40. ExUnit files are under `rockcut_api/test/` (`series_test` and `series_ed
 `tasks/…`, `recurrence_test` = `scheduling/recurrence_test`, controllers =
 `task_series_controller_test` and `task_followups_controller_test`); Vitest under
 `src/lib/` (`repeat.test`, `tasks.test`); Playwright under `tests/regression/brewery/`, in the
-one-worker `brewery-board` project. `task-board-phone` emulates the Pixel (412 px, touch, CDP
+`brewery-board` project (4 workers since D71). `task-board-phone` emulates the Pixel (412 px, touch, CDP
 long-press); the real gestures on hardware are **Pixel (manual)** on DEV.
 
 | # | Scenario | Layer |
@@ -308,7 +309,7 @@ board), controllers `task_boards_controller_test` (the board in the path, S115 o
 persona × every board, and the All departments view), `device_route_matrix_test` (devices:
 403 on every board route), `seeds/synthetic_test` (the seed). Vitest under `src/lib/`
 (`tasks.test`). Playwright `tests/regression/tasks/task-board-departments.spec.ts` and the
-brewery folder (S117), all in the one-worker `brewery-board` project.
+brewery folder (S117), all in the `brewery-board` project (4 workers since D71).
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -343,7 +344,7 @@ key), `daily_item_delete_test` (§2.4), `task_series_controller_test` (the serie
 `device_route_matrix_test` (the new DELETE route), `rockcut_api/tasks/series_edits_test` ("notes
 only", §2.5 and the keep offer), `rockcut_api/tasks/series_ends_test` (§2.6 and R2, §3). Vitest
 under `src/lib/` (`tasks.test`, `repeat.test`). Playwright
-`tests/regression/tasks/task-board-follow-ups.spec.ts`, in the one-worker `brewery-board` project.
+`tests/regression/tasks/task-board-follow-ups.spec.ts`, in the `brewery-board` project (4 workers since D71).
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -381,8 +382,8 @@ S9g, S32–S37a, S42–S50, S68. ExUnit files are under `rockcut_api/test/`: con
 `authz_test` (the device rows), `rockcut_api_web/device_route_matrix_test` (the routes a tablet reaches),
 `seeds/synthetic_test` (`breweryDevice`, `brewer1`'s code). Vitest: `src/lib/acting.test`,
 `src/hooks/useActing.test`, `src/lib/tasks.test` (todaysTasks). Playwright (written; first run at the local gate):
-`tests/regression/tasks/task-board-tablets.spec.ts` and `task-board-dashboard.spec.ts` (the one-worker
-`brewery-board` project), `taproom/staff-codes.spec.ts` (S48 and D37's rows updated).
+`tests/regression/tasks/task-board-tablets.spec.ts` and `task-board-dashboard.spec.ts` (the
+`brewery-board` project, 4 workers since D71), `taproom/staff-codes.spec.ts` (S48 and D37's rows updated).
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -454,7 +455,7 @@ DEV QA pass 1 fixes (`stepwise_results/d43_dev_qa_report.md`):
 
 ## D46 — Tanks, phases & step types, templates (`specs/d46_production_scheduling_spec.md` §3.1–§3.4; `planning/d46_tanks_templates_plan.md`)
 
-Playwright specs are in `regression/production/`, project `production` (one worker: the lists are shared and a reorder names every active row). Lead decision 1: the Gantt parts of P6–P10 come with D47; out-of-service periods are tested on the Tanks page here.
+Playwright specs are in `regression/production/`, project `production` (one worker until D71, now 4: the lists are shared, so tests read their own rows or what the page drew, and a reorder, which names every active row, takes the tank-order lock; P13 is in `regression/production-solo/`). Lead decision 1: the Gantt parts of P6–P10 come with D47; out-of-service periods are tested on the Tanks page here.
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -470,7 +471,7 @@ Playwright specs are in `regression/production/`, project `production` (one work
 | P10 | Delete a period; its flags clear; Undo | Playwright `production/out-of-service` (Delete on the Tanks page). Flags and Undo → D47 |
 | P11 | Add step type "Hop stand check": in the editor's picker | Playwright `production/lists` (P11); ExUnit `production_test` (always `plain`) |
 | P12 | Retire a type a template uses: hidden from pickers, the template keeps its step | Playwright `production/lists` (P12, a `[TEST-TEMP]` stand-in for Fining so the seed list stays as it is); ExUnit `production_test` (retired type refused when adding; the step stays) |
-| P13 | Transfer: no Retire, rename only | Playwright `production/lists` (P13: Edit with the built-in note, rename and back; API retire 422); ExUnit `production_test`, `production_controller_test` |
+| P13 | Transfer: no Retire, rename only | Playwright `production-solo/step-type-rename` (P13, D71, was `production/lists`: Edit with the built-in note, rename and back; API retire 422); ExUnit `production_test`, `production_controller_test` |
 | P14 | build "Lager with transfer": day order, CIP for the first tank on day 35, preview in color | Playwright `production/templates` (P14: every entry through Add step / Add phase start, notes on Diacetyl test, after a reload; preview phases by day, CIP hatched, task-list dots); ExUnit `production_test` (transfer adds the CIP), `seeds/synthetic_test` (the `[SEED]` copy) |
 | P15 | ramp 58° → 32°, 10°/day, from day 18 after FDH | Playwright `production/templates` (P15: the dialog's preview line, days 18–21, chained `move_all`, the last links to Conditioning, the direct FDH link replaced, Crash on the first); ExUnit `production_test` |
 | P16 | link Carb → Package "move only": "stays by default" | Playwright `production/templates` (P16: the row shows "after Carb · stays" after a reload; a loop is refused in the dialog); ExUnit `production_test` (cycle, order, exists) |
@@ -499,7 +500,7 @@ DEV gate fix cycle 2 (`stepwise_results/d46_qa_report.md`, `prompts/d46_lead_dec
 
 ## D47 — Batch schedule and Gantt (`specs/d46_production_scheduling_spec.md` §3.5–§3.10; `planning/d47_batch_schedule_gantt_plan.md`)
 
-Playwright specs are in `regression/production/` (project `production`, one worker). Each test makes its own `[TEST-TEMP]` brand, tanks and batches (`schedule.ts` `Made`) and removes them; brewed batches are un-checked first. P-number assertions are relative (read before, compare after). P49–P51 read the `[SEED]` schedule; P52 changes Serving 1 and puts it back with Undo. ExUnit: `production/schedule_test` (batches, numbers, moves, check-off), `production/status_flags_test` (pure status and flags), `production/undo_cips_test` (Undo, CIPs, sign-offs, P4, performance), `production_schedule_controller_test` (HTTP, authz), `seeds/synthetic_test` (the D47 seed). Vitest: `src/lib/gantt.test.ts` (layout, ranges, stacking, prefs).
+Playwright specs are in `regression/production/` (project `production`, 4 workers since D71, each as its own copies). Each test makes its own `[TEST-TEMP]` brand, tanks and batches (`schedule.ts` `Made`) and removes them; brewed batches are un-checked first. P-number assertions are relative (read before, compare after). P49–P51 read the `[SEED]` schedule; P52 works on a `[TEST-TEMP]` serving tank of its own (D71; it used to change Serving 1). ExUnit: `production/schedule_test` (batches, numbers, moves, check-off), `production/status_flags_test` (pure status and flags), `production/undo_cips_test` (Undo, CIPs, sign-offs, P4, performance), `production_schedule_controller_test` (HTTP, authz), `seeds/synthetic_test` (the D47 seed). Vitest: `src/lib/gantt.test.ts` (layout, ranges, stacking, prefs).
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -528,7 +529,7 @@ Playwright specs are in `regression/production/` (project `production`, one work
 | P47 | « names only, status on hover; remembered | Playwright `production/gantt`; Vitest (`readPrefs`) |
 | P48 | zoom, 4 weeks back, From/To; remembered; 7–730 days | Playwright `production/gantt`; Vitest (`clampRange`, `dayWidth`) |
 | P49–P51 | the seed's FV4, FV5 (red) and Serving 1 status lines and flag | Playwright `production/gantt`; ExUnit `status_flags_test` (every §3.8 row), `seeds/synthetic_test` |
-| P52 | Add CIP & Sanitize already done: Sani 0 days, the flag clears | Playwright `production/flags-cips` (Undo restores the seed); ExUnit `undo_cips_test` |
+| P52 | Add CIP & Sanitize already done: Sani 0 days, the flag clears | Playwright `production/flags-cips` (on its own `[TEST-TEMP]` tank since D71; Undo); ExUnit `undo_cips_test` |
 | P53, P54 | overlap + dirty fill (!2); bigger than the tank | Playwright `production/batches`; ExUnit `status_flags_test` |
 | P55–P57 | sign off with a note; a change reopens it; Remove sign-off | Playwright `production/flags-cips`; ExUnit `status_flags_test` (signatures), `undo_cips_test` |
 | P58, P59 | a CIP while beer is in the tank; drag a standalone CIP, Undo | Playwright `production/flags-cips`; ExUnit `undo_cips_test` |
@@ -592,7 +593,7 @@ Not automated (LIMITATIONS, lead decisions 3): touch long-press drag (450 ms) �
 
 ## D48 — Changing a batch (`specs/d46_production_scheduling_spec.md` §3.11, §3.6 D48 toolbar, §3.8 marks; `planning/d48_batch_changes_plan.md`)
 
-Playwright specs are in `regression/production/` (project `production`, one worker), each on its own `[TEST-TEMP]` data with relative P-number checks.
+Playwright specs are in `regression/production/` (project `production`, 4 workers since D71), each on its own `[TEST-TEMP]` data with relative P-number checks.
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -683,7 +684,7 @@ Playwright specs are in `regression/production/` (project `production`) and, for
 | — | ~~The brewhouse tablet: linked tasks read-only (`linked_task_device`)~~ Replaced by D50 §2.5: on the tablet they work with a staff code (D50 section, D4 and "linked tasks on the device") | — |
 | — | A phase marker has no task-list switch (step dialog, template row, Add phase start) (decision 6.1) | Playwright `d49-task-list` |
 | — | The Dashboard's Today's tasks card: a linked brew day (batch number) opens its step on the schedule, nothing checked off; a CIP checks off in the card (decision 8.3) | Playwright `task-board-linked` |
-| — | Move all to today leaves linked tasks; shift-end reminders list them | Playwright `task-board-range` (S20); ExUnit `task_board_linked_test`, `task_shift_end_reminder_test` |
+| — | Move all to today leaves linked tasks; shift-end reminders list them | Playwright `brewery-solo/unfinished-and-future` (S20; D71, was `task-board-range`); ExUnit `task_board_linked_test`, `task_shift_end_reminder_test` |
 | BB1 | A refused snackbar Undo keeps its button until the token runs out; the same Undo works once another user clears the blocker | Playwright `d49-undo-retry` |
 | BB2 | The Split's Undo after a part's full Package, brew day's in a split family, a Split un-check's after brew day, a late Split's: refused with the rule's own code, then undone once it's cleared (the late Split's parts get their dates back); a real change since is still `undo_stale` | ExUnit `split_moves_test` |
 | P122 | Sani 40 days → Mark… → Clean not sanitized: "Clean no sani 0 days" (amber), a marker, rows ≥ 56 px, the current state greyed; Undo | Playwright `d49-clean-not-sanitized`; ExUnit `clean_not_sanitized_test` |

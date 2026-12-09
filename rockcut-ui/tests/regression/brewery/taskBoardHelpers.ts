@@ -1,11 +1,12 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
-import { addDays, apiAs, denverToday, denverUtc, tempTag } from '../scheduler/helpers'
+import { addDays, apiAs, apiAsOriginal, carriesTag, denverToday, denverUtc, takeMadeTags, tempTag } from '../scheduler/helpers'
+import type { PersonaKey } from '../../config/test-env'
 
 // Shared helpers for the D38 task board specs (tests/regression/brewery/task-board-*.spec.ts).
 // They run in their own one-worker project (playwright.config.ts): "Move all to
 // today" moves every open past task, so two board specs mustn't overlap.
 
-export { addDays, apiAs, denverToday, denverUtc, tempTag }
+export { addDays, apiAs, apiAsOriginal, denverToday, denverUtc, tempTag }
 
 export interface ApiTask {
   id: number
@@ -53,6 +54,28 @@ export async function getBoard(api: APIRequestContext, from: string, to: string)
   return (await res.json()).data
 }
 
+/**
+ * D71: the Brewery board responses this page gets, newest last; call before the
+ * page loads. The board (and the Dashboard's Today's tasks card) draws from the
+ * newest one, so a check of what it shows compares with `latest()`, not with a
+ * later read of the API, which other workers' tasks can change in between.
+ */
+export function pageBoards(page: Page) {
+  const seen: Promise<ApiBoard | null>[] = []
+  page.on('response', (r) => {
+    if (r.request().method() === 'GET' && r.ok() && new URL(r.url()).pathname === '/api/boards/brewery/tasks')
+      seen.push(r.json().then((b: { data: ApiBoard }) => b.data, () => null))
+  })
+  return {
+    /** The newest board the page received (and could still read). */
+    latest: async (): Promise<ApiBoard> => {
+      const read = (await Promise.all(seen)).filter((b): b is ApiBoard => b !== null)
+      expect(read.length, 'the page has loaded no board').toBeGreaterThan(0)
+      return read[read.length - 1]
+    },
+  }
+}
+
 /** Titles of one day's cards, in order. */
 export async function dayTitles(api: APIRequestContext, date: string): Promise<string[]> {
   const board = await getBoard(api, date, date)
@@ -65,23 +88,27 @@ export async function futureTitles(api: APIRequestContext): Promise<string[]> {
 }
 
 /**
- * Delete every `[TEST-TEMP]` task this spec could have left (a recurring
- * one with its later occurrences): the ids it created, plus a sweep of the Unfinished card, the Future list and a month
- * either side of today. D49: not the linked tasks (a `[TEST-TEMP]` tank's or
- * brand's): deleting one takes a production spec's step off the task list,
- * and they go with their batches in the production specs' own clean-up.
+ * Delete the tasks this worker's tests made (a recurring one with its later
+ * occurrences): the ids given, plus a sweep of the Unfinished card, the Future
+ * list and a month either side of today for titles carrying a tag this worker
+ * made (`tempTag`; tasks made through the UI, a split series' new occurrences).
+ * D71 (probe 1): never another worker's `[TEST-TEMP]` tasks; it used to sweep
+ * them all, which deleted other workers' tasks mid-test. Leftovers from a run
+ * that died go with the reseed's clean-up. D49: not the linked tasks (a
+ * `[TEST-TEMP]` tank's or brand's): they go with their batches.
  */
 export async function cleanupTasks(ids: number[]) {
   const api = await apiAs('breweryMgr')
   const today = denverToday()
   const seen = new Set(ids)
+  const tags = takeMadeTags()
   for (const [from, to] of [
     [addDays(today, -31), addDays(today, -1)],
     [today, addDays(today, 30)],
   ]) {
     const board = await getBoard(api, from, to)
     for (const c of [...board.unfinished, ...board.future, ...board.days.flatMap((d) => d.cards)]) {
-      if (c.title.startsWith('[TEST-TEMP]') && !c.production) seen.add(c.id)
+      if (c.title.startsWith('[TEST-TEMP]') && !c.production && carriesTag(c.title, tags)) seen.add(c.id)
     }
   }
   for (const id of seen) {
@@ -158,6 +185,15 @@ export async function toggleAssignees(page: Page, ids: number[]) {
   await expect(page.getByTestId(`task-assignee-option-${ids[0]}`)).toHaveCount(0)
 }
 
+/**
+ * D71: the original persona's user id, never the worker's copy: for picking
+ * someone in the task boards' assignee picker, which lists the roster only
+ * (`originalName` in test-env.ts).
+ */
+export async function originalId(key: PersonaKey): Promise<number> {
+  return userId(await apiAsOriginal(key))
+}
+
 /** The persona's user id, from /api/me. */
 export async function userId(api: APIRequestContext): Promise<number> {
   return (await (await api.get('/api/me')).json()).user.id
@@ -170,14 +206,24 @@ const LIFTED = '[aria-roledescription="sortable"][aria-pressed="true"]'
  * Where the lifted item's placeholder shows in `list`, once nothing in it is
  * still sliding: 'ok' when it's just before `before` (or last, with no
  * `before`), else a few words for the failure message.
+ *
+ * D71 (fix 2): read from the DOM, not from boxes measured mid-drag. Within a
+ * list dnd-kit shows the gap by shifting the cards with transforms (the DOM
+ * order changes only when the item moves to another list), so each card's
+ * place is its layout slot (`offsetTop`, which transforms don't move) plus the
+ * shift dnd-kit set for it (its inline `style.transform`: the target, not a
+ * value mid-animation). Scrolling and sliding don't change it.
  */
 async function dropSpot(list: Locator, before?: Locator) {
   return list.evaluate(
     (el, beforeEl) => {
-      const items = Array.from(el.querySelectorAll('[aria-roledescription="sortable"]'))
+      const items = Array.from(el.querySelectorAll<HTMLElement>('[aria-roledescription="sortable"]'))
+      // Not while a card is still sliding: callers read boxes once this says 'ok' (mouseDrag
+      // reads `before` with the placeholder last; a box read mid-slide is a stale spot).
       if (items.some((e) => e.getAnimations().length > 0)) return 'still moving'
-      const top = (e: Element) => e.getBoundingClientRect().top
-      const shown = items.sort((a, b) => top(a) - top(b))
+      const shift = (e: HTMLElement) => (e.style.transform && e.style.transform !== 'none' ? new DOMMatrix(e.style.transform).m42 : 0)
+      const place = new Map(items.map((e) => [e, e.offsetTop + shift(e)]))
+      const shown = items.sort((a, b) => place.get(a)! - place.get(b)!)
       const at = shown.findIndex((e) => e.getAttribute('aria-pressed') === 'true')
       if (at < 0) return 'not in this list'
       if (!beforeEl) return at === shown.length - 1 ? 'ok' : `${at + 1} of ${shown.length}, not last`
@@ -268,11 +314,15 @@ export async function mouseDrag(page: Page, source: Locator, list: Locator, befo
 
 /**
  * D39: a long-press drag with a finger (CDP touch events) from `source` into
- * `list`, at its end or just before `before`. While the list is off screen
- * the finger rests at the screen's top or bottom edge, so @dnd-kit scrolls the
- * page, until the list is well on screen; then, as `mouseDrag` does, it aims
- * at the list's bottom edge and lets go only once the placeholder shows where
- * it should.
+ * `list`, at its end or just before `before`, letting go only once the
+ * placeholder shows where it should (`dropSpot`).
+ *
+ * D71 (fix 2; D70's S73 findings): it aims at the target itself (`before`, or
+ * the list's bottom edge with no `before`), kept in the middle of the screen.
+ * It used to rest at an edge until the list's bottom was on screen first; on a
+ * long list that put a `before` near the top, the finger chased it up, the
+ * page scrolled under it, and the card was let go in the wrong list. Each step
+ * reads the target's box again: the page can scroll while the item is lifted.
  */
 export async function touchDrag(page: Page, source: Locator, list: Locator, before?: Locator) {
   const cdp = await page.context().newCDPSession(page)
@@ -288,46 +338,78 @@ export async function touchDrag(page: Page, source: Locator, list: Locator, befo
     for (let i = 1; i <= steps; i++) await touch('touchMove', [[x, from + ((to - from) * i) / steps]])
     y = to
   }
+  // The long press lifts it (the board's touch sensor has a press delay); wait for the lift, not a time.
   await touch('touchStart', [[x, y]])
   await expect(page.locator(LIFTED)).toHaveCount(1)
 
-  // Rest at an edge until the list's bottom is well inside the screen.
-  const margin = 140
-  await expect(async () => {
+  // `before`'s layout slot on screen: where it's drawn, less the shift dnd-kit draws it with.
+  // D71 (S73 local, the placeholder settling one below `before`): dnd-kit hit-tests the finger
+  // against each card's slot without its transform (`getTransformAgnosticClientRect`), so a
+  // finger at the middle of where a shifted card is drawn can be over the next card's slot.
+  const slot = async () => {
+    const r = await before!.evaluate((e) => {
+      const card = (e.closest('[aria-roledescription="sortable"]') as HTMLElement | null) ?? (e as HTMLElement)
+      const box = card.getBoundingClientRect()
+      const t = getComputedStyle(card).transform
+      const dy = t && t !== 'none' ? new DOMMatrix(t).m42 : 0
+      return { top: box.top - dy, height: box.height }
+    })
+    return r
+  }
+  // Where the finger goes: the middle of `before`'s slot, or just inside the list's bottom edge.
+  const target = async () => {
+    if (before) {
+      const b = await slot()
+      return b.top + b.height / 2
+    }
     const b = (await list.boundingBox())!
-    const bottom = b.y + b.height
+    return b.y + b.height - 4
+  }
+  // 1. Bring the target into the middle of the screen. A finger resting near an edge makes
+  //    @dnd-kit scroll the page; it rests at the edge toward the target until the target is
+  //    between 30% and 70% of the screen (or the page can't scroll further that way).
+  const [high, low] = [vp.height * 0.3, vp.height * 0.7]
+  await expect(async () => {
+    const t = await target()
     const [atTop, atEnd] = await page.evaluate(() => [
       window.scrollY <= 0,
       Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight,
     ])
-    // Scrolled as far as it goes, or the list's bottom is well on screen.
-    if (bottom > vp.height - margin && !atEnd) await slide(vp.height - 4, 4)
-    else if (bottom < margin && !atTop) await slide(4, 4)
+    if (t > low && !atEnd) await slide(vp.height - 4, 4)
+    else if (t < high && !atTop) await slide(4, 4)
     else return
-    throw new Error(`list bottom at ${Math.round(bottom)}, still scrolling`)
+    throw new Error(`target at ${Math.round(t)}, still scrolling`)
   }).toPass({ timeout: 20_000, intervals: [100] })
 
-  // Into its bottom edge (the placeholder goes last), aiming again as lists
-  // reflow. Heading for `before`, it only needs to be in the list: cards
-  // finished there from other days stay below it.
+  // 2. Aim, reading the boxes again each time, until the placeholder shows there. With no
+  //    `before`, into the list's bottom edge (it goes last). With `before`: within a list the
+  //    lifted card takes the place of the card under the finger, after it if the lifted card is
+  //    above it now and before it if below (as any sortable list). So the finger goes to
+  //    `before`'s slot when the lifted card is below it, else to the slot of the card just
+  //    before `before` (the lifted card's own, if it's already there). D71 (S73 local): the
+  //    finger crossing the list on its way in can put the lifted card above `before`; aiming
+  //    at `before` then moved it past.
   await expect(async () => {
-    const b = (await list.boundingBox())!
-    await slide(b.y + b.height - 4, 3)
-    const spot = await dropSpot(list)
-    if (before) expect(['not in this list', 'still moving']).not.toContain(spot)
-    else expect(spot).toBe('ok')
-  }).toPass({ timeout: 10_000 })
-  if (before) {
-    // Onto `before` from below, so the placeholder slides in front of it (from
-    // above it would go after). Aim again if the lists moved under the finger.
-    await expect(async () => {
-      let b = (await before.boundingBox())!
-      await slide(b.y + b.height + 12, 4)
-      b = (await before.boundingBox())!
-      await slide(b.y + b.height / 2, 4)
-      await expect.poll(() => dropSpot(list, before), { timeout: 2_000 }).toBe('ok')
-    }).toPass({ timeout: 15_000 })
-  }
+    if (before) {
+      const aim = await list.evaluate((el, beforeEl) => {
+        const items = Array.from(el.querySelectorAll<HTMLElement>('[aria-roledescription="sortable"]'))
+        const a = items.findIndex((e) => e.getAttribute('aria-pressed') === 'true')
+        const t = items.findIndex((e) => e.contains(beforeEl))
+        if (a < 0 || t < 0) return null
+        const card = a > t ? items[t] : items[t - 1]
+        // Its slot: where it's drawn, less the shift dnd-kit draws it with (see `slot`).
+        const r = card.getBoundingClientRect()
+        const cs = getComputedStyle(card).transform
+        const dy = cs && cs !== 'none' ? new DOMMatrix(cs).m42 : 0
+        return r.top - dy + r.height / 2
+      }, await before.elementHandle())
+      // Not in this list yet: head for `before`'s slot, which takes it in.
+      await slide(aim ?? (await target()), 4)
+    } else {
+      await slide(await target(), 4)
+    }
+    await expect.poll(() => dropSpot(list, before), { timeout: 2_000 }).toBe('ok')
+  }).toPass({ timeout: 15_000 })
   await touch('touchEnd', [])
 }
 
@@ -404,6 +486,8 @@ export async function setCheck(api: APIRequestContext, date: string, itemId: num
  * retired.
  */
 export async function restoreDailyItems(defaults: ApiDailyItem[]) {
+  // D71 (probe 1): nothing to put back without the defaults (from an empty list it would retire every item).
+  if (defaults.length === 0) return
   const api = await apiAs('breweryMgr')
   const isDefault = (item: ApiDailyItem) => defaults.some((d) => d.id === item.id)
   // Every other item goes first, so a retired default has room (and its name) to come back.

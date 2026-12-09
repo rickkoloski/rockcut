@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addOutage, apiAs } from './helpers'
 import { painted } from '../settle'
-import { addDays, addProcess, batchOf, dayPx, dragBy, followToLane, Made, openGantt, saying, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, clearTooltips, dayPx, dragBy, followToLane, Made, openGantt, saying, schedule, snack, stepOf, today, type SBatch } from './schedule'
 
 // D47 DEV QA fix cycle 1 (lead decisions 4): M1 typing a date, M2 a batch
 // number with a leading #, M3 a full Package checked off early, and the
@@ -94,6 +94,7 @@ test('M2: "#40" is 40: refused as a duplicate at brew day and in the batch dialo
   expect((await batchOf(a.id)).batch_number).toBe(n)
 
   // The batch dialog: "#taken" refused; " #new " saved as "new", and the field shows it.
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${a.id}-0`).click()
   await page.getByTestId('batch-number').fill(`#${taken.batch_number}`)
   await page.getByTestId('batch-number-save').click()
@@ -128,6 +129,7 @@ test('M3: a full Package done 5 days early: the bar ends there; Carb left after 
   const bar = (await page.getByTestId(`gantt-bar-${b.id}-0`).boundingBox())!
   const dot = (await page.getByTestId(`gantt-step-${carb.id}`).boundingBox())!
   expect(dot.x).toBeGreaterThan(bar.x + bar.width)
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await expect(page.getByTestId(`batch-step-stranded-${carb.id}`)).toHaveText('after the tank was emptied')
 })

@@ -1,8 +1,9 @@
 import { test, expect, type Page } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, authFileOf, originalInitials } from '../../config/test-env'
 import {
   addDays,
   apiAs,
+  apiAsOriginal,
   boardWrite,
   card,
   cleanupTasks,
@@ -12,10 +13,10 @@ import {
   getBoard,
   listKeys,
   openBoard,
+  originalId,
   setBoardCheck,
   tempTag,
   toggleAssignees,
-  userId,
 } from './taskBoardHelpers'
 import { pickSetting, setSetting, settingOn } from '../settingsMenu'
 import { resetBoardSettingsAroundEach } from '../boardSettings'
@@ -47,6 +48,8 @@ test('S6: + Add a task on today adds it at the bottom, unassigned, and it persis
   await page.getByTestId(`day-add-${today}`).click()
   await page.getByTestId('task-title-input').fill(title)
   await expect(page.getByTestId('task-assignee-select')).toHaveText('Anyone')
+  const ownOf = async () => (await getBoard(await apiAs('brewer1'), today, today)).days[0].cards.filter((c) => c.due_on === today).map((c) => c.id)
+  const before = await ownOf()
   const saved = boardWrite(page, /^\/api\/boards\/brewery\/tasks$/)
   await saveDialog(page).click()
   const task = (await (await saved).json()).data
@@ -55,8 +58,9 @@ test('S6: + Add a task on today adds it at the bottom, unassigned, and it persis
   await page.reload()
   await expect(card(page, task.id, today)).toBeVisible()
   // The bottom of today's own tasks (only cards finished there from other days come after).
-  const own = (await getBoard(await apiAs('brewer1'), today, today)).days[0].cards.filter((c) => c.due_on === today)
-  expect(own[own.length - 1].title).toBe(title)
+  // D71: after every one that was there before; other workers add theirs meanwhile, after it.
+  const own = await ownOf()
+  for (const id of before) if (own.includes(id)) expect(own.indexOf(id)).toBeLessThan(own.indexOf(task.id))
   await expect(card(page, task.id, today).getByTestId(`task-assignee-${task.id}:${today}`)).toHaveCount(0)
 })
 
@@ -73,13 +77,15 @@ test.describe('as brewer2', () => {
     await openBoard(page)
     await openMenu(page, task.id, today)
     await page.getByTestId('task-menu-edit').click()
-    const brewer1Id = await userId(await apiAs('brewer1'))
+    // D71: the picker offers the original brewer1, not this worker's copy, so
+    // the My tasks and notification checks below are the original's too.
+    const brewer1Id = await originalId('brewer1')
     await toggleAssignees(page, [brewer1Id])
     const saved = boardWrite(page, new RegExp(`^/api/boards/brewery/tasks/${task.id}$`), 'PATCH')
     await saveDialog(page).click()
     await saved
     await page.reload()
-    await expect(page.getByTestId(`task-assignee-${task.id}:${today}`)).toHaveText('JB')
+    await expect(page.getByTestId(`task-assignee-${task.id}:${today}`)).toHaveText(originalInitials('brewer1'))
 
     // brewer2's My tasks doesn't show it.
     await pickSetting(page, 'board-settings', 'board-filter', 'mine')
@@ -88,7 +94,7 @@ test.describe('as brewer2', () => {
     await expect(card(page, task.id, today)).toHaveCount(0)
 
     // brewer1's My tasks does.
-    const ctx = await browser.newContext({ storageState: authFile('brewer1'), viewport: { width: 1600, height: 1000 } })
+    const ctx = await browser.newContext({ storageState: authFileOf('brewer1'), viewport: { width: 1600, height: 1000 } })
     const other = await ctx.newPage()
     await openBoard(other)
     await pickSetting(other, 'board-settings', 'board-filter', 'mine')
@@ -96,7 +102,7 @@ test.describe('as brewer2', () => {
     await expect(other.locator(`[data-testid^="task-"][data-done]`).filter({ hasNot: other.getByTestId(/^task-assignee-/) })).toHaveCount(0)
     await ctx.close()
 
-    const notes = (await (await (await apiAs('brewer1')).get('/api/notifications')).json()).data as { title: string; body: string | null; inserted_at: string }[]
+    const notes = (await (await (await apiAsOriginal('brewer1')).get('/api/notifications')).json()).data as { title: string; body: string | null; inserted_at: string }[]
     expect(notes.filter((n) => n.inserted_at >= since.slice(0, 19) && `${n.title} ${n.body ?? ''}`.includes(title))).toEqual([])
   })
 
@@ -231,21 +237,40 @@ test('Move up / Move down move one place within the day, disabled at the ends', 
   const before = (await getBoard(api, day, day)).days[0].cards.map((c) => c.key)
 
   await openBoard(page)
-  await openMenu(page, b.id, day)
+  // D71 (probe 4): the day's last card on the page has no Move down (B was last, but another
+  // worker's task can come after it meanwhile).
+  const lastId = async () => Number((await listKeys(page, `day-list-${day}`)).at(-1)!.split(':')[0])
+  await expect(card(page, b.id, day)).toBeVisible()
+  await openMenu(page, await lastId(), day)
   await expect(page.getByTestId('task-menu-down')).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
+  await openMenu(page, b.id, day)
   const moved = boardWrite(page, new RegExp(`/${b.id}/move$`))
   await page.getByTestId('task-menu-up').click()
   await moved
   await page.reload()
-  const expected = [...before]
-  expected.splice(expected.indexOf(`${b.id}:${day}`), 1)
-  expected.splice(expected.indexOf(`${a.id}:${day}`), 0, `${b.id}:${day}`)
-  await expect.poll(() => listKeys(page, `day-list-${day}`)).toEqual(expected)
+  // Up one place: before the card that was just above it. D71 (probe 4): among the cards that were
+  // on the day before (other workers' tasks come and go meanwhile).
+  const bKey = `${b.id}:${day}`
+  const above = before[before.indexOf(bKey) - 1]
+  const expected = before.filter((k) => k !== bKey)
+  expected.splice(expected.indexOf(above), 0, bKey)
+  await expect(card(page, b.id, day)).toBeVisible()
+  const among = async () => {
+    const now = await listKeys(page, `day-list-${day}`)
+    return [now.filter((k) => before.includes(k)), expected.filter((k) => now.includes(k))]
+  }
+  await expect
+    .poll(async () => {
+      const [got, want] = await among()
+      return got.includes(bKey) && JSON.stringify(got) === JSON.stringify(want)
+    })
+    .toBe(true)
 
-  await openMenu(page, a.id, day)
+  await openMenu(page, await lastId(), day)
   await expect(page.getByTestId('task-menu-down')).toHaveAttribute('aria-disabled', 'true')
   await page.keyboard.press('Escape')
-  const first = expected[0]
+  const first = (await listKeys(page, `day-list-${day}`))[0]
   const [firstId] = first.split(':')
   await openMenu(page, Number(firstId), day)
   await expect(page.getByTestId('task-menu-up')).toHaveAttribute('aria-disabled', 'true')

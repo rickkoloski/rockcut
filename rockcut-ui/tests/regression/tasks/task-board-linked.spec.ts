@@ -1,9 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { addDays, apiAs, card, getBoard, mouseDrag, openBoard, setBoardCheck, type ApiCard } from '../brewery/taskBoardHelpers'
-import { batchOf, Made, schedule, snack, stepOf, today, type SBatch, type SStep } from '../production/schedule'
+import { addDays, apiAs, card, getBoard, mouseDrag, openBoard, originalId, setBoardCheck, type ApiCard } from '../brewery/taskBoardHelpers'
+import { batchOf, labelSource, looseTitle, looseTitleIn, Made, schedule, snack, stepOf, today, type SBatch, type SStep } from '../production/schedule'
 import { setSetting, settingOn } from '../settingsMenu'
 import { enterCode, firstName, retireCoded, staffWithCode, type Coded } from '../production/device'
+import { BREWERY_DEVICE, lockBeforeEach, unlockAfterEach } from '../workerLock'
 
 // D49 §3.12: production steps on the Brewery board (P90–P101, P103, P108,
 // P125, and the board side of P130/P132/P133/P135). Named task-board-* so it
@@ -61,7 +62,8 @@ async function reloadBoard(page: Page) {
   await expect(page.getByTestId('board-grid')).toBeVisible({ timeout: 20_000 })
 }
 
-const title = (tank: string, batch: SBatch, step: string) => `${tank} · ${batch.label} · ${step}`
+/** D71: a linked task's title, its P-number loose (other workers' planned batches renumber it). */
+const title = (tank: string, batch: SBatch, step: string) => looseTitle(`${tank} · ${batch.label} · ${step}`)
 const step = async (id: number) => (await schedule()).batches.flatMap((b) => b.steps).concat((await schedule()).cips).find((s) => s.id === id) as SStep
 
 async function check(page: Page, c: ApiCard, where = c.due_on!) {
@@ -72,7 +74,7 @@ test('P90: each task-list step is a task on its day with a Planned batch pill; m
   const { batch, tank } = await ale('Galactic', 2)
   const fdh = stepOf(batch, 'FDH')
   const c = (await linked(fdh.id))!
-  expect(c.title).toBe(title(tank, batch, 'FDH'))
+  expect(c.title).toMatch(title(tank, batch, 'FDH'))
   expect(c.due_on).toBe(fdh.due_on)
   expect(c.production).toMatchObject({ batch_id: batch.id, planned: true })
   // No phase marker has a task.
@@ -201,7 +203,8 @@ test('P96–P98: Edit says where it comes from; notes and assignee go to the ste
   const { batch } = await ale('Crusher', 2)
   const fdh = stepOf(batch, 'FDH')
   const c = (await linked(fdh.id))!
-  const brewer2 = (await (await (await apiAs('brewer2')).get('/api/me')).json()).user.id as number
+  // D71: the picker offers the original brewer2, not this worker's copy.
+  const brewer2 = await originalId('brewer2')
   await openAround(page, c.due_on!)
   await card(page, c.id, c.due_on!).click()
   await page.getByTestId('task-menu-edit').click()
@@ -247,9 +250,10 @@ test('P99, P100: Delete takes it off the task list (the step stays; Undo brings 
   expect((await step(fdh.id)) as unknown as { on_task_list: boolean }).toMatchObject({ on_task_list: false })
 
   await page.getByTestId('gantt-undo').click()
-  await expect.poll(async () => (await linked(fdh.id))?.title).toBe(c.title)
+  // D71 (probe 1): its P-number loose (another worker's planned batch can renumber it meanwhile).
+  await expect.poll(async () => (await linked(fdh.id))?.title).toMatch(looseTitle(c.title))
   await reloadBoard(page)
-  await expect(page.getByText(c.title, { exact: true })).toBeVisible()
+  await expect(page.getByText(looseTitle(c.title))).toBeVisible()
 
   // P100: off again, then on from the step dialog (the schedule's Open link).
   await (await apiAs('brewer1')).patch(`${P}/steps/${fdh.id}`, { data: { on_task_list: false } })
@@ -261,7 +265,7 @@ test('P99, P100: Delete takes it off the task list (the step stays; Undo brings 
   await expect.poll(async () => (await linked(fdh.id))?.due_on).toBe(fdh.due_on)
   // On the board after navigating there.
   await openAround(page, fdh.due_on)
-  await expect(page.getByText(c.title, { exact: true })).toBeVisible()
+  await expect(page.getByText(looseTitle(c.title))).toBeVisible()
 })
 
 test('P101: into another tank and with its batch number, the titles follow', async () => {
@@ -270,7 +274,7 @@ test('P101: into another tank and with its batch number, the titles follow', asy
   const other = await made.tank('FV')
   const api = await apiAs('brewer1')
   expect((await api.patch(`${P}/batches/${batch.id}/vessels/0`, { data: { tank_id: other.id } })).status()).toBe(200)
-  expect((await linked(fdh.id))!.title).toBe(title(other.name, batch, 'FDH'))
+  expect((await linked(fdh.id))!.title).toMatch(title(other.name, batch, 'FDH'))
 })
 
 test('P103, P125: standalone CIPs on the board; checking one off there marks the tank sanitized', async ({ page }) => {
@@ -338,7 +342,8 @@ test('P130, P132, P133, P135: a pencilled batch has no tasks, whatever the toggl
   expect((await api.post(`${P}/batches/${batch.id}/schedule`)).status()).toBe(200)
   const scheduled = await batchOf(batch.id)
   expect(scheduled.p_number).toMatch(/^P\d+$/)
-  expect((await linked(fdh.id))!.title).toContain(` · ${scheduled.label} · FDH`)
+  // D71 (probe 1): the P-number loose (other workers' planned batches renumber them).
+  expect((await linked(fdh.id))!.title).toMatch(new RegExp(` · ${labelSource(scheduled.label)} · FDH$`))
 
   // P133: pencilled in again, they go.
   expect((await api.post(`${P}/batches/${batch.id}/pencil`)).status()).toBe(200)
@@ -354,24 +359,27 @@ test("decision 8.3: on the Dashboard's Today's tasks card, brew day opens its st
   made.cips.push(cip.id)
   // The card lists today's first five open tasks: put these two first.
   const [brewTask, cipTask] = [(await linked(brew.id))!, (await linked(cip.id))!]
-  for (const t of [cipTask, brewTask]) {
-    const first = (await getBoard(api, today(), today())).days[0].cards[0]
-    expect((await api.post(`/api/boards/brewery/tasks/${t.id}/move`, { data: { due_on: today(), before_id: first.id } })).status()).toBe(200)
-  }
-
-  await page.goto('/brewery')
   const list = page.getByTestId('todays-tasks-list')
-  await expect(list).toContainText(cipTask.title)
+  // D71: another worker can put tasks on top of today meanwhile: moved up again until both show.
+  await expect(async () => {
+    for (const t of [cipTask, brewTask]) {
+      const first = (await getBoard(api, today(), today())).days[0].cards[0]
+      if (first.id !== t.id) expect((await api.post(`/api/boards/brewery/tasks/${t.id}/move`, { data: { due_on: today(), before_id: first.id } })).status()).toBe(200)
+    }
+    await page.goto('/brewery')
+    await expect(list).toContainText(cipTask.title, { timeout: 5_000 })
+    await expect(list).toContainText(looseTitleIn(brewTask.title), { timeout: 5_000 })
+  }).toPass({ timeout: 45_000 })
   // No prompt needed: checked off in the card.
   await page.getByRole('checkbox', { name: `Mark "${cipTask.title}" done` }).click()
   await expect(list).not.toContainText(cipTask.title)
   expect((await step(cip.id)).done_on).toBe(today())
   await page.reload()
-  await expect(list).toContainText(brewTask.title)
+  await expect(list).toContainText(looseTitleIn(brewTask.title))
   await expect(list).not.toContainText(cipTask.title)
 
   // Brew day needs the batch number: the step on the schedule, nothing checked off.
-  await page.getByRole('checkbox', { name: `Mark "${brewTask.title}" done` }).click()
+  await page.getByRole('checkbox', { name: looseTitleIn(brewTask.title) }).click()
   await expect(page).toHaveURL(/\/brewery\/production/)
   await expect(page.getByTestId('step-dialog')).toBeVisible()
   await expect(page.getByTestId('step-dialog')).toContainText('Brew day')
@@ -382,11 +390,13 @@ test("QA 3: the Dashboard's Today's tasks card follows Show planned batches, wit
   const { batch } = await ale('Galactic', 0)
   const api = await apiAs('brewer1')
   const brewTask = (await linked(stepOf(batch, 'Brew day').id))!
-  const first = (await getBoard(api, today(), today())).days[0].cards[0]
-  expect((await api.post(`/api/boards/brewery/tasks/${brewTask.id}/move`, { data: { due_on: today(), before_id: first.id } })).status()).toBe(200)
-
-  await page.goto('/brewery')
-  await expect(page.getByTestId('todays-tasks-list')).toContainText(brewTask.title)
+  // D71: another worker can put tasks on top of today meanwhile: moved up again until it shows.
+  await expect(async () => {
+    const first = (await getBoard(api, today(), today())).days[0].cards[0]
+    if (first.id !== brewTask.id) expect((await api.post(`/api/boards/brewery/tasks/${brewTask.id}/move`, { data: { due_on: today(), before_id: first.id } })).status()).toBe(200)
+    await page.goto('/brewery')
+    await expect(page.getByTestId('todays-tasks-list')).toContainText(looseTitleIn(brewTask.title), { timeout: 5_000 })
+  }).toPass({ timeout: 45_000 })
   await expect(page.getByTestId(`todays-task-planned-${brewTask.id}`)).toHaveText('Planned batch')
 
   // Off (the afterEach puts it back on): gone from the card, after a reload too.
@@ -397,7 +407,7 @@ test("QA 3: the Dashboard's Today's tasks card follows Show planned batches, wit
   await loaded
   await expect(page.getByTestId('todays-tasks-list').or(page.getByText('Nothing open today.'))).toBeVisible()
   await expect(page.getByTestId(`todays-task-planned-${brewTask.id}`)).toHaveCount(0)
-  await expect(page.getByText(brewTask.title, { exact: true })).toHaveCount(0)
+  await expect(page.getByText(looseTitle(brewTask.title))).toHaveCount(0)
 })
 
 // D50 §2.5 (was D49 decision 8, read-only): on the brewhouse tablet a linked
@@ -405,6 +415,9 @@ test("QA 3: the Dashboard's Today's tasks card follows Show planned batches, wit
 // Brewery member's, as in task-board-tablets).
 test.describe('the brewhouse tablet (D50: with a staff code)', () => {
   test.use({ storageState: authFile('breweryDevice') })
+  // D71: the brewhouse tablet is one shared device: its tests take turns across workers (BREWERY_DEVICE).
+  lockBeforeEach(BREWERY_DEVICE)
+  unlockAfterEach(BREWERY_DEVICE)
   let coded: Coded | null = null
   test.beforeAll(async () => {
     coded = await staffWithCode('D50 board')

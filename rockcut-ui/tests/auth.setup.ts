@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { test as setup, expect } from '@playwright/test'
-import { activePersonaKeys, authFile, personas } from './config/test-env'
+import { activePersonaKeys, authFileOf, personas, workerCopyKeys } from './config/test-env'
 import { activeProfile } from './config/targets'
 import { SPARE_CLAIMS_DIR, SPARES_FILE } from './regression/auth/spares'
 import { resetToken } from './regression/boardSettings'
@@ -44,6 +44,11 @@ setup('mint persona tokens', async ({ request }) => {
     mkdirSync(SPARE_CLAIMS_DIR, { recursive: true })
   }
 
+  // D71: the suite's persona list (worker copies included) matches the API's.
+  const mintedKeys = Object.keys(minted).filter((k) => k !== 'spares').sort()
+  expect(mintedKeys, 'minted personas differ from tests/config/test-env.ts').toEqual([...activePersonaKeys].sort())
+  for (const key of workerCopyKeys) expect(minted[key]?.email, `worker copy ${key}`).toBe(personas[key].email)
+
   for (const key of activePersonaKeys) {
     const entry = minted[key]
     expect(entry, `no token minted for ${key}`).toBeTruthy()
@@ -60,7 +65,7 @@ setup('mint persona tokens', async ({ request }) => {
     if (Object.keys((await me.json()).board_settings ?? {}).length > 0) await resetToken(entry.token)
 
     writeFileSync(
-      authFile(key),
+      authFileOf(key),
       JSON.stringify({
         cookies: [],
         origins: [

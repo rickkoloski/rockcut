@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, dayPx, dragToLane, gantt, Made, openGantt, said, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, dayPx, dragToLane, gantt, Made, openGantt, said, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D48 §3.11 (task 3): the batch and step dialogs' changes. Add step (P65–P67),
 // Add a ramp (P68), Change ramp… (P69), Remove step (P70–P71), Add / remove
@@ -21,6 +21,7 @@ test.afterEach(() => made.cleanup())
 
 async function openBatch(page: Page, b: SBatch) {
   await openGantt(page)
+  await clearTooltips(page) // D71: no other worker's bar tooltip over the bar
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
 }

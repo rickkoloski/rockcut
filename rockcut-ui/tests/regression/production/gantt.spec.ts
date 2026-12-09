@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { authFile, type PersonaKey } from '../../config/test-env'
 import { apiAs, tanks } from './helpers'
-import { addDays, addProcess, dayPx, gantt, openGantt, schedule, today } from './schedule'
+import { addDays, addProcess, dayPx, gantt, openGantt, pageSchedules, schedule, today } from './schedule'
 import { pickSetting, settingValue } from '../settingsMenu'
-import { resetGanttView } from './d56'
+import { resetGanttView, resetGanttViewAfter } from './d56'
 
 // D47 §3.6/§3.8 the Gantt as a view: P20, P46–P51, P62–P64, and the Gantt
 // side of P1/P2 (row order). Read-only against the [SEED] schedule (the
@@ -13,15 +13,19 @@ import { resetGanttView } from './d56'
 test.describe('brewer1', () => {
   test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1300 } })
   // D56 decisions 18, 19: the open tanks are on brewer1's account; none left behind.
-  test.afterEach(() => resetGanttView())
+  // D71: and none found either (another test's late save; resetGanttViewAfter).
+  test.beforeEach(() => resetGanttView())
+  test.afterEach(({ page }) => resetGanttViewAfter(page))
 
   test('P20: tank rows in display order then Unassigned; today line; 6 weeks; every status line', { tag: '@smoke' }, async ({ page }) => {
+    const drawn = pageSchedules(page)
     await openGantt(page)
-    const active = (await tanks()).filter((t) => !t.retired_at)
+    // D71: the tanks of the schedule the page drew (other workers add and retire tanks meanwhile).
     const rows = page.locator('[data-testid^="gantt-row-"]')
-    await expect(rows).toHaveCount(active.length + 1)
-    for (const [i, t] of active.entries()) await expect(rows.nth(i)).toHaveAttribute('data-testid', `gantt-row-${t.id}`)
-    await expect(rows.last()).toHaveAttribute('data-testid', 'gantt-row-unassigned')
+    await expect(async () => {
+      const active = (await drawn.latest()).tanks
+      expect(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual([...active.map((t) => `gantt-row-${t.id}`), 'gantt-row-unassigned'])
+    }).toPass()
     // Its header is opaque, like the tanks': the chart doesn't show through when scrolled (minor 2).
     const bg = await page.getByTestId('gantt-unassigned-head').evaluate((e) => getComputedStyle(e).backgroundColor)
     expect(bg).toMatch(/^rgb\(|^rgba\(.*, 1\)$/)
@@ -29,8 +33,14 @@ test.describe('brewer1', () => {
     expect(await settingValue(page, 'gantt-settings', 'gantt-zoom')).toBe('6 weeks')
     expect(await page.getByTestId('gantt-from').inputValue()).toBe(addDays(today(), -7))
 
-    const sched = await schedule()
-    for (const s of sched.statuses) await expect(page.getByTestId(`gantt-status-${s.tank_id}`)).toHaveText(s.line)
+    // D71: every status line against the schedule the page drew it from (another worker's
+    // outage or batch can change a tank's line between the page's fetch and a later read).
+    await expect(async () => {
+      const statuses = (await drawn.latest()).statuses
+      expect(statuses.length).toBeGreaterThan(9)
+      const shown = await page.locator('[data-testid^="gantt-status-"]').evaluateAll((els) => Object.fromEntries(els.map((e) => [e.getAttribute('data-testid'), e.textContent])))
+      for (const st of statuses) expect(shown[`gantt-status-${st.tank_id}`], `tank ${st.tank_id}`).toBe(st.line)
+    }).toPass()
   })
 
   test('P49–P51: the seed’s tank statuses; Serving 1 is dirty with its flag', async ({ page }) => {
@@ -75,13 +85,21 @@ test.describe('brewer1', () => {
     await pickSetting(page, 'gantt-settings', 'gantt-expand', 'collapse')
     await expect(page.locator('[data-testid^="gantt-step-row-"]')).toHaveCount(0)
     await pickSetting(page, 'gantt-settings', 'gantt-expand', 'expand')
-    for (const t of sched.tanks) await expect(page.getByTestId(`gantt-caret-${t.id}`)).toHaveAttribute('aria-expanded', 'true')
+    // D71: every tank the page shows now (other workers retire and add tanks meanwhile; look again if one goes).
+    const carets = page.locator('[data-testid^="gantt-caret-"]')
+    await expect(async () => {
+      const ids = await carets.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!))
+      expect(ids.length).toBeGreaterThan(9)
+      for (const id of ids) await expect(page.getByTestId(id)).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 })
+    }).toPass()
     await pickSetting(page, 'gantt-settings', 'gantt-expand', 'collapse')
   })
 
   test('P47: « shows names only, the full name and status on hover; remembered', async ({ page }) => {
+    // D71: the status line from the schedule the page drew (not a later read).
+    const drawn = pageSchedules(page)
     await openGantt(page)
-    const sched = await schedule()
+    const sched = await drawn.latest()
     const fv4 = sched.statuses.find((s) => s.batch_label === 'Crusher #42')!
     const name = sched.tanks.find((t) => t.id === fv4.tank_id)!.name
     // Shown in full as the name's title (minor 6).
@@ -124,9 +142,13 @@ test.describe('P2 on the Gantt: brewer2 sees the tank order', () => {
 
   test('the rows follow the Tanks list order', async ({ page }) => {
     await openGantt(page)
+    const shown = await page.locator('[data-testid^="gantt-row-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!))
     const ids = (await tanks(await apiAs('brewer2'))).filter((t) => !t.retired_at).map((t) => `gantt-row-${t.id}`)
-    const shown = await page.locator('[data-testid^="gantt-row-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))
-    expect(shown).toEqual([...ids, 'gantt-row-unassigned'])
+    // D71: in the same order, over the tanks in both: other workers add and retire
+    // [TEST-TEMP] tanks between the page's load and this read.
+    expect(shown.at(-1)).toBe('gantt-row-unassigned')
+    expect(shown.filter((r) => ids.includes(r))).toEqual(ids.filter((r) => shown.includes(r)))
+    expect(shown.filter((r) => ids.includes(r)).length).toBeGreaterThan(9)
   })
 })
 

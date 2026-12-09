@@ -2,6 +2,7 @@ import { test, expect, type APIRequestContext } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, apiAs, card, cleanupTasks, createTask, dayLabel, denverToday, getBoard, openBoard, tempTag, type ApiCard } from './taskBoardHelpers'
 import { boardManagerItems, choiceOptions } from '../settingsMenu'
+import { BREWERY_DEVICE, lockBeforeEach, unlockAfterEach } from '../workerLock'
 
 // D52 on the task boards: notes on hover (the popup shows them; a click on the
 // icon or the popup edits them), extending a series from its last occurrence,
@@ -160,6 +161,9 @@ test.describe('brewer1', () => {
 
 test.describe('breweryDevice (a shared tablet)', () => {
   test.use({ storageState: authFile('breweryDevice') })
+  // D71: the brewhouse tablet is one shared device: its tests take turns across workers (BREWERY_DEVICE).
+  lockBeforeEach(BREWERY_DEVICE)
+  unlockAfterEach(BREWERY_DEVICE)
 
   test('extend: no Extend series on the tablet', async ({ page }) => {
     const { last } = await twoWeekSeries(await apiAs('breweryMgr'), 'D52 tablet')

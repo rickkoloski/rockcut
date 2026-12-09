@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
-import { authFile } from '../../config/test-env'
-import { apiAs, succeeds } from './helpers'
-import { addDays, addProcess, batchOf, dragBy, Made, openGantt, saying, schedule, snack, stepOf, today, undo } from './schedule'
+import { authFile, personaName } from '../../config/test-env'
+import { apiAs } from './helpers'
+import { addDays, addProcess, batchOf, clearTooltips, dragBy, Made, openGantt, saying, schedule, snack, stepOf, today, undo } from './schedule'
 
 // D47 §3.9 flags and sign-off, §3.10 standalone CIPs, and two people at
 // once: P52, P55–P59, P61.
@@ -9,36 +9,41 @@ import { addDays, addProcess, batchOf, dragBy, Made, openGantt, saying, schedule
 test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1400 } })
 
 const made = new Made()
-const seedCips: number[] = []
 test.afterAll(async () => {
-  const api = await apiAs('brewer1')
-  for (const id of seedCips) await succeeds(api.delete(`/api/production/cips/${id}`), `delete seed CIP ${id}`, [404])
   await made.cleanup()
 })
 
 const ALE = '[SEED] Standard ale'
 
-test('P52: Add CIP & Sanitize, already done, on Serving 1: "Sani 0 days", the dirty flag clears; Undo puts it back', async ({ page }) => {
+test('P52: Add CIP & Sanitize, already done, on a dirty serving tank: "Sani 0 days", the dirty flag clears; Undo puts it back', async ({ page }) => {
+  // D71: a dirty [TEST-TEMP] tank of its own (was the seed's Serving 1, whose line and
+  // flag gantt.spec P49–P51 check literally at the same time).
+  const s1 = await made.tank('Serving 1', 30)
+  const marked = await (await apiAs('brewer1')).post(`/api/production/tanks/${s1.id}/condition`, { data: { state: 'dirty', marked_on: addDays(today(), -8) } })
+  expect(marked.status()).toBe(201)
   const before = await schedule()
-  const s1 = before.tanks.find((t) => t.name === 'Serving 1')!
   expect(before.statuses.find((s) => s.tank_id === s1.id)!.line).toMatch(/^Empty · dirty \d+ days · no CIP planned$/)
+  expect(before.flags.some((f) => f.kind === 'dirty_no_cip' && f.tank_id === s1.id)).toBe(true)
   await openGantt(page)
   await addProcess(page, 'cip')
   await page.getByTestId('cip-tank').click()
   await page.getByTestId(`cip-tank-${s1.id}`).click()
   await expect(page.getByTestId('cip-day')).toHaveValue(today())
   await page.getByTestId('cip-done').check()
+  // D71: this test's CIP is the one its Save made.
+  const recorded = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/production/cips')
   await page.getByTestId('cip-add-dialog').getByRole('button', { name: 'Save' }).click()
+  const res = await recorded
+  expect(res.status()).toBe(201)
+  made.cips.push(((await res.json()) as { data: { cip: { id: number } } }).data.cip.id)
   await expect(page.getByTestId('cip-add-dialog')).toBeHidden()
-  await expect(snack(page)).toHaveText('CIP & Sanitize recorded in Serving 1.')
+  await expect(snack(page)).toHaveText(`CIP & Sanitize recorded in ${s1.name}.`)
   const after = await schedule()
-  seedCips.push(...after.cips.filter((c) => c.tank_id === s1.id && !before.cips.some((b) => b.id === c.id)).map((c) => c.id))
   await expect(page.getByTestId(`gantt-status-${s1.id}`)).toHaveText('Sani 0 days')
   expect(after.flags.some((f) => f.kind === 'dirty_no_cip' && f.tank_id === s1.id)).toBe(false)
 
   await undo(page)
   await expect(page.getByTestId(`gantt-status-${s1.id}`)).toHaveText(/no CIP planned$/)
-  seedCips.splice(0)
 })
 
 test('P55–P57: sign off "No tank assigned" with a note; moving the batch reopens it; Remove sign-off', async ({ page }) => {
@@ -52,7 +57,7 @@ test('P55–P57: sign off "No tank assigned" with a note; moving the batch reope
   await expect(row).toContainText(saying`${b} has no tank and fills`)
   await row.getByTestId('flag-note').fill('Tank decided on brew morning.')
   await row.getByTestId('flag-ok').click()
-  await expect(row.getByTestId('flag-signed-by')).toHaveText(/^Signed off by Jake Brewer · .* · “Tank decided on brew morning\.”$/)
+  await expect(row.getByTestId('flag-signed-by')).toHaveText(new RegExp(`^Signed off by ${personaName('brewer1')} · .* · “Tank decided on brew morning\\.”$`))
   await page.getByTestId('flags-close').click()
   const signed = Number((chipBefore!.match(/(\d+) signed off/) ?? [0, 0])[1]) + 1
   await expect(page.getByTestId('gantt-flags')).toContainText(`${signed} signed off`)
@@ -62,9 +67,10 @@ test('P55–P57: sign off "No tank assigned" with a note; moving the batch reope
   await dragBy(page, page.getByTestId(`gantt-step-${stepOf(b, 'Brew day').id}`), 1)
   await page.getByTestId('move-apply').click()
   await expect(page.getByTestId('move-prompt')).toBeHidden()
+  await clearTooltips(page)
   await expect(page.getByTestId(`gantt-badge-${b.id}-0`)).toHaveText('!')
   await page.getByTestId('gantt-flags').click()
-  await expect(row.getByTestId('flag-was-signed')).toHaveText('Was signed off by Jake Brewer, but something changed since.')
+  await expect(row.getByTestId('flag-was-signed')).toHaveText(`Was signed off by ${personaName('brewer1')}, but something changed since.`)
 
   // P57: signed off again, then Remove sign-off: open again.
   await row.getByTestId('flag-ok').click()

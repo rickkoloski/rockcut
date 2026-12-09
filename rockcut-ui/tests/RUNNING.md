@@ -41,16 +41,51 @@ config's `dependencies` give (why each project is kept apart: `tests/impact.ts`)
 `--workers`, `--grep`, and a file or folder filter pass through to every stage; `--output <dir>` sets the
 folder the stages' outputs go under.
 
+**DEV runs use `--workers=2`** (D71 A1). `production` alone at 4 workers on DEV (2x / 2 GB) took 15.6 min
+with 4 failed and 6 flaky (2026-12-09), against 7.7 min green at 2 in the same gate's full run: DEV's one
+API machine is the limit, not the browsers. 4 workers is for local runs.
+
 | Stage | Projects | Why it waits for the stage before |
 |---|---|---|
 | 0 | `setup` | Mints the persona tokens once; runs unfiltered. |
-| 1 | lane a: `production` (1 worker); lane b: `chromium`, `idea-boards`, `owners`, `timeoff` (the run's workers minus 1, at least 1) | The two lanes run at the same time, so `production`, the longest single-worker project, starts at once. |
-| 2 | `brewery-board`, `board-replace` | After `production` (D49: production steps are Brewery board tasks) and after `chromium` (D37: Replace clears the whole beer board). |
-| 3 | `ingredients` | After `brewery-board` (D64: its specs brew batches and make board tasks). |
-| 4 | `recipes`, `d58` | After `ingredients` (D68: Brewery settings; D58, D64: the same personas' board settings and the Brewery board). |
-| 5 | `pwa-update` | Only with `PWA_UPDATE=1`; last and alone. |
+| 1 | `production` (4 workers), alone | The longest project, so it starts first. D71: alone, so nothing else's browsers slow it (layout c, below). |
+| 2 | `chromium`, `idea-boards`, `owners`, `timeoff` | They depend only on `setup`; they wait for `production` only to stay off its browsers (layout c). |
+| 3 | lane a: `brewery-board` (4 workers); lane b: `board-replace` | After `production` (D49: production steps are Brewery board tasks) and after `chromium` (D37: Replace clears the whole beer board). D71: `brewery-board` in a lane of its own, so its child's workers are its own (the index rule). |
+| 4 | `ingredients` | After `brewery-board` (D64: its specs brew batches and make board tasks). |
+| 5 | `recipes`, `d58`, `production-solo` | After `ingredients` (D68: Brewery settings; D58, D64: the same personas' board settings and the Brewery board; D71: P13 renames the shared built-in Transfer step type, so never beside `production`, `brewery-board` or `ingredients`). |
+| 6 | `brewery-solo` | Alone, after stage 5 (D71): S20/S21, S23h and S23i act on a whole shared Brewery board list (every overdue or Future task); not beside `d58`, which reads the Brewery board and the same personas. |
+| 7 | `pwa-update` | Only with `PWA_UPDATE=1`; last and alone. |
 
-The source is `STAGES` in `scripts/e2e.mjs`, whose comments carry the full why; this table is a copy to
+**Stage 1's layout (D71), `E2E_LAYOUT=a|b|c`** (default `c`, the table above):
+
+| Layout | Stage 1 |
+|---|---|
+| `c` (default) | `production` alone at 4; the other `setup`-only projects are stage 2 |
+| `a` | lane a `production` 2 workers; lane b `chromium`, `idea-boards`, `owners`, `timeoff` at the run's total minus 2 (at least 1); every later stage one lower |
+| `b` | as `a`, with lane a at 4 and lane b at 3 (7 browsers at once) |
+
+Why `c` (D71 Stop 5, full runs after a reseed each, 2026-12-08): `c` took 60.0 min and was green; `a`
+took 61.9 min with 1 failure and `b` 61.2 min with 14, nearly all timeouts from 7 browsers at once. `c`
+is the fastest, the only green one, and has no lane beside `production`. Details: the D71 COMPLETE doc.
+`E2E_LAYOUT=a` or `b` is for measuring only; leave the default for gates.
+
+**Times now (layout c, 4 workers, after a reseed):** 57.3 and 58.4 min for the whole suite (D71 U6,
+2026-12-08, 1166 passed each), against 72.5 min before D71 (`production` and `brewery-board` at one
+worker) and D70's 73.8. Per stage, about: 1 `production` 8, 2 the `setup`-only projects 9, 3
+`brewery-board` 8.5, 4 `ingredients` 23, 5 `recipes`/`d58`/`production-solo` 8.7, 6 `brewery-solo`
+0.2. `ingredients`, at one worker, is now the longest stage. The Runs table in the D71 COMPLETE doc
+has every run.
+
+**The index rule (D71):** `production` and `brewery-board` sign each worker in as its own copies of
+brewer1, brewer2 and breweryMgr, picked by `TEST_PARALLEL_INDEX`, which Playwright numbers across one
+`npx playwright test` child. So a child that runs either has at most 4 workers in all (`WORKER_COUNT`,
+`tests/config/test-env.ts`). Their lanes have fixed workers (capped by a smaller `--workers`), and the
+runner checks every child before anything runs, `--dry-run` included: a layout or `--workers` that
+would break it stops the run with the lanes over it, exit 2. `--dry-run` shows each lane's workers.
+A smaller `--workers` caps those lanes (the DEV gate's `--workers=2` runs `production` and
+`brewery-board` at 2). The copies themselves: [Worker copies](#worker-copies-d71).
+
+The source is `stagesFor()` in `scripts/e2e.mjs`, whose comments carry the full why; this table is a copy to
 read, and `playwright.config.ts` points there too. Change them together. Which files each project holds:
 [Projects](#projects).
 
@@ -62,8 +97,9 @@ problem, exit 2), then lists the whole run once (`--list --no-deps` with its fil
 **Output:**
 - `=== E2E WARNING: started 23:… ===` before stage 0: an unfiltered run started at 23:00 Denver or later
   may cross midnight, and date-dependent tests may fail (5911). It's a warning; the run goes on.
-- Each stage under `=== E2E stage <n>/<N>: … ===`; stage 1 adds a `--- E2E stage 1 lane <id>: … · workers
-  <w> ---` line per lane, and the lanes' lines interleave. Lines in parentheses are the runner's own:
+- Each stage under `=== E2E stage <n>/<N>: … ===`; a stage with lanes (stage 1 in layouts a and b, and
+  the `brewery-board` stage) adds a `--- E2E stage <n> lane <id>: … · workers <w> ---` line per lane, and
+  the lanes' lines interleave. Lines in parentheses are the runner's own:
   `(skipped: no tests match)`, `(not run: interrupted)`, `(stage <n>: --list failed, exit <n>: <error>; …
   not run)` and `(stage <n>: Playwright exit <n>, crashed: <error>)`.
 - `=== E2E SUMMARY ===`: one row per project (passed, failed, flaky, skipped, not run, minutes, note), a
@@ -212,24 +248,142 @@ playwright test`, which keeps the config's `dependencies`.
 | Project | Files | `pnpm e2e` | Notes | `npx playwright test` depends on |
 |---|---|---|---|---|
 | `setup` | `auth.setup.ts` | stage 0 | Mints persona tokens once. | (none) |
-| `chromium` | every `*.spec.ts` no other project owns (its `testIgnore` lists theirs: `task-board-*`, `beer-board-replace`, `pwa-update/`, and `regression/` `production`, `ideas`, `owners`, `d58`, `timeoff`, `ingredients`, `recipes`) | stage 1, lane b | Parallel: the run's workers minus 1 (at least 1). | `setup` |
-| `production` | `regression/production/` (D46–D50) | stage 1, lane a | One worker, in a lane of its own so it starts at once. Tanks, step types and templates are shared lists, and a reorder names every active row. | `setup` |
-| `idea-boards` | `regression/ideas/` (D53) | stage 1, lane b | One worker: the Idea Boards are shared. | `setup` |
-| `owners` | `regression/owners/` (D59 O1–O13) | stage 1, lane b | One worker. O2 puts `office1` in Owners for a while (restored in `afterEach`, D70 Stop 3), which the other files assert against, and the Owners boards are shared. | `setup` |
-| `timeoff` | `regression/timeoff/` (D44) | stage 1, lane b | One worker: badge counts are every pending request. | `setup` |
-| `brewery-board` | `task-board-*.spec.ts` (D38–D43) | stage 2 | One worker. After `production` (D49: the schedule's steps are tasks on the Brewery board). "Move all to today" moves every open past task on the one shared board, so these specs mustn't overlap. Drag specs use a tall viewport so no drag has to scroll. Their clean-up leaves linked tasks alone; those go with their batches. | `setup`, `production` |
-| `board-replace` | `regression/taproom/beer-board-replace.spec.ts` (D37 S25, S28) | stage 2 | One worker. After `chromium`: Import → Replace clears the **whole shared board**. Each test snapshots the board and restores it after. | `setup`, `chromium` |
-| `ingredients` | `regression/ingredients/` (D60–D65) | stage 3 | One worker. After `brewery-board` (D64: its specs brew batches and make Brewery board tasks). The packs/total toggle is per account on the server and the specs set brewer1's, brewer2's and breweryMgr's. Each spec makes its own `[TEST-TEMP]` products and lots; a product whose lots have movements can't be deleted through the API, so it's left inactive for the next `mix rockcut.synthetic.setup`. D62: the hop reference seed puts 27 hop products and 28 real lots (Matt's cooler) on every environment; specs make their own `[TEST-TEMP]` hops and only read the seeded ones. | `setup`, `brewery-board` |
-| `recipes` | `regression/recipes/` (D68) | stage 4 | One worker. After `ingredients`: it changes the Brewery settings that ingredients' d63-stop-3 reads. | `setup`, `ingredients` |
-| `d58` | `regression/d58/` (D58 S1–S27) | stage 4 | One worker. After `ingredients` (so after `brewery-board`): board settings are per account on the server (D58), and these specs change the same personas' boards and add a repeat task on the Brewery board. | `setup`, `ingredients` |
-| `pwa-update` | `pwa-update/` (D45 S170–S177, S189) | stage 5 | **Only with `PWA_UPDATE=1`**, so not in the default run. One worker, last and alone. Builds the app twice and serves it with `vite preview` on :4173. See below. | `setup` |
+| `chromium` | every `*.spec.ts` no other project owns (its `testIgnore` lists theirs: `task-board-*`, `beer-board-replace`, `pwa-update/`, and `regression/` `production`, `production-solo`, `brewery-solo`, `ideas`, `owners`, `d58`, `timeoff`, `ingredients`, `recipes`) | stage 2 (layouts a, b: stage 1, lane b) | Parallel, up to the stage's workers (the run's total in layout c; lane b's share in a and b). Original personas. | `setup` |
+| `production` | `regression/production/` (D46–D50) | stage 1, alone (layouts a, b: stage 1, lane a) | Parallel since D71 (2 or 4 workers by layout, at most 4): each worker as its own copies; tests read their own rows or what the page drew; the tank order takes turns (`withTankOrderLock`); P13 is in `production-solo`. First and alone, so it starts at once with no other browsers. | `setup` |
+| `idea-boards` | `regression/ideas/` (D53) | stage 2 | One worker: the Idea Boards are shared. | `setup` |
+| `owners` | `regression/owners/` (D59 O1–O13) | stage 2 | One worker. O2 puts `office1` in Owners for a while (restored in `afterEach`, D70 Stop 3), which the other files assert against, and the Owners boards are shared. | `setup` |
+| `timeoff` | `regression/timeoff/` (D44) | stage 2 | One worker: badge counts are every pending request. | `setup` |
+| `brewery-board` | `task-board-*.spec.ts` (D38–D43) | stage 3, lane a | Parallel since D71 (4 workers, or a smaller `--workers`; its own lane): each worker as its own copies; tests check their own tasks against what was there before, or what the page drew; the Daily card takes turns (`BREWERY_DAILY`, `tests/regression/workerLock.ts`); the whole-list tests (Move all to today, S23h, S23i) are in `brewery-solo`. After `production` (D49: the schedule's steps are tasks on the Brewery board). Drag specs use a tall viewport so no list ends near the screen's bottom. | `setup`, `production` |
+| `board-replace` | `regression/taproom/beer-board-replace.spec.ts` (D37 S25, S28) | stage 3, lane b | One worker. After `chromium`: Import → Replace clears the **whole shared board**. Each test snapshots the board and restores it after. | `setup`, `chromium` |
+| `ingredients` | `regression/ingredients/` (D60–D65) | stage 4 | One worker. After `brewery-board` (D64: its specs brew batches and make Brewery board tasks). The packs/total toggle is per account on the server and the specs set brewer1's, brewer2's and breweryMgr's. Each spec makes its own `[TEST-TEMP]` products and lots; a product whose lots have movements can't be deleted through the API, so it's left inactive for the next `mix rockcut.synthetic.setup`. D62: the hop reference seed puts 27 hop products and 28 real lots (Matt's cooler) on every environment; specs make their own `[TEST-TEMP]` hops and only read the seeded ones. | `setup`, `brewery-board` |
+| `production-solo` | `regression/production-solo/` (D71: P13, from `production/lists.spec`) | stage 5 | One worker, original personas. After `ingredients`: P13 renames the built-in Transfer step type, which template steps show live and batch steps copy when planned. | `setup`, `ingredients` |
+| `brewery-solo` | `regression/brewery-solo/` (D71: S20/S21 from `task-board-range`, S23h and S23i from `task-board-future`) | stage 6 | One worker, alone, after stage 5: they move every overdue task or empty the Future list on the shared Brewery board. Original personas. | `setup`, `recipes`, `d58`, `production-solo` |
+| `recipes` | `regression/recipes/` (D68) | stage 5 | One worker. After `ingredients`: it changes the Brewery settings that ingredients' d63-stop-3 reads. | `setup`, `ingredients` |
+| `d58` | `regression/d58/` (D58 S1–S27) | stage 5 | One worker. After `ingredients` (so after `brewery-board`): board settings are per account on the server (D58), and these specs change the same personas' boards and add a repeat task on the Brewery board. | `setup`, `ingredients` |
+| `pwa-update` | `pwa-update/` (D45 S170–S177, S189) | stage 7 | **Only with `PWA_UPDATE=1`**, so not in the default run. One worker, last and alone. Builds the app twice and serves it with `vite preview` on :4173. See below. | `setup` |
+
+### Worker copies (D71)
+
+`production` and `brewery-board` run at up to 4 workers. Each worker signs in as **its own copies** of
+the three people those specs change per-person settings for (Gantt view and Show planned batches, board
+settings, the packs/total toggle, and so on), so two workers never share them:
+
+- **The 12 copies:** `brewer1`, `brewer2` and `breweryMgr` × W1–W4: keys `brewer1W1` … `breweryMgrW4`,
+  email `<local>.w<n>@rockcut-test.com` (`brewer1.w1@rockcut-test.com`), name `<name> W<n>` ("Jake
+  Brewer W1"), the original's memberships, **not schedulable**, no staff codes. The seed makes them
+  (`worker_copies/0` in `rockcut_api/lib/rockcut_api/seeds/synthetic.ex`) and `setup` mints their tokens
+  with everyone else's; `tests/config/test-env.ts` mirrors the list (`WORKER_COPY_OF`, `WORKER_COUNT`) and
+  `auth.setup.ts` checks the mint returned exactly the suite's active personas.
+- **Who copies:** a spec copies when its file matches `COPYING_PROJECTS` in `test-env.ts` (the same
+  patterns are those two projects' `testMatch`). Every other project, `production-solo` and
+  `brewery-solo` included, uses the originals, as does anything outside a spec.
+- **Which copy:** `authFile(key)` (and so `test.use({ storageState: authFile('brewer1') })` and every
+  `apiAs`) goes through `resolvePersona()`: in a copying spec `brewer1`, `brewer2` and `breweryMgr`
+  become `<key>W<TEST_PARALLEL_INDEX + 1>`; other keys stay. An index of 4 or more throws (the index
+  rule above). Specs always pass the original's key and never name a W key.
+- **Where they don't show:** anything built from `/api/roster` (`Accounts.list_roster`, which keeps
+  `schedulable` people only): the roster, View Schedule, the Scheduler (rows and Add shift's Assignee),
+  the task boards' assignee picker, and the time off, availability and Send pickers. Like `hidden`.
+- **Where they do show** (ordinary users, spec §2.5; Matt kept it so, 2026-12-08): every list built from
+  department membership or active users. Users & Roles; the Gantt step dialog's "Assigned to" and
+  "Assign to…" (`Production.Schedule.brewers/0`, the Brewery's active people); the Idea Board people
+  pickers (`IdeaBoards.People.pickable/1`, Company and department boards); channel members and notice
+  recipients (`Messaging.recipients/1`: All-staff and the Brewery channel); and, the `breweryMgr` copies
+  only, the Managers audience (`Authz.managers_audience_query/0`) and the time-off reviewers for Brewery
+  members (`Authz.time_off_reviewers_query/1`). They are in the database whoever signs in, so this holds
+  in every project, the solo ones and `chromium` included.
+- **The rule for tests:** a test that counts or lists people in one of those lists must expect the
+  copies: filter them with `isWorkerCopy()` before counting, or count them in. Moving it to a solo
+  project doesn't help (it changes who signs in, not who exists). The production specs depend on this:
+  P41–P44 pick `personaName('brewer2')` (a copy) in "Assigned to".
+
+Helpers (`tests/config/test-env.ts` unless named), and when to use which:
+
+| Helper | Gives | Use it for |
+|---|---|---|
+| `personaName(key)`, `personaInitials(key)`, `personaEmail(key)` | the person the spec acts as: "Jake Brewer W1", `JW` in a copying spec; "Jake Brewer", `JB` elsewhere | anything the page shows about the signed-in person or someone the spec acted as (headers, chips, History, sign-offs, menus) |
+| `originalName(key)`, `originalInitials(key)`; `originalId(key)` (`regression/brewery/taskBoardHelpers.ts`) | always the original | the task boards' assignee picker (it lists the roster, which leaves the copies out; Matt's choice A), and the seed's own rows (`production/gantt.spec.ts`'s `· JB` step) |
+| `apiAs(key)` / `apiAsOriginal(key)` (`regression/scheduler/helpers.ts`) | an API context as the copy / as the original | `apiAsOriginal` to put back what the seed's own person did, or to act as the person a test picked from the roster |
+| `authFile(key)` / `authFileOf(key)` | the resolved / the exact storageState | `authFileOf` only when a page must be the original's (S7's My tasks) |
+| `isWorkerCopy(nameOrEmail)` | whether a name or email is a copy's | filtering copies out of people lists; a bare `" W"` would also match "Riley Wort" |
+
+Text matches on a name use `exact: true`: "Riley Wort" is a prefix of "Riley Wort W1".
+
+#### Adding a copy / changing the worker count (D71)
+
+**Copying another persona** (say `brewer3`):
+
+1. Add its key to `@worker_copy_of` in `rockcut_api/lib/rockcut_api/seeds/synthetic.ex` **and** to
+   `WORKER_COPY_OF` in `tests/config/test-env.ts`, in the same commit: `auth.setup.ts` fails the run if
+   the minted personas and `test-env.ts`'s list differ.
+2. Add the copies to rule 1 of `docs/process/test-credentials-policy.md` (an agent acts only as a listed
+   persona), and update the copy counts in `test/rockcut_api/seeds/synthetic_test.exs`.
+3. Reseed (`cd rockcut_api && mix rockcut.synthetic.setup`; DEV: `RockcutApi.Release.seed_synthetic()`,
+   ask the lead), then a fresh mint: run `setup` again (`pnpm e2e` stage 0 does), so
+   `tests/.playwright-auth/` has the new copies' files.
+4. Check the new copies against "Where they do show" above: a spec that counts people there must expect
+   them.
+
+**Changing the worker count** (`WORKER_COUNT`, now 4): all of the above (every copied persona gains or
+loses copies), plus, together:
+
+- `@worker_count` in `seeds/synthetic.ex` and `WORKER_COUNT` in `test-env.ts`;
+- `isWorkerCopy()`'s patterns (`/ W[1-4]$/`, `/\.w[1-4]@…/`) and `WorkerCopyKey`'s `1 | 2 | 3 | 4` in
+  `test-env.ts`;
+- the runner's fixed lanes in `scripts/e2e.mjs` (`stagesFor()`: `production` `workers: 4` in layouts b
+  and c, `brewery-board` `workers: 4` in stage 3). The runner's check (`checkIndexRule`) reads
+  `WORKER_COUNT`, so it follows on its own;
+- the "4 workers" in this file, COVERAGE.md and the copies' count in the credentials policy.
+
+### Writing a test for a copying project (D71)
+
+Other workers' tests run beside yours on the same tanks, batches, templates, step types and Brewery
+board. What D71 Stops 3 and 5 settled (the cases: the D71 COMPLETE doc):
+
+- **Own rows or own tags.** Make what you check (`[TEST-TEMP]`, `tempTag()`, `Made` in
+  `production/schedule.ts`) and find it by id, or by the response of the call that made it (Duplicate,
+  Add CIP); never "the first row not in a set read before". Clean up by id or by your own tags
+  (`cleanupTasks` deletes only this worker's `tempTag`s), never every `[TEST-TEMP]` row.
+- **A setting that changes the board's range** (span, first day, Next): the board keeps drawing the range
+  it has until the new one's tasks arrive, which took 6.5–7 s on DEV (D71 DEV fix 1, S138). Wait for the
+  page to have that range (`boardRanges(page).loaded(board, from, days)` in
+  `tasks/task-board-follow-ups.spec.ts`) before checking days, not an expect's 5 s.
+- **Compare with what the page drew**, not a later API read another worker can change in between:
+  `pageSchedules(page).latest()` (`production/schedule.ts`) and `pageBoards(page).latest()`
+  (`brewery/taskBoardHelpers.ts`), set up before the page loads.
+- **Positions over a shared list** are relative: "after every row that was there before" (a new tank, a
+  Future card), or next to its neighbours at the time, never `last()`, an index or a count of the whole
+  list.
+- **P- and X-numbers are loose** in labels and linked-task titles (`labelSource`, `looseTitle`,
+  `looseTitleIn`): another worker's planned batch renumbers them. The brand, the letter, a part's `.n`
+  and a brewed `#40` stay exact.
+- **Take a lock** (`tests/regression/workerLock.ts`) only for something a test must check or change
+  whole and can't own: the tank order (`withTankOrderLock`, `production/helpers.ts`), the Brewery Daily
+  card (`BREWERY_DAILY`), the brewhouse tablet's staff-code window and limiter (`BREWERY_DEVICE`). Per
+  test `lockBeforeEach` / `unlockAfterEach` (registered after the restores), a serial group
+  `lockBeforeAll` / `unlockAfterAll`, one block `withWorkerLock`. Waiting doesn't count against the
+  test's timeout. Add the spec to `SHARED_STATE` in `tests/impact.ts` as `lock`.
+- **After a dialog closes over the Gantt**, call `clearTooltips(page)` (`production/schedule.ts`) before
+  the next chart click or dialog button: the pointer is left over the chart, and another worker's bar
+  tooltip sits above dialogs.
+- **Per-person settings the test changes** are the copy's: put them back (`resetBoardSettingsAroundEach()`,
+  `regression/boardSettings.ts`; `resetGanttViewAfter`, `production/d56.ts`), as the next test in this
+  worker starts from them.
+- **Whole-list tests go to a solo project:** a test that must act on or count a whole shared list (Move
+  all to today, an empty Future list, renaming a built-in step type) goes to `regression/brewery-solo/`
+  or `regression/production-solo/` (one worker, originals, a stage of its own), not behind a lock.
+- **No retries or waits as fixes:** find the cause in the trace. To check a change, run the project at 4
+  workers after a reseed (`npx playwright test --project=<name> --no-deps --workers=4`, a few
+  times with `--repeat-each=2`).
 
 **Running one project with `npx playwright test`.** The config keeps its `dependencies`, so a plain
-`npx playwright test` still runs the old chained way:
+`npx playwright test` still runs the old chained way. Anything that runs `production` or
+`brewery-board` takes `--workers=4` (or fewer): plain `npx` isn't checked like `pnpm e2e`, its default is
+half the cores, and a worker index of 4 or more has no copy, so its tests fail at load (D71):
 
 ```bash
-npx playwright test                    # local (default)
-E2E_TARGET=dev npx playwright test     # DEV (needs `fly` logged in)
+npx playwright test --workers=4                    # local (default)
+E2E_TARGET=dev npx playwright test --workers=2     # DEV (needs `fly` logged in); 2 on DEV, see above
 npx playwright test tests/smoke/roles.spec.ts
 ```
 
@@ -241,7 +395,7 @@ the suite:
 ```bash
 npx playwright test tests/regression/taproom --project=chromium   # the folder, without Replace
 npx playwright test --project=board-replace --no-deps              # Replace only (auth files must exist)
-npx playwright test --project=brewery-board --no-deps              # the board specs without production first
+npx playwright test --project=brewery-board --no-deps --workers=4  # the board specs without production first
 ```
 
 Never run `beer-board-replace.spec.ts` alongside other specs: anything they
@@ -260,7 +414,7 @@ rollout) also builds the last release before D45 (`OLD_RELEASE` in
 starts and stops the preview server itself; :4173 must be free.
 
 ```bash
-PWA_UPDATE=1 pnpm e2e tests/pwa-update                    # setup, then stage 5; about 2 minutes
+PWA_UPDATE=1 pnpm e2e tests/pwa-update                    # setup, then stage 7; about 2 minutes
 PWA_UPDATE=1 npx playwright test --project=pwa-update   # the same, without the runner
 ```
 
@@ -269,8 +423,8 @@ D70 Stop 4) and for the once-a-day check. The S177 "Acting as" test adds
 one `[TEST-TEMP]` task to the Brewery board and removes it, so don't run it
 beside the `brewery-board` project.
 
-`tests/auth.setup.ts` mints a token for every active persona in one call and
-writes `tests/.playwright-auth/<persona>.json`.
+`tests/auth.setup.ts` mints a token for every active persona in one call (the
+12 worker copies included) and writes `tests/.playwright-auth/<persona>.json`.
 The mint also clears every synthetic account's task board settings (D58:
 they're on the server, so they'd carry over from the last run); a spec that
 changes them calls `resetBoardSettingsAroundEach()` (`regression/boardSettings.ts`). Specs switch user with
@@ -289,6 +443,8 @@ and pass them in: `E2E_TOKENS_JSON='{"owner":{"email":"…","token":"…"},…}'
 3. Switch persona = repeat with another key. Tokens last 8 hours.
 
 Persona keys and what each one tests: `tests/config/test-env.ts` and the D30 spec.
+Act as a named persona only: the D71 worker copies (`brewer1W1` …) are for the Playwright harness
+(`docs/process/test-credentials-policy.md`).
 
 ## Reset
 

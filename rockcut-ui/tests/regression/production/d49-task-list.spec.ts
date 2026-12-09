@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaName } from '../../config/test-env'
 import { apiAs, templates } from './helpers'
 import { addDays, batchOf, Made, openGantt, saying, schedule, snack, stepOf, today, type SBatch, type SStep } from './schedule'
 
@@ -62,7 +62,7 @@ test('P102: the Task list: Late and Today; check off, who has it, and the title 
   await page.reload()
   await page.getByTestId('gantt-task-list').click()
   await expect(panel.getByTestId(`task-list-check-${fdhTask}`)).toBeChecked()
-  await expect(panel.getByTestId(`task-list-assignee-${pdhTask}`)).toHaveText('Riley Wort')
+  await expect(panel.getByTestId(`task-list-assignee-${pdhTask}`)).toHaveText(personaName('brewer2'))
 
   // D52: the panel sits over the chart (not the whole page), its title bar level with the date header.
   const chart = (await page.getByTestId('gantt').boundingBox())!

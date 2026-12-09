@@ -177,6 +177,22 @@ export const ENTRIES: Entry[] = [
     source: 'D58 (playwright.config.ts, RUNNING.md)',
   },
   {
+    id: 'brewery-solo-with-brewery-board',
+    kind: 'coupling',
+    when: { projects: ['brewery-board'] },
+    run: { projects: ['brewery-solo'] },
+    why: "brewery-solo's S20/S21, S23h and S23i (moved from task-board-range and -future) act on a whole shared Brewery board list (every overdue or Future task); they run alone in stage 6 and go with any brewery-board run",
+    source: 'D71 Stop 5 (lead)',
+  },
+  {
+    id: 'production-solo-with-production',
+    kind: 'coupling',
+    when: { projects: ['production'] },
+    run: { projects: ['production-solo'] },
+    why: "production-solo's P13 (moved from production/lists.spec) renames the shared built-in Transfer step type; it runs in stage 5 (not beside production), and goes with any production run",
+    source: 'D71 Stop 3 (lead)',
+  },
+  {
     id: 'recipes-change-brewery-settings',
     kind: 'coupling',
     when: { projects: ['recipes'] },
@@ -256,8 +272,8 @@ export const ENTRIES: Entry[] = [
       ],
     },
     run: { projects: ['production'], specs: [`${T}/devices/brewhouse_show_planned.spec.ts`] },
-    why: 'the production schedule and setup; tanks, phases, step types and templates are shared lists and a reorder names every active row (one worker)',
-    source: 'D46–D50 (playwright.config.ts production comment)',
+    why: 'the production schedule and setup; tanks, phases, step types and templates are shared lists and a reorder names every active row (D71: parallel, each worker as its own copies; tests read their own rows; the tank order under withTankOrderLock; P13 in production-solo)',
+    source: 'D46–D50 (playwright.config.ts production comment); D71 Stop 5',
   },
   {
     id: 'area-task-boards',
@@ -266,8 +282,8 @@ export const ENTRIES: Entry[] = [
       paths: [...TASK_BOARD_CODE, `${UI}/pages/brewery/{BreweryDashboard,TodaysTasksCard}.tsx`],
     },
     run: { projects: ['brewery-board'] },
-    why: 'department task boards; "Move all to today" moves every open past task on the one shared board',
-    source: 'D38–D42, D53 (playwright.config.ts brewery-board comment)',
+    why: 'department task boards, one shared board each (D71: parallel, each worker as its own copies; "Move all to today" and the other whole-list tests in brewery-solo, coupled; the Daily card under BREWERY_DAILY)',
+    source: 'D38–D42, D53 (playwright.config.ts brewery-board comment); D71 Stop 5',
   },
   {
     id: 'area-idea-boards',
@@ -464,14 +480,14 @@ export const ENTRIES: Entry[] = [
 export const KNOWN_FLAKES: Flake[] = [
   {
     spec: `${T}/brewery/task-board-phone.spec.ts`,
-    line: 546,
+    line: 573,
     dependsOn: 'touch drag',
     source: 'D68 local final run; 5911; fails every time on DEV with planned batches on today (DEV 2026-12-06); D71',
     note: "S73's touch-drag timing (passed alone). Not D64's S73 failure: that was a real regression ([SEED] yeast tasks on the board, fix 70b8944)",
   },
   {
     spec: `${T}/tasks/task-board-follow-ups.spec.ts`,
-    line: 119,
+    line: 153,
     dependsOn: 'DEV load',
     source: '5911 (D61, D65, D68 DEV runs)',
     note: 'S123: failed on DEV, passed on rerun',
@@ -532,7 +548,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/production/steps.spec.ts`,
-    line: 50,
+    line: 52,
     dependsOn: 'DEV load',
     source: 'D63 DEV run',
     note: "P26: 5 of 5 rested; its wait fixed in D68 Stop 0",
@@ -588,7 +604,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/production/d49-undo-retry.spec.ts`,
-    line: 33,
+    line: 34,
     dependsOn: 'DEV load',
     source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
     note: 'BB1: failed twice; 2–5 s API writes, 23 s before the Gantt opened, then the 30 s timeout; the 422 un-check was the cleanup running beside the timed-out test, not the test\'s own un-check (200). Passed in run 2',
@@ -690,9 +706,10 @@ export type SharedState = {
   spec: string
   /**
    * b: put back per test; c: a serial group; expires: not put back, it runs out by itself;
-   * reads: changes nothing, but reads a value other workers' tests change (D70 Stop 5).
+   * reads: changes nothing, but reads a value other workers' tests change (D70 Stop 5);
+   * lock: takes turns with the other specs that change it, across workers (D71 Stop 3).
    */
-  outcome: 'b' | 'c' | 'expires' | 'reads'
+  outcome: 'b' | 'c' | 'expires' | 'reads' | 'lock'
   dependsOn: 'shared data' | 'order'
   /** What the spec changes. */
   what: string
@@ -722,17 +739,9 @@ export const SHARED_STATE: SharedState[] = [
     spec: `${T}/brewery/task-board-hide-shifts.spec.ts`,
     outcome: 'b',
     dependsOn: 'shared data',
-    what: "Hide shifts in brewer1's and the Taproom tablet's board settings",
+    what: "Hide shifts in the Taproom tablet's board settings (brewer1's is the worker's own copy since D71)",
     restore: 'resetBoardSettingsAroundEach()',
-    source: 'D45, D58',
-  },
-  {
-    spec: `${T}/tasks/task-board-linked.spec.ts`,
-    outcome: 'b',
-    dependsOn: 'shared data',
-    what: "brewer1's Show planned batches",
-    restore: 'afterEach puts it back on',
-    source: 'D49',
+    source: 'D45, D58; D71 Stop 3',
   },
   {
     spec: `${T}/recipes/brands-settings.spec.ts`,
@@ -778,9 +787,9 @@ export const SHARED_STATE: SharedState[] = [
     spec: `${T}/ui/task-board-ui.spec.ts`,
     outcome: 'c',
     dependsOn: 'shared data',
-    what: "the Daily card's ticks today and yesterday; breweryMgr's color mode",
-    restore: 'serial group; afterEach and afterAll put them back',
-    source: 'D43',
+    what: "the Daily card's ticks today and yesterday (breweryMgr's color mode is the worker's own copy's since D71)",
+    restore: "serial group holding BREWERY_DAILY (workerLock.ts) from its beforeAll to its afterAll; afterEach and afterAll put them back (the seed's ticks as the original people, apiAsOriginal)",
+    source: 'D43; D71 Stop 3, Stop 5',
   },
   {
     spec: `${T}/ui/theme.spec.ts`,
@@ -798,29 +807,92 @@ export const SHARED_STATE: SharedState[] = [
     restore: 'none: no API resets it; the count runs out after 10 minutes',
     source: 'D37; D70 Stop 3 and 4',
   },
+  // D71 Stop 3 resolved and removed: d49-task-list (brewer1's Show planned batches: the worker's
+  // copy), task-board-linked (the same), batches P36–P39 (the suggestion against the check-off
+  // preview the prompt used), d49-pencilled P131 (the chip against the schedule the page drew).
   {
-    spec: `${T}/production/d49-task-list.spec.ts`,
-    outcome: 'b',
-    dependsOn: 'shared data',
-    what: "\"the Task list follows Show planned batches\" turns brewer1's Show planned batches off: another worker's brewer1 test sees no planned-batch tasks meanwhile",
-    restore: "the test's finally turns it back on",
-    source: 'D49; #6262 Part E',
+    spec: `${T}/production/tanks.spec.ts`,
+    outcome: 'lock',
+    dependsOn: 'order',
+    what: 'P2 reorders the active tanks (a reorder saves the whole list, so two at once undo each other); its tank is first until it retires it',
+    restore: "withTankOrderLock() with followups-4650 item 10; the test retires its tank inside the lock (no order snapshot put back: it moves only its own tank). A save refused as stale (invalid_order) is retried from a fresh page",
+    source: 'D71 Stop 3',
+  },
+  {
+    spec: `${T}/production/followups-4650.spec.ts`,
+    outcome: 'lock',
+    dependsOn: 'order',
+    what: 'item 10 moves its tank up one with the keyboard (a reorder saves the whole list)',
+    restore: 'withTankOrderLock() with tanks.spec P2; retires its tank inside the lock; a stale save is retried',
+    source: 'D71 Stop 3',
   },
   {
     spec: `${T}/production/batches.spec.ts`,
-    outcome: 'reads',
-    dependsOn: 'shared data',
-    what: "P36–P39: the brew-day number suggestion is the API's next_batch_number, over every batch; another worker's brew day (yeast.ts brews plain numbers) changes it. The check takes the value read just before or just after (D70 Stop 5), so two changes in that window still fail it",
-    restore: 'nothing to put back',
-    source: '#6262 Part E; D70 Stop 5',
+    outcome: 'lock',
+    dependsOn: 'order',
+    what: "P32 puts its two tanks at the top of the order (tanksFirst) so a mid-drag refetch can change no row above its target (other workers' rows above slid it from under the pointer: probes 1 and 2)",
+    restore: 'withTankOrderLock() with tanks.spec P2 and followups-4650 item 10; retires both tanks (and its batch) inside the lock, which leaves the order as before',
+    source: 'D71 Stop 3 (probe 2)',
   },
-  {
-    spec: `${T}/production/d49-pencilled.spec.ts`,
-    outcome: 'reads',
+  // D71 Stop 5: the Brewery board's Daily card (items, order, the 12-item cap, each day's ticks)
+  // is one per board; these change it or count it, and take turns across workers.
+  ...[
+    ['brewery/task-board-daily.spec.ts', 'every test: ticks today and past days, counts the card', 'lockBeforeEach / unlockAfterEach (after the restores)'],
+    ['brewery/task-board-daily-items.spec.ts', 'every test: adds, reorders, renames, retires Daily items (up to the 12-item cap)', 'lockBeforeEach / unlockAfterEach (after the restores)'],
+    ['tasks/task-board-follow-ups.spec.ts', 'the breweryMgr describe (S127, S128, S133, …): Daily items, the cap', 'lockBeforeEach / unlockAfterEach in the describe'],
+    ['brewery/task-board-history.spec.ts', "S10: a Daily tick and untick, and the newest Daily History entries", 'withWorkerLock'],
+    ['tasks/task-board-tablets.spec.ts', 'S43: ticks Temps and Pressures on the brewhouse tablet', 'withWorkerLock'],
+    ['tasks/task-board-dashboard.spec.ts', "S50: the Today's tasks card's Daily count", 'withWorkerLock'],
+  ].map(([spec, what, how]): SharedState => ({
+    spec: `${T}/${spec}`,
+    outcome: 'lock',
     dependsOn: 'shared data',
-    what: "P131: the Flags chip's count against the API's count of every un-muted flag; another worker's batch adds or removes flags between the page's fetch and the spec's read (D70 Stop 5 collision check failed it)",
-    restore: 'nothing to put back',
-    source: 'D70 Stop 5',
+    what,
+    restore: `BREWERY_DAILY (tests/regression/workerLock.ts), ${how}; each test puts its own changes back`,
+    source: 'D71 Stop 5',
+  })),
+  // D71 Stop 5 (probe 1): the brewhouse tablet is one shared device (its staff-code acting window
+  // and its wrong-code limit); its tests take turns across workers.
+  ...[
+    ['brewery/task-board-d52.spec.ts', "the 'breweryDevice (a shared tablet)' describe"],
+    ['brewery/task-board-multi-assignee.spec.ts', "the 'the brewhouse tablet' describe (S222, a staff code)"],
+    ['tasks/task-board-d64-harvest.spec.ts', "the 'the brewhouse device' describe (staff codes, a refused code)"],
+    ['tasks/task-board-linked.spec.ts', "the 'the brewhouse tablet' describe (a staff code)"],
+    ['tasks/task-board-tablets.spec.ts', 'the brewhouse tablet describes: staff codes, the acting window, wrong codes (S45, S46)'],
+  ].map(([spec, what]): SharedState => ({
+    spec: `${T}/${spec}`,
+    outcome: 'lock',
+    dependsOn: 'shared data',
+    what,
+    restore: 'BREWERY_DEVICE (tests/regression/workerLock.ts), lockBeforeEach / unlockAfterEach in the describe',
+    source: 'D71 Stop 5 (probe 1)',
+  })),
+  // D71 Stop 5 (probe 6): a persona that isn't copied per worker (owner, floater, bartender1, …) has
+  // one set of board settings in every worker; resetBoardSettingsAroundEach holds them under a lock
+  // keyed by the account's token from its beforeEach reset to its afterEach reset.
+  ...[
+    'tasks/task-board-departments.spec.ts',
+    'tasks/task-board-follow-ups.spec.ts',
+    'brewery/task-board-multi-assignee.spec.ts',
+    'brewery/task-board-tasks.spec.ts',
+    'brewery/task-board-phone.spec.ts',
+    'brewery/task-board-range.spec.ts',
+    'brewery/task-board-hide-shifts.spec.ts',
+  ].map((spec): SharedState => ({
+    spec: `${T}/${spec}`,
+    outcome: 'lock',
+    dependsOn: 'shared data',
+    what: "the signed-in persona's board settings (S119 at phone width: owner's One day reset by S118's beforeEach in another worker)",
+    restore: 'resetBoardSettingsAroundEach (tests/regression/boardSettings.ts): board-settings-<token hash> lock from its beforeEach to its afterEach, defaults put back at both ends',
+    source: 'D71 Stop 5 (probe 6)',
+  })),
+  {
+    spec: `${T}/brewery-solo/unfinished-and-future.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: 'S20/S21 move every overdue task to today; S23h moves every overdue task away; S23i moves every Future task away',
+    restore: 'afterEach (and the S20 describe) moves them back; runs alone: project brewery-solo, one worker, runner stage 6 (lead)',
+    source: 'D71 Stop 5',
   },
 ]
 

@@ -1,7 +1,8 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import { authFile, type PersonaKey } from '../../config/test-env'
-import { addDays, apiAs, cleanupTasks, completeTask, createTask, dailyCard, denverToday, denverUtc, openBoard, removeTick, setBoardCheck, tempTag, userId } from '../brewery/taskBoardHelpers'
+import { addDays, apiAs, apiAsOriginal, cleanupTasks, completeTask, createTask, dailyCard, denverToday, denverUtc, openBoard, removeTick, setBoardCheck, tempTag, userId } from '../brewery/taskBoardHelpers'
 import { contrastOf } from './contrast'
+import { BREWERY_DAILY, lockBeforeAll, unlockAfterAll } from '../workerLock'
 
 // D43 §1.3, §1.11, §1.14: board layers (S151), the finished Daily card
 // (S163, S164) and the day header in time order (S167, S168). Named
@@ -94,17 +95,24 @@ async function ticked(api: APIRequestContext, date: string): Promise<Saved> {
 }
 
 // Re-tick as the person who had ticked it (the seed's are breweryMgr's), so "who" stays the same.
+// D71: the seed's people themselves, not this worker's copies of them.
 const TICKERS: Record<string, PersonaKey> = { 'Morgan Mash': 'breweryMgr', 'Jake Brewer': 'brewer1', 'Riley Wort': 'brewer2' }
 
 async function restore(date: string, saved: Saved) {
   const api = await apiAs('brewer1')
   for (const id of saved.all) await removeTick(api, date, id)
-  for (const t of saved.ticked) await tick(await apiAs(TICKERS[t.by ?? ''] ?? 'brewer1'), date, t.id)
+  for (const t of saved.ticked) {
+    const who = TICKERS[t.by ?? '']
+    await tick(await (who ? apiAsOriginal(who) : apiAs('brewer1')), date, t.id)
+  }
 }
 
 test.describe('the Daily card (brewer1)', () => {
   test.use({ storageState: authFile('brewer1') })
   test.describe.configure({ mode: 'serial' })
+  // D71: the Daily card is one per board and shared: this serial group holds BREWERY_DAILY
+  // from its first test to its afterAll restore.
+  lockBeforeAll(BREWERY_DAILY)
 
   const today = denverToday()
   const yesterday = addDays(today, -1)
@@ -115,6 +123,7 @@ test.describe('the Daily card (brewer1)', () => {
     if (savedToday) await restore(today, savedToday)
     if (savedYesterday) await restore(yesterday, savedYesterday)
   })
+  unlockAfterAll(BREWERY_DAILY)
 
   test('S163: tick every item: open, struck and dimmed; after reload closed, struck and dimmed', async ({ page }) => {
     const api = await apiAs('brewer1')

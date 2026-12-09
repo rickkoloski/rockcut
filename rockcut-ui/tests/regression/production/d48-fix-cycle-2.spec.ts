@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, dragToLane, Made, openGantt, saying, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, dragToLane, Made, openGantt, saying, snack, stepOf, today, type SBatch } from './schedule'
 import { dayLabel } from '../../../src/lib/gantt'
 
 // D48 DEV gate fix cycle 2 (lead decisions 3): no transfer into the tank the
@@ -20,6 +20,7 @@ test.afterEach(() => made.cleanup())
 const tag = () => `T${Date.now().toString(36).slice(-5)}`
 
 async function openBatch(page: Page, b: SBatch, vessel = 0) {
+  await clearTooltips(page) // D71: no other worker's bar tooltip over the bar
   await page.getByTestId(`gantt-bar-${b.id}-${vessel}`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
 }

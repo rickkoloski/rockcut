@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, addProcess, batchOf, dragToLane, Made, openGantt, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, chipCount, clearTooltips, dragToLane, Made, openGantt, pageSchedules, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 import { Setup } from './d56'
 
 // D49 §3.12b Pencilled batches: P130–P134 on the Gantt. The rules in full
@@ -71,6 +71,7 @@ test('P130: Plan batch → Pencil in, Unassigned: an X-number, faded and labeled
   expect(Number(await bar.evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(0.5)
   expect((await flagsOf(b.id)).map((f) => f.kind)).not.toContain('no_tank')
 
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await expect(page.getByTestId('batch-dialog-title')).toHaveText(said`${b}`)
   await expect(page.getByTestId('batch-dialog-sub')).toContainText('pencilled in')
@@ -84,6 +85,7 @@ test('P131, P132: dragged into a tank over a scheduled batch: a muted overlap, n
   const brand = await made.brand('Galactic')
   const sched = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 3), tank_ids: [fv6.id] })
   const x = await pencilled('Oktoberfest', 6)
+  const drawn = pageSchedules(page)
   await openGantt(page)
 
   // P131: into FV6 over Galactic: it moves.
@@ -97,8 +99,11 @@ test('P131, P132: dragged into a tank over a scheduled batch: a muted overlap, n
   expect(mine.every((f) => f.muted)).toBe(true)
   // The scheduled batch keeps its own, open.
   expect((await flagsOf(sched.id)).find((f) => f.kind === 'tank_overlap')?.muted).toBe(false)
-  const counted = (await schedule()).flags.filter((f) => !(f as unknown as { muted: boolean }).muted).length
-  await expect(page.getByTestId('gantt-flags')).toHaveText(new RegExp(`^${counted} flags?( ·|$)`))
+  // D71: the chip against the schedule the page drew it from (other workers' flags come and go).
+  await expect(async () => {
+    const counted = chipCount(await drawn.latest())
+    await expect(page.getByTestId('gantt-flags')).toHaveText(new RegExp(`^${counted} flags?( ·|$)`), { timeout: 1_000 })
+  }).toPass()
   await expect(page.getByTestId(`gantt-badge-${x.id}-0`)).toHaveCount(0)
 
   await page.getByTestId('gantt-flags').click()
@@ -109,6 +114,7 @@ test('P131, P132: dragged into a tank over a scheduled batch: a muted overlap, n
   await page.getByTestId('flags-close').click()
 
   // P132: Schedule this batch: a P-number, drawn normally, flags open.
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${x.id}-0`).click()
   await page.getByTestId('batch-schedule').click()
   await expect(snack(page)).toContainText('is scheduled.')
@@ -157,6 +163,7 @@ test('P133: a scheduled planned batch → Pencil in: back to an X-number; refuse
   const done = await (await apiAs('brewer1')).post(`${P}/steps/${stepOf(planned, prep.name).id}/complete`, { data: { done_on: today(), answer: 'move_only' } })
   expect(done.status(), await done.text()).toBe(200)
   await page.reload()
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${planned.id}-0`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
   await expect(page.getByTestId('batch-pencil')).toHaveCount(0)

@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { withWorkerLock } from '../workerLock'
 import { addDays, apiAs, denverToday, tempTag } from '../scheduler/helpers'
 
 // Shared helpers for the D46 production setup specs. Every row a spec makes
@@ -62,14 +63,65 @@ export async function addOutage(tankId: number, starts_on: string, ends_on: stri
   return ok<{ id: number }>(await (await apiAs('brewer1')).post(`${P}/tanks/${tankId}/outages`, { data: { starts_on, ends_on, reason } }), 201)
 }
 
+/**
+ * D71: the tests that reorder tanks (tanks.spec P2, followups-4650 item 10,
+ * batches P32) take turns, across workers. A reorder saves the page's whole
+ * list, so two at once would undo each other's move (`withWorkerLock`).
+ */
+export const withTankOrderLock = <T>(fn: () => Promise<T>): Promise<T> => withWorkerLock('tank-order', fn)
+
+/**
+ * D71: `act` loads the Tanks page and reorders on it. The API takes a new
+ * order only as exactly the active tanks (`invalid_order` otherwise), and other
+ * workers add and retire `[TEST-TEMP]` tanks meanwhile, so a save refused that
+ * way is tried again from a fresh page (up to 5 times). Any other answer fails.
+ */
+export async function tankReorder(page: Page, act: () => Promise<void>): Promise<{ sent: number[]; saved: number[] }> {
+  for (let attempt = 1; ; attempt++) {
+    const saved = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/tanks/reorder'))
+    await act()
+    const res = await saved
+    if (res.ok()) {
+      const active = ((await res.json()).data as { id: number; retired_at: string | null }[]).filter((t) => !t.retired_at)
+      return { sent: (res.request().postDataJSON() as { ids: number[] }).ids, saved: active.map((t) => t.id) }
+    }
+    const stale = res.status() === 422 && (await res.json()).error === 'invalid_order'
+    expect(stale && attempt < 5, `reorder returned ${res.status()}`).toBe(true)
+  }
+}
+
+/**
+ * D71: put `ids` (a spec's own tanks) at the top of the active order, the rest
+ * after them as they are. Call inside `withTankOrderLock`. Another worker can
+ * add or retire a tank between the read and the reorder (`invalid_order`):
+ * read again and retry.
+ */
+export async function tanksFirst(ids: number[]) {
+  const api = await apiAs('brewer1')
+  for (let attempt = 1; ; attempt++) {
+    const active = await activeTankIds()
+    const res = await api.post(`${P}/tanks/reorder`, { data: { ids: [...ids, ...active.filter((id) => !ids.includes(id))] } })
+    if (res.ok()) return
+    if (attempt < 5 && res.status() === 422 && (await res.json()).error === 'invalid_order') continue
+    throw new Error(`tanksFirst returned ${res.status()} ${await res.text()}`)
+  }
+}
+
 /** Retire tanks a spec made (and put the active order back if given). */
 export async function retireTanks(ids: number[], order?: number[]) {
   const api = await apiAs('brewer1')
   for (const id of ids) await succeeds(api.delete(`${P}/tanks/${id}`), `retire tank ${id}`)
   if (order) {
-    const active = await activeTankIds()
-    const kept = order.filter((id) => active.includes(id))
-    await succeeds(api.post(`${P}/tanks/reorder`, { data: { ids: [...kept, ...active.filter((id) => !kept.includes(id))] } }), 'put the tank order back')
+    // D71: another worker can add or retire a tank between the read and the
+    // reorder (`invalid_order`, 422); read again and retry.
+    for (let attempt = 1; ; attempt++) {
+      const active = await activeTankIds()
+      const kept = order.filter((id) => active.includes(id))
+      const res = await api.post(`${P}/tanks/reorder`, { data: { ids: [...kept, ...active.filter((id) => !kept.includes(id))] } })
+      if (res.ok()) break
+      if (attempt < 5 && res.status() === 422 && (await res.json()).error === 'invalid_order') continue
+      throw new Error(`Cleanup: put the tank order back returned ${res.status()} ${await res.text()}`)
+    }
   }
 }
 

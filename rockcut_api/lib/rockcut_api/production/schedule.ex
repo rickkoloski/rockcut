@@ -50,74 +50,81 @@ defmodule RockcutApi.Production.Schedule do
     if days < @min_days or days > @max_days do
       {:error, :range_invalid}
     else
-      since = Date.add(today, -@history_days)
-
-      in_range =
-        Repo.all(
-          from(s in Step,
-            where: not is_nil(s.batch_id),
-            group_by: s.batch_id,
-            having: min(s.due_on) <= ^to and max(s.due_on) >= ^from,
-            select: s.batch_id
-          )
-        )
-
-      going =
-        Repo.all(
-          from(s in Step,
-            join: b in Batch,
-            on: b.id == s.batch_id,
-            group_by: s.batch_id,
-            having: max(s.due_on) >= ^since or fragment("max(?) != 'completed'", b.status),
-            select: s.batch_id
-          )
-        )
-
-      pnums = Batches.p_numbers()
-      entries = batches(Enum.uniq(in_range ++ going), pnums)
-      shown = MapSet.new(in_range)
-
-      cips =
-        Repo.all(
-          from(s in Step,
-            where: is_nil(s.batch_id) and (s.due_on >= ^since or is_nil(s.done_on)),
-            order_by: [s.due_on, s.id],
-            preload: [:step_type, :phase, :assignee, :done_by, :done_on_device]
-          )
-        )
-
-      tanks = Production.list_tanks() |> Enum.filter(&is_nil(&1.retired_at))
-      phases = Production.list_phases()
-      parts = Parts.build(entries)
-      marks = ConditionMarks.list()
-
-      {:ok,
-       %{
-         from: from,
-         to: to,
-         today: today,
-         tanks: tanks,
-         phases: phases,
-         step_types: Production.list_step_types(),
-         batches: Enum.filter(entries, &MapSet.member?(shown, &1.batch.id)),
-         cips:
-           Enum.filter(
-             cips,
-             &(Date.compare(&1.due_on, from) != :lt and Date.compare(&1.due_on, to) != :gt)
-           ),
-         statuses: statuses(tanks, parts, cips, marks, today, phases),
-         flags:
-           Flags.compute(
-             %{parts: parts, cips: cips, marks: marks, tanks: tanks, today: today},
-             Signoffs.list()
-           ),
-         marks: marks,
-         sanitize_on_dirty: sanitize_on_dirty(tanks, parts, cips, marks),
-         p_numbers: pnums,
-         next_batch_number: Batches.next_batch_number(),
-         brewers: brewers()
-       }}
+      # D71 (probe 9): one transaction, so every query sees the same moment. On
+      # one SQLite connection another request's write could otherwise run between
+      # two reads (a batch deleted after its vessels were read and before its
+      # steps: a part with no start, and Flags raised). The write waits instead.
+      Repo.transaction(fn -> read(from, to, today) end)
     end
+  end
+
+  defp read(from, to, today) do
+    since = Date.add(today, -@history_days)
+
+    in_range =
+      Repo.all(
+        from(s in Step,
+          where: not is_nil(s.batch_id),
+          group_by: s.batch_id,
+          having: min(s.due_on) <= ^to and max(s.due_on) >= ^from,
+          select: s.batch_id
+        )
+      )
+
+    going =
+      Repo.all(
+        from(s in Step,
+          join: b in Batch,
+          on: b.id == s.batch_id,
+          group_by: s.batch_id,
+          having: max(s.due_on) >= ^since or fragment("max(?) != 'completed'", b.status),
+          select: s.batch_id
+        )
+      )
+
+    pnums = Batches.p_numbers()
+    entries = batches(Enum.uniq(in_range ++ going), pnums)
+    shown = MapSet.new(in_range)
+
+    cips =
+      Repo.all(
+        from(s in Step,
+          where: is_nil(s.batch_id) and (s.due_on >= ^since or is_nil(s.done_on)),
+          order_by: [s.due_on, s.id],
+          preload: [:step_type, :phase, :assignee, :done_by, :done_on_device]
+        )
+      )
+
+    tanks = Production.list_tanks() |> Enum.filter(&is_nil(&1.retired_at))
+    phases = Production.list_phases()
+    parts = Parts.build(entries)
+    marks = ConditionMarks.list()
+
+    %{
+      from: from,
+      to: to,
+      today: today,
+      tanks: tanks,
+      phases: phases,
+      step_types: Production.list_step_types(),
+      batches: Enum.filter(entries, &MapSet.member?(shown, &1.batch.id)),
+      cips:
+        Enum.filter(
+          cips,
+          &(Date.compare(&1.due_on, from) != :lt and Date.compare(&1.due_on, to) != :gt)
+        ),
+      statuses: statuses(tanks, parts, cips, marks, today, phases),
+      flags:
+        Flags.compute(
+          %{parts: parts, cips: cips, marks: marks, tanks: tanks, today: today},
+          Signoffs.list()
+        ),
+      marks: marks,
+      sanitize_on_dirty: sanitize_on_dirty(tanks, parts, cips, marks),
+      p_numbers: pnums,
+      next_batch_number: Batches.next_batch_number(),
+      brewers: brewers()
+    }
   end
 
   defp statuses(tanks, parts, cips, marks, today, phases) do
