@@ -177,11 +177,13 @@ test('P85, P86, P88: Ctrl-click selects, the drag moves them together; Assign to
   await page.getByTestId('move-only').check()
   await page.getByTestId('move-apply').click()
   await expect(snack(page)).toHaveText('3 steps moved 1 day later.')
+  await clearTooltips(page)
   const after = await batchOf(b.id)
   for (const n of ['PDH', 'FDH', 'Set temp - 58°']) expect(stepOf(after, n).due_on).toBe(addDays(stepOf(b, n).due_on, 1))
   expect(stepOf(after, 'Set temp - 48°').due_on).toBe(stepOf(b, 'Set temp - 48°').due_on)
   await page.getByTestId('gantt-selection-done').click()
   await expect(page.getByTestId('gantt-selection-bar')).toHaveCount(0)
+  await clearTooltips(page)
 
   // P86: four ramp steps → Assign to Riley Wort.
   for (const n of ['Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°']) await dot(n).click({ modifiers: ['ControlOrMeta'] })

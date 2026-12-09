@@ -90,6 +90,7 @@ test('M2, minors 6 and 8: a split parent can’t be deleted or resized; a part s
   // bar can sit right under where Close was (DEV, D52). D70: click the bar more than 6 px from that
   // press (was a 600 ms pause for the window to pass).
   await expect(page.getByTestId('batch-dialog')).toHaveCount(0)
+  await clearTooltips(page)
   const bar = page.getByTestId(`gantt-bar-${p2}-0`)
   const box = (await bar.boundingBox())!
   const [cx, cy] = [close.x + close.width / 2, close.y + close.height / 2]

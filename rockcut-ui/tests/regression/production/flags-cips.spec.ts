@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { authFile, personaName } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, addProcess, batchOf, dragBy, Made, openGantt, saying, schedule, snack, stepOf, today, undo } from './schedule'
+import { addDays, addProcess, batchOf, clearTooltips, dragBy, Made, openGantt, saying, schedule, snack, stepOf, today, undo } from './schedule'
 
 // D47 §3.9 flags and sign-off, §3.10 standalone CIPs, and two people at
 // once: P52, P55–P59, P61.
@@ -67,6 +67,7 @@ test('P55–P57: sign off "No tank assigned" with a note; moving the batch reope
   await dragBy(page, page.getByTestId(`gantt-step-${stepOf(b, 'Brew day').id}`), 1)
   await page.getByTestId('move-apply').click()
   await expect(page.getByTestId('move-prompt')).toBeHidden()
+  await clearTooltips(page)
   await expect(page.getByTestId(`gantt-badge-${b.id}-0`)).toHaveText('!')
   await page.getByTestId('gantt-flags').click()
   await expect(row.getByTestId('flag-was-signed')).toHaveText(`Was signed off by ${personaName('brewer1')}, but something changed since.`)
