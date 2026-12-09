@@ -48,7 +48,7 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 16:43 | local | same | 4 | same | 39 | 0 | 0 | 0 | 1.6 | 0 | — | Sweep check 2 (before the P46 fix; passed). |
 | 2026-12-06 16:45 | local | + P46 fix (committed as below) | 4 | same | 39 | 0 | 0 | 0 | 1.5 | 0 | — | Sweep check 3. |
 | 2026-12-06 16:47 | local | same | 4 | same | 39 | 0 | 0 | 0 | 1.6 | 0 | — | Sweep check 4. Probe config put back to `production` only. |
-| 2026-12-06 16:50 | local (lead) | `e53eeac` + probe config (temporary) | 4 | `production` alone (**U5 probe 4**), after a reseed | 217 | 1 | 0 | 0 | 8.5 | 0 | — | Stop 3. `gantt` P20 @smoke (:35): each status line against a later `schedule()` read; another worker put tank 13273 out of service in between (page: "Out of service · Valve repair", read: "Empty · clean"). Fixed against the schedule the page drew; same shape swept (P47). Log from the lead's run tab. |
+| 2026-12-06 16:50 | local (lead) | `e53eeac` + probe config (temporary) | 4 | `production` alone (**U5 probe 4**), after a reseed | 217 | 1 | 0 | 0 | 8.5 | 0 | — | Stop 3. `gantt` P20 @smoke (:35): each status line against a later `schedule()` read; another worker put tank 13273 out of service in between (page: "Out of service · Valve repair", read: "Empty · clean"). Fixed against the schedule the page drew; same shape swept (P47). Log: `rockcut-d71-runs/probe4-20261206-1649.log`. |
 | 2026-12-06 16:59 | local | P20 + P47 fixes (committed as below) | 4 | `production`: gantt, out-of-service, gantt-outages | 18 | 0 | 0 | 0 | 0.5 | 0 | — | Fix check 1, beside the outage specs. |
 | 2026-12-06 16:59 | local | same | 4 | same | 18 | 0 | 0 | 0 | 0.5 | 0 | — | Fix check 2. |
 | 2026-12-06 17:01 | local | P52 on its own tank (committed as below) | 4 | `production`: flags-cips, gantt | 13 | 0 | 0 | 0 | 0.4 | 0 | — | Serving 1 fix check 1 (P52 beside P49–P51). |
@@ -56,8 +56,8 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 17:03 | local (lead) | `7c3d259` + probe config (temporary) | 4 | `production` alone (**U5 probe 5**), after a reseed | 218 | 0 | 0 | 0 | 8.4 | 0 | — | Stop 3. Green. Log: `rockcut-d71-runs/probe56-20261206-1703.log`. |
 | 2026-12-06 17:12 | local (lead) | same | 4 | `production` alone (**U5 probe 6**), after a reseed | 217 | 1 | 0 | 0 | 8.8 | 0 | — | Stop 3. `d48-fix-cycle-7` AA1 path A (:32), timeout. Trace: load, not a collision (all its own rows). The owner closed the batch dialog at 12.3 s, so its Undo snackbar hid at 18.3 s (6 s, `snackAutoHide`); breweryMgr's reload (2.3 s), bar (1.8 s) and check-off (1.6 s) in the second browser ended at 18.8 s, and the owner's Undo click waited for a button that had gone. Fixed: the owner's batch dialog stays open until after the Undo (the app keeps an Undo snackbar up while a dialog is open). Same log. |
 | 2026-12-06 17:22 | local | AA1 fix (committed as below) + probe config | 4, `--repeat-each=5` | `production`: d48-fix-cycle-7, batches | 85 | 0 | 0 | 0 | 3.4 | 0 | — | AA1 5/5 beside batches.spec 80/80. |
-| 2026-12-06 17:26 | local (lead) | `632a380` + probe config (temporary) | 4 | `production` alone (**U5 probe 7**), after a reseed | 217 | 1 | 0 | 0 | — | 0 | — | Stop 3. `lists` P11 (:18): the new step type checked as `.last()` of the list; another worker's `[TEST-TEMP] Fining …` was last. Log: `rockcut-d71-runs/probe78-20261206-1726.log`. |
-| 2026-12-06 17:35 | local (lead) | same | 4 | `production` alone (**U5 probe 8**), after a reseed | 217 | 1 | 0 | 0 | — | 0 | — | Stop 3. `gantt` P46 (:62): FV4 already open when the page loaded (DOM snapshots: "Collapse FV4" before the click, "Expand FV4" after), so the click closed it. The worker's brewer1 copy carried FV4 open from an earlier test: a caret click saves at once, and one still on its way when a test ended (d48-toolbar P121 clicks FV4 and ends) can land after that test's afterEach reset; gantt.spec reset only after. Same log. After these two, the lead switched to a systematic audit (below). |
+| 2026-12-06 17:26 | local (lead) | `632a380` + probe config (temporary) | 4 | `production` alone (**U5 probe 7**), after a reseed | 217 | 1 | 0 | 0 | 8.6 | 0 | — | Stop 3. `lists` P11 (:18): the new step type checked as `.last()` of the list; another worker's `[TEST-TEMP] Fining …` was last. Log: `rockcut-d71-runs/probe78-20261206-1726.log`. |
+| 2026-12-06 17:35 | local (lead) | same | 4 | `production` alone (**U5 probe 8**), after a reseed | 217 | 1 | 0 | 0 | 8.9 | 0 | — | Stop 3. `gantt` P46 (:62): FV4 already open when the page loaded (DOM snapshots: "Collapse FV4" before the click, "Expand FV4" after), so the click closed it. The worker's brewer1 copy carried FV4 open from an earlier test: a caret click saves at once, and one still on its way when a test ended (d48-toolbar P121 clicks FV4 and ends) can land after that test's afterEach reset; gantt.spec reset only after. Same log. After these two, the lead switched to a systematic audit (below). |
 | 2026-12-06 17:47 | local | audit fixes (committed as below) + probe config | 4 | `production`: gantt, steps, d48-toolbar, d56-gantt, lists, d50-brewhouse-device | 42 | 0 | 0 | 0 | 1.3 | 0 | — | Audit check 1. |
 | 2026-12-06 17:49 | local | same | 4 | same | 42 | 0 | 0 | 0 | 1.4 | 0 | — | Audit check 2. |
 | 2026-12-06 17:51 | local (lead) | `e95ff33` + probe config (temporary) | 4, `--repeat-each=2` | `production` alone (**U5 probe 9**), after a reseed | 435 | 1 | 0 | 0 | 17.2 | 0 | — | Stop 3. The one failure is an **app 500**, not a test: `d50-brewhouse-touch` (:64) got `FunctionClauseError` at `GET /api/production/schedule` (`Date.to_gregorian_days(nil)` in `Flags.overlaps/2`). Investigated below (Found, not fixed). Log: `rockcut-d71-runs/probe910-20261206-1751.log` (~line 335). |
@@ -69,8 +69,8 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-06 18:44 | local (lead) | `88a3f8d` + probe config; API restarted with the schedule-read fix | 4, `--repeat-each=2` | `production` alone (**U5 probe 11**, 217 tests now that P13 moved), after a reseed | 431 | 3 | 0 | 0 | 16.6 | 0 | — | Stop 3. (a) `flags-cips` P55–P57 (:49, at `schedule.ts:337`): the drag never lifted (offset 0): the press missed the no-tank batch's Brew day dot in the shared Unassigned lane (a dialog backdrop still fading out, or a re-stacked lane after a refetch; no trace left, probe 12 cleared `test-results/`). (b) `pre-brew` DEV gap 11 (:221), both repeats: Brew day still on the old day at :245. Apply closes the prompt, then posts the move; the test read the batch on the prompt closing, before the move's answer. More likely now that a write can queue behind other workers' schedule reads (one connection, the read transaction); the test's read, not the app. Log: `rockcut-d71-runs/probe1112-20261206-1844.log`. |
 | 2026-12-06 19:05 | local (lead) | same | 4, `--repeat-each=2` | `production` alone (**U5 probe 12**), after a reseed | 434 | 0 | 0 | 0 | 17.8 | 0 | — | Stop 3. Green. Same log. |
 | 2026-12-06 19:21 | local | probe-11 fixes (committed as below) + probe config | 4, `--repeat-each=3` | `production`: flags-cips, pre-brew and every other `dragBy` user (d47-qa-fixes, d50-fix1, batches, d50-brewhouse-device, steps, d48-split-select, d48-fix-cycle-1) | 228 | 0 | 0 | 0 | 9.2 | 0 | — | Green. |
-| 2026-12-06 (evening) | local (lead) | `3b14acb` + probe config (temporary) | 4, `--repeat-each=2` | `production` alone (**U5 probe 13**), after a reseed | 434 | 0 | 0 | 0 | 17.7 | 0 | — | Stop 3. Green. Traces kept in `rockcut-ui/e2e-results/probe-13/`. |
-| 2026-12-06 (evening) | local (lead) | same | 4, `--repeat-each=2` | `production` alone (**U5 probe 14**), after a reseed | 434 | 0 | 0 | 0 | 18.0 | 0 | — | Stop 3. Green. **U5 met** (probes 12, 13 and 14 green in a row). Probe config deleted after. |
+| 2026-12-06 (evening) | local (lead) | `3b14acb` + probe config (temporary) | 4, `--repeat-each=2` | `production` alone (**U5 probe 13**), after a reseed | 434 | 0 | 0 | 0 | 17.7 | 0 | — | Stop 3. Green. Traces kept in `rockcut-ui/e2e-results/probe-13/`. Log: `rockcut-d71-runs/probe1314-20261206-1931.log`. |
+| 2026-12-06 (evening) | local (lead) | same | 4, `--repeat-each=2` | `production` alone (**U5 probe 14**), after a reseed | 434 | 0 | 0 | 0 | 18.0 | 0 | — | Stop 3. Green. **U5 met** (probes 12, 13 and 14 green in a row). Probe config deleted after. Same log. |
 | 2026-12-06 20:28 | local | `ac81e0f` + Stop 4 (first version) | 1 (config) | `brewery-board`: task-board-phone × 3; the other drag specs (range, daily, daily-items, recurring, drag, future, linked); `idea-boards`: smoke, scenarios | 66; 68; 47 | 0; 3; 0 | 0 | 0 | 16.0 | 0 | — | Stop 4. S13, S23d, S23e (`mouseDrag` between two tasks): the new `dropSpot` had dropped the "still moving" settle; `mouseDrag` reads `before`'s box once the placeholder is last, so it read a sliding card's box (its DEV S23e hazard). Settle gate put back; the three passed (3 of 3). |
 | 2026-12-07 11:48 | local | `89b1d82` (fresh tokens: the 8-hour ones had run out overnight) | 1 | the same | 66; 71; 42 | 0; 0; 5 | 0 | 0 | 70.3 | 0 | — | The 5 `idea-boards` failures (bartender1 scenarios, 5–16 min each, the board never loaded): **the Mac was asleep** (pmset: repeated sleeps 12:01–12:56, full wake 12:56), not D71 or the API. Rerun at 12:59: 47 of 47, 2.8 min. |
 | 2026-12-07 13:02 | local (lead) | `89b1d82` after a reseed | 1 | S73 (`task-board-phone.spec.ts:549`, by title), `--repeat-each=3` | 2 | 1 | 0 | 0 | 0.6 | 0 | — | U-S73 check 1. The failure: the placeholder settled one below `before` ("3 of 10, with the target card at 2") for the whole 15 s. Log: `rockcut-d71-runs/s73-local-20261207-1302.log`; traces `rockcut-ui/e2e-results/s73-local/`. |
@@ -103,6 +103,7 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-08 | local (lead) | `dcd2268` | — | vitest | 664 | 0 | 0 | 0 | — | 0 | — | Stop 7 step 1. 64 files. |
 | 2026-12-08 | local (lead) | `dcd2268` | ExUnit | full `mix test`, run 1 | 3,320 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.6 | 0 | — | Stop 7 step 1 (~213 s). |
 | 2026-12-08 | local (lead) | `dcd2268` | ExUnit | full `mix test`, run 2 | 3,320 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.6 | 0 | — | Stop 7 step 1 (~213 s). |
+| 2026-12-08 22:08 | local | `2c22b99` | 4 | `setup` + `production`: gantt-outages, d48-fix-cycle-1, d48-split-select, flags-cips (`npx playwright test … --workers=4`), no reseed | 20 | 0 | 0 | 0 | 0.8 | 0 | — | Stop 7 QA fix-up, GAP 8 (`clearTooltips` after the Gantt dialog closes). 19 tests + setup, all green. Log: `rockcut-d71-runs/qa-fix-gap8-2208.log`. |
 
 ---
 
@@ -389,6 +390,36 @@ names no `--workers`). CLAUDE.md left for close-out.
 
 Next: step 2 (independent local QA), step 3 (DEV gate).
 
+## Local QA (Stop 7 step 2, 2026-12-08)
+
+**Verdict: PASS WITH GAPS** (independent QA agent, on `9041b95`; code as gated `dcd2268`). Report, with a
+repro per gap: `~/src/rockcut-d71-qa/d71_local_qa_report.md`. Ten gaps, one must-fix (a doc), five
+should-fix, four minor; no product-code or test failure of D71's own.
+
+**Matt's decision (2026-12-08):** the copies **stay visible** in the Gantt pickers ("Assigned to" and
+"Assign to…") and the Idea Board people pickers. No product code changes: spec §2.5 already treats the
+copies as ordinary users; only the docs were wrong (spec note added to §2.5).
+
+| Gap | Severity | What was done |
+|---|---|---|
+| 1 `synthetic.status` doesn't show schedulable / departments | minor | Carried (Found, not fixed) |
+| 2 copies in the Gantt and Idea Board pickers | should-fix | Matt: kept as is; documented with GAP 9 |
+| 3 a test declared in a helper module gets the original in `apiAs` | minor | Carried (Found, not fixed) |
+| 4 `task-board-*` names match `brewery-board` in any folder | minor | Carried (Found, not fixed) |
+| 5 RUNNING's `npx` examples use the default workers | should-fix | `--workers=4` on those examples, with why (`cea1c06`) |
+| 6 Runs table: missing log citations and minutes | minor | Fixed in the table: probe 4 log, probes 7/8 8.6 and 8.9 min, probes 13/14 log |
+| 7 `Schedule.batches/2` reads outside a transaction | minor | Carried (Found, not fixed) |
+| 8 four Gantt dialog closes without `clearTooltips` | should-fix | Added in `gantt-outages`, `d48-fix-cycle-1`, `d48-split-select` (2), `flags-cips` (`2c22b99`); the four files 20/20 at 4 workers |
+| 9 the policy and RUNNING say the copies are in no assignee picker | **must-fix** | Policy rule 1 and RUNNING "Worker copies": where they don't show (anything from `/api/roster`) and where they do, checked against the code; the rule for tests; spec §2.5 note (`b0f2425`) |
+| 10 nothing says how to add a copy or change the count | should-fix | RUNNING "Adding a copy / changing the worker count", every name checked in the code (`0735a8e`) |
+
+On GAP 9's rule: the brief offered "or run in a solo project" as an alternative to expecting the copies.
+It isn't one (the copies are rows in the database whichever persona signs in), so RUNNING says a test
+that counts people there must expect them in every project.
+
+Checks after the fix-up (on `2c22b99`): lint 3 errors (the known `react-hooks` three) + 615 warnings, as at
+the gate; `tsc -p tsconfig.e2e.json` clean; `selector-log --check` up to date, 0 unmarked.
+
 ## brewery-board probe 1 triage (2026-12-07, no fixes yet)
 
 `brewery-board` alone at 4 workers after a reseed: 147 passed, 82 failed, 1 not run (the serial Daily
@@ -605,6 +636,17 @@ rows are gone with the code; the four new prefix locators (`lists` `afterEvery`,
   pointer can sit over another tank's row less than 27 px from where it started: no highlight, and the
   drop stays in the source tank. P32's own scenario (a refetch mid-drag), with a row above changing
   instead of a tank added below. Matt (2026-12-06): kept as a note, no backlog item. D71 changes no product behavior.
+- **QA gap 1:** `mix rockcut.synthetic.status` prints only exists / active / authenticates, not a
+  copy's schedulable flag, departments and role (U1 was checked by SQL).
+- **QA gap 3:** a copy is chosen by `test.info().file`, so a `test()` declared in a helper module gets the
+  copy for its page but the original in `apiAs` / `personaName`; none does today, and RUNNING doesn't say
+  tests must be declared in the spec file.
+- **QA gap 4:** `COPYING_PROJECTS['brewery-board']` matches `task-board-*.spec.ts` in any folder, so such a
+  file under `regression/brewery-solo/` would run in both projects. Latent (today's file has another name).
+- **QA gap 6:** the record only; fixed in the Runs table (Local QA above).
+- **QA gap 7:** `Schedule.batches/2` in `ProductionScheduleController.render_write/4` reads batches,
+  vessels, steps and links outside a transaction; a delete in between gives that response a batch with
+  no steps. Not the probe-9 500 (nothing there builds parts or flags) and the page refetches.
 
 ## Deviations from Spec
 
