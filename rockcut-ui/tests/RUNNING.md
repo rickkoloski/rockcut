@@ -305,6 +305,32 @@ Helpers (`tests/config/test-env.ts` unless named), and when to use which:
 
 Text matches on a name use `exact: true`: "Riley Wort" is a prefix of "Riley Wort W1".
 
+#### Adding a copy / changing the worker count (D71)
+
+**Copying another persona** (say `brewer3`):
+
+1. Add its key to `@worker_copy_of` in `rockcut_api/lib/rockcut_api/seeds/synthetic.ex` **and** to
+   `WORKER_COPY_OF` in `tests/config/test-env.ts`, in the same commit: `auth.setup.ts` fails the run if
+   the minted personas and `test-env.ts`'s list differ.
+2. Add the copies to rule 1 of `docs/process/test-credentials-policy.md` (an agent acts only as a listed
+   persona), and update the copy counts in `test/rockcut_api/seeds/synthetic_test.exs`.
+3. Reseed (`cd rockcut_api && mix rockcut.synthetic.setup`; DEV: `RockcutApi.Release.seed_synthetic()`,
+   ask the lead), then a fresh mint: run `setup` again (`pnpm e2e` stage 0 does), so
+   `tests/.playwright-auth/` has the new copies' files.
+4. Check the new copies against "Where they do show" above: a spec that counts people there must expect
+   them.
+
+**Changing the worker count** (`WORKER_COUNT`, now 4): all of the above (every copied persona gains or
+loses copies), plus, together:
+
+- `@worker_count` in `seeds/synthetic.ex` and `WORKER_COUNT` in `test-env.ts`;
+- `isWorkerCopy()`'s patterns (`/ W[1-4]$/`, `/\.w[1-4]@…/`) and `WorkerCopyKey`'s `1 | 2 | 3 | 4` in
+  `test-env.ts`;
+- the runner's fixed lanes in `scripts/e2e.mjs` (`stagesFor()`: `production` `workers: 4` in layouts b
+  and c, `brewery-board` `workers: 4` in stage 3). The runner's check (`checkIndexRule`) reads
+  `WORKER_COUNT`, so it follows on its own;
+- the "4 workers" in this file, COVERAGE.md and the copies' count in the credentials policy.
+
 ### Writing a test for a copying project (D71)
 
 Other workers' tests run beside yours on the same tanks, batches, templates, step types and Brewery
