@@ -487,7 +487,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/tasks/task-board-follow-ups.spec.ts`,
-    line: 127,
+    line: 153,
     dependsOn: 'DEV load',
     source: '5911 (D61, D65, D68 DEV runs)',
     note: 'S123: failed on DEV, passed on rerun',
