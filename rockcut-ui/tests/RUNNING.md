@@ -41,6 +41,10 @@ config's `dependencies` give (why each project is kept apart: `tests/impact.ts`)
 `--workers`, `--grep`, and a file or folder filter pass through to every stage; `--output <dir>` sets the
 folder the stages' outputs go under.
 
+**DEV runs use `--workers=2`** (D71 A1). `production` alone at 4 workers on DEV (2x / 2 GB) took 15.6 min
+with 4 failed and 6 flaky (2026-12-09), against 7.7 min green at 2 in the same gate's full run: DEV's one
+API machine is the limit, not the browsers. 4 workers is for local runs.
+
 | Stage | Projects | Why it waits for the stage before |
 |---|---|---|
 | 0 | `setup` | Mints the persona tokens once; runs unfiltered. |
@@ -379,7 +383,7 @@ half the cores, and a worker index of 4 or more has no copy, so its tests fail a
 
 ```bash
 npx playwright test --workers=4                    # local (default)
-E2E_TARGET=dev npx playwright test --workers=4     # DEV (needs `fly` logged in)
+E2E_TARGET=dev npx playwright test --workers=2     # DEV (needs `fly` logged in); 2 on DEV, see above
 npx playwright test tests/smoke/roles.spec.ts
 ```
 
