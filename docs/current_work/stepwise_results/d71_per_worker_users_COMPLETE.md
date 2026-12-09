@@ -2,7 +2,7 @@
 
 **Spec:** `specs/d71_per_worker_test_users_spec.md` · **Plan:** `planning/d71_per_worker_test_users_plan.md`
 **Branch:** `d71-per-worker-users`, from `develop` @ `ee41456`
-**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06; Stop 3 done 2026-12-06; Stop 4 done 2026-12-07; Stop 5 done 2026-12-08, U6 met; Stop 6 done 2026-12-08)
+**Completed:** in progress (Stop 1 done 2026-12-06; Stop 2 done 2026-12-06; Stop 3 done 2026-12-06; Stop 4 done 2026-12-07; Stop 5 done 2026-12-08, U6 met; Stop 6 done 2026-12-08; Stop 7 step 1, the final local gate, green 2026-12-08)
 
 **Fallback point (#6722 §5):** tag `pre-d71-2026-12-06` → `ee4145697ce8eb414787ec2b5e186f5a77c0e669`.
 DEV snapshot `vs_Z7YonnZYMlkiX85GDbK` (2026-12-06, 5-day retention); a fresh one is taken right before
@@ -99,6 +99,10 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-08 16:33 | local (lead) | `ad873fc` + the uncommitted tooltip sweep and the `KNOWN_FLAKES` line fix (committed after as `8e485b5`) | 4 | full `pnpm e2e`, **layout c**, after a reseed | 1166 | 0 | 0 | 0 | 60.0 | 0 | — | Stop 5. **Green.** Stage 1 `production` alone 8.6, stage 2 9.8, stage 3 9.2, stage 4 23.2, stage 5 8.7, stage 6 0.2; 3 skipped. A first attempt at 16:32 refused before stage 0: `KNOWN_FLAKES` d49-undo-retry :33 no longer a test line after the sweep moved BB1 to :34 (fixed). Log: `rockcut-d71-runs/layout-c-20261208-1633.log`; results `e2e-results/20261208-163351/`. **Decision: c is the default** (below). Next: U6, two green full runs. |
 | 2026-12-08 17:52 | local (lead) | `7122faa` | 4 | full `pnpm e2e`, default layout c (**U6 run 1**), after a reseed | 1166 | 0 | 0 | 0 | 57.3 | 0 | — | Stop 5. **Green.** Stage 1 `production` 7.7, stage 2 8.8, stage 3 8.4, stage 4 23.2, stage 5 8.7, stage 6 0.2; 3 skipped. Results `e2e-results/20261208-175244/`. |
 | 2026-12-08 18:50 | local (lead) | same | 4 | full `pnpm e2e`, default layout c (**U6 run 2**), after a reseed | 1166 | 0 | 0 | 0 | 58.4 | 0 | — | Stop 5. **Green.** Stages 8.2, 9.5, 8.5, 23.2, 8.7, 0.2; 3 skipped. Results `e2e-results/20261208-185009/`. **U6 met**: green twice, `production` and `brewery-board` at 4 workers, 0 not run. Stop 5 done. |
+| 2026-12-08 20:30 | local (lead) | `dcd2268` | 4 | full `pnpm e2e`, default layout c (**Stop 7 final local gate**), after a reseed | 1166 | 0 | 0 | 0 | 57.6 | 0 | — | Stop 7 step 1. **Green.** Stages 7.6, 9.1, 8.5, 23.2, 8.7, 0.2; 3 skipped. Results `e2e-results/20261208-203012/`. |
+| 2026-12-08 | local (lead) | `dcd2268` | — | vitest | 664 | 0 | 0 | 0 | — | 0 | — | Stop 7 step 1. 64 files. |
+| 2026-12-08 | local (lead) | `dcd2268` | ExUnit | full `mix test`, run 1 | 3,320 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.6 | 0 | — | Stop 7 step 1 (~213 s). |
+| 2026-12-08 | local (lead) | `dcd2268` | ExUnit | full `mix test`, run 2 | 3,320 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.6 | 0 | — | Stop 7 step 1 (~213 s). |
 
 ---
 
@@ -369,6 +373,21 @@ under rule 1; agents act as a copy only through the harness), `rockcut-ui/tests/
 "one-worker" `production` / `brewery-board` lines; S20/S21, S23h, S23i and P13 in their solo projects;
 P52 on its own tank). `docs/process/three_environment_workflow.md` unchanged (no gate step changed; it
 names no `--workers`). CLAUDE.md left for close-out.
+
+## Stop 7: gates
+
+**Step 1, the final local gate (lead, 2026-12-08, on `dcd2268`): green.**
+
+- Full `pnpm e2e` at 20:30 after a reseed (layout c, 4 workers): 1166 passed, 0 failed, 0 flaky, 3
+  skipped, 0 not run, 57.6 min (stages 1–6: 7.6, 9.1, 8.5, 23.2, 8.7, 0.2). Results
+  `e2e-results/20261208-203012/`.
+- vitest 664 of 664 (64 files).
+- `tsc -b` and `tsc -p tsconfig.e2e.json` clean; `pnpm build` OK.
+- Lint: 3 errors (the 3 known `react-hooks` ones, D66 Stop 0 carry-in) + 615 warnings.
+- `selector-log --check` up to date, 0 unmarked.
+- ExUnit twice: 3,320 passed, 1 excluded, both runs (~213 s each).
+
+Next: step 2 (independent local QA), step 3 (DEV gate).
 
 ## brewery-board probe 1 triage (2026-12-07, no fixes yet)
 
