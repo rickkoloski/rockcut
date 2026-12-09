@@ -104,6 +104,13 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-08 | local (lead) | `dcd2268` | ExUnit | full `mix test`, run 1 | 3,320 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.6 | 0 | — | Stop 7 step 1 (~213 s). |
 | 2026-12-08 | local (lead) | `dcd2268` | ExUnit | full `mix test`, run 2 | 3,320 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.6 | 0 | — | Stop 7 step 1 (~213 s). |
 | 2026-12-08 22:08 | local | `2c22b99` | 4 | `setup` + `production`: gantt-outages, d48-fix-cycle-1, d48-split-select, flags-cips (`npx playwright test … --workers=4`), no reseed | 20 | 0 | 0 | 0 | 0.8 | 0 | — | Stop 7 QA fix-up, GAP 8 (`clearTooltips` after the Gantt dialog closes). 19 tests + setup, all green. Log: `rockcut-d71-runs/qa-fix-gap8-2208.log`. |
+| 2026-12-08 22:24 | DEV (lead) | `4b5299f` | 2 | full `E2E_TARGET=dev pnpm e2e --workers=2` (**Stop 7 DEV run 1**), after a DEV reseed | 1165 | 1 | 1 | 0 | 54.8 | 0 | — | Stop 7 step 3. **S138** (`task-board-follow-ups.spec.ts:499`, owner, `brewery-board`) failed and failed its retry: `day-2026-12-07` not found in 5 s after First day → Monday on All departments. Cause: DEV fetch time, not a collision (DEV fix cycle 1 below). S123 flaky (known DEV load). 2 skipped. Stages 0.1 / 7.6 / 6.7 / 13.4 / 20.2 / 6.3 / 0.3. Log: `rockcut-d71-runs/dev-gate-20261208-2224.log`; results `e2e-results/20261208-222432/`. |
+| 2026-12-08 23:19 | DEV (lead) | `4b5299f` | 1 | S138 rerun, **mis-filtered** (no `--no-deps`, so `production` ran first); stopped by the lead | 69 | 0 | 0 | 149 (1 interrupted) | 5.1 | 0 | — | Not a result: stopped before `brewery-board`. Log: `rockcut-d71-runs/dev-s138-alone-20261208-2319.log`. |
+| 2026-12-08 23:25 | DEV (lead) | `4b5299f` | 1, `--repeat-each=3` | `brewery-board` `--no-deps`, S138 alone | 3 | 0 | 0 | 0 | 0.3 | 0 | — | 3 of 3 alone on DEV. Log: `rockcut-d71-runs/dev-s138-alone-20261208-2325b.log`. |
+| 2026-12-08 23:35 | local | `2f6907e`'s parent (`4b5299f` spec) + a temporary 7 s delay on every board-tasks GET (`page.route`, not committed) | 4 | `brewery-board` `--no-deps`, `-g "S13[6-9]"`: **before the fix** | 0 | 4 | 0 | 0 | 0.3 | 0 | — | Reproduces DEV: S138 fails at `:507` (`day-2026-12-07`), as on DEV; S136, S137, S139 the same way. (A first try at 23:34 got 401s: the auth files held DEV's tokens; `setup` re-minted local ones.) Log: `rockcut-d71-runs/dev-fix1-before-slow7s-2335.log`. |
+| 2026-12-08 23:35 | local | fix (committed as `a53f726`) + the same 7 s delay on **every** GET | 4, `--repeat-each=2` | same | 4 | 4 | 0 | 0 | 1.1 | 0 | — | S137, S139 2/2. The range checks all passed; S136 (after the reload) and S138 (its second All-departments open) ran out of the 30 s test time with every load 7 s (4–5 in a row). Harsher than DEV, where the first load took 0.4–4 s. Log: `rockcut-d71-runs/dev-fix1-after-slow7s-2335.log`. |
+| 2026-12-08 23:37 | local | fix + DEV's pattern: 7 s only on a changed range's GET (`from` ≠ today) | 4, `--repeat-each=2` | same | 6 | 2 | 0 | 0 | 0.9 | 0 | — | **S138 2/2** (24.0, 27.9 s), S137 2/2, S139 2/2. S136 2× out of test time at its last step (Next), after three delayed loads; it never failed on DEV. Log: `rockcut-d71-runs/dev-fix1-after-devpattern7s-2337.log`. |
+| 2026-12-08 23:38 | local | `a53f726` (no delay) | 4, `--repeat-each=2` | `brewery-board` `--no-deps`: task-board-follow-ups, task-board-departments, task-board-hide-shifts, task-board-tablets (the lead's owner candidates) | 103 | 1 | 0 | 0 | 3.6 | 0 | — | S136–S140 all green ×2. One failure, not S138's: departments S104 (owner) expected no Daily items on the Taproom board while barMgr's S107–S108 (or S126) had one; an unlocked shared Taproom Daily card ("Found, not fixed"). Log: `rockcut-d71-runs/dev-fix1-after-owner-files-2338.log`. |
 
 ---
 
@@ -627,6 +634,47 @@ Every `.first()`, `.last()`, `.nth()`, index, `toHaveCount` and length in `produ
 rows are gone with the code; the four new prefix locators (`lists` `afterEvery`, `gantt` P20 and P46,
 `d48-toolbar` P119) marked intentional with a D71 note. `--check`: up to date, 0 unmarked.
 
+## DEV fix cycle 1 (S138, 2026-12-08)
+
+**Failure.** DEV run 1 on `4b5299f`: S138 (`task-board-follow-ups.spec.ts:499`, owner, `brewery-board`) twice
+(first try and retry): after Span → 1 week and First day → Monday on All departments, `day-2026-12-07` didn't
+appear in 5 s; the board still showed Today (Tue 12/8) + 14 days. 3 of 3 alone on DEV; green in every local run.
+
+**Cause: DEV fetch time, not a collision.** From both traces (`e2e-results/20261208-222432/stage-3a/*05ab9*`):
+- The page saved both settings (`PUT /api/me/board_settings/all` 200; the server answered `span 7,
+  first_day monday`) and asked for the right week: `GET /api/boards/all/tasks?from=2026-12-07&to=2026-12-13`.
+- That GET took **6.95 s** (first try) and **6.53 s** (retry); the one before it (12/08–12/14) 6.49 s and
+  7.14 s. The board keeps drawing the range it has until the new one's tasks arrive, so the 5 s expect
+  timed out ~2 s before the week came. The first load (14 days) took 4.1 s and 0.4 s.
+- No other request touched the owner's settings in between. The only other `board_settings/all` PUT is
+  this test's own afterEach reset, after the failure.
+- The code agrees: every `brewery-board` test that writes owner settings (`task-board-departments`,
+  `-follow-ups`, `-hide-shifts`, `-multi-assignee`) holds the account's `board-settings-<token>` lock
+  (`resetBoardSettingsAroundEach`, D71 probe 6) from its beforeEach reset to its afterEach reset; the other
+  owner files there (`-tablets`, `task-board-ui`, `-daily-items`, `-access`) don't change settings. So the
+  lead's guess (another owner test changing All's settings meanwhile) can't happen, and no lock or
+  `brewery-solo` move was needed.
+
+**Fix (`a53f726`, test only).** `boardRanges(page)` in the spec records each board range the page finished
+loading; `loaded(board, from, days)` polls (30 s) until the page has the new range, and only then are the
+days checked. A range already loaded counts, so it doesn't hang on a Monday (S136, S138) or a Sunday (S137),
+when "First day" asks for nothing new; `reset()` before S136's reload. Applied where a setting or Next
+changes the range before a 5 s day check: S138, and the same shape in S136 (pick, reload, Next), S137 (pick,
+Next) and S139 (pick, `from` only). RUNNING has the rule (`2f6907e`). No `KNOWN_FLAKES` or `SHARED_STATE`
+change: not shared state.
+
+**Evidence.** It doesn't reproduce locally as is (local fetches are fast), so the proof runs add a temporary
+7 s delay to the board-tasks GETs (`page.route`, never committed): before the fix S138 fails at `:507` exactly
+as on DEV; with the fix and DEV's pattern (only changed ranges slow) S138 passes 2/2. Without the delay,
+S136–S140 pass ×2 beside the lead's owner candidates at 4 workers. Rows in the Runs table.
+
+**Left for the lead.**
+- **S138's time budget.** With the fix, S138 under DEV's pattern took 24–28 s of its 30 s test timeout (four
+  board loads, two of them 7 s). If DEV's fetches are slower than run 1's, it can time out the test instead
+  of the expect. Not changed (a longer timeout is a wait); `test.slow()` on S138 is the one-line option.
+- **Why DEV's range GETs took 6.5–7 s** while the first load took 0.4–4 s: not investigated (DEV load at
+  2 workers plus the other lane; no API logs kept).
+
 ## Found, not fixed
 
 - **Gantt drag: a lane change counts the pointer's travel, not the row under it** (probe 2, P32's trace).
@@ -636,6 +684,12 @@ rows are gone with the code; the four new prefix locators (`lists` `afterEvery`,
   pointer can sit over another tank's row less than 27 px from where it started: no highlight, and the
   drop stays in the source tank. P32's own scenario (a refetch mid-drag), with a row above changing
   instead of a tank added below. Matt (2026-12-06): kept as a note, no backlog item. D71 changes no product behavior.
+- **DEV fix cycle 1 proof run: the Taproom (and Office, Sales, Owners) Daily card is shared and unlocked in
+  `brewery-board`.** `task-board-departments` S104 (owner) expects "Set up Daily checks" (no items) on
+  those boards, while barMgr's S107–S108 (same file) and S126 (`task-board-follow-ups`) add Taproom Daily
+  items; at 4 workers with `--repeat-each=2` S104 saw "Edit Daily items". Green in every full run and on
+  DEV so far. Likely fix: a `TAPROOM_DAILY` lock (`workerLock.ts`, as `BREWERY_DAILY`) on those three
+  tests and a `SHARED_STATE` entry. Not done: outside S138's box; the lead decides.
 - **QA gap 1:** `mix rockcut.synthetic.status` prints only exists / active / authenticates, not a
   copy's schedulable flag, departments and role (U1 was checked by SQL).
 - **QA gap 3:** a copy is chosen by `test.info().file`, so a `test()` declared in a helper module gets the
