@@ -94,6 +94,9 @@ possibly non-deterministic test (what it depends on, and fixed or filed as 5911)
 | 2026-12-08 13:52 | local | same | 4 | same | 125 | 0 | 0 | 0 | 5.2 | 0 | — | Fix check 2. `tsc -p tsconfig.e2e.json` clean, lint 0 errors on the touched files, `selector-log --check` up to date (regenerated: a line moved in `schedule.ts`), `pnpm e2e --dry-run` exit 0. |
 | 2026-12-08 | local (lead) | `2f53ab0` | 4 | `brewery-board` alone (**probe 7**), after a reseed | 230 | 0 | 0 | 0 | 9.8 | 0 | — | Stop 5. Green. |
 | 2026-12-08 | local (lead) | same | 4, `--repeat-each=2` | `brewery-board` alone (**probe 8**), after a reseed | 460 | 0 | 0 | 0 | 18.9 | 0 | — | Stop 5. Green: `brewery-board` at 4 workers green twice (the brief's check). Next: the layout runs (a, b, c). |
+| 2026-12-08 14:28 | local (lead) | `ad873fc` | 4 | full `pnpm e2e`, **layout a**, after a reseed | 1165 | 1 | 0 | 0 | 61.9 | 0 | — | Stop 5. Stage 1 19.4 (lane a `production` at 2: 18.5; lane b 19.4), stage 2 10.2, stage 3 23.3, stage 4 8.7, stage 5 0.2; 3 skipped. `production` steps P41–P44 (:129): another worker's bar tooltip (interactive MUI, z-index over the dialog) blocked the step dialog's Close for 30 s; fixed by `clearTooltips` and the sweep (below). Log: `rockcut-d71-runs/layout-a-20261208-1428.log`; results `e2e-results/20261208-142824/`. |
+| 2026-12-08 15:30 | local (lead) | same (my uncommitted P41–P44 and sweep edits were being made during it) | 4 (stage 1: 4 + 3 = 7 browsers) | full `pnpm e2e`, **layout b**, after a reseed | 1152 | 14 | 0 | 0 | 61.2 | 0 | — | Stop 5. Stage 1 19.1 (lane a 16.8, lane b 19.1), stage 2 9.9, stage 3 23.1, stage 4 8.8; 3 skipped. 11 `production` (batches P21, P22; fix-cycle-7 AA1; split-select P79–P82, P115; d48-toolbar P119; d56-gantt S16; d64-harvest Undo; followups-4650 N4b; pre-brew S3; templates P15), 2 `chromium` (d52 :30, :61), 1 `timeoff` (dev-fixes :214): nearly all timeouts in both lanes, from 7 browsers at once (lead). Not fixed: the layout's load. Log: `rockcut-d71-runs/layout-b-20261208-1530.log`; results `e2e-results/20261208-153046/`. |
+| 2026-12-08 16:33 | local (lead) | `ad873fc` + the uncommitted tooltip sweep and the `KNOWN_FLAKES` line fix (committed after as `8e485b5`) | 4 | full `pnpm e2e`, **layout c**, after a reseed | 1166 | 0 | 0 | 0 | 60.0 | 0 | — | Stop 5. **Green.** Stage 1 `production` alone 8.6, stage 2 9.8, stage 3 9.2, stage 4 23.2, stage 5 8.7, stage 6 0.2; 3 skipped. A first attempt at 16:32 refused before stage 0: `KNOWN_FLAKES` d49-undo-retry :33 no longer a test line after the sweep moved BB1 to :34 (fixed). Log: `rockcut-d71-runs/layout-c-20261208-1633.log`; results `e2e-results/20261208-163351/`. **Decision: c is the default** (below). Next: U6, two green full runs. |
 
 ---
 
@@ -333,8 +336,8 @@ still shared; added tanks.spec and followups-4650 as `lock` (a new outcome).
 - **Config (item 3):** `production` and `brewery-board` without `workers: 1`; their comments say why.
 - **Runner (item 4):** stages come from `stagesFor(layout)`; `E2E_LAYOUT=a|b|c` picks stage 1's layout
   (a: `production` lane 2 + lane b the rest; b: `production` 4 + lane b 3; c: `production` alone at 4 as
-  stage 1, its old lane-b projects as stage 2, every later stage one up). Default `a`, provisional until
-  the measurement. Stage 2 is two lanes: `brewery-board` at 4, `board-replace` the rest. **The index rule
+  stage 1, its old lane-b projects as stage 2, every later stage one up). Default `a` until the measurement,
+  then `c` (below). Stage 2 is two lanes: `brewery-board` at 4, `board-replace` the rest. **The index rule
   is enforced:** lanes that run `production` or `brewery-board` have fixed workers (capped by a smaller
   `--workers`); `checkIndexRule` works out every child's workers before anything runs (`--dry-run`
   included) and stops with the lanes over `WORKER_COUNT` (exit 2), and the lane setup checks again on
@@ -439,6 +442,37 @@ Every `listKeys(…)` and whole-list `toEqual` in `brewery-board`'s specs and he
 | linked P95 :196 (`#number`), P130 :339 (P stripped), CIP titles | no P-number | safe |
 | dashboard S50 | open tasks' titles | safe: from the board the card drew (`pageBoards`) |
 | d64-harvest, tablets, helpers | no linked-task titles or labels compared | safe |
+
+## The stage 1 layout (2026-12-08): c is the default
+
+Full `pnpm e2e` runs at 4 workers, each after a reseed (Runs, above):
+
+| Layout | Stage 1 | Browsers at once | Minutes | Failed | `production` |
+|---|---|---|---|---|---|
+| a | `production` lane at 2 beside the others | 4 (2 + 2) | 61.9 | 1 (P41–P44, a foreign tooltip; fixed since) | 18.5 |
+| b | `production` lane at 4 beside the others at 3 | 7 | 61.2 | 14 (nearly all timeouts, both lanes) | 16.8 |
+| **c** | `production` alone at 4, the others as stage 2 | 4 | **60.0** | **0** | 8.6 |
+
+**Decision (lead): c.** The fastest, the only green run, and no lane beside `production` (b's 7 browsers caused its timeouts). Under a and b,
+stage 1 waits on its slower lane, so `production`'s own speed-up barely moves the total; c runs
+`production` in 8.6 min with no load beside it and the rest in 9.8. Done: `DEFAULT_LAYOUT = 'c'` in
+`scripts/e2e.mjs` (a and b stay under `E2E_LAYOUT` for comparison), and the stage numbers in
+`playwright.config.ts`, `tests/RUNNING.md`, `tests/config/test-env.ts` and `tests/impact.ts` follow c
+(stage 1 `production`, 2 the other `setup`-only projects, 3 `brewery-board` + `board-replace`,
+4 `ingredients`, 5 `recipes` + `d58` + `production-solo`, 6 `brewery-solo`, 7 `pwa-update`).
+
+**The P41–P44 tooltip and its sweep** (layout a's failure, fixed in `8e485b5`): the Gantt refetches after
+every write, every 60 s and on focus, and Chromium hovers again under a still pointer when the page
+redraws, so another worker's bar could slide under the pointer and open its tooltip. A MUI tooltip is
+interactive (it stays open while the pointer is on it) and sits over dialogs (1500 vs 1300), so it took
+the click on Close for the whole 30 s. `clearTooltips(page)` (`production/schedule.ts`) moves the pointer to the
+top bar and waits for no `.MuiTooltip-popper`. It is called in `dragBy`, `dragToLane` and every
+`openBatch` (10 specs), and before 16 chart clicks that follow a dialog over the chart or a reload
+(`batches`, `d47-qa-fixes`, `d48-fix-cycle-3`, `d48-split-select`, `d49-clean-not-sanitized`,
+`d49-pencilled`, `d50-links`, `d64-harvest`), and in `steps` P41–P44. Not needed, and left as they are:
+a drag straight into its prompt, a second click in a dialog still open (the backdrop covers the
+chart), a previous click off the chart, the pointer on the test's own element, pages without the Gantt
+(the template editor), and touch helpers.
 
 ## Stop 5 notes
 
