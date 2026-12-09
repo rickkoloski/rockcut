@@ -15,10 +15,16 @@ minted tokens.
      for the parallel Playwright projects: `brewer1`, `brewer2` and
      `breweryMgr` × W1–W4 (`brewer1W1` … `breweryMgrW4`,
      `brewer1.w1@rockcut-test.com`, "Jake Brewer W1"), each with its
-     original's memberships. They are **not schedulable** (never on the roster,
-     the Scheduler or an assignee picker), have no staff codes, and exist
-     only where the synthetic seed runs (local and DEV). Prod refuses them
-     like every synthetic account (rule 5).
+     original's memberships. They are **not schedulable**: never on the
+     roster, View Schedule, the Scheduler, the task boards' assignee picker,
+     or anything else built from `/api/roster`. Otherwise they are ordinary
+     users (D71 spec §2.5) and **do** show wherever people come from
+     department membership: Users & Roles, the Gantt's "Assigned to" and
+     "Assign to…", the Idea Board people pickers, channel members and notice
+     recipients, and (the `breweryMgr` copies) the Managers audience and the
+     Brewery time-off reviewers. They have no staff codes, and exist only
+     where the synthetic seed runs (local and DEV). Prod refuses them like
+     every synthetic account (rule 5).
    - **An agent acts as a copy only through the Playwright harness**
      (`authFile()` picks the worker's copy; `rockcut-ui/tests/RUNNING.md`,
      "Worker copies"), never by hand: a browser agent or a manual check mints

@@ -66,6 +66,12 @@ hit it rarely (a Gantt refetch during someone else's delete or undo). Recorded i
    breweryMgr copy also in Managers and the time-off reviewers. Keeping them out would need a `hidden`
    filter in a dozen or more product queries for rows prod never has. On DEV and locally, mail is a
    no-op and nobody reads the copies' notices. Rick is told in conv 80 when this spec is posted.
+
+   *Note 2026-12-08 (Matt, after the Stop 7 local QA, GAP 2/9):* "off the roster and the Scheduler"
+   means everything built from `/api/roster` (View Schedule, the Scheduler, the task boards' assignee
+   picker, U4). Lists built from department membership are not filtered: the Gantt's "Assigned to" and
+   "Assign to…" and the Idea Board people pickers list the copies too, and they **stay visible** (no
+   product change). The full list is in `rockcut-ui/tests/RUNNING.md`, "Worker copies".
 6. **The global-data collisions are fixed in D71** (P2, P131, P36–P39, and `d49-task-list`'s toggle).
 7. **S73 gets fixes 3 and 2** from the D70 record: per-worker users (3), and a sturdier `touchDrag` (2).
 8. **`production` and `brewery-board` come off `workers: 1`.** The other single-worker lanes (`idea-boards`,

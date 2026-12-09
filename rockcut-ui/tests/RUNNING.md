@@ -266,8 +266,7 @@ settings, the packs/total toggle, and so on), so two workers never share them:
 
 - **The 12 copies:** `brewer1`, `brewer2` and `breweryMgr` × W1–W4: keys `brewer1W1` … `breweryMgrW4`,
   email `<local>.w<n>@rockcut-test.com` (`brewer1.w1@rockcut-test.com`), name `<name> W<n>` ("Jake
-  Brewer W1"), the original's memberships, **not schedulable** (off the roster, the Scheduler, View
-  Schedule and the task boards' assignee picker, like `hidden`), no staff codes. The seed makes them
+  Brewer W1"), the original's memberships, **not schedulable**, no staff codes. The seed makes them
   (`worker_copies/0` in `rockcut_api/lib/rockcut_api/seeds/synthetic.ex`) and `setup` mints their tokens
   with everyone else's; `tests/config/test-env.ts` mirrors the list (`WORKER_COPY_OF`, `WORKER_COUNT`) and
   `auth.setup.ts` checks the mint returned exactly the suite's active personas.
@@ -278,6 +277,21 @@ settings, the packs/total toggle, and so on), so two workers never share them:
   `apiAs`) goes through `resolvePersona()`: in a copying spec `brewer1`, `brewer2` and `breweryMgr`
   become `<key>W<TEST_PARALLEL_INDEX + 1>`; other keys stay. An index of 4 or more throws (the index
   rule above). Specs always pass the original's key and never name a W key.
+- **Where they don't show:** anything built from `/api/roster` (`Accounts.list_roster`, which keeps
+  `schedulable` people only): the roster, View Schedule, the Scheduler (rows and Add shift's Assignee),
+  the task boards' assignee picker, and the time off, availability and Send pickers. Like `hidden`.
+- **Where they do show** (ordinary users, spec §2.5; Matt kept it so, 2026-12-08): every list built from
+  department membership or active users. Users & Roles; the Gantt step dialog's "Assigned to" and
+  "Assign to…" (`Production.Schedule.brewers/0`, the Brewery's active people); the Idea Board people
+  pickers (`IdeaBoards.People.pickable/1`, Company and department boards); channel members and notice
+  recipients (`Messaging.recipients/1`: All-staff and the Brewery channel); and, the `breweryMgr` copies
+  only, the Managers audience (`Authz.managers_audience_query/0`) and the time-off reviewers for Brewery
+  members (`Authz.time_off_reviewers_query/1`). They are in the database whoever signs in, so this holds
+  in every project, the solo ones and `chromium` included.
+- **The rule for tests:** a test that counts or lists people in one of those lists must expect the
+  copies: filter them with `isWorkerCopy()` before counting, or count them in. Moving it to a solo
+  project doesn't help (it changes who signs in, not who exists). The production specs depend on this:
+  P41–P44 pick `personaName('brewer2')` (a copy) in "Assigned to".
 
 Helpers (`tests/config/test-env.ts` unless named), and when to use which:
 
