@@ -396,7 +396,10 @@ defmodule RockcutApi.Brewing do
 
   @batch_preloads [
     :brand,
-    brew_turns: from(t in BrewTurn, order_by: t.turn_number)
+    brew_turns: from(t in BrewTurn, order_by: t.turn_number),
+    # D67 §4: the recipe it will brew (a part: its parent's).
+    recipe_version: :recipe,
+    split_parent: [recipe_version: :recipe]
   ]
 
   @doc """
@@ -430,11 +433,40 @@ defmodule RockcutApi.Brewing do
     |> preload_on_ok(@batch_preloads)
   end
 
-  def update_batch(%Batch{} = batch, attrs) do
-    batch
-    |> Batch.changeset(attrs)
-    |> Repo.update()
-    |> preload_on_ok(@batch_preloads)
+  @doc """
+  The old Edit Batch. D67 §4.2: `recipe_version_id`, `turns` and
+  `day_one_turns` go through `Production.BatchRecipe` (the Gantt's rules
+  and History lines, as `actor`), judged on the batch as it was (a batch
+  marked brewed in the same save is still planned for its recipe); a new
+  brand takes its default recipe unless one is named.
+  """
+  def update_batch(%Batch{} = batch, attrs, opts \\ []) do
+    attrs = Map.new(attrs, fn {k, v} -> {to_string(k), v} end)
+    recipe_attrs = Map.take(attrs, RockcutApi.Production.BatchRecipe.fields())
+
+    Repo.transaction(fn ->
+      updated =
+        case batch |> Batch.changeset(Map.drop(attrs, Map.keys(recipe_attrs))) |> Repo.update() do
+          {:ok, b} -> b
+          {:error, cs} -> Repo.rollback(cs)
+        end
+
+      brand_changed = updated.brand_id != batch.brand_id
+
+      if brand_changed or recipe_attrs != %{} do
+        case RockcutApi.Production.Batches.set_recipe(
+               %{updated | status: batch.status},
+               recipe_attrs,
+               brand_changed: brand_changed,
+               actor: opts[:actor]
+             ) do
+          {:ok, _} -> :ok
+          {:error, reason} -> Repo.rollback(reason)
+        end
+      end
+
+      get_batch!(batch.id)
+    end)
   end
 
   @doc """

@@ -15,7 +15,7 @@ defmodule RockcutApiWeb.RecipeJSON do
   alias RockcutApi.Recipes
   alias RockcutApi.Recipes.Version
 
-  def list_item(%{recipe: r, in_use: in_use, drafts: drafts, last_changed_at: at}) do
+  def list_item(%{recipe: r, in_use: in_use, drafts: drafts, last_changed_at: at} = item) do
     %{
       id: r.id,
       name: r.name,
@@ -23,6 +23,17 @@ defmodule RockcutApiWeb.RecipeJSON do
       position: r.position,
       brand: %{id: r.brand.id, name: r.brand.name},
       in_use: ref(in_use),
+      # D67 §4.2: the batch dialogs' Recipe picker (newest first, no drafts).
+      published:
+        Enum.map(
+          Map.get(item, :published, []),
+          &%{
+            id: &1.id,
+            label: Version.label(&1),
+            display_label: Version.display_label(&1),
+            target_yield_bbl: &1.target_yield_bbl && Decimal.to_float(&1.target_yield_bbl)
+          }
+        ),
       drafts: drafts,
       last_changed_at: at
     }

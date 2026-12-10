@@ -28,6 +28,8 @@ defmodule RockcutApi.Production.Batches do
   alias RockcutApi.Production
 
   alias RockcutApi.Production.{
+    BatchHistory,
+    BatchRecipe,
     BatchVessel,
     Parts,
     Step,
@@ -247,6 +249,18 @@ defmodule RockcutApi.Production.Batches do
     with {:ok, fields} <- Changeset.apply_action(changeset, :insert) do
       Repo.transaction(fn ->
         template = plannable_template!(fields.template_id)
+
+        # D67 §4.2: the recipe named, else the brand's default.
+        recipe =
+          %Batch{
+            brand_id: fields.brand_id,
+            status: "planned",
+            volume_bbl: fields.volume_bbl,
+            brew_two_days: fields.brew_two_days
+          }
+          |> BatchRecipe.resolve(attrs, new: true)
+          |> ok_or_rollback()
+
         vessels = template.steps |> Enum.map(& &1.vessel_index) |> Enum.max(fn -> 0 end)
         tanks = tank_ids!(attrs["tank_ids"], vessels)
 
@@ -259,7 +273,10 @@ defmodule RockcutApi.Production.Batches do
                 status: "planned",
                 volume_bbl: fields.volume_bbl,
                 brew_two_days: fields.brew_two_days,
-                pencilled: fields.pencilled
+                pencilled: fields.pencilled,
+                recipe_version_id: recipe.recipe_version_id,
+                turns: recipe.turns,
+                day_one_turns: recipe.day_one_turns
               })
 
             for k <- 0..vessels,
@@ -712,9 +729,13 @@ defmodule RockcutApi.Production.Batches do
 
   @doc """
   Change `volume_bbl` (`:volume_invalid`) and, once brewed, `batch_number`
-  (`check_number/2`'s errors; a planned batch's is `:not_brewed`).
+  (`check_number/2`'s errors; a planned batch's is `:not_brewed`), and
+  (D67 §4.2) the recipe: `recipe_version_id`, `turns`, `day_one_turns`
+  (`BatchRecipe.resolve/3`; 422 sentences). Options: `brand_changed: true`
+  after a brand change (the new brand's default recipe unless named),
+  `actor` (who the History lines are by).
   """
-  def update(%Batch{} = batch, attrs) do
+  def update(%Batch{} = batch, attrs, opts \\ []) do
     attrs = stringify(attrs)
 
     Repo.transaction(fn ->
@@ -748,9 +769,43 @@ defmodule RockcutApi.Production.Batches do
             acc
         end)
 
-      batch |> Changeset.change(changes) |> Repo.update!()
+      batch = batch |> Changeset.change(changes) |> Repo.update!()
+      set_recipe!(batch, Map.take(attrs, BatchRecipe.fields()), opts)
     end)
   end
+
+  @doc """
+  D67 §4.2: set `batch`'s recipe fields from `attrs` (`BatchRecipe.resolve/3`)
+  with their History lines (`actor:`). `{:ok, batch}` or a 422.
+  """
+  def set_recipe(%Batch{} = batch, attrs, opts \\ []) do
+    case BatchRecipe.resolve(batch, attrs, brand_changed: opts[:brand_changed]) do
+      {:ok, _} -> {:ok, set_recipe!(batch, attrs, opts)}
+      error -> error
+    end
+  end
+
+  # The recipe fields after the write, with their History lines.
+  defp set_recipe!(batch, attrs, opts) do
+    recipe =
+      batch
+      |> BatchRecipe.resolve(attrs, brand_changed: opts[:brand_changed])
+      |> ok_or_rollback()
+
+    before = Map.take(batch, [:recipe_version_id, :turns, :day_one_turns, :brew_two_days])
+
+    if Map.take(before, Map.keys(recipe)) == recipe do
+      batch
+    else
+      lines = BatchRecipe.history(before, Map.merge(before, recipe))
+      batch = batch |> Changeset.change(recipe) |> Repo.update!()
+      BatchHistory.add!(batch.id, lines, opts[:actor])
+      batch
+    end
+  end
+
+  defp ok_or_rollback({:ok, value}), do: value
+  defp ok_or_rollback({:error, reason}), do: Repo.rollback(reason)
 
   ## Helpers
 

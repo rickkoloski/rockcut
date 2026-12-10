@@ -33,6 +33,8 @@ defmodule RockcutApiWeb.ProductionScheduleController do
 
   alias RockcutApi.Production.{
     BatchChanges,
+    BatchHistory,
+    BatchRecipe,
     Batches,
     Cips,
     ConditionMarks,
@@ -99,37 +101,73 @@ defmodule RockcutApiWeb.ProductionScheduleController do
   @doc """
   PATCH /api/production/batches/:id: `volume_bbl`, `batch_number` (brewed),
   and while planned `brand_id` and `template_id` (D48: the steps are
-  rebuilt; `message` says what was kept).
+  rebuilt; `message` says what was kept) and (D67 §4.2)
+  `recipe_version_id`, `turns`, `day_one_turns` (`BatchRecipe`).
   """
   def update_batch(conn, %{"id" => id} = params) do
     with {:ok, conn} <- writer(conn),
          {:ok, batch} <- fetch_batch(id),
          {:ok, {extra, token}} <-
            Undo.track(actor(conn), %{batches: [batch.id]}, fn ->
-             change_batch(batch, params)
+             change_batch(batch, params, actor(conn))
            end) do
       render_write(conn, [batch.id], extra, token)
     end
     |> ProductionErrors.handle(conn)
   end
 
-  defp change_batch(batch, params) do
+  defp change_batch(batch, params, actor) do
     Repo.transaction(fn ->
       extra =
         if Map.has_key?(params, "template_id"),
           do: ok!(BatchChanges.change_template(batch, params["template_id"])),
           else: %{renumbered: []}
 
+      # D67 §4.2: a new brand clears the recipe and takes its default.
+      brand_changed =
+        Map.has_key?(params, "brand_id") and
+          Batches.to_int(params["brand_id"]) != batch.brand_id
+
       if Map.has_key?(params, "brand_id"),
         do: ok!(BatchChanges.change_brand(Batches.get(batch.id), params["brand_id"]))
 
-      ok!(Batches.update(Batches.get(batch.id), Map.take(params, ["volume_bbl", "batch_number"])))
+      ok!(
+        Batches.update(
+          Batches.get(batch.id),
+          Map.take(params, ["volume_bbl", "batch_number" | BatchRecipe.fields()]),
+          brand_changed: brand_changed,
+          actor: actor
+        )
+      )
+
       Map.take(extra, [:renumbered, :message])
     end)
   end
 
   defp ok!({:ok, result}), do: result
   defp ok!({:error, reason}), do: Repo.rollback(reason)
+
+  @doc """
+  GET /api/production/batches/:id/history (D67): the batch's History lines,
+  newest first (`text`, `at`, `by`, `on_device`).
+  """
+  def batch_history(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch_batch(id) do
+      lines =
+        for h <- BatchHistory.list(batch.id),
+            do: %{
+              id: h.id,
+              text: h.text,
+              at: h.inserted_at,
+              by: h.user && h.user.name,
+              on_device: h.device && h.device.name
+            }
+
+      json(conn, for_viewer(%{data: lines}, conn.assigns.current_user))
+    end
+    |> ProductionErrors.handle(conn)
+  end
 
   ## Changing a batch (D48 §3.11)
 

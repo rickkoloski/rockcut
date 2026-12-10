@@ -26,6 +26,10 @@ defmodule RockcutApi.Production.Undo do
   stale when any of them changed since, not only the rows it changed, and
   what it puts back must pass `BatchChanges.no_tree_twice!/3` (`:same_tank`).
 
+  **A batch's recipe** (D67 §4.2) is columns on `batches`, put back like
+  the others; the History lines the write added (`batch_history`) are
+  removed with it.
+
   **Linked tasks** (D49 §3.12): both end with `TaskLink.sync!/1` in the same
   transaction. Tasks aren't tracked; they follow the steps.
 
@@ -48,7 +52,8 @@ defmodule RockcutApi.Production.Undo do
   @ttl_seconds 120
 
   # Parents before children (inserts and updates); deletes go the other way.
-  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks)
+  # D67: a batch's History lines (`batch_history`) follow their batch.
+  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks batch_history)
 
   @doc """
   Run `fun` (returning `{:ok, result}` or an error) as `user`, tracking the
@@ -294,6 +299,7 @@ defmodule RockcutApi.Production.Undo do
     [
       {"batches", select("batches", "id", batch_ids)},
       {"batch_vessels", select("batch_vessels", "batch_id", batch_ids)},
+      {"batch_history", select("batch_history", "batch_id", batch_ids)},
       {"production_steps", steps},
       {"production_step_links",
        select("production_step_links", "from_step_id", all_step_ids) ++

@@ -688,6 +688,42 @@ defmodule RockcutApiWeb.JSONHelpers do
 
   @doc "A scheduled batch from `Production.Schedule.batches/1`, with its vessels, steps and links."
   def production_batch(%{batch: b} = entry) do
+    entry
+    |> production_batch_fields(b)
+    |> Map.merge(batch_recipe(b))
+  end
+
+  @doc """
+  D67 §4: a batch's recipe as the dialogs show it. A split's part shows its
+  parent's (`recipe_from_parent`, read-only) and its `share` of it; a brewed
+  batch's is read-only too (`recipe_editable`). `turns_by_day` is `[day 1,
+  day 2]`. Needs `recipe_version: :recipe` (and the parent's) loaded.
+  """
+  def batch_recipe(%{} = b) do
+    alias RockcutApi.Production.BatchRecipe
+
+    parent = if b.split_parent_id, do: loaded(b.split_parent)
+    source = parent || b
+    version = loaded(source.recipe_version)
+    split = BatchRecipe.turns_by_day(source.turns, source.brew_two_days, source.day_one_turns)
+
+    %{
+      recipe_version_id: source.recipe_version_id,
+      recipe_id: version && version.recipe_id,
+      recipe_name: version && loaded(version.recipe) && version.recipe.name,
+      recipe_version_label: version && RockcutApi.Recipes.Version.display_label(version),
+      recipe_label: version && loaded(version.recipe) && BatchRecipe.label(version),
+      target_yield_bbl: version && decimal_number(version.target_yield_bbl),
+      turns: source.turns,
+      day_one_turns: source.day_one_turns,
+      turns_by_day: split && Tuple.to_list(split),
+      recipe_from_parent: parent != nil,
+      share: parent && decimal_number(BatchRecipe.share(b.volume_bbl, parent.volume_bbl)),
+      recipe_editable: is_nil(b.split_parent_id) and b.status == "planned"
+    }
+  end
+
+  defp production_batch_fields(entry, b) do
     %{
       id: b.id,
       brand_id: b.brand_id,
@@ -1407,9 +1443,13 @@ defmodule RockcutApiWeb.JSONHelpers do
       rating: b.rating,
       tasting_notes: b.tasting_notes,
       notes: b.notes,
+      # D67 §4: the volume beside the turns, and the recipe (with preloads).
+      volume_bbl: decimal_number(b.volume_bbl),
+      brew_two_days: b.brew_two_days,
       inserted_at: b.inserted_at,
       updated_at: b.updated_at
     }
+    |> Map.merge(batch_recipe(b))
   end
 
   def brew_turn(t) do

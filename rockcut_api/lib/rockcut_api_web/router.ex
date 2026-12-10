@@ -437,6 +437,8 @@ defmodule RockcutApiWeb.Router do
     get "/schedule", ProductionScheduleController, :show
     post "/batches", ProductionScheduleController, :create_batch
     patch "/batches/:id", ProductionScheduleController, :update_batch
+    # D67: a batch's History lines (recipe, turns, Publish → Move).
+    get "/batches/:id/history", ProductionScheduleController, :batch_history
     delete "/batches/:id", ProductionScheduleController, :delete_batch
     post "/batches/:id/shift", ProductionScheduleController, :shift_batch
     post "/batches/:id/schedule", ProductionScheduleController, :schedule_batch
@@ -489,6 +491,9 @@ defmodule RockcutApiWeb.Router do
     get "/recipes/:id", RecipeController, :show
     get "/recipe_versions/:id", RecipeVersionController, :show
     get "/recipe_versions/:id/brew_log", RecipeVersionController, :brew_log
+    # D67 §4.3: Publish → Move batches, a schedule write (the brewhouse
+    # device with a staff code, `StaffCodeActing` on `:production`).
+    post "/recipe_versions/:id/move_batches", RecipeVersionController, :move_batches
     get "/brand_categories", BrandCategoryController, :index
 
     # D68 Stop 0b (Matt): the brewhouse device sees the Ingredient Library,

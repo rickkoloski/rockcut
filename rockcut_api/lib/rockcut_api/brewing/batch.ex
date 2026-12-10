@@ -40,10 +40,16 @@ defmodule RockcutApi.Brewing.Batch do
     # D49 §3.12b: pencilled in, not scheduled yet (only while planned; a
     # split's parts carry their parent's value).
     field :pencilled, :boolean, default: false
+    # D67 §4.1: the recipe version it will brew, its turns (1–3) and, brewed
+    # over two days, the turns on day 1 (nil: the default split). Set through
+    # `Production.BatchRecipe` only (never cast here); none on a split's part.
+    field :turns, :integer
+    field :day_one_turns, :integer
 
     belongs_to :brand, RockcutApi.Brewing.Brand
     belongs_to :template, RockcutApi.Production.Template
     belongs_to :split_parent, RockcutApi.Brewing.Batch
+    belongs_to :recipe_version, RockcutApi.Recipes.Version
     has_many :vessels, RockcutApi.Production.BatchVessel
     has_many :steps, RockcutApi.Production.Step
     has_many :brew_turns, RockcutApi.Brewing.BrewTurn

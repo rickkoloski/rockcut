@@ -355,7 +355,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/production/step_types"},
     {:get, "/api/production/templates"},
     {:get, "/api/production/templates/:id"},
-    {:get, "/api/production/schedule"}
+    {:get, "/api/production/schedule"},
+    # D67: a batch's History lines.
+    {:get, "/api/production/batches/:id/history"}
   ]
 
   # D68 Stop 0b (Matt): the Ingredient Library, view only, for the brewhouse
@@ -446,7 +448,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/production/cips/:id/uncomplete"},
     {:post, "/api/production/flags/signoff"},
     {:delete, "/api/production/flags/signoff/:key"},
-    {:post, "/api/production/undo/:token"}
+    {:post, "/api/production/undo/:token"},
+    # D67 §4.3, L13: Publish → Move batches.
+    {:post, "/api/recipe_versions/:id/move_batches"}
   ]
 
   defp app_routes do
@@ -780,8 +784,16 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     p = personas(~w(brewer1 bartender1))
     template = RockcutApi.ProductionFixtures.ale_template!()
 
+    batch =
+      RockcutApi.ProductionFixtures.plan!(
+        RockcutApi.ProductionFixtures.brand!("Matrix brand"),
+        template,
+        ~D[2026-12-01]
+      )
+
     for {verb, path} <- @brewery_device_ok do
-      path = String.replace(path, ":id", "#{template.id}")
+      id = if path =~ "/batches/", do: batch.id, else: template.id
+      path = String.replace(path, ":id", "#{id}")
       assert call(p["brewer1"], verb, path).status in 200..299, "#{verb} #{path}"
       assert call(p["bartender1"], verb, path).status == 403, "#{verb} #{path}"
     end

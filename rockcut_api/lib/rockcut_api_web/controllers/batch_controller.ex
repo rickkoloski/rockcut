@@ -31,7 +31,7 @@ defmodule RockcutApiWeb.BatchController do
   def update(conn, %{"id" => id} = params) do
     b = Brewing.get_batch!(id)
 
-    with {:ok, b} <- Brewing.update_batch(b, params) do
+    with {:ok, b} <- Brewing.update_batch(b, params, actor: conn.assigns.current_user) do
       json(conn, %{data: batch(b)})
     end
   end

@@ -72,8 +72,9 @@ defmodule RockcutApi.Recipes do
 
   @doc """
   The recipes (of `brand_id` when given), by brand name then position:
-  `[%{recipe, in_use, drafts, last_changed_at}]`. `in_use` is the latest
-  published version or nil; `drafts` how many drafts it has.
+  `[%{recipe, in_use, published, drafts, last_changed_at}]`. `in_use` is
+  the latest published version or nil; `published` every published version,
+  newest first; `drafts` how many drafts it has.
   """
   def list_recipes(params \\ %{}) do
     recipes =
@@ -101,6 +102,11 @@ defmodule RockcutApi.Recipes do
       %{
         recipe: r,
         in_use: in_use(vs),
+        # D67 §4.2: the batch dialogs' Recipe picker (newest first, no drafts).
+        published:
+          vs
+          |> Enum.filter(&(&1.status == "published"))
+          |> Enum.sort_by(&{&1.major, &1.minor}, :desc),
         drafts: Enum.count(vs, &(&1.status == "draft")),
         last_changed_at: Enum.max([r.updated_at | Enum.map(vs, & &1.updated_at)], DateTime)
       }
@@ -657,16 +663,20 @@ defmodule RockcutApi.Recipes do
   ("#41", or "P2" / "X1" for an unbrewed one), by label. A used version
   can't be deleted.
 
-  Stop 1: the old brew turns (`brew_turns.recipe_version_id`). Stop 2 adds
-  `batches.recipe_version_id` here, the one place "used" is decided.
+  The batches on it (`batches.recipe_version_id`: planned, pencilled or
+  brewed; D67 Stop 2) and the old brew turns (`brew_turns.recipe_version_id`).
+  The one place "used" is decided.
   """
   def used_by(version_id) do
+    on_turns =
+      from(t in RockcutApi.Brewing.BrewTurn,
+        where: t.recipe_version_id == ^version_id,
+        select: t.batch_id
+      )
+
     batches =
       from(b in RockcutApi.Brewing.Batch,
-        join: t in RockcutApi.Brewing.BrewTurn,
-        on: t.batch_id == b.id,
-        where: t.recipe_version_id == ^version_id,
-        distinct: true,
+        where: b.recipe_version_id == ^version_id or b.id in subquery(on_turns),
         preload: :split_parent
       )
       |> Repo.all()

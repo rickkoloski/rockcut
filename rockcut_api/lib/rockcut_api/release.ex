@@ -85,6 +85,17 @@ defmodule RockcutApi.Release do
     if match?({:ok, _}, result), do: :ok, else: :error
   end
 
+  @doc """
+  D67 L15, at the D66/D67/D68 release only: give each unbrewed batch on
+  the schedule its brand's recipe in use and default turns. **Dry run by
+  default**; `attach_recipes(dry_run: false)` writes.
+  """
+  def attach_recipes(opts \\ []) do
+    result = with_repo(fn -> RockcutApi.Production.AttachRecipes.run(opts) end)
+    IO.puts(RockcutApi.Production.AttachRecipes.format(result))
+    if match?({:ok, _}, result), do: :ok, else: :error
+  end
+
   defp with_repo(fun) do
     load_app()
     [repo | _] = repos()

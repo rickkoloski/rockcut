@@ -192,7 +192,17 @@ defmodule RockcutApi.Production.Schedule do
     pnums = pnums || Batches.p_numbers()
 
     batches =
-      Repo.all(from(b in Batch, where: b.id in ^ids, preload: [:brand, :template, :split_parent]))
+      Repo.all(
+        from(b in Batch,
+          where: b.id in ^ids,
+          preload: [
+            :brand,
+            :template,
+            recipe_version: :recipe,
+            split_parent: [recipe_version: :recipe]
+          ]
+        )
+      )
 
     vessels =
       Repo.all(from(v in BatchVessel, where: v.batch_id in ^ids, order_by: v.vessel_index))
