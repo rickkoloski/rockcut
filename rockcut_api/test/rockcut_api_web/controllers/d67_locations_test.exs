@@ -722,6 +722,20 @@ defmodule RockcutApiWeb.D67LocationsTest do
     end
   end
 
+  describe "the synthetic clean-up" do
+    test "removes [TEST-TEMP] locations no movement names; one holding stock stays", c do
+      {:ok, unused} = Locations.create(%{"name" => "[TEST-TEMP] Empty room"})
+      {:ok, held} = Locations.create(%{"name" => "[TEST-TEMP] Full room"})
+      lot = stocked_lot!(c.product, ~D[2026-01-05], "10", "CL")
+      move!(c, lot, c.w, held.id, "4")
+
+      RockcutApi.Seeds.Synthetic.cleanup_temp()
+
+      assert Repo.get(RockcutApi.Ingredients.StockLocation, unused.id) == nil
+      assert Repo.get(RockcutApi.Ingredients.StockLocation, held.id)
+    end
+  end
+
   describe "Ready to use (§8.3)" do
     test "the seeds; a change replaces a type's ticks and lead time; 0–14 days", c do
       {200, %{"data" => r, "can_manage" => false}} =

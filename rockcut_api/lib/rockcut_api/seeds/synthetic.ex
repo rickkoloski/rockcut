@@ -1278,6 +1278,16 @@ defmodule RockcutApi.Seeds.Synthetic do
             p.id not in subquery(from(o in SupplierOffer, select: o.supplier_party_id))
       )
     )
+
+    # D67 Stop 3: tagged stock locations no movement names (their Ready to
+    # use rows cascade). One still holding stock stays, deactivated.
+    used = from(m in Movement, where: not is_nil(m.location_id), select: m.location_id)
+
+    Repo.delete_all(
+      from(l in RockcutApi.Ingredients.StockLocation,
+        where: like(l.name, ^pattern) and l.id not in subquery(used)
+      )
+    )
   end
 
   # Every board's lists, and every list's cards, numbered 1, 2, 3, … again.
