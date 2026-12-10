@@ -26,7 +26,7 @@ export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (ca
 
   const changed = choice != null && !same(choice, saved)
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid="batch-recipe">
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid="batch-recipe-section">
       <RecipeFields brandId={batch.brand_id} volume={batch.volume_bbl} twoDays={batch.brew_two_days} value={choice} onChange={setChoice} testId="batch" size="small" />
       <Box sx={{ display: 'flex', gap: 1 }}>
         <Button
