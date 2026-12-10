@@ -7,6 +7,8 @@ import api from './api'
 export interface Ref {
   id: number
   label: string
+  /** D67 §9.2: "1.2 · Citra short" (number · name); a draft's name. */
+  display_label?: string
   /** Stop 7c (gap 28): a base in another recipe (a copied recipe's) names it. */
   recipe?: { id: number; name: string }
 }
@@ -40,6 +42,9 @@ export interface DraftRef {
 export interface PublishedRef {
   id: number
   label: string
+  /** D67 §9.2: a published version keeps its name; "1.2 · Citra short". */
+  name: string | null
+  display_label: string
   major: number
   minor: number
   published_at: string
@@ -55,6 +60,8 @@ export interface Recipe {
   in_use: Ref | null
   drafts: DraftRef[]
   published: PublishedRef[]
+  /** D67 §9.3: "1.2 deleted by Jake Brewer, Dec 9, 2026", newest first. */
+  notes?: { id: number; text: string; inserted_at: string }[]
 }
 
 export type Section = 'grist' | 'sugar' | 'hop_brew_day' | 'hop_dry' | 'process_aid' | 'spice' | 'yeast'
@@ -192,6 +199,8 @@ export interface Version {
   }
   status: 'draft' | 'published'
   label: string
+  /** D67 §9.2: "1.2 · Citra short"; a draft's name. */
+  display_label?: string
   name: string | null
   major: number | null
   minor: number | null
@@ -325,6 +334,16 @@ export async function setRecipeStatus(id: number, status: 'in_use' | 'retired'):
   return (await api.patch<{ data: Recipe }>(`/api/recipes/${id}`, { status })).data.data
 }
 
+/** D67 §9.2: rename any version (a published one's name may be cleared). */
+export async function renameVersion(id: number, name: string): Promise<Version> {
+  return (await api.put<{ data: Version }>(`${versionPath(id)}/name`, { name })).data.data
+}
+
+/** D67 §9.3: delete a published version no batch uses (refused with a sentence otherwise). */
+export async function deletePublished(id: number): Promise<void> {
+  await api.delete(`${versionPath(id)}/published`)
+}
+
 export async function discardDraft(id: number, lockVersion: number): Promise<void> {
   await api.delete(versionPath(id), { data: { lock_version: lockVersion } })
 }
@@ -350,6 +369,8 @@ export const USES: Record<Section, { value: string; label: string }[]> = {
     { value: 'fermenter', label: 'Fermenter' },
   ],
   hop_brew_day: [
+    // D67 §9.1: listed first.
+    { value: 'first_wort', label: 'First Wort' },
     { value: 'boil', label: 'Boil' },
     { value: 'whirlpool', label: 'Whirlpool' },
     { value: 'hop_stand', label: 'Hop stand' },
