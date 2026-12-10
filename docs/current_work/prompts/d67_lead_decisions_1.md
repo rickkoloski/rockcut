@@ -16,3 +16,5 @@
      the gate).
    - **Backlog:** 6711 (the `ingredients` stage at 4 workers, after Stop 3), 6712 (Brew Log's three
      sequential requests; Scale saving line by line). The maker search bug is already a D66 carry-in.
+5. **Flag wording** (Matt, 2026-12-10): the D67 flags keep the spec's order, "P3 Enos Pils: …" (§6.1, §4.2,
+   §8.3), even though the older flags read "Enos Pils P3". Not a QA gap.
