@@ -2,7 +2,7 @@
 
 **Spec:** `docs/current_work/specs/d67_planned_need_spec.md`
 **Plan:** `docs/current_work/planning/d67_planned_need_plan.md`
-**Completed:** in progress (Stops 0, 1 and 2 done 2026-12-09)
+**Completed:** in progress (Stops 0, 1 and 2 done 2026-12-09; Stops 3 and 4 done 2026-12-10)
 
 **Fallback point:** tag `pre-d67-2026-12-09` → `c89ad642a9e186f25030638bb5e87a094c0a84b7`.
 **DEV snapshot:** _(added before the first DEV deploy)_
@@ -52,6 +52,15 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-10 12:3x | local | same | 1 | `ingredients` `--no-deps`: orders, slow, d67-locations, dev-qa-fixes | 28 | 1 | 0 | 1 `fixme` | 2.3 | 0 | — | The receive fixes pass; D6 still failed (brewer1 left on lb by the earlier run). |
 | 2026-12-10 12:4x | local | same | 1 | `ingredients` `--no-deps`: d67-locations, dev-qa-fixes | 17 | 0 | 0 | 1 `fixme` | 1.3 | 0 | — | Green with the restore. |
 | 2026-12-10 12:5x | local | `57c29f9` + UI work tree | — | `pnpm e2e --changed --dry-run` (lists only) | — | — | — | — | — | — | — | Stop 3. **Full suite** (19 reasons; shared paths include `lib/inventory.ts`, `lib/types.ts`, `router.ex`, the D67 migrations). Stage 4 `ingredients` 275, stage 5 `recipes` 77 (with `d67-product-fetches`). New entries hit: `recipe-editor-reads-the-product-list`, `ready-to-use-on-brewery-settings`, `planned-need-reads-stock`, `area-ingredients`. |
+| 2026-12-10 12:25 | local | `26e7058` (after a reseed) | 4 | full `pnpm e2e` (lead) | 1,194 | 0 | 0 | 6 skipped (the known `fixme`s) | 63.8 | 0 | — | Stop 3 gate, lead's run (log `/tmp/claude-501/pwlogs/d67_stop3_full_1225.log`). Every stage 5–15 % slower than the morning's 59.4 min run: machine load, not Stop 3 (the lead checks the next full run). |
+| 2026-12-10 13:5x | local | `a3ebc92` | 4 | `production` `--no-deps`: `d67-planned-need.spec.ts` | 4 | 0 | 0 | 1 `fixme` (Stop 5 flag) | 0.2 | 0 | — | Stop 4, first run of the new spec. |
+| 2026-12-10 13:5x | local | `a3ebc92` + specs | 4 | `production` `--no-deps`: `d67-batch-recipe.spec.ts` | 8 | 1 | 0 | 1 `fixme` | 0.4 | 0 | — | The new Need test passed. **Failed:** `:163` (brand change → "No recipe"): the second Brand pick's option click lands but selects nothing (no PATCH; the menu stays open). Repeated 3 × (`--repeat-each=3`): 3 failed; again with the Need section taken out of the dialog: failed, so not Stop 4's dialog change. The Brand menu has 55 brands, 47 `[TEST-TEMP]` (42 from D67 specs since the last reseed: brands with a recipe can't be deleted); the option needs scrolling to. Lead: rerun after a reseed. |
+| 2026-12-10 14:0x | local | same | 1 | `ingredients` `--no-deps`: `d67-planned-need.spec.ts` | 3 | 0 | 0 | 0 | 0.4 | 0 | — | Stop 4, run 1. |
+| 2026-12-10 14:0x | local | same | 1 | `ingredients` `--no-deps`: d62-fix-cycle-1, reorder-totals, qa-fixes, d62-fix-cycle-2, d62-dev-fixes-4, d65-stop2, d68-stop-0, d63-stop-1, d64-scenarios | 67 | 0 | 0 | 0 | 6.8 | 0 | — | Regression check: every existing spec that reads To order (a new column; the `[SEED]` recipes now put planned need on seed products). |
+| 2026-12-10 14:0x | local | same | 4, `--repeat-each=2` | `production` `--no-deps`: `d67-planned-need.spec.ts` | 8 | 0 | 0 | 2 `fixme` | 0.3 | 0 | — | Stop 4, run 2 (two copies at once). |
+| 2026-12-10 14:0x | local | same | 1 | `ingredients` `--no-deps`: `d67-planned-need.spec.ts` | 3 | 0 | 0 | 0 | 0.3 | 0 | — | Stop 4, run 2. Then the two tests edited for lint (no `first()`/`last()`): 1 + 2 (`--repeat-each=2`) passed. |
+| 2026-12-10 14:0x | local | `a3ebc92` + work tree | ExUnit | full `mix test` | 3,497 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.7 | 0 | — | Stop 4. +39 on Stop 3's 3,458 (22 `need_test`, 9 `need_input_test`, 8 `d67_planned_need_test`; the route matrix row). |
+| 2026-12-10 14:14 | local | `3eac1a5` | — | `pnpm e2e --changed 6d656d6..HEAD --dry-run` (lists only) | — | — | — | — | — | — | — | Stop 4. **Full suite** (5 reasons: shared `lib/plannedNeed.ts`, `lib/production.ts`, `lib/types.ts`, `json_helpers.ex`, `router.ex`). 12 entries applied, the new `planned-need-module` by the three `planning` files. |
 
 ---
 
@@ -86,6 +95,33 @@ dev DB as the lead left it (14 batches, 182 steps), not after a reseed. First = 
 | local | changed | encode (38 KB) | 0.3 | 0.4 | `2fe8ae6` |
 | DEV | first | total | | | _(lead)_ |
 | DEV | changed | total | | | _(lead)_ |
+
+**Stop 4 (planned need in the read).** The same in-process method (Stop 0's script, the DB path set to a
+copy), 15 runs a case, medians; the worst of "first" is the cold first call. **Before** = the pre-Stop 4
+code (`6d656d6`, built apart in the scratchpad) on the same copy. Budget (lead decisions 1, item 1): +20 %
+on Stop 0's local medians, **8.9 ms** first and **8.3 ms** changed. Counts only (no recipe data).
+
+| Where | Data | Case | Before median | After median | After worst | `need` part (after) | Queries (before → after) | SHA |
+|---|---|---|---|---|---|---|---|---|
+| local copy | reseeded (12 batches, 5 planned (3 not parts) with `[SEED]` recipes, 152 steps, 48 recipe lines) | first | 5.8 | **7.6** | 54.3 | 1.8 | 36 → 48 | `65d4904` |
+| local copy | same | changed | 5.1 | **6.9** | 7.5 | 1.7 | 36 → 48 | `65d4904` |
+| local copy | + the 19 recipes imported (19 versions, 268 lines), `attach_recipes(dry_run: false)` (attached 0: the 3 unbrewed batches already had `[SEED]` recipes), then the 3 moved onto imported versions so every planned batch has one of the 19 | first | 5.9 | **7.8** | 55.3 | 2.0 | 36 → 48 | `65d4904` |
+| local copy | same | changed | 5.2 | **7.0** | 7.5 | 2.0 | 36 → 48 | `65d4904` |
+| local copy | heavier (not in the budget): the 19-recipe copy + 19 planned 14 bbl batches, one per imported recipe (22 planned with a recipe, 399 steps, 353 need entries) | first | 9.6 | 15.9 | 71.4 | 6.0 | 36 → 48 | `65d4904` |
+| local copy | same | changed | 9.4 | 16.0 | 16.5 | 6.2 | 36 → 48 | `65d4904` |
+
+- **Within budget** on both briefed copies (7.6 / 6.9 and 7.8 / 7.0 ms). Stop 0's 7.4 / 6.9 were on the dev
+  DB as it was then (14 batches, not reseeded); on the same reseeded data the pre-Stop 4 read is 5.8 / 5.1,
+  so need costs about 1.8 ms here (+31 % / +35 % on that data).
+- `need` = `Planning.need/1` inside the read: 13 queries (12 before the trim below), whatever the batches;
+  about half queries, half Elixir. Before the trim (`b9d47ed`) the 19-recipe copy read 8.1 / 8.0 ms with
+  `need` 2.4–2.6 ms, close to the 8.3 limit, so `65d4904` selects only the fields need reads (lines as
+  maps, products as bare structs, the settings row without its user): on the heavier copy `NeedInput.build`
+  6.1 → 4.7 ms. `Recipes.Calc` for the 19 versions' auto amounts is 0.8 ms of it.
+- **No memo or cache built:** one `Planning.need/1` per request already (the schedule, the Need endpoint,
+  the product read, the use lists, To order and Totals each run it once). The heavier copy shows how it
+  grows with planned batches × lines (about 6 ms for 22 batches); the pre-Stop 4 read itself is already 9.4–9.6 ms
+  there. The copies and the scratch build were deleted after.
 
 **Before / after:** no change to the read: nothing dominates locally (35 queries a request whatever the
 range, none per batch or per step; `Flags.compute` 0.1 ms). The only change is the timing itself.
@@ -510,6 +546,145 @@ projects by folder.
   (`water_salts`, `process_aids`) by child name.
 - `[TEST-TEMP]` locations accumulate until the next setup (deactivated by the spec).
 
+## Stop 4 (planned need and To order)
+
+Commits: `6b2276d` `Planning.Need` and `NeedInput` (pure module first, its ExUnit), `b9d47ed` the callers
+(schedule read, Need endpoint, product, Use order, To order, Totals), `a3ebc92` UI, `65d4904` the
+`NeedInput` trim (budget), `4206b07` To order blank, `3eac1a5` Playwright and `impact.ts`. **No migration.**
+
+### The module
+
+- **`RockcutApi.Planning.Need`** (pure, no Repo or clock) and **`Planning.NeedInput.build/1`** (13 queries
+  whatever the batches: batches, brew days, P-numbers, versions, lines, salts, products, lots with on hand
+  per location, recent orders, locations' order; and settings + product and lot specs only when a version
+  has an auto line). `Planning.need/1` = build + compute; `for_product/2`, `for_hop/3`, `for_batch/2`.
+  ExUnit asserts 2 batches and 12 give the same query count.
+- **Items:** `{:product, id}` (grain, sugars, fruit, spices, process aids), `{:hop, ingredient, form}` (drawn
+  through the use list across makers), `{:salt, ingredient}` (L6: a version's salt, mash + lauter + kettle
+  oz, converted to its products' unit, drawn across the salt's products oldest first). Yeast lines are
+  left out in the query; water isn't a line.
+- **Amounts:** per-turn amount × the turns that day × the part's share, as Decimals, converted from the
+  line's unit to the item's (lb/oz/g/kg, mL/L/fl oz/gal; a line whose unit doesn't convert has no amount and
+  `unit_mismatch`, shown "its unit doesn't convert to the product's"). Auto amounts: `Recipes.Calc` once per
+  version with an auto line, its grist and sugar specs as `CalcInput` takes them (the expected lot's, else
+  the product's standard); ExUnit checks Whirlfloc against `Calc` through `CalcInput`.
+- **Days:** brew-day lines (mash, boil, First Wort, whirlpool, hop stand, kettle, flame out, salts) on their
+  turns' brew day: `BatchRecipe.turns_by_day/3`, day 1 = the first Brew day step, day 2 = the second (or day
+  1 + 1). Dry hop and fermenter lines on the first brew day + the line's day.
+- **Order:** use day, then first brew day, then P-number (X-numbers after every P), part number, batch, line.
+- **Draws:** the line's lot preference first while it has stock left (`preference` `used` / `used_up`), then
+  the use list (hops) or oldest received first (no date is the oldest); within a lot the location with the
+  most left first (ties: position), Stop 3's order. Stock = every location, expired lots never, minus what
+  earlier entries took. On order never covers (L7); the Need endpoint shows it beside Short.
+- **Splits (L3):** the parent brews every turn, so the brew-day lines are the parent's; dry hop and
+  fermenter lines are the parts', each × its share (volume ÷ the parent's), and the parent doesn't count
+  them. A part also shows its share of the brew-day lines, never counted (`on_parent`, "counted on the
+  parent"), so its Need reads as half the parent's (§15). Choice: every later line goes to the parts, even
+  one whose day falls before the Split.
+- **L5 interim, `Need.counts/4`** (one function, its doc names D66 and D69): pencilled (the batch or its
+  parent) never; planned always; `completed` (packaged) or `dumped` never; a brewed batch's brew-day lines
+  never (D66 replaces this half); its dry hop and fermenter lines until their day has passed (on the day
+  itself they still count). A pencilled batch's entries are worked out against the stock left at their place
+  in the order, nothing taken, `reason` `pencilled`.
+- **Rounding (L16):** Decimals inside; `places/1`: `each` (and tablets, bricks, pitchables) 0, `oz` 1, every
+  other unit 2. **Boundary:** a remainder is a shortage only if it is above 0 after rounding **half up** to
+  those places: 0.004 lb is covered (`short` 0, `short_raw` 0.004), 0.005 lb is 0.01 short; 2.04 oz → 0, 2.05
+  oz → 0.1; 0.4 each → 0. The rounded amount is `short`; `lines_short` counts those above 0.
+- **Output for Stop 5:** `entries` (each with `batch_id`, `item`, `type_key` — the Ready to use key: Catalog
+  key, Other Consumables' children by name —, `use_day`, `turn_day`, `counted`, `draws` with `lot_id`,
+  `product_id`, `location_id` and amount, `short`, `short_raw`, `preference`), `by_batch`, `batches`
+  (per batch `has_recipe`, `counted`, `lines`, `lines_short`, `volume_bbl`, `turns`, `target_yield_bbl`: the
+  volume-mismatch facts), `items` and `by_product` (total, batch count, batches behind it), `item_info`
+  (name, unit, type key, `fallback_product_id`, `product_ids`). `NeedInput.build(readiness: true)` adds
+  `Locations.readiness/0` (3 queries), off in the schedule read until Stop 5 needs it.
+
+### Callers (one computation per request)
+
+- **Schedule read:** `Schedule.load/3` runs `Planning.need/1` inside its transaction (the `need` part, with
+  the read's P-numbers) and keeps it in the map (`sched.need`) for Stop 5's flags. The JSON gives each shown
+  batch `need: {has_recipe, counted, lines, lines_short}`; write answers leave it out.
+- **Need: its own endpoint** (keeps the schedule JSON small): `GET /api/production/batches/:id/need`
+  (Brewery people and the brewhouse device, read-only; route matrix row): `has_recipe`, `counted`, `reason`,
+  `lines_short`, `entries` with amounts at display places, draws with location names, `short`, and
+  `on_order` (the item's products' open order lines) beside a shortage.
+- **Product read** (`GET /api/ingredient_products/:id`) and **hop use lists** (`GET /api/hop_use_lists`):
+  `planned_need` (`total`, `unit`, `batch_count`, `batches`: batch, brew day, use day, amount). A hop
+  product's is its L9 share; the use list's is the variety + form's.
+- **To order** (`Reorder.list/1`, `status/2`): one `Planning.need/1` for the page; listed: a minimum or
+  planned need. To order = ⌈planned need + minimum − on hand − on order⌉ in the reorder offer's packs (need,
+  on hand and on order each in packs to 2 places, as before), never below 0; no minimum = 0, so only need
+  over on hand + on order orders anything; Below minimum unchanged (false with no minimum). Rows carry
+  `planned_need` and `planned_need_packs`. The product list's `status/1` leaves need out (it shows only Below
+  minimum). **L9:** a hop's need per product by the lots it draws; a shortfall to the preferred lot's
+  product, else the product with the most recent order line, else the lowest id. Salts the same way.
+- **Totals (Inventory):** each row's planned need (today's) and `total.planned_need_by_unit`; Copy (TSV)
+  adds a last column (general: "Planned need" in the row's unit; Grains view: "Planned need lb"), after the
+  location columns, so the existing columns keep their places. Totals lists stocked products only; a
+  product with need and no stock is on To order.
+- **One answer:** ExUnit asserts the same total from `Schedule.load/3`, the product read, the use list, To
+  order and Totals (grain 110 lb; hop 4 lb split over two products).
+
+### Screens
+
+- **Gantt batch dialog → Need** (under Recipe): a collapsible section like History (the dialog has no tabs),
+  closed by default, "Need · 1 line short" on its button from the schedule summary; open, it reads the
+  endpoint (under the schedule's query key, so every Gantt write reads it again). Each line: name, amount,
+  "Brew day · Mar 3" / "Brew day 2 of 2 · Mar 4" / "Dry hop · Mar 10" / "Fermenter · Mar 10", the lots it
+  draws ("L-1 · Warehouse 4 lb, L-2 · Warehouse 1 lb"), why it isn't counted, and **Short 0.75 lb (22 lb on
+  order)**. Pencilled: "Pencilled: this need is not counted."; a part: "This part's share: 50 % of the
+  parent's recipe."; no recipe: "No recipe: planned need not counted". The brewhouse device sees it (no
+  writes on it). Bar tooltip adds "Need: 2 lines short".
+- **Product page:** "Planned need: 110 lb over 2 batches" under on hand; **Use order:** the same per form;
+  both open the batch list (batch, brew day, use day, amount; phone full screen, Back closes it).
+- **To order:** a **Planned need** column ("110 lb · 2 sacks", the packs follow the offer picked), opening
+  the batch list; at phone width under the product. The formula line reads "To order = planned need +
+  minimum − on hand − on order". A row listed for planned need only shows Minimum blank and To order blank
+  when 0. The UI's `toOrder()` takes the need (vitest).
+- **Totals:** the Planned need column and total line, in both views.
+- `lib/plannedNeed.ts` (types and sentences, vitest 4); `PlannedNeedButton.tsx`; `BatchNeedSection.tsx`.
+
+### Tests and checks
+
+- **ExUnit** (+39): `planning/need_test.exs` (22, the pure module: order; the two-batch hop case; day 7 dry
+  hop vs day 3 boil; spill; preference first and used up, and a later batch's preference after an earlier
+  one took the lot; oldest first; two locations in full; expired; no stock; pencilled; L5 (before, on and
+  after the day, packaged); no recipe; no amount; salts across products; turns 2 → 1; two-day 2 + 1, 1 + 2,
+  0 + 3; split 7 / 7; rounding at 0.004 / 0.005 lb, oz and each; totals; L9), `planning/need_input_test.exs`
+  (9: flat query count 2 vs 12 batches; amounts, yeast out, salts in, Calc's auto amount; the two-batch
+  case; pencilled; no recipe; split; two days; unit mismatch; conversions), `d67_planned_need_test.exs` (8:
+  one answer everywhere incl. Totals; To order 3; no minimum; on order lowers To order, never Short; L9;
+  the Need endpoint; pencilled and no recipe; device reads, Taproom person and device 403, 404, no write).
+  Full `mix test` **3,497 passed**. `mix compile --warnings-as-errors` clean.
+- **Playwright:** `production/d67-planned-need.spec.ts` (§15 Planned need: two batches / use list / Short;
+  day 3 before day 7; pencilled "not counted" and To order unchanged; Turns 2 → 1), `test.fixme` **Stop 5**
+  for the shortage flag. `production/d67-batch-recipe.spec.ts`: Stop 2's Need `fixme` is now a test (two
+  days 2 + 1 → 1 + 2, kept after reload; a split part's Need half the parent's, read from the API and the
+  section). `ingredients/d67-planned-need.spec.ts` (§15 To order: minimum 4 / 3 on hand / 2 sacks = 3 and the
+  batch list; no minimum above and below stock; product page; Totals column; Use order; 360 px, Back).
+  Shared helper `production/need.ts`: each test's own `[TEST-TEMP]` brand and a recipe with only its own
+  `[TEST-TEMP]` products' lines (a copy of the sample, lines and salts removed), so Short reads stock no
+  other worker touches. Results in the Runs table; the existing `d67-batch-recipe` `:163` failure is there
+  too (not Stop 4; brand build-up).
+- `pnpm tsc --noEmit`, `tsc -p tsconfig.e2e.json` clean; lint: the 3 known errors, no warnings in the new
+  or changed files; vitest **672** passed (668 + 4).
+- **`impact.ts`:** `PLANNING_CODE` (`planning.ex`, `planning/**`) and the coupling `planned-need-module` → the
+  three specs above (the schedule, the product and Use order pages, To order and Totals all read it); a
+  `SHARED_STATE` row for the ingredients spec (brewer1's packs/lb, put back after). `lib/plannedNeed.ts`
+  stays shared (`lib/production.ts` and `lib/types.ts` import it). The new specs are in their projects by
+  folder. `pnpm e2e --dry-run` self-checks pass.
+
+### For Stop 5
+
+- Flags read `sched.need` (no queries in `Flags`): `ingredient_short` per batch and item from `entries`
+  (`counted`, `short` > 0, `use_day`, `item`, `name`); "on order" = `Reorder.on_order/1` over
+  `item_info[item].product_ids` (one query; the Need endpoint does the same). `not_ready_to_use` per batch,
+  type and use day from `entries`' `draws` (`location_id`) and `type_key`, with `NeedInput.build(readiness:
+  true)` (or one `Locations.readiness/0` beside it). `volume_mismatch` from `batches[id]`.
+- Pencilled entries are worked out (`reason` `pencilled`), so muted flags can read them too.
+- `Need.counts/4` is where D66/D69 change what counts.
+- **Budget watch:** the heavier copy shows need growing with planned batches × lines (about 6 ms at 22
+  batches); Stop 5 adds readiness (3 queries) and the flags' passes over `entries`.
+
 ---
 
 ## Implementation Details
@@ -532,6 +707,9 @@ _Stub._
   A published version drops a default "Draft n" name (confirmed by Matt, 2026-12-09).
 - Stop 2: a second migration (`batch_history`, lead decisions 1 item 3); the spec assumed a batch History
   existed. "Untick over two days" is in Plan only (an existing batch's two-day setting can't change).
+- Stop 4: the batch dialog's **Need** is a collapsible section (like History), not a tab: the dialog has no
+  tabs. "Totals and Copy (TSV) include the column" is read as the Totals page (Inventory, both views) and its
+  Copy, with today's planned need; To order has the column but no Copy (it never had one).
 
 ---
 
