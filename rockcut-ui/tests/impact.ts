@@ -292,21 +292,23 @@ export const ENTRIES: Entry[] = [
   // D67 (spec §3.4): batches carry a recipe version (Stop 2) and planned need
   // reads stock, lots and the use list (Stop 4). Path-based, both directions;
   // couplings for D67's new spec folders come in the stops that add them.
+  // Stop 2 narrowed recipes ↔ production to the specs that read recipes on
+  // batches (the Stop 0 entries ran the whole other project).
   {
     id: 'recipes-on-batches',
     kind: 'coupling',
     when: { paths: RECIPES_CODE },
-    run: { projects: ['production'] },
-    why: "a planned batch carries a recipe version, so a recipe change runs the production specs that read the batch's recipe",
-    source: 'D67',
+    run: { specs: [`${T}/production/d67-batch-recipe.spec.ts`, `${T}/production/d67-move-batches.spec.ts`] },
+    why: "a planned batch carries a recipe version (the Recipe picker reads the recipes list; Publish moves batches), so a recipe change runs the production specs that read the batch's recipe",
+    source: 'D67 Stop 2',
   },
   {
     id: 'batches-in-recipes',
     kind: 'coupling',
     when: { paths: PRODUCTION_CODE },
-    run: { projects: ['recipes'] },
-    why: 'publishing a version moves batches to it and a used version cannot be deleted, so a production change runs the recipes specs that read batches',
-    source: 'D67',
+    run: { specs: [`${T}/recipes/d67-additions.spec.ts`] },
+    why: 'a used version cannot be deleted and is renamed after a batch uses it, so a production change runs the recipes spec that puts batches on versions',
+    source: 'D67 Stop 2',
   },
   {
     id: 'planned-need-reads-stock',

@@ -1,0 +1,307 @@
+import { test, expect, type Page } from '@playwright/test'
+import { authFile } from '../../config/test-env'
+import { tempTag } from '../scheduler/helpers'
+import { apiAs } from './helpers'
+import { addDays, addProcess, batchOf, clearTooltips, Made, openGantt, said, schedule, snack, today, type SBatch } from './schedule'
+
+// D67 Stop 2, spec §15 "Recipe on the batch" (§4.1–4.2, L3, L4) as brewer1 on
+// the Gantt and breweryMgr on the old Edit Batch: the Recipe picker's default
+// and Turns, the turns-by-day split, the volume sentence before saving, a
+// brand change, a brand with no recipe, a split part's share, 360 px. The
+// volume-mismatch flag is Stop 5 and Need is Stop 4 (`test.fixme` below).
+//
+// Worker-safe (D71): every brand, recipe, tank and batch is the test's own
+// [TEST-TEMP] one. Recipes are copies of [SEED] Sample Trail Pale (target
+// yield 7 bbl) made through the API, retired after; their brands stay for the
+// reseed's cleanup (a brand with a recipe can't be deleted). Batches go in
+// `Made.cleanup`.
+
+test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1100 } })
+test.beforeEach(() => test.slow())
+
+const ALE = '[SEED] Standard ale'
+const SAMPLE = '[SEED] Sample Trail Pale'
+const P = '/api/production'
+const made = new Made()
+const recipes: number[] = []
+test.afterEach(async () => {
+  await made.cleanup()
+  const api = await apiAs('owner')
+  for (const id of recipes.splice(0)) {
+    const res = await api.patch(`/api/recipes/${id}`, { data: { status: 'retired' } })
+    expect(res.status(), await res.text()).toBe(200)
+  }
+})
+
+type RBatch = SBatch & {
+  recipe_version_id: number | null
+  recipe_label: string | null
+  turns: number | null
+  day_one_turns: number | null
+  turns_by_day: [number, number] | null
+  share: number | null
+  recipe_from_parent: boolean
+}
+
+const fresh = async (id: number) => (await batchOf(id)) as RBatch
+
+/** A [TEST-TEMP] brand of the test's own (not `Made.brand`: it gets a recipe, so it can't be deleted). */
+async function brand(label: string) {
+  const res = await (await apiAs('brewer1')).post('/api/brands', { data: { name: tempTag(label) } })
+  expect(res.status(), await res.text()).toBe(201)
+  return (await res.json()).data as { id: number; name: string }
+}
+
+/** A recipe on `brandId`, a copy of the sample (yield 7 bbl), published 1.0; answers its ids. */
+async function recipeOn(brandId: number, label: string) {
+  const api = await apiAs('brewer1')
+  const list = (await (await api.get('/api/recipes')).json()).data as { id: number; name: string; in_use: { id: number } | null }[]
+  const from = list.find((r) => r.name === SAMPLE)!.in_use!.id
+  const made = await api.post('/api/recipes', { data: { brand_id: brandId, from_version_id: from, name: tempTag(label) } })
+  expect(made.status(), await made.text()).toBe(201)
+  const r = (await made.json()).data as { id: number; name: string; drafts: { id: number; lock_version: number }[] }
+  recipes.push(r.id)
+  const v = await publish(r.drafts[0].id, r.drafts[0].lock_version)
+  return { recipeId: r.id, name: r.name, v10: v.id }
+}
+
+async function publish(id: number, lock: number) {
+  const res = await (await apiAs('brewer1')).post(`/api/recipe_versions/${id}/publish`, { data: { kind: 'minor', lock_version: lock } })
+  expect(res.status(), await res.text()).toBe(200)
+  return (await res.json()).data as { id: number; label: string }
+}
+
+async function pick(page: Page, select: string, option: string) {
+  await page.getByTestId(select).click()
+  await page.getByTestId(option).click()
+}
+
+async function openPlan(page: Page, brandId: number, volume: string, tankId: number) {
+  await openGantt(page)
+  await addProcess(page, 'plan')
+  await pick(page, 'plan-brand', `plan-brand-${brandId}`)
+  await page.getByTestId('plan-template').click()
+  await page.getByRole('option', { name: ALE, exact: true }).click()
+  await page.getByTestId('plan-brew-on').fill(addDays(today(), 12))
+  await page.getByTestId('plan-volume').fill(volume)
+  await pick(page, 'plan-tank-0', `plan-tank-0-${tankId}`)
+}
+
+async function savePlan(page: Page, brandId: number): Promise<RBatch> {
+  await page.getByTestId('plan-dialog').getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByTestId('plan-dialog')).toBeHidden()
+  const b = (await schedule()).batches.find((x) => x.brand_id === brandId) as RBatch
+  made.batches.push(b.id)
+  return b
+}
+
+async function openBatch(page: Page, id: number) {
+  await clearTooltips(page)
+  await page.getByTestId(`gantt-bar-${id}-0`).click()
+  await expect(page.getByTestId('batch-dialog')).toBeVisible()
+}
+
+test('Plan batch at 14 bbl: Recipe defaults to the brand’s, Turns 2; the batch dialog shows it; reload: same', async ({ page }) => {
+  const b1 = await brand('D67 Plan')
+  const r = await recipeOn(b1.id, 'D67 Plan recipe')
+  const tank = await made.tank('FV67A')
+
+  await openPlan(page, b1.id, '14', tank.id)
+  await expect(page.getByTestId('plan-recipe')).toHaveText(`${r.name} 1.0`)
+  await expect(page.getByTestId('plan-turns')).toHaveText('2')
+  await expect(page.getByTestId('plan-turns-text')).toHaveText('2 turns × 7 bbl = 14 bbl')
+  await expect(page.getByTestId('plan-mismatch')).toHaveCount(0)
+  // Turns follow the volume until picked: 21 bbl → 3.
+  await page.getByTestId('plan-volume').fill('21')
+  await expect(page.getByTestId('plan-turns')).toHaveText('3')
+  await page.getByTestId('plan-volume').fill('14')
+  await expect(page.getByTestId('plan-turns')).toHaveText('2')
+  const b = await savePlan(page, b1.id)
+  expect(b.recipe_version_id).toBe(r.v10)
+  expect(b.turns).toBe(2)
+
+  await openBatch(page, b.id)
+  await expect(page.getByTestId('batch-recipe')).toBeVisible()
+  await expect(page.getByTestId('batch-recipe')).toContainText(`${r.name} 1.0`)
+  await expect(page.getByTestId('batch-turns')).toHaveText('2')
+  await page.reload()
+  await openBatch(page, b.id)
+  await expect(page.getByTestId('batch-recipe')).toContainText(`${r.name} 1.0`)
+  await expect(page.getByTestId('batch-turns')).toHaveText('2')
+})
+
+test('Turns 3 on 14 bbl: the dialog says so before saving; Save is allowed; History and Undo', async ({ page }) => {
+  const b1 = await brand('D67 Turns')
+  const r = await recipeOn(b1.id, 'D67 Turns recipe')
+  const tank = await made.tank('FV67B')
+  const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 14), volume: 14, tank_ids: [tank.id] })
+  expect((await fresh(b.id)).turns).toBe(2)
+
+  await openGantt(page)
+  await openBatch(page, b.id)
+  await expect(page.getByTestId('batch-recipe-save')).toBeDisabled()
+  await pick(page, 'batch-turns', 'batch-turns-3')
+  await expect(page.getByTestId('batch-mismatch')).toHaveText('The batch is 14 bbl, 3 turns × 7 bbl = 21 bbl.')
+  await page.getByTestId('batch-recipe-save').click()
+  await expect(snack(page)).toHaveText(said`${b}: recipe saved.`)
+  expect((await fresh(b.id)).turns).toBe(3)
+
+  await page.getByTestId('batch-history-toggle').click()
+  await expect(page.getByTestId('batch-history')).toContainText('Turns 2 → 3')
+
+  await page.getByTestId('gantt-undo').click()
+  await expect(snack(page)).toHaveText('Undone.')
+  await expect.poll(async () => (await fresh(b.id)).turns).toBe(2)
+  await expect(page.getByTestId('batch-history-empty')).toBeVisible()
+  expect(r.v10).toBeGreaterThan(0)
+})
+
+test.fixme('Stop 5: the volume mismatch flag (Set volume to 21 bbl clears it; sign-off reopens on a volume change)', async () => {})
+
+test('changing the brand clears the recipe and takes the new brand’s default; a brand with none: “No recipe”', async ({ page }) => {
+  const b1 = await brand('D67 Brand one')
+  const b2 = await brand('D67 Brand two')
+  const none = await brand('D67 Brand none')
+  await recipeOn(b1.id, 'D67 One recipe')
+  const r2 = await recipeOn(b2.id, 'D67 Two recipe')
+  const tank = await made.tank('FV67C')
+  const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 16), volume: 14, tank_ids: [tank.id] })
+
+  await openGantt(page)
+  await openBatch(page, b.id)
+  await pick(page, 'batch-brand', `batch-brand-${b2.id}`)
+  await expect(page.getByTestId('batch-recipe')).toContainText(`${r2.name} 1.0`)
+  expect((await fresh(b.id)).recipe_version_id).toBe(r2.v10)
+
+  await pick(page, 'batch-brand', `batch-brand-${none.id}`)
+  await expect(page.getByTestId('batch-no-recipe')).toContainText('No recipe: planned need not counted')
+  expect((await fresh(b.id)).recipe_version_id).toBeNull()
+  await page.getByTestId('batch-dialog-close').click()
+
+  // The bar's tooltip says so too.
+  await clearTooltips(page)
+  await page.getByTestId(`gantt-bar-${b.id}-0`).hover()
+  await expect(page.getByRole('tooltip')).toContainText('No recipe: planned need not counted')
+})
+
+test('a brand with no recipe plans without one', async ({ page }) => {
+  const none = await brand('D67 Plan none')
+  const tank = await made.tank('FV67D')
+  await openPlan(page, none.id, '14', tank.id)
+  await expect(page.getByTestId('plan-recipe')).toHaveText('No recipe')
+  await expect(page.getByTestId('plan-no-recipe')).toContainText('No recipe: planned need not counted')
+  await expect(page.getByTestId('plan-turns')).toHaveCount(0)
+  const b = await savePlan(page, none.id)
+  expect(b.recipe_version_id).toBeNull()
+})
+
+test('over two days at 21 bbl: Turns 3, Day 1: 2 · Day 2: 1; change to 1 + 2, reload: kept; unticking in Plan puts all on day 1', async ({ page }) => {
+  const b1 = await brand('D67 Two days')
+  await recipeOn(b1.id, 'D67 Two-day recipe')
+  const tank = await made.tank('FV67E')
+
+  await openPlan(page, b1.id, '21', tank.id)
+  await page.getByTestId('plan-two-days').check()
+  await expect(page.getByTestId('plan-turns')).toHaveText('3')
+  await expect(page.getByTestId('plan-day-split')).toHaveText('Day 1: 2 turns · Day 2: 1 turn')
+  await page.getByTestId('plan-two-days').uncheck()
+  await expect(page.getByTestId('plan-day-split')).toHaveCount(0)
+  await page.getByTestId('plan-two-days').check()
+  const b = await savePlan(page, b1.id)
+  expect(b.turns_by_day).toEqual([2, 1])
+
+  await openBatch(page, b.id)
+  await expect(page.getByTestId('batch-day-split')).toHaveText('Day 1: 2 turns · Day 2: 1 turn')
+  await pick(page, 'batch-day-one', 'batch-day-one-1')
+  await expect(page.getByTestId('batch-day-split')).toHaveText('Day 1: 1 turn · Day 2: 2 turns')
+  await page.getByTestId('batch-recipe-save').click()
+  await expect.poll(async () => (await fresh(b.id)).day_one_turns).toBe(1)
+  await page.reload()
+  await openBatch(page, b.id)
+  await expect(page.getByTestId('batch-day-split')).toHaveText('Day 1: 1 turn · Day 2: 2 turns')
+})
+
+test.fixme('Stop 4: Need follows the turns by day (two thirds of the brew-day lines on day 1) and a split part’s Need is its share', async () => {})
+
+test('a split part shows its parent’s recipe and its share, read-only (Gantt and old Edit Batch)', async ({ page }) => {
+  const b1 = await brand('D67 Split')
+  const r = await recipeOn(b1.id, 'D67 Split recipe')
+  const tank = await made.tank('FV67F')
+  const other = await made.tank('Q67F')
+  const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), -3), volume: 14, tank_ids: [tank.id] })
+  // Brewed (the split comes after brew day), then split 7 / 7.
+  await made.checkOff(b.steps.find((s) => s.first_brew)!, `D67${Date.now() % 1_000_000}`)
+  const api = await apiAs('brewer1')
+  const split = await api.post(`${P}/batches/${b.id}/split`, {
+    data: { due_on: addDays(today(), 1), parts: [{ stays: true, volume_bbl: 7 }, { tank_id: other.id, volume_bbl: 7 }] },
+  })
+  expect(split.status(), await split.text()).toBe(201)
+  const part = (await schedule()).batches.find((x) => x.split_parent_id === b.id && x.part_number === 2) as RBatch
+  expect(part.recipe_from_parent).toBe(true)
+  expect(part.recipe_version_id).toBe(r.v10)
+  expect(part.share).toBe(0.5)
+
+  await openGantt(page)
+  await openBatch(page, part.id)
+  await expect(page.getByTestId('batch-recipe-text')).toContainText(`${r.name} 1.0 · 2 turns · this part’s share 50 %`)
+  await expect(page.getByTestId('batch-recipe-save')).toHaveCount(0)
+
+  await page.goto(`/batches/${part.id}`)
+  await page.getByTestId('batch-page-edit').click()
+  await expect(page.getByTestId('batch-form-recipe-text')).toContainText(`${r.name} 1.0`)
+  await expect(page.getByTestId('batch-form-recipe')).toHaveCount(0)
+})
+
+test('as breweryMgr, the old Edit Batch sets a planned batch’s recipe and turns', async ({ browser }) => {
+  const ctx = await browser.newContext({ storageState: authFile('breweryMgr') })
+  const page = await ctx.newPage()
+  try {
+    const b1 = await brand('D67 Old edit')
+    const r = await recipeOn(b1.id, 'D67 Old edit recipe')
+    const tank = await made.tank('FV67G')
+    const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 18), volume: 14, tank_ids: [tank.id] })
+
+    await page.goto(`/batches/${b.id}`)
+    await page.getByTestId('batch-page-edit').click()
+    await expect(page.getByTestId('batch-form-recipe')).toHaveText(`${r.name} 1.0`)
+    await pick(page, 'batch-form-turns', 'batch-form-turns-1')
+    await expect(page.getByTestId('batch-form-mismatch')).toHaveText('The batch is 14 bbl, 1 turn × 7 bbl = 7 bbl.')
+    await page.getByTestId('batch-form').getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByTestId('batch-form')).toBeHidden()
+    expect((await fresh(b.id)).turns).toBe(1)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('360 px: the Plan dialog’s and the batch dialog’s recipe fields fit without sideways scroll', async ({ page }) => {
+  const b1 = await brand('D67 Phone')
+  await recipeOn(b1.id, 'D67 Phone recipe')
+  const tank = await made.tank('FV67H')
+  const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 20), volume: 21, two_days: true, tank_ids: [tank.id] })
+  await page.setViewportSize({ width: 360, height: 780 })
+
+  const noSideways = async (testId: string) => {
+    const el = page.getByTestId(testId)
+    await el.scrollIntoViewIfNeeded()
+    await expect(el).toBeInViewport()
+    const box = (await el.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(360)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  }
+
+  await openGantt(page)
+  await addProcess(page, 'plan')
+  await pick(page, 'plan-brand', `plan-brand-${b1.id}`)
+  await page.getByTestId('plan-volume').fill('21')
+  await page.getByTestId('plan-two-days').check()
+  await noSideways('plan-recipe-fields')
+  await noSideways('plan-day-split')
+  await page.getByTestId('plan-dialog').getByRole('button', { name: 'Cancel' }).click()
+
+  await openBatch(page, b.id)
+  await noSideways('batch-recipe-fields')
+  await noSideways('batch-day-split')
+  await noSideways('batch-recipe-save')
+})
