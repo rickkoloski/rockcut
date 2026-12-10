@@ -23,6 +23,21 @@ in `rockcut_api/.env.synthetic` gives those personas their staff codes on
 `mix rockcut.synthetic.setup` (values from the same PortableMind file; never in
 git or chat). No spec needs it.
 
+### Reseeding: the setup stages (D67, task 6710)
+
+`mix rockcut.synthetic.setup` (DEV: `RockcutApi.Release.seed_synthetic()`) runs in stages, each in its own
+transaction, so none reaches DEV's 15 s limit after a full DEV run: `cleanup` (`[TEST-TEMP]` rows),
+`temp_people` (throwaway people specs made), `people` (personas and devices), `access` (staff codes, device
+tokens, board settings), then the scenario in `scenario_people` (clears every `[SEED]` row, then shifts,
+time off, messages, the beer board), `scenario_boards`, `scenario_production`, `scenario_inventory` and
+`scenario_recipes`. Each logs `Synthetic setup stage <name>: <n> ms`.
+
+If a stage fails, the log says `Synthetic setup stage <name> failed after <n> ms; rerun the setup` and the
+error follows. The stages before it stay committed and the DB is usable, but the scenario is incomplete:
+**run the setup again** (it is idempotent). If the same stage fails again, it's a bug: keep the log and tell
+the lead. Local times after many runs: about 0.5 s in all (`scenario_production` the longest, ~0.15 s);
+the throwaway people took ~1 s before the D67 user-reference indexes.
+
 ## Run
 
 ### `pnpm e2e` (D70)

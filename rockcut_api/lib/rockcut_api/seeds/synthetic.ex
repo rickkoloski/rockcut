@@ -278,27 +278,124 @@ defmodule RockcutApi.Seeds.Synthetic do
   Upserts the personas and rebuilds the scenario data around `today`'s week.
   `today` defaults to the Colorado date (Fly runs in UTC), so an evening setup
   in Colorado doesn't seed next week.
+
+  D67 Stop 0 (task 6710): in stages (`stages/0`), each in its own transaction
+  and logged with its time, so none runs into DEV's 15 s limit after a full
+  DEV run. A stage that fails rolls back alone and its error is raised (the
+  log names the stage): the stages before it stay committed, the DB stays
+  usable, and running setup again finishes it (each stage clears what it
+  rebuilds first). A rolled-back stage without a raise returns
+  `{:error, {stage, reason}}`.
+
+  `opts[:fail_at]` (tests only) makes that stage raise after its work.
   """
-  def setup(today \\ Tasks.today()) do
+  def setup(today \\ Tasks.today(), opts \\ []) do
     Guard.guard!()
     hash = Argon2.hash_pwd_salt(Credentials.password())
     depts = departments!()
+    ctx = %{today: today, hash: hash, depts: depts, now: now()}
 
-    Repo.transaction(fn ->
-      cleanup_temp()
-      heal_default_daily_items()
-      users = Map.new(personas(), fn p -> {p.key, upsert_persona(p, hash, depts)} end)
-      devices = Map.new(device_personas(), fn d -> {d.key, upsert_device(d, depts)} end)
-      sync_staff_codes(users)
-      prune_device_tokens()
-      reset_board_settings()
-      seed_scenario(users, today)
-      Map.merge(users, devices)
+    Enum.reduce_while(stages(), {:ok, ctx}, fn {name, fun}, {:ok, ctx} ->
+      case stage(name, fn -> fun.(ctx) end, opts[:fail_at]) do
+        {:ok, more} -> {:cont, {:ok, Map.merge(ctx, more)}}
+        {:error, reason} -> {:halt, {:error, {name, reason}}}
+      end
     end)
     |> case do
-      {:ok, users} -> {:ok, map_size(users)}
+      {:ok, ctx} -> {:ok, map_size(ctx.users) + map_size(ctx.devices)}
       other -> other
     end
+  end
+
+  @doc "The setup stages, in order (D67 Stop 0): `{name, fun(ctx) -> map merged into ctx}`."
+  def stages do
+    [
+      {:cleanup,
+       fn _ ->
+         cleanup_temp_rows()
+         heal_default_daily_items()
+         %{}
+       end},
+      {:temp_people,
+       fn _ ->
+         delete_temp_people()
+         %{}
+       end},
+      {:people,
+       fn c ->
+         %{
+           users: Map.new(personas(), fn p -> {p.key, upsert_persona(p, c.hash, c.depts)} end),
+           devices: Map.new(device_personas(), fn d -> {d.key, upsert_device(d, c.depts)} end)
+         }
+       end},
+      {:access,
+       fn c ->
+         sync_staff_codes(c.users)
+         prune_device_tokens()
+         reset_board_settings()
+         %{}
+       end},
+      # The scenario: the first part clears every [SEED] row, the rest rebuild.
+      {:scenario_people,
+       fn c ->
+         seed_scenario(c.users, c.today)
+         %{}
+       end},
+      {:scenario_boards,
+       fn c ->
+         monday = Date.beginning_of_week(c.today)
+         seed_brewery_board(c.users, monday, c.today, c.now)
+         seed_other_boards(c.users, c.today, c.now)
+         seed_idea_boards(c.users, c.today)
+         %{}
+       end},
+      {:scenario_production,
+       fn c ->
+         seed_production(c.users, c.today)
+         %{}
+       end},
+      {:scenario_inventory,
+       fn c ->
+         seed_inventory(c.users, c.today)
+         seed_d65_inventory(c.users, c.today)
+         seed_d64_yeast(c.users, c.today)
+         seed_d63_hop(c.users, c.today)
+         %{}
+       end},
+      {:scenario_recipes,
+       fn c ->
+         seed_recipes(c.users)
+         seed_welcome_notifications(c.users, c.now)
+         %{}
+       end}
+    ]
+  end
+
+  # One stage in its own transaction, timed. A failure is logged with the
+  # stage's name and raised as it was (its transaction rolled back alone).
+  defp stage(name, fun, fail_at) do
+    t = System.monotonic_time(:millisecond)
+    ms = fn -> System.monotonic_time(:millisecond) - t end
+
+    result =
+      try do
+        Repo.transaction(fn ->
+          more = fun.()
+          if name == fail_at, do: raise("injected failure in stage #{name}")
+          more
+        end)
+      rescue
+        e ->
+          Logger.error("Synthetic setup stage #{name} failed after #{ms.()} ms; rerun the setup")
+          reraise e, __STACKTRACE__
+      end
+
+    case result do
+      {:ok, _} -> Logger.info("Synthetic setup stage #{name}: #{ms.()} ms")
+      {:error, reason} -> Logger.error("Synthetic setup stage #{name} failed: #{inspect(reason)}")
+    end
+
+    result
   end
 
   def reset do
@@ -326,6 +423,12 @@ defmodule RockcutApi.Seeds.Synthetic do
 
   def cleanup_temp do
     Guard.guard!()
+    cleanup_temp_rows()
+    delete_temp_people()
+  end
+
+  # Everything cleanup_temp/0 removes but the throwaway people.
+  defp cleanup_temp_rows do
     delete_tagged(@temp_tag)
     Repo.delete_all(from(p in Position, where: like(p.name, ^"#{@temp_tag}%")))
     # D33: devices and tablet tokens agents created (tokens, codes and channel
@@ -433,9 +536,14 @@ defmodule RockcutApi.Seeds.Synthetic do
     # D49: the Brewery board's linked tasks went with their steps; the rest
     # may have changed P-numbers.
     TaskLink.sync!()
+    :ok
+  end
 
-    # D34: throwaway people a spec created to change or reset a password
-    # without touching a persona (sessions, memberships, audit rows cascade).
+  # D34: throwaway people a spec created to change or reset a password
+  # without touching a persona (sessions, memberships, audit rows cascade).
+  # D67 Stop 0: a setup stage of its own (`stages/0`); the slow part on DEV
+  # before the user-reference indexes (migration 20261209120001).
+  defp delete_temp_people do
     Repo.delete_all(
       from(u in User,
         where:
@@ -937,18 +1045,14 @@ defmodule RockcutApi.Seeds.Synthetic do
       })
     end
 
-    seed_brewery_board(u, monday, today, now)
-    seed_other_boards(u, today, now)
-    seed_idea_boards(u, today)
-    seed_production(u, today)
-    seed_inventory(u, today)
-    seed_d65_inventory(u, today)
-    seed_d64_yeast(u, today)
-    seed_d63_hop(u, today)
-    seed_recipes(u)
+    # D67 Stop 0: the boards, production, inventory and recipes follow in
+    # stages of their own (`stages/0`).
+    :ok
+  end
 
-    # One notification per persona so the bell has something in it (no push/email).
-    # D71: not the worker copies, which start with no scenario rows.
+  # One notification per persona so the bell has something in it (no push/email).
+  # D71: not the worker copies, which start with no scenario rows.
+  defp seed_welcome_notifications(u, now) do
     for {key, user} <- u, not worker_copy?(key) do
       Repo.insert!(%Notification{
         user_id: user.id,
