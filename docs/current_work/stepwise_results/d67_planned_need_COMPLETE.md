@@ -2,7 +2,10 @@
 
 **Spec:** `docs/current_work/specs/d67_planned_need_spec.md`
 **Plan:** `docs/current_work/planning/d67_planned_need_plan.md`
-**Completed:** in progress (Stops 0, 1 and 2 done 2026-12-09; Stops 3, 4 and 5 done 2026-12-10)
+**Completed:** in progress (Stops 0, 1 and 2 done 2026-12-09; Stops 3, 4 and 5 done 2026-12-10; Stop 6 part 1
+(docs) 2026-12-10)
+**Last code commit → ready:** _(the lead fills at the gate: last code commit, date and time → DEV gate passed
+and merged, time = duration)_
 
 **Fallback point:** tag `pre-d67-2026-12-09` → `c89ad642a9e186f25030638bb5e87a094c0a84b7`.
 **DEV snapshot:** _(added before the first DEV deploy)_
@@ -75,6 +78,76 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-10 15:4x | local | `94f0cbb` | ExUnit | full `mix test` | 3,521 | 1 | 0 | 0 (1 excluded, `:workbook`) | 3.8 | 0 | — | Stop 5. The 1: `AuthzBoundaryTest` read the flags' `&1.kind == :brew_day` (a need entry's kind) as a role check; marked `# authz-boundary: data invariant` (`c2a4ae8`); that file and `need_flags_test` then 20 passed. +25 on Stop 4's 3,497 (1 migration, 18 `need_flags_test`, 6 `d67_fixes_api_test`). |
 | 2026-12-10 15:2x | local | `99ef428` + work tree | — | `pnpm typecheck` (new: `tsc -b` + `tsc -p tsconfig.e2e.json --noEmit`), vitest, lint | 672 (vitest) | 0 | 0 | 0 | 0.1 | 0 | — | Lead's fix 1. Before: `tsc -b` 3 errors (`gantt.test.ts:91`, `MoveDialog.tsx:73`, `MovementDialog.tsx:168`); after: 0, e2e config 0. Lint at the 3 known errors. |
 | 2026-12-10 15:27 | local | same | 1, `--repeat-each=2` | `ingredients` `--no-deps`: `d67-locations.spec.ts`, `brewer.spec.ts` | 46 | 0 | 0 | 0 | 2.9 | 0 | — | Lead's fix 2: the specs that use Move's "To" and the Movement dialog's Location. |
+| 2026-12-10 15:30 | local | `236781f` (after a reseed) | 4 | full `pnpm e2e` (lead) | 1,212 | 0 | 0 | 3 skipped | 65.6 | 0 | — | Stop 5 gate, lead's run (log `/tmp/claude-501/pwlogs/d67_stop5_full_1530.log`, results `rockcut-ui/e2e-results/20261210-153058/`). Green. Per stage: `production` 9.8 (240), stage 2 9.9, `brewery-board` 10.3 (230, no new tests), `ingredients` 24.7 (280), stage 5 10.4, `brewery-solo` 0.2. `brewery-board`'s growth: next section. |
+
+### `brewery-board` timing over the three full runs (Stop 6)
+
+`brewery-board` (stage 3 lane a, 4 workers, 230 tests in all three) took 8.8 → 9.5 → 10.3 min in the full
+runs of 2026-12-10 (09:29 `20261210-092933`, 12:25 `20261210-122529`, 15:30 `20261210-153058`; each after a
+reseed). Per-test durations from each run's `stage-3a.json` (a scratchpad script; seconds; the summed test
+time of the 4 workers, so not the wall clock):
+
+| | 09:29 | 12:25 | 15:30 |
+|---|---|---|---|
+| All 230 tests, summed (min) | 34.5 | 37.5 | 40.6 |
+| The 121 tests in files without a `workerLock` (min) | 17.7 | 19.2 | 21.5 |
+| Those 121: median growth on 09:29 | | +8 % | **+23 %** (p25 +14 %, p75 +32 %) |
+| Those 121: grew more than 10 % / 25 % / shrank (15:30 on 09:29) | | | 100 / 51 / 9 |
+
+**A test's time includes its wait for a lock.** `lockBeforeEach` (D71, `tests/regression/workerLock.ts`) runs
+inside the test, so a `BREWERY_DAILY` or `BREWERY_DEVICE` test's duration is its queue wait plus its own
+work. Six of the ten that grew most hold one of those locks; their growth is where they landed in the
+queue (`task-board-daily-items`'s three gained 36–48 s while `task-board-daily` lost 29 s, the same lock).
+
+The 10 that grew most (seconds; "Lock" = the file takes a `workerLock`):
+
+| Spec | Test | Lock | 09:29 | 12:25 | 15:30 | Δ |
+|---|---|---|---|---|---|---|
+| `task-board-daily-items` | O-2: the open dialog picks up a rename made elsewhere… | yes | 3.5 | 36.6 | 51.4 | +48.0 |
+| `task-board-daily-items` | Decision 1: a retired item ticked today shows a disabled box… | yes | 4.8 | 4.7 | 47.2 | +42.4 |
+| `task-board-daily-items` | S75: Restore brings Temps back at the bottom… | yes | 8.9 | 34.4 | 45.2 | +36.3 |
+| `task-board-tablets` | the brewhouse tablet > S68: a recurring task asks for a code… | yes | 16.0 | 9.1 | 34.1 | +18.2 |
+| `task-board-follow-ups` | as breweryMgr > S128: DELETE on an active item is not_retired… | yes | 10.6 | 22.0 | 25.7 | +15.1 |
+| `task-board-tablets` | the brewhouse tablet > S43: tick Temps with a code… | yes | 8.1 | 7.6 | 19.3 | +11.3 |
+| `task-board-hide-shifts` | owner > S185: remembered after a reload… | no | 13.6 | 20.1 | 19.1 | +5.5 |
+| `task-board-tasks` | as brewer2 > S7: assigning to brewer1 shows their initials… | no | 16.7 | 17.9 | 21.9 | +5.2 |
+| `task-board-phone` | D39 vertical view > S74: a long press drags a task onto the Future list… | no | 19.1 | 22.3 | 24.1 | +5.0 |
+| `task-board-tasks` | S9b: Change day… to six weeks out takes it out of the range… | no | 11.9 | 13.6 | 16.8 | +5.0 |
+
+Without the lock files, the ten that grew most account for 48 s of the 227 s (21 %): no test or file stands
+out. The same per-test medians in the other projects (15:30 on 09:29): one worker `ingredients` +2 %,
+`recipes` +2 %, `d58` 0 %; 4 workers `chromium` +12 % (+19 % at 12:25), `production` +14 % (+15 %).
+
+**Reading: spread across the project, not a D67 change on the board's path.**
+
+- **Spread:** 202 of 230 tests grew; the growth isn't concentrated in a few tests or in the linked-task
+  files. The two files that write the production schedule (`task-board-linked`, `task-board-d64-harvest`, 21
+  tests) grew about as much as the other 209 (median +21 % against +22 %).
+- **D67 didn't change what the board reads.** `Tasks.board/5`, `RockcutApi.Production.TaskLink`,
+  `src/pages/tasks/` and `src/lib/tasks.ts` are unchanged since `pre-d67-2026-12-09`;
+  `task_board_controller.ex` only gained the `ReadTiming` wrapper (`2fe8ae6`, before all three runs). The
+  board page never fetches the production schedule (nothing under `src/pages/tasks/` uses `SCHEDULE_KEY`),
+  so the need and flags work of Stops 4 and 5 isn't on its path. And between 09:29 and 12:25 (+8 %) D67
+  changed only locations and the recipe editor's fetches (Stop 3), nothing the board reads.
+- **Same shape in both later runs:** the stage's first files (`access`, `d52`, `daily`, `drag`,
+  `finish-elsewhere`) and its last (`tablets`, `ui`) held steady; the middle ones (`multi-assignee`,
+  `recurring`, `phone`, `tasks`, `range`, `header`, `hide-shifts`, `history`) grew. It follows the files, not
+  a time window, so it isn't one burst of outside load either. What those files share that the steady ones
+  don't is not settled by these numbers.
+- **Where it points:** projects at one worker stayed flat all day and the ones at 4 workers grew, so the
+  cost shows up under parallel load: 4 browsers on the Vite dev server and the Phoenix dev server, both
+  long-running and reloading D67's code through the day. The record doesn't say when either was last
+  restarted.
+
+**What to measure next** (nothing fixed; the lead decides with Matt):
+
+1. Restart the API and Vite on the same SHA, reseed, and run `npx playwright test --project=brewery-board
+   --no-deps --workers=4`; compare per-file with 15:30. Back near 09:29's times: the servers' state, not
+   the code.
+2. In that run, read the `board_read` lines (`ReadTiming`, on in dev): if `load` stays near Stop 0's 13–15 ms
+   for a Brewery week, the server read isn't where the seconds went, and the browser and Vite side are next.
+3. The middle files (`multi-assignee`, `recurring`, `phone`, `tasks`) at `--workers=1` against 4: separates
+   parallel contention from per-test cost.
 
 ---
 
@@ -883,15 +956,43 @@ Products, their controllers and the Ready to use section → `d67-fixes`, `d67-p
 
 ---
 
+## Stop 6 part 1 (docs; QA testing locally at the same time)
+
+- **`brewery-board` timing:** the section under the Runs table.
+- **`rockcut-ui/tests/COVERAGE.md`:** "D67: Planned need", §15 by scenario with the Playwright and ExUnit tests,
+  plus the stop items outside §15.
+- **`rockcut-ui/tests/RUNNING.md`:** the setup's `cleanup` names `[TEST-TEMP]` brands with recipes and stock
+  locations; D67's full-run times; `@smoke` 44 → 45; the `production`, `ingredients` and `recipes` rows (D67
+  specs, the `[SEED]` brands' need flags, Ready to use in `d67-locations`); `pickBrand`. `pnpm typecheck`
+  and the setup stages were already there (Stops 0 and 5).
+- **`docs/process/three_environment_workflow.md`:** unchanged. No gate step changed in D67: the local gate's
+  `tsc --noEmit -p tsconfig.app.json` checks the app (it would have caught Stop 3's errors); only the stop
+  checks used the root `pnpm tsc --noEmit`. Swapping the gate line for `pnpm typecheck` is in Follow-Up Items.
+
+---
+
 ## Implementation Details
 
-_Stub: filled per stop._
+Per stop, with commits: [Stop 0](#stop-0) (6285, read timing, reseed stages, `impact.ts`), [Stop 1](#stop-1-recipe-additions)
+(First Wort, version names, delete a version), [Stop 2](#stop-2-a-recipe-on-the-batch) (a recipe on the batch, batch
+History, Publish → Move batches, `[SEED]` recipes), [Stop 3](#stop-3-locations) (the editor's product list,
+stock locations, Move, Ready to use settings), [Stop 4](#stop-4-planned-need-and-to-order) (`Planning.Need`, the Need
+section, To order and Totals), [Stop 5](#stop-5-flags-fix-buttons-and-grain-substitutes) (the three flags, fix
+buttons, grain substitutes). Migrations: First Wort and version names (Stop 1), batch recipe and `batch_history`
+(Stop 2), stock locations (Stop 3), `product_substitutes` and `batch_substitutions` (Stop 5), and the user-reference
+indexes (Stop 0, task 6710). Read timings: "Schedule read timings" above.
 
 ---
 
 ## Testing
 
-_Stub._
+- **ExUnit** 3,522 at Stop 5 (3,320 at D71's end): each stop's "Tests and checks" names the new files.
+- **Playwright:** the Runs table. New specs: `production/d67-edit-batch`, `d67-batch-recipe`, `d67-move-batches`,
+  `d67-planned-need`, `d67-fixes`; `ingredients/d67-locations`, `d67-planned-need`; `recipes/d67-additions`,
+  `d67-product-fetches` (`@smoke`). The full local run at 15:30 was green (1,212 passed).
+- **§15 coverage:** `rockcut-ui/tests/COVERAGE.md` "D67: Planned need" maps every scenario to its spec and
+  ExUnit test, with the ExUnit-only and not-covered rows and why.
+- **Checks:** `pnpm typecheck` (from Stop 5; see "Deviations from Spec"), lint at the 3 known errors, vitest 672.
 
 ---
 
@@ -921,7 +1022,32 @@ _Stub._
 
 ## Follow-Up Items
 
-_Stub._
+- **6711:** the `ingredients` stage at 4 workers (backlog, lead decisions 1 item 4). It is the longest stage
+  (24.7 min at 15:30, one worker).
+- **6712:** the Brew Log's three sequential requests; Scale saving line by line (backlog, same item).
+- **Budget watch** (Stops 4, 5): planned need grows with planned batches × lines (about 6 ms at 22 batches on
+  the heavier copy); headroom on copy B is 0.5 ms first. If D66 or D69 add to the schedule read, the next step
+  is `Locations.readiness/0` in one query. DEV numbers for the read, the board reads and the reseed stages are
+  the lead's (blank rows above).
+- **`brewery-board` timing:** the three measurements in "`brewery-board` timing" (restart and rerun,
+  `board_read`, one worker against four). Not D67's code by the record; the lead decides with Matt.
+- **The selector log is stale:** `node scripts/selector-log.mjs --check` finds 12 new unmarked rows from D67
+  specs (`d67-additions` 7, `d67-batch-recipe` 3, `need.ts` 1, `ingredients/d67-planned-need` 1). The local
+  gate needs them marked (`three_environment_workflow.md`, local gate).
+- **`pickBrand`** lives in `production/d67-batch-recipe.spec.ts`; move it to a shared helper when a second spec
+  picks a brand (`tests/RUNNING.md`, "Writing a test for a copying project").
+- **Old briefs name `pnpm tsc --noEmit`:** `prompts/d67_builder_brief_stop0.md` through `_stop5.md`, and the
+  Stops 0–4 "Checks" lines here. That command checks no file; the check is `pnpm typecheck`. Left as written
+  (they are the record); `pnpm typecheck` from here on (`tests/RUNNING.md`). `three_environment_workflow.md`'s local gate runs
+  `tsc --noEmit -p tsconfig.app.json` and the e2e config, which would have caught Stop 3's errors; swapping it
+  for `pnpm typecheck` (adds `tsconfig.node.json`) is the lead's call.
+- **`[TEST-TEMP]` brands with recipes** stay until the next setup (a brand with a recipe can't be deleted), so
+  the Brand menu grows between reseeds, on DEV too. `pickBrand` handles it; a delete path for test brands would
+  remove the cause.
+- **Carried from earlier D67 records:** the Stop 5 "For Stop 6" local QA items (Flags list at 360 px with fix
+  buttons; a substitute and a recipe change at once; slow network on Add to an order); watch any test that
+  counts all open flags (the `[SEED]` brands now carry need flags).
+- **D66 carry-ins** (CLAUDE.md, Stop 0): task 6507, D63's, D70's lint errors and maker search, D68's.
 
 ---
 
