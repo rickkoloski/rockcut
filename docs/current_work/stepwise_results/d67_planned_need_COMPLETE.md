@@ -2,7 +2,7 @@
 
 **Spec:** `docs/current_work/specs/d67_planned_need_spec.md`
 **Plan:** `docs/current_work/planning/d67_planned_need_plan.md`
-**Completed:** in progress (Stop 0 done 2026-12-09)
+**Completed:** in progress (Stops 0 and 1 done 2026-12-09)
 
 **Fallback point:** tag `pre-d67-2026-12-09` → `c89ad642a9e186f25030638bb5e87a094c0a84b7`.
 **DEV snapshot:** _(added before the first DEV deploy)_
@@ -30,6 +30,13 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-09 20:36 | local | `db267cf` | 4 | same | 1 | 0 | 0 | 0 | 0.2 | 0 | — | Stop 0 check, run 1. |
 | 2026-12-09 20:36 | local | `db267cf` | 4 | same | 1 | 0 | 0 | 0 | 0.1 | 0 | — | Stop 0 check, run 2. |
 | 2026-12-09 20:36 | local | `db267cf` | ExUnit | full `mix test` | 3,328 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.6 | 0 | — | Stop 0. D71: 3,320; +8 new (3 + 2 + 3). Ecto printed its out-of-order notice for `20261106120001` (a migration test re-runs it after the new `20261209120001`); no failure. |
+| 2026-12-09 22:00 | local | `1ee51bf` + Stop 1 work tree | ExUnit | full `mix test` | 3,363 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.6 | 0 | — | Stop 1. +35 on Stop 0's 3,328 (new: 8 First Wort calc, 18 recipe additions API, 1 import, 12 authz parity rows; 4 existing tests' sentences and labels updated for D67, 1 settings row). |
+| 2026-12-09 22:0x | local | same | 1 | `recipes` `--no-deps`: `d67-additions.spec.ts` | 6 | 0 | 0 | 0 | 0.9 | 0 | — | Stop 1, first run of the new spec (after the lead migrated the dev DB). |
+| 2026-12-09 22:1x | local | same | 1 + 1 | `recipes` + `ingredients` `--no-deps`: d67-additions, stop7, versions, stop8, d63-stop-3 | 56 | 4 | 0 | 0 | 6.2 | 0 | — | Mistake: two projects side by side (the runner never does). d63-stop-3 and the d67 factor test both wrote the one settings row. Two real: S7b gap 22 (the menu took the Rename field's focus; fixed in the editor) and S7c gap 28 (expected the old unnamed "Version 1.0"; now "Version 1.0 · S7c second"). |
+| 2026-12-09 22:21 | local | `ba4b625` (specs uncommitted) | 1 | `recipes` `--no-deps`: d67-additions, stop7, versions, stop8 | 41 | 0 | 0 | 0 | 6.0 | 0 | — | Stop 1 check, run 1. |
+| 2026-12-09 22:27 | local | same | 1 | same | 41 | 0 | 0 | 0 | 6.0 | 0 | — | Stop 1 check, run 2. |
+| 2026-12-09 22:33 | local | same | 1 | `ingredients` `--no-deps`: d63-stop-3 | 19 | 0 | 0 | 0 | 0.9 | 0 | — | Stop 1 check (the settings page gained First Wort factor), run 1. |
+| 2026-12-09 22:34 | local | same | 1 | same | 19 | 0 | 0 | 0 | 0.9 | 0 | — | Run 2. Factor back at 1.1, no `[TEST-TEMP] d67` batches left. |
 
 ---
 
@@ -127,6 +134,70 @@ no index on the column and grow every run. Migration `20261209120001_d67_user_re
 
 ---
 
+## Stop 1 (recipe additions)
+
+Commits: `1ee51bf` migration, `6366de5` First Wort, `8915b0b` names / rename / delete, `ba4b625` editor,
+then the specs and this record.
+
+- **Migration** `20261209130001_d67_recipe_additions`. The brief said "no column change". That holds, but the
+  tables' own CHECKs refused both a `first_wort` Use (and its bittering mark) and a named published version.
+  So `recipe_lines` and `recipe_versions` are rebuilt from their `sqlite_master` SQL with only the check text
+  replaced (D65's pattern: foreign keys off, `foreign_key_check` empty). It also adds `recipe_notes` and
+  `brewery_settings.first_wort_factor` (1.1). Up, down and up are clean on the test DB and on a copy of the
+  local dev DB (405 lines, 58 versions, 317 steps and 104 salts kept; integrity ok). `down` refuses while a
+  First Wort line or a named published version exists.
+- **Name uniqueness:** the index `recipe_versions_recipe_id_lower_name_index` was already on
+  `(recipe_id, lower(name))` over every row. It bound drafts only because published names were NULL, so it
+  stays as it is and now binds both. Existing data can't break it: the old check made every published name
+  NULL. The sentence is "This recipe already has a version with that name".
+- **First Wort:** `Calc.hop_ibu/7` treats a `first_wort` line as `boil` at `t = boil_min` in all three
+  equations, then multiplies by `first_wort_factor`. `hop_line_ibu/7` and the bittering suggestion go through
+  it. A caller's settings map without the factor uses 1.10. The Brew Log lists First Wort rows first ("First
+  Wort (in the kettle during lauter)"), and in the steps after "Lauter start". Fixture (made up, Enos shape:
+  2 lb at 3.5 % T90, 120-minute boil, beside a 1.25 lb 13 % bittering hop at 70 minutes), line full boil →
+  × 1.1, with totals in brackets:
+
+  | Equation | Full boil (= factor 1.0) | × 1.1 |
+  |---|---|---|
+  | Modified Tinseth | 6.77 (22.19) | 7.45 (22.87) |
+  | Tinseth | 9.99 (31.79) | 10.99 (32.79) |
+  | RC 2026 | 12.67 (37.80) | 13.94 (39.06) |
+
+- **Names:** `publish/4` keeps the draft's name, except a default "Draft n" (that name only says it was a
+  draft; otherwise every published version would read "1.3 · Draft 4"). `Version.display_label/1` gives
+  "1.2 · Citra short". It's in the JSON (`display_label` on a version, a published list item and refs), the
+  picker and chip, and the Brew Log header. `next_draft_name/1` skips names on published versions too.
+  `PUT /api/recipe_versions/:id/name` renames any version, with no `lock_version` and no bump. A published
+  version's name may be cleared. A retired recipe's versions are refused.
+- **Delete:** `DELETE /api/recipe_versions/:id/published`. Drafts keep their `DELETE /:id` Discard, which
+  still refuses a published version, so a stale Discard can't delete one. In one `BEGIN IMMEDIATE` write:
+  refuse a draft, a retired recipe, the only version, or a used one ("Used by #41, #44, P2: change their
+  recipe to delete it", sorted). Then drafts and versions based on it take its base (gap 10), the version
+  goes (lines, steps and salts by cascade), and the note "1.2 deleted by Jake Brewer, Dec 9, 2026" (Colorado
+  date) is written. "Used" is `Recipes.used_by/1`, today `brew_turns.recipe_version_id`; Stop 2 adds
+  `batches.recipe_version_id` there. `publish/4` already numbered from the highest existing published
+  version, so it needed no change.
+- **Import:** the JSON's `use` goes to `Line.changeset` as written, so `"use": "first_wort"` imports with
+  no import change (test added). The doc table lists it. The workbook-to-JSON step isn't in the app.
+- **Routes:** both people-only (`Authz` `:recipes` `:write`). The rows are in `device_route_matrix_test`,
+  plus `authz_parity/recipes_test` (12 personas: members 200/204, others 403). The `wrong_type_ids` and
+  `missing_parent` sweeps pick them up from the router and the schemas (`Note` has no changeset; the name
+  changeset casts no parent). `param_ids.ex` needed nothing.
+- **Editor:** a ⋮ version menu (`recipe-version-menu`) holds Rename (any version) and Delete version
+  (published), with `ConfirmDialog` (phone Back closes it); a refusal shows in the dialog. Notes sit under
+  the picker. The Use pull-down lists First Wort first, and the Bittering tick is enabled for Boil and First
+  Wort. Brewery settings shows "First Wort factor" after the pellet factor.
+- **Specs:** new `recipes/d67-additions.spec.ts` (6). `stop7` (Rename via the menu, the "version"
+  sentence, a published version offers Rename, the S7c label), `versions` (the sentence, named labels) and
+  `d63-stop-3` (the new setting) changed. `impact.ts`: a `SHARED_STATE` row for the factor; no new
+  coupling (`brewery-settings` and `recipes-change-brewery-settings` already cover it).
+- **Dry run** (`pnpm e2e --changed 58f220c..HEAD --dry-run`): **full suite**. `lib/recipes.ts`, `router.ex`
+  and the migration are SHARED paths. The entries applied: `brewery-settings`, `recipes-on-batches`,
+  `area-recipes`, `production-steps-are-board-tasks`, `production-solo-with-production` and
+  `recipes-change-brewery-settings`.
+
+---
+
 ## Implementation Details
 
 _Stub: filled per stop._
@@ -143,6 +214,8 @@ _Stub._
 
 - Stop 0 item 3 adds a migration (six indexes) besides the stages: the stages alone keep each transaction
   short, but most of the time was one statement.
+- Stop 1: the brief's "no column change" for First Wort holds, but the CHECKs needed a table rebuild (above).
+  A published version drops a default "Draft n" name (builder's call, for the lead to confirm).
 
 ---
 
