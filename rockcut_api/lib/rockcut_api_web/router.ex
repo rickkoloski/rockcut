@@ -270,6 +270,9 @@ defmodule RockcutApiWeb.Router do
     patch "/recipes/:id", RecipeController, :update
     patch "/recipe_versions/:id", RecipeVersionController, :update
     delete "/recipe_versions/:id", RecipeVersionController, :delete
+    # D67 §9.2–9.3: rename any version; delete a published one no batch uses.
+    put "/recipe_versions/:id/name", RecipeVersionController, :rename
+    delete "/recipe_versions/:id/published", RecipeVersionController, :delete_published
     post "/recipe_versions/:id/drafts", RecipeVersionController, :draft
     post "/recipe_versions/:id/publish", RecipeVersionController, :publish
     post "/recipe_versions/:id/lines", RecipeVersionController, :create_line

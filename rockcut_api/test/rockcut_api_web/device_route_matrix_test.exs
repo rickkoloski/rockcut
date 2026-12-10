@@ -239,6 +239,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:patch, "/api/recipe_versions/:id/steps/:step_id"},
     {:delete, "/api/recipe_versions/:id/steps/:step_id"},
     {:put, "/api/recipe_versions/:id/salts"},
+    # D67 Stop 1: rename any version, delete a published one (§11: people only).
+    {:put, "/api/recipe_versions/:id/name"},
+    {:delete, "/api/recipe_versions/:id/published"},
     {:patch, "/api/brand_categories/:id"},
     {:post, "/api/brands"},
     {:patch, "/api/brands/:id"},

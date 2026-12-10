@@ -50,6 +50,22 @@ defmodule RockcutApiWeb.RecipeVersionController do
     end
   end
 
+  # D67 §9.2: rename any version (`PUT /recipe_versions/:id/name`).
+  def rename(conn, %{"id" => id} = params) do
+    with :ok <- allow(conn, :write),
+         {:ok, v} <- Recipes.rename_version(id, params, conn.assigns.current_user),
+         do: json(conn, %{data: RecipeJSON.version(Recipes.get_version(v.id))})
+  end
+
+  # D67 §9.3: delete a published version no batch uses
+  # (`DELETE /recipe_versions/:id/published`). A draft is discarded through
+  # `delete/2`, so a stale discard can never remove a published version.
+  def delete_published(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :write),
+         {:ok, :deleted} <- Recipes.delete_published(id, conn.assigns.current_user),
+         do: send_resp(conn, :no_content, "")
+  end
+
   def draft(conn, %{"id" => id} = params) do
     with :ok <- allow(conn, :write),
          {:ok, v} <- Recipes.new_draft(id, params, conn.assigns.current_user) do
