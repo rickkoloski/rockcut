@@ -14,6 +14,7 @@ import { draftsFrom, draftsValid, featuresPayload, isD65Key, lotFeatureBasis, lo
 import { coloradoToday } from '../../lib/tasks'
 import { GRAIN_KEYS, lotDeleteBlocked, lotDeleteMessage } from '../../lib/inventory'
 import type { FeatureType, IngredientLot, IngredientProduct, InventoryMovement, Party } from '../../lib/types'
+import { byLocationText } from '../../lib/locations'
 
 interface GrainLotDialogProps {
   open: boolean
@@ -22,6 +23,8 @@ interface GrainLotDialogProps {
   lot: IngredientLot | null
   /** The lot's movements (any order): Delete names the stock going with it; the pack size is fixed after the first. */
   movements: InventoryMovement[]
+  /** D67 §8.2: open Move for this lot (the lot dialog closes). */
+  onMove?: () => void
 }
 
 /**
@@ -38,7 +41,7 @@ export default function GrainLotDialog(props: GrainLotDialogProps) {
   return props.open && props.lot ? <GrainLotForm {...props} lot={props.lot} /> : null
 }
 
-function GrainLotForm({ onClose, product, lot, movements }: GrainLotDialogProps & { lot: IngredientLot }) {
+function GrainLotForm({ onClose, product, lot, movements, onMove }: GrainLotDialogProps & { lot: IngredientLot }) {
   const hops = product.category_key === 'hops'
   const { mode } = useQuantityDisplay()
   const { data: parties = [], isLoading: partiesLoading } = useApiList<Party>(['parties'], '/api/parties')
@@ -129,8 +132,19 @@ function GrainLotForm({ onClose, product, lot, movements }: GrainLotDialogProps 
       }
     >
       <Typography variant="body2" color="text.secondary">
-        On hand: {formatQuantity(lot.on_hand, lot.pack_name, lot.pack_size, unitLabel(product), mode)}. Stock changes through Record movement and Count.
+        On hand: {formatQuantity(lot.on_hand, lot.pack_name, lot.pack_size, unitLabel(product), mode)}. Stock changes through Record movement, Count, and Move.
       </Typography>
+      {/* D67 §8.2: on hand per location, and Move. */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <Typography variant="body2" data-testid="lot-dialog-locations">
+          {byLocationText(lot, { name: lot.pack_name, size: lot.pack_size }, unitLabel(product), mode) || 'No stock in any location'}
+        </Typography>
+        {onMove && Number(lot.on_hand ?? 0) > 0 && (
+          <Button size="small" variant="outlined" onClick={onMove} data-testid="lot-move">
+            Move
+          </Button>
+        )}
+      </Box>
       <TextField label="Lot #" value={lotNumber} onChange={(e) => setLotNumber(e.target.value)} fullWidth />
       <TextField label="Received" type="date" value={received} onChange={(e) => setReceived(e.target.value)} fullWidth slotProps={{ inputLabel: { shrink: true } }} />
       <FormControl fullWidth>

@@ -31,6 +31,8 @@ import { YeastTabs } from './BrinksPage'
 import { useStrainTypes } from '../../hooks/useStrainTypes'
 import useIsDevice from '../../hooks/useIsDevice'
 import ScienceIcon from '@mui/icons-material/ScienceOutlined'
+import PlaceIcon from '@mui/icons-material/PlaceOutlined'
+import LocationsSettingsDialog from './LocationsSettingsDialog'
 
 /** D65 lead decisions 3 (gap 5): the Notes column is dropped on a phone (the notes go under the name). */
 const WIDE_ONLY = { display: { xs: 'none', sm: 'table-cell' } }
@@ -152,6 +154,8 @@ export default function IngredientsList() {
   const [formFilter, setFormFilter] = useState('')
   const [strainTypeId, setStrainTypeId] = useState<number | ''>('')
   const [yeastSettings, setYeastSettings] = useState(false)
+  // D67 §8.2: the Locations list (view only for everyone but managers and owners).
+  const [locationsOpen, setLocationsOpen] = useState(false)
   const { mode } = useQuantityDisplay()
 
   const { data: categories = [], isSuccess: categoriesLoaded } = useApiList<IngredientCategory>(['ingredient_categories'], '/api/ingredient_categories')
@@ -316,6 +320,11 @@ export default function IngredientsList() {
                     <ListItemIcon><BusinessIcon fontSize="small" /></ListItemIcon>
                     <ListItemText primary="Companies" secondary="Manufacturers, suppliers, partner breweries" />
                   </MenuItem>
+                  {/* D67 §8.2: where stock is kept. */}
+                  <MenuItem onClick={() => { close(); setLocationsOpen(true) }} data-testid="ingredients-settings-locations">
+                    <ListItemIcon><PlaceIcon fontSize="small" /></ListItemIcon>
+                    <ListItemText primary="Locations" secondary="Where stock is kept" />
+                  </MenuItem>
                   {/* D64 §6.5: the yeast settings (Strain types now; brinks from Stop 2). */}
                   {yeastView && (
                     <MenuItem onClick={() => { close(); setYeastSettings(true) }} data-testid="ingredients-settings-yeast">
@@ -468,6 +477,7 @@ export default function IngredientsList() {
       />
       <ProductDialog open={formOpen === 'd65-product'} onClose={() => setFormOpen(null)} categoryKey={d65Key ?? undefined} />
       <YeastSettingsDialog open={yeastSettings} onClose={() => setYeastSettings(false)} />
+      <LocationsSettingsDialog open={locationsOpen} onClose={() => setLocationsOpen(false)} />
     </>
   )
 }

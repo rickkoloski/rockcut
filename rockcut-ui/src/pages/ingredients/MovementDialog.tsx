@@ -11,6 +11,7 @@ import { FUTURE_DATE, GRAIN_KEYS, INCOMING, KIND_LABELS, OUTGOING, WITH_PARTNER,
 import { coloradoToday } from '../../lib/tasks'
 import type { IngredientLot, IngredientProduct, InventoryMovement, MovementKind, Party } from '../../lib/types'
 import { unitLabel } from '../../lib/ingredientFeatures'
+import { defaultLocationId, mostLocationId, onHandAt, useStockLocations } from '../../lib/locations'
 
 const OLDEST = 'oldest'
 
@@ -27,6 +28,11 @@ interface MovementDialogProps {
  * expired); a brewer can pick one lot instead, an expired one included.
  * A hop's default is **In use order** (D63 §4.4).
  * Trades and loans name the partner brewery.
+ *
+ * D67 §8.2: the location. Its default (sent as none) is the API's: out of a
+ * lot, the location with the most of it first, then the next; Oldest first,
+ * each lot that way in turn; in, where most of the lot is (an empty lot: its
+ * category's default). Naming one takes only from (or puts only into) it.
  */
 export default function MovementDialog(props: MovementDialogProps) {
   return props.open ? <MovementForm {...props} /> : null
@@ -42,6 +48,8 @@ function MovementForm({ onClose, product, lots }: MovementDialogProps) {
   const [date, setDate] = useState(coloradoToday())
   const [note, setNote] = useState('')
   const [partnerMissing, setPartnerMissing] = useState(false)
+  const [locationId, setLocationId] = useState<number | ''>('')
+  const { active: locations } = useStockLocations()
   const [error, setError] = useState<string | null>(null)
 
   const outgoing = OUTGOING.includes(kind)
@@ -54,6 +62,13 @@ function MovementForm({ onClose, product, lots }: MovementDialogProps) {
   const pack = lot ? lotPack(lot) : productPack(product.offers, lots)
   const partners = parties.filter((p) => p.roles?.includes('partner_brewery') && p.active)
   const needsPartner = WITH_PARTNER.includes(kind)
+  // What the default does, in words.
+  const defaultName = (() => {
+    if (outgoing) return lot ? locations.find((x) => x.id === mostLocationId(lot))?.name : null
+    if (!lot) return null
+    return locations.find((x) => x.id === (mostLocationId(lot) ?? defaultLocationId(product.category_key, locations)))?.name
+  })()
+  const defaultLabel = outgoing ? (defaultName ? `Most on hand first (${defaultName})` : 'Most on hand first') : defaultName ? `Where most of the lot is (${defaultName})` : 'Where most of the lot is'
 
   const create = useApiCreate<InventoryMovement[]>('/api/inventory_movements', { invalidateKeys: GRAIN_KEYS })
 
@@ -87,6 +102,7 @@ function MovementForm({ onClose, product, lots }: MovementDialogProps) {
         occurred_on: date,
         note: note.trim() || null,
         party_id: needsPartner ? partnerId : null,
+        location_id: locationId === '' ? null : locationId,
         ...target,
       })
       onClose()
@@ -139,6 +155,29 @@ function MovementForm({ onClose, product, lots }: MovementDialogProps) {
           ))}
         </Select>
         {outgoing && lotChoice === OLDEST && <FormHelperText>{auto.helper}</FormHelperText>}
+      </FormControl>
+      <FormControl fullWidth>
+        <InputLabel id="movement-location-label" shrink>
+          Location
+        </InputLabel>
+        <Select
+          labelId="movement-location-label"
+          id="movement-location"
+          label="Location"
+          value={locationId === '' || locations.some((x) => x.id === locationId) ? locationId : ''}
+          onChange={(e) => setLocationId(e.target.value === '' ? '' : Number(e.target.value))}
+          displayEmpty
+          notched
+          data-testid="movement-location"
+        >
+          <MenuItem value="">{defaultLabel}</MenuItem>
+          {locations.map((x) => (
+            <MenuItem key={x.id} value={x.id}>
+              {outgoing && lot ? `${x.name} · ${formatQuantity(onHandAt(lot, x.id), lot.pack_name, lot.pack_size, unitLabel(product), mode)}` : x.name}
+            </MenuItem>
+          ))}
+        </Select>
+        {outgoing && locationId === '' && <FormHelperText>Takes from the location with the most first, then the next</FormHelperText>}
       </FormControl>
       {needsPartner && (
         // Not `required` on the control: the browser would stop the form before the app's message (lead decisions 1, item 2).

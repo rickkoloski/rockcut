@@ -12,6 +12,7 @@ import { useQuantityDisplay } from '../../hooks/useQuantityDisplay'
 import { formatFeature, formatQuantity, type QuantityDisplay } from '../../lib/brewingUnits'
 import { toggleLabels } from '../../lib/ingredientFeatures'
 import { inUseId, reorderError, splitUsedUp } from '../../lib/inventory'
+import { byLocationText } from '../../lib/locations'
 import parseApiError from '../../lib/parseApiError'
 import { saveQueue } from '../../lib/saveQueue'
 import type { ApiResponse, HopUseList, HopUseLot } from '../../lib/types'
@@ -176,6 +177,12 @@ function LotRow({ lot, place, inUse, mode }: { lot: HopUseLot; place: number | n
           {inUse && <Chip size="small" color="primary" label="In use" data-testid={`use-order-in-use-${lot.id}`} />}
           {lot.status === 'expired' && <StatusChip status="expired" domain="lot" />}
         </Box>
+        {/* D67 §8.2: where the lot is. */}
+        {(lot.on_hand_by_location ?? []).length > 0 && (
+          <Typography variant="caption" color="text.secondary" component="div" data-testid={`use-order-locations-${lot.id}`}>
+            {byLocationText(lot, { name: lot.pack_name, size: lot.pack_size }, lot.unit ?? 'lb', mode)}
+          </Typography>
+        )}
       </Box>
     </Box>
   )

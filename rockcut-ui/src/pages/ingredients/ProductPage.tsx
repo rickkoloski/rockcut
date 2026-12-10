@@ -46,12 +46,14 @@ import GrainLotDialog from './GrainLotDialog'
 import MovementDialog from './MovementDialog'
 import CountDialog from './CountDialog'
 import PitchDialog from './PitchDialog'
+import MoveDialog from './MoveDialog'
+import { byLocationText } from '../../lib/locations'
 import { libraryHref } from '../../lib/libraryView'
 import useIsDevice from '../../hooks/useIsDevice'
 
 const money = (v: string | number | null | undefined, digits = 2) => (v == null ? '—' : `$${Number(v).toFixed(digits)}`)
 
-type Open = 'edit' | 'delete' | 'offer' | 'price' | 'lot' | 'movement' | 'count' | 'pitch' | null
+type Open = 'edit' | 'delete' | 'offer' | 'price' | 'lot' | 'movement' | 'count' | 'pitch' | 'move' | null
 
 /**
  * D60 §4.2: a product (a maltster's, for grain): its standard specs, supplier
@@ -185,6 +187,12 @@ export default function ProductPage() {
                 Count
               </Button>
             )}
+            {/* D67 §8.2: Move stock of a lot between locations. */}
+            {!readOnly && (
+              <Button variant="outlined" onClick={() => setOpen('move')} disabled={!lots.some((l) => Number(l.on_hand ?? 0) > 0)} data-testid="product-move">
+                Move
+              </Button>
+            )}
             {/* D64 §6.4: pitch bricks or pitchables into a batch. */}
             {yeastProduct && !readOnly && (
               <Button variant="outlined" onClick={() => setOpen('pitch')} disabled={!(Number(product.on_hand) > 0)} data-testid="product-pitch">
@@ -238,6 +246,12 @@ export default function ProductPage() {
             <Typography variant="h6" data-testid="product-on-hand">
               {onHandText(product, mode, pack)}
             </Typography>
+            {/* D67 §8.2: on hand per location. */}
+            {(product.on_hand_by_location ?? []).length > 0 && (
+              <Typography variant="body2" color="text.secondary" data-testid="product-on-hand-by-location">
+                {byLocationText(product, pack, unit, mode)}
+              </Typography>
+            )}
             {/* D61 §3.5: the minimum and the mark when on hand (not expired) is under it. */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               {product.below_minimum && <Chip size="small" color="warning" label="Below minimum" data-testid="product-below-minimum" />}
@@ -491,8 +505,14 @@ export default function ProductPage() {
                       </TableCell>
                     )
                   })}
-                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} data-testid={`lot-on-hand-${l.id}`}>
-                    {formatQuantity(l.on_hand, l.pack_name, l.pack_size, unit, mode)}
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <span data-testid={`lot-on-hand-${l.id}`}>{formatQuantity(l.on_hand, l.pack_name, l.pack_size, unit, mode)}</span>
+                    {/* D67 §8.2: where it is. */}
+                    {(l.on_hand_by_location ?? []).length > 0 && (
+                      <Typography variant="caption" color="text.secondary" component="div" data-testid={`lot-locations-${l.id}`}>
+                        {byLocationText(l, { name: l.pack_name, size: l.pack_size }, unit, mode)}
+                      </Typography>
+                    )}
                   </TableCell>
                   {/* D61 §3.4: at the latest price paid; "est." at the offer price; "—" with no price. */}
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} data-testid={`lot-cost-${l.id}`}>
@@ -570,6 +590,7 @@ export default function ProductPage() {
               <TableCell>Date</TableCell>
               <TableCell>Kind</TableCell>
               <TableCell>Lot</TableCell>
+              <TableCell>Location</TableCell>
               <TableCell align="right">Quantity</TableCell>
               <TableCell>Partner</TableCell>
               <TableCell>Note</TableCell>
@@ -579,7 +600,7 @@ export default function ProductPage() {
           <TableBody>
             {movements.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7}>
+                <TableCell colSpan={8}>
                   <Typography variant="body2" color="text.secondary">
                     No movements yet
                   </Typography>
@@ -591,6 +612,7 @@ export default function ProductPage() {
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{m.occurred_on}</TableCell>
                 <TableCell data-testid={`movement-kind-${m.id}`}>{movementKindLabel(m)}</TableCell>
                 <TableCell>{m.lot_number ?? `#${m.lot_id}`}</TableCell>
+                <TableCell data-testid={`movement-location-${m.id}`}>{m.location ?? ''}</TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   {Number(m.quantity) === 0
                     ? '—'
@@ -644,7 +666,15 @@ export default function ProductPage() {
       />
       <PriceDialog open={open === 'price'} onClose={close} offer={offer} unit={unit} />
       <AddLotDialog open={open === 'lot' && lotId == null} onClose={close} product={product} />
-      <GrainLotDialog open={open === 'lot' && !!lot} onClose={close} product={product} lot={lot} movements={lot ? movements.filter((m) => m.lot_id === lot.id) : []} />
+      <GrainLotDialog
+        open={open === 'lot' && !!lot}
+        onClose={close}
+        product={product}
+        lot={lot}
+        movements={lot ? movements.filter((m) => m.lot_id === lot.id) : []}
+        onMove={() => setOpen('move')}
+      />
+      <MoveDialog open={open === 'move'} onClose={close} product={product} lots={lots} lotId={lotId} />
       <MovementDialog open={open === 'movement'} onClose={close} product={product} lots={lots} />
       <CountDialog open={open === 'count'} onClose={close} product={product} lots={lots} />
       <PitchDialog open={open === 'pitch'} onClose={close} product={product} lots={lots} />

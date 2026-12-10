@@ -77,7 +77,9 @@ test.describe('brewer1', () => {
 
     await page.getByTestId('totals-inventory-copy').click()
     const lines = (await page.evaluate(() => navigator.clipboard.readText())).split('\n').map((l) => l.split('\t'))
-    expect(lines[0]).toEqual(['Ingredient', 'Manufacturer', 'Product', 'Form', 'On hand', 'Unit', 'Expired', 'Packs', 'Pack', 'Value', '$/unit', 'Estimated'])
+    // D67 Stop 3: a column per location follows (Warehouse, On-site, …).
+    expect(lines[0].slice(0, 12)).toEqual(['Ingredient', 'Manufacturer', 'Product', 'Form', 'On hand', 'Unit', 'Expired', 'Packs', 'Pack', 'Value', '$/unit', 'Estimated'])
+    expect(lines[0].slice(12, 14)).toEqual(['Warehouse', 'On-site'])
     const q = lines.find((l) => l[2] === queen.display_name)!
     expect([q[3], Number(q[4]), q[5], Number(q[6]), Number(q[7]), q[8]]).toEqual(['T90 Pellet', 3.5, 'lb', 0, 0.32, 'box'])
 

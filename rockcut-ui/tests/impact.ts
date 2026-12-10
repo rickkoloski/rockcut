@@ -105,6 +105,10 @@ const INGREDIENTS_CODE = [
   `${API}/brewing/{ingredient,ingredient_lot,ingredient_category,category_field_definition}.ex`,
   `${CTL}/{ingredient_category,ingredient,ingredient_lot,ingredient_product,ingredient_reorder,ingredient_totals}_controller.ex`,
   `${CTL}/{contract,purchase_order,supplier_offer,party,feature_type,category_field_definition,hop_use_list,inventory_movement}_controller.ex`,
+  // D67 Stop 3: locations (the Locations list, Ready to use, on hand per location).
+  `${CTL}/{stock_location,location_readiness}_controller.ex`,
+  `${UI}/lib/locations.ts`,
+  `${UI}/pages/brewery/ReadyToUseSection.tsx`,
   `${UI}/pages/ingredients/**`,
   `${UI}/pages/settings/**`,
   // Area files.
@@ -252,6 +256,20 @@ export const ENTRIES: Entry[] = [
     run: { projects: ['recipes'], specs: [`${T}/ingredients/d63-stop-3.spec.ts`] },
     why: 'the Brewery settings page (D63) feeds the recipe math (D68); d63-stop-3 and the recipes specs read it',
     source: 'D63, D68 (playwright.config.ts recipes comment)',
+  },
+  {
+    id: 'ready-to-use-on-brewery-settings',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/brewery/{BrewerySettingsPage,ReadyToUseSection}.tsx`,
+        `${CTL}/brewery_settings_controller.ex`,
+        `${API}/ingredients/locations.ex`,
+      ],
+    },
+    run: { specs: [`${T}/ingredients/d67-locations.spec.ts`] },
+    why: 'Ready to use (D67 §8.3) is a section of the Brewery settings page; d67-locations edits and views it',
+    source: 'D67 Stop 3',
   },
   {
     id: 'beer-board-replace-clears-the-board',
@@ -809,6 +827,14 @@ export const SHARED_STATE: SharedState[] = [
     what: 'the First Wort factor (Brewery settings)',
     restore: 'the factor test registers setFactor(1.1) in afterEach before its change',
     source: 'D67 Stop 1',
+  },
+  {
+    spec: `${T}/ingredients/d67-locations.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: 'the Ready to use settings (one set for the brewery), the Locations list ([TEST-TEMP] locations), and brewer1\'s packs/total (lb)',
+    restore: "R1's afterEach puts the Ready to use rows it read back; L5's afterAll deactivates its location (setup deletes it); afterAll puts brewer1's quantity display back on packs (as brewer.spec does)",
+    source: 'D67 Stop 3',
   },
   {
     spec: `${T}/ingredients/d63-stop-3.spec.ts`,

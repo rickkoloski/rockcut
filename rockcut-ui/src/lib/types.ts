@@ -156,6 +156,8 @@ export interface IngredientLot {
   label?: string | null
   /** The sum of its movements, in the product's unit (decimal string). */
   on_hand: string | null
+  /** D67 §8.2: the locations with stock (not 0), by position. */
+  on_hand_by_location?: LocationOnHand[]
   /** Why the lot can't be deleted (later movements, or a recipe line prefers it, D68), or null (lead decisions 3, gap 15). */
   delete_blocked?: string | null
   /** D61 §3.4: $ per unit (its latest costed receipt, else the offer price: `estimated`), value of the on-hand; `unvalued` with no price. */
@@ -179,6 +181,8 @@ export interface HopUseLot {
   alpha: string | null
   received_date: string | null
   on_hand: string | null
+  /** D67 §8.2: the locations with stock, by position. */
+  on_hand_by_location?: LocationOnHand[]
   pack_name: string | null
   pack_size: string | null
   unit: string | null
@@ -317,6 +321,8 @@ export interface IngredientProduct {
   offers: SupplierOffer[] | null
   /** In `unit`. */
   on_hand: string
+  /** D67 §8.2: the locations with stock (not 0), by position. */
+  on_hand_by_location?: LocationOnHand[]
   /** The part of `on_hand` in expired lots. */
   expired: string
   /** D61 §3.5: the reorder point in whole packs (null: none), and on hand (not expired) under it. */
@@ -330,7 +336,31 @@ export interface IngredientProduct {
   updated_at: string
 }
 
-export type MovementKind = 'opening' | 'received' | 'used' | 'traded_out' | 'traded_in' | 'loaned_out' | 'loaned_in' | 'count'
+export type MovementKind = 'opening' | 'received' | 'used' | 'traded_out' | 'traded_in' | 'loaned_out' | 'loaned_in' | 'count' | 'moved'
+
+/** D67 §8.1: a place stock is kept (Warehouse, On-site, …). */
+export interface StockLocation {
+  id: number
+  name: string
+  position: number
+  active: boolean
+}
+
+/** D67 §8.2: a lot's or product's on hand at one location. */
+export interface LocationOnHand {
+  location_id: number
+  name: string
+  on_hand: string
+}
+
+/** D67 §8.3: Brewery settings → Ready to use, one ingredient type. */
+export interface ReadinessType {
+  key: string
+  label: string
+  lead_days: number
+  /** The active locations ticked "available for use". */
+  available: number[]
+}
 
 export interface InventoryMovement {
   id: number
@@ -348,6 +378,9 @@ export interface InventoryMovement {
   purchase_order_id?: number | null
   /** D64 §4.6: the batch a pitch of purchased yeast went into. */
   batch_id?: number | null
+  /** D67 §8.1: where it went in or came out. */
+  location_id?: number
+  location?: string | null
   /** Lead decisions 3, gap 5: a yeast pitch this viewer may take back. */
   can_remove?: boolean
   entered_by: { id: number; name: string } | null
@@ -540,13 +573,17 @@ export interface InventoryTotalsRow {
   per_unit: string | null
   estimated: boolean
   unvalued_quantity: string
+  /** D67 §8.2: the quantity per location as of the date (locations with stock), by position. */
+  by_location?: { location_id: number; name: string; quantity: string }[]
 }
 
 export interface InventoryTotals {
   as_of: string
+  /** D67: the location columns (active, or holding stock that day), by position. */
+  locations?: { id: number; name: string }[]
   rows: InventoryTotalsRow[]
-  /** D62 §3.8: $ over everything, quantities per unit. */
-  total: { by_unit: (UnitQuantity & { expired: string })[]; value: string }
+  /** D62 §3.8: $ over everything, quantities per unit; D67: and per location. */
+  total: { by_unit: (UnitQuantity & { expired: string })[]; value: string; by_location?: { location_id: number; name: string; by_unit: UnitQuantity[] }[] }
 }
 
 export interface OrderTotalsRow {
