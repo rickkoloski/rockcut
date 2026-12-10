@@ -349,6 +349,9 @@ export const ENTRIES: Entry[] = [
         `${T}/production/d67-planned-need.spec.ts`,
         `${T}/production/d67-batch-recipe.spec.ts`,
         `${T}/ingredients/d67-planned-need.spec.ts`,
+        // Stop 5: the flags read need (shortage, not ready to use, volume mismatch).
+        `${T}/production/d67-fixes.spec.ts`,
+        `${T}/ingredients/d67-locations.spec.ts`,
       ],
     },
     why: 'planned need is one module read by the Gantt (the Need section, the bar summary), the product and Use order pages, To order and Totals, so a change to it runs the specs that show it in each',
@@ -361,6 +364,41 @@ export const ENTRIES: Entry[] = [
     run: { projects: ['production'] },
     why: "planned need and the shortage flags read stock, lots, locations and the use list, so an ingredients change runs the production specs that show them",
     source: 'D67',
+  },
+  // D67 Stop 5: the planned-need flags and their fix buttons. The flags are
+  // worked out in the schedule read (production) from stock, locations and
+  // Ready to use (ingredients, Brewery settings); the fix buttons open the
+  // ingredients' Order and Move dialogs and the product page's substitutes.
+  // The Ready to use flag tests live in d67-locations (one worker, after
+  // production: they change the shared settings).
+  {
+    id: 'need-flags-read-ready-to-use',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/production/{flags,schedule,substitutions}.ex`,
+        `${UI}/pages/production/Gantt/{FlagFixes,FlagsDialog,BatchNeedSection}.tsx`,
+        `${UI}/pages/production/Gantt/flagFixContext.ts`,
+      ],
+    },
+    run: { specs: [`${T}/ingredients/d67-locations.spec.ts`, `${T}/production/d67-fixes.spec.ts`] },
+    why: 'the not_ready_to_use flag reads the Ready to use settings and lot locations, and its Move opens the lot Move dialog; d67-locations tests it, d67-fixes the shortage fixes',
+    source: 'D67 Stop 5',
+  },
+  {
+    id: 'fix-buttons-open-ingredient-dialogs',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/ingredients/{OrderDialog,MoveDialog,SubstitutesSection,ProductPage}.tsx`,
+        `${API}/ingredients/{substitutes,reorder,locations,orders,products}.ex`,
+        `${CTL}/{ingredient_product,ingredient_reorder,location_readiness,stock_location}_controller.ex`,
+        `${UI}/pages/brewery/ReadyToUseSection.tsx`,
+      ],
+    },
+    run: { specs: [`${T}/production/d67-fixes.spec.ts`, `${T}/production/d67-planned-need.spec.ts`] },
+    why: "Add to an order opens the Order dialog on the supplier's open order (Reorder's offer), Use a substitute reads the product's substitutes, and the shortage text counts open orders",
+    source: 'D67 Stop 5',
   },
   {
     id: 'stock-shows-planned-need',
@@ -850,9 +888,9 @@ export const SHARED_STATE: SharedState[] = [
     spec: `${T}/ingredients/d67-locations.spec.ts`,
     outcome: 'b',
     dependsOn: 'shared data',
-    what: 'the Ready to use settings (one set for the brewery), the Locations list ([TEST-TEMP] locations), and brewer1\'s packs/total (lb)',
-    restore: "R1's afterEach puts the Ready to use rows it read back; L5's afterAll deactivates its location (setup deletes it); afterAll puts brewer1's quantity display back on packs (as brewer.spec does)",
-    source: 'D67 Stop 3',
+    what: 'the Ready to use settings (one set for the brewery), the Locations list ([TEST-TEMP] locations), and brewer1\'s packs/total (lb); Stop 5\'s RF1–RF3 change Ready to use (Hops lead time, Grains unticked, a [TEST-TEMP] Cold room ticked) to see the not_ready_to_use flag',
+    restore: "R1's and RF1–RF3's afterEach put the Ready to use rows they read back (RF2 also deactivates its location after moving its stock out); L5's afterAll deactivates its location (setup deletes it); afterAll puts brewer1's quantity display back on packs (as brewer.spec does). The `ingredients` project runs on one worker after `production`, so no production worker reads the changed settings",
+    source: 'D67 Stop 3, Stop 5',
   },
   {
     spec: `${T}/ingredients/d67-planned-need.spec.ts`,

@@ -8,15 +8,21 @@ import {
   expectPhoneDialogClosed,
   getProduct,
   lotsOf,
+  makeD65Ingredient,
+  makeD65Product,
   makeHopLot,
   makeHopProduct,
+  makeLot,
   makeOrder,
+  makeProduct,
   movementsOf,
   openDialog,
   pick,
   setQuantityDisplay,
   tempTag,
 } from './helpers'
+import { addDays, Made, schedule, type SFlag } from '../production/schedule'
+import { NeedRecipes } from '../production/need'
 
 // D67 Stop 3, spec §15 "Locations" (all five) and the Ready to use settings
 // (§8.3; the flag is Stop 5). As brewer1 on [TEST-TEMP] hop products of its
@@ -316,7 +322,144 @@ test.describe('Ready to use (§8.3)', () => {
     })
   })
 
-  test.fixme('Stop 5: the "not ready to use" flag (hops in the Warehouse, a day inside the lead time) and its Move fix button', async () => {})
+})
+
+// D67 Stop 5, spec §15 "Ready to use" (§8.3): the not_ready_to_use flag. Each
+// test changes the one shared Ready to use set and puts it back in afterEach
+// (tests/impact.ts SHARED_STATE); `ingredients` runs on one worker after
+// `production`, so no production worker sees the change. Batches, recipes,
+// products, lots and the [TEST-TEMP] location are the test's own.
+test.describe('Ready to use: the flag (Stop 5)', () => {
+  type Types = { key: string; lead_days: number; available: number[] }[]
+  let saved: Types | null = null
+  const read = async (): Promise<Types> => (await (await (await apiAs('breweryMgr')).get('/api/location_readiness')).json()).data.types
+  const write = async (change: (t: Types) => Types) => {
+    const res = await (await apiAs('breweryMgr')).put('/api/location_readiness', { data: { types: change(await read()) } })
+    expect(res.status(), await res.text()).toBe(200)
+  }
+  const made = new Made()
+  const recipes = new NeedRecipes()
+  let location: number | null = null
+  test.beforeEach(async () => {
+    saved = await read()
+  })
+  test.afterEach(async () => {
+    await made.cleanup()
+    await recipes.cleanup()
+    if (saved) {
+      const res = await (await apiAs('breweryMgr')).put('/api/location_readiness', { data: { types: saved } })
+      expect(res.status(), await res.text()).toBe(200)
+    }
+    if (location != null) {
+      const off = await (await apiAs('breweryMgr')).patch(`/api/stock_locations/${location}`, { data: { active: false } })
+      expect(off.status(), await off.text()).toBe(200)
+      location = null
+    }
+  })
+
+  const tomorrow = () => addDays(denverToday(), 1)
+  const flagsOf = async (batchId: number) =>
+    (await schedule()).flags.filter((f) => f.kind === 'not_ready_to_use' && f.batch_ids.includes(batchId)) as (SFlag & { fix: { moves: { lot_id: number }[] } })[]
+  const keyOf = (batchId: number, type: string, day: string) => `not_ready_to_use:${batchId}:${type}:${day}`
+  const moveApi = async (lotId: number, from: number, to: number, qty: string) => {
+    const res = await (await apiAs('brewer1')).post(`/api/ingredient_lots/${lotId}/move`, { data: { from_location_id: from, to_location_id: to, quantity: qty, occurred_on: denverToday() } })
+    expect(res.status(), await res.text()).toBe(201)
+  }
+  async function plan(brandId: number, label: string) {
+    const tank = await made.tank(label)
+    return made.plan({ brand_id: brandId, template: '[SEED] Standard ale', brew_on: tomorrow(), volume: 14, tank_ids: [tank.id] })
+  }
+
+  test('RF1: hops in the Warehouse brewing tomorrow: a flag for brew day only (grain is ready from the Warehouse); Move clears it; Hops lead time 8 brings the dry hop day', async ({ page }) => {
+    const [warehouse, onSite] = [await locationId('Warehouse'), await locationId('On-site')]
+    const grain = await makeProduct('RF1 grain')
+    await makeLot(grain, 10, 20)
+    const { product: hop, lot } = await hopLot('RF1 hop', '6')
+    const brand = await recipes.brand('RF1 brand')
+    // 2 turns: 4 lb boil hops on brew day, 2 lb dry hops on day 7.
+    await recipes.recipe(brand.id, 'RF1 recipe', [
+      { section: 'grist', product_id: grain.id, amount: 100 },
+      { section: 'hop_brew_day', ingredient_id: hop.ingredient_id, form: 'T90 Pellet', amount: 2 },
+      { section: 'hop_dry', ingredient_id: hop.ingredient_id, form: 'T90 Pellet', amount: 1, day: 7 },
+    ])
+    const b = await plan(brand.id, 'FV67RF1')
+    const brewKey = keyOf(b.id, 'hops', tomorrow())
+    expect((await flagsOf(b.id)).map((f) => f.key)).toEqual([brewKey])
+    const [flag] = await flagsOf(b.id)
+    expect(flag.message).toMatch(/: brew day [A-Z][a-z]{2} \d+ — 4 lb /)
+    expect(flag.message.endsWith(`4 lb ${hop.ingredient!.name} T90 Pellet in the Warehouse, not ready to use (lot ${lot.lot_number})`)).toBe(true)
+
+    // The flag's Move, on the Gantt: from the Warehouse to On-site, 4 lb filled in.
+    await page.goto('/brewery/production')
+    await page.getByTestId('gantt-flags').click()
+    await page.getByTestId(`flag-${brewKey}`).getByTestId(`fix-lot-move-${lot.id}`).click()
+    const d = page.getByTestId('move-dialog')
+    await expect(d.getByTestId('move-from')).toContainText('Warehouse')
+    await expect(d.getByTestId('move-to')).toContainText('On-site')
+    await expect(d.getByTestId('move-quantity-lb')).toHaveValue('4')
+    await d.getByRole('button', { name: 'Move' }).click()
+    await expect(d).toBeHidden()
+    await expect(page.getByTestId(`flag-${brewKey}`)).toHaveCount(0)
+    expect(await lotAt(hop.id, lot.id)).toEqual({ Warehouse: 2, 'On-site': 4 })
+    expect(await flagsOf(b.id)).toEqual([])
+
+    // Hops lead time 8: the dry hop day (8 days out) is inside it; its 2 lb are in the Warehouse.
+    await write((t) => t.map((x) => (x.key === 'hops' ? { ...x, lead_days: 8 } : x)))
+    const dryKey = keyOf(b.id, 'hops', addDays(tomorrow(), 7))
+    expect((await flagsOf(b.id)).map((f) => f.key)).toEqual([dryKey])
+    expect((await flagsOf(b.id))[0].message).toContain('dry hop day')
+    expect([warehouse, onSite].every((id) => id > 0)).toBe(true)
+  })
+
+  test('RF2: unticking the Warehouse for Grains flags the grain; a new location starts unticked, ticked for Hops it clears', async () => {
+    const [warehouse, onSite] = [await locationId('Warehouse'), await locationId('On-site')]
+    const grain = await makeProduct('RF2 grain')
+    await makeLot(grain, 10, 20)
+    const { product: hop, lot } = await hopLot('RF2 hop', '6')
+    const brand = await recipes.brand('RF2 brand')
+    await recipes.recipe(brand.id, 'RF2 recipe', [
+      { section: 'grist', product_id: grain.id, amount: 100 },
+      { section: 'hop_brew_day', ingredient_id: hop.ingredient_id, form: 'T90 Pellet', amount: 2 },
+    ])
+    const b = await plan(brand.id, 'FV67RF2')
+    const [grainKey, hopKey] = [keyOf(b.id, 'grains', tomorrow()), keyOf(b.id, 'hops', tomorrow())]
+    expect((await flagsOf(b.id)).map((f) => f.key)).toEqual([hopKey])
+
+    await write((t) => t.map((x) => (x.key === 'grains' ? { ...x, available: x.available.filter((id) => id !== warehouse) } : x)))
+    expect((await flagsOf(b.id)).map((f) => f.key).sort()).toEqual([grainKey, hopKey].sort())
+    expect((await flagsOf(b.id)).find((f) => f.key === grainKey)!.message).toContain(`200 lb ${grain.display_name} in the Warehouse, not ready to use`)
+
+    // A new location: unticked for every type (L12).
+    const res = await (await apiAs('breweryMgr')).post('/api/stock_locations', { data: { name: tempTag('Cold room') } })
+    expect(res.status(), await res.text()).toBe(201)
+    const cold = (await res.json()).data as { id: number; name: string }
+    location = cold.id
+    await moveApi(lot.id, warehouse, location, '6')
+    const there = (await flagsOf(b.id)).find((f) => f.key === hopKey)!
+    expect(there.message).toContain(`in the ${cold.name}, not ready to use`)
+    expect((await read()).every((t) => !t.available.includes(location!))).toBe(true)
+
+    await write((t) => t.map((x) => (x.key === 'hops' ? { ...x, available: [...x.available, location!] } : x)))
+    expect((await flagsOf(b.id)).map((f) => f.key)).toEqual([grainKey])
+    // Out again, so the location can be deactivated after.
+    await moveApi(lot.id, location, onSite, '6')
+  })
+
+  test('RF3: a sugar received into the Warehouse, used tomorrow: flagged', async () => {
+    const warehouse = await locationId('Warehouse')
+    const sugar = await makeD65Product((await makeD65Ingredient('RF3 dextrose', 'sugars')).id, 'Dry', 'lb')
+    const res = await (await apiAs('brewer1')).post('/api/ingredient_lots', {
+      data: { product_id: sugar.id, lot_number: tempTag('RF3 lot'), received_date: denverToday(), initial_kind: 'received', initial_quantity: '50', initial_location_id: warehouse },
+    })
+    expect(res.status(), await res.text()).toBe(201)
+    const brand = await recipes.brand('RF3 brand')
+    await recipes.recipe(brand.id, 'RF3 recipe', [{ section: 'sugar', product_id: sugar.id, amount: 5 }])
+    const b = await plan(brand.id, 'FV67RF3')
+    const [flag] = await flagsOf(b.id)
+    expect(flag.key).toBe(keyOf(b.id, 'sugars', tomorrow()))
+    expect(flag.message).toContain('— 10 lb')
+    expect(flag.message).toContain('in the Warehouse, not ready to use')
+  })
 })
 
 test.describe('phone (360 px)', () => {

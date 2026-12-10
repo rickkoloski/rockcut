@@ -9,7 +9,7 @@ import { needOf, openNeed } from './need'
 // the Gantt and breweryMgr on the old Edit Batch: the Recipe picker's default
 // and Turns, the turns-by-day split, the volume sentence before saving, a
 // brand change, a brand with no recipe, a split part's share, 360 px. The
-// volume-mismatch flag is Stop 5 (`test.fixme` below); Need (Stop 4) by day
+// volume-mismatch flag and its fix buttons (Stop 5); Need (Stop 4) by day
 // and a part's share are tested here.
 //
 // Worker-safe (D71): every brand, recipe, tank and batch is the test's own
@@ -36,6 +36,7 @@ test.afterEach(async () => {
 })
 
 type RBatch = SBatch & {
+  volume_bbl: number | null
   recipe_version_id: number | null
   recipe_label: string | null
   turns: number | null
@@ -180,7 +181,51 @@ test('Turns 3 on 14 bbl: the dialog says so before saving; Save is allowed; Hist
   expect(r.v10).toBeGreaterThan(0)
 })
 
-test.fixme('Stop 5: the volume mismatch flag (Set volume to 21 bbl clears it; sign-off reopens on a volume change)', async () => {})
+test('the volume mismatch flag (Stop 5): Turns 3 on 14 bbl flags it, Set volume to 21 bbl clears it; a 15 bbl batch at 2 turns signed off reopens at 16', async ({ page }) => {
+  const b1 = await brand('D67 Mismatch')
+  await recipeOn(b1.id, 'D67 Mismatch recipe')
+  const tank = await made.tank('FV67M')
+  const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 18), volume: 14, tank_ids: [tank.id] })
+  const key = `volume_mismatch:${b.id}`
+  const mismatch = async (id: number) => (await schedule()).flags.find((f) => f.kind === 'volume_mismatch' && f.batch_ids.includes(id))
+  expect(await mismatch(b.id)).toBeUndefined()
+
+  await openGantt(page)
+  await openBatch(page, b.id)
+  await pick(page, 'batch-turns', 'batch-turns-3')
+  await page.getByTestId('batch-recipe-save').click()
+  await expect(snack(page)).toHaveText(said`${b}: recipe saved.`)
+  const row = page.getByTestId(`flag-${key}`)
+  await expect(row).toContainText(': batch is 14 bbl, 3 turns × 7 bbl = 21 bbl')
+  expect((await mismatch(b.id))?.message).toMatch(/: batch is 14 bbl, 3 turns × 7 bbl = 21 bbl$/)
+  await row.getByTestId('fix-set-volume').click()
+  await expect(snack(page)).toContainText('volume is now 21 bbl.')
+  await expect(row).toHaveCount(0)
+  expect((await fresh(b.id)).volume_bbl).toBe(21)
+  await page.getByTestId('batch-dialog-close').click()
+
+  // 15 bbl: Turns 2 (round(15 ÷ 7)), the flag shows; signed off; 16 bbl reopens it.
+  const tank2 = await made.tank('FV67M2')
+  const c = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 20), volume: 15, tank_ids: [tank2.id] })
+  expect((await fresh(c.id)).turns).toBe(2)
+  await page.reload()
+  await openBatch(page, c.id)
+  const row2 = page.getByTestId(`flag-volume_mismatch:${c.id}`)
+  await expect(row2).toContainText(': batch is 15 bbl, 2 turns × 7 bbl = 14 bbl')
+  await expect(row2.getByTestId('fix-set-volume')).toHaveText('Set volume to 14 bbl')
+  await row2.getByTestId('flag-ok').click()
+  await expect(row2).toHaveAttribute('data-signed', 'true')
+  await expect(row2.getByTestId('fix-set-volume')).toHaveCount(0)
+  await page.getByTestId('batch-volume').fill('16')
+  await page.getByTestId('batch-volume-save').click()
+  await expect(row2.getByTestId('flag-was-signed')).toBeVisible()
+  await expect(row2).toContainText(': batch is 16 bbl, 2 turns × 7 bbl = 14 bbl')
+  expect((await mismatch(c.id))?.was_signed_off).toBe(true)
+
+  // Change turns: the batch dialog's Turns, focused.
+  await row2.getByTestId('fix-change-turns').click()
+  await expect(page.getByTestId('batch-turns')).toBeFocused()
+})
 
 test('changing the brand clears the recipe and takes the new brand’s default; a brand with none: “No recipe”', async ({ page }) => {
   const b1 = await brand('D67 Brand one')

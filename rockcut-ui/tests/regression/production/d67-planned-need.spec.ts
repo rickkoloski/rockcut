@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, Made, openGantt, today } from './schedule'
+import { addDays, Made, openGantt, schedule, today } from './schedule'
 import { cleanupIngredients, makeHopLot, makeHopProduct, makeProduct, makeLot, type ApiProduct } from '../ingredients/helpers'
 import { NeedRecipes, needLine, needOf, openNeed } from './need'
 
@@ -10,8 +10,9 @@ import { NeedRecipes, needLine, needOf, openNeed } from './need'
 // with their location, Short): two batches on one hop where stock covers the
 // first only; a day 7 dry hop of an earlier batch against a day 3 boil hop;
 // a pencilled batch "not counted" and no change in To order; Turns 2 → 1
-// clears a shortage. The shortage *flag* is Stop 5 (`test.fixme` below); here
-// "no flag" / "short" read the Need section's Short.
+// clears a shortage. Stop 5: the shortage flag itself (no flag on the earlier
+// brew day, the later one "short 3 lb"); the other tests read the Need
+// section's Short.
 //
 // Worker-safe (D71): each test's brands, recipes, hop varieties, products,
 // lots, tanks and batches are its own [TEST-TEMP] ones (tests/regression/
@@ -71,7 +72,31 @@ test('two batches on one hop, stock for the first only: the earlier covered, the
   expect(need.lines_short).toBe(1)
 })
 
-test.fixme('Stop 5: the shortage flag (no flag on the earlier brew day; the later one flagged "short 3 lb")', async () => {})
+test('the shortage flag (Stop 5): none on the earlier brew day; the later one flagged "short 3 lb" in its dialog and the Flags list', async ({ page }) => {
+  const hop = await makeHopProduct('D67 need flag')
+  await makeHopLot(hop, '9', 20)
+  const brand = await recipes.brand('D67 Need flag')
+  await recipes.recipe(brand.id, 'D67 Need flag recipe', [{ section: 'hop_brew_day', ingredient_id: hop.ingredient_id, form: 'T90 Pellet', amount: 3 }])
+  const first = await plan(brand.id, 10, 'FV67G1')
+  const second = await plan(brand.id, 12, 'FV67G2')
+  const shortOf = async (id: number) => (await schedule()).flags.filter((f) => f.kind === 'ingredient_short' && f.batch_ids.includes(id))
+
+  expect(await shortOf(first.id)).toEqual([])
+  const [flag] = await shortOf(second.id)
+  const day = new Date(`${addDays(today(), 12)}T12:00:00Z`).toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  // Per variety + form (the hop's), the short amount and the day.
+  expect(flag.message.endsWith(`: ${hopName(hop)} short 3 lb on ${day}`)).toBe(true)
+
+  await openGantt(page)
+  await openNeed(page, second.id)
+  await expect(page.getByTestId(`flag-${flag.key}`)).toContainText(`${hopName(hop)} short 3 lb on ${day}`)
+  await page.getByTestId('batch-dialog-close').click()
+  await openNeed(page, first.id)
+  await expect(page.getByTestId('batch-flags')).toHaveCount(0)
+  await page.getByTestId('batch-dialog-close').click()
+  await page.getByTestId('gantt-flags').click()
+  await expect(page.getByTestId(`flag-${flag.key}`)).toBeVisible()
+})
 
 test('a day 7 dry hop of an earlier batch and a day 3 boil hop: the boil hop gets the stock first', async ({ page }) => {
   const hop = await makeHopProduct('D67 need order')

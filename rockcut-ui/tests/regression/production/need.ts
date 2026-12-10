@@ -17,6 +17,7 @@ export type NeedLine =
   | { section: 'grist'; product_id: number; amount: number }
   | { section: 'hop_brew_day'; ingredient_id: number; form: string; amount: number; use?: 'boil' | 'first_wort' | 'whirlpool' }
   | { section: 'hop_dry'; ingredient_id: number; form: string; amount: number; day: number }
+  | { section: 'sugar'; product_id: number; amount: number }
 
 export class NeedRecipes {
   private recipes: number[] = []
@@ -48,8 +49,8 @@ export class NeedRecipes {
     await write('put', '/salts', { salts: [] })
     for (const l of lines) {
       const body =
-        l.section === 'grist'
-          ? { section: 'grist', product_id: l.product_id, amount_text: String(l.amount) }
+        l.section === 'grist' || l.section === 'sugar'
+          ? { section: l.section, product_id: l.product_id, amount_text: String(l.amount), ...(l.section === 'sugar' ? { use: 'kettle' } : {}) }
           : l.section === 'hop_brew_day'
             ? { section: 'hop_brew_day', ingredient_id: l.ingredient_id, form: l.form, use: l.use ?? 'boil', amount_text: String(l.amount), minutes: 60 }
             : { section: 'hop_dry', ingredient_id: l.ingredient_id, form: l.form, amount_text: String(l.amount), day: l.day }
