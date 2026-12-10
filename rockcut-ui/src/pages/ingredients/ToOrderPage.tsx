@@ -302,7 +302,8 @@ export default function ToOrderPage() {
                     <PlannedNeedButton need={r.planned_need} title={r.product.display_name} label={needText(r, figures, offer)} testId={`to-order-${r.product_id}-planned-need-open`} />
                   </TableCell>
                   <TableCell align="right" sx={{ fontWeight: figures && figures.toOrder > 0 ? 600 : undefined }} data-testid={`to-order-${r.product_id}-to-order`}>
-                    {figures ? figures.toOrder : ''}
+                    {/* D67 §15: a product listed for planned need only reads blank when there's nothing to order. */}
+                    {figures && (figures.toOrder > 0 || r.min_on_hand_packs != null) ? figures.toOrder : ''}
                   </TableCell>
                   {!narrow && <TableCell sx={{ minWidth: 200 }}>{offerPicker(r.product_id, offers, offer)}</TableCell>}
                 </TableRow>
