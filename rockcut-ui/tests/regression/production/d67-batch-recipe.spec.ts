@@ -3,12 +3,14 @@ import { authFile } from '../../config/test-env'
 import { tempTag } from '../scheduler/helpers'
 import { apiAs } from './helpers'
 import { addDays, addProcess, batchOf, clearTooltips, Made, openGantt, said, schedule, snack, today, type SBatch } from './schedule'
+import { needOf, openNeed } from './need'
 
 // D67 Stop 2, spec §15 "Recipe on the batch" (§4.1–4.2, L3, L4) as brewer1 on
 // the Gantt and breweryMgr on the old Edit Batch: the Recipe picker's default
 // and Turns, the turns-by-day split, the volume sentence before saving, a
 // brand change, a brand with no recipe, a split part's share, 360 px. The
-// volume-mismatch flag is Stop 5 and Need is Stop 4 (`test.fixme` below).
+// volume-mismatch flag is Stop 5 (`test.fixme` below); Need (Stop 4) by day
+// and a part's share are tested here.
 //
 // Worker-safe (D71): every brand, recipe, tank and batch is the test's own
 // [TEST-TEMP] one. Recipes are copies of [SEED] Sample Trail Pale (target
@@ -221,7 +223,64 @@ test('over two days at 21 bbl: Turns 3, Day 1: 2 · Day 2: 1; change to 1 + 2, r
   await expect(page.getByTestId('batch-day-split')).toHaveText('Day 1: 1 turn · Day 2: 2 turns')
 })
 
-test.fixme('Stop 4: Need follows the turns by day (two thirds of the brew-day lines on day 1) and a split part’s Need is its share', async () => {})
+test('Need follows the turns by day (2 + 1, then 1 + 2, kept after reload) and a split part’s Need is its share', async ({ page }) => {
+  // D67 Stop 4 (was a Stop 2 fixme). Amounts only, never Short: the sample's
+  // lines are [SEED] products other tests draw on too.
+  const b1 = await brand('D67 Need days')
+  await recipeOn(b1.id, 'D67 Need days recipe')
+  const tank = await made.tank('FV67G')
+  const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 14), volume: 21, tank_ids: [tank.id], two_days: true })
+  const grist = async () => (await needOf(b.id)).entries.filter((e) => e.section === 'grist')
+  const days = (list: Awaited<ReturnType<typeof grist>>, line: number) => [1, 2].map((d) => Number(list.find((e) => e.line_id === line && e.turn_day === d)?.amount ?? 0))
+
+  let list = await grist()
+  const line = list[0].line_id
+  const [d1, d2] = days(list, line)
+  // Two thirds on day 1, a third on day 2 (to the 2 places shown).
+  expect(Math.abs(d1 - 2 * d2)).toBeLessThan(0.02)
+
+  await openGantt(page)
+  await openNeed(page, b.id)
+  await expect(page.locator(`[data-testid="batch-need-line"][data-line-id="${line}"]`)).toHaveCount(2)
+  await expect(page.locator(`[data-testid="batch-need-line"][data-line-id="${line}"][data-turn-day="2"]`).getByTestId('batch-need-day')).toHaveText(/^Brew day 2 of 2 · /)
+  await pick(page, 'batch-day-one', 'batch-day-one-1')
+  await page.getByTestId('batch-recipe-save').click()
+  await expect.poll(async () => (await fresh(b.id)).day_one_turns).toBe(1)
+  list = await grist()
+  expect(days(list, line)).toEqual([d2, d1])
+
+  await page.reload()
+  await openNeed(page, b.id)
+  const shown = (d: number) => page.locator(`[data-testid="batch-need-line"][data-line-id="${line}"][data-turn-day="${d}"]`).getByTestId('batch-need-amount')
+  await expect(shown(1)).toContainText(String(d2).replace(/\B(?=(\d{3})+(?!\d))/g, ','))
+  await expect(shown(2)).toContainText(String(d1).replace(/\B(?=(\d{3})+(?!\d))/g, ','))
+  await page.getByTestId('batch-dialog-close').click()
+
+  // A split 7 / 7 of a 14 bbl batch: each part's Need is half the parent's.
+  const b2 = await brand('D67 Need split')
+  await recipeOn(b2.id, 'D67 Need split recipe')
+  const fv = await made.tank('FV67H')
+  const other = await made.tank('Q67H')
+  const parent = await made.plan({ brand_id: b2.id, template: ALE, brew_on: addDays(today(), -3), volume: 14, tank_ids: [fv.id] })
+  await made.checkOff(parent.steps.find((s) => s.first_brew)!, `D67N${Date.now() % 1_000_000}`)
+  const split = await (await apiAs('brewer1')).post(`${P}/batches/${parent.id}/split`, {
+    data: { due_on: addDays(today(), 1), parts: [{ stays: true, volume_bbl: 7 }, { tank_id: other.id, volume_bbl: 7 }] },
+  })
+  expect(split.status(), await split.text()).toBe(201)
+  const parts = (await schedule()).batches.filter((x) => x.split_parent_id === parent.id)
+  const whole = (await needOf(parent.id)).entries.filter((e) => e.section === 'grist')
+  // Brewed: the parent's brew-day lines were used (not counted, D66 replaces this).
+  expect(whole.every((e) => !e.counted && e.reason === 'brewed')).toBe(true)
+  for (const part of parts) {
+    const mine = (await needOf(part.id)).entries.filter((e) => e.section === 'grist')
+    expect(mine.map((e) => [e.line_id, Number(e.amount)])).toEqual(whole.map((e) => [e.line_id, Math.round((Number(e.amount) / 2) * 100) / 100]))
+    expect(mine.every((e) => e.on_parent && !e.counted)).toBe(true)
+  }
+  await page.reload()
+  await openNeed(page, parts[1].id)
+  await expect(page.getByTestId('batch-need-share')).toHaveText('This part’s share: 50 % of the parent’s recipe.')
+  await expect(page.getByTestId('batch-need-why').filter({ hasText: 'counted on the parent (brewed before the split)' })).not.toHaveCount(0)
+})
 
 test('a split part shows its parent’s recipe and its share, read-only (Gantt and old Edit Batch)', async ({ page }) => {
   const b1 = await brand('D67 Split')

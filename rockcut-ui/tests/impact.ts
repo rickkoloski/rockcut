@@ -116,6 +116,10 @@ const INGREDIENTS_CODE = [
   `${UI}/components/{ConvertButton,CopyTableButton,HideUsedUpSwitch,QuantityInput,QuantityToggle}.tsx`,
   `${UI}/hooks/useStrainTypes.ts`,
 ]
+// D67 Stop 4: planned need (`Planning.Need`, one pure module, and its input),
+// read by the schedule, the batch Need section, the product and Use order
+// pages, To order and Totals.
+const PLANNING_CODE = [`${API}/planning.ex`, `${API}/planning/**`]
 const RECIPES_CODE = [
   `${API}/recipes.ex`,
   `${API}/recipes/**`,
@@ -335,6 +339,20 @@ export const ENTRIES: Entry[] = [
     run: { specs: [`${T}/recipes/d67-product-fetches.spec.ts`] },
     why: "the recipe editor's pull-downs are the whole product list (one request, cached under ['ingredient_products'] with the ingredients pages), so an ingredients change runs the spec that counts the editor's product-list requests",
     source: 'D67 Stop 3 item 0',
+  },
+  {
+    id: 'planned-need-module',
+    kind: 'coupling',
+    when: { paths: PLANNING_CODE },
+    run: {
+      specs: [
+        `${T}/production/d67-planned-need.spec.ts`,
+        `${T}/production/d67-batch-recipe.spec.ts`,
+        `${T}/ingredients/d67-planned-need.spec.ts`,
+      ],
+    },
+    why: 'planned need is one module read by the Gantt (the Need section, the bar summary), the product and Use order pages, To order and Totals, so a change to it runs the specs that show it in each',
+    source: 'D67 Stop 4',
   },
   {
     id: 'planned-need-reads-stock',
@@ -835,6 +853,14 @@ export const SHARED_STATE: SharedState[] = [
     what: 'the Ready to use settings (one set for the brewery), the Locations list ([TEST-TEMP] locations), and brewer1\'s packs/total (lb)',
     restore: "R1's afterEach puts the Ready to use rows it read back; L5's afterAll deactivates its location (setup deletes it); afterAll puts brewer1's quantity display back on packs (as brewer.spec does)",
     source: 'D67 Stop 3',
+  },
+  {
+    spec: `${T}/ingredients/d67-planned-need.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "brewer1's packs/total (lb)",
+    restore: "afterAll puts brewer1's quantity display back on packs (as brewer.spec and d67-locations do); its products, lots, recipes and batches are its own [TEST-TEMP] ones",
+    source: 'D67 Stop 4',
   },
   {
     spec: `${T}/ingredients/d63-stop-3.spec.ts`,
