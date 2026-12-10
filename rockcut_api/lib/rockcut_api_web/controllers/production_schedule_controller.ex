@@ -25,6 +25,7 @@ defmodule RockcutApiWeb.ProductionScheduleController do
       production_batch: 1,
       production_step: 2,
       production_condition_mark: 1,
+      batch_need: 4,
       for_viewer: 2
     ]
 
@@ -167,6 +168,52 @@ defmodule RockcutApiWeb.ProductionScheduleController do
       json(conn, for_viewer(%{data: lines}, conn.assigns.current_user))
     end
     |> ProductionErrors.handle(conn)
+  end
+
+  @doc """
+  GET /api/production/batches/:id/need (D67 §5.3): the batch's Need tab:
+  each line's need, day, the lots and locations it would draw in order, and
+  Short (with what's on order beside it, L7). A pencilled batch's need is
+  worked out and marked not counted; a part shows its share. Brewery people
+  and the brewhouse device.
+  """
+  def batch_need(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch_batch(id) do
+      need = RockcutApi.Planning.need()
+      entries = RockcutApi.Planning.for_batch(need, batch.id)
+      short_items = for e <- entries, Decimal.gt?(e.short, 0), uniq: true, do: e.item
+      on_order = on_order(short_items, need.item_info)
+      locations = Map.new(RockcutApi.Ingredients.Locations.list(), &{&1.id, &1.name})
+
+      json(
+        conn,
+        for_viewer(
+          %{data: batch_need(batch.id, need, locations, on_order)},
+          conn.assigns.current_user
+        )
+      )
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  # %{item => quantity on open orders} over the item's products (L7: shown
+  # beside a shortage, never covering it).
+  defp on_order([], _info), do: %{}
+
+  defp on_order(items, info) do
+    ids = Enum.flat_map(items, &Map.get(info[&1] || %{}, :product_ids, []))
+    open = RockcutApi.Ingredients.Reorder.on_order(ids)
+
+    Map.new(items, fn item ->
+      total =
+        (info[item] || %{})
+        |> Map.get(:product_ids, [])
+        |> Enum.map(&elem(Map.get(open, &1, {Decimal.new(0), 0}), 0))
+        |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+
+      {item, if(Decimal.gt?(total, 0), do: total)}
+    end)
   end
 
   ## Changing a batch (D48 §3.11)

@@ -661,7 +661,10 @@ defmodule RockcutApiWeb.JSONHelpers do
       tanks: Enum.map(sched.tanks, &production_tank(&1, sched.today)),
       phases: Enum.map(sched.phases, &production_phase/1),
       step_types: Enum.map(sched.step_types, &production_step_type/1),
-      batches: Enum.map(sched.batches, &production_batch/1),
+      batches:
+        Enum.map(sched.batches, fn entry ->
+          entry |> production_batch() |> Map.put(:need, need_summary(sched, entry.batch.id))
+        end),
       cips: Enum.map(sched.cips, &production_step(&1, [])),
       statuses: sched.statuses,
       flags: sched.flags,
@@ -671,6 +674,17 @@ defmodule RockcutApiWeb.JSONHelpers do
       brewers: sched.brewers
     }
   end
+
+  # D67 §5.3: what the Gantt shows of a batch's planned need (the Need tab
+  # reads `/api/production/batches/:id/need`).
+  defp need_summary(%{need: %{batches: batches}}, batch_id) do
+    case Map.get(batches, batch_id) do
+      nil -> nil
+      s -> Map.take(s, [:has_recipe, :counted, :lines, :lines_short])
+    end
+  end
+
+  defp need_summary(_sched, _batch_id), do: nil
 
   @doc "D48: a tank's clean / dirty mark, with who made it."
   def production_condition_mark(m) do
@@ -1121,6 +1135,101 @@ defmodule RockcutApiWeb.JSONHelpers do
   def hop_use_list(%{form: form, version: version, lots: lots}),
     do: %{form: form, version: version, lots: Enum.map(lots, &hop_use_lot/1)}
 
+  @doc "D67 §5.3: a use list with the variety + form's planned need (nil when none)."
+  def hop_use_list(list, need), do: Map.put(hop_use_list(list), :planned_need, planned_need(need))
+
+  @doc """
+  D67 §5.3, §7: a product's (or hop variety + form's) planned need:
+  `%{total, unit, batch_count, batches: [%{batch_id, label, brew_day,
+  use_day, amount}]}`, amounts at the unit's display places (L16); nil
+  when nothing is needed.
+  """
+  def planned_need(nil), do: nil
+
+  def planned_need(%{total: total, unit: unit, batch_count: n, batches: batches}) do
+    %{
+      total: need_amount(total, unit),
+      unit: unit,
+      batch_count: n,
+      batches:
+        Enum.map(batches, fn b ->
+          %{
+            batch_id: b.batch_id,
+            label: b.label,
+            brew_day: b.brew_day,
+            use_day: b.use_day,
+            amount: need_amount(b.amount, unit)
+          }
+        end)
+    }
+  end
+
+  defp need_amount(amount, unit),
+    do:
+      amount
+      |> RockcutApi.Planning.Need.display(unit)
+      |> Decimal.normalize()
+      |> Decimal.to_string(:normal)
+
+  @doc """
+  D67 §5.3: a batch's Need tab: each entry (a recipe line on a day) with
+  its amount, the lots and locations it draws in order, and Short.
+  `locations` names the location ids; `on_order` is `%{item => quantity}`.
+  """
+  def batch_need(batch_id, need, locations, on_order) do
+    summary = Map.get(need.batches, batch_id)
+    entries = RockcutApi.Planning.for_batch(need, batch_id)
+    first = List.first(entries)
+
+    %{
+      batch_id: batch_id,
+      has_recipe: (summary && summary.has_recipe) || false,
+      counted: (summary && summary.counted) || false,
+      # "pencilled", "brewed", "packaged" … when nothing of it counts.
+      reason:
+        if(summary && !summary.counted && first,
+          do: Enum.find_value(entries, & &1.reason)
+        ),
+      lines_short: (summary && summary.lines_short) || 0,
+      entries:
+        Enum.map(entries, fn e ->
+          %{
+            line_id: e.line_id,
+            section: e.section,
+            use: e.use,
+            name: e.name,
+            unit: e.unit,
+            type_key: e.type_key,
+            amount: need_amount(e.amount, e.unit),
+            use_day: e.use_day,
+            brew_day: e.brew_day,
+            turn_day: e.turn_day,
+            counted: e.counted,
+            reason: e.reason,
+            on_parent: e.on_parent,
+            no_amount: e.no_amount,
+            unit_mismatch: e.unit_mismatch,
+            preference: e.preference,
+            short: need_amount(e.short, e.unit),
+            on_order:
+              if(Decimal.gt?(e.short, 0),
+                do: on_order |> Map.get(e.item) |> then(&(&1 && need_amount(&1, e.unit)))
+              ),
+            draws:
+              Enum.map(e.draws, fn d ->
+                %{
+                  lot_id: d.lot_id,
+                  lot_number: d.lot_number,
+                  location_id: d.location_id,
+                  location: Map.get(locations, d.location_id),
+                  amount: need_amount(d.amount, e.unit)
+                }
+              end)
+          }
+        end)
+    }
+  end
+
   defp hop_use_lot(lot) do
     %{
       id: lot.id,
@@ -1400,6 +1509,9 @@ defmodule RockcutApiWeb.JSONHelpers do
       on_hand_packs: r.on_hand_packs,
       on_order: r.on_order,
       on_order_packs: r.on_order_packs,
+      # D67 §7: planned need (the product's unit and packs) and the batches behind it.
+      planned_need: planned_need(r.planned_need),
+      planned_need_packs: r.planned_need_packs,
       to_order: r.to_order,
       below_minimum: r.below_minimum
     }

@@ -364,7 +364,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/production/templates/:id"},
     {:get, "/api/production/schedule"},
     # D67: a batch's History lines.
-    {:get, "/api/production/batches/:id/history"}
+    {:get, "/api/production/batches/:id/history"},
+    # D67 Stop 4: a batch's Need tab (read-only on the device).
+    {:get, "/api/production/batches/:id/need"}
   ]
 
   # D68 Stop 0b (Matt): the Ingredient Library, view only, for the brewhouse

@@ -446,6 +446,8 @@ defmodule RockcutApiWeb.Router do
     patch "/batches/:id", ProductionScheduleController, :update_batch
     # D67: a batch's History lines (recipe, turns, Publish → Move).
     get "/batches/:id/history", ProductionScheduleController, :batch_history
+    # D67 §5.3: a batch's Need tab.
+    get "/batches/:id/need", ProductionScheduleController, :batch_need
     delete "/batches/:id", ProductionScheduleController, :delete_batch
     post "/batches/:id/shift", ProductionScheduleController, :shift_batch
     post "/batches/:id/schedule", ProductionScheduleController, :schedule_batch

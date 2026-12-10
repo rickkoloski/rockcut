@@ -98,6 +98,7 @@ defmodule RockcutApi.Planning.Need do
       split across its products by the lots it draws (L9); a shortfall goes
       to the preferred lot's product, else the item's
       `fallback_product_id` (the product with the most recent order).
+    * `item_info`: the input's `items` (name, unit, type key, products).
   """
 
   alias RockcutApi.Production.BatchRecipe
@@ -139,7 +140,8 @@ defmodule RockcutApi.Planning.Need do
       by_batch: Enum.group_by(entries, & &1.batch_id),
       batches: summaries(input.batches, entries),
       items: totals(counted, & &1.item, input.items),
-      by_product: by_product(counted, lots, input.items)
+      by_product: by_product(counted, lots, input.items),
+      item_info: input.items
     }
   end
 

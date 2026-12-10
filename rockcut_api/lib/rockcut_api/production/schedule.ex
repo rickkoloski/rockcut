@@ -7,7 +7,8 @@ defmodule RockcutApi.Production.Schedule do
   standalone CIPs in it, the Brewery members (assignee pickers), the
   P-numbers and the next batch number, each tank's status line and the
   flags, and the tanks' clean / dirty marks (D48), and the done Sanitize
-  steps that found their tank dirty (D49 §3.12a).
+  steps that found their tank dirty (D49 §3.12a), and planned need (D67
+  §5, `Planning.need/1`: every planned batch, not only those in range).
 
   Everything is loaded in a fixed number of queries, whatever the range.
   `batches/1` loads given batches the same way, for write responses.
@@ -88,6 +89,8 @@ defmodule RockcutApi.Production.Schedule do
       end)
 
     pnums = t(:p_numbers, fn -> Batches.p_numbers() end)
+    # D67 §5: planned need, in the same transaction as the flags will read it (Stop 5).
+    need = t(:need, fn -> RockcutApi.Planning.need(today: today, p_numbers: pnums) end)
     entries = t(:batches, fn -> batches(Enum.uniq(in_range ++ going), pnums) end)
     shown = MapSet.new(in_range)
 
@@ -133,6 +136,7 @@ defmodule RockcutApi.Production.Schedule do
       marks: marks,
       sanitize_on_dirty: t(:sanitize, fn -> sanitize_on_dirty(tanks, parts, cips, marks) end),
       p_numbers: pnums,
+      need: need,
       next_batch_number: t(:next_number, fn -> Batches.next_batch_number() end),
       brewers: t(:brewers, fn -> brewers() end)
     }

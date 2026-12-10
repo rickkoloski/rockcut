@@ -7,7 +7,9 @@ defmodule RockcutApiWeb.IngredientProductController do
   use RockcutApiWeb, :controller
 
   alias RockcutApi.Ingredients.{Inventory, Products}
-  import RockcutApiWeb.JSONHelpers, only: [ingredient_product: 1, inventory_movement: 1]
+
+  import RockcutApiWeb.JSONHelpers,
+    only: [ingredient_product: 1, inventory_movement: 1, planned_need: 1]
 
   action_fallback RockcutApiWeb.FallbackController
 
@@ -22,7 +24,13 @@ defmodule RockcutApiWeb.IngredientProductController do
   end
 
   def show(conn, %{"id" => id}) do
-    json(conn, %{data: ingredient_product(Products.get!(id))})
+    product = Products.get!(id)
+    # D67 §5.3: "Planned need: 42 lb over 3 batches".
+    need = RockcutApi.Planning.need() |> RockcutApi.Planning.for_product(product.id)
+
+    json(conn, %{
+      data: Map.put(ingredient_product(product), :planned_need, planned_need(need))
+    })
   end
 
   def update(conn, %{"id" => id} = params) do
