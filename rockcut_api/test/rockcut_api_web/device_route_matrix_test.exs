@@ -190,6 +190,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:put, "/api/ingredient_products/:id"},
     {:delete, "/api/ingredient_products/:id"},
     {:post, "/api/ingredient_products/:id/count"},
+    # D67 Stop 5: a product's substitutes and Add to an order, people only.
+    {:put, "/api/ingredient_products/:id/substitutes"},
+    {:get, "/api/ingredient_reorder/target"},
     {:post, "/api/supplier_offers"},
     {:patch, "/api/supplier_offers/:id"},
     {:put, "/api/supplier_offers/:id"},
@@ -366,7 +369,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     # D67: a batch's History lines.
     {:get, "/api/production/batches/:id/history"},
     # D67 Stop 4: a batch's Need tab (read-only on the device).
-    {:get, "/api/production/batches/:id/need"}
+    {:get, "/api/production/batches/:id/need"},
+    # D67 Stop 5: Move the batch's date (§6.2 item 4).
+    {:get, "/api/production/batches/:id/cover_day"}
   ]
 
   # D68 Stop 0b (Matt): the Ingredient Library, view only, for the brewhouse
@@ -462,7 +467,10 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:delete, "/api/production/flags/signoff/:key"},
     {:post, "/api/production/undo/:token"},
     # D67 §4.3, L13: Publish → Move batches.
-    {:post, "/api/recipe_versions/:id/move_batches"}
+    {:post, "/api/recipe_versions/:id/move_batches"},
+    # D67 Stop 5, L13: Use a substitute (and Remove).
+    {:post, "/api/production/batches/:id/substitutions"},
+    {:delete, "/api/production/batches/:id/substitutions/:line_id"}
   ]
 
   defp app_routes do

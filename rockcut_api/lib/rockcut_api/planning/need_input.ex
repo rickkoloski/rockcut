@@ -2,7 +2,8 @@ defmodule RockcutApi.Planning.NeedInput do
   @moduledoc """
   D67 §5: builds `Planning.Need`'s input from the database in a **fixed
   number of queries** (never per batch or per line): the batches that can
-  count and their brew days, the versions with their lines and salts, the
+  count and their brew days, their substitutions (Stop 5), the versions
+  with their lines and salts, the
   products, the lots with on hand per location, the locations' order, and
   each hop's and salt's most recently ordered product. Auto amounts
   (Whirlfloc, Clarity Ferm, zinc, Amylo) come from `Recipes.Calc`, once per
@@ -63,17 +64,19 @@ defmodule RockcutApi.Planning.NeedInput do
     versions = versions(version_ids)
     lines = lines(version_ids)
     salts = salts(version_ids)
-    products = products(lines, salts)
+    subs = substitutions(roots)
+    products = products(lines, salts, Enum.map(subs, & &1.product_id))
     lots = lots(Map.keys(products))
     fallback = fallback_products(products)
 
     resolved = resolve_versions(versions, lines, salts, products, lots)
+    subs_by_batch = substitution_maps(subs, lines, products)
 
     input = %{
       today: today,
-      batches: batch_maps(batches, by_id, brew_days, pnums, versions),
+      batches: batch_maps(batches, by_id, brew_days, pnums, versions, subs_by_batch),
       versions: Map.new(resolved, fn {id, {lines, _}} -> {id, lines} end),
-      items: items(resolved, products, fallback),
+      items: Map.merge(substitute_items(subs, products), items(resolved, products, fallback)),
       lots: lots,
       positions: Locations.positions()
     }
@@ -135,7 +138,7 @@ defmodule RockcutApi.Planning.NeedInput do
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
-  defp batch_maps(batches, by_id, brew_days, pnums, versions) do
+  defp batch_maps(batches, by_id, brew_days, pnums, versions, subs_by_batch) do
     parents = for b <- batches, b.split_parent_id, into: MapSet.new(), do: b.split_parent_id
 
     batches
@@ -147,6 +150,12 @@ defmodule RockcutApi.Planning.NeedInput do
       %{
         id: b.id,
         label: label(b, parent, pnums),
+        # D67 Stop 5: the flags' "#41 Enos Pils".
+        number:
+          if(parent, do: "#{number(parent, pnums)}.#{b.part_number}", else: number(b, pnums)),
+        brand: b.brand,
+        # The root's (a part's grain is its parent's): %{line_id => %{item, amount}}.
+        substitutions: Map.get(subs_by_batch, root.id, %{}),
         p_number: pnums[root.id],
         part_number: b.part_number,
         status: b.status,
@@ -180,6 +189,58 @@ defmodule RockcutApi.Planning.NeedInput do
 
   defp number(%{batch_number: n}, _pnums) when is_binary(n), do: "##{n}"
   defp number(%{id: id}, pnums), do: pnums[id] || ""
+
+  ## Substitutions (D67 Stop 5, §6.2 item 2)
+
+  # Every substitution of the root batches (one query).
+  defp substitutions([]), do: []
+
+  defp substitutions(ids) do
+    Repo.all(
+      from(s in RockcutApi.Production.BatchSubstitution,
+        where: s.batch_id in ^ids,
+        select: %{
+          batch_id: s.batch_id,
+          line_id: s.recipe_line_id,
+          product_id: s.product_id,
+          amount: s.amount
+        }
+      )
+    )
+  end
+
+  # %{batch_id => %{line_id => %{item, amount (per turn, in the substitute's unit)}}}.
+  # A substitution whose line isn't read (yeast, another version) is left out.
+  defp substitution_maps(subs, lines, products) do
+    raw = Map.new(lines, fn {l, _} -> {l.id, l} end)
+
+    for s <- subs, line = raw[s.line_id], line != nil, reduce: %{} do
+      acc ->
+        from_unit = line.unit || (products[line.product_id] && products[line.product_id].unit)
+        to_unit = products[s.product_id] && products[s.product_id].unit
+
+        entry = %{
+          item: {:product, s.product_id},
+          amount: convert(s.amount, from_unit, to_unit),
+          for_item: {:product, line.product_id}
+        }
+
+        Map.update(acc, s.batch_id, %{s.line_id => entry}, &Map.put(&1, s.line_id, entry))
+    end
+  end
+
+  defp substitute_items(subs, products) do
+    for %{product_id: pid} <- subs, p = products[pid], p != nil, into: %{} do
+      {{:product, pid},
+       %{
+         name: Products.display_name(p),
+         unit: p.unit,
+         type_key: type_key(p),
+         fallback_product_id: pid,
+         product_ids: [pid]
+       }}
+    end
+  end
 
   ## Versions, lines, salts
 
@@ -252,8 +313,9 @@ defmodule RockcutApi.Planning.NeedInput do
   # The lines' products, and every product of a hop or salt the lines use
   # (a hop draws across makers; a salt across its products), with
   # manufacturer, ingredient and category in one query.
-  defp products(lines, salts) do
-    product_ids = for {l, _} <- lines, l.product_id, uniq: true, do: l.product_id
+  defp products(lines, salts, extra_ids) do
+    product_ids =
+      Enum.uniq(for({l, _} <- lines, l.product_id, do: l.product_id) ++ extra_ids)
 
     ingredient_ids =
       Enum.uniq(

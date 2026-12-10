@@ -197,6 +197,61 @@ defmodule RockcutApiWeb.ProductionScheduleController do
     |> ProductionErrors.handle(conn)
   end
 
+  @doc """
+  POST /api/production/batches/:id/substitutions (D67 §6.2 item 2): `{
+  line_id, product_id, amount? }`: use a listed substitute for a grain line
+  of this batch (`Production.Substitutions`; replaces the line's earlier
+  one). A schedule write: Undo takes it back; the brewhouse device with a
+  staff code (L13).
+  """
+  def use_substitute(conn, %{"id" => id} = params) do
+    with {:ok, conn} <- writer(conn),
+         {:ok, batch} <- fetch_batch(id),
+         {:ok, {sub, token}} <-
+           Undo.track(actor(conn), %{batches: [batch.id]}, fn ->
+             RockcutApi.Production.Substitutions.put(batch, params, actor(conn))
+           end) do
+      conn
+      |> put_status(:created)
+      |> render_write(
+        [batch.id],
+        %{line_id: sub.recipe_line_id, product_id: sub.product_id},
+        token
+      )
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  @doc "DELETE /api/production/batches/:id/substitutions/:line_id: back to the recipe's product (Undo too)."
+  def remove_substitute(conn, %{"id" => id, "line_id" => line_id}) do
+    with {:ok, conn} <- writer(conn),
+         {:ok, batch} <- fetch_batch(id),
+         {:ok, {_, token}} <-
+           Undo.track(actor(conn), %{batches: [batch.id]}, fn ->
+             RockcutApi.Production.Substitutions.remove(batch, line_id, actor(conn))
+           end) do
+      render_write(conn, [batch.id], %{}, token)
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  @doc """
+  GET /api/production/batches/:id/cover_day?item=p12 (D67 §6.2 item 4):
+  `{ day }`, the brew day on which stock first covers the batch's need of
+  that item (`Planning.cover_day/3`), or null.
+  """
+  def cover_day(conn, %{"id" => id} = params) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch_batch(id) do
+      day =
+        if is_binary(params["item"]),
+          do: RockcutApi.Planning.cover_day(batch.id, params["item"])
+
+      json(conn, %{data: %{day: day}})
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
   # %{item => quantity on open orders} over the item's products (L7: shown
   # beside a shortage, never covering it).
   defp on_order([], _info), do: %{}

@@ -18,7 +18,8 @@ defmodule RockcutApi.Planning.Need do
                     pencilled, brew_days: [day 1, day 2 (two-day brews)],
                     version_id, turns, day_one_turns, two_days,
                     share (Decimal, a split's part; nil otherwise),
-                    parent_id, has_parts, volume_bbl, target_yield_bbl}],
+                    parent_id, has_parts, volume_bbl, target_yield_bbl,
+                    number, brand, substitutions: %{line_id => %{item, amount}}}],
         versions: %{version_id => [%{id, section, use, day, position, item,
                                       amount (per turn, in the item's unit; nil
                                       = no amount), preferred_lot_id}]},
@@ -83,10 +84,13 @@ defmodule RockcutApi.Planning.Need do
       `use_day`, `brew_day`, `turn_day` (1 or 2 for brew-day lines, nil
       after), `kind` (`:brew_day` / `:later`), `counted`, `reason` (nil,
       `"pencilled"`, `"brewed"`, `"used"`, `"packaged"`), `on_parent`,
-      `no_amount`, `preferred_lot_id`, `preference` (nil, `"used"`,
+      `no_amount`, `substitute_for` (nil, or `%{item, name}` of the line's
+      own product when a substitute takes its place, Stop 5),
+      `preferred_lot_id`, `preference` (nil, `"used"`,
       `"used_up"`), `draws` (`[%{lot_id, lot_number, product_id,
       location_id, amount}]`), `short` (rounded, 0 when covered),
-      `short_raw`.
+      `short_raw`, `short_product_id` (the product a shortage is ordered
+      as, `by_product`'s rule; nil when covered).
     * `by_batch`: `%{batch_id => [entry]}` in draw order (what the Need tab
       shows, a part's `on_parent` entries included).
     * `batches`: `%{batch_id => %{has_recipe, counted, lines, lines_short,
@@ -99,6 +103,14 @@ defmodule RockcutApi.Planning.Need do
       to the preferred lot's product, else the item's
       `fallback_product_id` (the product with the most recent order).
     * `item_info`: the input's `items` (name, unit, type key, products).
+    * `readiness`: the input's (`Locations.readiness/0`), when given.
+
+  ## Substitutes (Stop 5, §6.2 item 2, L10)
+
+  A batch's substitution for a line (its root's, for a part) replaces the
+  line's item and per-turn amount for that batch only; the entry keeps
+  `line_id` and says what it stands in for (`substitute_for`). No lot
+  preference carries over.
   """
 
   alias RockcutApi.Production.BatchRecipe
@@ -133,9 +145,11 @@ defmodule RockcutApi.Planning.Need do
         draw(e, left, order, lots, input.positions)
       end)
 
+    entries = Enum.map(entries, &put_short_product(&1, lots, input.items))
     counted = Enum.filter(entries, & &1.counted)
 
     %{
+      readiness: Map.get(input, :readiness),
       entries: entries,
       by_batch: Enum.group_by(entries, & &1.batch_id),
       batches: summaries(input.batches, entries),
@@ -205,6 +219,19 @@ defmodule RockcutApi.Planning.Need do
   end
 
   defp own(batch, line, kind, days, share, items, today, on_parent) do
+    # D67 Stop 5: a substitute takes the line's place for this batch (L10).
+    {line, substitute_for} =
+      case batch |> Map.get(:substitutions, %{}) |> Map.get(line.id) do
+        %{item: sub_item, amount: amount} ->
+          original = items |> Map.get(line.item, %{}) |> Map.get(:name)
+
+          {%{line | item: sub_item, amount: amount, preferred_lot_id: nil},
+           %{item: line.item, name: original}}
+
+        nil ->
+          {line, nil}
+      end
+
     item = Map.get(items, line.item, %{})
     first_brew = hd(batch.brew_days)
 
@@ -239,6 +266,7 @@ defmodule RockcutApi.Planning.Need do
         on_parent: on_parent,
         no_amount: is_nil(line.amount),
         unit_mismatch: Map.get(line, :unit_mismatch, false),
+        substitute_for: substitute_for,
         preferred_lot_id: line.preferred_lot_id,
         preference: nil,
         draws: [],
@@ -405,7 +433,14 @@ defmodule RockcutApi.Planning.Need do
          lines_short: Enum.count(mine, &Decimal.gt?(&1.short, 0)),
          volume_bbl: b.volume_bbl,
          turns: b.turns,
-         target_yield_bbl: b.target_yield_bbl
+         target_yield_bbl: b.target_yield_bbl,
+         # Stop 5's flags: "#41 Enos Pils", and which batches they're about.
+         number: Map.get(b, :number),
+         brand: Map.get(b, :brand),
+         label: b.label,
+         status: b.status,
+         pencilled: b.pencilled,
+         parent_id: b.parent_id
        }}
     end)
   end
@@ -486,6 +521,15 @@ defmodule RockcutApi.Planning.Need do
       amounts = Map.new(tagged, fn {e, a} -> {e.piece, a} end)
       {pid, total(Enum.map(tagged, &elem(&1, 0)), &Map.fetch!(amounts, &1.piece), unit, nil)}
     end)
+  end
+
+  # Stop 5: the product a shortage is ordered as (Add to an order).
+  defp put_short_product(e, lots, items) do
+    Map.put(
+      e,
+      :short_product_id,
+      if(Decimal.gt?(e.short_raw, 0), do: short_product(e, lots, items))
+    )
   end
 
   defp short_product(%{item: {:product, pid}}, _lots, _items), do: pid

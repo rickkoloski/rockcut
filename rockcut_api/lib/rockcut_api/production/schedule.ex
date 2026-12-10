@@ -90,7 +90,13 @@ defmodule RockcutApi.Production.Schedule do
 
     pnums = t(:p_numbers, fn -> Batches.p_numbers() end)
     # D67 §5: planned need, in the same transaction as the flags will read it (Stop 5).
-    need = t(:need, fn -> RockcutApi.Planning.need(today: today, p_numbers: pnums) end)
+    need =
+      t(:need, fn ->
+        RockcutApi.Planning.need(today: today, p_numbers: pnums, readiness: true)
+      end)
+
+    # Stop 5: "(2 packs on order)" on a shortage flag (one query, short items only).
+    on_order = t(:on_order, fn -> short_on_order(need) end)
     entries = t(:batches, fn -> batches(Enum.uniq(in_range ++ going), pnums) end)
     shown = MapSet.new(in_range)
 
@@ -129,7 +135,15 @@ defmodule RockcutApi.Production.Schedule do
       flags:
         t(:flags, fn ->
           Flags.compute(
-            %{parts: parts, cips: cips, marks: marks, tanks: tanks, today: today},
+            %{
+              parts: parts,
+              cips: cips,
+              marks: marks,
+              tanks: tanks,
+              today: today,
+              need: need,
+              on_order: on_order
+            },
             signoffs
           )
         end),
@@ -140,6 +154,19 @@ defmodule RockcutApi.Production.Schedule do
       next_batch_number: t(:next_number, fn -> Batches.next_batch_number() end),
       brewers: t(:brewers, fn -> brewers() end)
     }
+  end
+
+  # `Reorder.on_order/1` over the products of the items some batch is short
+  # of; no query when nothing is short.
+  defp short_on_order(need) do
+    ids =
+      for e <- need.entries,
+          Decimal.gt?(e.short, 0),
+          pid <- need.item_info |> Map.get(e.item, %{}) |> Map.get(:product_ids, []),
+          uniq: true,
+          do: pid
+
+    if ids == [], do: %{}, else: RockcutApi.Ingredients.Reorder.on_order(ids)
   end
 
   # D67 Stop 0: a named part of the read, timed when ReadTiming is on.

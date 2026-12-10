@@ -386,6 +386,8 @@ defmodule RockcutApi.Production.BatchRecipe do
           |> Repo.update!()
 
           RockcutApi.Production.BatchHistory.add!(b.id, lines, actor)
+          # D67 Stop 5: substitutions name the old version's lines.
+          RockcutApi.Production.Substitutions.clear!(b.id, actor)
         end
 
         Enum.sort(ids)

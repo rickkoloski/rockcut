@@ -1210,6 +1210,8 @@ defmodule RockcutApiWeb.JSONHelpers do
             no_amount: e.no_amount,
             unit_mismatch: e.unit_mismatch,
             preference: e.preference,
+            # D67 Stop 5: "Pilsner → Pilsner-Barke (substitute)".
+            substitute_for: e.substitute_for && e.substitute_for.name,
             short: need_amount(e.short, e.unit),
             on_order:
               if(Decimal.gt?(e.short, 0),

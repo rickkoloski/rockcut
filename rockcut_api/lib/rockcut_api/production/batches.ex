@@ -800,6 +800,11 @@ defmodule RockcutApi.Production.Batches do
       lines = BatchRecipe.history(before, Map.merge(before, recipe))
       batch = batch |> Changeset.change(recipe) |> Repo.update!()
       BatchHistory.add!(batch.id, lines, opts[:actor])
+
+      # D67 Stop 5: substitutions name the old version's lines.
+      if Map.get(recipe, :recipe_version_id, before.recipe_version_id) != before.recipe_version_id,
+        do: RockcutApi.Production.Substitutions.clear!(batch.id, opts[:actor])
+
       batch
     end
   end

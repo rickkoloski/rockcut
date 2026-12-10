@@ -237,6 +237,10 @@ defmodule RockcutApiWeb.Router do
       only: [:create, :update, :delete]
 
     post "/ingredient_products/:id/count", IngredientProductController, :count
+    # D67 §6.3: a grain product's substitutes (owners and Brewery managers).
+    put "/ingredient_products/:id/substitutes", IngredientProductController, :substitutes
+    # D67 §6.2 item 1: Add to an order, where a shortage goes (people only, L8).
+    get "/ingredient_reorder/target", IngredientReorderController, :target
     resources "/supplier_offers", SupplierOfferController, only: [:create, :update, :delete]
     post "/supplier_offers/:id/prices", SupplierOfferController, :create_price
     resources "/inventory_movements", InventoryMovementController, only: [:create]
@@ -448,6 +452,10 @@ defmodule RockcutApiWeb.Router do
     get "/batches/:id/history", ProductionScheduleController, :batch_history
     # D67 §5.3: a batch's Need tab.
     get "/batches/:id/need", ProductionScheduleController, :batch_need
+    # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
+    post "/batches/:id/substitutions", ProductionScheduleController, :use_substitute
+    delete "/batches/:id/substitutions/:line_id", ProductionScheduleController, :remove_substitute
+    get "/batches/:id/cover_day", ProductionScheduleController, :cover_day
     delete "/batches/:id", ProductionScheduleController, :delete_batch
     post "/batches/:id/shift", ProductionScheduleController, :shift_batch
     post "/batches/:id/schedule", ProductionScheduleController, :schedule_batch

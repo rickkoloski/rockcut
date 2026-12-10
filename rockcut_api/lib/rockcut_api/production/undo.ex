@@ -28,7 +28,9 @@ defmodule RockcutApi.Production.Undo do
 
   **A batch's recipe** (D67 §4.2) is columns on `batches`, put back like
   the others; the History lines the write added (`batch_history`) are
-  removed with it.
+  removed with it. A batch's substitutions (`batch_substitutions`, Stop 5)
+  are tracked by batch the same way: Undo of Use a substitute removes it,
+  Undo of a Remove or of a recipe change that cleared them puts them back.
 
   **Linked tasks** (D49 §3.12): both end with `TaskLink.sync!/1` in the same
   transaction. Tasks aren't tracked; they follow the steps.
@@ -52,8 +54,9 @@ defmodule RockcutApi.Production.Undo do
   @ttl_seconds 120
 
   # Parents before children (inserts and updates); deletes go the other way.
-  # D67: a batch's History lines (`batch_history`) follow their batch.
-  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks batch_history)
+  # D67: a batch's History lines (`batch_history`) and substitutions
+  # (`batch_substitutions`, Stop 5) follow their batch.
+  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks batch_history batch_substitutions)
 
   @doc """
   Run `fun` (returning `{:ok, result}` or an error) as `user`, tracking the
@@ -300,6 +303,7 @@ defmodule RockcutApi.Production.Undo do
       {"batches", select("batches", "id", batch_ids)},
       {"batch_vessels", select("batch_vessels", "batch_id", batch_ids)},
       {"batch_history", select("batch_history", "batch_id", batch_ids)},
+      {"batch_substitutions", select("batch_substitutions", "batch_id", batch_ids)},
       {"production_steps", steps},
       {"production_step_links",
        select("production_step_links", "from_step_id", all_step_ids) ++

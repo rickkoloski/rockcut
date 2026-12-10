@@ -61,6 +61,20 @@ defmodule RockcutApi.Ingredients.Products do
     |> hd()
   end
 
+  @doc "The products `ids` filled as `get!/1` fills one (on hand by location too), in `ids`' order."
+  def by_ids([]), do: []
+
+  def by_ids(ids) do
+    found =
+      base_query()
+      |> where([p], p.id in ^ids)
+      |> Repo.all()
+      |> fill()
+      |> Map.new(&{&1.id, &1})
+
+    for id <- ids, p = found[id], p != nil, do: p
+  end
+
   def get(id) do
     case Repo.get(Product, id) do
       nil -> nil
@@ -150,9 +164,43 @@ defmodule RockcutApi.Ingredients.Products do
           from(l in RockcutApi.Ingredients.ContractLine, where: l.product_id == ^product.id)
         )
 
-    if in_use,
-      do: {:error, {:invalid, %{base: [@in_use]}}},
-      else: Repo.delete(product)
+    cond do
+      in_use ->
+        {:error, {:invalid, %{base: [@in_use]}}}
+
+      # D67 §6.2: a batch's substitute (the row refuses too, `ON DELETE RESTRICT`).
+      batch = substitute_on(product.id) ->
+        {:error,
+         {:invalid,
+          %{
+            base: [
+              "#{display_name(product)} is the substitute on #{batch}. Remove it there first."
+            ]
+          }}}
+
+      # Its substitute lists (both sides) go with it (`ON DELETE CASCADE`).
+      true ->
+        Repo.delete(product)
+    end
+  end
+
+  # The label of a batch using `product_id` as a substitute ("Enos Pils P3"), or nil.
+  defp substitute_on(product_id) do
+    case Repo.one(
+           from(s in RockcutApi.Production.BatchSubstitution,
+             where: s.product_id == ^product_id,
+             order_by: s.id,
+             limit: 1,
+             select: s.batch_id
+           )
+         ) do
+      nil ->
+        nil
+
+      batch_id ->
+        batch = Repo.get!(RockcutApi.Brewing.Batch, batch_id) |> Repo.preload(:brand)
+        RockcutApi.Production.Batches.label(batch, RockcutApi.Production.Batches.p_numbers())
+    end
   end
 
   @doc ~S'''

@@ -234,6 +234,54 @@ defmodule RockcutApi.Ingredients.Reorder do
       else: Decimal.to_float(d)
   end
 
+  @doc """
+  D67 Stop 5, **Add to an order** (§6.2 item 1, L8): where a shortage of
+  `quantity` (in the product's unit) of `product_id` goes. The product's
+  reorder offer (picked, else the latest order's, else the first active),
+  the packs (⌈quantity ÷ pack size⌉, at least 1: §7's whole packs) and the
+  offer's current price; `order_id` is the supplier's open order when it
+  has exactly one, else nil (a new order). `{:error, :no_offer}` when the
+  product has no active offer.
+  """
+  def order_target(product_id, %Decimal{} = quantity) do
+    product = Repo.get!(Product, product_id)
+
+    case reorder_offers([product])[product.id] do
+      nil ->
+        {:error, :no_offer}
+
+      offer ->
+        packs =
+          quantity
+          |> Decimal.div(offer.pack_size)
+          |> Decimal.round(0, :ceiling)
+          |> Decimal.to_integer()
+          |> max(1)
+
+        open =
+          Repo.all(
+            from(o in PurchaseOrder,
+              where: o.supplier_party_id == ^offer.supplier_party_id and o.status == "open",
+              order_by: o.id,
+              select: o.id
+            )
+          )
+
+        {:ok,
+         %{
+           product_id: product.id,
+           offer_id: offer.id,
+           supplier_party_id: offer.supplier_party_id,
+           supplier_name: offer.supplier && offer.supplier.name,
+           packs: packs,
+           pack_name: offer.pack_name,
+           price: offer.current_price,
+           order_id: if(length(open) == 1, do: hd(open)),
+           open_orders: length(open)
+         }}
+    end
+  end
+
   @doc "`%{product_id => {quantity, packs}}` on open order lines (any supplier, any offer)."
   def on_order(product_ids) do
     from(l in PurchaseOrderLine,

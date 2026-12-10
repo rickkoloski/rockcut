@@ -27,6 +27,12 @@ defmodule RockcutApi.Production.Flags do
   scheduled one's, as before, and the pencilled one's, muted (its key ends
   in `:pencilled`). "No tank assigned" doesn't apply to a pencilled batch.
 
+  D67 Stop 5 (spec §6.1, §8.3, §4.2): from planned need, `ingredient_short`
+  (per batch and item), `not_ready_to_use` (per batch, ingredient type and
+  use day, inside the type's lead time) and `volume_mismatch` (volume ≠
+  turns × target yield at 2 places). Each carries `fix`, what its fix
+  buttons need. Pencilled batches get them muted.
+
   D56 §3.2: a test that failed three times or more in a row (the original
   and its retests, `retest_of_id`) is "3 failed Diacetyl tests"
   (`failed_tests`); the count is in the signature, so another Fail brings a
@@ -50,8 +56,10 @@ defmodule RockcutApi.Production.Flags do
 
   @doc """
   The flags, open first, each `%{key, kind, message, signature, batch_ids,
-  tank_id, signed_off, was_signed_off, signoff}`. `world`: `%{parts, cips,
-  tanks, today}`; `signoffs`: `FlagSignoff`s with `user` loaded.
+  tank_id, fix, signed_off, was_signed_off, signoff}`. `world`: `%{parts,
+  cips, tanks, today}`, and (D67 Stop 5) `need` (a `Planning.Need` result
+  with `readiness`) and `on_order`; `signoffs`: `FlagSignoff`s with `user`
+  loaded.
   """
   def compute(world, signoffs) do
     tanks = Map.new(world.tanks, &{&1.id, &1})
@@ -79,14 +87,26 @@ defmodule RockcutApi.Production.Flags do
        no_tank(live, world.today) ++
        out_of_service(live, loose_cips, tanks) ++
        cip_with_beer(live, loose_cips, tanks) ++
-       failed_tests(world.parts))
+       failed_tests(world.parts) ++
+       need_flags(world))
     |> Enum.uniq_by(& &1.key)
-    |> Enum.flat_map(&mute(&1, pencilled(world.parts)))
+    |> Enum.flat_map(&mute(&1, pencilled(world)))
     |> Enum.map(&with_signoff(&1, signed[&1.key]))
     |> Enum.sort_by(&{&1.muted, &1.signed_off, &1.key})
   end
 
-  defp pencilled(parts), do: for(p <- parts, p.pencilled, into: MapSet.new(), do: p.batch_id)
+  # D67 Stop 5: planned need's batches too (a pencilled batch out of range).
+  defp pencilled(world) do
+    from_parts = for p <- world.parts, p.pencilled, into: MapSet.new(), do: p.batch_id
+
+    case world[:need] do
+      %{batches: batches} ->
+        for {id, b} <- batches, b.pencilled, into: from_parts, do: id
+
+      _ ->
+        from_parts
+    end
+  end
 
   # D49 §3.12b: muted when it's about a pencilled batch (its first batch);
   # an overlap of a scheduled and a pencilled batch is one flag each.
@@ -511,6 +531,233 @@ defmodule RockcutApi.Production.Flags do
     end
   end
 
+  ## D67 Stop 5: planned need's flags (spec §6.1, §8.3, §4.2)
+
+  # All three read `world.need` (a `Planning.Need` result, with `readiness`
+  # for the second) and `world.on_order` (`Reorder.on_order/1` over the short
+  # items' products); no queries here.
+  defp need_flags(%{need: %{} = need} = world) do
+    ingredient_short(need, Map.get(world, :on_order, %{})) ++
+      not_ready_to_use(need, world.today) ++
+      volume_mismatch(need)
+  end
+
+  defp need_flags(_world), do: []
+
+  # One per batch and item (a product; a hop variety + form; a salt), from
+  # its entries that are counted (or pencilled, muted) and short. The day is
+  # the first one short; the amount the item's shortfall that batch, at the
+  # unit's display places. On order is in the text only (L7: it never
+  # clears the flag), so it isn't in the signature.
+  defp ingredient_short(need, on_order) do
+    for {batch_id, entries} <- need.by_batch,
+        b = need.batches[batch_id],
+        b != nil,
+        {item, es} <-
+          entries
+          |> Enum.filter(&((&1.counted or &1.reason == "pencilled") and Decimal.gt?(&1.short, 0)))
+          |> Enum.group_by(& &1.item) do
+      first = Enum.min_by(es, &Date.to_gregorian_days(&1.use_day))
+      unit = first.unit
+      short = es |> Enum.map(& &1.short_raw) |> sum() |> RockcutApi.Planning.Need.display(unit)
+      ordered = packs_on_order(item, need.item_info, on_order)
+
+      flag(:ingredient_short, [batch_id, item_key(item)], [item_key(item), short, first.use_day],
+        message:
+          "#{title(b)}: #{first.name || "An ingredient"} short #{amount(short, unit)} on #{short_day(first.use_day)}" <>
+            if(ordered > 0,
+              do: " (#{ordered} #{if ordered == 1, do: "pack", else: "packs"} on order)",
+              else: ""
+            ),
+        batch_ids: [batch_id],
+        tank_id: nil,
+        fix: %{
+          type: "short",
+          item: item_key(item),
+          name: first.name,
+          type_key: first.type_key,
+          product_id: first.short_product_id,
+          short: num(short),
+          unit: unit,
+          use_day: first.use_day,
+          on_order_packs: ordered,
+          lines: lines(es)
+        }
+      )
+    end
+  end
+
+  defp lines(entries) do
+    for e <- entries,
+        e.line_id > 0,
+        uniq: true,
+        do: %{line_id: e.line_id, product_id: original_product(e)}
+  end
+
+  # The recipe's own product of an entry's line (the one its substitutes
+  # are listed on), or nil for a hop or salt.
+  defp original_product(%{substitute_for: %{item: {:product, pid}}}), do: pid
+  defp original_product(%{item: {:product, pid}}), do: pid
+  defp original_product(_entry), do: nil
+
+  defp packs_on_order(item, info, on_order) do
+    info
+    |> Map.get(item, %{})
+    |> Map.get(:product_ids, [])
+    |> Enum.map(fn pid ->
+      case Map.get(on_order, pid) do
+        {_quantity, packs} -> packs
+        nil -> 0
+      end
+    end)
+    |> Enum.sum()
+  end
+
+  # §8.3: one per batch, ingredient type and use day, from use day − the
+  # type's lead time through the use day (Colorado's today), while any stock
+  # that day's lines would draw is in a location not available for the type.
+  defp not_ready_to_use(%{readiness: %{types: types, locations: locations}} = need, today) do
+    available = Map.new(types, &{&1.key, MapSet.new(&1.available)})
+    lead = Map.new(types, &{&1.key, &1.lead_days})
+    names = Map.new(locations, &{&1.id, &1.name})
+
+    for {batch_id, entries} <- need.by_batch,
+        b = need.batches[batch_id],
+        b != nil,
+        {{type, day}, es} <-
+          entries
+          |> Enum.filter(
+            &((&1.counted or &1.reason == "pencilled") and Map.has_key?(lead, &1.type_key))
+          )
+          |> Enum.group_by(&{&1.type_key, &1.use_day}),
+        Date.compare(today, Date.add(day, -lead[type])) != :lt,
+        Date.compare(today, day) != :gt,
+        bad = not_ready(es, available[type]),
+        bad != [] do
+      to = Enum.find(locations, &MapSet.member?(available[type], &1.id))
+
+      flag(
+        :not_ready_to_use,
+        [batch_id, type, Date.to_iso8601(day)],
+        [type, day | Enum.map(bad, &"#{&1.lot_id}:#{&1.location_id}:#{num(&1.amount)}")],
+        message: "#{title(b)}: #{day_word(es)} #{short_day(day)} — #{not_ready_text(bad, names)}",
+        batch_ids: [batch_id],
+        tank_id: nil,
+        fix: %{
+          type: "not_ready",
+          type_key: type,
+          use_day: day,
+          moves:
+            Enum.map(bad, fn d ->
+              %{
+                lot_id: d.lot_id,
+                lot_number: d.lot_number,
+                name: d.name,
+                from_location_id: d.location_id,
+                to_location_id: to && to.id,
+                amount: num(d.amount),
+                unit: d.unit
+              }
+            end)
+        }
+      )
+    end
+  end
+
+  defp not_ready_to_use(_need, _today), do: []
+
+  # The draws from locations not available, per lot and location (amounts
+  # at the unit's places, those that round to 0 left out), by lot.
+  defp not_ready(entries, available) do
+    entries
+    |> Enum.flat_map(fn e ->
+      for d <- e.draws, not MapSet.member?(available, d.location_id), do: {e, d}
+    end)
+    |> Enum.group_by(fn {e, d} -> {d.lot_id, d.location_id, e.name, e.unit} end)
+    |> Enum.map(fn {{lot_id, loc, name, unit}, list} ->
+      {_, d} = hd(list)
+
+      %{
+        lot_id: lot_id,
+        lot_number: d.lot_number,
+        location_id: loc,
+        name: name,
+        unit: unit,
+        amount:
+          list
+          |> Enum.map(fn {_, d} -> d.amount end)
+          |> sum()
+          |> RockcutApi.Planning.Need.display(unit)
+      }
+    end)
+    |> Enum.filter(&Decimal.gt?(&1.amount, 0))
+    |> Enum.sort_by(&{&1.lot_id, &1.location_id})
+  end
+
+  # "4 lb Citra T90 in the Warehouse, not ready to use (lot 2025-14)"; more
+  # than one: each with its lot, then ", not ready to use".
+  defp not_ready_text([d], names),
+    do:
+      "#{amount(d.amount, d.unit)} #{d.name} #{place(names[d.location_id])}, not ready to use (lot #{d.lot_number})"
+
+  defp not_ready_text(list, names) do
+    parts =
+      Enum.map(
+        list,
+        &"#{amount(&1.amount, &1.unit)} #{&1.name} #{place(names[&1.location_id])} (lot #{&1.lot_number})"
+      )
+
+    RockcutApi.Ingredients.Locations.oxford(parts) <> ", not ready to use"
+  end
+
+  defp place(nil), do: "in another location"
+  defp place("On-site"), do: "on site"
+  defp place(name), do: "in the #{name}"
+
+  defp day_word(entries) do
+    cond do
+      Enum.any?(entries, &(&1.kind == :brew_day)) -> "brew day"
+      Enum.any?(entries, &(&1.section == "hop_dry")) -> "dry hop day"
+      true -> "fermenter addition day"
+    end
+  end
+
+  # §4.2 (L2): a planned batch's volume isn't turns × its version's target
+  # yield, compared at 2 places. Not a split's part (its parent's turns).
+  defp volume_mismatch(need) do
+    for {id, b} <- need.batches,
+        b.has_recipe,
+        is_nil(b.parent_id),
+        b.status == "planned",
+        b.turns != nil and b.target_yield_bbl != nil and b.volume_bbl != nil,
+        volume = Decimal.round(b.volume_bbl, 2),
+        yield = Decimal.round(b.target_yield_bbl, 2),
+        expected = Decimal.round(Decimal.mult(b.turns, b.target_yield_bbl), 2),
+        not Decimal.eq?(volume, expected) do
+      flag(:volume_mismatch, [id], [volume, b.turns, yield],
+        message:
+          "#{title(b)}: batch is #{bbl(volume)}, #{b.turns} #{if b.turns == 1, do: "turn", else: "turns"} × #{bbl(yield)} = #{bbl(expected)}",
+        batch_ids: [id],
+        tank_id: nil,
+        fix: %{type: "volume", volume: num(expected), turns: b.turns}
+      )
+    end
+  end
+
+  # "#41 Enos Pils" (spec §6.1), "P3 Enos Pils", "Enos Pils" when unscheduled.
+  defp title(b) do
+    [b.number, b.brand || "Batch"]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" ")
+  end
+
+  defp item_key(item), do: RockcutApi.Planning.item_key(item)
+
+  defp amount(d, unit), do: "#{num(d)} #{unit}"
+  defp num(%Decimal{} = d), do: d |> Decimal.normalize() |> Decimal.to_string(:normal)
+  defp short_day(date), do: Calendar.strftime(date, "%b %-d")
+  defp sum(list), do: Enum.reduce(list, Decimal.new(0), &Decimal.add/2)
+
   ## Helpers
 
   defp flag(kind, ids, signed, fields) do
@@ -520,7 +767,9 @@ defmodule RockcutApi.Production.Flags do
       signature: signature(signed),
       message: fields[:message],
       batch_ids: Enum.uniq(fields[:batch_ids]),
-      tank_id: fields[:tank_id]
+      tank_id: fields[:tank_id],
+      # D67 Stop 5: what a fix button needs (nil for the D47–D56 flags).
+      fix: fields[:fix]
     }
   end
 
