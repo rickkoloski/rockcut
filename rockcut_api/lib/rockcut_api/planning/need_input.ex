@@ -203,13 +203,32 @@ defmodule RockcutApi.Planning.NeedInput do
   defp lines([]), do: []
 
   defp lines(ids) do
+    # Plain maps of the fields need reads (no structs: a version has dozens of lines).
     Repo.all(
       from(l in Line,
         left_join: i in Ingredient,
         on: i.id == l.ingredient_id,
         where: l.version_id in ^ids and l.section != "yeast",
         order_by: [l.version_id, l.section, l.position, l.id],
-        select: {l, i.name}
+        select:
+          {map(l, [
+             :id,
+             :version_id,
+             :section,
+             :position,
+             :product_id,
+             :ingredient_id,
+             :form,
+             :amount,
+             :unit,
+             :use,
+             :minutes,
+             :day,
+             :bittering,
+             :auto,
+             :pitch_rate,
+             :preferred_lot_id
+           ]), i.name}
       )
     )
   end
@@ -255,11 +274,44 @@ defmodule RockcutApi.Planning.NeedInput do
           on: pc.id == c.parent_id,
           left_join: m in assoc(p, :manufacturer),
           where: p.id in ^product_ids or p.ingredient_id in ^ingredient_ids,
-          preload: [manufacturer: m, ingredient: {i, category: {c, parent: pc}}]
+          select:
+            {p.id, p.name, p.unit, p.form, p.ingredient_id, p.manufacturer_party_id, i.name, c.id,
+             c.name, c.key, c.parent_id, pc.key, m.name}
         )
       )
-      |> Map.new(&{&1.id, &1})
+      |> Map.new(fn row -> {elem(row, 0), product(row)} end)
     end
+  end
+
+  # Just what `Products.display_name/1` and `type_key/1` read, as structs
+  # they match (a full preload builds every field of four tables).
+  defp product(
+         {id, name, unit, form, iid, maker_id, iname, cid, cname, ckey, cparent, pkey, maker}
+       ) do
+    parent = cparent && %IngredientCategory{id: cparent, key: pkey}
+
+    %Product{
+      id: id,
+      name: name,
+      unit: unit,
+      form: form,
+      ingredient_id: iid,
+      manufacturer_party_id: maker_id,
+      manufacturer: maker && %RockcutApi.Ingredients.Party{id: maker_id, name: maker},
+      ingredient: %Ingredient{
+        id: iid,
+        name: iname,
+        category:
+          cid &&
+            %IngredientCategory{
+              id: cid,
+              name: cname,
+              key: ckey,
+              parent_id: cparent,
+              parent: parent
+            }
+      }
+    }
   end
 
   # Every lot of `product_ids` with its on hand per location (one query).
@@ -370,7 +422,7 @@ defmodule RockcutApi.Planning.NeedInput do
     end)
   end
 
-  defp line(%Line{section: section} = l, ingredient_name, _products, _auto)
+  defp line(%{section: section} = l, ingredient_name, _products, _auto)
        when section in ["hop_brew_day", "hop_dry"] do
     %{
       id: l.id,
@@ -388,7 +440,7 @@ defmodule RockcutApi.Planning.NeedInput do
     }
   end
 
-  defp line(%Line{} = l, _name, products, auto) do
+  defp line(l, _name, products, auto) do
     product = Map.get(products, l.product_id)
     unit = product && product.unit
     raw = if l.auto && auto, do: auto, else: l.amount
@@ -536,7 +588,9 @@ defmodule RockcutApi.Planning.NeedInput do
     if with_auto == [] do
       %{}
     else
-      settings = CalcInput.settings(BrewerySettings.get())
+      # The row alone (`BrewerySettings.get/0` also loads who changed it).
+      settings =
+        CalcInput.settings(Repo.get(BrewerySettings.Settings, 1) || BrewerySettings.get())
 
       spec_products =
         for vid <- with_auto,
@@ -587,7 +641,7 @@ defmodule RockcutApi.Planning.NeedInput do
 
   # Calc's line map: the specs it needs for gravity (grist and sugar) and
   # the aid's rate (process aids). Hop alpha isn't needed for amounts.
-  defp calc_line(%Line{} = l, products, lots, product_specs, lot_specs) do
+  defp calc_line(l, products, lots, product_specs, lot_specs) do
     base = Map.take(l, ~w(id section amount unit use minutes bittering auto pitch_rate form)a)
     product = Map.get(products, l.product_id)
 
