@@ -1,0 +1,701 @@
+defmodule RockcutApi.Planning.NeedInput do
+  @moduledoc """
+  D67 §5: builds `Planning.Need`'s input from the database in a **fixed
+  number of queries** (never per batch or per line): the batches that can
+  count and their brew days, the versions with their lines and salts, the
+  products, the lots with on hand per location, the locations' order, and
+  each hop's and salt's most recently ordered product. Auto amounts
+  (Whirlfloc, Clarity Ferm, zinc, Amylo) come from `Recipes.Calc`, once per
+  version (three more queries when any version has one).
+
+  Read-only. Call it inside the caller's transaction when the caller reads
+  other things too (the schedule read does), so need and the rest see one
+  moment.
+
+  **Which batches:** every scheduled batch (one with a Brew day step) that
+  isn't packaged or dumped, and the parents of split parts still going
+  (the parts brew their parent's recipe, L3). Pencilled ones too: `Need`
+  works their need out without counting it.
+
+  **Lines:** every section but yeast (decision 5; yeast comes from brinks,
+  D66), in the item's unit (`convert/3`); a line whose unit doesn't convert
+  to its product's has no amount (`unit_mismatch`). **Salts** (L6): mash,
+  lauter and kettle oz together, as one brew-day line per salt.
+
+  Options: `today` (required), `p_numbers` (the schedule read's, to save a
+  query), `readiness: true` (adds `Locations.readiness/0`, for Stop 5's
+  flags).
+  """
+  import Ecto.Query
+
+  alias RockcutApi.{BrewerySettings, Repo}
+  alias RockcutApi.Brewing.{Batch, Brand, Ingredient, IngredientCategory, IngredientLot}
+
+  alias RockcutApi.Ingredients.{
+    Locations,
+    LotFeatureValue,
+    Movement,
+    Product,
+    ProductFeatureValue,
+    Products,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    SupplierOffer
+  }
+
+  alias RockcutApi.Production.{Batches, Step, StepType}
+  alias RockcutApi.Recipes.{Calc, CalcInput, Line, Recipe, Salt, Version}
+
+  @done ~w(completed dumped)
+
+  @doc "`Planning.Need`'s input (see the moduledoc for the options)."
+  def build(opts) do
+    today = Keyword.fetch!(opts, :today)
+    batches = batches()
+    by_id = Map.new(batches, &{&1.id, &1})
+    roots = for b <- batches, is_nil(b.split_parent_id), do: b.id
+    brew_days = brew_days(roots)
+    pnums = Keyword.get_lazy(opts, :p_numbers, fn -> Batches.p_numbers() end)
+
+    version_ids =
+      batches |> Enum.map(& &1.recipe_version_id) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+    versions = versions(version_ids)
+    lines = lines(version_ids)
+    salts = salts(version_ids)
+    products = products(lines, salts)
+    lots = lots(Map.keys(products))
+    fallback = fallback_products(products)
+
+    resolved = resolve_versions(versions, lines, salts, products, lots)
+
+    input = %{
+      today: today,
+      batches: batch_maps(batches, by_id, brew_days, pnums, versions),
+      versions: Map.new(resolved, fn {id, {lines, _}} -> {id, lines} end),
+      items: items(resolved, products, fallback),
+      lots: lots,
+      positions: Locations.positions()
+    }
+
+    if opts[:readiness], do: Map.put(input, :readiness, Locations.readiness()), else: input
+  end
+
+  ## Batches
+
+  # Every batch not packaged or dumped, and the parents of those that are parts.
+  defp batches do
+    going =
+      Repo.all(
+        from(b in Batch,
+          left_join: br in Brand,
+          on: br.id == b.brand_id,
+          where:
+            b.status not in ^@done or
+              b.id in subquery(
+                from(p in Batch,
+                  where: not is_nil(p.split_parent_id) and p.status not in ^@done,
+                  select: p.split_parent_id
+                )
+              ),
+          select: %{
+            id: b.id,
+            brand: br.name,
+            batch_number: b.batch_number,
+            status: b.status,
+            pencilled: b.pencilled,
+            split_parent_id: b.split_parent_id,
+            part_number: b.part_number,
+            recipe_version_id: b.recipe_version_id,
+            turns: b.turns,
+            day_one_turns: b.day_one_turns,
+            brew_two_days: b.brew_two_days,
+            volume_bbl: b.volume_bbl
+          }
+        )
+      )
+
+    going
+  end
+
+  # %{batch_id => [day 1, day 2]}: the Brew day steps by id (D47: the first is
+  # "1 of 2" on a two-day brew).
+  defp brew_days([]), do: %{}
+
+  defp brew_days(ids) do
+    Repo.all(
+      from(s in Step,
+        join: t in StepType,
+        on: t.id == s.step_type_id,
+        where: s.batch_id in ^ids and t.behavior == "brew",
+        order_by: [s.batch_id, s.id],
+        select: {s.batch_id, s.due_on}
+      )
+    )
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  defp batch_maps(batches, by_id, brew_days, pnums, versions) do
+    parents = for b <- batches, b.split_parent_id, into: MapSet.new(), do: b.split_parent_id
+
+    batches
+    |> Enum.map(fn b ->
+      parent = b.split_parent_id && Map.get(by_id, b.split_parent_id)
+      root = parent || b
+      version = versions[root.recipe_version_id]
+
+      %{
+        id: b.id,
+        label: label(b, parent, pnums),
+        p_number: pnums[root.id],
+        part_number: b.part_number,
+        status: b.status,
+        pencilled: b.pencilled or (parent != nil and parent.pencilled),
+        brew_days: Map.get(brew_days, root.id, []),
+        version_id: root.recipe_version_id,
+        turns: root.turns,
+        day_one_turns: root.day_one_turns,
+        two_days: root.brew_two_days == true,
+        share:
+          parent &&
+            RockcutApi.Production.BatchRecipe.share(b.volume_bbl, parent.volume_bbl),
+        parent_id: b.split_parent_id,
+        has_parts: MapSet.member?(parents, b.id),
+        volume_bbl: b.volume_bbl,
+        target_yield_bbl: version && version.target_yield_bbl
+      }
+    end)
+    |> Enum.reject(&(&1.parent_id != nil and is_nil(&1.share)))
+  end
+
+  # "Altruism P3", "Altruism #40", "Altruism P2.1" (as `Batches.label/2`).
+  defp label(b, parent, pnums) do
+    number =
+      if parent,
+        do: "#{number(parent, pnums)}.#{b.part_number}",
+        else: number(b, pnums)
+
+    "#{b.brand || "Batch"} #{number}"
+  end
+
+  defp number(%{batch_number: n}, _pnums) when is_binary(n), do: "##{n}"
+  defp number(%{id: id}, pnums), do: pnums[id] || ""
+
+  ## Versions, lines, salts
+
+  defp versions([]), do: %{}
+
+  defp versions(ids) do
+    Repo.all(
+      from(v in Version,
+        join: r in Recipe,
+        on: r.id == v.recipe_id,
+        left_join: br in Brand,
+        on: br.id == r.brand_id,
+        left_join: c in assoc(br, :category),
+        where: v.id in ^ids,
+        preload: [recipe: {r, brand: {br, category: c}}]
+      )
+    )
+    |> Map.new(&{&1.id, &1})
+  end
+
+  defp lines([]), do: []
+
+  defp lines(ids) do
+    Repo.all(
+      from(l in Line,
+        left_join: i in Ingredient,
+        on: i.id == l.ingredient_id,
+        where: l.version_id in ^ids and l.section != "yeast",
+        order_by: [l.version_id, l.section, l.position, l.id],
+        select: {l, i.name}
+      )
+    )
+  end
+
+  defp salts([]), do: []
+
+  defp salts(ids) do
+    Repo.all(
+      from(s in Salt,
+        join: i in Ingredient,
+        on: i.id == s.ingredient_id,
+        where: s.version_id in ^ids,
+        order_by: [s.version_id, s.id],
+        select: {s, i.name}
+      )
+    )
+  end
+
+  ## Products and lots
+
+  # The lines' products, and every product of a hop or salt the lines use
+  # (a hop draws across makers; a salt across its products), with
+  # manufacturer, ingredient and category in one query.
+  defp products(lines, salts) do
+    product_ids = for {l, _} <- lines, l.product_id, uniq: true, do: l.product_id
+
+    ingredient_ids =
+      Enum.uniq(
+        for({l, _} <- lines, l.ingredient_id, do: l.ingredient_id) ++
+          for({s, _} <- salts, do: s.ingredient_id)
+      )
+
+    if product_ids == [] and ingredient_ids == [] do
+      %{}
+    else
+      Repo.all(
+        from(p in Product,
+          join: i in Ingredient,
+          on: i.id == p.ingredient_id,
+          left_join: c in IngredientCategory,
+          on: c.id == i.category_id,
+          left_join: pc in IngredientCategory,
+          on: pc.id == c.parent_id,
+          left_join: m in assoc(p, :manufacturer),
+          where: p.id in ^product_ids or p.ingredient_id in ^ingredient_ids,
+          preload: [manufacturer: m, ingredient: {i, category: {c, parent: pc}}]
+        )
+      )
+      |> Map.new(&{&1.id, &1})
+    end
+  end
+
+  # Every lot of `product_ids` with its on hand per location (one query).
+  defp lots([]), do: []
+
+  defp lots(product_ids) do
+    rows =
+      Repo.all(
+        from(l in IngredientLot,
+          join: p in Product,
+          on: p.id == l.product_id,
+          left_join: m in Movement,
+          on: m.lot_id == l.id,
+          where: l.product_id in ^product_ids,
+          select:
+            {l.id, l.lot_number, l.product_id, l.ingredient_id, p.form, l.received_date,
+             l.use_position, l.status, m.location_id, m.quantity}
+        )
+      )
+
+    rows
+    |> Enum.group_by(&elem(&1, 0))
+    |> Enum.map(fn {id, [{_, number, pid, iid, form, received, pos, status, _, _} | _] = rs} ->
+      on_hand =
+        Enum.reduce(rs, %{}, fn
+          {_, _, _, _, _, _, _, _, nil, _}, acc -> acc
+          {_, _, _, _, _, _, _, _, loc, q}, acc -> Map.update(acc, loc, q, &Decimal.add(&1, q))
+        end)
+
+      %{
+        id: id,
+        lot_number: number,
+        product_id: pid,
+        ingredient_id: iid,
+        form: form,
+        received_date: received,
+        use_position: pos,
+        status: status,
+        on_hand: on_hand
+      }
+    end)
+    |> Enum.sort_by(& &1.id)
+  end
+
+  # L9: each hop's (ingredient + form) and salt's (ingredient) product with
+  # the most recent order line (order date, then ids), else its lowest id.
+  defp fallback_products(products) when products == %{}, do: %{}
+
+  defp fallback_products(products) do
+    ids = Map.keys(products)
+
+    recent =
+      Repo.all(
+        from(l in PurchaseOrderLine,
+          join: o in PurchaseOrder,
+          on: o.id == l.order_id,
+          join: f in SupplierOffer,
+          on: f.id == l.offer_id,
+          where: f.product_id in ^ids,
+          order_by: [desc: o.ordered_on, desc: o.id, desc: l.id],
+          select: f.product_id
+        )
+      )
+
+    by_recency = recent |> Enum.uniq() |> Enum.with_index() |> Map.new()
+
+    pick = fn list ->
+      Enum.min_by(list, &{Map.get(by_recency, &1.id, :infinity), &1.id}).id
+    end
+
+    hops =
+      products
+      |> Map.values()
+      |> Enum.group_by(&{:hop, &1.ingredient_id, &1.form})
+      |> Map.new(fn {k, list} -> {k, pick.(list)} end)
+
+    salts =
+      products
+      |> Map.values()
+      |> Enum.group_by(&{:salt, &1.ingredient_id})
+      |> Map.new(fn {k, list} -> {k, pick.(list)} end)
+
+    Map.merge(hops, salts)
+  end
+
+  ## Resolving lines
+
+  # %{version_id => {[need line], unit by item}}.
+  defp resolve_versions(versions, lines, salts, products, lots) do
+    by_version = Enum.group_by(lines, fn {l, _} -> l.version_id end)
+    salts_by_version = Enum.group_by(salts, fn {s, _} -> s.version_id end)
+    autos = auto_amounts(versions, by_version, products, lots)
+
+    Map.new(versions, fn {vid, _version} ->
+      need_lines =
+        Map.get(by_version, vid, [])
+        |> Enum.with_index()
+        |> Enum.map(fn {{l, name}, i} ->
+          l |> line(name, products, Map.get(autos, l.id)) |> Map.put(:position, i)
+        end)
+
+      salt_lines =
+        Map.get(salts_by_version, vid, [])
+        |> Enum.with_index()
+        |> Enum.map(fn {{s, name}, i} -> salt_line(s, name, i, products) end)
+
+      {vid, {need_lines ++ salt_lines, nil}}
+    end)
+  end
+
+  defp line(%Line{section: section} = l, ingredient_name, _products, _auto)
+       when section in ["hop_brew_day", "hop_dry"] do
+    %{
+      id: l.id,
+      section: section,
+      use: l.use,
+      day: l.day,
+      position: l.position,
+      item: {:hop, l.ingredient_id, l.form},
+      item_name: "#{ingredient_name} #{l.form}",
+      item_unit: "lb",
+      type_key: "hops",
+      amount: convert(l.amount, l.unit || "lb", "lb"),
+      unit_mismatch: false,
+      preferred_lot_id: l.preferred_lot_id
+    }
+  end
+
+  defp line(%Line{} = l, _name, products, auto) do
+    product = Map.get(products, l.product_id)
+    unit = product && product.unit
+    raw = if l.auto && auto, do: auto, else: l.amount
+    amount = product && convert(raw, l.unit || unit, unit)
+
+    %{
+      id: l.id,
+      section: l.section,
+      use: l.use,
+      day: l.day,
+      position: l.position,
+      item: {:product, l.product_id},
+      item_name: product && Products.display_name(product),
+      item_unit: unit,
+      type_key: product && type_key(product),
+      amount: amount,
+      unit_mismatch: raw != nil and product != nil and is_nil(amount),
+      preferred_lot_id: l.preferred_lot_id
+    }
+  end
+
+  # L6: one brew-day line per salt (mash + lauter + kettle oz), in its products' unit.
+  defp salt_line(%Salt{} = s, name, i, products) do
+    unit =
+      products
+      |> Map.values()
+      |> Enum.find_value("lb", &(&1.ingredient_id == s.ingredient_id && &1.unit))
+
+    oz = s.mash_oz |> Decimal.add(s.lauter_oz) |> Decimal.add(s.kettle_oz)
+
+    %{
+      # Negative ids: a salt isn't a recipe line.
+      id: -s.id,
+      section: "salt",
+      use: "mash",
+      day: nil,
+      position: 10_000 + i,
+      item: {:salt, s.ingredient_id},
+      item_name: name,
+      item_unit: unit,
+      type_key: "water_salts",
+      amount: if(Decimal.gt?(oz, 0), do: convert(oz, "oz", unit)),
+      unit_mismatch: false,
+      preferred_lot_id: nil
+    }
+  end
+
+  defp items(resolved, products, fallback) do
+    for {_vid, {lines, _}} <- resolved, l <- lines, into: %{} do
+      fb =
+        case l.item do
+          {:product, pid} -> pid
+          other -> Map.get(fallback, other)
+        end
+
+      {l.item,
+       %{
+         name: l.item_name,
+         unit: l.item_unit,
+         type_key: l.type_key,
+         fallback_product_id: fb,
+         product_ids: product_ids(l.item, products)
+       }}
+    end
+  end
+
+  defp product_ids({:product, pid}, _products), do: [pid]
+
+  defp product_ids({:hop, iid, form}, products),
+    do: for({id, p} <- products, p.ingredient_id == iid and p.form == form, do: id) |> Enum.sort()
+
+  defp product_ids({:salt, iid}, products),
+    do: for({id, p} <- products, p.ingredient_id == iid, do: id) |> Enum.sort()
+
+  @doc """
+  §8.3: a product's ingredient type (the Ready to use keys): its category
+  key, except Other Consumables' children by name (`water_salts`,
+  `process_aids`; the old name Finings too). The product needs
+  `ingredient: [category: :parent]`.
+  """
+  def type_key(%Product{ingredient: %{category: %IngredientCategory{} = c}}) do
+    case RockcutApi.Ingredients.Catalog.key(c) do
+      "consumables" ->
+        case c.name |> String.trim() |> String.downcase() do
+          "water salts" -> "water_salts"
+          name when name in ["process aids", "finings"] -> "process_aids"
+          _ -> "consumables"
+        end
+
+      key ->
+        key
+    end
+  end
+
+  def type_key(_product), do: nil
+
+  ## Units
+
+  @g_per_lb Decimal.new("453.59237")
+  @ml_per_floz Decimal.new("29.5735295625")
+  @ml_per_gal Decimal.new("3785.411784")
+
+  @doc """
+  `amount` (a Decimal) from one unit to another of the same kind, as
+  Decimals (weights lb, oz, g, kg; volumes mL, L, fl oz, gal; each only to
+  itself). nil when they don't convert or `amount` is nil.
+  """
+  def convert(nil, _from, _to), do: nil
+  def convert(_amount, _from, nil), do: nil
+  def convert(%Decimal{} = amount, unit, unit), do: amount
+
+  def convert(%Decimal{} = amount, from, to) do
+    case {in_lb(from), in_lb(to), in_ml(from), in_ml(to)} do
+      {%Decimal{} = a, %Decimal{} = b, _, _} -> amount |> Decimal.mult(a) |> Decimal.div(b)
+      {_, _, %Decimal{} = a, %Decimal{} = b} -> amount |> Decimal.mult(a) |> Decimal.div(b)
+      _ -> nil
+    end
+  end
+
+  def convert(amount, from, to) when is_number(amount),
+    do: convert(Decimal.from_float(amount * 1.0), from, to)
+
+  defp in_lb("lb"), do: Decimal.new(1)
+  defp in_lb("oz"), do: Decimal.div(1, 16)
+  defp in_lb("g"), do: Decimal.div(1, @g_per_lb)
+  defp in_lb("kg"), do: Decimal.div(1000, @g_per_lb)
+  defp in_lb(_), do: nil
+
+  defp in_ml("mL"), do: Decimal.new(1)
+  defp in_ml("L"), do: Decimal.new(1000)
+  defp in_ml("fl oz"), do: @ml_per_floz
+  defp in_ml("gal"), do: @ml_per_gal
+  defp in_ml(_), do: nil
+
+  ## Auto amounts (§5.2: `Recipes.Calc`, once per version)
+
+  # %{line_id => Decimal}: the calculated amount of each auto line, in the
+  # line's unit. Only versions with an auto line are worked out; their
+  # grist and sugar specs as `CalcInput` takes them (the expected lot's,
+  # else the product's standard), from two queries for all of them.
+  defp auto_amounts(versions, by_version, products, lots) do
+    with_auto =
+      for {vid, ls} <- by_version, Enum.any?(ls, fn {l, _} -> l.auto end), do: vid
+
+    if with_auto == [] do
+      %{}
+    else
+      settings = CalcInput.settings(BrewerySettings.get())
+
+      spec_products =
+        for vid <- with_auto,
+            {l, _} <- by_version[vid],
+            l.product_id,
+            uniq: true,
+            do: l.product_id
+
+      {product_specs, lot_specs} = specs(spec_products, lots)
+
+      for vid <- with_auto, into: %{} do
+        lines =
+          Enum.map(by_version[vid], fn {l, _} ->
+            calc_line(l, products, lots, product_specs, lot_specs)
+          end)
+
+        version = versions[vid]
+
+        calc =
+          Calc.calculate(%{
+            version: Map.from_struct(version),
+            brand: brand(version.recipe.brand),
+            settings: settings,
+            lines: lines,
+            salts: []
+          })
+
+        {vid, calc.lines}
+      end
+      |> Enum.flat_map(fn {_vid, calc_lines} ->
+        for cl <- calc_lines, cl.auto_amount != nil, do: {cl.id, cl.auto_amount}
+      end)
+      |> Map.new()
+    end
+  end
+
+  defp brand(nil), do: %{}
+
+  defp brand(brand) do
+    brand
+    |> Map.take(
+      ~w(target_ibu target_abv target_srm attenuation_typical_pct knockout_temp_f whirlpool_min
+         hop_stand_min)a
+    )
+    |> Map.put(:category_knockout_temp_f, brand.category && brand.category.knockout_temp_f)
+    |> Map.put(:category_name, brand.category && brand.category.name)
+  end
+
+  # Calc's line map: the specs it needs for gravity (grist and sugar) and
+  # the aid's rate (process aids). Hop alpha isn't needed for amounts.
+  defp calc_line(%Line{} = l, products, lots, product_specs, lot_specs) do
+    base = Map.take(l, ~w(id section amount unit use minutes bittering auto pitch_rate form)a)
+    product = Map.get(products, l.product_id)
+
+    case l.section do
+      s when s in ["grist", "sugar"] and product != nil ->
+        lot = expected_lot(l.product_id, l.preferred_lot_id, lots)
+
+        spec = fn key ->
+          lot_value(lot_specs, lot, key) ||
+            Map.get(Map.get(product_specs, l.product_id, %{}), key)
+        end
+
+        fruit? = type_key(product) == "fruits"
+
+        Map.merge(base, %{
+          extract_fgdb: spec.("extract_fgdb"),
+          moisture_pct: spec.("moisture_pct"),
+          color_lovibond: spec.("color_lovibond"),
+          extract_pct: spec.("extract_fgdb"),
+          kind: if(s == "sugar", do: if(fruit?, do: "fruit", else: "sugar")),
+          brix: lot_value(lot_specs, lot, "brix") || typical(product_specs, l.product_id, "brix")
+        })
+
+      "process_aid" ->
+        Map.put(
+          base,
+          :aid,
+          CalcInput.aid(product && product.ingredient && product.ingredient.name)
+        )
+
+      _ ->
+        base
+    end
+  end
+
+  # As `CalcInput.product_lots/2`: the preferred lot while it has stock,
+  # else the oldest received with stock; expired lots never.
+  defp expected_lot(product_id, preferred, lots) do
+    stocked =
+      lots
+      |> Enum.filter(&(&1.product_id == product_id and &1.status != "expired"))
+      |> Enum.filter(fn lot ->
+        lot.on_hand
+        |> Map.values()
+        |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+        |> Decimal.gt?(0)
+      end)
+      |> Enum.sort_by(
+        &{if(&1.received_date, do: Date.to_gregorian_days(&1.received_date), else: 0), &1.id}
+      )
+
+    Enum.find(stocked, &(&1.id == preferred)) || List.first(stocked)
+  end
+
+  defp lot_value(_lot_specs, nil, _key), do: nil
+  defp lot_value(lot_specs, lot, key), do: lot_specs |> Map.get(lot.id, %{}) |> Map.get(key)
+
+  # %{product_id => %{key => value}} (product standards, `{low, high}` kept
+  # for ranges) and %{lot_id => %{key => value}}: two queries.
+  defp specs([], _lots), do: {%{}, %{}}
+
+  defp specs(product_ids, lots) do
+    product_rows =
+      Repo.all(
+        from(v in ProductFeatureValue,
+          join: t in assoc(v, :feature_type),
+          where: v.product_id in ^product_ids,
+          select: {v.product_id, t.key, v.value, v.value_high}
+        )
+      )
+
+    lot_ids = for lot <- lots, lot.product_id in product_ids, do: lot.id
+
+    lot_rows =
+      Repo.all(
+        from(v in LotFeatureValue,
+          join: t in assoc(v, :feature_type),
+          where: v.lot_id in ^lot_ids,
+          select: {v.lot_id, t.key, v.value}
+        )
+      )
+
+    products =
+      Enum.reduce(product_rows, %{}, fn {pid, key, low, high}, acc ->
+        Map.update(acc, pid, %{key => f(low), {:range, key} => {f(low), f(high)}}, fn m ->
+          m |> Map.put(key, f(low)) |> Map.put({:range, key}, {f(low), f(high)})
+        end)
+      end)
+
+    lots =
+      Enum.reduce(lot_rows, %{}, fn {lid, key, value}, acc ->
+        Map.update(acc, lid, %{key => f(value)}, &Map.put(&1, key, f(value)))
+      end)
+
+    {products, lots}
+  end
+
+  # A range's middle; one end when the other is blank (as `CalcInput`).
+  defp typical(product_specs, product_id, key) do
+    case product_specs |> Map.get(product_id, %{}) |> Map.get({:range, key}) do
+      {nil, nil} -> nil
+      {low, nil} -> low
+      {nil, high} -> high
+      {low, high} -> (low + high) / 2
+      nil -> nil
+    end
+  end
+
+  defp f(nil), do: nil
+  defp f(%Decimal{} = d), do: Decimal.to_float(d)
+end
