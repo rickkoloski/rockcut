@@ -110,3 +110,10 @@ export async function noSidewaysScroll(page: Page) {
   const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth])
   expect(widths[0]).toBeLessThanOrEqual(widths[1])
 }
+
+/** D67: Rename is on the version menu (⋮). */
+export async function openRename(page: Page) {
+  await page.getByTestId('recipe-version-menu').click()
+  await page.getByTestId('recipe-rename').click()
+  await expect(page.getByTestId('recipe-rename-bar')).toBeVisible()
+}

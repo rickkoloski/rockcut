@@ -21,7 +21,8 @@ async function publishAs(page: Page, kind: 'minor' | 'major', number: string) {
   await expect(page.getByTestId(`recipe-publish-${kind}`)).toHaveText(`${kind === 'minor' ? 'Minor' : 'Major'} ${number}`)
   await page.getByTestId(`recipe-publish-${kind}`).click()
   await expect(bar).toHaveCount(0)
-  await expect(label(page)).toHaveText(`Version ${number}`)
+  // D67 §9.2: a named draft keeps its name ("Version 1.1 · Citra short").
+  await expect(label(page)).toHaveText(new RegExp(`^Version ${number.replace('.', '\\.')}( · .+)?$`))
 }
 
 async function newDraft(page: Page, name: string, defaultName?: string) {
@@ -79,7 +80,7 @@ test('a draft copied from a draft has its lines; two drafts can’t share a name
   await page.getByTestId('recipe-new-draft').click()
   await page.getByTestId('recipe-new-draft-name').fill('from 1.0')
   await page.getByTestId('recipe-new-draft-make').click()
-  await expect(page.getByTestId('recipe-bar-error')).toHaveText('This recipe already has a draft with that name')
+  await expect(page.getByTestId('recipe-bar-error')).toHaveText('This recipe already has a version with that name')
 })
 
 test('version 1.0 opens read-only and offers Show Brew Log; a draft shows its name', { tag: '@smoke' }, async ({ page }) => {

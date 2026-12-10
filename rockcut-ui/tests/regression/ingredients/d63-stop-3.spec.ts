@@ -11,6 +11,8 @@ import { apiAs, expectNoSidewaysScroll, expectPhoneDialogClosed, setQuantityDisp
 const API = '/api/brewery_settings'
 const START: Record<string, string> = {
   boil_temp_f: '202', ibu_equation: 'modified_tinseth', ibu_tolerance: '2', pellet_factor: '1.1',
+  // D67 §9.1
+  first_wort_factor: '1.1',
   hop_stand_temp_f: '170', hop_stand_cooling_min: '15', hop_stand_whirl_min: '20', hop_stand_rest_min: '20',
   whirlpool_whirl_min: '20', whirlpool_rest_min: '20', evaporation_bbl_per_hr: '0.23', kettle_loss_bbl: '0.21', fermenter_loss_bbl: '0.5',
   whirlfloc_tablets_per_bbl: '2', clarity_ferm_ml_per_plato_bbl: '1.3333', zinc_g_per_bbl: '0.09375', pitch_rate: '1.5',
@@ -47,6 +49,7 @@ const as = async (browser: Browser, persona: PersonaKey) => (await browser.newCo
 async function expectEveryValue(page: Page) {
   const shown: Record<string, string> = {
     boil_temp_f: '202 °F', ibu_equation: 'Modified Tinseth', ibu_tolerance: '2 IBU', pellet_factor: '1.1',
+    first_wort_factor: '1.1',
     hop_stand_temp_f: '170 °F', hop_stand_cooling_min: '15 min', hop_stand_whirl_min: '20 min', hop_stand_rest_min: '20 min',
     whirlpool_whirl_min: '20 min', whirlpool_rest_min: '20 min', evaporation_bbl_per_hr: '0.23 bbl/hr', kettle_loss_bbl: '0.21 bbl', fermenter_loss_bbl: '0.5 bbl',
     whirlfloc_tablets_per_bbl: '2 tablets/bbl', clarity_ferm_ml_per_plato_bbl: '1.3333 mL/°P/bbl', zinc_g_per_bbl: '0.75 g per 8 bbl', pitch_rate: '1.5 M cells/mL/°P',

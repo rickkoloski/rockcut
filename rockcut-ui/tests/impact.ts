@@ -793,6 +793,14 @@ export const SHARED_STATE: SharedState[] = [
     source: 'D68 Stop 3',
   },
   {
+    spec: `${T}/recipes/d67-additions.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: 'the First Wort factor (Brewery settings)',
+    restore: 'the factor test registers setFactor(1.1) in afterEach before its change',
+    source: 'D67 Stop 1',
+  },
+  {
     spec: `${T}/ingredients/d63-stop-3.spec.ts`,
     outcome: 'b',
     dependsOn: 'shared data',
