@@ -122,7 +122,7 @@ defmodule RockcutApi.Recipes.Import do
   |---|---|---|---|
   | grist | `maker` + `product` | lb | `lot` |
   | sugar | `maker` + `product` | lb | `use` (kettle, flame_out, whirlpool, fermenter), `minutes`, `day` |
-  | hop_brew_day | `hop` + `form` | lb | `use` (boil, whirlpool, hop_stand), `minutes`, `bittering`, `lot` |
+  | hop_brew_day | `hop` + `form` | lb | `use` (first_wort, boil, whirlpool, hop_stand), `minutes`, `bittering`, `lot` |
   | hop_dry | `hop` + `form` | lb | `day`, `note`, `lot` |
   | process_aid | `maker` + `product` | the product's unit (g, mL, each…) | `use` (mash, kettle, whirlpool, fermenter), `minutes`, `day` |
   | spice | `maker` + `product` | the product's unit (oz, g…) | `use` (mash, kettle, flame_out, whirlpool, fermenter), `minutes`, `day` |

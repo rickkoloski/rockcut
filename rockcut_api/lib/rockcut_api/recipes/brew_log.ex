@@ -95,14 +95,15 @@ defmodule RockcutApi.Recipes.BrewLog do
   defp other_recipe(%Version{recipe_id: id}, _v), do: RockcutApi.Recipes.recipe_name(id)
 
   defp header(v, c, brand, turn) do
-    based_on = v.status == "draft" && v.based_on && Version.label(v.based_on)
+    based_on = v.status == "draft" && v.based_on && Version.display_label(v.based_on)
     # Gap 15: a draft copied from a draft names that draft and its published base.
     from_draft = based_on && v.based_on.status == "draft"
     published = from_draft && RockcutApi.Recipes.based_on_published(v)
 
     %{
       recipe: v.recipe.name,
-      version: Version.label(v),
+      # D67 §9.2: "1.2 · Citra short".
+      version: Version.display_label(v),
       draft: v.status == "draft",
       based_on: based_on || nil,
       based_on_draft: !!from_draft,
@@ -162,8 +163,16 @@ defmodule RockcutApi.Recipes.BrewLog do
   defp addition_when(%{use: "fermenter", day: d}) when not is_nil(d), do: "Day #{d}"
   defp addition_when(%{use: "fermenter"}), do: "Fermenter"
 
+  # D67 §9.1: First Wort rows first, before the boil additions.
   defp hops(lines) do
-    for {l, input, out} <- lines, l.section in ["hop_brew_day", "hop_dry"] do
+    {first_wort, rest} =
+      lines
+      |> Enum.filter(fn {l, _, _} -> l.section in ["hop_brew_day", "hop_dry"] end)
+      |> Enum.split_with(fn {l, _, _} ->
+        l.section == "hop_brew_day" and l.use == "first_wort"
+      end)
+
+    for {l, input, out} <- first_wort ++ rest do
       %{
         lot: hop_lot(input),
         hop: "#{l.ingredient && l.ingredient.name} #{l.form}",
@@ -176,6 +185,7 @@ defmodule RockcutApi.Recipes.BrewLog do
   defp hop_when(%{section: "hop_dry", day: d}) when not is_nil(d), do: "DH day #{d}"
   defp hop_when(%{section: "hop_dry"}), do: "DH"
   # Stop 4 fix 2: no minutes yet is a blank When; a real 0 prints "0 min".
+  defp hop_when(%{use: "first_wort"}), do: "First Wort (in the kettle during lauter)"
   defp hop_when(%{use: "boil", minutes: nil}), do: nil
   defp hop_when(%{use: "boil", minutes: m}), do: "#{plain(num(m), 1)} min"
   defp hop_when(%{use: "whirlpool"}), do: "Whirlpool"
@@ -208,6 +218,7 @@ defmodule RockcutApi.Recipes.BrewLog do
     # Stop 4 fix 1: the values the editor and Calc use, never the kept
     # step's whirl + rest sum: the whirl minutes (the hop stand's with a
     # hop stand) and the rest in effect (version → brand → settings).
+    # D67 §9.1: a First Wort hop goes in the kettle as the lauter starts.
     [
       time("Mash-in"),
       reading("Strike temp / pH", nil, true)
@@ -219,8 +230,9 @@ defmodule RockcutApi.Recipes.BrewLog do
           if(i > 0, do: [reading("Rest pH")], else: [])
       end) ++
       if(vorlauf, do: [time("Vorlauf", minutes(vorlauf.minutes))], else: []) ++
+      [time("Lauter start")] ++
+      at.(["first_wort"]) ++
       [
-        time("Lauter start"),
         reading("Mash temp", last_rest && temp(last_rest.temp_f)),
         reading("First gravity / pH", nil, true),
         time("Lauter end", lauter && minutes(lauter.minutes)),
