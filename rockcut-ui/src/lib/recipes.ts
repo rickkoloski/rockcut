@@ -25,6 +25,8 @@ export interface RecipeListItem {
   position: number
   brand: { id: number; name: string }
   in_use: Ref | null
+  /** D67 §4.2: published versions, newest first (the batch dialogs' Recipe picker). */
+  published?: { id: number; label: string; display_label: string; target_yield_bbl: number | null }[]
   drafts: number
   last_changed_at: string
 }
@@ -321,8 +323,27 @@ export const draftCalls = {
   salts: (id: number, salts: Record<string, unknown>[]) => write('put', `${versionPath(id)}/salts`, { salts }),
 }
 
-export async function publish(id: number, kind: 'minor' | 'major', lockVersion: number): Promise<Version> {
-  return (await api.post<{ data: Version }>(`${versionPath(id)}/publish`, { kind, lock_version: lockVersion })).data.data
+/** D67 §4.3: an unbrewed batch on an earlier version of the recipe just published. */
+export interface MoveCandidate {
+  batch_id: number
+  /** "P2", "X1" */
+  label: string
+  brand: string | null
+  brew_on: string | null
+  /** The version it's on now ("1.0"). */
+  version_label: string
+  pencilled: boolean
+}
+
+/** Publish a draft; D67 §4.3: also the batches it may move (`move_batches`). */
+export async function publish(id: number, kind: 'minor' | 'major', lockVersion: number): Promise<{ version: Version; moveBatches: MoveCandidate[] }> {
+  const body = (await api.post<{ data: Version; move_batches?: MoveCandidate[] }>(`${versionPath(id)}/publish`, { kind, lock_version: lockVersion })).data
+  return { version: body.data, moveBatches: body.move_batches ?? [] }
+}
+
+/** D67 §4.3: move the ticked batches to version `id`; the ids moved. */
+export async function moveBatches(id: number, batchIds: number[]): Promise<number[]> {
+  return (await api.post<{ data: { moved: number[] } }>(`${versionPath(id)}/move_batches`, { batch_ids: batchIds })).data.data.moved
 }
 
 export async function newDraft(fromId: number, name: string): Promise<Version> {

@@ -30,6 +30,7 @@ import {
   type DraftCall,
   type Equation,
   type Line,
+  type MoveCandidate,
   type Recipe,
   type Section,
   type Step,
@@ -44,6 +45,7 @@ import TopBar from './TopBar'
 import WaterSection from './WaterSection'
 import { lineLabel, sectionColumns, sectionSummary, shownName } from './sectionColumns'
 import useRecipeCatalog from './useRecipeCatalog'
+import MoveBatchesDialog from './MoveBatchesDialog'
 
 // D68 §6 (Stop 3): the recipe editor. `/recipes/:id` opens the version in
 // use (the latest published; a never-published recipe: its draft),
@@ -115,6 +117,9 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
   const [equation, setEquation] = useState<Equation>(initial.calc.ibu.equation)
   const [folded, setFolded] = useState<Record<string, boolean>>({})
   const [bar, setBar] = useState<null | 'publish' | 'new' | 'discard' | 'rename' | 'retire'>(null)
+  // D67 §4.3: Move batches to x.y? after a publish that returned batches.
+  const [moving, setMoving] = useState<{ id: number; label: string; batches: MoveCandidate[] } | null>(null)
+  const [moved, setMoved] = useState<string | null>(null)
   const [draftName, setDraftName] = useState('')
   const [barError, setBarError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -595,10 +600,12 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
                 disabled={busy || pending}
                 onClick={() =>
                   runBar(async () => {
-                    const v = await publish(draft.id, kind, draftRef.current.lock_version)
+                    const { version: v, moveBatches } = await publish(draft.id, kind, draftRef.current.lock_version)
                     await refresh()
                     await qc.invalidateQueries({ queryKey: ['recipe_version', v.id] })
                     setDraft(v)
+                    // D67 §4.3: unbrewed batches on an earlier version: offer to move them.
+                    if (moveBatches.length) setMoving({ id: v.id, label: v.label, batches: moveBatches })
                   })
                 }
                 data-testid={`recipe-publish-${kind}`}
@@ -713,6 +720,22 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
           </Alert>
         )}
       </Paper>
+
+      {moving && (
+        <MoveBatchesDialog
+          versionId={moving.id}
+          versionLabel={moving.label}
+          batches={moving.batches}
+          onClose={(moved) => {
+            setMoving(null)
+            if (moved) {
+              setMoved(`${moved} ${moved === 1 ? 'batch' : 'batches'} moved to ${moving.label}.`)
+              void qc.invalidateQueries({ queryKey: ['production'] })
+            }
+          }}
+        />
+      )}
+      <Snackbar open={!!moved} autoHideDuration={5000} onClose={() => setMoved(null)} message={moved} data-testid="move-batches-done" />
 
       <ConfirmDialog
         open={confirmDelete}

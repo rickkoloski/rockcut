@@ -13,6 +13,8 @@ import { useApiQuery } from '../../hooks/useApiQuery';
 import { useApiCreate, useApiUpdate } from '../../hooks/useApiMutation';
 import FormDialog from '../../components/FormDialog';
 import parseApiError from '../../lib/parseApiError';
+import RecipeFields, { RecipeReadOnly } from '../production/Gantt/RecipeFields';
+import { choiceOf, recipePayload, type RecipeChoice } from '../production/Gantt/recipeChoice';
 
 interface BatchFormDialogProps {
   open: boolean;
@@ -39,10 +41,14 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
   const [tastingNotes, setTastingNotes] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // D67 §4.2: a planned batch's recipe (a new brand starts over at its default).
+  const [recipe, setRecipe] = useState<RecipeChoice | null>(null);
+  const recipeEditable = !!batch?.recipe_editable;
 
   useEffect(() => {
     if (open) {
       setError(null);
+      setRecipe(batch ? choiceOf({ recipe_version_id: batch.recipe_version_id ?? null, turns: batch.turns ?? null, day_one_turns: batch.day_one_turns ?? null }) : null);
       setBrandId(batch?.brand_id ?? '');
       setBatchNumber(batch?.batch_number ?? '');
       setStatus(batch?.status ?? 'planned');
@@ -96,6 +102,7 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
         rating: rating ? Number(rating) : null,
         tasting_notes: tastingNotes || null,
         notes: notes || null,
+        ...(recipeEditable && recipe ? recipePayload(recipe, !!batch?.brew_two_days) : {}),
       };
 
       if (batch) {
@@ -125,7 +132,10 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
         <Select
           value={brandId}
           label="Brand"
-          onChange={(e) => setBrandId(e.target.value as number)}
+          onChange={(e) => {
+            setBrandId(e.target.value as number);
+            setRecipe(null);
+          }}
         >
           {brands.map((b) => (
             <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>
@@ -151,6 +161,40 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
           onChange={(e) => setBatchNumber(e.target.value)}
           slotProps={{ htmlInput: { 'data-testid': 'batch-form-number' } }}
         />
+      )}
+      {batch && recipeEditable && (
+        <Box sx={{ mt: 1, mb: 1 }}>
+          <RecipeFields
+            brandId={brandId}
+            volume={batch.volume_bbl ?? null}
+            twoDays={!!batch.brew_two_days}
+            value={recipe}
+            onChange={setRecipe}
+            testId="batch-form"
+          />
+        </Box>
+      )}
+      {batch && !recipeEditable && batch.recipe_editable === false && (
+        <Box sx={{ mt: 1, mb: 1 }}>
+          <RecipeReadOnly
+            batch={{
+              recipe_version_id: batch.recipe_version_id ?? null,
+              recipe_id: batch.recipe_id ?? null,
+              recipe_name: batch.recipe_name ?? null,
+              recipe_version_label: batch.recipe_version_label ?? null,
+              recipe_label: batch.recipe_label ?? null,
+              target_yield_bbl: batch.target_yield_bbl ?? null,
+              turns: batch.turns ?? null,
+              day_one_turns: batch.day_one_turns ?? null,
+              turns_by_day: batch.turns_by_day ?? null,
+              recipe_from_parent: !!batch.recipe_from_parent,
+              share: batch.share ?? null,
+              recipe_editable: false,
+              brew_two_days: !!batch.brew_two_days,
+            }}
+            testId="batch-form"
+          />
+        </Box>
       )}
       <FormControl fullWidth margin="dense">
         <InputLabel>Status</InputLabel>

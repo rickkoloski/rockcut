@@ -9,6 +9,8 @@ import type { Brand } from '../../../lib/types'
 import TankSelect from './TankSelect'
 import { useFlows } from './flowsContext'
 import { useRefusal } from '../../../hooks/useRefusal'
+import RecipeFields from './RecipeFields'
+import { recipePayload, type RecipeChoice } from './recipeChoice'
 
 interface Props {
   tanks: Tank[]
@@ -22,7 +24,8 @@ interface Props {
  * D47 §3.5 Plan batch: brand, template, brew day, volume, "Brew over two
  * days", the first tank and a "Transfer to" tank for each later one (any may
  * be Unassigned). The new batch gets a P-number. D49 §3.12b: or Pencil in
- * (an X-number; not committed yet).
+ * (an X-number; not committed yet). D67 §4.2: the Recipe, Turns and, over
+ * two days, the turns by day (`RecipeFields`).
  */
 export default function PlanBatchDialog({ tanks, initialTankId = null, initialDay, onClose }: Props) {
   const flows = useFlows()
@@ -35,6 +38,8 @@ export default function PlanBatchDialog({ tanks, initialTankId = null, initialDa
   const [volume, setVolume] = useState('')
   const [twoDays, setTwoDays] = useState(false)
   const [pencilled, setPencilled] = useState(false)
+  // D67 §4.2: null until the brand's default is in (a new brand starts over).
+  const [recipe, setRecipe] = useState<RecipeChoice | null>(null)
   const [tankIds, setTankIds] = useState<(number | null)[]>([initialTankId])
   const [errors, setErrors] = useState<Record<string, string>>({})
   // A refusal clears when anything picked changes (DEV QA R2).
@@ -72,6 +77,7 @@ export default function PlanBatchDialog({ tanks, initialTankId = null, initialDa
           brew_two_days: twoDays,
           tank_ids: Array.from({ length: vessels }, (_, k) => tankIds[k] ?? null),
           pencilled,
+          ...(recipe ? recipePayload(recipe, twoDays) : {}),
         }),
       (d) => `${d.batches[0]?.label ?? 'The batch'} ${pencilled ? 'pencilled in' : 'planned'}.`,
     )
@@ -100,7 +106,10 @@ export default function PlanBatchDialog({ tanks, initialTankId = null, initialDa
         select
         label="Brand"
         value={brandId}
-        onChange={(e) => setBrandId(Number(e.target.value))}
+        onChange={(e) => {
+          setBrandId(Number(e.target.value))
+          setRecipe(null)
+        }}
         error={!!errors.brand_id}
         helperText={errors.brand_id}
         slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'plan-brand' } as object } }}
@@ -149,6 +158,7 @@ export default function PlanBatchDialog({ tanks, initialTankId = null, initialDa
         control={<Switch checked={twoDays} onChange={(e) => setTwoDays(e.target.checked)} slotProps={{ input: { 'data-testid': 'plan-two-days' } as object }} />}
         label="Brew over two days"
       />
+      <RecipeFields brandId={brandId} volume={Number(volume) > 0 ? Number(volume) : null} twoDays={twoDays} value={recipe} onChange={setRecipe} testId="plan" />
       {Array.from({ length: vessels }, (_, k) => (
         <TankSelect
           key={k}

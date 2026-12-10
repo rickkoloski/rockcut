@@ -29,6 +29,7 @@ import { dayN } from './scheduleText'
 import { stepResultText } from '../../../lib/testResults'
 import { useFlows } from './flowsContext'
 import DateField from '../DateField'
+import { BatchHistory, BatchRecipeSection } from './BatchRecipeSection'
 
 interface Props {
   batch: SchedBatch
@@ -409,6 +410,8 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             />
           ))}
         </Box>
+        {/* D67 §4.2: the recipe it will brew; keyed by the saved values so a change from the server starts it afresh. */}
+        <BatchRecipeSection key={`${batch.brand_id}-${batch.recipe_version_id}-${batch.turns}-${batch.day_one_turns}`} batch={batch} run={run} />
         {myFlags.length > 0 && (
           <Box ref={flagsRef} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid="batch-flags">
             <Typography variant="subtitle2">Flags</Typography>
@@ -461,6 +464,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             />
           ))}
         </Box>
+        <BatchHistory batch={batch} />
       </DialogContent>
       <DialogActions>
         {/* Not while split, and never a part on its own: Undo split first (QA M2, minor 8). */}

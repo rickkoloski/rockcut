@@ -586,7 +586,8 @@ export interface OrderTotals {
   total: OrderTotalsSum
 }
 
-export interface Batch {
+/** D67 §4: the old batch page's batch carries its recipe too. */
+export interface Batch extends Partial<import('./batchRecipe').BatchRecipeFields> {
   id: number
   brand_id: number
   brand: Brand | null
@@ -610,6 +611,9 @@ export interface Batch {
   tasting_notes: string | null
   notes: string | null
   brew_turns: BrewTurn[] | null
+  /** D67 §4: the volume beside the turns, and whether it's brewed over two days. */
+  volume_bbl?: number | null
+  brew_two_days?: boolean
   inserted_at: string
   updated_at: string
 }

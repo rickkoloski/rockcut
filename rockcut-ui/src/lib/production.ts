@@ -2,6 +2,7 @@
 // types, process templates (spec §3.2–§3.4). Types, API paths, error text,
 // the phase palette and the template preview's model.
 
+import type { BatchRecipeFields } from './batchRecipe'
 import { contrastText } from './colors'
 import type { TestResult } from './types'
 
@@ -201,7 +202,8 @@ export interface SchedLink {
   default_answer: Answer
 }
 
-export interface SchedBatch {
+/** D67 §4: a scheduled batch carries its recipe (`BatchRecipeFields`). */
+export interface SchedBatch extends BatchRecipeFields {
   id: number
   brand_id: number
   brand_name: string | null
