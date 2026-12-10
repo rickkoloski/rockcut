@@ -2,7 +2,7 @@
 
 **Spec:** `docs/current_work/specs/d67_planned_need_spec.md`
 **Plan:** `docs/current_work/planning/d67_planned_need_plan.md`
-**Completed:** in progress (Stops 0, 1 and 2 done 2026-12-09; Stops 3 and 4 done 2026-12-10)
+**Completed:** in progress (Stops 0, 1 and 2 done 2026-12-09; Stops 3, 4 and 5 done 2026-12-10)
 
 **Fallback point:** tag `pre-d67-2026-12-09` → `c89ad642a9e186f25030638bb5e87a094c0a84b7`.
 **DEV snapshot:** _(added before the first DEV deploy)_
@@ -65,6 +65,14 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-10 14:5x | local | work tree | 4, `--repeat-each=2` | `production` `--no-deps`: `d67-batch-recipe.spec.ts` | 12 | 6 | 0 | 2 `fixme` | 1.0 | 0 | — | Lead's item 2, first try: one hardened `pick` for every Select (focus the option, Enter, the menu closes, the select shows the option's text). The brand picks passed; the 3 Plan tests failed at the **tank** pick (`plan-tank-0`, a different picker whose option text isn't what the select shows). |
 | 2026-12-10 15:0x | local | work tree | 4, `--repeat-each=2` | same | 18 | 0 | 0 | 2 `fixme` | 0.8 | 0 | — | `pick` back to the plain click; `pickBrand` (focus + Enter, the menu closed, the select shows the brand's name, retried in `toPass`) for the 4 brand picks (Plan × 3 tests, the batch dialog × 2 picks). |
 | 2026-12-10 15:0x | local | same | 4, `--repeat-each=2` | `production` `--no-deps`: `d67-batch-recipe.spec.ts` `-g` the 4 brand-picking tests | 8 | 0 | 0 | 0 | 0.5 | 0 | — | With the Brand menu at **130 brands** (45 throwaway `[TEST-TEMP] D67 pad` brands without recipes made by a scratch spec first, deleted after; the scratch spec never committed). |
+| 2026-12-10 15:1x | local | `14aeedf` + specs | 4 | `production` `--no-deps`: `d67-fixes.spec.ts` | 4 | 1 | 0 | 0 | 0.3 | 0 | — | Stop 5, first run of the new spec. The 1: "Pick another recipe" passed its steps, then `cleanupIngredients` (afterEach) got `socket hang up` from the API; `/api/health` ok right after. Not seen again (below); likely the dev server reloading code. |
+| 2026-12-10 15:1x | local | same | 4, `--repeat-each=2` | same | 10 | 0 | 0 | 0 | 0.5 | 0 | — | Stop 5: the five tests twice at once (D71 copies). |
+| 2026-12-10 15:2x | local | same | 4, `--repeat-each=2` | `production` `--no-deps`: `d67-planned-need.spec.ts`, `d67-batch-recipe.spec.ts` `-g` the two former Stop 5 `fixme`s | 4 | 0 | 0 | 0 | 0.2 | 0 | — | The shortage flag and the volume mismatch flag (fix buttons, sign-off reopening). |
+| 2026-12-10 15:2x | local | same | 4 | `production` `--no-deps`: both files whole | 15 | 0 | 0 | 0 | 0.7 | 0 | — | No `fixme` left in either. |
+| 2026-12-10 15:2x | local | same | 1 | `ingredients` `--no-deps`: `d67-locations.spec.ts` | 12 | 1 | 0 | 0 | 0.8 | 0 | — | RF1 read the amount at `move-quantity` (it's `move-quantity-lb` in lb mode). Fixed. |
+| 2026-12-10 15:3x | local | same | 1, `--repeat-each=2` | `ingredients` `--no-deps`: `d67-locations.spec.ts` `-g "Stop 5"` (RF1–RF3) | 6 | 0 | 0 | 0 | 0.3 | 0 | — | Ready to use put back after each (read before, PUT after). |
+| 2026-12-10 15:3x | local | `94f0cbb` | — | `pnpm e2e --changed b95cdb9..HEAD --dry-run` (lists only) | — | — | — | — | — | — | — | Stop 5. **Full suite** (6 reasons: shared `lib/plannedNeed.ts`, `lib/production.ts`, `lib/types.ts`, `json_helpers.ex`, `router.ex`, the migration). 14 entries, the new `need-flags-read-ready-to-use` and `fix-buttons-open-ingredient-dialogs` among them; self-check clean. Stages: production 240, chromium 237, brewery-board 230, ingredients 280, recipes 77. |
+| 2026-12-10 15:4x | local | `94f0cbb` | ExUnit | full `mix test` | 3,521 | 1 | 0 | 0 (1 excluded, `:workbook`) | 3.8 | 0 | — | Stop 5. The 1: `AuthzBoundaryTest` read the flags' `&1.kind == :brew_day` (a need entry's kind) as a role check; marked `# authz-boundary: data invariant` (`c2a4ae8`); that file and `need_flags_test` then 20 passed. +25 on Stop 4's 3,497 (1 migration, 18 `need_flags_test`, 6 `d67_fixes_api_test`). |
 
 ---
 
@@ -126,6 +134,31 @@ on Stop 0's local medians, **8.9 ms** first and **8.3 ms** changed. Counts only 
   the product read, the use lists, To order and Totals each run it once). The heavier copy shows how it
   grows with planned batches × lines (about 6 ms for 22 batches); the pre-Stop 4 read itself is already 9.4–9.6 ms
   there. The copies and the scratch build were deleted after.
+
+**Stop 5 (the three flags in the read).** The same in-process method (a scratchpad script: `Schedule.load/3`,
+the JSON and Jason as the controller runs them, `ReadTiming` parts; 15 runs a case, medians; the worst of
+"first" is the cold first call) on two copies of the dev DB (`.backup`, the Stop 5 migration in), deleted
+after. **A** = reseeded (`Seeds.Synthetic.setup/0` on the copy). **B** = A + the 19 workbook recipes
+imported (19 versions, 268 lines; the reseeded copy has none of the 4 templates the file's brands name, so
+4 were added on the copy as duplicates of a seeded one, named so), `attach_recipes(dry_run: false)`, then
+the 3 planned roots put on imported versions. Counts only. Budget: **8.9 / 8.3 ms**.
+
+| Where | Data | Case | Median (passes) | Worst | `need` | `on_order` | `Flags.compute` | Queries (Stop 4 → 5) | Need flags | SHA |
+|---|---|---|---|---|---|---|---|---|---|---|
+| local copy A | 12 batches, 3 planned roots with a recipe, 152 steps, 25 need entries | first | **7.3** (7.4, 9.5, 7.3, 7.2) | 68–73 | 1.7–2.0 | 0.05–0.08 | 0.20–0.27 | 48 → 53 | 10 short, 3 volume | `2ec6ca1` |
+| local copy A | same | changed | **6.4** (6.5, 6.8, 6.4, 6.4) | 8.2–8.6 | 1.6–1.7 | 0.06 | 0.13 | 48 → 53 | same | `2ec6ca1` |
+| local copy B | A + the 19 recipes (53 need entries) | first | **8.4** (8.4, 8.4) | 74–76 | 1.9–2.0 | 0.08 | 0.26–0.31 | 48 → 53 | 37 short, 3 volume | `2ec6ca1` |
+| local copy B | same | changed | **7.7** (7.8, 7.7) | 9.1–9.5 | 2.1 | 0.08 | 0.34–0.36 | 48 → 53 | same | `2ec6ca1` |
+
+- **Within budget** on both, no memo or cache: B is 8.4 / 7.7 against 8.9 / 8.3 (Stop 4's B: 7.8 / 7.0, so
+  Stop 5 adds about 0.6–0.7 ms there). A's 9.5 was one pass of four; the same code read 7.2–7.4 in the
+  other three. No not-ready flag on either copy today (none of their brew days is inside a lead time).
+- **+5 queries a read:** `batch_substitutions` (1, inside `NeedInput`, always), `Locations.readiness/0` (3:
+  active locations, readiness rows, lead times) and `Reorder.on_order/1` over the short items' products (1;
+  none when nothing is short). `NeedInput`'s count is still flat with the batches (2 vs 12: 14 each,
+  `need_input_test`).
+- **Headroom is small on B (0.5 ms first).** If D66/D69 add more to the read, the cheapest next step is
+  `readiness/0` in one query (or read with the locations `positions/0` already reads: 1 query less).
 
 **Before / after:** no change to the read: nothing dominates locally (35 queries a request whatever the
 range, none per batch or per step; `Flags.compute` 0.1 ms). The only change is the timing itself.
@@ -692,6 +725,160 @@ Commits: `6b2276d` `Planning.Need` and `NeedInput` (pure module first, its ExUni
 - **Budget watch:** the heavier copy shows need growing with planned batches × lines (about 6 ms at 22
   batches); Stop 5 adds readiness (3 queries) and the flags' passes over `entries`.
 
+## Stop 5 (flags, fix buttons, and grain substitutes)
+
+Commits: `6709872` (migration, alone), `2ec6ca1` (flags, substitutions, fix-button APIs), `14aeedf` (fix
+buttons, product-page Substitutes, Remove substitute), `94f0cbb` (Playwright, `impact.ts`), `c2a4ae8`
+(Authz boundary marker), and this record.
+
+### Item 1: the migration — `6709872` (test in the same commit)
+
+`20261210130001_d67_substitutes`: `product_substitutes` (product, substitute, position; CHECK no self,
+unique pair, one-way) and `batch_substitutions` (batch, recipe line, product, amount per turn in the line's
+unit, CHECK > 0, unique per batch and line). **Deletes** (lead accepted): a product in a list, either side →
+its list rows go (CASCADE); a batch → its substitutions go (CASCADE); a recipe line → its substitutions go
+(CASCADE; a batch's version can't be deleted, so only unused versions); a product a batch uses as its
+substitute → refused (RESTRICT; `Products.delete/1` answers first: "… is the substitute on Enos Pils P3.
+Remove it there first."). "Grain only" is in the code (it crosses tables). A batch's recipe or version
+change removes its substitutions with a History line ("Substitutes removed with the recipe change: A → B"),
+in `Batches.update/3`'s recipe path (a brand change too) and in Publish → Move batches. Reversible
+(`d67_substitutes_test`: constraints, the four delete rules, down and up).
+
+### Item 2: the three flags (`production/flags.ex`)
+
+`Flags.compute/2` reads `world.need` (now from `Planning.need(readiness: true)`) and `world.on_order`; no
+queries in `Flags`. Each new flag carries `fix` (what its buttons need). Muting is the existing `mute/2`,
+with the pencilled set taken from the parts **and** need's batches (a pencilled batch out of range).
+
+- **`ingredient_short`**: per batch and item (product; hop variety + form; salt) over its counted (or
+  pencilled, muted) entries with `short` > 0. Day = the first day short; amount = the item's shortfall that
+  batch, at the unit's places. Text "P3 Enos Pils: Galaxy T90 Pellet short 0.75 lb on Mar 3 (2 packs on
+  order)", the on-order part only when packs are on open orders of the item's products (L7: in the text
+  only, not the signature). Key `ingredient_short:<batch>:<p12 | h5:T90 Pellet | s7>`. Signature: item, short,
+  day. A grain with no stock is short like anything else (there's no "stock through standard specs" case in
+  need: specs never stand in for quantity).
+- **`not_ready_to_use`**: per batch, type and use day, from use day − the type's lead time through the use
+  day (Colorado's today, as the read's), while any draw of that day's entries is in a location not ticked
+  for the type. Per lot and location, at the unit's places; those rounding to 0 left out. Text "P3 Enos
+  Pils: brew day Mar 10 — 4 lb Citra T90 Pellet in the Warehouse, not ready to use (lot 2025-14)" (several:
+  each with its lot, then ", not ready to use"; "on site" for On-site). Day words: brew day, dry hop day,
+  fermenter addition day. Signature: type, day, `lot:location:amount` each. `fix.moves`: lot, from, to (the
+  first location ticked for the type, by position), amount.
+- **`volume_mismatch`**: a planned root batch with a recipe whose volume ≠ turns × target yield at 2 places.
+  Text "P3 Enos Pils: batch is 15 bbl, 2 turns × 7 bbl = 14 bbl". Signature: volume, turns, yield.
+- Titles are "#41 Enos Pils" / "P3 Enos Pils" / "X1 …" (spec §6.1's order; the older flags keep "Enos Pils
+  #41"). `NeedInput` now gives each batch its `number` and `brand`.
+- `need_flags_test` (18): each rule, text and signature; two reads give the same keys and signatures;
+  sign-off holds, and reopens on a change; pencilled muted for all three; the lead-time window (before,
+  first day, use day, after; lead 8 brings the dry hop day); grain ready from the Warehouse, hops not;
+  unticking grain; a new location unticked, then ticked; stock split across two locations with only the part
+  not ready named; on order in the text, the signature unchanged; equal at 2 places (14.004) no flag.
+
+### Item 3: fix buttons (`FlagFixes.tsx`, on every flag row: the Flags list and the batch dialog)
+
+Not on a muted or signed-off flag. "Open the batch at Recipe / Turns" comes from the Gantt page
+(`flagFixContext.ts`); the rest are self-contained.
+
+- **Add to an order** (not on the device: the button isn't there and `GET /api/ingredient_reorder/target`
+  is a people-only route, 403): the target is the reorder offer (D61's picked, else the latest order's,
+  else the first active), ⌈short ÷ pack size⌉ packs (at least 1), and the supplier's open order when it has
+  exactly one (L8); it opens `OrderDialog` on that order with the packs added to the line on that offer (or
+  a new line), else a new order. Saving refetches the schedule: the flag says "(3 packs on order)";
+  receiving clears it.
+- **Use a substitute** (grain only): the product's substitutes with their stock in every location; an
+  amount per turn (blank = the line's, L10). `POST /api/production/batches/:id/substitutions` (a schedule
+  write: `Undo.track`, the brewhouse device with a staff code, L13). Need reads it (`NeedInput`: one query,
+  in the fixed set) and the Need section shows "Pilsner → Pilsner-Barke (substitute)". **Undo:** the
+  snackbar's Undo (D47; `batch_substitutions` is tracked by batch in `Production.Undo`), and later
+  **Remove substitute** on that Need line (`DELETE …/substitutions/:line_id`, also undoable). Each change
+  writes a History line ("Substitute: A → B (100 lb per turn)", "Substitute removed: B (back to A)"). A
+  split's part refuses (the parent brews the grain); a brewed batch refuses.
+- **Pick another recipe or version**: opens the batch dialog with the Recipe picker focused (closing the
+  Flags list first).
+- **Move the batch**: `GET /api/production/batches/:id/cover_day?item=` and a small dialog with the brew
+  day filled, then D47's `moveSteps` (the move-all / move-only prompt). **How the date is found:** on hand
+  doesn't change from planning and on order never counts (L7), so the only stock a move can free is what
+  batches drawing before it would take. Moving **later** puts more batches ahead of it and never helps;
+  moving **earlier** puts it ahead of them. So the date is the latest day before its brew day (the smallest
+  move), never before today, on which none of its entries of that item (its parts' too) is short: a
+  bisection over that range, each step one `Need.compute/1` on a copy of the input with the whole batch
+  shifted (two-day brews and dry hop days keep their gaps; one `NeedInput` read). Nil when even today
+  doesn't cover it: the dialog says so and leaves the day as it is.
+- **Not ready to use → Move** (not on the device): the lot's Move dialog (Stop 3) with from, to and the
+  amount filled; saving refetches the schedule.
+- **Volume mismatch → Change turns** (the batch dialog, Turns focused) and **Set volume to 14 bbl** (a
+  batch PATCH through the flows: Undo as any batch edit).
+
+### Item 4: grain substitutes on the product page
+
+`SubstitutesSection.tsx` on a grain product's page (the read answers `substitutes: null` for other
+categories, so it isn't shown): the ordered list with stock in every location; owners and Brewery managers
+add (a picker of other active grain products), reorder (up / down) and remove, each saving the whole list
+(`PUT /api/ingredient_products/:id/substitutes`, `:brewery_settings` `:manage`, people only: a brewer 403,
+the device 403); anyone in Brewery and the device see it. `Ingredients.Substitutes` refuses a non-grain
+product or substitute, the product itself, and a repeat (422 sentences).
+
+### Item 5: budget
+
+In "Schedule read timings" above: 7.3 / 6.4 (A) and 8.4 / 7.7 ms (B) against 8.9 / 8.3; no memo or cache.
+
+### Item 6: `impact.ts`
+
+`planned-need-module` also runs `d67-fixes` and `d67-locations`. New: `need-flags-read-ready-to-use` (flags,
+schedule, substitutions, the fix and Need components → `d67-locations`, `d67-fixes`) and
+`fix-buttons-open-ingredient-dialogs` (the Order, Move and Substitutes UI, Reorder, Locations, Orders,
+Products, their controllers and the Ready to use section → `d67-fixes`, `d67-planned-need`). The
+`d67-locations` `SHARED_STATE` row now names RF1–RF3. The project-level couplings
+(`planned-need-reads-stock`, `stock-shows-planned-need`) still run whole projects both ways.
+
+### Tests and checks
+
+- ExUnit **3,522** (+25): `d67_substitutes_test` (1), `need_flags_test` (18), `d67_fixes_api_test` (6: the
+  schedule's `fix` for a person and the device; substitutions as a brewer with Undo and Remove; the device
+  with a staff code, without one 422, a bartender 403; the order target with 0, 1 and 2 open orders, the
+  price, the device 403; substitutes PUT and GET rights; `cover_day` for both). Route matrix: the 5 new
+  routes classified. `need_input_test`'s query ceiling 13 → 14 (the substitutions query).
+  `mix compile --warnings-as-errors` clean.
+- Playwright (all green, Runs table): new `production/d67-fixes.spec.ts` (§15 "Shortages and fix buttons":
+  the four fixes, and the device's buttons), at 4 workers `--repeat-each=2`; the three Stop 5 `fixme`s are
+  tests now: `d67-planned-need` (the shortage flag), `d67-batch-recipe` (volume mismatch: Set volume,
+  sign-off reopening, Change turns' focus), `d67-locations` RF1–RF3 (§15 "Ready to use", all three bullets,
+  RF1 through the flag's Move). No `fixme` names Stop 5.
+- **Shared Ready to use state:** RF1–RF3 sit in `d67-locations` (project `ingredients`: one worker, stage 4,
+  after `production`), each reading the settings before and putting them back after; RF2 deactivates its
+  `[TEST-TEMP]` location after moving its stock out. `production` workers never see changed settings, and
+  their own batches brew 10+ days out, outside any lead time.
+- UI: `pnpm tsc --noEmit` clean; `tsc -p tsconfig.e2e.json` clean; lint at the 3 known errors; vitest 672.
+  **Note:** the root `pnpm tsc --noEmit` checks no files (the root tsconfig only has references);
+  `tsc -b` (what `pnpm build` runs) reports 3 errors in lines this stop didn't change:
+  `src/lib/gantt.test.ts:91` (`recipe_version_id` optional in a fixture), `MoveDialog.tsx:73` (`to ===
+  ''` on a number) and `MovementDialog.tsx:168` (the same pattern). The Docker build runs `vite build`
+  only (D28), so they don't stop a deploy; flagged for the lead.
+
+### Deviations
+
+- **Move the batch's date** is the latest covering day *before* the brew day (see Item 3): later dates
+  never cover with planning's stock. §15's "moving later than a receipt clears the flag" can't be offered
+  as a date because receipts aren't planned (on order never counts); after a receipt the flag clears by
+  itself.
+- **Fix buttons** aren't shown on muted (pencilled) or signed-off flags.
+- **Substitution amount** is per turn (as recipe lines are); blank in the picker means the line's.
+- **Title order:** the three new flags write "P3 Enos Pils" (spec §6.1); the D47–D56 flags keep their
+  "Enos Pils P3".
+
+### For Stop 6
+
+- COVERAGE: the new spec file and the three converted tests; the device's fix buttons are covered by one
+  test (`d67-fixes` "the brewhouse device"); the substitute write with a staff code is ExUnit only.
+- The full suite now sees the new flags on every batch with a recipe (the `[SEED]` brands' planned
+  batches get short and volume flags: 10 + 3 on a reseeded copy). Existing production specs plan on
+  `[TEST-TEMP]` brands without recipes and filter flags by batch, so none counted them; watch any test that
+  counts all open flags (`chipCount` reads the drawn schedule, so it follows).
+- Local QA: the Flags list at 360 px with fix buttons (they wrap); two people on one batch (a substitute
+  and a recipe change at once: the recipe change removes the substitution with a History line);
+  slow network on Add to an order (two fetches before the Order dialog opens).
+- One `socket hang up` from the dev API in a cleanup during the first run (Runs table); not seen again.
+
 ---
 
 ## Implementation Details
@@ -718,6 +905,9 @@ _Stub._
   tabs. "Totals and Copy (TSV) include the column" is read as the Totals page (Inventory, both views) and its
   Copy, with today's planned need; To order has the column but no Copy (it never had one).
 
+- Stop 5: Move the batch's date is the latest day before the brew day that the stock covers (later never
+  frees stock); fix buttons aren't shown on muted or signed-off flags; a substitution's amount is per turn;
+  the three new flags write "P3 Enos Pils" (§6.1), the older ones keep "Enos Pils P3".
 ---
 
 ## Follow-Up Items
