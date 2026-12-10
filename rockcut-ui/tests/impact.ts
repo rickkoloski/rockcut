@@ -311,6 +311,14 @@ export const ENTRIES: Entry[] = [
     source: 'D67 Stop 2',
   },
   {
+    id: 'recipe-editor-reads-the-product-list',
+    kind: 'coupling',
+    when: { paths: INGREDIENTS_CODE },
+    run: { specs: [`${T}/recipes/d67-product-fetches.spec.ts`] },
+    why: "the recipe editor's pull-downs are the whole product list (one request, cached under ['ingredient_products'] with the ingredients pages), so an ingredients change runs the spec that counts the editor's product-list requests",
+    source: 'D67 Stop 3 item 0',
+  },
+  {
     id: 'planned-need-reads-stock',
     kind: 'coupling',
     when: { paths: INGREDIENTS_CODE },

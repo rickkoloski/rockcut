@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import api from '../../lib/api'
-import type { Ingredient, IngredientCategory, IngredientProduct } from '../../lib/types'
+import type { IngredientCategory, IngredientProduct } from '../../lib/types'
 import type { Section } from '../../lib/recipes'
 import { productShortName } from '../../lib/brewingUnits'
 import type { PickOption } from './cells'
@@ -32,44 +32,40 @@ const SECTION_KEYS: Record<Exclude<Section, 'hop_brew_day' | 'hop_dry' | 'proces
   yeast: ['yeast'],
 }
 
-const get = async <T,>(path: string, params?: Record<string, string | number>) => (await api.get<{ data: T }>(path, { params })).data.data
+const get = async <T,>(path: string) => (await api.get<{ data: T }>(path)).data.data
 
+// D67 Stop 3 item 0 (lead decisions 1 item 4): the catalog is one request for
+// the whole product list, cached under the same key as the other product-list
+// readers (`['ingredient_products']`, which every product write invalidates
+// through GRAIN_KEYS). It was eight (a list per category, then the salts'
+// ingredients), each a full product read, on every open of the editor: 634
+// product-list requests in one 7-minute DEV run of the recipe specs.
 export default function useRecipeCatalog(): RecipeCatalog {
   const categories = useQuery({ queryKey: ['ingredient_categories'], queryFn: () => get<IngredientCategory[]>('/api/ingredient_categories') })
-
-  const byKey = (key: string) => categories.data?.find((c) => c.key === key)
-  const child = (name: string) => {
-    const consumables = byKey('consumables')
-    return categories.data?.find((c) => c.parent_id === consumables?.id && c.name.toLowerCase() === name)
-  }
-
-  const ids = {
-    grains: byKey('grains')?.id,
-    sugars: byKey('sugars')?.id,
-    fruits: byKey('fruits')?.id,
-    spices: byKey('spices')?.id,
-    yeast: byKey('yeast')?.id,
-    hops: byKey('hops')?.id,
-    aids: child('process aids')?.id,
-    salts: child('water salts')?.id,
-  }
-
   const products = useQuery({
-    queryKey: ['recipe_catalog', ids],
-    enabled: !!categories.data,
+    queryKey: ['ingredient_products'],
     queryFn: async () => {
-      const lists = await Promise.all(
-        (['grains', 'sugars', 'fruits', 'spices', 'yeast', 'hops', 'aids'] as const).map(async (k) => [k, ids[k] ? await get<IngredientProduct[]>('/api/ingredient_products', { category_id: ids[k]! }) : []] as const),
-      )
-      const salts = ids.salts ? await get<Ingredient[]>('/api/ingredients', { category_id: ids.salts }) : []
-      // Stop 4 carry-in f: a salt is active when it has an active product.
-      const saltProducts = ids.salts ? await get<IngredientProduct[]>('/api/ingredient_products', { category_id: ids.salts }) : []
-      const activeSalts = new Set(saltProducts.filter((p) => p.active).map((p) => p.ingredient_id))
-      return { lists: Object.fromEntries(lists) as Record<string, IngredientProduct[]>, salts: salts.filter((i) => activeSalts.has(i.id)) }
+      const data = await get<IngredientProduct[]>('/api/ingredient_products')
+      return Array.isArray(data) ? data : []
     },
   })
 
-  const lists = products.data?.lists ?? {}
+  // Process Aids and Water Salts are children of Other Consumables (no key of
+  // their own); the rest by the top-level key.
+  const child = (name: string) => {
+    const consumables = categories.data?.find((c) => c.key === 'consumables')
+    return categories.data?.find((c) => c.parent_id === consumables?.id && c.name.toLowerCase() === name)?.id
+  }
+  const aidsId = child('process aids')
+  const saltsId = child('water salts')
+  const all = products.data ?? []
+  const lists: Record<string, IngredientProduct[]> = {}
+  for (const k of ['grains', 'sugars', 'fruits', 'spices', 'yeast', 'hops']) lists[k] = all.filter((p) => p.category_key === k)
+  lists.aids = aidsId ? all.filter((p) => p.ingredient?.category?.id === aidsId) : []
+  // Stop 4 carry-in f: a salt is listed when it has an active product.
+  const salts = new Map<number, string>()
+  if (saltsId) for (const p of all) if (p.active && p.ingredient && p.ingredient.category?.id === saltsId) salts.set(p.ingredient.id, p.ingredient.name)
+
   const productOptions = (keys: string[]): CatalogOption[] =>
     keys
       .flatMap((k) => lists[k] ?? [])
@@ -96,7 +92,7 @@ export default function useRecipeCatalog(): RecipeCatalog {
       spice: productOptions(SECTION_KEYS.spice),
       yeast: productOptions(SECTION_KEYS.yeast),
     },
-    salts: (products.data?.salts ?? []).map((i) => ({ id: i.id, name: i.name })).sort((a, b) => a.name.localeCompare(b.name)),
+    salts: [...salts].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
     loading: categories.isLoading || products.isLoading,
   }
 }
