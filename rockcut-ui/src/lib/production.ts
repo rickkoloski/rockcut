@@ -5,6 +5,7 @@
 import type { BatchRecipeFields } from './batchRecipe'
 import { contrastText } from './colors'
 import type { TestResult } from './types'
+import type { NeedSummary } from './plannedNeed'
 
 // ── Types (the API's JSON) ──
 
@@ -228,6 +229,8 @@ export interface SchedBatch extends BatchRecipeFields {
   vessels: { vessel_index: number; tank_id: number | null }[]
   steps: SchedStep[]
   links: SchedLink[]
+  /** D67 §5.3: planned need's summary (the schedule read only; write answers leave it out). */
+  need?: NeedSummary | null
 }
 
 export interface TankStatusLine {

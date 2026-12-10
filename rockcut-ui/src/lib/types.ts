@@ -1,6 +1,7 @@
 // TypeScript interfaces matching API JSON shapes (json_helpers.ex)
 
 import type { ColorMode } from './colorMode'
+import type { PlannedNeed } from './plannedNeed'
 
 export interface Brand {
   id: number
@@ -194,6 +195,8 @@ export interface HopUseList {
   form: string | null
   version: string
   lots: HopUseLot[]
+  /** D67 §5.3: the variety + form's planned need (the list read only). */
+  planned_need?: PlannedNeed | null
 }
 
 // ── D60 grain catalog and inventory ──
@@ -296,6 +299,8 @@ export interface SupplierOffer {
 
 /** A product ("Rahr 2-Row"): an ingredient from one manufacturer (the maltster, for grain). */
 export interface IngredientProduct {
+  /** D67 §5.3: planned need (the product read only). */
+  planned_need?: PlannedNeed | null
   id: number
   ingredient_id: number
   ingredient: { id: number; name: string; category: CategorySummary | null; yeast_strain_type_id?: number | null } | null
@@ -537,7 +542,8 @@ export interface ShortfallRow {
 export interface ReorderRow {
   product_id: number
   product: ProductSummary
-  min_on_hand_packs: number
+  /** D67 §7: null for a product listed for its planned need only. */
+  min_on_hand_packs: number | null
   /** The reorder offer (the latest order's while active, else the first active); null: no offer. */
   offer: (SupplierOffer & { label: string }) | null
   /** Usable (not expired) on hand in the product's unit. */
@@ -546,6 +552,9 @@ export interface ReorderRow {
   /** On open order lines (any offer); `on_order_packs` is it in the reorder offer's packs (item 20). */
   on_order: string | null
   on_order_packs: number | null
+  /** D67 §7: planned need (the product's unit) and the batches behind it; in the reorder offer's packs. */
+  planned_need: PlannedNeed | null
+  planned_need_packs: number | null
   to_order: number | null
   below_minimum: boolean
 }
@@ -575,6 +584,8 @@ export interface InventoryTotalsRow {
   unvalued_quantity: string
   /** D67 §8.2: the quantity per location as of the date (locations with stock), by position. */
   by_location?: { location_id: number; name: string; quantity: string }[]
+  /** D67 §7: today's planned need in the row's unit (null when none). */
+  planned_need?: string | null
 }
 
 export interface InventoryTotals {
@@ -583,7 +594,13 @@ export interface InventoryTotals {
   locations?: { id: number; name: string }[]
   rows: InventoryTotalsRow[]
   /** D62 §3.8: $ over everything, quantities per unit; D67: and per location. */
-  total: { by_unit: (UnitQuantity & { expired: string })[]; value: string; by_location?: { location_id: number; name: string; by_unit: UnitQuantity[] }[] }
+  total: {
+    by_unit: (UnitQuantity & { expired: string })[]
+    value: string
+    by_location?: { location_id: number; name: string; by_unit: UnitQuantity[] }[]
+    /** D67 §7: today's planned need per unit (the rows shown). */
+    planned_need_by_unit?: { unit: string; quantity: string }[]
+  }
 }
 
 export interface OrderTotalsRow {

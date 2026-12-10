@@ -30,15 +30,24 @@ import { GRAIN_KEYS, refreshAfterConflict } from '../../lib/inventory'
 import parseApiError from '../../lib/parseApiError'
 import { httpStatus } from '../../lib/notFound'
 import { amountText, packsFigure, reorderListPack, reorderOfferPack, toOrder } from '../../lib/purchasing'
-import { packPlural } from '../../lib/brewingUnits'
+import { packPlural, packWord } from '../../lib/brewingUnits'
 import type { IngredientProduct, ReorderRow, SupplierOffer } from '../../lib/types'
 import OrderDialog from './OrderDialog'
+import PlannedNeedButton from './PlannedNeedButton'
+import { needAmount } from '../../lib/plannedNeed'
 import PurchasingTabs from './PurchasingTabs'
 import { libraryHref } from '../../lib/libraryView'
 import { unitLabel } from '../../lib/ingredientFeatures'
 
 /** Shown from `sm` up; at phone width the figure goes under the product. */
 const WIDE = { display: { xs: 'none', sm: 'table-cell' } }
+
+/** D67 §7: "110 lb · 2 sacks" (the packs follow the offer picked). */
+function needText(r: ReorderRow, figures: { needPacks: number } | null, offer: SupplierOffer | null): string {
+  if (!r.planned_need) return ''
+  const amount = needAmount(r.planned_need.total, r.planned_need.unit)
+  return figures && offer ? `${amount} · ${packsFigure(figures.needPacks)} ${packWord(offer.pack_name, figures.needPacks)}` : amount
+}
 
 /** One New order to start: a supplier and its lines (§4.3). */
 interface Start {
@@ -126,7 +135,10 @@ export default function ToOrderPage() {
   const view = rows.map((r) => {
     const offers = activeOffers.get(r.product_id) ?? (r.offer ? [r.offer] : [])
     const offer: SupplierOffer | null = offers.find((o) => o.id === offerFor[r.product_id]) ?? r.offer ?? null
-    const figures = offer && r.on_hand != null ? toOrder(r.min_on_hand_packs, Number(r.on_hand), Number(offer.pack_size), Number(r.on_order ?? 0)) : null
+    const figures =
+      offer && r.on_hand != null
+        ? toOrder(r.min_on_hand_packs, Number(r.on_hand), Number(offer.pack_size), Number(r.on_order ?? 0), Number(r.planned_need?.total ?? 0))
+        : null
     return { row: r, offers, offer, figures }
   })
   const offerPicker = (productId: number, offers: SupplierOffer[], offer: SupplierOffer | null) =>
@@ -202,8 +214,8 @@ export default function ToOrderPage() {
         }
       >
         <Typography variant="body2" color="text.secondary">
-          To order = minimum − on hand − on order, in whole {packPlural(listPack)}. Set a product&apos;s minimum
-          on its page.
+          To order = planned need + minimum − on hand − on order, in whole {packPlural(listPack)}. Set a
+          product&apos;s minimum on its page.
         </Typography>
       </PageToolbar>
 
@@ -225,6 +237,9 @@ export default function ToOrderPage() {
               <TableCell align="right" sx={WIDE}>
                 On order
               </TableCell>
+              <TableCell align="right" sx={WIDE}>
+                Planned need
+              </TableCell>
               <TableCell align="right">To order</TableCell>
               {!narrow && <TableCell>Offer</TableCell>}
             </TableRow>
@@ -232,9 +247,9 @@ export default function ToOrderPage() {
           <TableBody>
             {!isLoading && rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7}>
+                <TableCell colSpan={8}>
                   <Typography variant="body2" color="text.secondary">
-                    No product has a minimum on hand yet
+                    No product has a minimum on hand or planned need yet
                   </Typography>
                 </TableCell>
               </TableRow>
@@ -264,18 +279,27 @@ export default function ToOrderPage() {
                     </Link>
                     {r.below_minimum && <Chip size="small" color="warning" label="Below minimum" sx={{ ml: 1 }} />}
                     <Typography variant="caption" color="text.secondary" component="div" sx={{ display: { xs: 'block', sm: 'none' } }}>
-                      Minimum {r.min_on_hand_packs} · on order {figures ? packsFigure(figures.onOrderPacks) : (r.on_order_packs ?? 0)}
+                      Minimum {r.min_on_hand_packs ?? 'none'} · on order {figures ? packsFigure(figures.onOrderPacks) : (r.on_order_packs ?? 0)}
                     </Typography>
+                    {/* D67 §7: at phone width planned need goes under the product too. */}
+                    {r.planned_need && (
+                      <Box sx={{ display: { xs: 'block', sm: 'none' } }}>
+                        <PlannedNeedButton need={r.planned_need} title={r.product.display_name} label={`Planned need ${needText(r, figures, offer)}`} testId={`to-order-${r.product_id}-planned-need-phone`} />
+                      </Box>
+                    )}
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: { sm: 'nowrap' } }} data-testid={`to-order-${r.product_id}-on-hand`}>
                     {/* D62 lead decisions 1, gap 12: nothing on hand reads as the product page does ("0 lb"), not "0 boxes". */}
                     {figures && figures.onHandPacks > 0 ? `${figures.onHandPacks} ${packPlural(offer?.pack_name)}` : amountText(r.on_hand ?? 0, unitOf(r.product_id))}
                   </TableCell>
                   <TableCell align="right" sx={WIDE}>
-                    {r.min_on_hand_packs}
+                    {r.min_on_hand_packs ?? ''}
                   </TableCell>
                   <TableCell align="right" sx={WIDE} data-testid={`to-order-${r.product_id}-on-order`}>
                     {figures ? packsFigure(figures.onOrderPacks) : (r.on_order_packs ?? 0)}
+                  </TableCell>
+                  <TableCell align="right" sx={WIDE} data-testid={`to-order-${r.product_id}-planned-need`}>
+                    <PlannedNeedButton need={r.planned_need} title={r.product.display_name} label={needText(r, figures, offer)} testId={`to-order-${r.product_id}-planned-need-open`} />
                   </TableCell>
                   <TableCell align="right" sx={{ fontWeight: figures && figures.toOrder > 0 ? 600 : undefined }} data-testid={`to-order-${r.product_id}-to-order`}>
                     {figures ? figures.toOrder : ''}

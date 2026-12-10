@@ -50,6 +50,7 @@ import MoveDialog from './MoveDialog'
 import { byLocationText } from '../../lib/locations'
 import { libraryHref } from '../../lib/libraryView'
 import useIsDevice from '../../hooks/useIsDevice'
+import PlannedNeedButton from './PlannedNeedButton'
 
 const money = (v: string | number | null | undefined, digits = 2) => (v == null ? '—' : `$${Number(v).toFixed(digits)}`)
 
@@ -252,6 +253,8 @@ export default function ProductPage() {
                 {byLocationText(product, pack, unit, mode)}
               </Typography>
             )}
+            {/* D67 §5.3: "Planned need: 42 lb over 3 batches", opening the batches. */}
+            <PlannedNeedButton need={product.planned_need} title={product.display_name ?? 'this product'} testId="product-planned-need" />
             {/* D61 §3.5: the minimum and the mark when on hand (not expired) is under it. */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               {product.below_minimum && <Chip size="small" color="warning" label="Below minimum" data-testid="product-below-minimum" />}

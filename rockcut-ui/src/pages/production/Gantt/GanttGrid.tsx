@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type ChangeEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { alpha, Box, IconButton, Tooltip, Typography, useTheme } from '@mui/material'
 import { NO_RECIPE } from '../../../lib/batchRecipe'
+import { needTooltip } from '../../../lib/plannedNeed'
 import { ChevronRight, CleaningServices, KeyboardDoubleArrowLeft, KeyboardDoubleArrowRight, MoreHoriz, WarningAmber } from '@mui/icons-material'
 import { addDaysKey } from '../../../lib/datetime'
 import { initials } from '../../../lib/tasks'
@@ -637,6 +638,9 @@ export default function GanttGrid(props: Props) {
               `${part.batch.label}${pencilled ? ' · pencilled in' : part.planned ? ' · planned' : ''} · ${dayLabel(part.start)} – ${dayLabel(part.end)}${
                 // D67 §4.2: a planned batch with no recipe (a part reads its parent's).
                 part.batch.status === 'planned' && part.batch.recipe_version_id == null ? `\n${NO_RECIPE}` : ''
+              }${
+                // D67 §5.3: lines short (the flag itself is Stop 5).
+                needTooltip(part.batch.need) ? `\n${needTooltip(part.batch.need)}` : ''
               }`,
             )}
             // D52: shown as low as a step's, under the dot row, so it doesn't cover the steps.

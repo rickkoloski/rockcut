@@ -287,11 +287,19 @@ export function offerNow(o: { pack_name: string; current_price?: { price_per_pac
  * decimals (lead decisions 1, item 20, as 17a), and ⌈minimum − on hand − on
  * order⌉ when above 0.
  */
-export function toOrder(minimum: number, usable: number, packSize: number, onOrder: number): { onHandPacks: number; onOrderPacks: number; toOrder: number } {
+export function toOrder(
+  minimum: number | null,
+  usable: number,
+  packSize: number,
+  onOrder: number,
+  plannedNeed = 0,
+): { onHandPacks: number; onOrderPacks: number; needPacks: number; toOrder: number } {
   const inPacks = (q: number) => Math.round((q / packSize) * 100) / 100
   const onHandPacks = inPacks(usable)
   const onOrderPacks = inPacks(onOrder)
-  return { onHandPacks, onOrderPacks, toOrder: Math.max(0, Math.ceil(minimum - onHandPacks - onOrderPacks - 1e-9)) }
+  // D67 §7: planned need counts too; with no minimum, only planned need over on hand + on order.
+  const needPacks = inPacks(plannedNeed)
+  return { onHandPacks, onOrderPacks, needPacks, toOrder: Math.max(0, Math.ceil((minimum ?? 0) + needPacks - onHandPacks - onOrderPacks - 1e-9)) }
 }
 
 /**
