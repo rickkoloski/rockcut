@@ -40,6 +40,11 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-09 23:0x | local | `26e18d2`..`830065b` + Stop 2 work tree | ExUnit | full `mix test` | 3,397 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.9 | 0 | — | Stop 2, mid-work (started before the recipes list's `published` field). |
 | 2026-12-09 23:2x | local | `72ae6b1` | ExUnit | full `mix test` | 3,397 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.7 | 0 | — | Stop 2 check. +34 on Stop 1's 3,363 (18 `batch_recipe_test`, 15 `d67_batch_recipe_test`, 1 seed test; the route matrix test reads a real batch). |
 | 2026-12-09 23:18 | local | `aec03cf` + specs | — | `pnpm e2e --changed --dry-run` (lists only) | — | — | — | — | — | — | — | Stop 2. **Full suite** (shared paths: `lib/production.ts`, `lib/recipes.ts`, `lib/batchRecipe.ts`, `router.ex`, the four D67 migrations). Entries: `brewery-settings`, `area-brands-and-batches`, `batches-in-recipes`, `stock-shows-planned-need`, `area-production`, `recipes-on-batches`, `area-recipes`, and the project followers. No Playwright run in Stop 2 (Matt). |
+| 2026-12-10 | local | `604647a` (after a reseed) | 4 | full `pnpm e2e` (lead) | 1,181 | 2 | 0 | 5 skipped | 59.4 | 0 | — | Stop 2 gate, lead's run. Both failures in `production/d67-batch-recipe.spec.ts` (`:104`, `:161`), one cause: `BatchRecipeSection`'s outer box had `data-testid="batch-recipe"`, the id `RecipeFields` gives the Recipe select, so `getByTestId('batch-recipe')` broke strict mode. Lead renamed the box `batch-recipe-section` (`b02a5c9`). |
+| 2026-12-10 | local | `b02a5c9` | 4 | `production` `--no-deps`: `d67-batch-recipe.spec.ts` (lead) | 8 | 0 | 0 | 2 `fixme` | — | 0 | — | Stop 2 rerun after `b02a5c9`: green. |
+| 2026-12-10 10:5x | local | `b02a5c9` + item 0 measuring spec | 1 | `recipes` `--no-deps`: `d67-product-fetches.spec.ts` (measuring) | 0 | 1 | 0 | 0 | 0.3 | 0 | — | Stop 3 item 0, **before** the fix: one open of the editor = **8** product-list requests (`/api/ingredient_products?category_id=` 1, 7, 5, 6, 4, 3, 69, then 68, plus `/api/ingredients` for the salts); none more for 3 amount edits, 2 adds, idle, or focus. The failure was the measuring spec's own assertion (the salts request comes after the first seven). |
+| 2026-12-10 11:0x | local | item 0 work tree | 1 | `recipes` `--no-deps`: `d67-product-fetches.spec.ts` | 1 | 0 | 0 | 0 | 0.2 | 0 | — | Stop 3 item 0, **after** the fix: 1 request per open (2 over two opens), 0 for 3 edits, 2 adds, a removal and its Undo. |
+| 2026-12-10 11:1x | local | same | 1 | `recipes` `--no-deps`: d67-product-fetches, editor, stop7, carry-ins | 43 | 0 | 0 | 0 | 5.5 | 0 | — | Stop 3 item 0: the pull-downs, Water's salts, and the inactive-line marks still fill the same from the one list. Committed `0728134`. |
 
 ---
 
@@ -320,6 +325,67 @@ seeds, `aec03cf` UI, `72ae6b1` specs and `impact.ts`, then this record. **No Pla
 - **For Stop 3:** a brand with a recipe can't be deleted, so Playwright brands that get recipes stay until
   the reseed (cleanup handles them). `batch_history` is there for any batch change worth a line.
   Lead decisions 1 item 4 (the editor's 634 product-list fetches) is the top of Stop 3.
+- **Lead's gate (2026-12-10):** full local run 1,181 passed, 2 failed (one cause: the duplicate
+  `batch-recipe` test id; fixed by the lead in `b02a5c9`, the spec reran green). Rows in the Runs table.
+
+---
+
+## Stop 3 (locations)
+
+### Item 0: the recipe editor's product-list fetches (lead decisions 1 item 4) — `0728134`
+
+- **Cause:** not a re-render or refetch loop. `useRecipeCatalog` asked for the product list **once per
+  category**: seven `GET /api/ingredient_products?category_id=…` (grains, sugars, fruits, spices, yeast,
+  hops, process aids), then `/api/ingredients` and an eighth product list for Water Salts, under its own
+  `['recipe_catalog', ids]` key. Each is a full product read (`Products.list/1` with `fill/1`). Measured
+  locally: **8 product-list requests on every open**, none more for edits, adds, idle (past the 30 s stale
+  time) or focus. The recipe specs open the editor ~100 times (`tempCopy`, `openRecipe`, reloads, second
+  pages), so ~80 opens × 8 ≈ the 634 in D70's 7-minute DEV run.
+- **Fix:** one `GET /api/ingredient_products` (the whole list) under `['ingredient_products']`, the key
+  Totals, To order and the order dialog already use for the same request, so the cache is shared and every
+  product write's `GRAIN_KEYS` invalidation refreshes it. Bucketed on the client by `category_key`;
+  Process Aids and Water Salts (children of Other Consumables, no key of their own) by the ingredient's
+  category id; the salts list is the active salt products' ingredients (was a separate `/api/ingredients`
+  read). Options, order and the sugar section's sugars-then-fruits are unchanged.
+- **Counts:** before **8 per open**; after **1 per open**, **0** for 3 amount edits, 2 adds, a removal and
+  its Undo. The editor makes no product write, so "one per write that changes the product list" is 0 here.
+- **Check:** `recipes/d67-product-fetches.spec.ts` (`@smoke`): reload → 1; edits, adds, remove + Undo → still
+  1; reload → 2; an edit → still 2. `impact.ts`: `recipe-editor-reads-the-product-list` runs it on any
+  ingredients change (it's in `recipes` by folder for recipe changes).
+
+### Item 1: every path that writes `inventory_movements`
+
+Greps: `insert_movements!`, `create_movement`, `%Movement{`, `Movement.changeset`, `Repo.insert` /
+`insert_all` on movements, `inventory_movements` in `lib`, `priv/repo`, `test`. Yeast (D64): brinks,
+harvests, generations and yeast counts write their own tables; only a pitch of purchased yeast writes a
+movement. D63's use order only orders lots (`UseOrder.insert_lot` writes the lot, not a movement). Planning
+writes none (spec §12).
+
+**Category default** below = the migration rule (decision 11, L11): grain and hops → Warehouse,
+everything else → On-site.
+
+| # | Path (file, function) | Reached from | Kinds written | Location it will write |
+|---|---|---|---|---|
+| 1 | `Ingredients.Inventory.create_movement/3` → `insert_movements!/3` | `POST /api/inventory_movements` (Record movement) | outgoing `used`, `traded_out`, `loaned_out`; incoming `opening`, `received`, `traded_in`, `loaned_in` (onto a lot) | `location_id` from the request. **Outgoing on a lot**, none given: the lot's location with the most on hand (ties: lowest position). **Outgoing Oldest first** (a product): `allocate/3`. A location given on an outgoing draw: only that location's stock (more than is there → 422 naming the location). **Incoming**, none given: the lot's location with the most on hand; a lot with none → category default. |
+| 2 | `Inventory.pitch/3` → `create_movement/3` with `batch_id` | `POST /api/ingredient_products/:id/pitch` (D64 pitch dialog) | `used` + `batch_id` | As #1 (yeast is On-site by the rule, so in practice On-site). |
+| 3 | `Inventory.count/3` → `count_parts/3` → `insert_movements!/3` | `POST /api/ingredient_products/:id/count` (Count dialog) | `count` (±, and the 0 "Counted, no change" row) | **Per location**: `location_id` in the request; total and by-lot compare against **that location's** on hand only and write there only (a shortfall off the oldest lots' stock there; an overage onto the newest non-expired lot; the 0 row there). None given: the one location where the product has stock (none anywhere → category default); stock in two or more → 422 "Pick the location you counted". |
+| 4 | `Ingredients.Orders.receive/3` → `allocations!/4` (`Movement.changeset` + `Repo.insert!`) | `POST /api/purchase_orders/:id/receive` (Receive dialog) | `received` (+ `unit_cost`, `purchase_order_line_id`) | `location_id` **per allocation**; none given → category default. A line with no allocations (all into the previous lot, A3) → category default. |
+| 5 | `Inventory.create_lot/2` (the initial movement) → `insert_movements!/3` | `POST /api/ingredient_lots` (Add lot) | `opening` or `received` | `initial_location_id`; none given → category default. |
+| 6 | **New** `Inventory.move/…` | `POST /api/ingredient_lots/:id/move` (Move) | `moved` × 2 (−from, +to; same date and note) | From and to given (both required, active, different). |
+| 7 | `Yeast.LotPitches.remove/2` | `DELETE` of a pitch (D64 gap 5) | none: **deletes** a `used` row | No write; the stock returns to the location it came from. |
+| 8 | `Inventory.delete_lot/1` | `DELETE /api/ingredient_lots/:id` | none: the lot's one movement goes with it | — |
+| 9 | `Inventory.update_lot/2` (Expired by hand, D60) | `PATCH /api/ingredient_lots/:id` | none (status only) | — |
+| 10 | `Seeds.Synthetic` (`lib/rockcut_api/seeds/synthetic.ex`): grain [SEED] lots (~1439), D65 [SEED] products (~1524), [SEED] hops (~1602, `opening` + `used`), [SEED] yeast (~1758) | `mix rockcut.synthetic.setup`, `Release.seed_synthetic/0` | `opening`, `used` | Category default; plus item 5's split lots (one hop, one grain) as a `moved` pair. Its cleanup deletes / unlinks movements (no new rows). |
+| 11 | `Recipes.Samples` (`lib/rockcut_api/recipes/samples.ex` ~456) | the recipe sample data (D68 scenario) | `opening` | Category default. |
+| 12 | `priv/repo/seeds/hop_reference.exs` (~299), `d63_reference.exs` (~243) | `seeds.exs` / `Release.seed/0` — **runs on prod** (idempotent; existing lots skipped) | `opening` | Category default (hops → Warehouse). After the migration on prod, a new reference lot gets the same location the fill gives the old ones. |
+| 13 | Test support: `test/support/ingredient_fixtures.ex` (2 sites), the frozen `test/support/fixtures/d64_seeds/seeds/hop_reference.exs`, and direct `%Movement{}` inserts in 10 test files | ExUnit | `opening` and others | Category default through one helper (`Locations.default_id_for_lot/1` or a fixture), so a NOT NULL miss fails the test, not prod. |
+| 14 | The Stop 3 migration | — | — (fills every existing row) | Category default by the lot's ingredient's category (its own key, else its parent's). |
+
+**Two readings to confirm (lead):**
+- **`allocate/3` order:** lots stay oldest first (a hop's in use order); **within a lot**, the location with
+  the most on hand first, then the next. Location doesn't outrank lot age.
+- **Count with no location:** defaulted only when the product's stock is in one location; otherwise a 422
+  (#3). The UI always sends one.
 
 ---
 
