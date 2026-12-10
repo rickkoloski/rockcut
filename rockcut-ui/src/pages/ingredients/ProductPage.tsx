@@ -47,6 +47,7 @@ import MovementDialog from './MovementDialog'
 import CountDialog from './CountDialog'
 import PitchDialog from './PitchDialog'
 import MoveDialog from './MoveDialog'
+import SubstitutesSection from './SubstitutesSection'
 import { byLocationText } from '../../lib/locations'
 import { libraryHref } from '../../lib/libraryView'
 import useIsDevice from '../../hooks/useIsDevice'
@@ -317,6 +318,9 @@ export default function ProductPage() {
           )}
         </Grid>
       </Paper>
+
+      {/* D67 §6.3: a grain product's substitutes (null on other categories). */}
+      {product.substitutes != null && <SubstitutesSection product={product} />}
 
       {/* D65: no features until Stop 2, so no empty section. */}
       {(!d65 || featureTypes.length > 0) && (

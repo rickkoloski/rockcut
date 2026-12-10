@@ -4,6 +4,7 @@ import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 import { prodPath, type Flag } from '../../../lib/production'
 import ErrorAlert from '../ErrorAlert'
 import { useFlows } from './flowsContext'
+import FlagFixes from './FlagFixes'
 
 const signedDay = (iso: string) =>
   new Intl.DateTimeFormat('en-US', { timeZone: 'America/Denver', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(iso))
@@ -39,6 +40,8 @@ export function FlagRow({ flag }: { flag: Flag }) {
       <Typography variant="body2" sx={{ fontWeight: flag.signed_off || flag.muted ? 400 : 600 }}>
         {flag.message}
       </Typography>
+      {/* D67 Stop 5: a planned-need flag's fix buttons. */}
+      <FlagFixes flag={flag} />
       {flag.muted ? (
         <Typography variant="caption" color="text.secondary" component="div" data-testid="flag-muted">
           Pencilled batch: this counts once it’s scheduled.

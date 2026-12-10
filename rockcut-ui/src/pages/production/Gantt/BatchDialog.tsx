@@ -47,6 +47,8 @@ interface Props {
   batches?: SchedBatch[]
   /** Scroll to the flags (opened from a bar's badge). */
   focusFlags?: boolean
+  /** D67 Stop 5: opened from a flag's fix button: the Recipe picker or Turns, scrolled to and focused. */
+  focus?: 'recipe' | 'turns'
   onOpenStep: (step: SchedStep) => void
   onClose: () => void
 }
@@ -268,7 +270,7 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
  * pencilled one; Pencil in on a scheduled planned one while nothing in its
  * split is done.
  */
-export default function BatchDialog({ batch, tanks, flags, today, types, phases, brewers, parts: splitParts = [], batches = [], focusFlags, onOpenStep, onClose }: Props) {
+export default function BatchDialog({ batch, tanks, flags, today, types, phases, brewers, parts: splitParts = [], batches = [], focusFlags, focus, onOpenStep, onClose }: Props) {
   const flows = useFlows()
   usePhoneBackCloses(true, onClose)
   const planned = batch.status === 'planned'
@@ -307,6 +309,17 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
   useEffect(() => {
     if (focusFlags) flagsRef.current?.scrollIntoView({ block: 'start' })
   }, [focusFlags])
+
+  // D67 Stop 5: a fix button's Recipe picker or Turns, once the dialog is in.
+  useEffect(() => {
+    if (!focus) return
+    const t = setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="batch-${focus === 'turns' ? 'turns' : 'recipe'}"]`)
+      el?.scrollIntoView({ block: 'center' })
+      el?.focus()
+    }, 50)
+    return () => clearTimeout(t)
+  }, [focus])
 
   // The banner is about the last change: a new one, or another dialog opened from here, clears it (DEV QA R2).
   const run = async (call: () => Promise<{ ok: boolean; error?: string }>) => {

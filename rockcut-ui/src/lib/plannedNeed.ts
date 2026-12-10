@@ -54,6 +54,8 @@ export interface NeedEntry {
   no_amount: boolean
   unit_mismatch: boolean
   preference: 'used' | 'used_up' | null
+  /** D67 Stop 5: the recipe's own product's name when a substitute takes its place (`name` is the substitute's). */
+  substitute_for?: string | null
   short: string
   on_order: string | null
   draws: NeedDraw[]

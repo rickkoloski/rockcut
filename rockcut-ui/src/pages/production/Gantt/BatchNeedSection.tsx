@@ -4,6 +4,7 @@ import { ExpandLess, ExpandMore } from '@mui/icons-material'
 import { useApiQuery } from '../../../hooks/useApiQuery'
 import { prodPath, SCHEDULE_KEY, type SchedBatch } from '../../../lib/production'
 import { NO_RECIPE } from '../../../lib/batchRecipe'
+import { useFlows } from './flowsContext'
 import { drawText, needAmount, needDayText, notCountedText, shortText, type BatchNeed } from '../../../lib/plannedNeed'
 
 /**
@@ -15,7 +16,11 @@ import { drawText, needAmount, needDayText, notCountedText, shortText, type Batc
  * schedule's query key, so every Gantt write reads it again.
  */
 export function BatchNeedSection({ batch }: { batch: SchedBatch }) {
+  const flows = useFlows()
   const [open, setOpen] = useState(false)
+  const [removeError, setRemoveError] = useState<string | null>(null)
+  // D67 Stop 5: a substitution is removed on the batch that has it (a part's grain is its parent's).
+  const canRemove = batch.status === 'planned' && batch.split_parent_id == null
   const query = useApiQuery<BatchNeed>([...SCHEDULE_KEY, 'need', batch.id], prodPath('batches', batch.id, 'need'), undefined, {
     enabled: open,
     refetchOnMount: 'always',
@@ -37,6 +42,11 @@ export function BatchNeedSection({ batch }: { batch: SchedBatch }) {
       </Button>
       <Collapse in={open} unmountOnExit>
         <Box sx={{ pl: 1, display: 'flex', flexDirection: 'column', gap: 0.75 }} data-testid="batch-need-body">
+          {removeError && (
+            <Typography variant="body2" color="error" role="alert" data-testid="batch-need-error">
+              {removeError}
+            </Typography>
+          )}
           {noRecipe || (need && !need.has_recipe) ? (
             <Typography variant="body2" color="text.secondary" data-testid="batch-need-no-recipe">
               {NO_RECIPE}
@@ -75,7 +85,7 @@ export function BatchNeedSection({ batch }: { batch: SchedBatch }) {
                   >
                     <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1 }}>
                       <Typography variant="body2" sx={{ fontWeight: 500 }} data-testid="batch-need-name">
-                        {e.name ?? 'Unknown ingredient'}
+                        {e.substitute_for ? `${e.substitute_for} → ${e.name ?? 'Unknown ingredient'} (substitute)` : (e.name ?? 'Unknown ingredient')}
                       </Typography>
                       <Typography variant="body2" data-testid="batch-need-amount">
                         {e.unit_mismatch ? 'its unit doesn’t convert to the product’s' : e.no_amount ? 'no amount' : needAmount(e.amount, e.unit)}
@@ -94,6 +104,23 @@ export function BatchNeedSection({ batch }: { batch: SchedBatch }) {
                       <Typography variant="caption" color="text.secondary" component="div" data-testid="batch-need-why">
                         {why}
                       </Typography>
+                    )}
+                    {/* D67 Stop 5: back to the recipe's product (the snackbar's Undo works too, for 2 minutes). */}
+                    {e.substitute_for && canRemove && !e.on_parent && (
+                      <Button
+                        size="small"
+                        sx={{ px: 0.5, minWidth: 0 }}
+                        onClick={async () => {
+                          const r = await flows.write(
+                            (a) => a.delete(prodPath('batches', batch.id, 'substitutions', e.line_id)),
+                            `${batch.label}: back to ${e.substitute_for}.`,
+                          )
+                          setRemoveError(r.ok || r.code === 'cancelled' ? null : r.error)
+                        }}
+                        data-testid="batch-need-remove-substitute"
+                      >
+                        Remove substitute
+                      </Button>
                     )}
                     {shortLine && (
                       <Typography variant="body2" color="error" sx={{ fontWeight: 500 }} data-testid="batch-need-short">

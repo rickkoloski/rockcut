@@ -19,6 +19,12 @@ interface MoveDialogProps {
   lots: IngredientLot[]
   /** The lot to start on (the lot dialog's Move); else the first lot with stock. */
   lotId?: number | null
+  /** D67 Stop 5 (a Not ready to use flag's Move): where from and to, and the amount, filled in. */
+  fromId?: number | null
+  toId?: number | null
+  amount?: number | null
+  /** After a move is saved (the flag's caller refetches the schedule). */
+  onMoved?: () => void
 }
 
 /**
@@ -32,15 +38,15 @@ export default function MoveDialog(props: MoveDialogProps) {
   return props.open ? <MoveForm {...props} /> : null
 }
 
-function MoveForm({ onClose, product, lots, lotId }: MoveDialogProps) {
+function MoveForm({ onClose, product, lots, lotId, fromId, toId, amount, onMoved }: MoveDialogProps) {
   const { mode } = useQuantityDisplay()
   const { active, isLoading } = useStockLocations()
   const stocked = lots.filter((l) => Number(l.on_hand ?? 0) > 0)
   const [lotChoice, setLotChoice] = useState<number | ''>(lotId ?? stocked[0]?.id ?? '')
   const lot = lots.find((l) => l.id === lotChoice) ?? null
-  const [fromChoice, setFromChoice] = useState<number | ''>(mostLocationId(lot) ?? '')
-  const [toChoice, setToChoice] = useState<number | ''>('')
-  const [quantity, setQuantity] = useState<QuantityValue>({ quantity: null, valid: true })
+  const [fromChoice, setFromChoice] = useState<number | ''>(fromId ?? mostLocationId(lot) ?? '')
+  const [toChoice, setToChoice] = useState<number | ''>(toId ?? '')
+  const [quantity, setQuantity] = useState<QuantityValue>({ quantity: amount != null ? String(amount) : null, valid: true })
   const [date, setDate] = useState(coloradoToday())
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -70,6 +76,7 @@ function MoveForm({ onClose, product, lots, lotId }: MoveDialogProps) {
     if (date > coloradoToday()) return setError(FUTURE_DATE)
     try {
       await create.mutateAsync({ from_location_id: from, to_location_id: to, quantity: quantity.quantity, occurred_on: date, note: note.trim() || null })
+      onMoved?.()
       onClose()
     } catch (err) {
       setError(parseApiError(err))
@@ -125,6 +132,7 @@ function MoveForm({ onClose, product, lots, lotId }: MoveDialogProps) {
       <QuantityInput
         key={`${mode}-${pack?.size}-${lot?.id}`}
         mode={mode}
+        initial={lot?.id === lotId ? (amount ?? null) : null}
         packSize={pack?.size ?? null}
         packName={pack?.name}
         unit={unit}

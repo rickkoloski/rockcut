@@ -298,9 +298,22 @@ export interface SupplierOffer {
 }
 
 /** A product ("Rahr 2-Row"): an ingredient from one manufacturer (the maltster, for grain). */
+/** D67 §6.3: one of a grain product's substitutes (the product read), with its stock in every location. */
+export interface ProductSubstitute {
+  id: number
+  name: string
+  unit: string
+  on_hand: string | number
+  active: boolean
+}
+
 export interface IngredientProduct {
   /** D67 §5.3: planned need (the product read only). */
   planned_need?: PlannedNeed | null
+  /** D67 §6.3: a grain product's substitutes in order (the product read only; null on other categories). */
+  substitutes?: ProductSubstitute[] | null
+  /** D67 §6.3: owners and Brewery managers change them. */
+  can_edit_substitutes?: boolean
   id: number
   ingredient_id: number
   ingredient: { id: number; name: string; category: CategorySummary | null; yeast_strain_type_id?: number | null } | null

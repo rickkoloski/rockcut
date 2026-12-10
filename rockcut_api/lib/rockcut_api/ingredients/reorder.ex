@@ -275,7 +275,7 @@ defmodule RockcutApi.Ingredients.Reorder do
            supplier_name: offer.supplier && offer.supplier.name,
            packs: packs,
            pack_name: offer.pack_name,
-           price: offer.current_price,
+           price: offer.current_price && offer.current_price.price_per_pack,
            order_id: if(length(open) == 1, do: hd(open)),
            open_orders: length(open)
          }}

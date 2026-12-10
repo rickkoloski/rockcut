@@ -652,6 +652,7 @@ defmodule RockcutApi.Production.Flags do
               %{
                 lot_id: d.lot_id,
                 lot_number: d.lot_number,
+                product_id: d.product_id,
                 name: d.name,
                 from_location_id: d.location_id,
                 to_location_id: to && to.id,
@@ -680,6 +681,7 @@ defmodule RockcutApi.Production.Flags do
       %{
         lot_id: lot_id,
         lot_number: d.lot_number,
+        product_id: d.product_id,
         location_id: loc,
         name: name,
         unit: unit,

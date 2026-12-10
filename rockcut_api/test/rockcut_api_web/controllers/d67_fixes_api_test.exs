@@ -166,6 +166,9 @@ defmodule RockcutApiWeb.D67FixesApiTest do
 
       assert offer_id == ctx.c.offer.id
 
+      IngredientFixtures.price!(ctx.c.offer, "42.5")
+      assert %{"data" => %{"price" => "42.5"}} = target(brewer, ctx) |> json_response(200)
+
       order = fn ->
         {:ok, id} =
           Orders.create(

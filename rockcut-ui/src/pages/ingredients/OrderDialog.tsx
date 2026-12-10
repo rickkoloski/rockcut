@@ -26,6 +26,12 @@ interface OrderDialogProps {
   initial?: { supplierId: number; lines: { offerId: number; packs: number; price: string | null }[] }
   /** Added to the title ("1 of 2" when To order starts several). */
   titleNote?: string
+  /**
+   * D67 Stop 5 (a shortage flag's Add to an order): a line added to `order`'s
+   * (packs added to a line already on that offer), or the one line of a new
+   * order with `initial`.
+   */
+  addLine?: { offerId: number; packs: number; price: string | null }
 }
 
 /**
@@ -55,20 +61,27 @@ const wholePacks = (packName: string | null | undefined) => `Whole ${packPlural(
 let lineKeys = 0
 const newLine = (): Line => ({ key: lineKeys++, offerId: '', packs: '', price: '' })
 
-function OrderForm({ onClose, order, onSaved, initial, titleNote }: Omit<OrderDialogProps, 'open'>) {
+// D67 Stop 5: an open order's lines with `add` merged in (its packs on the line for that offer, else a new line).
+const withAdded = (lines: Line[], add: NonNullable<OrderDialogProps['addLine']>): Line[] =>
+  lines.some((l) => l.offerId === add.offerId)
+    ? lines.map((l) => (l.offerId === add.offerId ? { ...l, packs: String((parsePacks(l.packs) ?? 0) + add.packs) } : l))
+    : [...lines, { key: lineKeys++, offerId: add.offerId, packs: String(add.packs), price: add.price != null ? String(Number(add.price)) : '' }]
+
+function OrderForm({ onClose, order, onSaved, initial, titleNote, addLine }: Omit<OrderDialogProps, 'open'>) {
   const [supplierId, setSupplierId] = useState<number | ''>(order?.supplier_party_id ?? initial?.supplierId ?? '')
   const [orderedOn, setOrderedOn] = useState(order?.ordered_on ?? coloradoToday())
   const [expectedOn, setExpectedOn] = useState(order?.expected_on ?? '')
   const [reference, setReference] = useState(order?.reference ?? '')
   const [offContract, setOffContract] = useState(order?.off_contract ?? false)
   const [notes, setNotes] = useState(order?.notes ?? '')
-  const [lines, setLines] = useState<Line[]>(() =>
-    order
+  const [lines, setLines] = useState<Line[]>(() => {
+    const start = order
       ? order.lines.map((l) => ({ key: lineKeys++, id: l.id, offerId: l.offer_id, packs: String(l.packs_ordered), price: String(Number(l.price_per_pack)) }))
       : initial
         ? initial.lines.map((l) => ({ key: lineKeys++, offerId: l.offerId, packs: String(l.packs), price: l.price != null ? String(Number(l.price)) : '' }))
-        : [newLine()],
-  )
+        : [newLine()]
+    return order && addLine ? withAdded(start, addLine) : start
+  })
   const [error, setError] = useState<string | null>(null)
   // Lead decisions 2 (gap 1): the version this dialog opened, kept if the page
   // refetches under it, so a save over someone else's change stays refused.
