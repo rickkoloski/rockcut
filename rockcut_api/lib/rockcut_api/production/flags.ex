@@ -718,6 +718,7 @@ defmodule RockcutApi.Production.Flags do
 
   defp day_word(entries) do
     cond do
+      # authz-boundary: data invariant (a need entry's kind, not a user's)
       Enum.any?(entries, &(&1.kind == :brew_day)) -> "brew day"
       Enum.any?(entries, &(&1.section == "hop_dry")) -> "dry hop day"
       true -> "fermenter addition day"
