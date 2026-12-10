@@ -30,6 +30,8 @@ defmodule RockcutApi.Brewing.IngredientLot do
     field :on_hand, :decimal, virtual: true
     # Why it can't be deleted, or nil (lead decisions 3, gap 15); filled with `on_hand`.
     field :delete_blocked, :string, virtual: true
+    # D67 §8.2: `[%{location_id, name, on_hand}]`, the locations with stock, by position.
+    field :on_hand_by_location, {:array, :map}, virtual: true, default: []
     # D61 §3.4: cost per product unit (the latest costed receipt, else the
     # offer price, `estimated`), value of the on-hand, or `unvalued`
     # (`Ingredients.Valuation`).

@@ -20,6 +20,14 @@ defmodule RockcutApi.Ingredients.Inventory do
   (`Units.quantity_display/1`) and the product's unit; quantities are kept
   to 2 decimals and one under 0.01 is refused; no movement is dated after
   today (Colorado).
+
+  D67 §8 (Stop 3): every movement names a location (`Locations`). Totals
+  still sum all of a lot's movements; on hand per location is added to the
+  reads. Draws (`allocate/4`) keep lots oldest first (a hop's in use order)
+  and, within a lot, take from the location with the most on hand first
+  (ties: lowest position), then the next: a location never jumps an older
+  lot (lead, Stop 3 reading 1). A count is of one location and changes only
+  that location; Move writes a `moved` pair.
   """
   import Ecto.Query
 
@@ -29,6 +37,7 @@ defmodule RockcutApi.Ingredients.Inventory do
   alias RockcutApi.Ingredients.{
     Catalog,
     Features,
+    Locations,
     Movement,
     Parties,
     Product,
@@ -53,6 +62,7 @@ defmodule RockcutApi.Ingredients.Inventory do
 
   @movement_preloads [
     :partner,
+    :location,
     :entered_by,
     purchase_order_line: :order,
     lot: [product: [:manufacturer, :ingredient]]
@@ -79,27 +89,40 @@ defmodule RockcutApi.Ingredients.Inventory do
   `{on_hand, expired}` for each of `product_ids` (one query): the sum
   over all their lots, and the part of it in `expired` lots.
   """
-  def stock_by_product(product_ids) do
+  def stock_by_product(product_ids),
+    do: product_ids |> stock_and_locations() |> elem(0)
+
+  @doc "D67 §8.2: `%{product_id => %{location_id => on_hand}}` over all of each product's lots."
+  def stock_by_product_location(product_ids),
+    do: product_ids |> stock_and_locations() |> elem(1)
+
+  @doc "Both of the above from one query: `{stock_by_product, stock_by_product_location}`."
+  def stock_and_locations(product_ids) do
     rows =
       from(m in Movement,
         join: l in IngredientLot,
         on: l.id == m.lot_id,
         where: l.product_id in ^product_ids,
-        select: {l.product_id, l.status, m.quantity}
+        select: {l.product_id, l.status, m.location_id, m.quantity}
       )
       |> Repo.all()
 
-    on_hand = rows |> Enum.map(fn {id, _, q} -> {id, q} end) |> sum_by()
+    on_hand = rows |> Enum.map(fn {id, _, _, q} -> {id, q} end) |> sum_by()
 
     expired =
-      for({id, "expired", q} <- rows, do: {id, q})
+      for({id, "expired", _, q} <- rows, do: {id, q})
       |> sum_by()
 
     zero = Decimal.new(0)
 
-    Map.new(product_ids, fn id ->
-      {id, {Map.get(on_hand, id, zero), Map.get(expired, id, zero)}}
-    end)
+    by_location =
+      Enum.reduce(rows, Map.new(product_ids, &{&1, %{}}), fn {pid, _, loc, q}, acc ->
+        Map.update!(acc, pid, &Map.update(&1, loc, q, fn s -> Decimal.add(s, q) end))
+      end)
+
+    {Map.new(product_ids, fn id ->
+       {id, {Map.get(on_hand, id, zero), Map.get(expired, id, zero)}}
+     end), by_location}
   end
 
   @doc """
@@ -140,10 +163,17 @@ defmodule RockcutApi.Ingredients.Inventory do
     ids = Enum.map(lots, & &1.id)
     on_hand = on_hand_by_lot(ids)
     blocked = delete_blocked(ids)
+    by_location = Locations.on_hand(ids)
+    locations = Locations.list()
 
     Enum.map(
       lots,
-      &%{&1 | on_hand: Map.fetch!(on_hand, &1.id), delete_blocked: Map.fetch!(blocked, &1.id)}
+      &%{
+        &1
+        | on_hand: Map.fetch!(on_hand, &1.id),
+          delete_blocked: Map.fetch!(blocked, &1.id),
+          on_hand_by_location: Locations.rows(Map.fetch!(by_location, &1.id), locations)
+      }
     )
   end
 
@@ -158,28 +188,50 @@ defmodule RockcutApi.Ingredients.Inventory do
   ## Allocation
 
   @doc """
-  Which lots of `product_id` give `quantity` (a positive Decimal in its unit):
-  `:oldest_first` takes from the oldest lot with stock (received date, then
-  lot id; a hop product's lots in use order, D63 §4.3), then the next,
-  skipping expired lots; a lot id takes it all from
-  that lot (expired or not), which must be the product's. `{:ok, [{lot,
-  quantity}]}`, or `{:error, :short, on_hand}` with the product's non-expired (or
-  that lot's) on-hand. Reads stock as it is now: call it inside the write
-  transaction.
+  Which lots and locations of `product_id` give `quantity` (a positive
+  Decimal in its unit): `:oldest_first` takes from the oldest lot with stock
+  (received date, then lot id; a hop product's lots in use order, D63 §4.3),
+  then the next, skipping expired lots; a lot id takes it all from that lot
+  (expired or not), which must be the product's. Within a lot, the location
+  with the most on hand first (ties: lowest position), then the next (D67);
+  with `location_id`, only that location. `{:ok, [{lot, location_id,
+  quantity}]}`, or `{:error, :short, on_hand}` with what could be drawn.
+  Reads stock as it is now: call it inside the write transaction.
   """
-  def allocate(product_id, %Decimal{} = quantity, :oldest_first) do
+  def allocate(product_id, quantity, target, location_id \\ nil)
+
+  def allocate(product_id, %Decimal{} = quantity, :oldest_first, location_id) do
     lots = product_id |> product_lots() |> Enum.reject(&(&1.status == "expired"))
-    on_hand = on_hand_by_lot(Enum.map(lots, & &1.id))
-    total = Enum.reduce(Map.values(on_hand), Decimal.new(0), &Decimal.add/2)
+    draw(lots, quantity, location_id)
+  end
+
+  def allocate(product_id, %Decimal{} = quantity, lot_id, location_id) do
+    case Repo.get(IngredientLot, lot_id) do
+      %IngredientLot{product_id: ^product_id} = lot -> draw([lot], quantity, location_id)
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp draw(lots, quantity, location_id) do
+    by_location = Locations.on_hand(Enum.map(lots, & &1.id))
+    positions = Locations.positions()
+
+    sources =
+      for lot <- lots,
+          at = only(Map.fetch!(by_location, lot.id), location_id),
+          loc <- Locations.most_first(at, positions),
+          do: {lot, loc, Map.fetch!(at, loc)}
+
+    total = Enum.reduce(sources, Decimal.new(0), fn {_, _, q}, acc -> Decimal.add(acc, q) end)
 
     if Decimal.gt?(quantity, total) do
       {:error, :short, total}
     else
       {taken, _left} =
-        Enum.reduce_while(lots, {[], quantity}, fn lot, {taken, left} ->
-          take = Decimal.min(left, Map.fetch!(on_hand, lot.id))
+        Enum.reduce_while(sources, {[], quantity}, fn {lot, loc, there}, {taken, left} ->
+          take = Decimal.min(left, there)
           left = Decimal.sub(left, take)
-          taken = if Decimal.gt?(take, 0), do: [{lot, take} | taken], else: taken
+          taken = if Decimal.gt?(take, 0), do: [{lot, loc, take} | taken], else: taken
           if Decimal.gt?(left, 0), do: {:cont, {taken, left}}, else: {:halt, {taken, left}}
         end)
 
@@ -187,19 +239,8 @@ defmodule RockcutApi.Ingredients.Inventory do
     end
   end
 
-  def allocate(product_id, %Decimal{} = quantity, lot_id) do
-    case Repo.get(IngredientLot, lot_id) do
-      %IngredientLot{product_id: ^product_id} = lot ->
-        on_hand = Map.fetch!(on_hand_by_lot([lot.id]), lot.id)
-
-        if Decimal.gt?(quantity, on_hand),
-          do: {:error, :short, on_hand},
-          else: {:ok, [{lot, quantity}]}
-
-      _ ->
-        {:error, :not_found}
-    end
-  end
+  defp only(by_location, nil), do: by_location
+  defp only(by_location, location_id), do: Map.take(by_location, [location_id])
 
   # The order stock is taken in: received date, then lot id; a hop's lots in
   # use order (D63 §4.3). Its last lot isn't the newest: see `newest/1`.
@@ -270,6 +311,7 @@ defmodule RockcutApi.Ingredients.Inventory do
          {:ok, quantity} <- positive(attrs["quantity"], attrs_unit(attrs)),
          {:ok, date} <- movement_date(attrs["occurred_on"]),
          :ok <- partner(kind, attrs["party_id"]),
+         {:ok, location_id} <- Locations.given(attrs["location_id"]),
          {:ok, target} <- movement_target(kind, attrs),
          :ok <- Products.check_whole(target_product(target), quantity) do
       sign = if kind in @outgoing, do: Decimal.negate(quantity), else: quantity
@@ -277,9 +319,14 @@ defmodule RockcutApi.Ingredients.Inventory do
       write(fn ->
         allocation =
           case target do
-            {:lot, lot} when kind in @incoming -> {:ok, [{lot, quantity}]}
-            {:lot, lot} -> allocate(lot.product_id, quantity, lot.id)
-            {:product, product_id} -> allocate(product_id, quantity, :oldest_first)
+            {:lot, lot} when kind in @incoming ->
+              {:ok, [{lot, location_id || incoming_location(lot), quantity}]}
+
+            {:lot, lot} ->
+              allocate(lot.product_id, quantity, lot.id, location_id)
+
+            {:product, product_id} ->
+              allocate(product_id, quantity, :oldest_first, location_id)
           end
 
         case allocation do
@@ -296,10 +343,24 @@ defmodule RockcutApi.Ingredients.Inventory do
 
           {:error, :short, on_hand} ->
             Repo.rollback(
-              short(on_hand, target, {Units.quantity_display(user), target_unit(target)})
+              short(
+                on_hand,
+                target,
+                {Units.quantity_display(user), target_unit(target)},
+                location_id
+              )
             )
         end
       end)
+    end
+  end
+
+  # D67 §8.2: stock coming onto a lot by hand goes where most of the lot is;
+  # a lot with none, its category's default (L11).
+  defp incoming_location(lot) do
+    case Locations.most_first(Locations.on_hand([lot.id])[lot.id], Locations.positions()) do
+      [id | _] -> id
+      [] -> Locations.default_id_for_lot(lot)
     end
   end
 
@@ -315,7 +376,7 @@ defmodule RockcutApi.Ingredients.Inventory do
     with :ok <- yeast_product(product),
          {:ok, batch_id} <- pitch_batch(attrs["batch_id"]) do
       attrs
-      |> Map.take(["quantity", "occurred_on", "note"])
+      |> Map.take(["quantity", "occurred_on", "note", "location_id"])
       |> Map.merge(%{"kind" => "used", "product_id" => product.id})
       |> then(fn a ->
         case blank(attrs["lot_id"]) do
@@ -324,6 +385,66 @@ defmodule RockcutApi.Ingredients.Inventory do
         end
       end)
       |> create_movement(user, %{batch_id: batch_id})
+    end
+  end
+
+  @doc """
+  D67 §8.2: Move stock of a lot from one location to another:
+  `from_location_id`, `to_location_id` (active, not the same), `quantity`
+  (> 0, in the product's unit), `occurred_on` (not after today) and `note`.
+  Writes a `moved` pair (out of `from`, into `to`, the same date and note) in
+  one `BEGIN IMMEDIATE` transaction; more than the lot has in `from` is
+  refused with a sentence. The lot's total doesn't change. `{:ok, movements}`.
+  """
+  def move(%IngredientLot{} = lot, attrs, user) do
+    unit = lot_unit(lot.id)
+
+    with {:ok, quantity} <- positive(attrs["quantity"], unit),
+         {:ok, date} <- movement_date(attrs["occurred_on"]),
+         {:ok, from} <- move_end(attrs["from_location_id"], "Pick where it's moving from"),
+         {:ok, to} <- move_end(attrs["to_location_id"], "Pick where it's moving to"),
+         :ok <- if(from == to, do: refuse("Pick two different locations"), else: :ok),
+         {:ok, to} <- Locations.given(to),
+         {:ok, product_unit} <- {:ok, target_unit({:lot, lot})} do
+      write(fn ->
+        there = Locations.on_hand_at(lot.id, from)
+
+        if Decimal.gt?(quantity, there) do
+          Repo.rollback(
+            refusal(
+              "That's more than lot #{lot.lot_number || "##{lot.id}"} has in " <>
+                "#{Locations.get!(from).name} " <>
+                "(#{qty(there, {lot.pack_name, lot.pack_size}, {Units.quantity_display(user), product_unit})})"
+            )
+          )
+        end
+
+        base = %{
+          kind: "moved",
+          occurred_on: date,
+          note: blank(attrs["note"]),
+          entered_by_id: user.id
+        }
+
+        insert_movements!([{lot, from, quantity}], base, true) ++
+          insert_movements!([{lot, to, quantity}], base, false)
+      end)
+    end
+  end
+
+  # A location id given for a Move (from may be inactive: it holds nothing).
+  defp move_end(value, missing) do
+    case blank(value) && RockcutApi.Ids.parse(to_string(value)) do
+      nil ->
+        refuse(missing)
+
+      id when is_integer(id) ->
+        if Repo.exists?(from(l in RockcutApi.Ingredients.StockLocation, where: l.id == ^id)),
+          do: {:ok, id},
+          else: {:error, {:invalid, %{location_id: ["does not exist"]}}}
+
+      _ ->
+        {:error, {:invalid, %{location_id: ["does not exist"]}}}
     end
   end
 
@@ -369,15 +490,44 @@ defmodule RockcutApi.Ingredients.Inventory do
 
     with {:ok, date} <- movement_date(attrs["counted_on"]),
          {:ok, plan} <- count_plan(attrs, unit),
-         :ok <- whole_plan(product, plan) do
+         :ok <- whole_plan(product, plan),
+         {:ok, given} <- Locations.given(attrs["location_id"]) do
       base = %{kind: "count", occurred_on: date, note: attrs["note"], entered_by_id: user.id}
 
       write(fn ->
+        location_id = given || count_location(product.id)
+
         product.id
-        |> count_parts(plan, {Units.quantity_display(user), unit})
+        |> count_parts(plan, {Units.quantity_display(user), unit}, location_id)
         |> Enum.flat_map(fn {parts, negative?} -> insert_movements!(parts, base, negative?) end)
       end)
     end
+  end
+
+  # D67 (lead, Stop 3 reading 2): a count names its location; without one,
+  # the one location holding the product's stock (none: its category's
+  # default); stock in two or more is refused.
+  defp count_location(product_id) do
+    held =
+      product_id
+      |> stock_by_product_location_list()
+      |> Enum.filter(fn {_, q} -> not Decimal.eq?(q, 0) end)
+
+    case held do
+      [] -> Locations.default_id_for_product(product_id)
+      [{id, _}] -> id
+      _ -> Repo.rollback(refusal("Pick the location you counted"))
+    end
+  end
+
+  defp stock_by_product_location_list(product_id),
+    do: Map.to_list(Map.fetch!(stock_by_product_location([product_id]), product_id))
+
+  # Each lot's on hand at one location.
+  defp at_location(lots, location_id) do
+    by_location = Locations.on_hand(Enum.map(lots, & &1.id))
+    zero = Decimal.new(0)
+    Map.new(lots, &{&1.id, Map.get(Map.fetch!(by_location, &1.id), location_id, zero)})
   end
 
   # D65 §4.3: an `each` count is whole, in total and on every lot.
@@ -430,9 +580,9 @@ defmodule RockcutApi.Ingredients.Inventory do
 
   # [{[{lot, quantity}], negative?}] inside the write transaction. `mode` is
   # {quantity display, unit}.
-  defp count_parts(product_id, {:total, counted}, mode) do
+  defp count_parts(product_id, {:total, counted}, mode, location_id) do
     lots = product_lots(product_id)
-    on_hand = on_hand_by_lot(Enum.map(lots, & &1.id))
+    on_hand = at_location(lots, location_id)
     total = Enum.reduce(Map.values(on_hand), Decimal.new(0), &Decimal.add/2)
     diff = Decimal.sub(counted, total)
     newest = lots |> Enum.reject(&(&1.status == "expired")) |> newest()
@@ -442,10 +592,10 @@ defmodule RockcutApi.Ingredients.Inventory do
         Repo.rollback(refusal("This product has no lots; add a lot first"))
 
       Decimal.eq?(diff, 0) ->
-        [{[{newest || newest(lots), Decimal.new(0)}], false}]
+        [{[{newest || newest(lots), location_id, Decimal.new(0)}], false}]
 
       Decimal.negative?(diff) ->
-        case allocate(product_id, Decimal.negate(diff), :oldest_first) do
+        case allocate(product_id, Decimal.negate(diff), :oldest_first, location_id) do
           {:ok, parts} ->
             [{parts, true}]
 
@@ -464,43 +614,48 @@ defmodule RockcutApi.Ingredients.Inventory do
         Repo.rollback(refusal("Every lot is expired; count by lot instead"))
 
       true ->
-        [{[{newest, diff}], false}]
+        [{[{newest, location_id, diff}], false}]
     end
   end
 
-  defp count_parts(product_id, {:by_lot, entries}, _mode) do
+  defp count_parts(product_id, {:by_lot, entries}, _mode, location_id) do
     lots = Map.new(product_lots(product_id), &{&1.id, &1})
 
     unless Enum.all?(entries, fn {id, _} -> Map.has_key?(lots, id) end) do
       Repo.rollback({:invalid, %{lots: ["a lot isn't this product's"]}})
     end
 
-    on_hand = on_hand_by_lot(Map.keys(lots))
+    on_hand = at_location(Map.values(lots), location_id)
 
     changed =
       for {id, counted} <- entries,
           diff = Decimal.sub(counted, Map.fetch!(on_hand, id)),
           not Decimal.eq?(diff, 0) do
-        {[{Map.fetch!(lots, id), Decimal.abs(diff)}], Decimal.negative?(diff)}
+        {[{Map.fetch!(lots, id), location_id, Decimal.abs(diff)}], Decimal.negative?(diff)}
       end
 
     # Nothing differs: the check still leaves a trace on each lot counted.
     if changed == [],
-      do: [{Enum.map(entries, fn {id, _} -> {Map.fetch!(lots, id), Decimal.new(0)} end), false}],
+      do: [
+        {Enum.map(entries, fn {id, _} -> {Map.fetch!(lots, id), location_id, Decimal.new(0)} end),
+         false}
+      ],
       else: changed
   end
 
   defp insert_movements!(parts, base, negative?) do
     movements =
-      for {lot, amount} <- parts do
+      for {lot, location_id, amount} <- parts do
         quantity = if negative?, do: Decimal.negate(amount), else: amount
 
         %Movement{}
-        |> Movement.changeset(Map.merge(base, %{lot_id: lot.id, quantity: quantity}))
+        |> Movement.changeset(
+          Map.merge(base, %{lot_id: lot.id, location_id: location_id, quantity: quantity})
+        )
         |> Repo.insert!()
       end
 
-    sync_status!(Enum.map(parts, fn {lot, _} -> lot.id end))
+    sync_status!(Enum.map(parts, fn {lot, _, _} -> lot.id end))
     Repo.preload(movements, @movement_preloads)
   end
 
@@ -520,6 +675,9 @@ defmodule RockcutApi.Ingredients.Inventory do
   end
 
   defp movement_kind(kind) when kind in @incoming or kind in @outgoing, do: :ok
+
+  defp movement_kind("moved"),
+    do: {:error, {:invalid, %{kind: ["Moves are recorded with Move"]}}}
 
   defp movement_kind("count"),
     do: {:error, {:invalid, %{kind: ["Counts are recorded with Count"]}}}
@@ -582,6 +740,26 @@ defmodule RockcutApi.Ingredients.Inventory do
               else: {:ok, {:lot, lot}}
         end
     end
+  end
+
+  defp short(on_hand, target, mode, nil), do: short(on_hand, target, mode)
+
+  defp short(on_hand, {:lot, lot}, mode, location_id),
+    do:
+      refusal(
+        "That's more than lot #{lot.lot_number || "##{lot.id}"} has in " <>
+          "#{Locations.get!(location_id).name} " <>
+          "(#{qty(on_hand, {lot.pack_name, lot.pack_size}, mode)})"
+      )
+
+  defp short(on_hand, {:product, product_id}, mode, location_id) do
+    lots = product_lots(product_id)
+    pack = shared_pack(lots, on_hand_by_lot(Enum.map(lots, & &1.id)))
+
+    refusal(
+      "That's more than the #{qty(on_hand, pack, mode)} on hand in " <>
+        "#{Locations.get!(location_id).name} in lots that aren't expired"
+    )
   end
 
   defp short(on_hand, {:lot, lot}, mode),
@@ -816,6 +994,7 @@ defmodule RockcutApi.Ingredients.Inventory do
          :ok <- supplier(attrs["supplier_party_id"]),
          :ok <- supplier_given(attrs),
          {:ok, initial} <- initial(attrs, managed?),
+         {:ok, initial_location} <- Locations.given(attrs["initial_location_id"]),
          :ok <- whole_lot(attrs, initial),
          :ok <- lot_number_free(attrs, nil),
          {:ok, features} <-
@@ -851,7 +1030,7 @@ defmodule RockcutApi.Ingredients.Inventory do
           {kind, quantity} = initial
 
           insert_movements!(
-            [{lot, quantity}],
+            [{lot, initial_location || Locations.default_id_for_lot(lot), quantity}],
             %{
               kind: kind,
               occurred_on: lot.received_date || Tasks.today(),

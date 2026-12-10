@@ -329,7 +329,8 @@ defmodule RockcutApi.Ingredients.Products do
       |> Offers.put_current_prices()
       |> Enum.group_by(& &1.product_id)
 
-    stock = Inventory.stock_by_product(ids)
+    {stock, by_location} = Inventory.stock_and_locations(ids)
+    locations = RockcutApi.Ingredients.Locations.list()
     ions = RockcutApi.Ingredients.Ions.by_ingredient(Enum.map(products, & &1.ingredient_id))
     reorder = Reorder.status(products)
 
@@ -340,6 +341,8 @@ defmodule RockcutApi.Ingredients.Products do
           offers: Map.get(offers, p.id, []),
           on_hand: elem(Map.fetch!(stock, p.id), 0),
           expired: elem(Map.fetch!(stock, p.id), 1),
+          on_hand_by_location:
+            RockcutApi.Ingredients.Locations.rows(Map.fetch!(by_location, p.id), locations),
           below_minimum: Map.fetch!(reorder, p.id).below_minimum,
           ions: Map.get(ions, p.ingredient_id, %{})
       }

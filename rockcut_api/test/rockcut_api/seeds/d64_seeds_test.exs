@@ -268,6 +268,7 @@ defmodule RockcutApi.Seeds.D64SeedsTest do
 
       Repo.insert!(%RockcutApi.Ingredients.Movement{
         lot_id: lot.id,
+        location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
         kind: "used",
         quantity: Decimal.new(-1),
         occurred_on: RockcutApi.Tasks.today(),
@@ -309,6 +310,7 @@ defmodule RockcutApi.Seeds.D64SeedsTest do
       pitch =
         Repo.insert!(%RockcutApi.Ingredients.Movement{
           lot_id: lot.id,
+          location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
           kind: "used",
           quantity: Decimal.new(-1),
           occurred_on: RockcutApi.Tasks.today(),

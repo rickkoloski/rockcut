@@ -1438,12 +1438,17 @@ defmodule RockcutApi.Seeds.Synthetic do
 
         Repo.insert!(%Movement{
           lot_id: lot.id,
+          location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
           kind: "opening",
           quantity: Decimal.mult(size, sacks),
           occurred_on: received,
           note: "#{@seed_tag} Opening amount",
           entered_by_id: u["brewer1"].id
         })
+
+        # D67 Stop 3: a grain lot in both locations, for specs and QA.
+        if number == "Rahr 2-Row B",
+          do: seed_split!(lot, Decimal.mult(size, 3), received, u)
       end
     else
       Logger.info("Synthetic setup: no Rahr 2-Row or BSG (grain reference data); no [SEED] lots.")
@@ -1523,6 +1528,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
           Repo.insert!(%Movement{
             lot_id: lot.id,
+            location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
             kind: "opening",
             quantity: Decimal.new(on_hand),
             occurred_on: received,
@@ -1601,6 +1607,7 @@ defmodule RockcutApi.Seeds.Synthetic do
         for {kind, quantity, note} <- movements do
           Repo.insert!(%Movement{
             lot_id: lot.id,
+            location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
             kind: kind,
             quantity: quantity,
             occurred_on: received,
@@ -1608,12 +1615,37 @@ defmodule RockcutApi.Seeds.Synthetic do
             entered_by_id: u["brewer1"].id
           })
         end
+
+        # D67 Stop 3: a hop lot in both locations, for specs and QA.
+        if number == "Summit Cone C", do: seed_split!(lot, Decimal.new(11), received, u)
       end
     else
       Logger.info("Synthetic setup: no Hops, Yakima Chief Hops or BSG; no [SEED] hop.")
     end
 
     :ok
+  end
+
+  # D67 §8.1: `quantity` of a seeded lot moved from its default location to
+  # the other one (a `moved` pair, as Move writes), on its received date.
+  defp seed_split!(lot, quantity, on, u) do
+    alias RockcutApi.Ingredients.Locations
+    from = Locations.default_id_for_lot(lot.id)
+    to = Enum.find(Locations.active(), &(&1.id != from))
+
+    if to do
+      for {location, q} <- [{from, Decimal.negate(quantity)}, {to.id, quantity}] do
+        Repo.insert!(%Movement{
+          lot_id: lot.id,
+          location_id: location,
+          kind: "moved",
+          quantity: q,
+          occurred_on: on,
+          note: "#{@seed_tag} Moved for the split-lot scenario",
+          entered_by_id: u["brewer1"].id
+        })
+      end
+    end
   end
 
   ## Yeast (D64 Stop 4)
@@ -1757,6 +1789,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
           Repo.insert!(%Movement{
             lot_id: lot.id,
+            location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
             kind: "opening",
             quantity: Decimal.new(quantity),
             occurred_on: received,

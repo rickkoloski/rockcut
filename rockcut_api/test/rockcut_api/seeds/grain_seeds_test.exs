@@ -285,8 +285,15 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
       assert lot.product.ingredient.name == "2-Row"
       assert lot.product.manufacturer.name == "Rahr"
       assert Decimal.equal?(lot.pack_size, 55)
-      assert [%Movement{kind: "opening", quantity: q}] = lot.movements
+      # D67 Stop 3: the newer lot also has a `moved` pair (3 sacks On-site).
+      assert [%Movement{kind: "opening", quantity: q} | moved] =
+               Enum.sort_by(lot.movements, & &1.id)
+
       assert Decimal.equal?(q, lb)
+
+      assert Enum.map(moved, &{&1.kind, Decimal.to_integer(&1.quantity)}) ==
+               if(lot == newer, do: [{"moved", -165}, {"moved", 165}], else: [])
+
       assert length(lot.feature_values) == 5
     end
 
@@ -370,6 +377,7 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
 
       Repo.insert!(%Movement{
         lot_id: lot.id,
+        location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
         kind: "opening",
         quantity: Decimal.new(110),
         occurred_on: ~D[2026-11-01]
@@ -377,6 +385,7 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
 
       Repo.insert!(%Movement{
         lot_id: lot.id,
+        location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
         kind: "loaned_out",
         quantity: Decimal.new(-55),
         occurred_on: ~D[2026-11-02],
@@ -395,6 +404,7 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
 
     Repo.insert!(%Movement{
       lot_id: tagged_lot.id,
+      location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(tagged_lot.id),
       kind: "opening",
       quantity: Decimal.new(55),
       occurred_on: ~D[2026-11-01]
@@ -496,6 +506,7 @@ defmodule RockcutApi.Seeds.GrainSeedsTest do
 
     Repo.insert!(%Movement{
       lot_id: lot.id,
+      location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
       kind: "received",
       quantity: Decimal.new(110),
       occurred_on: ~D[2026-11-02],

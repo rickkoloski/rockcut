@@ -220,6 +220,13 @@ defmodule RockcutApiWeb.Router do
     # D65 (salts amendment): a Water Salts ingredient's ion values.
     put "/ingredients/:id/ions", IngredientController, :put_ions
     resources "/ingredient_lots", IngredientLotController, only: [:create, :update, :delete]
+    # D67 §8.2: Move stock between locations; the Locations list (owners and
+    # Brewery managers) and Ready to use (§8.3), people only.
+    post "/ingredient_lots/:id/move", IngredientLotController, :move
+    post "/stock_locations", StockLocationController, :create
+    put "/stock_locations/order", StockLocationController, :order
+    patch "/stock_locations/:id", StockLocationController, :update
+    put "/location_readiness", LocationReadinessController, :update
     # D63 §4.2: which hop lot is used next.
     put "/hop_use_lists/order", HopUseListController, :order
 
@@ -507,6 +514,9 @@ defmodule RockcutApiWeb.Router do
     get "/ingredients/:id/ions", IngredientController, :ions
     get "/ingredient_lots", IngredientLotController, :index
     get "/ingredient_lots/:id", IngredientLotController, :show
+    # D67 §8: the Locations list and Ready to use, view only for the device.
+    get "/stock_locations", StockLocationController, :index
+    get "/location_readiness", LocationReadinessController, :show
     get "/hop_use_lists", HopUseListController, :index
     get "/parties", PartyController, :index
     get "/parties/:id", PartyController, :show

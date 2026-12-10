@@ -5,12 +5,17 @@ defmodule RockcutApi.Ingredients.Movement do
   sum of its movements. Movements aren't edited: a wrong one is undone by an
   opposite movement or a count. Signs, partner breweries for trades and
   loans, and the below-zero refusal are the context's rules.
+
+  D67 §8.1: every movement names its location (`location_id`, required); a
+  lot's on hand at a location is the sum of its movements there. `moved`
+  rows come in pairs (out of one location, into another, same date and
+  note) and net to 0 on the lot.
   """
   use Ecto.Schema
   import Ecto.Changeset
   import RockcutApi.Brewing.Ranges
 
-  @kinds ~w(opening received used traded_out traded_in loaned_out loaned_in count)
+  @kinds ~w(opening received used traded_out traded_in loaned_out loaned_in count moved)
 
   schema "inventory_movements" do
     field :kind, :string
@@ -26,6 +31,8 @@ defmodule RockcutApi.Ingredients.Movement do
     belongs_to :purchase_order_line, RockcutApi.Ingredients.PurchaseOrderLine
     # D64 §4.6: the batch a pitch of purchased yeast went into (D63: every brew-day draw).
     belongs_to :batch, RockcutApi.Brewing.Batch
+    # D67 §8.1: where the stock went in or came out.
+    belongs_to :location, RockcutApi.Ingredients.StockLocation
 
     timestamps(type: :utc_datetime)
   end
@@ -44,9 +51,10 @@ defmodule RockcutApi.Ingredients.Movement do
       :entered_by_id,
       :purchase_order_line_id,
       :unit_cost,
-      :batch_id
+      :batch_id,
+      :location_id
     ])
-    |> validate_required([:lot_id, :kind, :quantity, :occurred_on])
+    |> validate_required([:lot_id, :kind, :quantity, :occurred_on, :location_id])
     |> validate_inclusion(:kind, @kinds)
     |> validate_range(:quantity, -1_000_000, 1_000_000)
     |> validate_range(:unit_cost, 0, 100_000)
@@ -54,7 +62,9 @@ defmodule RockcutApi.Ingredients.Movement do
     |> foreign_key_constraint(:partner_party_id)
     |> foreign_key_constraint(:purchase_order_line_id)
     |> foreign_key_constraint(:batch_id)
+    |> foreign_key_constraint(:location_id)
     |> RockcutApi.Changeset.validate_parents([
+      :location_id,
       :lot_id,
       :partner_party_id,
       :entered_by_id,

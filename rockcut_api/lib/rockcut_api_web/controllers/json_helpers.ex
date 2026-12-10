@@ -1104,6 +1104,8 @@ defmodule RockcutApiWeb.JSONHelpers do
       # D62 §4.8: a hop lot's picker label, else nil.
       label: RockcutApi.Ingredients.Inventory.lot_label(lot),
       on_hand: lot.on_hand,
+      # D67 §8.2: the locations with stock, by position.
+      on_hand_by_location: lot.on_hand_by_location,
       unit_cost: lot.unit_cost,
       value: lot.value,
       estimated: lot.estimated,
@@ -1130,6 +1132,7 @@ defmodule RockcutApiWeb.JSONHelpers do
       alpha: get_in(lot_features(lot), ["alpha_acid_pct", :value]),
       received_date: lot.received_date,
       on_hand: lot.on_hand,
+      on_hand_by_location: lot.on_hand_by_location,
       pack_name: lot.pack_name,
       pack_size: lot.pack_size,
       unit: RockcutApi.Ingredients.Products.unit(lot.product),
@@ -1181,6 +1184,8 @@ defmodule RockcutApiWeb.JSONHelpers do
       below_minimum: p.below_minimum,
       lock_version: p.lock_version,
       on_hand: p.on_hand,
+      # D67 §8.2: the locations with stock, by position.
+      on_hand_by_location: p.on_hand_by_location,
       expired: p.expired,
       inserted_at: p.inserted_at,
       updated_at: p.updated_at
@@ -1279,6 +1284,9 @@ defmodule RockcutApiWeb.JSONHelpers do
       purchase_order_id: maybe_render(m, :purchase_order_line, & &1.order_id),
       # D64 §4.6: the batch a pitch went into.
       batch_id: m.batch_id,
+      # D67 §8.1: where it went in or came out.
+      location_id: m.location_id,
+      location: maybe_render(m, :location, & &1.name),
       entered_by: maybe_render(m, :entered_by, &person_name/1),
       inserted_at: m.inserted_at
     }

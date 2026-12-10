@@ -749,6 +749,7 @@ defmodule RockcutApiWeb.D63UseOrderTest do
 
           Repo.insert!(%Movement{
             lot_id: lot.id,
+            location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
             kind: "opening",
             quantity: Decimal.new(2),
             occurred_on: day(received)

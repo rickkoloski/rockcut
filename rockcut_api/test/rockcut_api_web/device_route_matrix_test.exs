@@ -169,6 +169,13 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:patch, "/api/ingredient_lots/:id"},
     {:put, "/api/ingredient_lots/:id"},
     {:delete, "/api/ingredient_lots/:id"},
+    # D67 §8.2, §11: Move, the Locations list and Ready to use are changed on
+    # a personal account (the device views them).
+    {:post, "/api/ingredient_lots/:id/move"},
+    {:post, "/api/stock_locations"},
+    {:put, "/api/stock_locations/order"},
+    {:patch, "/api/stock_locations/:id"},
+    {:put, "/api/location_readiness"},
     # D63 §4.2: a hop's use order: no device.
     {:put, "/api/hop_use_lists/order"},
     # D63 §6.2: the brewery's settings are changed on a personal account.
@@ -393,7 +400,10 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/purchase_orders/:id"},
     {:get, "/api/ingredient_totals/inventory"},
     {:get, "/api/ingredient_totals/orders"},
-    {:get, "/api/ingredient_reorder"}
+    {:get, "/api/ingredient_reorder"},
+    # D67 §8, §11: the Locations list and Ready to use, view only.
+    {:get, "/api/stock_locations"},
+    {:get, "/api/location_readiness"}
   ]
 
   # D68 §9 (Stop 2): recipes, versions, the Brew Log and the brand

@@ -455,6 +455,7 @@ defmodule RockcutApi.Recipes.Samples do
 
         Repo.insert!(%RockcutApi.Ingredients.Movement{
           lot_id: lot.id,
+          location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
           kind: "opening",
           quantity: Decimal.new(quantity),
           occurred_on: today,
