@@ -78,10 +78,32 @@ async function pick(page: Page, select: string, option: string) {
   await page.getByTestId(option).click()
 }
 
-async function openPlan(page: Page, brandId: number, volume: string, tankId: number) {
+/**
+ * A brand from the Plan or batch dialog's Brand menu without depending on where
+ * it sits in the list (Stop 4, lead): [TEST-TEMP] brands with recipes can't be
+ * deleted, so the menu grows between reseeds (on DEV too), and a click on an
+ * option that had to be scrolled to could land on nothing (`:163` failed so).
+ * The option is focused and chosen with Enter, the menu must close and the
+ * select must show the brand; else the pick is tried again.
+ */
+async function pickBrand(page: Page, select: 'plan-brand' | 'batch-brand', brand: { id: number; name: string }) {
+  await expect(async () => {
+    // A menu left open by a try that didn't take (Escape only then: it would close the dialog).
+    if ((await page.getByRole('listbox').count()) > 0) await page.keyboard.press('Escape')
+    await page.getByTestId(select).click()
+    const item = page.getByTestId(`${select}-${brand.id}`)
+    await expect(item).toBeAttached()
+    await item.focus()
+    await item.press('Enter')
+    await expect(page.getByRole('listbox')).toHaveCount(0, { timeout: 2000 })
+    await expect(page.getByTestId(select)).toHaveText(brand.name, { timeout: 2000 })
+  }).toPass({ timeout: 15_000 })
+}
+
+async function openPlan(page: Page, brand: { id: number; name: string }, volume: string, tankId: number) {
   await openGantt(page)
   await addProcess(page, 'plan')
-  await pick(page, 'plan-brand', `plan-brand-${brandId}`)
+  await pickBrand(page, 'plan-brand', brand)
   await page.getByTestId('plan-template').click()
   await page.getByRole('option', { name: ALE, exact: true }).click()
   await page.getByTestId('plan-brew-on').fill(addDays(today(), 12))
@@ -108,7 +130,7 @@ test('Plan batch at 14 bbl: Recipe defaults to the brand’s, Turns 2; the batch
   const r = await recipeOn(b1.id, 'D67 Plan recipe')
   const tank = await made.tank('FV67A')
 
-  await openPlan(page, b1.id, '14', tank.id)
+  await openPlan(page, b1, '14', tank.id)
   await expect(page.getByTestId('plan-recipe')).toHaveText(`${r.name} 1.0`)
   await expect(page.getByTestId('plan-turns')).toHaveText('2')
   await expect(page.getByTestId('plan-turns-text')).toHaveText('2 turns × 7 bbl = 14 bbl')
@@ -171,11 +193,11 @@ test('changing the brand clears the recipe and takes the new brand’s default; 
 
   await openGantt(page)
   await openBatch(page, b.id)
-  await pick(page, 'batch-brand', `batch-brand-${b2.id}`)
+  await pickBrand(page, 'batch-brand', b2)
   await expect(page.getByTestId('batch-recipe')).toContainText(`${r2.name} 1.0`)
   expect((await fresh(b.id)).recipe_version_id).toBe(r2.v10)
 
-  await pick(page, 'batch-brand', `batch-brand-${none.id}`)
+  await pickBrand(page, 'batch-brand', none)
   await expect(page.getByTestId('batch-no-recipe')).toContainText('No recipe: planned need not counted')
   expect((await fresh(b.id)).recipe_version_id).toBeNull()
   await page.getByTestId('batch-dialog-close').click()
@@ -189,7 +211,7 @@ test('changing the brand clears the recipe and takes the new brand’s default; 
 test('a brand with no recipe plans without one', async ({ page }) => {
   const none = await brand('D67 Plan none')
   const tank = await made.tank('FV67D')
-  await openPlan(page, none.id, '14', tank.id)
+  await openPlan(page, none, '14', tank.id)
   await expect(page.getByTestId('plan-recipe')).toHaveText('No recipe')
   await expect(page.getByTestId('plan-no-recipe')).toContainText('No recipe: planned need not counted')
   await expect(page.getByTestId('plan-turns')).toHaveCount(0)
@@ -202,7 +224,7 @@ test('over two days at 21 bbl: Turns 3, Day 1: 2 · Day 2: 1; change to 1 + 2, r
   await recipeOn(b1.id, 'D67 Two-day recipe')
   const tank = await made.tank('FV67E')
 
-  await openPlan(page, b1.id, '21', tank.id)
+  await openPlan(page, b1, '21', tank.id)
   await page.getByTestId('plan-two-days').check()
   await expect(page.getByTestId('plan-turns')).toHaveText('3')
   await expect(page.getByTestId('plan-day-split')).toHaveText('Day 1: 2 turns · Day 2: 1 turn')
@@ -352,7 +374,7 @@ test('360 px: the Plan dialog’s and the batch dialog’s recipe fields fit wit
 
   await openGantt(page)
   await addProcess(page, 'plan')
-  await pick(page, 'plan-brand', `plan-brand-${b1.id}`)
+  await pickBrand(page, 'plan-brand', b1)
   await page.getByTestId('plan-volume').fill('21')
   await page.getByTestId('plan-two-days').check()
   await noSideways('plan-recipe-fields')

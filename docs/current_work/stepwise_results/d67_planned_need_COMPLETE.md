@@ -61,6 +61,10 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-10 14:0x | local | same | 1 | `ingredients` `--no-deps`: `d67-planned-need.spec.ts` | 3 | 0 | 0 | 0 | 0.3 | 0 | — | Stop 4, run 2. Then the two tests edited for lint (no `first()`/`last()`): 1 + 2 (`--repeat-each=2`) passed. |
 | 2026-12-10 14:0x | local | `a3ebc92` + work tree | ExUnit | full `mix test` | 3,497 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.7 | 0 | — | Stop 4. +39 on Stop 3's 3,458 (22 `need_test`, 9 `need_input_test`, 8 `d67_planned_need_test`; the route matrix row). |
 | 2026-12-10 14:14 | local | `3eac1a5` | — | `pnpm e2e --changed 6d656d6..HEAD --dry-run` (lists only) | — | — | — | — | — | — | — | Stop 4. **Full suite** (5 reasons: shared `lib/plannedNeed.ts`, `lib/production.ts`, `lib/types.ts`, `json_helpers.ex`, `router.ex`). 12 entries applied, the new `planned-need-module` by the three `planning` files. |
+| 2026-12-10 14:4x | local | `8eafc71` (after the lead's reseed: 0 `[TEST-TEMP]` brands) | 1 | `production` `--no-deps`: `d67-batch-recipe.spec.ts:163` | 1 | 0 | 0 | 0 | 0.1 | 0 | — | Lead's item 1: the brand-change test passes on the reseeded DB (confirms the brand build-up, not Stop 4). |
+| 2026-12-10 14:5x | local | work tree | 4, `--repeat-each=2` | `production` `--no-deps`: `d67-batch-recipe.spec.ts` | 12 | 6 | 0 | 2 `fixme` | 1.0 | 0 | — | Lead's item 2, first try: one hardened `pick` for every Select (focus the option, Enter, the menu closes, the select shows the option's text). The brand picks passed; the 3 Plan tests failed at the **tank** pick (`plan-tank-0`, a different picker whose option text isn't what the select shows). |
+| 2026-12-10 15:0x | local | work tree | 4, `--repeat-each=2` | same | 18 | 0 | 0 | 2 `fixme` | 0.8 | 0 | — | `pick` back to the plain click; `pickBrand` (focus + Enter, the menu closed, the select shows the brand's name, retried in `toPass`) for the 4 brand picks (Plan × 3 tests, the batch dialog × 2 picks). |
+| 2026-12-10 15:0x | local | same | 4, `--repeat-each=2` | `production` `--no-deps`: `d67-batch-recipe.spec.ts` `-g` the 4 brand-picking tests | 8 | 0 | 0 | 0 | 0.5 | 0 | — | With the Brand menu at **130 brands** (45 throwaway `[TEST-TEMP] D67 pad` brands without recipes made by a scratch spec first, deleted after; the scratch spec never committed). |
 
 ---
 
@@ -664,7 +668,10 @@ Commits: `6b2276d` `Planning.Need` and `NeedInput` (pure module first, its ExUni
   Shared helper `production/need.ts`: each test's own `[TEST-TEMP]` brand and a recipe with only its own
   `[TEST-TEMP]` products' lines (a copy of the sample, lines and salts removed), so Short reads stock no
   other worker touches. Results in the Runs table; the existing `d67-batch-recipe` `:163` failure is there
-  too (not Stop 4; brand build-up).
+  too (not Stop 4; brand build-up). **After Stop 4 (lead):** it passed after the reseed; its brand picks now
+  go through `pickBrand` (focus the option, Enter, the menu must close and the select show the brand, retried),
+  which held with 130 brands in the menu. No other D67 spec picks a brand from that menu (the others plan
+  through the API).
 - `pnpm tsc --noEmit`, `tsc -p tsconfig.e2e.json` clean; lint: the 3 known errors, no warnings in the new
   or changed files; vitest **672** passed (668 + 4).
 - **`impact.ts`:** `PLANNING_CODE` (`planning.ex`, `planning/**`) and the coupling `planned-need-module` → the
