@@ -2,7 +2,7 @@
 
 **Spec:** `docs/current_work/specs/d67_planned_need_spec.md`
 **Plan:** `docs/current_work/planning/d67_planned_need_plan.md`
-**Completed:** in progress (Stops 0 and 1 done 2026-12-09)
+**Completed:** in progress (Stops 0, 1 and 2 done 2026-12-09)
 
 **Fallback point:** tag `pre-d67-2026-12-09` → `c89ad642a9e186f25030638bb5e87a094c0a84b7`.
 **DEV snapshot:** _(added before the first DEV deploy)_
@@ -37,6 +37,9 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-09 22:27 | local | same | 1 | same | 41 | 0 | 0 | 0 | 6.0 | 0 | — | Stop 1 check, run 2. |
 | 2026-12-09 22:33 | local | same | 1 | `ingredients` `--no-deps`: d63-stop-3 | 19 | 0 | 0 | 0 | 0.9 | 0 | — | Stop 1 check (the settings page gained First Wort factor), run 1. |
 | 2026-12-09 22:34 | local | same | 1 | same | 19 | 0 | 0 | 0 | 0.9 | 0 | — | Run 2. Factor back at 1.1, no `[TEST-TEMP] d67` batches left. |
+| 2026-12-09 23:0x | local | `26e18d2`..`830065b` + Stop 2 work tree | ExUnit | full `mix test` | 3,397 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.9 | 0 | — | Stop 2, mid-work (started before the recipes list's `published` field). |
+| 2026-12-09 23:2x | local | `72ae6b1` | ExUnit | full `mix test` | 3,397 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.7 | 0 | — | Stop 2 check. +34 on Stop 1's 3,363 (18 `batch_recipe_test`, 15 `d67_batch_recipe_test`, 1 seed test; the route matrix test reads a real batch). |
+| 2026-12-09 23:18 | local | `aec03cf` + specs | — | `pnpm e2e --changed --dry-run` (lists only) | — | — | — | — | — | — | — | Stop 2. **Full suite** (shared paths: `lib/production.ts`, `lib/recipes.ts`, `lib/batchRecipe.ts`, `router.ex`, the four D67 migrations). Entries: `brewery-settings`, `area-brands-and-batches`, `batches-in-recipes`, `stock-shows-planned-need`, `area-production`, `recipes-on-batches`, `area-recipes`, and the project followers. No Playwright run in Stop 2 (Matt). |
 
 ---
 
@@ -108,6 +111,11 @@ cleans the leftovers; run 2 is a setup straight after. Argon2 hashing (before th
 | scenario_inventory | 30 | 18 | 29 | 18 |
 | scenario_recipes (and the welcome notifications) | 62 | 45 | 61 | 43 |
 | **whole setup** | **1,474** | 275 | **467** | 289 |
+
+**Stop 2** (`4aade08`, the `[SEED]` recipes on the unbrewed batches), the same way on a copy of the local
+dev DB: run 1 / run 2 = cleanup 98 / 21, temp_people 23 / 1, people 26 / 4, access 2 / 0, scenario_people
+20 / 25, scenario_boards 52 / 18, scenario_production 149 / 114, scenario_inventory 32 / 18,
+**scenario_recipes 72 / 50** (Stop 0: 61 / 43; three recipe copies and publishes), whole setup 537 / 277.
 
 The cost was SQLite checking every table that references `users` for each deleted person; six of them had
 no index on the column and grow every run. Migration `20261209120001_d67_user_reference_indexes` indexes
@@ -198,6 +206,123 @@ then the specs and this record.
 
 ---
 
+## Stop 2 (a recipe on the batch)
+
+Commits: `26e18d2` migration (batches), `830065b` migration (`batch_history`), `8102a5b` API, `4aade08`
+seeds, `aec03cf` UI, `72ae6b1` specs and `impact.ts`, then this record. **No Playwright was run** (Matt,
+2026-12-09: no runs after 23:00); the specs are written and type-checked.
+
+- **Decision recorded (Matt, 2026-12-09):** on publish a default "Draft n" name is dropped; typed names are
+  kept (confirms Stop 1's call).
+- **Migration** `20261209140001_d67_batch_recipe`: `batches.recipe_version_id` (FK, `ON DELETE RESTRICT`),
+  `turns`, `day_one_turns`, with named CHECKs: `batches_part_recipe` (a split's part has none),
+  `batches_turns` (1–3 with a recipe, NULL without), `batches_day_one_turns` (NULL unless
+  `brew_two_days`, then 0..turns). **No rebuild**: SQLite's `ADD COLUMN` takes a named CHECK that reads
+  other columns, and every existing row passes. `down` drops the columns in reverse order and refuses while
+  a batch has a recipe. Up, down, up clean on the test DB.
+- **Migration** `20261209140002_d67_batch_history` (lead decisions 1, item 3: no batch History existed):
+  `batch_history` (batch_id cascade, user_id and device_id nilify, text, inserted_at).
+- **`Production.BatchRecipe`** (the rules in one place): `resolve/3` for Plan, the Gantt PATCH and the old
+  Edit Batch; `turns_by_day/3` (the pure function Stop 4 calls); `default_version/1`, `default_turns/2`,
+  `check_version/2`, `history/2`, `move_candidates/1`, `move_batches/3`. Refusals are 422 `base`
+  sentences: "<draft> is a draft. Pick a published version.", "That recipe is for another brand. Pick one of
+  this brand's recipes.", "<recipe> is retired. Pick a recipe in use.", "Turns are 1, 2 or 3.", "Day 1 takes
+  0 to 3 turns; day 2 takes the rest.", "This batch has been brewed, so its recipe can't be changed here.",
+  "This is a part of a split batch: it brews its parent's recipe. Change it on the parent."
+- **Edge cases chosen:**
+  - **Default:** the first recipe in use by position (then id) **that has a published version**; a
+    recipe in use with only drafts is skipped. Turns round half up (10.5 ÷ 7 → 2).
+  - **Another version without turns named** takes that version's default turns; the same version keeps
+    the turns it has. A **volume change** keeps the turns (the Stop 5 flag catches the difference).
+  - **Turns with no recipe** are ignored (stored NULL), not refused.
+  - **Turns by day:** a split equal to the default is stored blank, so it keeps following the default
+    (an explicit "2 + 1" on 3 turns, then 2 turns → 1 + 1). A kept split survives a turns change while day 1
+    ≤ turns (0 + 3 → 0 + 2); otherwise it goes blank (3 + 0 → 2 turns: 1 + 1). On a one-day batch
+    `day_one_turns` is ignored. 1 turn: day 1 (default) or day 2 (`day_one_turns` 0).
+  - **"Untick over two days"** is in Plan batch only: `brew_two_days` can't change after planning (D47:
+    it decides the "2 of 2" step), so an existing batch has no switch. In Plan, unticking hides the day
+    split and sends no `day_one_turns`.
+  - **Sending the value a locked batch already has** isn't a change (the old Edit Batch sends the whole
+    form).
+  - **Brewed:** status ≠ planned. The old Edit Batch judges it on the status before the save (a batch
+    marked brewed in the same save is still planned for its recipe).
+  - **Move batches:** turns and the day split stay as they are (no recompute for the new version's yield).
+    The move isn't on Production Undo (it's a recipe-editor action).
+  - **`attach_recipes`:** scheduled batches only (with vessels), planned **and pencilled**, not parts;
+    History line "Recipe: none → <label> (release)".
+- **History lines:** "Recipe A 1.0 → 1.1 · Citra short" (same recipe), "Recipe: A 1.0 → B 1.0", "Recipe:
+  none → …", "Recipe: … → none", "Turns 2 → 3", "Turns by day 2 + 1 → 1 + 2". By person, "on <device>".
+  A plan writes none; seeded batches get none. `GET /api/production/batches/:id/history` (Brewery people,
+  the brewhouse device).
+- **Undo:** `Production.Undo` tracks `batch_history` by batch (after `tank_condition_marks` in its
+  order), so Undo puts back recipe, turns and day split (columns on `batches`) and removes the lines.
+- **`used_by/1`:** batches on the version (planned, pencilled or brewed) plus the old brew turns; labels
+  "#41", "P2", "X1".
+- **JSON** (schedule batches and the old `/api/batches`): `recipe_version_id`, `recipe_id`, `recipe_name`,
+  `recipe_version_label`, `recipe_label` ("[SEED] Altruism 1.0"), `target_yield_bbl`, `turns`,
+  `day_one_turns`, `turns_by_day` [day 1, day 2], `recipe_from_parent`, `share`, `recipe_editable`. The
+  schedule read adds two preloads (versions with their recipes, for batches and their parents): a fixed 4
+  more queries, not per batch. `/api/recipes` list items carry `published` (newest first, with
+  `target_yield_bbl`) for the picker.
+- **Publish → Move:** `publish` answers `move_batches` beside `data` (unbrewed, not parts, on the recipe's
+  other versions; planned first, by brew day). `POST /api/recipe_versions/:id/move_batches` `{batch_ids}`:
+  one `BEGIN IMMEDIATE` write; refuses a draft version, a retired recipe, an empty list, and batches that
+  are parts, brewed, already on it or on another recipe ("#7201 is already brewed. Untick it and try
+  again."); a missing id is 404. In the device scope with `StaffCodeActing` on `:production`.
+- **Permissions:** the batch PATCH is D50's (people with `:production` write; the brewhouse device with a
+  staff code). Route matrix: `GET …/batches/:id/history` in `@brewery_device_ok`, `POST …/move_batches` in
+  `@brewery_device_with_code`. `wrong_type_ids`, `missing_parent` and `authz_parity` pass unchanged.
+- **UI:** `RecipeFields` (Plan, the Gantt batch dialog, the old Edit Batch): Recipe (No recipe, then each
+  recipe in use with its published versions), Turns with "2 turns × 7 bbl = 14 bbl", "Day 1: _ · Day 2: _ turns"
+  on a two-day brew, and "The batch is 15 bbl, 2 turns × 7 bbl = 14 bbl." before saving. Turns follow the
+  volume in Plan until picked. The Gantt dialog saves with **Save recipe**; a part shows "Recipe (the
+  parent's): … · this part's share 50 %", a brewed batch "Recipe: …", both read-only. History is a
+  collapsed list at the bottom of the batch dialog. The bar tooltip of a planned batch with no recipe adds
+  "No recipe: planned need not counted". The editor shows **Move batches to 1.1?** after a publish that
+  returned batches (`ConfirmDialog`: Move / Not now; phone Back closes it). Helpers in `lib/batchRecipe.ts`
+  (vitest, 4) and `Gantt/recipeChoice.ts`. `batchRecipe.ts` imports nothing from `lib/recipes.ts`: the e2e
+  type-check reads `lib/production.ts`, and `recipes.ts` brings the API client.
+- **Seeds** (`4aade08`): the unbrewed `[SEED]` batches **Altruism P1** (Standard ale, 20 bbl), **Enos**
+  (Lager, 35 bbl) and **Oktoberfest X1** (pencilled, 20 bbl) each get a made-up "[SEED] <brand>" recipe,
+  a copy of sample A (B for the lager template) published 1.0, turns 3 (20 ÷ 7 rounds to 3; 35 ÷ 7 = 5 is
+  kept to 3), written straight to the rows. Brewed seed batches and Altruism #39's parts have none. The
+  production specs that read these batches (`seedState`: status, tanks, steps and days; labels; flags) don't
+  read recipe fields, the planned bars' tooltips don't change (they have recipes), and the flags don't read
+  recipes until Stop 5, so they still hold. The `[TEST-TEMP]` cleanup and the recipes stage clear batch
+  recipes on the versions they delete first (the FK restricts). On DEV the "[SEED] <brand>" recipe sits
+  after any imported recipe of that brand (position), so a real one stays the brand's default.
+- **`attach_recipes` dry run, test DB** (a sandboxed script: synthetic setup, every batch's recipe cleared,
+  then the dry run; all rolled back, the test DB left empty):
+
+  ```
+  DRY RUN (nothing written). Pass dry_run: false to attach.
+    Altruism: 1 planned, 0 pencilled → [SEED] Altruism 1.0
+    Enos: 1 planned, 0 pencilled → [SEED] Enos 1.0
+    Oktoberfest: 0 planned, 1 pencilled → [SEED] Oktoberfest 1.0
+  3 batches get a recipe; 0 stay without one.
+  ```
+
+- **Specs (written, type-checked, not run):** `production/d67-batch-recipe.spec.ts`: Plan at 14 bbl
+  (default, Turns 2, the turns text, turns follow the volume, reload), Turns 3 (the sentence, Save, History,
+  Undo), brand change and a brand with none (the tooltip), Plan with no recipe, two days at 21 bbl (2 + 1,
+  1 + 2 kept after reload, untick in Plan), a split part read-only with its share (Gantt and old Edit Batch),
+  breweryMgr on the old Edit Batch, 360 px. `test.fixme`: **Stop 5** the volume mismatch flag; **Stop 4**
+  Need by day and a part's Need. `production/d67-move-batches.spec.ts`: the §15 Move scenario (#1, #2
+  ticked, X1 not; untick #2; History) and Not now / a recipe with no batches. Each test's own `[TEST-TEMP]`
+  brands, recipes (copies of the sample, retired after), tanks and batches; brands with a recipe are left
+  for the reseed (a brand with a recipe can't be deleted). The 6285 spec (`d67-edit-batch`) is unchanged:
+  its planned batch has no recipe and Save still saves.
+- **`impact.ts`:** `recipes-on-batches` now runs the two new production specs (was the whole `production`
+  project); `batches-in-recipes` runs `recipes/d67-additions.spec.ts` (was the whole `recipes` project). The
+  new specs are in `production` by folder (`COPYING_PROJECTS`).
+- **Checks:** `mix compile --warnings-as-errors` clean; `pnpm tsc --noEmit` and `tsc -p tsconfig.e2e.json`
+  clean; lint: the 3 known errors, no new warnings in the new specs; vitest 668 passed.
+- **For Stop 3:** a brand with a recipe can't be deleted, so Playwright brands that get recipes stay until
+  the reseed (cleanup handles them). `batch_history` is there for any batch change worth a line.
+  Lead decisions 1 item 4 (the editor's 634 product-list fetches) is the top of Stop 3.
+
+---
+
 ## Implementation Details
 
 _Stub: filled per stop._
@@ -215,7 +340,9 @@ _Stub._
 - Stop 0 item 3 adds a migration (six indexes) besides the stages: the stages alone keep each transaction
   short, but most of the time was one statement.
 - Stop 1: the brief's "no column change" for First Wort holds, but the CHECKs needed a table rebuild (above).
-  A published version drops a default "Draft n" name (builder's call, for the lead to confirm).
+  A published version drops a default "Draft n" name (confirmed by Matt, 2026-12-09).
+- Stop 2: a second migration (`batch_history`, lead decisions 1 item 3); the spec assumed a batch History
+  existed. "Untick over two days" is in Plan only (an existing batch's two-day setting can't change).
 
 ---
 
