@@ -58,11 +58,21 @@ defmodule RockcutApi.Brewing.Batch do
   def changeset(batch, attrs) do
     batch
     |> cast(attrs, [
-      :brand_id, :batch_number, :status,
-      :actual_og, :actual_fg, :actual_abv, :actual_volume,
-      :ferm_start_date, :ferm_end_date, :ferm_temp,
-      :package_date, :package_type,
-      :rating, :tasting_notes, :notes
+      :brand_id,
+      :batch_number,
+      :status,
+      :actual_og,
+      :actual_fg,
+      :actual_abv,
+      :actual_volume,
+      :ferm_start_date,
+      :ferm_end_date,
+      :ferm_temp,
+      :package_date,
+      :package_type,
+      :rating,
+      :tasting_notes,
+      :notes
     ])
     |> validate_required([:brand_id])
     |> validate_number_unless_planned()
@@ -78,10 +88,20 @@ defmodule RockcutApi.Brewing.Batch do
     |> RockcutApi.Changeset.validate_parents([:brand_id])
   end
 
-  # D47: only a planned batch may be without a number.
+  # D47: only a planned batch may be without a number. 6285 (D67 Stop 0): a
+  # split's part never has one of its own (it reads "#40.1"), whatever its status.
   defp validate_number_unless_planned(changeset) do
-    if get_field(changeset, :status) == "planned",
-      do: changeset,
-      else: validate_required(changeset, [:batch_number])
+    cond do
+      get_field(changeset, :split_parent_id) ->
+        changeset
+
+      get_field(changeset, :status) == "planned" ->
+        changeset
+
+      true ->
+        validate_required(changeset, [:batch_number],
+          message: "A brewed batch needs a batch number."
+        )
+    end
   end
 end

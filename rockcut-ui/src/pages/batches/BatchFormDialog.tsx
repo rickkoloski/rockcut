@@ -72,11 +72,17 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
 
   const loading = createMutation.isPending || updateMutation.isPending;
 
+  // 6285 (D67 Stop 0): a split's part and an unnumbered planned batch show their
+  // label ("#40.1", "P3", "X1") read-only; the number is needed once a batch is brewed.
+  const isPart = batch?.split_parent_id != null;
+  const numberShown = !!batch && (isPart || (!batch.batch_number && status === 'planned'));
+  const numberRequired = !isPart && status !== 'planned';
+
   const handleSubmit = async () => {
     try {
       const payload: Record<string, unknown> = {
         brand_id: brandId || null,
-        batch_number: batchNumber,
+        ...(numberShown ? {} : { batch_number: batchNumber.trim() || null }),
         status,
         actual_og: actualOg ? Number(actualOg) : null,
         actual_fg: actualFg ? Number(actualFg) : null,
@@ -111,6 +117,7 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
       onSubmit={handleSubmit}
       loading={loading}
       error={error}
+      testId="batch-form"
     >
       <Typography variant="subtitle2" sx={{ mt: 1, mb: 1 }}>General</Typography>
       <FormControl fullWidth margin="dense">
@@ -125,14 +132,26 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
           ))}
         </Select>
       </FormControl>
-      <TextField
-        fullWidth
-        margin="dense"
-        label="Batch Number"
-        required
-        value={batchNumber}
-        onChange={(e) => setBatchNumber(e.target.value)}
-      />
+      {numberShown ? (
+        <TextField
+          fullWidth
+          margin="dense"
+          label="Batch"
+          value={batch?.label || 'Not scheduled'}
+          helperText={isPart ? 'A part of a split batch' : 'Numbered on brew day'}
+          slotProps={{ input: { readOnly: true }, htmlInput: { 'data-testid': 'batch-form-label' } }}
+        />
+      ) : (
+        <TextField
+          fullWidth
+          margin="dense"
+          label="Batch Number"
+          required={numberRequired}
+          value={batchNumber}
+          onChange={(e) => setBatchNumber(e.target.value)}
+          slotProps={{ htmlInput: { 'data-testid': 'batch-form-number' } }}
+        />
+      )}
       <FormControl fullWidth margin="dense">
         <InputLabel>Status</InputLabel>
         <Select value={status} label="Status" onChange={(e) => setStatus(e.target.value)}>

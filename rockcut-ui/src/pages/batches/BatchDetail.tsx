@@ -129,7 +129,7 @@ export default function BatchDetail() {
         title={name}
         toolbar={
           <Box sx={{ display: 'flex', gap: 0.5 }}>
-            <Tooltip title="Edit Batch"><IconButton onClick={() => setEditOpen(true)}><EditIcon /></IconButton></Tooltip>
+            <Tooltip title="Edit Batch"><IconButton onClick={() => setEditOpen(true)} data-testid="batch-page-edit"><EditIcon /></IconButton></Tooltip>
             <Tooltip title="Delete Batch"><IconButton onClick={() => { setDeleteError(null); setDeleteOpen(true); }} color="error" data-testid="batch-page-delete"><DeleteIcon /></IconButton></Tooltip>
           </Box>
         }

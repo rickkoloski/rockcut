@@ -1392,6 +1392,8 @@ defmodule RockcutApiWeb.JSONHelpers do
       brand: maybe_render(b, :brand, &brand/1),
       brew_turns: maybe_render(b, :brew_turns, &Enum.map(&1, fn t -> brew_turn(t) end)),
       batch_number: b.batch_number,
+      # 6285 (D67 Stop 0): the old Edit Batch shows a part's label, not a number.
+      split_parent_id: b.split_parent_id,
       status: b.status,
       actual_og: b.actual_og,
       actual_fg: b.actual_fg,

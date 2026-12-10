@@ -594,6 +594,8 @@ export interface Batch {
   batch_number: string | null
   /** The batch page's own read: "#44", "#44.1", "P3"; "" when it's none of them. */
   label?: string
+  /** A split's part (D48): its parent; null otherwise. */
+  split_parent_id: number | null
   status: string
   actual_og: number | null
   actual_fg: number | null

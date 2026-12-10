@@ -1,0 +1,55 @@
+import { test, expect, type Page } from '@playwright/test'
+import { authFile } from '../../config/test-env'
+import { apiAs } from './helpers'
+import { addDays, batchOf, Made, schedule, stepOf, today } from './schedule'
+
+// 6285 (D67 Stop 0, spec §3.1): the old Edit Batch (Batches → a batch → Edit)
+// saves a planned batch and a split's part without a batch number. Each shows
+// its label read-only where the number field was. Its own [TEST-TEMP] brand,
+// tanks and batches, cleaned up (worker-safe: nothing shared is touched).
+
+test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1000 } })
+
+const ALE = '[SEED] Standard ale'
+const P = '/api/production'
+const made = new Made()
+test.afterEach(() => made.cleanup())
+
+async function editAndSave(page: Page, id: number, label: RegExp, notes: string) {
+  await page.goto(`/batches/${id}`)
+  await page.getByTestId('batch-page-edit').click()
+  const dialog = page.getByTestId('batch-form')
+  await expect(dialog).toBeVisible()
+  await expect(page.getByTestId('batch-form-label')).toHaveValue(label)
+  await expect(page.getByTestId('batch-form-label')).toHaveAttribute('readonly', '')
+  await expect(page.getByTestId('batch-form-number')).toHaveCount(0)
+  await dialog.getByLabel('Notes', { exact: true }).fill(notes)
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByTestId('batch-form-error')).toHaveCount(0)
+}
+
+test('6285: a planned batch and a split’s part save from Edit Batch without a number', async ({ page }) => {
+  const tank = await made.tank('FV6285')
+  const other = await made.tank('Q6285')
+  const brand = await made.brand('6285 Ale')
+  const b = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 9), tank_ids: [tank.id] })
+
+  // The planned batch: its P-number, read-only.
+  await editAndSave(page, b.id, /^P\d+$/, 'planned edit')
+  expect((await batchOf(b.id)).batch_number).toBeNull()
+  const api = await apiAs('brewer1')
+  const read = async (id: number) => (await (await api.get(`/api/batches/${id}`)).json()).data
+  expect((await read(b.id)).notes).toBe('planned edit')
+
+  // Split it; part 2 shows "P<n>.2", read-only.
+  const split = await api.post(`${P}/batches/${b.id}/split`, {
+    data: { due_on: addDays(stepOf(b, 'FDH').due_on, -2), parts: [{ stays: true, volume_bbl: 12 }, { tank_id: other.id, volume_bbl: 8 }] },
+  })
+  expect(split.status()).toBe(201)
+  const part = (await schedule()).batches.find((x) => x.split_parent_id === b.id && x.part_number === 2)!
+  await editAndSave(page, part.id, /^P\d+\.2$/, 'part edit')
+  const saved = await read(part.id)
+  expect(saved.notes).toBe('part edit')
+  expect(saved.batch_number).toBeNull()
+})
