@@ -24,6 +24,7 @@ defmodule RockcutApi.Production.Schedule do
     ConditionMarks,
     Flags,
     Parts,
+    ReadTiming,
     Signoffs,
     Step,
     StepLink,
@@ -62,43 +63,51 @@ defmodule RockcutApi.Production.Schedule do
     since = Date.add(today, -@history_days)
 
     in_range =
-      Repo.all(
-        from(s in Step,
-          where: not is_nil(s.batch_id),
-          group_by: s.batch_id,
-          having: min(s.due_on) <= ^to and max(s.due_on) >= ^from,
-          select: s.batch_id
+      t(:in_range, fn ->
+        Repo.all(
+          from(s in Step,
+            where: not is_nil(s.batch_id),
+            group_by: s.batch_id,
+            having: min(s.due_on) <= ^to and max(s.due_on) >= ^from,
+            select: s.batch_id
+          )
         )
-      )
+      end)
 
     going =
-      Repo.all(
-        from(s in Step,
-          join: b in Batch,
-          on: b.id == s.batch_id,
-          group_by: s.batch_id,
-          having: max(s.due_on) >= ^since or fragment("max(?) != 'completed'", b.status),
-          select: s.batch_id
+      t(:going, fn ->
+        Repo.all(
+          from(s in Step,
+            join: b in Batch,
+            on: b.id == s.batch_id,
+            group_by: s.batch_id,
+            having: max(s.due_on) >= ^since or fragment("max(?) != 'completed'", b.status),
+            select: s.batch_id
+          )
         )
-      )
+      end)
 
-    pnums = Batches.p_numbers()
-    entries = batches(Enum.uniq(in_range ++ going), pnums)
+    pnums = t(:p_numbers, fn -> Batches.p_numbers() end)
+    entries = t(:batches, fn -> batches(Enum.uniq(in_range ++ going), pnums) end)
     shown = MapSet.new(in_range)
 
     cips =
-      Repo.all(
-        from(s in Step,
-          where: is_nil(s.batch_id) and (s.due_on >= ^since or is_nil(s.done_on)),
-          order_by: [s.due_on, s.id],
-          preload: [:step_type, :phase, :assignee, :done_by, :done_on_device]
+      t(:cips, fn ->
+        Repo.all(
+          from(s in Step,
+            where: is_nil(s.batch_id) and (s.due_on >= ^since or is_nil(s.done_on)),
+            order_by: [s.due_on, s.id],
+            preload: [:step_type, :phase, :assignee, :done_by, :done_on_device]
+          )
         )
-      )
+      end)
 
-    tanks = Production.list_tanks() |> Enum.filter(&is_nil(&1.retired_at))
-    phases = Production.list_phases()
-    parts = Parts.build(entries)
-    marks = ConditionMarks.list()
+    tanks = t(:tanks, fn -> Production.list_tanks() |> Enum.filter(&is_nil(&1.retired_at)) end)
+    phases = t(:phases, fn -> Production.list_phases() end)
+    step_types = t(:step_types, fn -> Production.list_step_types() end)
+    parts = t(:parts, fn -> Parts.build(entries) end)
+    marks = t(:marks, fn -> ConditionMarks.list() end)
+    signoffs = t(:signoffs, fn -> Signoffs.list() end)
 
     %{
       from: from,
@@ -106,26 +115,31 @@ defmodule RockcutApi.Production.Schedule do
       today: today,
       tanks: tanks,
       phases: phases,
-      step_types: Production.list_step_types(),
+      step_types: step_types,
       batches: Enum.filter(entries, &MapSet.member?(shown, &1.batch.id)),
       cips:
         Enum.filter(
           cips,
           &(Date.compare(&1.due_on, from) != :lt and Date.compare(&1.due_on, to) != :gt)
         ),
-      statuses: statuses(tanks, parts, cips, marks, today, phases),
+      statuses: t(:statuses, fn -> statuses(tanks, parts, cips, marks, today, phases) end),
       flags:
-        Flags.compute(
-          %{parts: parts, cips: cips, marks: marks, tanks: tanks, today: today},
-          Signoffs.list()
-        ),
+        t(:flags, fn ->
+          Flags.compute(
+            %{parts: parts, cips: cips, marks: marks, tanks: tanks, today: today},
+            signoffs
+          )
+        end),
       marks: marks,
-      sanitize_on_dirty: sanitize_on_dirty(tanks, parts, cips, marks),
+      sanitize_on_dirty: t(:sanitize, fn -> sanitize_on_dirty(tanks, parts, cips, marks) end),
       p_numbers: pnums,
-      next_batch_number: Batches.next_batch_number(),
-      brewers: brewers()
+      next_batch_number: t(:next_number, fn -> Batches.next_batch_number() end),
+      brewers: t(:brewers, fn -> brewers() end)
     }
   end
+
+  # D67 Stop 0: a named part of the read, timed when ReadTiming is on.
+  defp t(name, fun), do: ReadTiming.part(name, fun)
 
   defp statuses(tanks, parts, cips, marks, today, phases) do
     parts_by_tank = Enum.group_by(parts, & &1.tank_id)

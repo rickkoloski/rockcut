@@ -36,6 +36,7 @@ defmodule RockcutApiWeb.ProductionScheduleController do
     Batches,
     Cips,
     ConditionMarks,
+    ReadTiming,
     Schedule,
     Signoffs,
     Splits,
@@ -45,7 +46,7 @@ defmodule RockcutApiWeb.ProductionScheduleController do
     Undo
   }
 
-  alias RockcutApiWeb.{ProductionErrors, StaffCodeActing}
+  alias RockcutApiWeb.{ProductionErrors, ReadTimingReply, StaffCodeActing}
 
   action_fallback RockcutApiWeb.FallbackController
 
@@ -56,9 +57,22 @@ defmodule RockcutApiWeb.ProductionScheduleController do
     with :ok <- allow(conn, :read),
          {:ok, from} <- date(params["from"], Date.add(today, -7)),
          {:ok, to} <- date(params["to"], Date.add(today, 35)),
-         {:ok, sched} <- Schedule.load(from, to, today) do
-      reply(conn, %{data: production_schedule(sched)})
+         :ok <- ReadTiming.start(),
+         {:ok, sched} <- ReadTiming.part(:load, fn -> Schedule.load(from, to, today) end) do
+      ReadTimingReply.json(
+        conn,
+        %{
+          from: sched.from,
+          to: sched.to,
+          batches: length(sched.batches),
+          steps: Enum.reduce(sched.batches, 0, &(length(&1.steps) + &2)),
+          flags: length(sched.flags)
+        },
+        fn -> for_viewer(%{data: production_schedule(sched)}, conn.assigns.current_user) end
+      )
     end
+    # A refused read leaves no timing behind in a kept-alive connection's process.
+    |> tap(fn _ -> ReadTiming.discard() end)
     |> ProductionErrors.handle(conn)
   end
 
