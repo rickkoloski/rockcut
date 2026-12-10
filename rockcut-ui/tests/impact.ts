@@ -86,6 +86,42 @@ const IDEA_BOARD_CODE = [
   `${UI}/components/dnd/DropTarget.tsx`, // area file
 ]
 
+// The production, ingredients and recipe areas' code (D67: coupled to each other below).
+const PRODUCTION_CODE = [
+  `${API}/production.ex`,
+  `${API}/production/**`,
+  `${CTL}/production_*.ex`,
+  `${UI}/pages/production/**`,
+  // Area files. lib/production.ts, gantt.ts, testResults.ts, harvest.ts and
+  // yeast.ts are imported from other areas too (brands, the boards, View
+  // Schedule, batches, hooks/useAuth), so they stay shared; codedApi.ts
+  // stays shared by the lead's call (device writes in any area).
+  `${UI}/lib/undoSnack.ts`,
+  `${UI}/hooks/useRefusal.ts`,
+]
+const INGREDIENTS_CODE = [
+  `${API}/ingredients.ex`,
+  `${API}/ingredients/**`,
+  `${API}/brewing/{ingredient,ingredient_lot,ingredient_category,category_field_definition}.ex`,
+  `${CTL}/{ingredient_category,ingredient,ingredient_lot,ingredient_product,ingredient_reorder,ingredient_totals}_controller.ex`,
+  `${CTL}/{contract,purchase_order,supplier_offer,party,feature_type,category_field_definition,hop_use_list,inventory_movement}_controller.ex`,
+  `${UI}/pages/ingredients/**`,
+  `${UI}/pages/settings/**`,
+  // Area files.
+  `${UI}/lib/{libraryView,purchasing,saveQueue,tsv}.ts`,
+  `${UI}/components/{ConvertButton,CopyTableButton,HideUsedUpSwitch,QuantityInput,QuantityToggle}.tsx`,
+  `${UI}/hooks/useStrainTypes.ts`,
+]
+const RECIPES_CODE = [
+  `${API}/recipes.ex`,
+  `${API}/recipes/**`,
+  `${CTL}/{recipe_controller,recipe_json,recipe_version_controller}.ex`,
+  'rockcut_api/lib/mix/tasks/rockcut.import_recipes.ex',
+  `${UI}/pages/recipes/**`,
+  // Area files (lib/recipes.ts is shared: brands and the Brewery dashboard import it).
+  `${UI}/lib/{amountExpr,brewLogFit,cellRules,draftQueue,recipeFormat}.ts`,
+]
+
 /** Shared code (spec §2 decision 2): any change runs the full suite. */
 export const SHARED: string[] = [
   // UI: shared code, app shell, routing, auth screens, build and deps.
@@ -253,23 +289,48 @@ export const ENTRIES: Entry[] = [
     source: 'D64',
   },
 
+  // D67 (spec §3.4): batches carry a recipe version (Stop 2) and planned need
+  // reads stock, lots and the use list (Stop 4). Path-based, both directions;
+  // couplings for D67's new spec folders come in the stops that add them.
+  {
+    id: 'recipes-on-batches',
+    kind: 'coupling',
+    when: { paths: RECIPES_CODE },
+    run: { projects: ['production'] },
+    why: "a planned batch carries a recipe version, so a recipe change runs the production specs that read the batch's recipe",
+    source: 'D67',
+  },
+  {
+    id: 'batches-in-recipes',
+    kind: 'coupling',
+    when: { paths: PRODUCTION_CODE },
+    run: { projects: ['recipes'] },
+    why: 'publishing a version moves batches to it and a used version cannot be deleted, so a production change runs the recipes specs that read batches',
+    source: 'D67',
+  },
+  {
+    id: 'planned-need-reads-stock',
+    kind: 'coupling',
+    when: { paths: INGREDIENTS_CODE },
+    run: { projects: ['production'] },
+    why: "planned need and the shortage flags read stock, lots, locations and the use list, so an ingredients change runs the production specs that show them",
+    source: 'D67',
+  },
+  {
+    id: 'stock-shows-planned-need',
+    kind: 'coupling',
+    when: { paths: PRODUCTION_CODE },
+    run: { projects: ['ingredients'] },
+    why: 'To order and the product and Use order pages count every planned batch, so a production change runs the ingredients specs that show planned need',
+    source: 'D67',
+  },
+
   // ── Areas: app code → the specs that exercise it ────────────────────────
   {
     id: 'area-production',
     kind: 'area',
     when: {
-      paths: [
-        `${API}/production.ex`,
-        `${API}/production/**`,
-        `${CTL}/production_*.ex`,
-        `${UI}/pages/production/**`,
-        // Area files. lib/production.ts, gantt.ts, testResults.ts, harvest.ts and
-        // yeast.ts are imported from other areas too (brands, the boards, View
-        // Schedule, batches, hooks/useAuth), so they stay shared; codedApi.ts
-        // stays shared by the lead's call (device writes in any area).
-        `${UI}/lib/undoSnack.ts`,
-        `${UI}/hooks/useRefusal.ts`,
-      ],
+      paths: PRODUCTION_CODE,
     },
     run: { projects: ['production'], specs: [`${T}/devices/brewhouse_show_planned.spec.ts`] },
     why: 'the production schedule and setup; tanks, phases, step types and templates are shared lists and a reorder names every active row (D71: parallel, each worker as its own copies; tests read their own rows; the tank order under withTankOrderLock; P13 in production-solo)',
@@ -297,19 +358,7 @@ export const ENTRIES: Entry[] = [
     id: 'area-ingredients',
     kind: 'area',
     when: {
-      paths: [
-        `${API}/ingredients.ex`,
-        `${API}/ingredients/**`,
-        `${API}/brewing/{ingredient,ingredient_lot,ingredient_category,category_field_definition}.ex`,
-        `${CTL}/{ingredient_category,ingredient,ingredient_lot,ingredient_product,ingredient_reorder,ingredient_totals}_controller.ex`,
-        `${CTL}/{contract,purchase_order,supplier_offer,party,feature_type,category_field_definition,hop_use_list,inventory_movement}_controller.ex`,
-        `${UI}/pages/ingredients/**`,
-        `${UI}/pages/settings/**`,
-        // Area files.
-        `${UI}/lib/{libraryView,purchasing,saveQueue,tsv}.ts`,
-        `${UI}/components/{ConvertButton,CopyTableButton,HideUsedUpSwitch,QuantityInput,QuantityToggle}.tsx`,
-        `${UI}/hooks/useStrainTypes.ts`,
-      ],
+      paths: INGREDIENTS_CODE,
     },
     run: { projects: ['ingredients'] },
     why: 'the ingredient library, lots, purchasing, contracts and totals; the packs/lb toggle is per account',
@@ -319,15 +368,7 @@ export const ENTRIES: Entry[] = [
     id: 'area-recipes',
     kind: 'area',
     when: {
-      paths: [
-        `${API}/recipes.ex`,
-        `${API}/recipes/**`,
-        `${CTL}/{recipe_controller,recipe_json,recipe_version_controller}.ex`,
-        'rockcut_api/lib/mix/tasks/rockcut.import_recipes.ex',
-        `${UI}/pages/recipes/**`,
-        // Area files (lib/recipes.ts is shared: brands and the Brewery dashboard import it).
-        `${UI}/lib/{amountExpr,brewLogFit,cellRules,draftQueue,recipeFormat}.ts`,
-      ],
+      paths: RECIPES_CODE,
     },
     run: { projects: ['recipes'] },
     why: 'the recipe editor, versions and the Brew Log',
