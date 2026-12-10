@@ -94,6 +94,7 @@ defmodule RockcutApi.Seeds.Synthetic do
     IngredientLot
   }
 
+  alias RockcutApi.Recipes
   alias RockcutApi.Recipes.{Line, Recipe, Salt, Version}
 
   alias RockcutApi.Ingredients.{
@@ -133,6 +134,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
   alias RockcutApi.Production.{
     BatchChanges,
+    BatchRecipe,
     BatchVessel,
     Batches,
     Cips,
@@ -472,6 +474,8 @@ defmodule RockcutApi.Seeds.Synthetic do
 
     version_ids = from(v in Version, where: v.recipe_id in ^recipe_ids, select: v.id)
     Repo.delete_all(from(t in BrewTurn, where: t.recipe_version_id in subquery(version_ids)))
+    # D67: batches on a [TEST-TEMP] recipe lose it (the version restricts its delete).
+    clear_batch_recipes(version_ids)
 
     # D64 Stop 4: yeast rows outside the tagged ones (a pitch from a reference
     # lot, a harvest into a seeded brink) that name a tagged batch lose the
@@ -1875,19 +1879,88 @@ defmodule RockcutApi.Seeds.Synthetic do
     brand_ids =
       Repo.all(from(b in Brand, where: like(b.name, ^"#{@seed_tag}%"), select: b.id))
 
-    recipe_ids = from(r in Recipe, where: r.brand_id in ^brand_ids, select: r.id)
+    # D67 Stop 2: and the "[SEED] <brand>" copies on the seeded batches' brands.
+    recipe_ids =
+      from(r in Recipe,
+        where: r.brand_id in ^brand_ids or like(r.name, ^"#{@seed_tag}%"),
+        select: r.id
+      )
+
     version_ids = from(v in Version, where: v.recipe_id in subquery(recipe_ids), select: v.id)
     Repo.delete_all(from(t in BrewTurn, where: t.recipe_version_id in subquery(version_ids)))
-    Repo.delete_all(from(r in Recipe, where: r.brand_id in ^brand_ids))
+    # D67: a version with a batch on it restricts its delete; the batches lose it first.
+    clear_batch_recipes(version_ids)
+    Repo.delete_all(from(r in Recipe, where: r.id in subquery(recipe_ids)))
     Repo.delete_all(from(b in Brand, where: b.id in ^brand_ids))
 
     if Samples.categories_ready?() do
       maker = seed_party!("#{@seed_tag} Sample Maltster", "manufacturer")
 
-      for which <- [:a, :b],
-          do: Samples.build!(which, u["breweryMgr"], tag: @seed_tag, maker: maker)
+      built =
+        for which <- [:a, :b],
+            into: %{},
+            do: {which, Samples.build!(which, u["breweryMgr"], tag: @seed_tag, maker: maker)}
+
+      seed_batch_recipes(u, built)
     else
       Logger.info("Synthetic setup: a recipe category is missing; no [SEED] recipes.")
+    end
+  end
+
+  # D67 §4: batches on the versions `version_ids` (a query) lose their recipe.
+  defp clear_batch_recipes(version_ids) do
+    Repo.update_all(from(b in Batch, where: b.recipe_version_id in subquery(version_ids)),
+      set: [recipe_version_id: nil, turns: nil, day_one_turns: nil]
+    )
+  end
+
+  # D67 Stop 2: each unbrewed [SEED] batch (Altruism P1, Enos, Oktoberfest
+  # X1) on a made-up "[SEED] <brand>" recipe of its own brand, copied from
+  # sample A (B for a lager template) and published 1.0, with default turns.
+  # Written straight to the rows: no History lines on seeded batches.
+  defp seed_batch_recipes(u, built) do
+    batches =
+      Repo.all(
+        from(b in Batch,
+          where:
+            like(b.notes, ^"#{@seed_tag}%") and b.status == "planned" and
+              is_nil(b.split_parent_id),
+          order_by: b.id,
+          preload: [:brand, :template]
+        )
+      )
+
+    versions =
+      batches
+      |> Enum.uniq_by(& &1.brand_id)
+      |> Map.new(fn b ->
+        which = if b.template && b.template.name =~ "Lager", do: :b, else: :a
+
+        {:ok, recipe} =
+          Recipes.create_recipe(
+            %{
+              "brand_id" => b.brand_id,
+              "from_version_id" => built[which].published.id,
+              "name" => "#{@seed_tag} #{b.brand.name}"
+            },
+            u["breweryMgr"]
+          )
+
+        [draft] = recipe.versions
+        {:ok, v} = Recipes.publish(draft.id, "minor", u["breweryMgr"])
+        {b.brand_id, v}
+      end)
+
+    for b <- batches do
+      v = versions[b.brand_id]
+
+      b
+      |> Ecto.Changeset.change(
+        recipe_version_id: v.id,
+        turns: BatchRecipe.default_turns(b.volume_bbl, v.target_yield_bbl),
+        day_one_turns: nil
+      )
+      |> Repo.update!()
     end
   end
 
