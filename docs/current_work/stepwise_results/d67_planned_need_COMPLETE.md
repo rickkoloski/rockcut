@@ -45,6 +45,13 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-10 10:5x | local | `b02a5c9` + item 0 measuring spec | 1 | `recipes` `--no-deps`: `d67-product-fetches.spec.ts` (measuring) | 0 | 1 | 0 | 0 | 0.3 | 0 | — | Stop 3 item 0, **before** the fix: one open of the editor = **8** product-list requests (`/api/ingredient_products?category_id=` 1, 7, 5, 6, 4, 3, 69, then 68, plus `/api/ingredients` for the salts); none more for 3 amount edits, 2 adds, idle, or focus. The failure was the measuring spec's own assertion (the salts request comes after the first seven). |
 | 2026-12-10 11:0x | local | item 0 work tree | 1 | `recipes` `--no-deps`: `d67-product-fetches.spec.ts` | 1 | 0 | 0 | 0 | 0.2 | 0 | — | Stop 3 item 0, **after** the fix: 1 request per open (2 over two opens), 0 for 3 edits, 2 adds, a removal and its Undo. |
 | 2026-12-10 11:1x | local | same | 1 | `recipes` `--no-deps`: d67-product-fetches, editor, stop7, carry-ins | 43 | 0 | 0 | 0 | 5.5 | 0 | — | Stop 3 item 0: the pull-downs, Water's salts, and the inactive-line marks still fill the same from the one list. Committed `0728134`. |
+| 2026-12-10 11:2x | local | `04df79e` + API work tree | ExUnit | full `mix test` | 3,431 | 4 | 0 | 0 (1 excluded, `:workbook`) | 3.7 | 0 | — | Stop 3, first run with locations: 2 old migration tests and a schema test inserted movements with no location; the product list counted 8 queries (6 expected). Fixed (location given; stock per location folded into the stock query: 7). |
+| 2026-12-10 11:4x | local | `6986c98` (work tree then) | ExUnit | full `mix test` | 3,457 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.7 | 0 | — | Stop 3 check. +60 on Stop 2's 3,397 (21 `d67_locations_test`, 36 locations parity, 2 migration, 1 seed). The clean-up test came after (`57c29f9`; that file 22 passed). |
+| 2026-12-10 11:5x | local | `57c29f9` + UI work tree | 1 | `ingredients` `--no-deps`: `d67-locations.spec.ts` | 10 | 0 | 0 | 1 `fixme` | 0.6 | 0 | — | Stop 3, after 2 spec fixes (an unpriced hop offer; a select's text includes its label). Then twice more: 10 passed each. |
+| 2026-12-10 12:0x | local | same | 1 | `ingredients` `--no-deps` (the whole project) | 269 | 5 | 0 | 1 `fixme` | 24.3 | 0 | — | Stop 3 regression check on the changed screens. 4: `orders` PO3, PO5, PO6 and `slow` S4 took `row.getByRole('combobox')`, now two (the new Location select): named "Goes to". 1: `dev-qa-fixes` D6 expects brewer1 on packs; `d67-locations` left lb (now puts packs back, as `brewer.spec`). |
+| 2026-12-10 12:3x | local | same | 1 | `ingredients` `--no-deps`: orders, slow, d67-locations, dev-qa-fixes | 28 | 1 | 0 | 1 `fixme` | 2.3 | 0 | — | The receive fixes pass; D6 still failed (brewer1 left on lb by the earlier run). |
+| 2026-12-10 12:4x | local | same | 1 | `ingredients` `--no-deps`: d67-locations, dev-qa-fixes | 17 | 0 | 0 | 1 `fixme` | 1.3 | 0 | — | Green with the restore. |
+| 2026-12-10 12:5x | local | `57c29f9` + UI work tree | — | `pnpm e2e --changed --dry-run` (lists only) | — | — | — | — | — | — | — | Stop 3. **Full suite** (19 reasons; shared paths include `lib/inventory.ts`, `lib/types.ts`, `router.ex`, the D67 migrations). Stage 4 `ingredients` 275, stage 5 `recipes` 77 (with `d67-product-fetches`). New entries hit: `recipe-editor-reads-the-product-list`, `ready-to-use-on-brewery-settings`, `planned-need-reads-stock`, `area-ingredients`. |
 
 ---
 
@@ -381,11 +388,127 @@ everything else → On-site.
 | 13 | Test support: `test/support/ingredient_fixtures.ex` (2 sites), the frozen `test/support/fixtures/d64_seeds/seeds/hop_reference.exs`, and direct `%Movement{}` inserts in 10 test files | ExUnit | `opening` and others | Category default through one helper (`Locations.default_id_for_lot/1` or a fixture), so a NOT NULL miss fails the test, not prod. |
 | 14 | The Stop 3 migration | — | — (fills every existing row) | Category default by the lot's ingredient's category (its own key, else its parent's). |
 
-**Two readings to confirm (lead):**
+**The lead's two readings (confirmed 2026-12-10):**
 - **`allocate/3` order:** lots stay oldest first (a hop's in use order); **within a lot**, the location with
-  the most on hand first, then the next. Location doesn't outrank lot age.
-- **Count with no location:** defaulted only when the product's stock is in one location; otherwise a 422
-  (#3). The UI always sends one.
+  the most on hand first (ties: lowest position), then the next. A location never jumps an older lot.
+- **Count with no location:** defaulted only when the product's stock is in one location (none anywhere:
+  the category default); otherwise 422 "Pick the location you counted". The UI always sends one.
+
+### Item 2: the migration — `0a073f8` (test `04df79e`)
+
+`20261210120001_d67_stock_locations`. **A rebuild:** SQLite can't add a NOT NULL column without a default,
+so `inventory_movements` is rebuilt as D65's `20261121120002` rebuilt `ingredient_products` (foreign keys
+off, rows copied with their ids, the location filled in the same INSERT, `foreign_key_check` empty before the
+commit; no table points at `inventory_movements`). `stock_locations` (Warehouse 1, On-site 2; names unique
+in any case, `name COLLATE NOCASE`). Kind `moved` needs no table change (no CHECK on `kind`). **Lead time:**
+a `category_settings` row per type key (`lead_days` 0–14, CHECK), beside `location_readiness` (category_key,
+location_id, available). **Type keys** (lead-confirmed): `grains`, `hops`, `sugars`, `fruits`, `spices`
+(Catalog keys) and `water_salts`, `process_aids` (Other Consumables' children). `down` deletes the `moved`
+pairs (they net to 0 per lot; refuses if one doesn't) and puts the table back. Dry run on a `.backup` copy
+of the dev DB: 134 rows kept, every lot's sum unchanged (grains 48 and hops 67 → Warehouse; consumables 6,
+fruits 3, sugars 1, yeast 9 → On-site), `down` back to the same sums. The lead backed up the dev DB
+(`rockcut_api/backups/rockcut_api_dev_pre_d67s3_20261210_1127.db`), migrated, and restarted the API.
+
+### Item 3: the API — `6986c98`
+
+- `Ingredients.Locations` (the list, defaults, per-location sums, Ready to use); `StockLocation`,
+  `LocationReadiness`, `CategorySetting` schemas. `Movement`: `location_id` required, kind `moved`.
+- **Defaults:** `default_name_for_key/1` is the migration's rule; `default_id_for_key/1` looks the name up
+  among active locations (a renamed or inactive default falls back to the first active by position).
+  The reference seeds and the synthetic seed use `default_id_for_lot/1`.
+- **Writers:** as the item 1 table. `create_movement/3` and `pitch/3` take `location_id`; `count/3` is of
+  one location; receiving takes `location_id` per allocation (and per line for the no-allocation case);
+  `create_lot/2` takes `initial_location_id`; **Move** is `POST /api/ingredient_lots/:id/move`
+  (`from_location_id`, `to_location_id`, `quantity`, `occurred_on`, `note`), refusing more than is there
+  ("That's more than lot L-1 has in On-site (4 lb)"), the same location, and a missing side.
+- **Readers keep totals.** Every on-hand reader still sums all of a lot's movements. Added: lots'
+  `on_hand_by_location` (and in the use order), products' (one stock query for both, so the list is 7
+  queries, was 6: +1 for the location names), movements' `location_id` and `location`, Totals' row
+  `by_location`, `locations` (columns), and `total.by_location`.
+- **Locations list:** `GET /api/stock_locations` (Brewery members, the brewhouse device),
+  `POST`, `PATCH /:id` (rename, `active`), `PUT /order` (owners and Brewery managers, `Authz`
+  `:brewery_settings` `:manage`, the rule Ready to use shares). Refusals: "There's already a location named
+  Warehouse"; "On-site still holds stock (lot L-A of Rahr 2-Row and lot L-B of Rahr 2-Row). Move or use it
+  before you deactivate the location."; "At least one location stays active". A new location has no
+  readiness rows: unticked for every type.
+- **Ready to use:** `GET /api/location_readiness` (members, the device), `PUT` (`types: [{key, lead_days,
+  available}]`, managers and owners). No flag (Stop 5).
+- **Route suites:** `device_route_matrix_test` (the two GETs in the brewhouse device's ingredient reads; the
+  five writes in `@denied`); `authz_parity/locations_test.exs` (36 rows); the wrong-type and missing-parent
+  sweeps are built from the router and schemas, so they cover the new routes and `location_id` as is.
+- **Synthetic cleanup:** `[TEST-TEMP]` locations no movement names are deleted.
+
+### Item 4: the screens
+
+- **Product page:** on hand per location under the total; each lot row's on hand per location; a
+  **Location** column in Movements; **Move** in the toolbar.
+- **Lot dialog** (the lot row; there is no separate lot page): on hand per location and **Move** (opens
+  Move on that lot). **Move dialog:** lot, From (the lot's locations with stock, the most first), To (other
+  active locations), amount, date, note.
+- **Record movement:** a Location select; its default is the API's ("Most on hand first (Warehouse)" out;
+  "Where most of the lot is (…)" in).
+- **Count:** a Location select (default: where most of the product is), the on hand and each lot's box for
+  that location, "Only this location changes". With all of a product in one location it reads as before.
+- **Receive:** a Location select on every lot row (default Warehouse for grain and hops, On-site otherwise).
+- **Use order:** each lot's on hand per location. **Totals:** each row's quantity per location and the
+  total per location (both views); **Copy** appends one column per location (general view: the location
+  name; Grains view: "Warehouse lb"), so the existing columns keep their places.
+- **Locations list:** Ingredient settings (the gear) → Locations: add, rename, up/down, deactivate /
+  reactivate, read-only for everyone but managers and owners. The brewhouse device's library has no gear
+  (D68 Stop 0b, asserted by `d68-stop-0`), so the device sees the locations on Brewery settings → Ready to
+  use.
+- **Brewery settings → Ready to use:** a row per type, a tick per active location, the lead time; Edit /
+  Save / Cancel for managers and owners.
+- 360 px: tables scroll in their boxes; the new dialogs are `FormDialog phone` (Back closes them).
+
+### Item 5: seeds
+
+- `Seeds.Synthetic`: **[SEED] Rahr 2-Row B** (550 lb) has 165 lb (3 sacks) moved On-site, and **[SEED]
+  Summit Cone C** (33 lb) has 11 lb moved On-site, each a `moved` pair on its received date ("[SEED] Moved for
+  the split-lot scenario"). Every other seeded movement gets its category default. Totals per lot are as
+  before, so the existing specs that read those lots (on hand, use order) still hold; the specs that count or
+  move make their own `[TEST-TEMP]` products, all in one location. `grain_seeds_test` now expects the pair on
+  the newer Rahr lot; `hop_seeds_test` checks both split lots and that every reference hop movement is in the
+  Warehouse. The split lots appear after the next `mix rockcut.synthetic.setup` (not run by the builder).
+  The pair is two inserts in `scenario_inventory`; the stage times stay where Stop 0 left them.
+
+### Item 6: `impact.ts`
+
+`INGREDIENTS_CODE` gains the two controllers, `lib/locations.ts` and `ReadyToUseSection.tsx`; new coupling
+`ready-to-use-on-brewery-settings` (the settings page, its controller and `locations.ex` → `d67-locations`);
+`recipe-editor-reads-the-product-list` (item 0); `SHARED_STATE` entry for `d67-locations` (Ready to use rows
+put back in afterEach; its location deactivated after, deleted by setup). The new specs are in their
+projects by folder.
+
+### Tests and checks
+
+- **ExUnit:** `d67_stock_locations_test` (2, migration fill per category and `down`),
+  `d67_locations_test` (22: the default rule against the migration's SQL for 11 categories and the seed
+  files, the fallback, used / ties / spill / named location / Oldest first across lots / incoming / refusals,
+  pitch, counts (total, by lot, no location), receiving defaults and overrides, a new lot's location, Move
+  (pair, refusals, one transaction via a trigger that fails the second row), reads keep totals (Totals,
+  valuation, product list, To order unchanged after moves; per-location sums equal totals; product, use
+  order and Totals by location), the Locations list rules, Ready to use, the synthetic clean-up),
+  `authz_parity/locations_test` (36), route matrix rows, seed tests. Full `mix test`: **3,457 passed** (Stop
+  2: 3,397). `mix compile --warnings-as-errors` clean.
+- **Playwright:** `ingredients/d67-locations.spec.ts`: §15 L1–L5, Ready to use R1–R4 (manager edits; 360 px;
+  brewer1 and the brewhouse device view only), P1 (Move at 360 px, Back closes); `test.fixme` **Stop 5**: the
+  not-ready-to-use flag and its Move fix button. Existing specs changed: `d62-fix-cycle-1` and `reorder-totals`
+  check the Copy header's first columns and then the location columns; `orders` (PO3, PO5, PO6) and `slow`
+  (S4) name the lot select ("Goes to"), since each receive row now has a Location select too.
+- `pnpm tsc --noEmit` and `tsc -p tsconfig.e2e.json` clean; lint: the 3 known errors, none in the changed files;
+  vitest 668 passed.
+
+### For Stop 4
+
+- **On hand per location as `Planning.Need` input:** `Locations.on_hand(lot_ids)` gives
+  `%{lot_id => %{location_id => q}}` in one query; `Inventory.stock_and_locations(product_ids)` the same per
+  product with the totals. Draw order for need is `allocate/4`'s (lots oldest first / use order, the most-held
+  location first within a lot), and `allocate/4` takes a `location_id` to restrict. Ready to use is
+  `Locations.readiness/0` (`types: [%{key, lead_days, available}]`; a type with no row for a location is
+  unavailable). The type key of a product: its Catalog key, except Other Consumables' children
+  (`water_salts`, `process_aids`) by child name.
+- `[TEST-TEMP]` locations accumulate until the next setup (deactivated by the spec).
 
 ---
 
