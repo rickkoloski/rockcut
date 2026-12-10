@@ -2,13 +2,32 @@
 
 **Spec:** `specs/d70_qa_gate_phase1_spec.md`
 **Plan:** `planning/d70_qa_gate_phase1_plan.md`
-**Completed:** (in progress: Stop 1 done 2026-12-02; Stop 1 follow-up 2026-12-03)
+**Completed:** 2026-12-06, **COMPLETE**. Stop 1 2026-12-02/03, Stops 2–8 2026-12-03, Stop 9 (local gate, local QA, DEV gate) 2026-12-04/06. Merged to `develop` as PR #103 (`ee41456`), not on prod. S73 carried to D71 (Matt). Record filled by the lead 2026-12-09 (Rick's check-in, conv 80 msg 122156).
+**Last code commit → ready:** `ed023d0` 2026-12-06 10:13 → DEV gate passed and merged 11:59 = **1 h 46 min** (the figure D70 set out to shorten was ~6 h).
 
 ---
 
 ## Summary
 
-(Stub: filled at the end of D70.)
+D70 made the Playwright gate a runner instead of a string of hand-run projects, and made what we learn
+about the tests a file instead of memory:
+
+- **`pnpm e2e`** (`scripts/e2e.mjs`): the projects in stages, stage 1 in two lanes, per-stage output that
+  survives the run, `summary.md`, Ctrl-C and crash handling, and **no "not run" tests** (D68's gates had 381
+  and 614).
+- **`--changed`** from `tests/impact.ts`: areas, couplings, `KNOWN_FLAKES`, `SHARED_STATE`, and self-checks
+  that refuse a bad glob or a stale entry; misses are counted in the Runs table.
+- **`@smoke`** (44 tests) added to every `--changed` run.
+- **Retries on DEV only**; every fixed wait (34) and pixel position replaced by the app's own signal or
+  `page.clock`; no literal P-/X-numbers (59 assertions in 18 specs).
+- **`SELECTOR_LOG.md`** and `eslint-plugin-playwright` on `tests/**`.
+- **The gate order** local → local QA → DEV, with DEV scaled up for the run
+  (`three_environment_workflow.md` §3–4).
+
+Results: the full local run stayed within 5 % of the old chained run (73.8 against 70.7 min) while running
+more in parallel; the 4-worker `production` probe had no batch-number failures (Rick's 11-29 probe: ~22);
+DEV run time fell from 83.2 to 49.7–65.3 min once scaled. One DEV exception, S73, went to D71, which fixed
+it.
 
 ---
 
@@ -863,7 +882,15 @@ D70 retry (`toPass` around arrows and Enter) in the same change. Today's app fai
 
 ## Testing
 
-(Stub.)
+- **Local full runs** (fresh reseed, 4 workers): final `bd03f7b` **1,168 passed, 0 failed, 0 flaky**, 73.8
+  min (Runs table, 2026-12-03 22:27).
+- **Local QA** (independent agent, Stop 9): gaps 1–15, fixed in "Stop 9 fix cycle".
+- **DEV gate** (`--workers=2`, retries 1): run 1 at 1 CPU / 512 MB 1,154 / 6 / 9 (83.2 min); run 2 at 2 CPU /
+  2 GB 1,165 / 1 / 3 (49.7); run 3 `ee049a1` **1,167 / 1 / 1** (65.3), the one failure S73 (carried to D71 by
+  Matt), the flaky `d63-stop-2:394` known DEV load.
+- **Runner checks** (G1–G14): deliberate failures, empty stages, lanes, Ctrl-C, crashes, dry runs, and the
+  D63–D68 miss check (23 ranges, 0 misses after the follow-up). All in the Runs table.
+- ExUnit was not touched by D70 (test-only deliverable).
 
 ---
 
@@ -920,4 +947,10 @@ D70 retry (`toPass` around arrows and Enter) in the same change. Today's app fai
 
 ## Notes
 
-(Stub.)
+- **Carried:** S73 → D71 (done there); the maker search bug and the 3 `react-hooks` errors → D66 Stop 0;
+  the selector log's 144 stand-ins → touched specs and a sweep after D66.
+- **Next speed lever (Rick, 2026-12-09):** `ingredients` is now the longest stage (23.2 of D71's 57.6 min)
+  and runs at one worker; with D71's worker copies, moving `d63-stop-3` to a solo project and fixing two
+  count assertions might take the full run toward ~40 min (estimate). Backlog, after D67 Stop 3 (which
+  rewrites much of the ingredients code).
+- **Commit → ready** is recorded at the top of each COMPLETE doc from D70 on (Rick's suggestion).

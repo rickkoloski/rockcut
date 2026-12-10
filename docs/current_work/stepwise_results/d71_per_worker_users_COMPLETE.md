@@ -3,6 +3,7 @@
 **Spec:** `specs/d71_per_worker_test_users_spec.md` · **Plan:** `planning/d71_per_worker_test_users_plan.md`
 **Branch:** `d71-per-worker-users`, from `develop` @ `ee41456`
 **Completed:** 2026-12-09, **COMPLETE**. Stops 1–3 2026-12-06, Stop 4 2026-12-07, Stops 5–6 2026-12-08, Stop 7 (local gate, local QA, DEV gate) 2026-12-08/09. Verdict: PR #104 comment (https://github.com/rickkoloski/rockcut/pull/104#issuecomment-7545095267). Merged to `develop`, not on prod.
+**Last code commit → ready:** `d44f635` 2026-12-09 00:04 → DEV gate passed and merged 01:32 = **1 h 28 min**.
 
 **Fallback point (#6722 §5):** tag `pre-d71-2026-12-06` → `ee4145697ce8eb414787ec2b5e186f5a77c0e669`.
 DEV snapshot `vs_Z7YonnZYMlkiX85GDbK` (2026-12-06, 5-day retention); a fresh one is taken right before
