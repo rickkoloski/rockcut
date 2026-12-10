@@ -108,6 +108,19 @@ const batch = (b: Partial<SchedBatch>): SchedBatch => ({
   vessels: [{ vessel_index: 0, tank_id: 7 }],
   steps: [],
   links: [],
+  // D67 Stop 2: a batch carries its recipe (none here).
+  recipe_version_id: null,
+  recipe_id: null,
+  recipe_name: null,
+  recipe_version_label: null,
+  recipe_label: null,
+  target_yield_bbl: null,
+  turns: null,
+  day_one_turns: null,
+  turns_by_day: null,
+  recipe_from_parent: false,
+  share: null,
+  recipe_editable: false,
   ...b,
 })
 

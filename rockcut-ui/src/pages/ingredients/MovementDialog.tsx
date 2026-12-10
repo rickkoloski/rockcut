@@ -160,12 +160,16 @@ function MovementForm({ onClose, product, lots }: MovementDialogProps) {
         <InputLabel id="movement-location-label" shrink>
           Location
         </InputLabel>
-        <Select
+        {/* The value type includes '' (the default option); inferred as number, TS called the `=== ''` check impossible. */}
+        <Select<number | ''>
           labelId="movement-location-label"
           id="movement-location"
           label="Location"
           value={locationId === '' || locations.some((x) => x.id === locationId) ? locationId : ''}
-          onChange={(e) => setLocationId(e.target.value === '' ? '' : Number(e.target.value))}
+          onChange={(e) => {
+            const v = e.target.value
+            setLocationId(v === '' ? '' : Number(v))
+          }}
           displayEmpty
           notched
           data-testid="movement-location"

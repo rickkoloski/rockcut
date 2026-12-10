@@ -57,7 +57,9 @@ function MoveForm({ onClose, product, lots, lotId, fromId, toId, amount, onMoved
   const fromOptions = lot?.on_hand_by_location ?? []
   const from = fromChoice === '' ? null : fromChoice
   const toOptions = active.filter((l) => l.id !== from)
-  const to = toChoice !== '' && toChoice !== from ? toChoice : (toOptions[0]?.id ?? '')
+  // `at(0)` types the no-other-location case (`toOptions[0]` was typed as always there, so TS held `to` a
+  // number and called the `to === ''` check impossible; at runtime it was `''` and the check fired).
+  const to: number | '' = toChoice !== '' && toChoice !== from ? toChoice : (toOptions.at(0)?.id ?? '')
 
   const create = useApiCreate<{ data: InventoryMovement[] }>(`/api/ingredient_lots/${lot?.id ?? 0}/move`, { invalidateKeys: GRAIN_KEYS })
 

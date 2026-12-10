@@ -14,6 +14,11 @@ only, allowlisted hosts only, tokens instead of passwords.
 
 Local servers: `cd rockcut_api && mix phx.server` and `cd rockcut-ui && pnpm dev --port 5174`.
 
+**Typecheck:** `cd rockcut-ui && pnpm typecheck` (`tsc -b`, the app and node configs as `pnpm build` checks
+them, then `tsc -p tsconfig.e2e.json --noEmit` for the specs). Not `pnpm tsc --noEmit`: the root
+`tsconfig.json` has `"files": []` and only references, so that command checks no file and always passes
+(D67 Stop 5 found 3 errors it had hidden since Stop 3).
+
 Local seed password (only needed to seed, or for login-form specs): put
 `SEED_PASSWORD=<value from the PortableMind file>` in `rockcut_api/.env.synthetic`
 and `rockcut-ui/.env.test.local`. Both are gitignored.

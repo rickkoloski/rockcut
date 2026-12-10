@@ -73,6 +73,8 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-10 15:3x | local | same | 1, `--repeat-each=2` | `ingredients` `--no-deps`: `d67-locations.spec.ts` `-g "Stop 5"` (RF1–RF3) | 6 | 0 | 0 | 0 | 0.3 | 0 | — | Ready to use put back after each (read before, PUT after). |
 | 2026-12-10 15:3x | local | `94f0cbb` | — | `pnpm e2e --changed b95cdb9..HEAD --dry-run` (lists only) | — | — | — | — | — | — | — | Stop 5. **Full suite** (6 reasons: shared `lib/plannedNeed.ts`, `lib/production.ts`, `lib/types.ts`, `json_helpers.ex`, `router.ex`, the migration). 14 entries, the new `need-flags-read-ready-to-use` and `fix-buttons-open-ingredient-dialogs` among them; self-check clean. Stages: production 240, chromium 237, brewery-board 230, ingredients 280, recipes 77. |
 | 2026-12-10 15:4x | local | `94f0cbb` | ExUnit | full `mix test` | 3,521 | 1 | 0 | 0 (1 excluded, `:workbook`) | 3.8 | 0 | — | Stop 5. The 1: `AuthzBoundaryTest` read the flags' `&1.kind == :brew_day` (a need entry's kind) as a role check; marked `# authz-boundary: data invariant` (`c2a4ae8`); that file and `need_flags_test` then 20 passed. +25 on Stop 4's 3,497 (1 migration, 18 `need_flags_test`, 6 `d67_fixes_api_test`). |
+| 2026-12-10 15:2x | local | `99ef428` + work tree | — | `pnpm typecheck` (new: `tsc -b` + `tsc -p tsconfig.e2e.json --noEmit`), vitest, lint | 672 (vitest) | 0 | 0 | 0 | 0.1 | 0 | — | Lead's fix 1. Before: `tsc -b` 3 errors (`gantt.test.ts:91`, `MoveDialog.tsx:73`, `MovementDialog.tsx:168`); after: 0, e2e config 0. Lint at the 3 known errors. |
+| 2026-12-10 15:27 | local | same | 1, `--repeat-each=2` | `ingredients` `--no-deps`: `d67-locations.spec.ts`, `brewer.spec.ts` | 46 | 0 | 0 | 0 | 2.9 | 0 | — | Lead's fix 2: the specs that use Move's "To" and the Movement dialog's Location. |
 
 ---
 
@@ -908,6 +910,13 @@ _Stub._
 - Stop 5: Move the batch's date is the latest day before the brew day that the stock covers (later never
   frees stock); fix buttons aren't shown on muted or signed-off flags; a substitution's amount is per turn;
   the three new flags write "P3 Enos Pils" (§6.1), the older ones keep "Enos Pils P3".
+- **Typecheck (Stops 0–4):** those stops reported "tsc clean" from `pnpm tsc --noEmit`, which checks no file
+  (the root `tsconfig.json` has `"files": []` and only references). `tsc -b` had 3 errors from D67: Stop 3's
+  `MoveDialog.tsx:73` and `MovementDialog.tsx:168` (`3067ff4`) and Stop 4's `gantt.test.ts:91` (the
+  `SchedBatch` fixture without the recipe fields). Fixed in Stop 5's follow-up: Move's `to` typed `number |
+  ''` with `toOptions.at(0)`, the Movement Location `Select<number | ''>`, the fixture's recipe fields. Both
+  `=== ''` checks did run at runtime (`undefined ?? ''` and MUI's `''`); TypeScript only typed the empty case
+  out. The check is now `pnpm typecheck` (`tests/RUNNING.md`).
 ---
 
 ## Follow-Up Items
