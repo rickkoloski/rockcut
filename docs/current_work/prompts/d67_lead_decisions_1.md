@@ -18,3 +18,15 @@
      sequential requests; Scale saving line by line). The maker search bug is already a D66 carry-in.
 5. **Flag wording** (Matt, 2026-12-10): the D67 flags keep the spec's order, "P3 Enos Pils: …" (§6.1, §4.2,
    §8.3), even though the older flags read "Enos Pils P3". Not a QA gap.
+6. **Brand change in the batch dialog** (QA gap 1, Matt, 2026-12-10): keep applying the new brand's default
+   recipe and turns at once, but show an **Undo** snackbar and write a History line for the turns reset too.
+7. **Draw order inside the stock** (QA gap 5, Matt, 2026-12-10). Replaces the Stop 3 reading "most stock
+   first within a lot". One order everywhere: planned need, the not-ready flag, the real draw at check-off
+   (`allocate`, D66 brew day, Record movement's "Oldest first"), and Record movement's default location.
+   Each piece of stock (a lot in a location) is drawn in this order:
+   1. **Available first:** pieces in locations available for that ingredient type (Ready to use) before any
+      piece in a location that isn't. This comes before lot age.
+   2. **Then oldest lot** (for **hops, the use order** replaces oldest).
+   3. **Then the smallest share** within a lot, to use up small portions. Ties: the location listed first.
+   The same order applies when the available stock runs out and the rest spills into locations that aren't
+   available (and is flagged). A line's lot preference still goes first when it has stock.
