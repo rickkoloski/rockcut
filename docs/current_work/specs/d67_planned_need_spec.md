@@ -231,8 +231,9 @@ History records each move. Publishing with no such batches asks nothing.
 - **Receiving** (D61): each allocation asks the location; default Warehouse for grain and hops, On-site for
   everything else (L11).
 - **Counts:** by location ("Counted, no change" per location); a count only changes that location.
-- **Record movement** (used / traded / loaned): picks the location; the default is the location with the
-  most on hand.
+- **Record movement** (used / traded / loaned): picks the location; the default is where the one draw
+  order starts (lead decisions 1 item 7, 2026-12-10: stock ready to use first, then the oldest lot, then the
+  smallest share; it replaced "the most on hand").
 - **Lists:** product and Use order pages show on hand per location; Inventory totals by location and in all.
 - **Locations list** in Ingredient settings: owners and Brewery managers add, rename, reorder, deactivate.
   A location with stock can't be deactivated (the sentence names the lots). At least one stays active.
@@ -311,7 +312,8 @@ History records each move. Publishing with no such batches asks nothing.
 | Add to an order (fix button) | ✓ | ✓ | ✓ | – | – | – |
 | Edit a product's substitutes | – | ✓ | ✓ | – | view | – |
 | Move stock between locations; counts and movements by location | ✓ | ✓ | ✓ | – | view | – |
-| Locations list | – | ✓ | ✓ | – | view | – |
+| See the Locations list | view | ✓ | ✓ | – | view | – |
+| Change the Locations list | – | ✓ | ✓ | – | – | – |
 | Rename a version, delete an unused version | ✓ | ✓ | ✓ | – | – | – |
 | First Wort factor, Ready to use settings | – | ✓ | ✓ | – | view | – |
 

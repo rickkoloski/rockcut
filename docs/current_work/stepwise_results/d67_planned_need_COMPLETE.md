@@ -79,6 +79,12 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-10 15:2x | local | `99ef428` + work tree | — | `pnpm typecheck` (new: `tsc -b` + `tsc -p tsconfig.e2e.json --noEmit`), vitest, lint | 672 (vitest) | 0 | 0 | 0 | 0.1 | 0 | — | Lead's fix 1. Before: `tsc -b` 3 errors (`gantt.test.ts:91`, `MoveDialog.tsx:73`, `MovementDialog.tsx:168`); after: 0, e2e config 0. Lint at the 3 known errors. |
 | 2026-12-10 15:27 | local | same | 1, `--repeat-each=2` | `ingredients` `--no-deps`: `d67-locations.spec.ts`, `brewer.spec.ts` | 46 | 0 | 0 | 0 | 2.9 | 0 | — | Lead's fix 2: the specs that use Move's "To" and the Movement dialog's Location. |
 | 2026-12-10 15:30 | local | `236781f` (after a reseed) | 4 | full `pnpm e2e` (lead) | 1,212 | 0 | 0 | 3 skipped | 65.6 | 0 | — | Stop 5 gate, lead's run (log `/tmp/claude-501/pwlogs/d67_stop5_full_1530.log`, results `rockcut-ui/e2e-results/20261210-153058/`). Green. Per stage: `production` 9.8 (240), stage 2 9.9, `brewery-board` 10.3 (230, no new tests), `ingredients` 24.7 (280), stage 5 10.4, `brewery-solo` 0.2. `brewery-board`'s growth: next section. |
+| 2026-12-11 00:13 | local | `2c214fb` (migration only; gap 8 not built) | ExUnit | full `mix test` | 3,537 | 0 | 0 | 0 (1 excluded, `:workbook`) | 3.8 | 0 | — | QA fixes, before the stop for the migration. Ecto's out-of-order notices are the migration tests' reruns (as Stop 0). |
+| 2026-12-11 00:2x | local | `9a263c1` | 4, `--repeat-each=2` | `production` `--no-deps`: `d67-batch-recipe`, `d67-fixes`, `d67-planned-need`, `d67-edit-batch` | 50 | 8 | 0 | 0 | 2.5 | 0 | — | First run of the QA-fix tests. 8 test faults, not app faults: P-/X-numbers moved under 4 workers (gap 2 ×3, gap 10 ×2); gap 1's snackbar named the brand twice (the text now uses the old label: app wording changed); gap 4's product kept `makeProduct`'s [SEED] BSG offer, so the second run reused the first run's open BSG order (my order 3644, `[TEST-TEMP]` only; cancelled). |
+| 2026-12-11 00:2x | local | same | 1, `--repeat-each=3` | `production`: `d67-fixes` -g "QA gap 4" | 0 | 3 | 0 | 0 | 0.5 | 0 | — | The BSG order above, reproduced; a debug line showed the target (BSG, `order_id` 3644). |
+| 2026-12-11 00:31 | local | `538b714` | 4, `--repeat-each=2` | same four `production` specs | 58 | 0 | 0 | 0 | 2.5 | 0 | — | QA fixes check. |
+| 2026-12-11 00:34 | local | same | 1, `--repeat-each=2` | `ingredients` `--no-deps`: `d67-locations.spec.ts` | 28 | 0 | 0 | 0 | 1.6 | 0 | — | QA fixes check (RF4, gap 5; Ready to use is shared, one worker). |
+| 2026-12-11 00:3x | local | same | ExUnit | full `mix test` | 3,539 | 0 | 0 | 0 (1 excluded) | 3.8 | 0 | — | After gap 8. Also `mix compile --warnings-as-errors`, `pnpm typecheck` clean; lint 3 known errors; vitest 681; `selector-log --check` clean. `pnpm e2e --changed --dry-run`: full suite (23 reasons from `develop...HEAD`). |
 
 ### `brewery-board` timing over the three full runs (Stop 6)
 
@@ -539,6 +545,7 @@ everything else → On-site.
 **The lead's two readings (confirmed 2026-12-10):**
 - **`allocate/3` order:** lots stay oldest first (a hop's in use order); **within a lot**, the location with
   the most on hand first (ties: lowest position), then the next. A location never jumps an older lot.
+  **Replaced** by lead decisions 1 item 7 (QA gap 5, 2026-12-10): see "Local QA fixes".
 - **Count with no location:** defaulted only when the product's stock is in one location (none anywhere:
   the category default); otherwise 422 "Pick the location you counted". The UI always sends one.
 
@@ -594,7 +601,7 @@ fruits 3, sugars 1, yeast 9 → On-site), `down` back to the same sums. The lead
   Move on that lot). **Move dialog:** lot, From (the lot's locations with stock, the most first), To (other
   active locations), amount, date, note.
 - **Record movement:** a Location select; its default is the API's ("Most on hand first (Warehouse)" out;
-  "Where most of the lot is (…)" in).
+  "Where most of the lot is (…)" in). Out is now "Ready to use first (…)", the one draw order (QA gap 5).
 - **Count:** a Location select (default: where most of the product is), the on hand and each lot's box for
   that location, "Only this location changes". With all of a product in one location it reads as before.
 - **Receive:** a Location select on every lot row (default Warehouse for grain and hops, On-site otherwise).
@@ -652,7 +659,8 @@ projects by folder.
 - **On hand per location as `Planning.Need` input:** `Locations.on_hand(lot_ids)` gives
   `%{lot_id => %{location_id => q}}` in one query; `Inventory.stock_and_locations(product_ids)` the same per
   product with the totals. Draw order for need is `allocate/4`'s (lots oldest first / use order, the most-held
-  location first within a lot), and `allocate/4` takes a `location_id` to restrict. Ready to use is
+  location first within a lot), and `allocate/4` takes a `location_id` to restrict. **Replaced** (QA gap 5,
+  lead decisions 1 item 7): both use `Locations.draw_order/5` (ready to use first, oldest lot, smallest share). Ready to use is
   `Locations.readiness/0` (`types: [%{key, lead_days, available}]`; a type with no row for a location is
   unavailable). The type key of a product: its Catalog key, except Other Consumables' children
   (`water_salts`, `process_aids`) by child name.
@@ -969,6 +977,27 @@ Products, their controllers and the Ready to use section → `d67-fixes`, `d67-p
   `tsc --noEmit -p tsconfig.app.json` checks the app (it would have caught Stop 3's errors); only the stop
   checks used the root `pnpm tsc --noEmit`. Swapping the gate line for `pnpm typecheck` is in Follow-Up Items.
 
+## Local QA fixes
+
+The independent local QA pass (2026-12-10, `~/src/rockcut-d67-qa/results/d67_qa_report.md`): fail, 4 must-fix,
+3 should-fix, 4 minor. Matt's calls: lead decisions 1 items 6 and 7. Brief: `prompts/d67_builder_brief_qa_fix.md`.
+
+| Gap | Cause | Fix | Test | Commit |
+|---|---|---|---|---|
+| 5 (must) + item 7: the Move fix doesn't clear the not-ready flag | Stop 3's draw order took "the most on hand first within a lot": the lot's 17 lb Warehouse share was drawn before the 2 lb moved On-site | One order, `Locations.draw_order/5`: a line's lot preference first (any location), then every piece (lot × location) ready to use before any that isn't, then the oldest lot (hops: use order), then the smallest share (ties: position). Used by `Planning.Need` (so the not-ready flag, built from need's draws), `Inventory.allocate/4` (Oldest first; `{:prefer, lot}` for D66) and Record movement's default location (UI `firstDrawLocationId`, label "Ready to use first (…)"). `NeedInput` always loads Ready to use (16 queries, was 14). Incoming movements keep "where most of the lot is" (not a draw) | ExUnit `need_test` "draw order" (QA repro, 50/10, older Warehouse lot passed over, three locations, ties, hops' use order, preference, `draw_order/5`); `need_flags_test` "QA gap 5" (flag clears, need agrees); `d67_locations_test` (allocate: the order and `{:prefer, …}`); vitest `d67LocalQa`; Playwright `d67-locations` RF4 | `c4480d4`, `e162cd6` |
+| 3 (must): a pencilled batch's Need preview hides a shortage | Each pencilled entry was worked out against the same stock, so its own earlier lines never reduced what its later lines saw | A pencilled batch (its split tree) draws in its place in the order from the stock the counted batches leave, less its own earlier entries; nothing is kept for anyone else | ExUnit `need_test` "a pencilled batch's preview" (QA's 33 / 25 / 9 lb: Short 1, the same as scheduled; lines short match; two pencilled batches independent); Playwright `d67-planned-need` "QA gap 3" | `c4480d4`, `404ce32` |
+| 2 (must): the older Batches list is empty | **Older than D67:** D47 (`cadef89`, 2026-10-21, lead decisions 2) left batches with tanks (schedule batches) out of `list_batches`; every batch is one now. Same code on `develop` and `main` (prod) | `list_batches` lists every batch; `GET /api/batches` sends each one's label (#40, P3, X1, #40.1), shown in Batch # on `/batches` and the Dashboard; Dashboard cards have test ids | ExUnit `d67_qa_batches_list_test` (owner and brewer1: planned, pencilled, completed, counts), `undo_cips_test` updated; Playwright `d67-edit-batch` "gap 2" (owner and brewer1: Dashboard → Active Batches → the batch → Edit) | `cbf1c73` |
+| 8 (must): a stale batch-dialog save overwrites | The batch PATCH carried no version | Migration `batches.lock_version` (additive, default 1; committed alone, the lead migrated the dev DB). **Take the version** (409 "Someone changed this batch since you opened it. Its current values are shown; make your change again."; the dialog reads the schedule again): the batch dialog's brand, template, number, volume and recipe saves, the old Edit Batch (`PUT /api/batches/:id`), Set volume (the flag's `fix.lock_version`). **Don't take it but bump it:** drags, moves, check-offs, the substitute fix (every write through `Undo.track/4` bumps the batches it changed), Undo (bumps after it restores; `lock_version` isn't in Undo's rows, so a bump alone never makes an Undo stale), Publish → Move batches. Plan batch makes a batch (version 1) | ExUnit `d67_batch_recipe_test` "QA gap 8" ×2 (QA's two-person repro: 409, 1.1 kept, one History line; the current version saves; Edit Batch 409 and bump; a volume write bumps; a bump alone doesn't stale an Undo; Undo bumps; no change, no bump; a bad version 422), Move batches bumps, `need_flags_test` (the volume fix's version); Playwright `d67-batch-recipe` "QA gap 8" (brewer1 and brewer2) | `2c214fb` (migration), `9a263c1` |
+| 1 (should) + item 6: brand change | The Undo was there (D47 `Undo.track`), but the snackbar read "P3 is now P3."; `BatchRecipe.history` skipped turns to or from none | The snackbar says what it took ("P3 is now Brand B: Recipe B 1.0, 2 turns." / "…: no recipe."), its Undo restores brand, recipe, turns and day split together; History writes "Turns 3 → none" / "Turns none → 2" | ExUnit `d67_batch_recipe_test` "QA gap 1" (token, both lines, Undo restores all four, History emptied), `batch_recipe_test` updated; Playwright `d67-batch-recipe` "QA gap 1" | `6fafeab` |
+| 10 (should): a batch on a retired recipe | The picker lists in-use recipes only, so the saved version had no option | The batch JSON says `recipe_retired`; `RecipeFields` offers the saved version as the current value only ("Recipe B 1.2 (retired)", with its yield for the turns arithmetic), on the Gantt and the old Edit Batch. `GET /api/recipes/:id` lists `planned_batches`; Retire's question names them ("Used by P7, P8, and X3: they keep this recipe until you change them.") | ExUnit `d67_batch_recipe_test` "QA gap 10"; vitest `d67LocalQa`; Playwright `d67-batch-recipe` "QA gap 10" | `f3cab73` |
+| 9 (minor): slow network | Save recipe stayed enabled during the PATCH; History showed its empty text before loading | Save recipe disabled while saving (one PATCH); History "Loading…" until loaded (an error says so) | Playwright `d67-batch-recipe` "QA gap 9" (held PATCH and History routes) | `6fafeab` |
+| 4 (minor): Add to an order without a price | Save waited on the price with only "No current price" under it | "No current price: enter a price for this line" (or "Enter a price for this line") until a price is typed. The dialog's start lines move to `purchasing.startLines`. **The empty price on reopening:** not reproduced. By the code and the API (an ExUnit probe: the reopened order's line has the same offer and `price_per_pack` "100"), a second Add to an order on the same offer adds packs to the saved line and keeps its price; an empty box appears only for a **new** line on another offer with no current price (the total then still shows the saved line's $100, as QA saw). The start-line code is D67's (Stop 5), shared with D61's Edit order. **Settled by the Playwright run:** a test whose product kept a [SEED] BSG offer reopened another (earlier) open BSG order: line 0 that order's own line at $100, the new line on another offer empty. So QA's "empty price" was the new line, not a lost price; nothing older to file | vitest `d67LocalQa` (same offer keeps $100; another offer adds an empty line; the helper text); Playwright `d67-fixes` "QA gap 4" | `95a0af2`, `538b714` |
+| Selector log | 12 D67 rows unmarked | Marked intentional (rows picked by a data attribute; native selects and inputs in test-id'd fields; the newest note); no app test id needed. `--check` clean | `node scripts/selector-log.mjs --check` | `0c8e6d9` |
+| 6, 7, 11 | Accepted, not fixed (Matt, 2026-12-10) | Deviations from Spec | — | — |
+
+**Gap 2's change reverses D47 lead decisions 2** ("those pages are on their way out"): the brief asked for the
+list to show its batches, and 6285's Edit Batch is reached from it.
+
 ---
 
 ## Implementation Details
@@ -1011,6 +1040,15 @@ indexes (Stop 0, task 6710). Read timings: "Schedule read timings" above.
 - Stop 5: Move the batch's date is the latest day before the brew day that the stock covers (later never
   frees stock); fix buttons aren't shown on muted or signed-off flags; a substitution's amount is per turn;
   the three new flags write "P3 Enos Pils" (§6.1), the older ones keep "Enos Pils P3".
+- **Local QA, accepted (Matt, 2026-12-10):** gap 6, Brewery members see the Locations list read-only: spec
+  §11's row gave members "–"; the table is changed to "See the Locations list: view" for members and a
+  separate "Change" row (managers and owners), since the names show in Move and Count anyway. Gap 7, the
+  brewhouse device has no route to the Locations list: it sees the locations on Ready to use. Gap 11, a
+  0.004 lb shortage rounds to none: L16's rounding, by design.
+- **Local QA, spec §8.2:** Record movement's default is where the one draw order starts (lead decisions 1
+  item 7), not "the most on hand"; the spec line is changed.
+- **Local QA gap 2** lists schedule batches on the old Batches page and the Dashboard, reversing D47 lead
+  decisions 2.
 - **Typecheck (Stops 0–4):** those stops reported "tsc clean" from `pnpm tsc --noEmit`, which checks no file
   (the root `tsconfig.json` has `"files": []` and only references). `tsc -b` had 3 errors from D67: Stop 3's
   `MoveDialog.tsx:73` and `MovementDialog.tsx:168` (`3067ff4`) and Stop 4's `gantt.test.ts:91` (the
@@ -1025,15 +1063,15 @@ indexes (Stop 0, task 6710). Read timings: "Schedule read timings" above.
 - **6711:** the `ingredients` stage at 4 workers (backlog, lead decisions 1 item 4). It is the longest stage
   (24.7 min at 15:30, one worker).
 - **6712:** the Brew Log's three sequential requests; Scale saving line by line (backlog, same item).
+- **Need's queries 14 → 16** (QA gap 5: `NeedInput` always reads Ready to use for the draw order; the
+  `need_input_test` bound is 16). The schedule read's budget is re-measured at the DEV gate (lead).
 - **Budget watch** (Stops 4, 5): planned need grows with planned batches × lines (about 6 ms at 22 batches on
   the heavier copy); headroom on copy B is 0.5 ms first. If D66 or D69 add to the schedule read, the next step
   is `Locations.readiness/0` in one query. DEV numbers for the read, the board reads and the reseed stages are
   the lead's (blank rows above).
 - **`brewery-board` timing:** the three measurements in "`brewery-board` timing" (restart and rerun,
   `board_read`, one worker against four). Not D67's code by the record; the lead decides with Matt.
-- **The selector log is stale:** `node scripts/selector-log.mjs --check` finds 12 new unmarked rows from D67
-  specs (`d67-additions` 7, `d67-batch-recipe` 3, `need.ts` 1, `ingredients/d67-planned-need` 1). The local
-  gate needs them marked (`three_environment_workflow.md`, local gate).
+- **The selector log** (12 unmarked D67 rows): marked in the local QA fixes (`0c8e6d9`).
 - **`pickBrand`** lives in `production/d67-batch-recipe.spec.ts`; move it to a shared helper when a second spec
   picks a brand (`tests/RUNNING.md`, "Writing a test for a copying project").
 - **Old briefs name `pnpm tsc --noEmit`:** `prompts/d67_builder_brief_stop0.md` through `_stop5.md`, and the
