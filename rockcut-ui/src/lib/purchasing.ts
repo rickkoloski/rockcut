@@ -361,3 +361,46 @@ export function defaultPackName(defaults: Record<string, string> | undefined, un
  * sends them.
  */
 export const copyQuantity = (quantity: string, unit: string) => (isCountUnit(unit) ? String(Number(quantity)) : quantity)
+
+/** An order dialog's line as typed (OrderDialog). */
+export interface OrderLineDraft {
+  key: number
+  id?: number
+  offerId: number | ''
+  packs: string
+  price: string
+}
+
+type AddedLine = { offerId: number; packs: number; price: string | null }
+
+/**
+ * The lines an order dialog opens with: an open order's own (each with its
+ * saved price), a new order's from To order or a flag, or one empty line.
+ * D67 Stop 5: a flag's Add to an order on an open order adds its packs to the
+ * line already on that offer (its saved price kept), else adds a line at the
+ * offer's current price, empty when it has none (QA gap 4).
+ */
+export function startLines(
+  order: { lines: { id: number; offer_id: number; packs_ordered: number; price_per_pack: string | number }[] } | undefined,
+  initial: { lines: AddedLine[] } | undefined,
+  add: AddedLine | undefined,
+  nextKey: () => number,
+): OrderLineDraft[] {
+  const price = (p: string | number | null) => (p != null ? String(Number(p)) : '')
+  const start: OrderLineDraft[] = order
+    ? order.lines.map((l) => ({ key: nextKey(), id: l.id, offerId: l.offer_id, packs: String(l.packs_ordered), price: price(l.price_per_pack) }))
+    : initial
+      ? initial.lines.map((l) => ({ key: nextKey(), offerId: l.offerId, packs: String(l.packs), price: price(l.price) }))
+      : [{ key: nextKey(), offerId: '', packs: '', price: '' }]
+  if (!order || !add) return start
+  return start.some((l) => l.offerId === add.offerId)
+    ? start.map((l) => (l.offerId === add.offerId ? { ...l, packs: String((parsePacks(l.packs) ?? 0) + add.packs) } : l))
+    : [...start, { key: nextKey(), offerId: add.offerId, packs: String(add.packs), price: price(add.price) }]
+}
+
+/** QA gap 4: why Save waits on a line's price ("Enter a price for this line"), or that its offer has none. */
+export function priceHelp(offer: { current_price?: unknown } | undefined, price: string): string | undefined {
+  if (!offer) return undefined
+  if (price.trim() === '') return offer.current_price ? 'Enter a price for this line' : 'No current price: enter a price for this line'
+  return offer.current_price ? undefined : 'No current price'
+}

@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, clearTooltips, Made, openGantt, schedule, snack, today, type SFlag } from './schedule'
-import { cleanupIngredients, getOrder, makeLot, makeOrder, makeProduct, makePurchasing, receiveOrder } from '../ingredients/helpers'
+import { cleanupIngredients, getOrder, makeLot, makeOrder, makeProduct, makePurchasing, makeSupplier, receiveOrder } from '../ingredients/helpers'
+import { apiAs } from './helpers'
 import { NeedRecipes, needLine } from './need'
 
 // D67 Stop 5, spec §15 "Shortages and fix buttons" (§6.1, §6.2, L7, L8, L10,
@@ -92,6 +93,41 @@ test('Add to an order: the single open order gets the shortage in whole packs, t
   await page.reload()
   await openBatch(page, b.id)
   await expect(page.getByTestId(`flag-${key}`)).toHaveCount(0)
+})
+
+test('QA gap 4: an offer with no current price says why Save waits; the order reopened by a second Add to an order keeps its price', async ({ page }) => {
+  const product = await makeProduct('D67 gap4')
+  const supplier = await makeSupplier('D67 gap4 supplier')
+  // An offer with no price.
+  const res = await (await apiAs('brewer1')).post('/api/supplier_offers', { data: { product_id: product.id, supplier_party_id: supplier.id, pack_size: '55', form: 'whole' } })
+  expect(res.status(), await res.text()).toBe(201)
+  await makeLot(product, 2, 30)
+  const brand = await recipes.brand('D67 Gap4')
+  await recipes.recipe(brand.id, 'D67 Gap4 recipe', [{ section: 'grist', product_id: product.id, amount: 100 }])
+  const b = await plan(brand.id, 10, 'FV67G4')
+  const key = shortKey(b.id, product.id)
+
+  await openGantt(page)
+  await openBatch(page, b.id)
+  await page.getByTestId(`flag-${key}`).getByTestId('fix-add-to-order').click()
+  const dialog = page.getByTestId('order-dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByTestId('order-line-0-price')).toHaveValue('')
+  await expect(dialog.getByTestId('order-line-0')).toContainText('No current price: enter a price for this line')
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await dialog.getByTestId('order-line-0-price').fill('100')
+  await expect(dialog.getByTestId('order-line-0')).toContainText('No current price')
+  await expect(dialog.getByTestId('order-line-0')).not.toContainText('enter a price')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+
+  // The second Add to an order opens that order: the same line, its packs added, its $100 kept.
+  await page.getByTestId(`flag-${key}`).getByTestId('fix-add-to-order').click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByTestId('order-line-0-packs')).toHaveValue('4')
+  await expect(dialog.getByTestId('order-line-0-price')).toHaveValue('100')
+  await expect(dialog.getByTestId('order-line-1')).toHaveCount(0)
+  await page.keyboard.press('Escape')
 })
 
 test('Use a substitute: breweryMgr lists it on the product page; brewer1 chooses it: the flag clears, Need shows it; Undo puts it back', async ({ page, browser }) => {

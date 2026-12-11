@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { firstDrawLocationId } from './locations'
 import { currentVersionOf } from './batchRecipe'
 import { retireUsedText } from './recipes'
+import { priceHelp, startLines } from './purchasing'
 
 // D67 local QA fixes. Gap 5 / lead decisions 1 item 7: Record movement's
 // default location follows the API's one draw order.
@@ -42,5 +43,29 @@ describe('gap 10: a batch on a retired recipe, and Retire naming its batches', (
     expect(retireUsedText(['P7', 'P8', 'X3'])).toBe('Used by P7, P8, and X3: they keep this recipe until you change them.')
     expect(retireUsedText(['P7'])).toBe('Used by P7: it keeps this recipe until you change it.')
     expect(retireUsedText([])).toBeNull()
+  })
+})
+
+describe('gap 4: Add to an order without a price', () => {
+  let k = 0
+  const key = () => k++
+  const order = { lines: [{ id: 9, offer_id: 5, packs_ordered: 1, price_per_pack: '100.00' }] }
+
+  it('reopened on the same offer: the packs added, the saved $100 kept', () => {
+    const lines = startLines(order, undefined, { offerId: 5, packs: 1, price: null }, key)
+    expect(lines.map((l) => [l.offerId, l.packs, l.price])).toEqual([[5, '2', '100']])
+  })
+  it('another offer with no current price: a new line, its price empty; the saved line keeps $100', () => {
+    const lines = startLines(order, undefined, { offerId: 6, packs: 1, price: null }, key)
+    expect(lines.map((l) => [l.offerId, l.packs, l.price])).toEqual([
+      [5, '1', '100'],
+      [6, '1', ''],
+    ])
+  })
+  it('says why Save waits', () => {
+    expect(priceHelp({ current_price: null }, '')).toBe('No current price: enter a price for this line')
+    expect(priceHelp({ current_price: { price_per_pack: '9' } }, '')).toBe('Enter a price for this line')
+    expect(priceHelp({ current_price: null }, '100')).toBe('No current price')
+    expect(priceHelp(undefined, '')).toBeUndefined()
   })
 })
