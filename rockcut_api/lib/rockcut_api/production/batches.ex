@@ -812,6 +812,56 @@ defmodule RockcutApi.Production.Batches do
   defp ok_or_rollback({:ok, value}), do: value
   defp ok_or_rollback({:error, reason}), do: Repo.rollback(reason)
 
+  ## Versions (D67 QA gap 8)
+
+  @stale "Someone changed this batch since you opened it. Its current values are shown; make your change again."
+
+  @doc """
+  D67 QA gap 8: the batch dialog's, Edit batch's and Set volume's writes send
+  back the `lock_version` they opened. `:ok` when it's the batch's version now
+  (read inside the write's transaction) or none was sent; else
+  `{:error, {:conflict, sentence}}` (409). Drags, moves, check-offs, the
+  substitute fix and Undo don't send one, but every batch write bumps it
+  (`bump_versions!/1`: `Undo.track/4` after each schedule write, Undo after
+  it restores, the old Edit Batch, Publish → Move batches).
+  """
+  def check_version(batch_id, given) do
+    case parse_version(given) do
+      nil ->
+        :ok
+
+      :invalid ->
+        {:error, {:invalid, %{lock_version: ["is invalid"]}}}
+
+      version ->
+        now = Repo.one(from(b in Batch, where: b.id == ^batch_id, select: b.lock_version))
+        if now == version, do: :ok, else: {:error, {:conflict, @stale}}
+    end
+  end
+
+  @doc "The stale-save sentence (409)."
+  def stale_message, do: @stale
+
+  defp parse_version(nil), do: nil
+  defp parse_version(v) when is_integer(v), do: v
+
+  defp parse_version(v) when is_binary(v) do
+    case Integer.parse(String.trim(v)) do
+      {i, ""} -> i
+      _ -> :invalid
+    end
+  end
+
+  defp parse_version(_), do: :invalid
+
+  @doc "Add 1 to the `lock_version` of the batches `ids` (inside the caller's transaction)."
+  def bump_versions!([]), do: :ok
+
+  def bump_versions!(ids) do
+    Repo.update_all(from(b in Batch, where: b.id in ^Enum.uniq(ids)), inc: [lock_version: 1])
+    :ok
+  end
+
   ## Helpers
 
   defp brand_names([]), do: %{}

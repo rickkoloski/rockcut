@@ -217,6 +217,90 @@ defmodule RockcutApiWeb.D67BatchRecipeTest do
       assert x["id"] != a["id"]
     end
 
+    test "QA gap 8: two people on one batch: the stale save is a 409 with a sentence and loses nothing",
+         ctx do
+      b = plan(ctx)
+      v11 = published!(ctx.recipe, ctx.p["owner"])
+      opened = b["lock_version"]
+      assert is_integer(opened)
+
+      # brewer1 saves 1.1; breweryMgr's dialog still shows 1.0 and saves Turns 3.
+      {200, %{"data" => %{"batches" => [after1]}}} =
+        patch_batch(ctx.p["brewer1"], b["id"], %{recipe_version_id: v11.id, lock_version: opened})
+
+      assert after1["lock_version"] > opened
+
+      assert {409, %{"errors" => %{"base" => [sentence]}}} =
+               patch_batch(ctx.p["breweryMgr"], b["id"], %{
+                 recipe_version_id: ctx.v10.id,
+                 turns: 3,
+                 lock_version: opened
+               })
+
+      assert sentence == Batches.stale_message()
+      assert {row(b["id"]).recipe_version_id, row(b["id"]).turns} == {v11.id, 2}
+      assert Enum.count(BatchHistory.list(b["id"])) == 1
+
+      # With the current version it saves.
+      {200, _} =
+        patch_batch(ctx.p["breweryMgr"], b["id"], %{
+          turns: 3,
+          lock_version: after1["lock_version"]
+        })
+
+      assert row(b["id"]).turns == 3
+
+      # The old Edit Batch the same way.
+      now = row(b["id"]).lock_version
+
+      assert {409, %{"errors" => %{"base" => [_]}}} =
+               req(
+                 call(ctx.p["brewer1"], :put, "/api/batches/#{b["id"]}", %{
+                   notes: "x",
+                   lock_version: now - 1
+                 })
+               )
+
+      assert {200, %{"data" => %{"lock_version" => later}}} =
+               req(
+                 call(ctx.p["brewer1"], :put, "/api/batches/#{b["id"]}", %{
+                   notes: "x",
+                   lock_version: now
+                 })
+               )
+
+      assert later > now
+    end
+
+    test "QA gap 8: writes without a version (a volume, an Undo) still bump it; a bump alone never stales an Undo",
+         ctx do
+      b = plan(ctx)
+      v0 = row(b["id"]).lock_version
+
+      # A write without a version (the volume, as Set volume without one) bumps it.
+      {200, _} = patch_batch(ctx.p["brewer1"], b["id"], %{volume_bbl: "15"})
+      v1 = row(b["id"]).lock_version
+      assert v1 > v0
+
+      {200, %{"undo_token" => token}} = patch_batch(ctx.p["brewer1"], b["id"], %{turns: 3})
+      assert row(b["id"]).lock_version > v1
+
+      # A bump alone (another write's) doesn't make the Undo stale; the Undo bumps again.
+      {:ok, _} = Repo.transaction(fn -> Batches.bump_versions!([b["id"]]) end)
+      v2 = row(b["id"]).lock_version
+      {200, _} = req(call(ctx.p["brewer1"], :post, "/api/production/undo/#{token}"))
+      assert row(b["id"]).turns == 2
+      assert row(b["id"]).lock_version > v2
+
+      # Nothing changed: no bump.
+      v3 = row(b["id"]).lock_version
+      {200, _} = patch_batch(ctx.p["brewer1"], b["id"], %{turns: 2})
+      assert row(b["id"]).lock_version == v3
+
+      # A bad version is a 422.
+      assert {422, _} = patch_batch(ctx.p["brewer1"], b["id"], %{turns: 3, lock_version: "x"})
+    end
+
     test "a refusal is a 422 sentence and changes nothing", ctx do
       b = plan(ctx)
       draft = RecipeFixtures.version!(ctx.recipe)
@@ -417,6 +501,8 @@ defmodule RockcutApiWeb.D67BatchRecipeTest do
       assert row(ctx.p2).recipe_version_id == ctx.v10.id
       assert row(ctx.x1).recipe_version_id == ctx.v10.id
       assert row(ctx.p1).turns == 2
+      # QA gap 8: a dialog open on the moved batch is stale now.
+      assert row(ctx.p1).lock_version > row(ctx.p2).lock_version
 
       assert Enum.map(BatchHistory.list(ctx.p1), & &1.text) == [
                "[TEST] Recipe A 1.0 → 1.1 · Citra short"

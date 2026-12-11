@@ -660,6 +660,8 @@ export interface Batch extends Partial<import('./batchRecipe').BatchRecipeFields
   brand: Brand | null
   /** Null for a planned batch and a split's part. */
   batch_number: string | null
+  /** D67 QA gap 8: Edit Batch sends it back (409 when someone changed the batch since). */
+  lock_version?: number
   /** The batch page's own read: "#44", "#44.1", "P3"; "" when it's none of them. */
   label?: string
   /** A split's part (D48): its parent; null otherwise. */

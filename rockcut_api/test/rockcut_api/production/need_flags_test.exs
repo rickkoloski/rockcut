@@ -543,7 +543,13 @@ defmodule RockcutApi.Production.NeedFlagsTest do
       b = plan(ctx, Date.add(@brew, 1), %{"volume_bbl" => "15"})
       assert [f] = of(flags(today), "volume_mismatch", b)
       assert f.message == "#{label(b)}: batch is 15 bbl, 2 turns × 7 bbl = 14 bbl"
-      assert f.fix == %{type: "volume", volume: "14", turns: 2}
+      # QA gap 8: Set volume sends the batch's version back.
+      assert f.fix == %{
+               type: "volume",
+               volume: "14",
+               turns: 2,
+               lock_version: reload(b).lock_version
+             }
 
       {:ok, _} = Signoffs.sign_off(%{key: f.key, signature: f.signature}, ctx.user)
       assert [%{signed_off: true}] = of(flags(today), "volume_mismatch", b)

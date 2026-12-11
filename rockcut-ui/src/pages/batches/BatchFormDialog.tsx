@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   TextField,
   Select,
@@ -45,10 +46,14 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
   // D67 §4.2: a planned batch's recipe (a new brand starts over at its default).
   const [recipe, setRecipe] = useState<RecipeChoice | null>(null);
   const recipeEditable = !!batch?.recipe_editable;
+  // D67 QA gap 8: a stale save's sentence stays while the batch is read again.
+  const keepError = useRef(false);
+  const qc = useQueryClient();
 
   useEffect(() => {
     if (open) {
-      setError(null);
+      if (!keepError.current) setError(null);
+      keepError.current = false;
       setRecipe(batch ? choiceOf({ recipe_version_id: batch.recipe_version_id ?? null, turns: batch.turns ?? null, day_one_turns: batch.day_one_turns ?? null }) : null);
       setBrandId(batch?.brand_id ?? '');
       setBatchNumber(batch?.batch_number ?? '');
@@ -104,6 +109,8 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
         tasting_notes: tastingNotes || null,
         notes: notes || null,
         ...(recipeEditable && recipe ? recipePayload(recipe, !!batch?.brew_two_days) : {}),
+        // D67 QA gap 8: the version this dialog shows.
+        ...(batch?.lock_version != null ? { lock_version: batch.lock_version } : {}),
       };
 
       if (batch) {
@@ -114,13 +121,23 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
       onClose();
     } catch (err) {
       setError(parseApiError(err));
+      // D67 QA gap 8: someone changed it since: show the batch as it is now.
+      if ((err as { response?: { status?: number } })?.response?.status === 409 && batch) {
+        keepError.current = true;
+        await qc.invalidateQueries({ queryKey: ['batch', batch.id] });
+      }
     }
+  };
+
+  const close = () => {
+    keepError.current = false;
+    onClose();
   };
 
   return (
     <FormDialog
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={batch ? 'Edit Batch' : 'New Batch'}
       onSubmit={handleSubmit}
       loading={loading}

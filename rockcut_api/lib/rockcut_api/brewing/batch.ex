@@ -45,6 +45,8 @@ defmodule RockcutApi.Brewing.Batch do
     # `Production.BatchRecipe` only (never cast here); none on a split's part.
     field :turns, :integer
     field :day_one_turns, :integer
+    # D67 QA gap 8: the batch dialog's writes send it back (`Batches.check_version/2`).
+    field :lock_version, :integer, default: 1
 
     belongs_to :brand, RockcutApi.Brewing.Brand
     belongs_to :template, RockcutApi.Production.Template

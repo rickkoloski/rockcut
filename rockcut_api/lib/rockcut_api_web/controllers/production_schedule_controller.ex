@@ -119,6 +119,10 @@ defmodule RockcutApiWeb.ProductionScheduleController do
 
   defp change_batch(batch, params, actor) do
     Repo.transaction(fn ->
+      # D67 QA gap 8: the dialog's version (none from other callers).
+      with {:error, reason} <- Batches.check_version(batch.id, params["lock_version"]),
+           do: Repo.rollback(reason)
+
       extra =
         if Map.has_key?(params, "template_id"),
           do: ok!(BatchChanges.change_template(batch, params["template_id"])),

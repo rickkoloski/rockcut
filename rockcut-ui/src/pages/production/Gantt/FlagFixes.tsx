@@ -584,7 +584,10 @@ function VolumeFixes({
         onClick={async () => {
           const r = await flows.write(
             (a) =>
-              a.patch(prodPath("batches", batchId), { volume_bbl: fix.volume }),
+              a.patch(prodPath("batches", batchId), {
+                volume_bbl: fix.volume,
+                lock_version: fix.lock_version ?? undefined,
+              }),
             `${batchTitle(flag)}: volume is now ${fix.volume} bbl.`,
           );
           setError(r.ok || r.code === "cancelled" ? null : r.error);

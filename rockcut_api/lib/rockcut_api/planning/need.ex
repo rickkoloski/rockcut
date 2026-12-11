@@ -479,6 +479,7 @@ defmodule RockcutApi.Planning.Need do
          volume_bbl: b.volume_bbl,
          turns: b.turns,
          target_yield_bbl: b.target_yield_bbl,
+         lock_version: Map.get(b, :lock_version),
          # Stop 5's flags: "#41 Enos Pils", and which batches they're about.
          number: Map.get(b, :number),
          brand: Map.get(b, :brand),

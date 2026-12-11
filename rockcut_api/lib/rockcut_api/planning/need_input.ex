@@ -120,7 +120,8 @@ defmodule RockcutApi.Planning.NeedInput do
             turns: b.turns,
             day_one_turns: b.day_one_turns,
             brew_two_days: b.brew_two_days,
-            volume_bbl: b.volume_bbl
+            volume_bbl: b.volume_bbl,
+            lock_version: b.lock_version
           }
         )
       )
@@ -178,6 +179,8 @@ defmodule RockcutApi.Planning.NeedInput do
         parent_id: b.split_parent_id,
         has_parts: MapSet.member?(parents, b.id),
         volume_bbl: b.volume_bbl,
+        # D67 QA gap 8: the volume fix sends it back.
+        lock_version: b.lock_version,
         target_yield_bbl: version && version.target_yield_bbl
       }
     end)

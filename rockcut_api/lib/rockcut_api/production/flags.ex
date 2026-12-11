@@ -742,7 +742,12 @@ defmodule RockcutApi.Production.Flags do
           "#{title(b)}: batch is #{bbl(volume)}, #{b.turns} #{if b.turns == 1, do: "turn", else: "turns"} × #{bbl(yield)} = #{bbl(expected)}",
         batch_ids: [id],
         tank_id: nil,
-        fix: %{type: "volume", volume: num(expected), turns: b.turns}
+        fix: %{
+          type: "volume",
+          volume: num(expected),
+          turns: b.turns,
+          lock_version: Map.get(b, :lock_version)
+        }
       )
     end
   end

@@ -357,6 +357,40 @@ test('QA gap 10: Retire names the planned batches first; a batch on the retired 
   expect((await fresh(p.id)).recipe_version_id).toBe(r.v10)
 })
 
+test('QA gap 8: two people on one batch: the stale save is refused with a sentence, shows the current values, and loses nothing', async ({ page, browser }) => {
+  const b1 = await brand('D67 Gap8')
+  await recipeOn(b1.id, 'D67 Gap8 recipe')
+  const tank = await made.tank('FV67G8')
+  const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 20), volume: 14, tank_ids: [tank.id] })
+
+  // brewer2 opens the batch first (Turns 2) and keeps the dialog open.
+  const other = await browser.newContext({ storageState: authFile('brewer2'), viewport: { width: 1440, height: 1100 } })
+  const op = await other.newPage()
+  await openGantt(op)
+  await openBatch(op, b.id)
+  await expect(op.getByTestId('batch-turns')).toHaveText('2')
+
+  // brewer1 saves Turns 3.
+  await openGantt(page)
+  await openBatch(page, b.id)
+  await pick(page, 'batch-turns', 'batch-turns-3')
+  await page.getByTestId('batch-recipe-save').click()
+  await expect(snack(page)).toHaveText(said`${b}: recipe saved.`)
+
+  // brewer2's stale Turns 1 is refused, nothing lost, and the dialog shows Turns 3.
+  await pick(op, 'batch-turns', 'batch-turns-1')
+  await op.getByTestId('batch-recipe-save').click()
+  await expect(op.getByTestId('batch-dialog-error')).toContainText('Someone changed this batch since you opened it.')
+  await expect(op.getByTestId('batch-turns')).toHaveText('3')
+  expect((await fresh(b.id)).turns).toBe(3)
+
+  // Now on the current version, brewer2's change saves.
+  await pick(op, 'batch-turns', 'batch-turns-1')
+  await op.getByTestId('batch-recipe-save').click()
+  await expect.poll(async () => (await fresh(b.id)).turns).toBe(1)
+  await other.close()
+})
+
 test('a brand with no recipe plans without one', async ({ page }) => {
   const none = await brand('D67 Plan none')
   const tank = await made.tank('FV67D')

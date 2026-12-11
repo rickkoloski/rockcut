@@ -385,6 +385,9 @@ defmodule RockcutApi.Production.BatchRecipe do
           |> Ecto.Changeset.change(recipe_version_id: version.id)
           |> Repo.update!()
 
+          # QA gap 8: a dialog open on it is stale now.
+          RockcutApi.Production.Batches.bump_versions!([b.id])
+
           RockcutApi.Production.BatchHistory.add!(b.id, lines, actor)
           # D67 Stop 5: substitutions name the old version's lines.
           RockcutApi.Production.Substitutions.clear!(b.id, actor)

@@ -746,6 +746,8 @@ defmodule RockcutApiWeb.JSONHelpers do
       brand_id: b.brand_id,
       brand_name: b.brand && b.brand.name,
       batch_number: b.batch_number,
+      # D67 QA gap 8: the batch dialog's writes send it back.
+      lock_version: b.lock_version,
       p_number: entry.p_number,
       label: entry.label,
       status: b.status,
@@ -1553,6 +1555,8 @@ defmodule RockcutApiWeb.JSONHelpers do
       brand: maybe_render(b, :brand, &brand/1),
       brew_turns: maybe_render(b, :brew_turns, &Enum.map(&1, fn t -> brew_turn(t) end)),
       batch_number: b.batch_number,
+      # D67 QA gap 8: Edit Batch sends it back.
+      lock_version: b.lock_version,
       # 6285 (D67 Stop 0): the old Edit Batch shows a part's label, not a number.
       split_parent_id: b.split_parent_id,
       status: b.status,

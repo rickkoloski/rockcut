@@ -214,7 +214,7 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
         value={brands.some((b) => b.id === batch.brand_id) ? batch.brand_id : ''}
         onChange={(e) =>
           run(() =>
-            flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { brand_id: Number(e.target.value) }), (d) => brandChangedText(batch, d.batches?.[0])),
+            flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { brand_id: Number(e.target.value), lock_version: batch.lock_version }), (d) => brandChangedText(batch, d.batches?.[0])),
           )
         }
         disabled={locked}
@@ -250,7 +250,7 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
         onConfirm={async () => {
           const t = template!
           setTemplate(null)
-          await run(() => flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { template_id: t.id }), (d) => d.message ?? `Now ${t.name}.`))
+          await run(() => flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { template_id: t.id, lock_version: batch.lock_version }), (d) => d.message ?? `Now ${t.name}.`))
         }}
         title="Change template"
         message={`Rebuild ${batch.label}’s steps from ${template?.name ?? ''}, from the same brew day? Steps you added are kept; added transfers are dropped.`}
@@ -375,7 +375,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
                 onClick={async () => {
                   const n = plainBatchNumber(number)
                   // Saved: the field shows the number as saved (trimmed, no #).
-                  if (await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { batch_number: n }), `Batch number is now #${n}.`))) setNumber(n)
+                  if (await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { batch_number: n, lock_version: batch.lock_version }), `Batch number is now #${n}.`))) setNumber(n)
                 }}
                 data-testid="batch-number-save"
               >
@@ -396,7 +396,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             />
             <Button
               disabled={split || volume === '' || Number(volume) === batch.volume_bbl}
-              onClick={() => run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { volume_bbl: Number(volume) }), 'Volume saved.'))}
+              onClick={() => run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { volume_bbl: Number(volume), lock_version: batch.lock_version }), 'Volume saved.'))}
               data-testid="batch-volume-save"
             >
               Save

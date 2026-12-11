@@ -442,6 +442,12 @@ defmodule RockcutApi.Brewing do
     recipe_attrs = Map.take(attrs, RockcutApi.Production.BatchRecipe.fields())
 
     Repo.transaction(fn ->
+      # D67 QA gap 8: Edit Batch sends the version it opened; every save bumps it.
+      case RockcutApi.Production.Batches.check_version(batch.id, attrs["lock_version"]) do
+        :ok -> RockcutApi.Production.Batches.bump_versions!([batch.id])
+        {:error, reason} -> Repo.rollback(reason)
+      end
+
       updated =
         case batch |> Batch.changeset(Map.drop(attrs, Map.keys(recipe_attrs))) |> Repo.update() do
           {:ok, b} -> b

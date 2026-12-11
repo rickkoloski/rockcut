@@ -209,6 +209,8 @@ export interface SchedBatch extends BatchRecipeFields {
   brand_id: number
   brand_name: string | null
   batch_number: string | null
+  /** D67 QA gap 8: the dialog's writes send it back (409 when someone changed the batch since). */
+  lock_version?: number
   /** "P2" while planned; "X1" while pencilled (D49). */
   p_number: string | null
   /** "Galactic #40" / "Altruism P1" / "Oktoberfest X1" */
@@ -276,6 +278,8 @@ export interface VolumeFix {
   type: 'volume'
   volume: string
   turns: number
+  /** D67 QA gap 8: the batch's version when the flag was read (Set volume sends it). */
+  lock_version?: number | null
 }
 
 export interface Flag {

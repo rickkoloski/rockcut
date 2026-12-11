@@ -40,7 +40,7 @@ export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (ca
             if (saving) return
             setSaving(true)
             try {
-              await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), recipePayload(choice!, batch.brew_two_days)), `${batch.label}: recipe saved.`))
+              await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { ...recipePayload(choice!, batch.brew_two_days), lock_version: batch.lock_version }), `${batch.label}: recipe saved.`))
             } finally {
               setSaving(false)
             }
