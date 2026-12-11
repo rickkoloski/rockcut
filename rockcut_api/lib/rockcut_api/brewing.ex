@@ -224,7 +224,7 @@ defmodule RockcutApi.Brewing do
 
   @doc """
   Fill each ingredient's virtual `delete_blocked`: the refusal
-  `delete_ingredient/1` would give, or nil. Two queries.
+  `delete_ingredient/1` would give, or nil. Five queries (products, lots, and the recipe lines and salts: `Recipes.used_in/2`).
   """
   def put_ingredient_delete_blocked(ingredients) when is_list(ingredients) do
     ids = Enum.map(ingredients, & &1.id)
@@ -241,6 +241,9 @@ defmodule RockcutApi.Brewing do
     with_lots =
       used.(from(l in IngredientLot, where: l.ingredient_id in ^ids, select: l.ingredient_id))
 
+    # D67 QA fix: a hop or salt on a recipe (`ON DELETE RESTRICT`, D68) was a 500.
+    in_recipes = RockcutApi.Recipes.used_in(:ingredient_id, ids)
+
     Enum.map(ingredients, fn ing ->
       blocked =
         cond do
@@ -249,6 +252,9 @@ defmodule RockcutApi.Brewing do
 
           MapSet.member?(with_lots, ing.id) ->
             "#{ing.name} has lots; it can't be deleted"
+
+          recipes = in_recipes[ing.id] ->
+            RockcutApi.Recipes.used_in_sentence(recipes)
 
           true ->
             nil

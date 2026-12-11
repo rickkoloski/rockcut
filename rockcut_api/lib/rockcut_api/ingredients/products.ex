@@ -164,9 +164,15 @@ defmodule RockcutApi.Ingredients.Products do
           from(l in RockcutApi.Ingredients.ContractLine, where: l.product_id == ^product.id)
         )
 
+    recipes = Map.get(RockcutApi.Recipes.used_in(:product_id, [product.id]), product.id)
+
     cond do
       in_use ->
         {:error, {:invalid, %{base: [@in_use]}}}
+
+      # D67 QA fix: a recipe line's product (`ON DELETE RESTRICT`, D68) was a 500.
+      recipes ->
+        {:error, {:invalid, %{base: [RockcutApi.Recipes.used_in_sentence(recipes)]}}}
 
       # D67 §6.2: a batch's substitute (the row refuses too, `ON DELETE RESTRICT`).
       batch = substitute_on(product.id) ->

@@ -587,6 +587,12 @@ defmodule RockcutApi.Recipes do
              }}
           )
 
+      # D67 QA fix: an old brew turn can name a draft (`ON DELETE RESTRICT`); a sentence, not a 500.
+      case used_by(v.id) do
+        [] -> :ok
+        labels -> refuse!("Used by #{Enum.join(labels, ", ")}: change their recipe to discard it")
+      end
+
       # Gap 10: drafts copied from this one keep a base: its own (so their
       # nearest published version, and the stale-base notice, stay).
       Repo.update_all(from(x in Version, where: x.based_on_version_id == ^v.id),
@@ -696,6 +702,61 @@ defmodule RockcutApi.Recipes do
     |> Enum.uniq()
     |> Enum.sort()
   end
+
+  @doc """
+  D67 QA fix (a D68 delete's 500): the recipes whose lines (or, for
+  `:ingredient_id`, salts) use each of `ids` in `field` (`:product_id`,
+  `:ingredient_id`), any version, retired recipes too:
+  `%{id => ["Enos Pils 1.2", "Enos Pils Draft 2"]}` (sorted, unique). Three
+  queries. A delete refuses with these names instead of the foreign key's
+  ConstraintError.
+  """
+  def used_in(_field, []), do: %{}
+
+  def used_in(field, ids) when field in [:product_id, :ingredient_id] do
+    lines =
+      from(l in Line,
+        where: field(l, ^field) in ^ids,
+        distinct: true,
+        select: {field(l, ^field), l.version_id}
+      )
+      |> Repo.all()
+
+    salts =
+      if field == :ingredient_id,
+        do:
+          Repo.all(
+            from(s in Salt,
+              where: s.ingredient_id in ^ids,
+              distinct: true,
+              select: {s.ingredient_id, s.version_id}
+            )
+          ),
+        else: []
+
+    pairs = lines ++ salts
+    version_ids = pairs |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
+
+    names =
+      from(v in Version, where: v.id in ^version_ids, preload: :recipe)
+      |> Repo.all()
+      |> Map.new(&{&1.id, "#{&1.recipe.name} #{Version.label(&1)}"})
+
+    pairs
+    |> Enum.group_by(&elem(&1, 0), &Map.fetch!(names, elem(&1, 1)))
+    |> Map.new(fn {id, list} -> {id, list |> Enum.uniq() |> Enum.sort()} end)
+  end
+
+  @doc """
+  "Used in recipe Enos Pils 1.2: remove it from the recipe first", or with
+  several, "Used in recipes A 1.0 and B 1.2: remove it from the recipes
+  first" (Oxford comma).
+  """
+  def used_in_sentence([one]), do: "Used in recipe #{one}: remove it from the recipe first"
+
+  def used_in_sentence(list),
+    do:
+      "Used in recipes #{RockcutApi.Ingredients.Locations.oxford(list)}: remove it from the recipes first"
 
   @doc """
   D67 QA gap 10: the planned (unbrewed) batches on any version of recipe
