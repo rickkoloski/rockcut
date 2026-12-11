@@ -22,7 +22,8 @@ import BatchFormDialog from './BatchFormDialog';
 const STATUS_OPTIONS = ['planned', 'brewing', 'fermenting', 'conditioning', 'completed', 'dumped'];
 
 const columns: GridColDef[] = [
-  { field: 'batch_number', headerName: 'Batch #', flex: 1 },
+  // D67 QA gap 2: "#40", "P3", "X1" or "#40.1" (a planned batch has no number yet).
+  { field: 'batch_number', headerName: 'Batch #', flex: 1, valueGetter: (_value: unknown, row: Batch) => row.label || row.batch_number || '' },
   {
     field: 'brand_name',
     headerName: 'Brand',
@@ -57,7 +58,7 @@ export default function BatchesList() {
     if (!search) return batches;
     const term = search.toLowerCase();
     return batches.filter((b) =>
-      [b.batch_number, b.brand?.name, b.status, b.actual_og, b.actual_fg, b.actual_abv, b.ferm_start_date]
+      [b.label, b.batch_number, b.brand?.name, b.status, b.actual_og, b.actual_fg, b.actual_abv, b.ferm_start_date]
         .filter(Boolean)
         .map(String)
         .join(' ')

@@ -305,12 +305,13 @@ defmodule RockcutApi.Production.UndoCipsTest do
     assert {:ok, _} = Production.retire_tank(Production.get_tank(fv7.id))
   end
 
-  test "the old Batches page and the Brewery Dashboard don't list schedule batches (lead decisions 2)" do
+  test "the old Batches page and the Brewery Dashboard list schedule batches too (D67 QA gap 2)" do
     scheduled = plan!(template!(), ~D[2026-11-02], [nil])
     brand = Repo.get_by!(Brand, name: "Galactic")
     old = Repo.insert!(%Batch{brand_id: brand.id, batch_number: "7", status: "fermenting"})
-    assert Enum.map(RockcutApi.Brewing.list_batches(), & &1.id) == [old.id]
-    refute scheduled.id == old.id
+
+    assert Enum.sort(Enum.map(RockcutApi.Brewing.list_batches(), & &1.id)) ==
+             Enum.sort([scheduled.id, old.id])
   end
 
   @tag timeout: 120_000

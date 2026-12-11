@@ -53,3 +53,33 @@ test('6285: a planned batch and a split’s part save from Edit Batch without a 
   expect(saved.notes).toBe('part edit')
   expect(saved.batch_number).toBeNull()
 })
+
+// D67 local QA gap 2: the old Batches list and the Dashboard's counts show
+// schedule batches, so Edit batch is reached by tapping (owner and brewer1).
+for (const who of ['owner', 'brewer1'] as const) {
+  test.describe(`gap 2 as ${who}`, () => {
+    test.use({ storageState: authFile(who) })
+
+    test(`gap 2: Dashboard → Active Batches → the batch → Edit (${who})`, async ({ page }) => {
+      const tank = await made.tank(`FVG2${who.slice(0, 2)}`)
+      const brand = await made.brand(`Gap 2 ${who}`)
+      const b = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 11), tank_ids: [tank.id] })
+      const label = (await (await (await apiAs(who)).get(`/api/batches/${b.id}`)).json()).data.label as string
+      expect(label).toMatch(/^P\d+$/)
+
+      await page.goto('/brewery')
+      // The card's count is above 0 (it read 0 for everyone before the fix).
+      await expect(page.getByTestId('dashboard-stat-active-value')).not.toHaveText('0')
+      await page.getByTestId('dashboard-stat-active').click()
+      await expect(page).toHaveURL(/\/batches$/)
+
+      await page.getByPlaceholder('Search...').fill(`[TEST-TEMP] Gap 2 ${who}`)
+      const row = page.getByRole('row', { name: new RegExp(label) })
+      await expect(row).toBeVisible()
+      await row.getByRole('gridcell', { name: label }).click()
+      await expect(page).toHaveURL(new RegExp(`/batches/${b.id}$`))
+      await page.getByTestId('batch-page-edit').click()
+      await expect(page.getByTestId('batch-form-label')).toHaveValue(label)
+    })
+  })
+}

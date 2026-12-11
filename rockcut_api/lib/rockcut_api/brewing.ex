@@ -403,16 +403,13 @@ defmodule RockcutApi.Brewing do
   ]
 
   @doc """
-  The batches for the old Batches page and the Brewery Dashboard. Batches on
-  the production schedule (D47, with `batch_vessels`) aren't listed: those
-  pages are on their way out (lead decisions 2).
+  The batches for the old Batches page and the Brewery Dashboard: every
+  batch, newest first. D47 (lead decisions 2) left out the batches on the
+  production schedule; since D47 every batch is one, so the list was always
+  empty and Edit batch (6285) couldn't be reached by tapping (D67 QA gap 2).
   """
   def list_batches(params \\ %{}) do
     Batch
-    |> where(
-      [b],
-      b.id not in subquery(from(v in RockcutApi.Production.BatchVessel, select: v.batch_id))
-    )
     |> maybe_filter_by(:brand_id, params)
     |> maybe_filter_by(:status, params)
     |> order_by([b], desc: b.inserted_at)

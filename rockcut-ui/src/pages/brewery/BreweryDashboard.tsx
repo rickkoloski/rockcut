@@ -22,7 +22,8 @@ export default function BreweryDashboard() {
   const activeBatches = batches?.filter(b => b.status !== 'completed' && b.status !== 'dumped') ?? []
 
   const batchColumns: GridColDef[] = [
-    { field: 'batch_number', headerName: 'Batch #', flex: 1 },
+    // D67 QA gap 2: "#40", "P3", "X1" or "#40.1" (a planned batch has no number yet).
+    { field: 'batch_number', headerName: 'Batch #', flex: 1, valueGetter: (_value: unknown, row: Batch) => row.label || row.batch_number || '' },
     { field: 'brand_name', headerName: 'Brand', flex: 1, valueGetter: (_value: unknown, row: Batch) => row.brand?.name ?? '' },
     { field: 'status', headerName: 'Status', width: 130, renderCell: (params) => <StatusChip status={params.value} domain="batch" /> },
     { field: 'actual_og', headerName: 'OG', width: 90 },
@@ -31,10 +32,10 @@ export default function BreweryDashboard() {
 
   // D68 Stop 3: the Recipes count again, to Brewery → Recipes.
   const stats = [
-    { label: 'Brands', value: brands?.length ?? 0, path: '/brands' },
-    { label: 'Recipes', value: recipes?.length ?? 0, path: '/recipes' },
-    { label: 'Active Batches', value: activeBatches.length, path: '/batches' },
-    { label: 'Completed', value: batches?.filter(b => b.status === 'completed').length ?? 0, path: '/batches' },
+    { key: 'brands', label: 'Brands', value: brands?.length ?? 0, path: '/brands' },
+    { key: 'recipes', label: 'Recipes', value: recipes?.length ?? 0, path: '/recipes' },
+    { key: 'active', label: 'Active Batches', value: activeBatches.length, path: '/batches' },
+    { key: 'completed', label: 'Completed', value: batches?.filter(b => b.status === 'completed').length ?? 0, path: '/batches' },
   ]
 
   return (
@@ -46,10 +47,11 @@ export default function BreweryDashboard() {
           <Grid key={s.label} size={{ xs: 6, sm: 3 }}>
             <Card
               onClick={() => navigate(s.path)}
+              data-testid={`dashboard-stat-${s.key}`}
               sx={{ cursor: 'pointer', '&:hover': { boxShadow: 3 }, transition: 'box-shadow 0.2s' }}
             >
               <CardContent sx={{ textAlign: 'center', py: 2 }}>
-                <Typography variant="h3" color="primary">{s.value}</Typography>
+                <Typography variant="h3" color="primary" data-testid={`dashboard-stat-${s.key}-value`}>{s.value}</Typography>
                 <Typography variant="body2" color="text.secondary">{s.label}</Typography>
               </CardContent>
             </Card>
