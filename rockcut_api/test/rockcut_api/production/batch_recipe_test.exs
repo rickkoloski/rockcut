@@ -177,13 +177,15 @@ defmodule RockcutApi.Production.BatchRecipeTest do
 
       assert fields(ctx.batch) == {nil, nil, nil}
 
+      # D67 QA gap 1: the turns reset is a line too.
       assert history(ctx.batch) == [
+               "Turns 3 → none",
                "Recipe: [TEST] Change 1.1 · Citra short → none",
                "Turns 2 → 3",
                "[TEST] Change 1.0 → 1.1 · Citra short"
              ]
 
-      assert [%{user_id: id}, _, _] = BatchHistory.list(ctx.batch.id)
+      assert [%{user_id: id}, _, _, _] = BatchHistory.list(ctx.batch.id)
       assert id == ctx.user.id
     end
 

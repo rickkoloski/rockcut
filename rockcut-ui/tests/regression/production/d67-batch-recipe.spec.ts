@@ -253,6 +253,76 @@ test('changing the brand clears the recipe and takes the new brand’s default; 
   await expect(page.getByRole('tooltip')).toContainText('No recipe: planned need not counted')
 })
 
+test('QA gap 1: a brand change says what it took, History has the turns reset, and Undo puts brand, recipe and turns back', async ({ page }) => {
+  const b1 = await brand('D67 Gap1 one')
+  const none = await brand('D67 Gap1 none')
+  const r1 = await recipeOn(b1.id, 'D67 Gap1 recipe')
+  const tank = await made.tank('FV67G1')
+  const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 17), volume: 14, tank_ids: [tank.id] })
+  const api = await apiAs('brewer1')
+  expect((await api.patch(`${P}/batches/${b.id}`, { data: { turns: 3 } })).status()).toBe(200)
+
+  await openGantt(page)
+  await openBatch(page, b.id)
+  await pickBrand(page, 'batch-brand', none)
+  await expect(snack(page)).toHaveText(said`${b} is now ${none.name}: no recipe.`)
+  await page.getByTestId('batch-history-toggle').click()
+  await expect(page.getByTestId('batch-history')).toContainText('Turns 3 → none')
+  await expect(page.getByTestId('batch-history')).toContainText(`Recipe: ${r1.name} 1.0 → none`)
+
+  await page.getByTestId('gantt-undo').click()
+  await expect(snack(page)).toHaveText('Undone.')
+  await expect.poll(async () => {
+    const x = await fresh(b.id)
+    return [x.brand_id, x.recipe_version_id, x.turns]
+  }).toEqual([b1.id, r1.v10, 3])
+  await expect(page.getByTestId('batch-brand')).toHaveText(b1.name)
+  await expect(page.getByTestId('batch-turns')).toHaveText('3')
+
+  // To a brand with a recipe: its default and default turns at once, both lines.
+  await pickBrand(page, 'batch-brand', none)
+  await pickBrand(page, 'batch-brand', b1)
+  await expect(snack(page)).toHaveText(said`${b} is now ${b1.name}: ${r1.name} 1.0, 2 turns.`)
+  await expect(page.getByTestId('batch-history')).toContainText('Turns none → 2')
+})
+
+test('QA gap 9 (slow network): Save recipe sends one PATCH on a double tap; History says Loading until it has loaded', async ({ page }) => {
+  const b1 = await brand('D67 Gap9')
+  await recipeOn(b1.id, 'D67 Gap9 recipe')
+  const tank = await made.tank('FV67G9')
+  const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 18), volume: 14, tank_ids: [tank.id] })
+
+  let patches = 0
+  await page.route(`**${P}/batches/${b.id}`, async (route) => {
+    if (route.request().method() === 'PATCH') {
+      patches++
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+    await route.continue()
+  })
+  let releaseHistory: () => void = () => {}
+  const historyHeld = new Promise<void>((r) => (releaseHistory = r))
+  await page.route(`**${P}/batches/${b.id}/history`, async (route) => {
+    await historyHeld
+    await route.continue()
+  })
+
+  await openGantt(page)
+  await openBatch(page, b.id)
+  await pick(page, 'batch-turns', 'batch-turns-3')
+  await page.getByTestId('batch-recipe-save').dblclick()
+  await expect(page.getByTestId('batch-recipe-save')).toBeDisabled()
+  await expect(snack(page)).toHaveText(said`${b}: recipe saved.`)
+  expect(patches).toBe(1)
+
+  await page.getByTestId('batch-history-toggle').click()
+  await expect(page.getByTestId('batch-history-loading')).toHaveText('Loading…')
+  await expect(page.getByTestId('batch-history-empty')).toHaveCount(0)
+  releaseHistory()
+  await expect(page.getByTestId('batch-history')).toContainText('Turns 2 → 3')
+  await expect(page.getByTestId('batch-history-loading')).toHaveCount(0)
+})
+
 test('a brand with no recipe plans without one', async ({ page }) => {
   const none = await brand('D67 Plan none')
   const tank = await made.tank('FV67D')

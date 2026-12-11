@@ -73,3 +73,14 @@ export function removeMessage(s: SchedStep, batch: SchedBatch, tanks: Tank[]): s
   if (s.behavior === 'transfer') return `${s.name} removed: ${batch.label} stays in ${tankName(batch, tanks, s.vessel_index - 1)}.`
   return `${s.name} removed from ${batch.label}.`
 }
+/**
+ * D67 QA gap 1 (lead decisions 1 item 6): a brand change takes the new
+ * brand's default recipe and turns at once; the snackbar says so, and its
+ * Undo puts the brand, recipe, turns and day split back together (D47 Undo).
+ */
+export function brandChangedText(before: SchedBatch, after: SchedBatch | undefined): string {
+  if (!after) return `${before.label}: brand changed.`
+  const recipe = after.recipe_label ? `${after.recipe_label}, ${after.turns ?? 0} ${after.turns === 1 ? 'turn' : 'turns'}` : 'no recipe'
+  return `${after.label} is now ${after.brand_name ?? 'another brand'}: ${recipe}.`
+}
+

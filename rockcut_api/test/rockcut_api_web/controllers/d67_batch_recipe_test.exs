@@ -154,6 +154,41 @@ defmodule RockcutApiWeb.D67BatchRecipeTest do
       assert b["recipe_label"] == "[TEST] Recipe B 1.0"
     end
 
+    test "QA gap 1: a brand change's History has the recipe and the turns reset; its Undo restores brand, recipe, turns and day split",
+         ctx do
+      b = plan(ctx, %{turns: 3, brew_two_days: true, day_one_turns: 1})
+      before = row(b["id"])
+      assert {before.turns, before.day_one_turns} == {3, 1}
+      none = brand!("[TEST] Brand no recipe")
+
+      {200, %{"undo_token" => token}} =
+        patch_batch(ctx.p["brewer1"], b["id"], %{brand_id: none.id})
+
+      assert is_binary(token)
+      after_ = row(b["id"])
+      assert {after_.brand_id, after_.recipe_version_id, after_.turns} == {none.id, nil, nil}
+
+      texts = Enum.map(BatchHistory.list(b["id"]), & &1.text)
+      assert "Turns 3 → none" in texts
+      assert Enum.any?(texts, &(&1 =~ "→ none" and &1 =~ "Recipe:"))
+
+      {200, _} = req(call(ctx.p["brewer1"], :post, "/api/production/undo/#{token}"))
+      back = row(b["id"])
+
+      assert {back.brand_id, back.recipe_version_id, back.turns, back.day_one_turns,
+              back.brew_two_days} ==
+               {before.brand_id, before.recipe_version_id, 3, 1, before.brew_two_days}
+
+      assert BatchHistory.list(b["id"]) == []
+
+      # Back to a brand with a recipe: its default and default turns (14 / 7 = 2), both lines.
+      {200, _} = patch_batch(ctx.p["brewer1"], b["id"], %{brand_id: none.id})
+      {200, _} = patch_batch(ctx.p["brewer1"], b["id"], %{brand_id: ctx.brand.id})
+      texts = Enum.map(BatchHistory.list(b["id"]), & &1.text)
+      assert "Turns none → 2" in texts
+      assert Enum.any?(texts, &(&1 =~ "Recipe: none →"))
+    end
+
     test "a refusal is a 422 sentence and changes nothing", ctx do
       b = plan(ctx)
       draft = RecipeFixtures.version!(ctx.recipe)

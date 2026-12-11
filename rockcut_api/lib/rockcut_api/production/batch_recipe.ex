@@ -438,9 +438,11 @@ defmodule RockcutApi.Production.BatchRecipe do
         true -> ["Recipe: #{label(b)} → #{label(a)}"]
       end
 
+    # D67 QA gap 1: a brand change's reset of the turns (to or from none) is
+    # a line too.
     turns =
-      if before.turns != nil and after_.turns != nil and before.turns != after_.turns,
-        do: ["Turns #{before.turns} → #{after_.turns}"],
+      if before.turns != after_.turns,
+        do: ["Turns #{before.turns || "none"} → #{after_.turns || "none"}"],
         else: []
 
     split_before = split(before)

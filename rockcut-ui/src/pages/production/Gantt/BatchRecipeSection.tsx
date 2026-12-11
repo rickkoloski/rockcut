@@ -21,6 +21,8 @@ export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (ca
   const flows = useFlows()
   const saved = choiceOf(batch)
   const [choice, setChoice] = useState<RecipeChoice | null>(saved)
+  // QA gap 9: one PATCH on a double tap (slow network).
+  const [saving, setSaving] = useState(false)
 
   if (!batch.recipe_editable) return <RecipeReadOnly batch={batch} testId="batch" />
 
@@ -32,12 +34,16 @@ export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (ca
         <Button
           size="small"
           variant="outlined"
-          disabled={!changed}
-          onClick={() =>
-            run(() =>
-              flows.write((a) => a.patch(prodPath('batches', batch.id), recipePayload(choice!, batch.brew_two_days)), `${batch.label}: recipe saved.`),
-            )
-          }
+          disabled={!changed || saving}
+          onClick={async () => {
+            if (saving) return
+            setSaving(true)
+            try {
+              await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), recipePayload(choice!, batch.brew_two_days)), `${batch.label}: recipe saved.`))
+            } finally {
+              setSaving(false)
+            }
+          }}
           data-testid="batch-recipe-save"
         >
           Save recipe
@@ -64,10 +70,13 @@ interface HistoryLine {
 export function BatchHistory({ batch }: { batch: SchedBatch }) {
   const [open, setOpen] = useState(false)
   // Keyed by what writes lines, so a change (or its Undo) reads it again.
-  const lines =
-    useApiQuery<HistoryLine[]>(['production', 'batch-history', batch.id, batch.recipe_version_id, batch.turns, batch.day_one_turns], prodPath('batches', batch.id, 'history'), undefined, {
-      enabled: open,
-    }).data ?? []
+  const q = useApiQuery<HistoryLine[]>(
+    ['production', 'batch-history', batch.id, batch.brand_id, batch.recipe_version_id, batch.turns, batch.day_one_turns],
+    prodPath('batches', batch.id, 'history'),
+    undefined,
+    { enabled: open },
+  )
+  const lines = q.data ?? []
 
   return (
     <Box data-testid="batch-history">
@@ -75,7 +84,12 @@ export function BatchHistory({ batch }: { batch: SchedBatch }) {
         History
       </Button>
       <Collapse in={open}>
-        {lines.length === 0 ? (
+        {/* QA gap 9: loading, not "No changes recorded yet", until it has loaded. */}
+        {q.data === undefined ? (
+          <Typography variant="body2" color="text.secondary" sx={{ pl: 1 }} data-testid="batch-history-loading">
+            {q.isError ? "Couldn't load the History. Close it and open it again." : 'Loading…'}
+          </Typography>
+        ) : lines.length === 0 ? (
           <Typography variant="body2" color="text.secondary" sx={{ pl: 1 }} data-testid="batch-history-empty">
             No changes recorded yet.
           </Typography>

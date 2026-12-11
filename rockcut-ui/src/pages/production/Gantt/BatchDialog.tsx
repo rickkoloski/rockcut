@@ -21,7 +21,7 @@ import {
 } from '../../../lib/production'
 import type { Brand } from '../../../lib/types'
 import { AddRampDialog, AddStepDialog, AddTransferDialog, SplitDialog } from './BatchChangeDialogs'
-import { removeMessage, removeQuestion, removable } from './scheduleText'
+import { removeMessage, removeQuestion, removable, brandChangedText } from './scheduleText'
 import ErrorAlert from '../ErrorAlert'
 import { FlagRow } from './FlagsDialog'
 import TankSelect from './TankSelect'
@@ -214,7 +214,7 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
         value={brands.some((b) => b.id === batch.brand_id) ? batch.brand_id : ''}
         onChange={(e) =>
           run(() =>
-            flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { brand_id: Number(e.target.value) }), (d) => `${batch.label} is now ${d.batches?.[0]?.label ?? 'changed'}.`),
+            flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { brand_id: Number(e.target.value) }), (d) => brandChangedText(batch, d.batches?.[0])),
           )
         }
         disabled={locked}
