@@ -22,7 +22,7 @@ import {
   tempTag,
 } from './helpers'
 import { addDays, Made, schedule, type SFlag } from '../production/schedule'
-import { NeedRecipes } from '../production/need'
+import { NeedRecipes, needOf } from '../production/need'
 
 // D67 Stop 3, spec §15 "Locations" (all five) and the Ready to use settings
 // (§8.3; the flag is Stop 5). As brewer1 on [TEST-TEMP] hop products of its
@@ -443,6 +443,32 @@ test.describe('Ready to use: the flag (Stop 5)', () => {
     expect((await flagsOf(b.id)).map((f) => f.key)).toEqual([grainKey])
     // Out again, so the location can be deactivated after.
     await moveApi(lot.id, location, onSite, '6')
+  })
+
+  test('RF4 (QA gap 5): the Move fix clears the flag though more of the lot stays in the Warehouse; need draws the On-site share', async ({ page }) => {
+    const { product: hop, lot } = await hopLot('RF4 hop', '19')
+    const brand = await recipes.brand('RF4 brand')
+    // 2 turns × 1 lb boil hops = 2 lb on brew day.
+    await recipes.recipe(brand.id, 'RF4 recipe', [{ section: 'hop_brew_day', ingredient_id: hop.ingredient_id, form: 'T90 Pellet', amount: 1 }])
+    const b = await plan(brand.id, 'FV67RF4')
+    const brewKey = keyOf(b.id, 'hops', tomorrow())
+    const [flag] = await flagsOf(b.id)
+    expect(flag.key).toBe(brewKey)
+    expect(flag.message).toContain('— 2 lb ')
+
+    await page.goto('/brewery/production')
+    await page.getByTestId('gantt-flags').click()
+    await page.getByTestId(`flag-${brewKey}`).getByTestId(`fix-lot-move-${lot.id}`).click()
+    const d = page.getByTestId('move-dialog')
+    await expect(d.getByTestId('move-quantity-lb')).toHaveValue('2')
+    await d.getByRole('button', { name: 'Move' }).click()
+    await expect(d).toBeHidden()
+    expect(await lotAt(hop.id, lot.id)).toEqual({ Warehouse: 17, 'On-site': 2 })
+    // Cleared at once: the boil line draws the 2 lb On-site, nothing from the Warehouse.
+    await expect(page.getByTestId(`flag-${brewKey}`)).toHaveCount(0)
+    expect(await flagsOf(b.id)).toEqual([])
+    const [entry] = (await needOf(b.id)).entries
+    expect(entry.draws.map((x) => [x.location, Number(x.amount)])).toEqual([['On-site', 2]])
   })
 
   test('RF3: a sugar received into the Warehouse, used tomorrow: flagged', async () => {
