@@ -64,6 +64,16 @@ export interface Recipe {
   published: PublishedRef[]
   /** D67 §9.3: "1.2 deleted by Jake Brewer, Dec 9, 2026", newest first. */
   notes?: { id: number; text: string; inserted_at: string }[]
+  /** D67 QA gap 10: the planned batches on any of its versions ("P7", "X3"), which Retire names first. */
+  planned_batches?: string[]
+}
+
+/** D67 QA gap 10: "Used by P7, P8, and X3: they keep this recipe until you change them." */
+export function retireUsedText(labels: string[] | undefined): string | null {
+  const l = labels ?? []
+  if (l.length === 0) return null
+  const list = l.length === 1 ? l[0] : l.length === 2 ? `${l[0]} and ${l[1]}` : `${l.slice(0, -1).join(', ')}, and ${l[l.length - 1]}`
+  return `Used by ${list}: ${l.length === 1 ? 'it keeps' : 'they keep'} this recipe until you change ${l.length === 1 ? 'it' : 'them'}.`
 }
 
 export type Section = 'grist' | 'sugar' | 'hop_brew_day' | 'hop_dry' | 'process_aid' | 'spice' | 'yeast'

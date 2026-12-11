@@ -218,7 +218,7 @@ export class Made {
     return t
   }
 
-  async plan(attrs: { brand_id: number; template: string; brew_on: string; volume?: number; tank_ids?: (number | null)[]; two_days?: boolean }): Promise<SBatch> {
+  async plan(attrs: { brand_id: number; template: string; brew_on: string; volume?: number; tank_ids?: (number | null)[]; two_days?: boolean; pencilled?: boolean }): Promise<SBatch> {
     await this.before()
     const body = await ok<{ data: { batches: SBatch[] } }>(
       await (await apiAs('brewer1')).post(`${P}/batches`, {
@@ -229,6 +229,7 @@ export class Made {
           volume_bbl: attrs.volume ?? 20,
           brew_two_days: attrs.two_days ?? false,
           tank_ids: attrs.tank_ids ?? [],
+          ...(attrs.pencilled ? { pencilled: true } : {}),
         },
       }),
       201,

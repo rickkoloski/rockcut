@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Alert, Box, ListSubheader, MenuItem, TextField, Typography } from '@mui/material'
-import { defaultTurns, findVersion, mismatchSentence, NO_RECIPE, turnsByDay, turnsText, type BatchRecipeFields } from '../../../lib/batchRecipe'
+import { defaultTurns, findVersion, mismatchSentence, NO_RECIPE, turnsByDay, turnsText, type BatchRecipeFields, type CurrentVersion } from '../../../lib/batchRecipe'
 import { defaultChoice, useBrandRecipes, type RecipeChoice } from './recipeChoice'
 
 interface Props {
@@ -12,6 +12,8 @@ interface Props {
   onChange: (c: RecipeChoice) => void
   testId: string
   size?: 'small' | 'medium'
+  /** The batch's saved version (QA gap 10): offered as the current value when the picker doesn't list it, never for new choices. */
+  current?: CurrentVersion | null
 }
 
 /**
@@ -20,7 +22,7 @@ interface Props {
  * 14 bbl", and on a two-day brew "Day 1: _ turns · Day 2: _ turns". The
  * volume-mismatch sentence shows before saving; Save is never refused.
  */
-export default function RecipeFields({ brandId, volume, twoDays, value, onChange, testId, size }: Props) {
+export default function RecipeFields({ brandId, volume, twoDays, value, onChange, testId, size, current }: Props) {
   const { recipes, loaded } = useBrandRecipes(brandId)
 
   // The brand's default once its recipes are in.
@@ -29,7 +31,9 @@ export default function RecipeFields({ brandId, volume, twoDays, value, onChange
   }, [value, brandId, loaded, recipes, volume, onChange])
 
   const found = value ? findVersion(recipes, value.versionId) : null
-  const yieldBbl = found?.version.target_yield_bbl ?? null
+  // QA gap 10: a retired recipe's version the batch is on (not in the picker).
+  const kept = !found && current && value?.versionId === current.versionId ? current : null
+  const yieldBbl = found?.version.target_yield_bbl ?? kept?.targetYield ?? null
 
   // Turns follow the volume until the brewer picks them.
   useEffect(() => {
@@ -59,6 +63,13 @@ export default function RecipeFields({ brandId, volume, twoDays, value, onChange
     <MenuItem key="none" value="none" data-testid={`${testId}-recipe-none`}>
       No recipe
     </MenuItem>,
+    ...(kept
+      ? [
+          <MenuItem key="kept" value={String(kept.versionId)} data-testid={`${testId}-recipe-current`}>
+            {kept.label}
+          </MenuItem>,
+        ]
+      : []),
     ...recipes.flatMap((r) => [
       <ListSubheader key={`r${r.id}`}>{r.name}</ListSubheader>,
       ...r.versions.map((v) => (
@@ -75,7 +86,7 @@ export default function RecipeFields({ brandId, volume, twoDays, value, onChange
         select
         size={size}
         label="Recipe"
-        value={!loaded ? '' : choice.versionId == null ? 'none' : found ? String(choice.versionId) : ''}
+        value={!loaded ? '' : choice.versionId == null ? 'none' : found || kept ? String(choice.versionId) : ''}
         onChange={(e) => pick(e.target.value)}
         helperText={choice.versionId == null && loaded ? (recipes.length ? NO_RECIPE : `This brand has no recipe in use. ${NO_RECIPE}.`) : undefined}
         slotProps={{ select: { SelectDisplayProps: { 'data-testid': `${testId}-recipe` } as object }, formHelperText: { 'data-testid': `${testId}-no-recipe` } as object }}

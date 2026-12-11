@@ -6,6 +6,7 @@ import { prodPath, type SchedBatch } from '../../../lib/production'
 import { formatDayHeading, formatTime } from '../../../lib/datetime'
 import RecipeFields, { RecipeReadOnly } from './RecipeFields'
 import { choiceOf, recipePayload, type RecipeChoice } from './recipeChoice'
+import { currentVersionOf } from '../../../lib/batchRecipe'
 import { useFlows } from './flowsContext'
 
 const same = (a: RecipeChoice, b: RecipeChoice) => a.versionId === b.versionId && a.turns === b.turns && a.dayOne === b.dayOne
@@ -29,7 +30,7 @@ export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (ca
   const changed = choice != null && !same(choice, saved)
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid="batch-recipe-section">
-      <RecipeFields brandId={batch.brand_id} volume={batch.volume_bbl} twoDays={batch.brew_two_days} value={choice} onChange={setChoice} testId="batch" size="small" />
+      <RecipeFields brandId={batch.brand_id} volume={batch.volume_bbl} twoDays={batch.brew_two_days} value={choice} onChange={setChoice} testId="batch" size="small" current={currentVersionOf(batch)} />
       <Box sx={{ display: 'flex', gap: 1 }}>
         <Button
           size="small"

@@ -47,6 +47,25 @@ export interface BatchRecipeFields {
   share: number | null
   /** Planned and not a part. */
   recipe_editable: boolean
+  /** D67 QA gap 10: its recipe is retired (the batch keeps it until changed). */
+  recipe_retired?: boolean
+}
+
+/**
+ * D67 QA gap 10: the batch's saved version as the Recipe picker's current
+ * value when the picker doesn't list it (a retired recipe): "Recipe B 1.2
+ * (retired)", with its yield for the turns arithmetic. Null with no recipe.
+ */
+export interface CurrentVersion {
+  versionId: number
+  label: string
+  targetYield: number | null
+}
+
+export function currentVersionOf(b: Partial<BatchRecipeFields>): CurrentVersion | null {
+  if (b.recipe_version_id == null) return null
+  const name = [b.recipe_name, b.recipe_version_label].filter(Boolean).join(' ') || b.recipe_label || 'This recipe'
+  return { versionId: b.recipe_version_id, label: b.recipe_retired ? `${name} (retired)` : name, targetYield: b.target_yield_bbl ?? null }
 }
 
 /** The brand's recipes in use that have a published version, by position (the list's order). */

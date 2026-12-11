@@ -25,6 +25,7 @@ import {
   recipeError,
   refBasedOn,
   renameVersion,
+  retireUsedText,
   setRecipeStatus,
   staleBase,
   type DraftCall,
@@ -511,7 +512,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
               Show Brew Log
             </Button>
             {!isDevice && !retired && !gone && (
-              <Button variant="text" color="error" onClick={() => (setBar('retire'), setBarError(null))} data-testid="recipe-retire">
+              <Button variant="text" color="error" onClick={() => (setBar('retire'), setBarError(null), qc.invalidateQueries({ queryKey: ['recipe', recipe.id] }))} data-testid="recipe-retire">
                 Retire recipe
               </Button>
             )}
@@ -672,6 +673,11 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
         {bar === 'retire' && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mt: 1 }} data-testid="recipe-retire-bar">
             <Typography variant="body2">Retire {recipe.name}? It leaves the recipe lists and can't be changed until it's put back in use.</Typography>
+            {retireUsedText(recipe.planned_batches) && (
+              <Typography variant="body2" sx={{ width: '100%' }} data-testid="recipe-retire-used">
+                {retireUsedText(recipe.planned_batches)}
+              </Typography>
+            )}
             <Button
               color="error"
               variant="contained"

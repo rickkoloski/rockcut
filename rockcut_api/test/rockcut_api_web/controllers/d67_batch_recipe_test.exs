@@ -189,6 +189,34 @@ defmodule RockcutApiWeb.D67BatchRecipeTest do
       assert Enum.any?(texts, &(&1 =~ "Recipe: none →"))
     end
 
+    test "QA gap 10: the recipe names its planned batches (Retire asks first); a retired recipe's batch keeps it",
+         ctx do
+      a = plan(ctx)
+      b = plan(ctx, %{brew_on: iso(9)})
+      x = plan(ctx, %{brew_on: iso(12), pencilled: true})
+      read = fn -> req(call(ctx.p["brewer1"], :get, "/api/recipes/#{ctx.recipe.id}")) end
+
+      {200, %{"data" => %{"planned_batches" => labels}}} = read.()
+      assert [pa, pb, px] = labels
+      assert pa =~ ~r/^P\d+$/ and pb =~ ~r/^P\d+$/ and px =~ ~r/^X\d+$/
+
+      # Brewed batches aren't planned: not named.
+      brewed!(b["id"], "4310")
+      {200, %{"data" => %{"planned_batches" => [^pa, ^px]}}} = read.()
+
+      {200, _} =
+        req(call(ctx.p["owner"], :patch, "/api/recipes/#{ctx.recipe.id}", %{status: "retired"}))
+
+      # The batch keeps the retired version, and its JSON still names it.
+      {200, %{"data" => %{"batches" => [again]}}} =
+        patch_batch(ctx.p["brewer1"], a["id"], %{turns: 3})
+
+      assert again["recipe_version_id"] == ctx.v10.id
+      assert again["recipe_label"] =~ "1.0"
+      assert again["recipe_retired"] == true
+      assert x["id"] != a["id"]
+    end
+
     test "a refusal is a 422 sentence and changes nothing", ctx do
       b = plan(ctx)
       draft = RecipeFixtures.version!(ctx.recipe)

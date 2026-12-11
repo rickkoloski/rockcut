@@ -697,6 +697,46 @@ defmodule RockcutApi.Recipes do
     |> Enum.sort()
   end
 
+  @doc """
+  D67 QA gap 10: the planned (unbrewed) batches on any version of recipe
+  `recipe_id`, pencilled ones included, as their labels ("P7", "X3"), in
+  number order. Retire names them first: they keep the recipe until someone
+  changes them.
+  """
+  def planned_batches(recipe_id) do
+    versions = from(v in Version, where: v.recipe_id == ^recipe_id, select: v.id)
+
+    batches =
+      from(b in RockcutApi.Brewing.Batch,
+        where: b.recipe_version_id in subquery(versions) and b.status == "planned",
+        preload: :split_parent
+      )
+      |> Repo.all()
+
+    pnums = if batches == [], do: %{}, else: RockcutApi.Production.Batches.p_numbers()
+
+    batches
+    |> Enum.map(fn b ->
+      case RockcutApi.Production.Batches.number_label(b, pnums) do
+        "" -> "batch #{b.id}"
+        label -> label
+      end
+    end)
+    |> Enum.uniq()
+    |> Enum.sort_by(&label_order/1)
+  end
+
+  # "P7" before "P10", P before X, then anything else.
+  defp label_order(label) do
+    case Regex.run(~r/^([PX#])(\d+)/, label) do
+      [_, letter, n] ->
+        {Map.get(%{"#" => 0, "P" => 1, "X" => 2}, letter), String.to_integer(n), label}
+
+      _ ->
+        {3, 0, label}
+    end
+  end
+
   ## Lines
 
   @doc "§4.3: a new line (its section's end), with its defaults (lead decisions 4)."

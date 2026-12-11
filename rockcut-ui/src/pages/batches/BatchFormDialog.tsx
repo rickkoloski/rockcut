@@ -15,6 +15,7 @@ import FormDialog from '../../components/FormDialog';
 import parseApiError from '../../lib/parseApiError';
 import RecipeFields, { RecipeReadOnly } from '../production/Gantt/RecipeFields';
 import { choiceOf, recipePayload, type RecipeChoice } from '../production/Gantt/recipeChoice';
+import { currentVersionOf } from '../../lib/batchRecipe';
 
 interface BatchFormDialogProps {
   open: boolean;
@@ -171,6 +172,7 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
             value={recipe}
             onChange={setRecipe}
             testId="batch-form"
+            current={brandId === batch.brand_id ? currentVersionOf(batch) : null}
           />
         </Box>
       )}

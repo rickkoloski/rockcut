@@ -323,6 +323,40 @@ test('QA gap 9 (slow network): Save recipe sends one PATCH on a double tap; Hist
   await expect(page.getByTestId('batch-history-loading')).toHaveCount(0)
 })
 
+test('QA gap 10: Retire names the planned batches first; a batch on the retired recipe shows it “(retired)” with its turns', async ({ page }) => {
+  const b1 = await brand('D67 Gap10')
+  const r = await recipeOn(b1.id, 'D67 Gap10 recipe')
+  const tank = await made.tank('FV67GA')
+  const tank2 = await made.tank('FV67GB')
+  const p = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 19), volume: 14, tank_ids: [tank.id] })
+  const x = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 26), volume: 14, tank_ids: [tank2.id], pencilled: true })
+  const labels = [(await fresh(p.id)).label, (await fresh(x.id)).label]
+
+  await page.goto(`/recipes/${r.recipeId}`)
+  await page.getByTestId('recipe-retire').click()
+  await expect(page.getByTestId('recipe-retire-used')).toHaveText(`Used by ${labels[0]} and ${labels[1]}: they keep this recipe until you change them.`)
+  await page.getByTestId('recipe-retire-confirm').click()
+  await expect(page.getByTestId('recipe-retired')).toBeVisible()
+  // Retired here: the afterEach doesn't retire it again.
+  recipes.splice(recipes.indexOf(r.recipeId), 1)
+
+  await openGantt(page)
+  await openBatch(page, p.id)
+  await expect(page.getByTestId('batch-recipe')).toHaveText(`${r.name} 1.0 (retired)`)
+  await expect(page.getByTestId('batch-turns')).toHaveText('2')
+  await expect(page.getByTestId('batch-turns-text')).toHaveText('2 turns × 7 bbl = 14 bbl')
+  // Offered as the current value only: not a new choice in the list beyond it.
+  await page.getByTestId('batch-recipe').click()
+  await expect(page.getByTestId('batch-recipe-current')).toHaveText(`${r.name} 1.0 (retired)`)
+  await expect(page.getByTestId(`batch-recipe-${r.v10}`)).toHaveCount(0)
+  await page.getByTestId('batch-recipe-current').click()
+  // Saving Turns keeps the retired version.
+  await pick(page, 'batch-turns', 'batch-turns-3')
+  await page.getByTestId('batch-recipe-save').click()
+  await expect(snack(page)).toHaveText(said`${p}: recipe saved.`)
+  expect((await fresh(p.id)).recipe_version_id).toBe(r.v10)
+})
+
 test('a brand with no recipe plans without one', async ({ page }) => {
   const none = await brand('D67 Plan none')
   const tank = await made.tank('FV67D')

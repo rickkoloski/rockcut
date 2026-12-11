@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { firstDrawLocationId } from './locations'
+import { currentVersionOf } from './batchRecipe'
+import { retireUsedText } from './recipes'
 
 // D67 local QA fixes. Gap 5 / lead decisions 1 item 7: Record movement's
 // default location follows the API's one draw order.
@@ -24,5 +26,21 @@ describe('gap 5: the draw order for Record movement\'s default location', () => 
   it('nothing ready: the oldest lot, smallest share; no stock: null', () => {
     expect(firstDrawLocationId([lot([WH, 3], [ON, 5]), lot([ON, 1])], [])).toBe(WH)
     expect(firstDrawLocationId([lot([WH, 0])], [ON])).toBeNull()
+  })
+})
+
+describe('gap 10: a batch on a retired recipe, and Retire naming its batches', () => {
+  it('the batch keeps its version as the current value, marked retired, with its yield', () => {
+    expect(currentVersionOf({ recipe_version_id: 7, recipe_name: 'Recipe B', recipe_version_label: '1.2', recipe_retired: true, target_yield_bbl: 7 })).toEqual({
+      versionId: 7,
+      label: 'Recipe B 1.2 (retired)',
+      targetYield: 7,
+    })
+    expect(currentVersionOf({ recipe_version_id: null })).toBeNull()
+  })
+  it('Retire names the planned batches, Oxford comma', () => {
+    expect(retireUsedText(['P7', 'P8', 'X3'])).toBe('Used by P7, P8, and X3: they keep this recipe until you change them.')
+    expect(retireUsedText(['P7'])).toBe('Used by P7: it keeps this recipe until you change it.')
+    expect(retireUsedText([])).toBeNull()
   })
 })

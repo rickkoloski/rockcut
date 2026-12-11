@@ -727,6 +727,9 @@ defmodule RockcutApiWeb.JSONHelpers do
       recipe_name: version && loaded(version.recipe) && version.recipe.name,
       recipe_version_label: version && RockcutApi.Recipes.Version.display_label(version),
       recipe_label: version && loaded(version.recipe) && BatchRecipe.label(version),
+      # D67 QA gap 10: the dialog shows "(retired)" and keeps it as the current value.
+      recipe_retired:
+        (version && loaded(version.recipe) && version.recipe.status == "retired") || false,
       target_yield_bbl: version && decimal_number(version.target_yield_bbl),
       turns: source.turns,
       day_one_turns: source.day_one_turns,

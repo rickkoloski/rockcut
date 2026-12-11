@@ -19,8 +19,11 @@ defmodule RockcutApiWeb.RecipeController do
   def show(conn, %{"id" => id}) do
     with :ok <- allow(conn, :read),
          %{} = r <- Recipes.get_recipe(id) || {:error, :not_found},
-         do: json(conn, %{data: RecipeJSON.recipe(r)})
+         do: json(conn, %{data: with_planned(RecipeJSON.recipe(r), r)})
   end
+
+  # D67 QA gap 10: the planned batches on it, which Retire names first.
+  defp with_planned(json, r), do: Map.put(json, :planned_batches, Recipes.planned_batches(r.id))
 
   def create(conn, params) do
     with :ok <- allow(conn, :write),
