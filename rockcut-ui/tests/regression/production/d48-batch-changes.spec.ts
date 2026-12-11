@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, clearTooltips, dayPx, dragToLane, gantt, Made, openGantt, said, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, dayPx, dragToLane, gantt, Made, openGantt, pickBrand, said, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D48 §3.11 (task 3): the batch and step dialogs' changes. Add step (P65–P67),
 // Add a ramp (P68), Change ramp… (P69), Remove step (P70–P71), Add / remove
@@ -189,7 +189,7 @@ test('P83–P84: a planned batch changes template (keeping its added step) and b
   await page.getByRole('option', { name: LAGER, exact: true }).click()
   await page.getByRole('button', { name: 'Change template' }).click()
   await expect(snack(page)).toHaveText(`${ALE} → ${LAGER}. Kept 1 added step.`)
-  let after = await batchOf(b.id)
+  const after = await batchOf(b.id)
   expect(after.vessels).toEqual([
     { vessel_index: 0, tank_id: null },
     { vessel_index: 1, tank_id: null },
@@ -197,11 +197,12 @@ test('P83–P84: a planned batch changes template (keeping its added step) and b
   expect(stepOf(after, 'Taste it').added).toBe(true)
   expect(after.steps.some((s) => s.name === 'Transfer')).toBe(true)
 
-  await pick(page, 'batch-brand', `batch-brand-${other.id}`)
+  // The Brand menu grows between reseeds ([TEST-TEMP] brands with recipes stay): focus and Enter, retried.
+  await pickBrand(page, 'batch-brand', other)
   // Picking starts the save and nothing on screen has answered yet: wait for the brand.
   await expect.poll(async () => (await batchOf(b.id)).brand_id).toBe(other.id)
-  after = await batchOf(b.id)
-  await expect(snack(page)).toHaveText(said`${b} is now ${after}.`)
+  // D67 QA gap 1: the snackbar names the new brand and what it took (a [TEST-TEMP] brand has no recipe).
+  await expect(snack(page)).toHaveText(said`${b} is now ${other.name}: no recipe.`)
 })
 
 test.describe('a short window', () => {

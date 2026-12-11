@@ -85,6 +85,10 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-11 00:31 | local | `538b714` | 4, `--repeat-each=2` | same four `production` specs | 58 | 0 | 0 | 0 | 2.5 | 0 | — | QA fixes check. |
 | 2026-12-11 00:34 | local | same | 1, `--repeat-each=2` | `ingredients` `--no-deps`: `d67-locations.spec.ts` | 28 | 0 | 0 | 0 | 1.6 | 0 | — | QA fixes check (RF4, gap 5; Ready to use is shared, one worker). |
 | 2026-12-11 00:3x | local | same | ExUnit | full `mix test` | 3,539 | 0 | 0 | 0 (1 excluded) | 3.8 | 0 | — | After gap 8. Also `mix compile --warnings-as-errors`, `pnpm typecheck` clean; lint 3 known errors; vitest 681; `selector-log --check` clean. `pnpm e2e --changed --dry-run`: full suite (23 reasons from `develop...HEAD`). |
+| 2026-12-11 01:01 | local | `2de639a` (after restarting both servers and a reseed) | 4 | full `pnpm e2e` (lead) | 1,218 | 3 | 0 | 3 skipped | 61.7 | 0 | — | QA-fix gate, lead's run (log `/tmp/claude-501/pwlogs/d67_qafix_full_0101.log`, results `rockcut-ui/e2e-results/20261211-010103/`). `brewery-board` 8.5 min (10.3 at 15:30). Failed: `d48-batch-changes:181` (the old brand-change snackbar text), `d67-fixes:194` (ECONNRESET in cleanup after a 500 on a product delete: D68's FK bug, below), `task-board-d52:52` (a test race at 4 workers). |
+| 2026-12-11 02:0x | local | `2de639a` + spec fixes | 4, `--repeat-each=3` | `production` `--no-deps`: `d48-batch-changes`, `d67-fixes` | 39 | 3 | 0 | 0 | 1.7 | 0 | — | `d67-fixes` 3 of 3 (no reset). `d48:181` P83–P84 3 of 3 failed: the brand pick (a plain click) missed an option that had to be scrolled to; the Brand menu had grown with my runs' `[TEST-TEMP]` brands since the reseed. `pickBrand` moved to `production/schedule.ts` and used. |
+| 2026-12-11 02:0x | local | same | 4, `--repeat-each=3` | `brewery-board` `--no-deps`: `task-board-d52` | 27 | 0 | 0 | 0 | 0.6 | 0 | — | The notes popup's hover and click retried (`toPass`). |
+| 2026-12-11 02:1x | local | same + `pickBrand` shared | 4, `--repeat-each=3` | `production`: `d48-batch-changes`; then `d67-batch-recipe` once | 24 + 14 | 0 | 0 | 0 | 1.5 | 0 | — | Check after the move. |
 
 ### `brewery-board` timing over the three full runs (Stop 6)
 
@@ -144,6 +148,10 @@ out. The same per-test medians in the other projects (15:30 on 09:29): one worke
   cost shows up under parallel load: 4 browsers on the Vite dev server and the Phoenix dev server, both
   long-running and reloading D67's code through the day. The record doesn't say when either was last
   restarted.
+
+**After restarting both servers (lead, 2026-12-11 01:01):** `brewery-board` took 8.5 min in the full run on
+`2de639a`, against 10.3 at 15:30 the day before with no board change between. That supports the reading
+above: the long-running dev servers, not D67's code, caused the slowdown.
 
 **What to measure next** (nothing fixed; the lead decides with Matt):
 
@@ -1063,6 +1071,16 @@ indexes (Stop 0, task 6710). Read timings: "Schedule read timings" above.
 - **6711:** the `ingredients` stage at 4 workers (backlog, lead decisions 1 item 4). It is the longest stage
   (24.7 min at 15:30, one worker).
 - **6712:** the Brew Log's three sequential requests; Scale saving line by line (backlog, same item).
+- **D68 bug, found in the QA-fix full run (not fixed; lead's call):** `DELETE /api/ingredient_products/:id`
+  on a product a recipe line uses raises `Ecto.ConstraintError` (`recipe_lines.product_id` is `ON DELETE
+  RESTRICT`, D68 `9748523`; `Products.delete/1` checks offers, lots and contract lines only) and answers 500.
+  On `develop`, not on prod. Every spec that retires its recipes and then runs `cleanupIngredients` hits it
+  (the helper then deactivates the product); after the 500 the dev server closes the connection, and when
+  Playwright reuses that socket the next request gets ECONNRESET (`d67-fixes:194` at 01:01; Stop 5's "socket
+  hang up" likely the same). Fix: a 422 sentence ("Used in a recipe") like the other in-use checks.
+- **Brand picks by plain click** in `batches:35`, `d49-pencilled:48`, `d48-fix-cycle-3:97`,
+  `d50-brewhouse-device:133`, `pre-brew:95` can miss as the Brand menu grows between reseeds (as
+  `d48:181` did); `pickBrand` in `production/schedule.ts` is the shared fix.
 - **Need's queries 14 → 16** (QA gap 5: `NeedInput` always reads Ready to use for the draw order; the
   `need_input_test` bound is 16). The schedule read's budget is re-measured at the DEV gate (lead).
 - **Budget watch** (Stops 4, 5): planned need grows with planned batches × lines (about 6 ms at 22 batches on

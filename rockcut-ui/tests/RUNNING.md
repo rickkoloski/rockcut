@@ -394,9 +394,9 @@ board. What D71 Stops 3 and 5 settled (the cases: the D71 COMPLETE doc):
   test's timeout. Add the spec to `SHARED_STATE` in `tests/impact.ts` as `lock`.
 - **Picking a brand** in Plan or the batch dialog: the Brand menu grows between reseeds (`[TEST-TEMP]`
   brands with recipes can't be deleted; 55 with 47 throwaway ones in D67 Stop 4), and a click on an option
-  that had to be scrolled to can select nothing. Use `pickBrand` (`production/d67-batch-recipe.spec.ts`:
-  focus the option, Enter, the menu closes and the select shows the brand, retried in `toPass`); move it
-  to a shared helper when a second spec needs it.
+  that had to be scrolled to can select nothing. Use `pickBrand` (`production/schedule.ts`: focus the
+  option, Enter, the menu closes and the select shows the brand, retried in `toPass`; shared since D67's
+  QA fixes, when `d48-batch-changes` P83–P84 missed a scrolled-to option).
 - **After a dialog closes over the Gantt**, call `clearTooltips(page)` (`production/schedule.ts`) before
   the next chart click or dialog button: the pointer is left over the chart, and another worker's bar
   tooltip sits above dialogs.
