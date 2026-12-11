@@ -81,6 +81,7 @@ export function removeMessage(s: SchedStep, batch: SchedBatch, tanks: Tank[]): s
 export function brandChangedText(before: SchedBatch, after: SchedBatch | undefined): string {
   if (!after) return `${before.label}: brand changed.`
   const recipe = after.recipe_label ? `${after.recipe_label}, ${after.turns ?? 0} ${after.turns === 1 ? 'turn' : 'turns'}` : 'no recipe'
-  return `${after.label} is now ${after.brand_name ?? 'another brand'}: ${recipe}.`
+  // The batch as it was called ("Enos P3 is now Altruism: …"); its new label names the brand twice.
+  return `${before.label} is now ${after.brand_name ?? 'another brand'}: ${recipe}.`
 }
 

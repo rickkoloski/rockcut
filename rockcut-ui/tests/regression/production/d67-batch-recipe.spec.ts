@@ -282,7 +282,7 @@ test('QA gap 1: a brand change says what it took, History has the turns reset, a
   // To a brand with a recipe: its default and default turns at once, both lines.
   await pickBrand(page, 'batch-brand', none)
   await pickBrand(page, 'batch-brand', b1)
-  await expect(snack(page)).toHaveText(said`${b} is now ${b1.name}: ${r1.name} 1.0, 2 turns.`)
+  await expect(snack(page)).toHaveText(said`${{ label: (await fresh(b.id)).label.replace(b1.name, none.name) }} is now ${b1.name}: ${r1.name} 1.0, 2 turns.`)
   await expect(page.getByTestId('batch-history')).toContainText('Turns none → 2')
 })
 
@@ -330,11 +330,12 @@ test('QA gap 10: Retire names the planned batches first; a batch on the retired 
   const tank2 = await made.tank('FV67GB')
   const p = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 19), volume: 14, tank_ids: [tank.id] })
   const x = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 26), volume: 14, tank_ids: [tank2.id], pencilled: true })
-  const labels = [(await fresh(p.id)).label, (await fresh(x.id)).label]
 
   await page.goto(`/recipes/${r.recipeId}`)
   await page.getByTestId('recipe-retire').click()
-  await expect(page.getByTestId('recipe-retire-used')).toHaveText(`Used by ${labels[0]} and ${labels[1]}: they keep this recipe until you change them.`)
+  // P- and X-numbers move while other workers plan batches: their shape, not the number.
+  await expect(page.getByTestId('recipe-retire-used')).toHaveText(/^Used by P\d+ and X\d+: they keep this recipe until you change them\.$/)
+  expect(x.id).toBeGreaterThan(p.id)
   await page.getByTestId('recipe-retire-confirm').click()
   await expect(page.getByTestId('recipe-retired')).toBeVisible()
   // Retired here: the afterEach doesn't retire it again.

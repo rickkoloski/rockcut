@@ -98,8 +98,11 @@ test('Add to an order: the single open order gets the shortage in whole packs, t
 test('QA gap 4: an offer with no current price says why Save waits; the order reopened by a second Add to an order keeps its price', async ({ page }) => {
   const product = await makeProduct('D67 gap4')
   const supplier = await makeSupplier('D67 gap4 supplier')
-  // An offer with no price.
-  const res = await (await apiAs('brewer1')).post('/api/supplier_offers', { data: { product_id: product.id, supplier_party_id: supplier.id, pack_size: '55', form: 'whole' } })
+  const api = await apiAs('brewer1')
+  // Its only offer: the test's own supplier, no price (makeProduct's [SEED] BSG offer goes, so no
+  // other test's open BSG order is reused).
+  for (const o of product.offers) expect((await api.delete(`/api/supplier_offers/${o.id}`)).status()).toBe(204)
+  const res = await api.post('/api/supplier_offers', { data: { product_id: product.id, supplier_party_id: supplier.id, pack_size: '55', form: 'whole' } })
   expect(res.status(), await res.text()).toBe(201)
   await makeLot(product, 2, 30)
   const brand = await recipes.brand('D67 Gap4')
@@ -128,6 +131,10 @@ test('QA gap 4: an offer with no current price says why Save waits; the order re
   await expect(dialog.getByTestId('order-line-0-price')).toHaveValue('100')
   await expect(dialog.getByTestId('order-line-1')).toHaveCount(0)
   await page.keyboard.press('Escape')
+
+  // The test's open order goes (cancelled), so its supplier can be removed.
+  const orderId = (await (await api.get(`/api/ingredient_reorder/target?product_id=${product.id}&quantity=1`)).json()).data.order_id as number
+  expect((await (await apiAs('owner')).post(`/api/purchase_orders/${orderId}/cancel`)).status()).toBe(200)
 })
 
 test('Use a substitute: breweryMgr lists it on the product page; brewer1 chooses it: the flag clears, Need shows it; Undo puts it back', async ({ page, browser }) => {

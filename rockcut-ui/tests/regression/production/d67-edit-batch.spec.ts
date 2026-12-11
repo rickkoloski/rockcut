@@ -64,8 +64,8 @@ for (const who of ['owner', 'brewer1'] as const) {
       const tank = await made.tank(`FVG2${who.slice(0, 2)}`)
       const brand = await made.brand(`Gap 2 ${who}`)
       const b = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 11), tank_ids: [tank.id] })
-      const label = (await (await (await apiAs(who)).get(`/api/batches/${b.id}`)).json()).data.label as string
-      expect(label).toMatch(/^P\d+$/)
+      // P-numbers move while other workers plan batches: the row is found by its brand.
+      expect((await (await (await apiAs(who)).get(`/api/batches/${b.id}`)).json()).data.label).toMatch(/^P\d+$/)
 
       await page.goto('/brewery')
       // The card's count is above 0 (it read 0 for everyone before the fix).
@@ -73,13 +73,13 @@ for (const who of ['owner', 'brewer1'] as const) {
       await page.getByTestId('dashboard-stat-active').click()
       await expect(page).toHaveURL(/\/batches$/)
 
-      await page.getByPlaceholder('Search...').fill(`[TEST-TEMP] Gap 2 ${who}`)
-      const row = page.getByRole('row', { name: new RegExp(label) })
+      await page.getByPlaceholder('Search...').fill(brand.name)
+      const row = page.getByRole('row', { name: new RegExp(`^P\\d+ ${brand.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} planned$`) })
       await expect(row).toBeVisible()
-      await row.getByRole('gridcell', { name: label }).click()
+      await row.getByRole('gridcell', { name: brand.name }).click()
       await expect(page).toHaveURL(new RegExp(`/batches/${b.id}$`))
       await page.getByTestId('batch-page-edit').click()
-      await expect(page.getByTestId('batch-form-label')).toHaveValue(label)
+      await expect(page.getByTestId('batch-form-label')).toHaveValue(/^P\d+$/)
     })
   })
 }
