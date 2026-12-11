@@ -471,7 +471,7 @@ defmodule RockcutApi.Production.NeedFlagsTest do
     test "stock split across two locations: only the part not ready is named", ctx do
       b = plan(ctx)
       today = Date.add(@brew, -1)
-      # On-site 3, Warehouse 2: the 4 lb boil draws On-site (most first) 3, Warehouse 1.
+      # On-site 3, Warehouse 2: the 4 lb boil draws On-site (ready to use) 3, Warehouse 1.
       move!(
         ctx,
         Repo.get!(RockcutApi.Brewing.IngredientLot, ctx.hop_lot.id),
@@ -484,6 +484,45 @@ defmodule RockcutApi.Production.NeedFlagsTest do
       assert f.message =~ "— 1 lb Citra T90 Pellet in the Warehouse, not ready"
       assert [%{amount: "1"}] = f.fix.moves
       assert of(flags(today), "not_ready_to_use", b) |> hd() |> Map.get(:signature) == f.signature
+    end
+
+    test "QA gap 5: the Move fix clears the flag though the lot has more in the Warehouse; need agrees",
+         ctx do
+      # An older 21 lb lot of the same hop, drawn first; the boil takes 4 lb.
+      big = IngredientFixtures.hop_lot!(ctx.h.hop_product, ~D[2025-12-01], "21", "12.0", "H-0")
+      b = plan(ctx)
+      today = Date.add(@brew, -1)
+
+      assert [f] = of(flags(today), "not_ready_to_use", b)
+
+      assert [%{lot_id: lot_id, amount: "4", from_location_id: from, to_location_id: to}] =
+               f.fix.moves
+
+      assert lot_id == big.id
+
+      # The fix: move the 4 lb to the first available location. 17 stay in the Warehouse.
+      {:ok, _} =
+        Inventory.move(
+          Repo.get!(RockcutApi.Brewing.IngredientLot, big.id),
+          %{
+            "quantity" => "4",
+            "from_location_id" => from,
+            "to_location_id" => to,
+            "occurred_on" => "2026-12-01"
+          },
+          ctx.user
+        )
+
+      assert of(flags(today), "not_ready_to_use", b) == []
+
+      # Need draws the boil from On-site, the dry hop (later) from the Warehouse.
+      boil =
+        Planning.need(today: today)
+        |> Planning.for_batch(b.id)
+        |> Enum.find(&(&1.use == "boil"))
+
+      assert [%{lot_id: ^lot_id, location_id: on_site}] = boil.draws
+      assert on_site == location("On-site").id
     end
 
     test "pencilled: muted", ctx do

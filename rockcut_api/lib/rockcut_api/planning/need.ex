@@ -60,15 +60,23 @@ defmodule RockcutApi.Planning.Need do
   ## Draws
 
   In order (use day, then first brew day, then P-number, then batch, line),
-  each counted entry takes from its item's lots: the line's lot preference
-  first while it has stock, then hops in the variety + form's use list
-  (D63), everything else oldest received first (no date is the oldest).
-  Within a lot, the location with the most left first (ties: lowest
-  position; Stop 3's `allocate/4` order). Stock = on hand in **every**
-  location (Ready to use never reduces it, §8.3), expired lots never,
-  minus what earlier entries took. On order never covers a shortage (L7).
-  An entry that isn't counted (pencilled) is worked out against the stock
-  left at its place in the order, without taking it.
+  each counted entry takes from its item's stock in **the one draw order**
+  (`Locations.draw_order/5`, lead decisions 1 item 7): the line's lot
+  preference first while it has stock anywhere; then every piece (lot ×
+  location) in a location ready to use for the item's type before any that
+  isn't; within each, the oldest lot (hops: the variety + form's use list,
+  D63; no date is the oldest); within a lot, the smallest share first (ties:
+  the location listed first). Readiness comes from the input's `readiness`
+  (none: no location is available, so the order is lot age, then share).
+  Stock = on hand in **every** location (Ready to use orders it, never
+  reduces it, §8.3), expired lots never, minus what earlier entries took. On
+  order never covers a shortage (L7).
+
+  **Pencilled** entries (gap 3) are worked out as if the batch were planned,
+  in their place in the order: against the stock the counted entries before
+  them leave, less what the same batch's (or split tree's) earlier entries
+  would take, with Short where it runs out. Nothing they take is kept for
+  any other batch.
 
   ## Rounding (L16)
 
@@ -140,10 +148,15 @@ defmodule RockcutApi.Planning.Need do
       |> Enum.flat_map(&batch_entries(&1, input.versions, input.items, today))
       |> Enum.sort_by(&sort_key/1)
 
-    {entries, _left} =
-      Enum.map_reduce(entries, stock(input.lots), fn e, left ->
-        draw(e, left, order, lots, input.positions)
-      end)
+    ctx = %{
+      order: order,
+      lots: lots,
+      positions: input.positions,
+      available: available(Map.get(input, :readiness))
+    }
+
+    {entries, _acc} =
+      Enum.map_reduce(entries, {stock(input.lots), %{}}, fn e, acc -> draw(e, acc, ctx) end)
 
     entries = Enum.map(entries, &put_short_product(&1, lots, input.items))
     counted = Enum.filter(entries, & &1.counted)
@@ -248,6 +261,9 @@ defmodule RockcutApi.Planning.Need do
         batch_id: batch.id,
         label: batch.label,
         order: {p_order(batch.p_number), batch.part_number || 0, batch.id},
+        # A pencilled tree previews as one batch (gap 3): its own earlier
+        # entries take from what its later ones see.
+        root_id: batch.parent_id || batch.id,
         line_id: line.id,
         line_position: {Map.get(line, :position, 0), line.id},
         section: line.section,
@@ -346,74 +362,103 @@ defmodule RockcutApi.Planning.Need do
   defp received(%{received_date: nil}), do: 0
   defp received(%{received_date: date}), do: Date.to_gregorian_days(date)
 
-  defp draw(%{counted: false, reason: reason} = e, left, _order, _lots, _positions)
-       when reason != "pencilled",
-       do: {e, left}
+  defp draw(%{counted: false, reason: reason} = e, acc, _ctx) when reason != "pencilled",
+    do: {e, acc}
 
-  defp draw(%{no_amount: true} = e, left, _order, _lots, _positions), do: {e, left}
+  defp draw(%{no_amount: true} = e, acc, _ctx), do: {e, acc}
 
-  defp draw(e, left, order, lots, positions) do
-    in_order = Map.get(order, e.item, [])
-    {in_order, preference} = prefer(in_order, e.preferred_lot_id, left)
+  # A pencilled entry (gap 3) draws, in its place in the order, from the
+  # stock the counted entries before it leave, less what its own batch's
+  # earlier entries would have taken: what it would draw if it were planned.
+  # Nothing it takes is kept for anyone else.
+  defp draw(%{counted: false} = e, {left, previews}, ctx) do
+    own = Map.get(previews, e.root_id, %{})
+    {e, taken} = take(e, minus(left, own), ctx)
+    {e, {left, Map.put(previews, e.root_id, add_taken(own, taken))}}
+  end
 
-    {draws, need, after_} =
-      Enum.reduce_while(in_order, {[], e.amount, left}, fn lot_id, {draws, need, left} ->
-        at = Map.get(left, lot_id, %{})
+  defp draw(e, {left, previews}, ctx) do
+    {e, taken} = take(e, left, ctx)
+    {e, {minus(left, taken), previews}}
+  end
 
-        {draws, need, at} =
-          Enum.reduce_while(
-            RockcutApi.Ingredients.Locations.most_first(at, positions),
-            {draws, need, at},
-            fn loc, {draws, need, at} ->
-              there = Map.fetch!(at, loc)
-              take = Decimal.min(need, there)
-              lot = Map.fetch!(lots, lot_id)
+  # The entry's draws from `left` in the one draw order
+  # (`Locations.draw_order/5`, lead decisions 1 item 7), and what it took
+  # (`%{lot_id => %{location_id => amount}}`).
+  defp take(e, left, ctx) do
+    in_order = Map.get(ctx.order, e.item, [])
+    {preferred, preference} = prefer(in_order, e.preferred_lot_id, left)
+    available = Map.get(ctx.available, e.type_key, MapSet.new())
 
-              draw = %{
-                lot_id: lot_id,
-                lot_number: lot.lot_number,
-                product_id: lot.product_id,
-                location_id: loc,
-                amount: take
-              }
+    pieces =
+      RockcutApi.Ingredients.Locations.draw_order(
+        in_order,
+        Map.take(left, in_order),
+        available,
+        ctx.positions,
+        preferred
+      )
 
-              need = Decimal.sub(need, take)
-              at = Map.put(at, loc, Decimal.sub(there, take))
-              acc = {[draw | draws], need, at}
-              if Decimal.gt?(need, 0), do: {:cont, acc}, else: {:halt, acc}
-            end
-          )
+    {draws, need} =
+      Enum.reduce_while(pieces, {[], e.amount}, fn {lot_id, loc}, {draws, need} ->
+        there = left |> Map.fetch!(lot_id) |> Map.fetch!(loc)
+        take = Decimal.min(need, there)
+        lot = Map.fetch!(ctx.lots, lot_id)
 
-        left = Map.put(left, lot_id, at)
-        acc = {draws, need, left}
+        draw = %{
+          lot_id: lot_id,
+          lot_number: lot.lot_number,
+          product_id: lot.product_id,
+          location_id: loc,
+          amount: take
+        }
+
+        need = Decimal.sub(need, take)
+        acc = {[draw | draws], need}
         if Decimal.gt?(need, 0), do: {:cont, acc}, else: {:halt, acc}
       end)
 
+    draws = Enum.reverse(draws)
     short = display(need, e.unit)
     short = if Decimal.gt?(short, 0), do: short, else: @zero
 
-    e = %{
-      e
-      | draws: Enum.reverse(draws),
-        short: short,
-        short_raw: need,
-        preference: preference
-    }
+    taken =
+      Enum.reduce(draws, %{}, fn d, acc ->
+        add_taken(acc, %{d.lot_id => %{d.location_id => d.amount}})
+      end)
 
-    # Not counted (pencilled): worked out, nothing taken.
-    {e, if(e.counted, do: after_, else: left)}
+    {%{e | draws: draws, short: short, short_raw: need, preference: preference}, taken}
   end
 
-  # The preferred lot first while it has stock; else the usual order and
-  # "used_up" (as `CalcInput`).
-  defp prefer(in_order, nil, _left), do: {in_order, nil}
+  # `left` less `taken`, per lot and location.
+  defp minus(left, taken) do
+    Enum.reduce(taken, left, fn {lot, at}, left ->
+      Map.update(left, lot, %{}, fn have ->
+        Enum.reduce(at, have, fn {loc, q}, have ->
+          Map.update(have, loc, @zero, &Decimal.max(@zero, Decimal.sub(&1, q)))
+        end)
+      end)
+    end)
+  end
+
+  defp add_taken(a, b) do
+    Map.merge(a, b, fn _lot, x, y -> Map.merge(x, y, fn _loc, p, q -> Decimal.add(p, q) end) end)
+  end
+
+  # %{type_key => MapSet of the location ids ready to use}; none without readiness.
+  defp available(%{types: types}), do: Map.new(types, &{&1.key, MapSet.new(&1.available)})
+  defp available(_), do: %{}
+
+  # The preferred lot (to go first) while it has stock anywhere; else none
+  # and "used_up" (as `CalcInput`).
+  defp prefer(_in_order, nil, _left), do: {nil, nil}
 
   defp prefer(in_order, preferred, left) do
     has = left |> Map.get(preferred, %{}) |> Map.values() |> Enum.any?(&Decimal.gt?(&1, 0))
 
     if preferred in in_order and has,
-      do: {[preferred | List.delete(in_order, preferred)], "used"},
-      else: {in_order, "used_up"}
+      do: {preferred, "used"},
+      else: {nil, "used_up"}
   end
 
   ## Totals

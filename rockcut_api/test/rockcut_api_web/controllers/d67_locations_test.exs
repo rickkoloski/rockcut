@@ -6,8 +6,9 @@ defmodule RockcutApiWeb.D67LocationsTest do
     * Every write path from the Stop 3 list writes a location: Record
       movement (outgoing on a lot, Oldest first, incoming), pitch, count,
       receiving, a new lot's first movement, Move.
-    * Draws keep lots oldest first and, within a lot, take from the location
-      with the most on hand first (ties: lowest position).
+    * Draws follow the one draw order (lead decisions 1 item 7, QA gap 5):
+      stock ready to use first, then the oldest lot, then the smallest share
+      (ties: lowest position).
     * A count is of one location; with none, the one location holding stock,
       else 422 "Pick the location you counted".
     * Move: a `moved` pair, too much and the same location refused.
@@ -148,7 +149,7 @@ defmodule RockcutApiWeb.D67LocationsTest do
   end
 
   describe "Record movement (§8.2)" do
-    test "used on a lot: the location with the most on hand first, then the next; one named: only it",
+    test "used on a lot: the smaller share first (both ready to use for grain), then the next; one named: only it",
          c do
       lot = split_lot!(c, ~D[2026-01-05], 60, 40, "A")
       assert at(lot.id) == %{c.w => "60", c.o => "40"}
@@ -161,9 +162,9 @@ defmodule RockcutApiWeb.D67LocationsTest do
                  lot_id: lot.id
                })
 
-      assert m["location_id"] == c.w and m["location"] == "Warehouse"
+      assert m["location_id"] == c.o and m["location"] == "On-site"
 
-      # 50 / 40: 70 takes 50 from the Warehouse, then 20 On-site.
+      # 60 / 30: 70 takes 30 On-site, then 40 from the Warehouse.
       assert {201, %{"data" => ms}} =
                req(c.brewer, :post, "/api/inventory_movements", %{
                  kind: "used",
@@ -172,19 +173,19 @@ defmodule RockcutApiWeb.D67LocationsTest do
                  lot_id: lot.id
                })
 
-      assert Enum.map(ms, &{&1["location_id"], &1["quantity"]}) == [{c.w, "-50"}, {c.o, "-20"}]
-      assert at(lot.id) == %{c.o => "20"}
+      assert Enum.map(ms, &{&1["location_id"], &1["quantity"]}) == [{c.o, "-30"}, {c.w, "-40"}]
+      assert at(lot.id) == %{c.w => "20"}
 
-      # On-site named: 25 is more than it has.
+      # Warehouse named: 25 is more than it has.
       assert base(
                req(c.brewer, :post, "/api/inventory_movements", %{
                  kind: "used",
                  quantity: "25",
                  occurred_on: iso(),
                  lot_id: lot.id,
-                 location_id: c.o
+                 location_id: c.w
                })
-             ) =~ "That's more than lot A has in On-site"
+             ) =~ "That's more than lot A has in Warehouse"
 
       assert {201, _} =
                req(c.brewer, :post, "/api/inventory_movements", %{
@@ -192,10 +193,58 @@ defmodule RockcutApiWeb.D67LocationsTest do
                  quantity: "5",
                  occurred_on: iso(),
                  lot_id: lot.id,
-                 location_id: c.o
+                 location_id: c.w
                })
 
-      assert at(lot.id) == %{c.o => "15"}
+      assert at(lot.id) == %{c.w => "15"}
+    end
+
+    test "the draw order (QA gap 5): ready to use before lot age, then the smallest share", c do
+      # Grain ready to use On-site only.
+      {:ok, _} =
+        Locations.update_readiness(%{
+          "types" => [%{"key" => "grains", "lead_days" => 1, "available" => [c.o]}]
+        })
+
+      # 50 Warehouse / 10 On-site: a 5 lb draw is all On-site.
+      lot = split_lot!(c, ~D[2026-01-05], 50, 10, "R")
+
+      assert {201, %{"data" => [m]}} =
+               req(c.brewer, :post, "/api/inventory_movements", %{
+                 kind: "used",
+                 quantity: "5",
+                 occurred_on: iso(),
+                 lot_id: lot.id
+               })
+
+      assert m["location_id"] == c.o
+
+      # An older lot all in the Warehouse waits for the newer On-site stock
+      # (R's 5 On-site is the oldest available piece, then NEW's 8).
+      newer = split_lot!(c, ~D[2026-03-01], 0, 8, "NEW")
+
+      {201, %{"data" => ms}} =
+        req(c.brewer, :post, "/api/inventory_movements", %{
+          kind: "used",
+          quantity: "15",
+          occurred_on: iso(),
+          product_id: c.product.id,
+          allocation: "oldest_first"
+        })
+
+      assert Enum.map(ms, &{&1["lot_id"], &1["location_id"], &1["quantity"]}) == [
+               {lot.id, c.o, "-5"},
+               {newer.id, c.o, "-8"},
+               {lot.id, c.w, "-2"}
+             ]
+
+      # A lot preference (D66's brew day) goes first from any location.
+      Repo.transaction(fn ->
+        assert {:ok, [{%{id: id}, loc, q}]} =
+                 Inventory.allocate(c.product.id, Decimal.new(3), {:prefer, lot.id})
+
+        assert {id, loc} == {lot.id, c.w} and Decimal.eq?(q, 3)
+      end)
     end
 
     test "ties go to the lowest position", c do
@@ -225,9 +274,10 @@ defmodule RockcutApiWeb.D67LocationsTest do
           allocation: "oldest_first"
         })
 
+      # Grain is ready to use in both: the older lot's smaller share first.
       assert Enum.map(ms, &{&1["lot_id"], &1["location_id"], &1["quantity"]}) == [
-               {old.id, c.o, "-20"},
                {old.id, c.w, "-10"},
+               {old.id, c.o, "-20"},
                {new.id, c.w, "-5"}
              ]
 

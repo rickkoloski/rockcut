@@ -294,7 +294,8 @@ defmodule RockcutApi.Ingredients.Locations do
 
   @doc """
   The location ids of `by_location` with stock, most first (ties: lowest
-  position). A lot's draws go in this order (lead, Stop 3 reading 1).
+  position). Only for stock coming **onto** a lot by hand ("where most of the
+  lot is"); draws use `draw_order/5`.
   """
   def most_first(by_location, positions) do
     by_location
@@ -308,6 +309,80 @@ defmodule RockcutApi.Ingredients.Locations do
         end
     end)
     |> Enum.map(&elem(&1, 0))
+  end
+
+  @doc """
+  D67 lead decisions 1 item 7: **the one draw order** for a product's (or a
+  hop variety + form's, or a salt's) stock. Planned need, the not-ready
+  flag, `Inventory.allocate/4` (Record movement's Oldest first, D66's brew
+  day) and Record movement's default location all use it.
+
+  `lot_ids` are the lots in age order (received date, then id; hops: the
+  use order), `stock` is `%{lot_id => %{location_id => on_hand}}`,
+  `available` the location ids ready to use for the ingredient type (a
+  MapSet), `preferred` a line's lot preference (or nil). Each **piece** (a
+  lot in a location, with stock above 0) is drawn in this order:
+
+    1. the preferred lot's pieces first, when it has stock anywhere (a piece
+       not available still gets the not-ready flag);
+    2. then every piece in an available location before any piece that
+       isn't;
+    3. within each group, the oldest lot first (its place in `lot_ids`);
+    4. within a lot, the smallest share first, to use up small portions;
+       ties go to the location listed first (position, then id).
+
+  The preferred lot's own pieces follow 2 and 4. Returns `[{lot_id,
+  location_id}]`.
+  """
+  def draw_order(lot_ids, stock, available, positions, preferred \\ nil) do
+    rank = lot_ids |> Enum.with_index() |> Map.new()
+
+    pieces =
+      for lot <- lot_ids,
+          {loc, q} <- Map.get(stock, lot, %{}),
+          Decimal.gt?(q, 0),
+          do: {lot, loc, q}
+
+    {mine, rest} = Enum.split_with(pieces, fn {lot, _, _} -> lot == preferred end)
+
+    key = fn {lot, loc, q} ->
+      {piece_group(loc, available), rank[lot], q, Map.get(positions, loc, 0), loc}
+    end
+
+    # The preferred lot ranks as if it were the oldest.
+    mine_key = fn {_lot, loc, q} ->
+      {piece_group(loc, available), 0, q, Map.get(positions, loc, 0), loc}
+    end
+
+    sorted_pieces(mine, mine_key) ++ sorted_pieces(rest, key)
+  end
+
+  defp piece_group(loc, available), do: if(MapSet.member?(available, loc), do: 0, else: 1)
+
+  defp sorted_pieces(pieces, key) do
+    pieces
+    |> Enum.sort(fn a, b -> key_le(key.(a), key.(b)) end)
+    |> Enum.map(fn {lot, loc, _q} -> {lot, loc} end)
+  end
+
+  # Tuples of {group, rank, Decimal share, position, id}: Decimals compared as numbers.
+  defp key_le({g1, r1, q1, p1, i1}, {g2, r2, q2, p2, i2}) do
+    cond do
+      {g1, r1} != {g2, r2} -> {g1, r1} < {g2, r2}
+      not Decimal.eq?(q1, q2) -> Decimal.lt?(q1, q2)
+      true -> {p1, i1} <= {p2, i2}
+    end
+  end
+
+  @doc """
+  The location ids ready to use for an ingredient type key (`readiness/0`'s
+  `available`), as a MapSet; none for a type without settings.
+  """
+  def available_ids(readiness, type_key) do
+    case Enum.find(readiness.types, &(&1.key == type_key)) do
+      %{available: ids} -> MapSet.new(ids)
+      nil -> MapSet.new()
+    end
   end
 
   @doc "`%{location_id => position}`."

@@ -11,7 +11,7 @@ import { FUTURE_DATE, GRAIN_KEYS, INCOMING, KIND_LABELS, OUTGOING, WITH_PARTNER,
 import { coloradoToday } from '../../lib/tasks'
 import type { IngredientLot, IngredientProduct, InventoryMovement, MovementKind, Party } from '../../lib/types'
 import { unitLabel } from '../../lib/ingredientFeatures'
-import { defaultLocationId, mostLocationId, onHandAt, useStockLocations } from '../../lib/locations'
+import { defaultLocationId, firstDrawLocationId, mostLocationId, onHandAt, useReadyLocationIds, useStockLocations } from '../../lib/locations'
 
 const OLDEST = 'oldest'
 
@@ -29,9 +29,10 @@ interface MovementDialogProps {
  * A hop's default is **In use order** (D63 §4.4).
  * Trades and loans name the partner brewery.
  *
- * D67 §8.2: the location. Its default (sent as none) is the API's: out of a
- * lot, the location with the most of it first, then the next; Oldest first,
- * each lot that way in turn; in, where most of the lot is (an empty lot: its
+ * D67 §8.2: the location. Its default (sent as none) is the API's: out, the
+ * one draw order (lead decisions 1 item 7: stock ready to use first, then the
+ * oldest lot, then the smallest share), from the picked lot or, with Oldest
+ * first, across the lots; in, where most of the lot is (an empty lot: its
  * category's default). Naming one takes only from (or puts only into) it.
  */
 export default function MovementDialog(props: MovementDialogProps) {
@@ -50,6 +51,7 @@ function MovementForm({ onClose, product, lots }: MovementDialogProps) {
   const [partnerMissing, setPartnerMissing] = useState(false)
   const [locationId, setLocationId] = useState<number | ''>('')
   const { active: locations } = useStockLocations()
+  const readyIds = useReadyLocationIds(product.category_key)
   const [error, setError] = useState<string | null>(null)
 
   const outgoing = OUTGOING.includes(kind)
@@ -64,11 +66,14 @@ function MovementForm({ onClose, product, lots }: MovementDialogProps) {
   const needsPartner = WITH_PARTNER.includes(kind)
   // What the default does, in words.
   const defaultName = (() => {
-    if (outgoing) return lot ? locations.find((x) => x.id === mostLocationId(lot))?.name : null
+    if (outgoing) {
+      const from = lot ? [lot] : choices.filter((l) => l.status !== 'expired')
+      return locations.find((x) => x.id === firstDrawLocationId(from, readyIds))?.name
+    }
     if (!lot) return null
     return locations.find((x) => x.id === (mostLocationId(lot) ?? defaultLocationId(product.category_key, locations)))?.name
   })()
-  const defaultLabel = outgoing ? (defaultName ? `Most on hand first (${defaultName})` : 'Most on hand first') : defaultName ? `Where most of the lot is (${defaultName})` : 'Where most of the lot is'
+  const defaultLabel = outgoing ? (defaultName ? `Ready to use first (${defaultName})` : 'Ready to use first') : defaultName ? `Where most of the lot is (${defaultName})` : 'Where most of the lot is'
 
   const create = useApiCreate<InventoryMovement[]>('/api/inventory_movements', { invalidateKeys: GRAIN_KEYS })
 

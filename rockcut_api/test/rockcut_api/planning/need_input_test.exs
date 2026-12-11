@@ -157,9 +157,10 @@ defmodule RockcutApi.Planning.NeedInputTest do
     twelve = count_queries(fn -> need() end)
 
     assert two == twelve
-    # A fixed handful, whatever the batches (14 here, auto amounts and
-    # Stop 5's substitutions included): see NeedInput's moduledoc.
-    assert twelve <= 14
+    # A fixed handful, whatever the batches (16 here, auto amounts, Stop 5's
+    # substitutions and the draw order's Ready to use included): see
+    # NeedInput's moduledoc.
+    assert twelve <= 16
     assert map_size(need().batches) >= 12
   end
 

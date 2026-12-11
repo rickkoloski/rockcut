@@ -23,11 +23,12 @@ defmodule RockcutApi.Ingredients.Inventory do
 
   D67 §8 (Stop 3): every movement names a location (`Locations`). Totals
   still sum all of a lot's movements; on hand per location is added to the
-  reads. Draws (`allocate/4`) keep lots oldest first (a hop's in use order)
-  and, within a lot, take from the location with the most on hand first
-  (ties: lowest position), then the next: a location never jumps an older
-  lot (lead, Stop 3 reading 1). A count is of one location and changes only
-  that location; Move writes a `moved` pair.
+  reads. Draws (`allocate/4`) follow the one draw order
+  (`Locations.draw_order/5`, D67 lead decisions 1 item 7, which replaced
+  Stop 3's "most on hand first within a lot"): stock ready to use first,
+  then the oldest lot (a hop's use order), then the smallest share. A count
+  is of one location and changes only that location; Move writes a `moved`
+  pair.
   """
   import Ecto.Query
 
@@ -189,38 +190,63 @@ defmodule RockcutApi.Ingredients.Inventory do
 
   @doc """
   Which lots and locations of `product_id` give `quantity` (a positive
-  Decimal in its unit): `:oldest_first` takes from the oldest lot with stock
-  (received date, then lot id; a hop product's lots in use order, D63 §4.3),
-  then the next, skipping expired lots; a lot id takes it all from that lot
-  (expired or not), which must be the product's. Within a lot, the location
-  with the most on hand first (ties: lowest position), then the next (D67);
-  with `location_id`, only that location. `{:ok, [{lot, location_id,
+  Decimal in its unit), in **the one draw order** (`Locations.draw_order/5`,
+  D67 lead decisions 1 item 7; planned need uses the same):
+
+    * `:oldest_first`: the lots that aren't expired; pieces (lot ×
+      location) in a location ready to use for the product's type first,
+      then the rest; within each, the oldest lot (received date, then lot
+      id; a hop product's lots in use order, D63 §4.3); within a lot, the
+      smallest share first (ties: the location listed first);
+    * `{:prefer, lot_id}` (D66's brew day, a line's lot preference): that
+      lot first while it has stock, then as `:oldest_first`;
+    * a lot id: all from that lot (expired or not), which must be the
+      product's, its pieces in the same order.
+
+  With `location_id`, only that location. `{:ok, [{lot, location_id,
   quantity}]}`, or `{:error, :short, on_hand}` with what could be drawn.
   Reads stock as it is now: call it inside the write transaction.
   """
   def allocate(product_id, quantity, target, location_id \\ nil)
 
-  def allocate(product_id, %Decimal{} = quantity, :oldest_first, location_id) do
+  def allocate(product_id, %Decimal{} = quantity, :oldest_first, location_id),
+    do: allocate(product_id, quantity, {:prefer, nil}, location_id)
+
+  def allocate(product_id, %Decimal{} = quantity, {:prefer, preferred}, location_id) do
     lots = product_id |> product_lots() |> Enum.reject(&(&1.status == "expired"))
-    draw(lots, quantity, location_id)
+    draw(product_id, lots, quantity, location_id, preferred)
   end
 
   def allocate(product_id, %Decimal{} = quantity, lot_id, location_id) do
     case Repo.get(IngredientLot, lot_id) do
-      %IngredientLot{product_id: ^product_id} = lot -> draw([lot], quantity, location_id)
-      _ -> {:error, :not_found}
+      %IngredientLot{product_id: ^product_id} = lot ->
+        draw(product_id, [lot], quantity, location_id, nil)
+
+      _ ->
+        {:error, :not_found}
     end
   end
 
-  defp draw(lots, quantity, location_id) do
-    by_location = Locations.on_hand(Enum.map(lots, & &1.id))
-    positions = Locations.positions()
+  defp draw(product_id, lots, quantity, location_id, preferred) do
+    by_location =
+      lots
+      |> Enum.map(& &1.id)
+      |> Locations.on_hand()
+      |> Map.new(fn {lot, at} -> {lot, only(at, location_id)} end)
+
+    by_id = Map.new(lots, &{&1.id, &1})
 
     sources =
-      for lot <- lots,
-          at = only(Map.fetch!(by_location, lot.id), location_id),
-          loc <- Locations.most_first(at, positions),
-          do: {lot, loc, Map.fetch!(at, loc)}
+      for {lot_id, loc} <-
+            Locations.draw_order(
+              Enum.map(lots, & &1.id),
+              by_location,
+              available_for(product_id),
+              Locations.positions(),
+              preferred
+            ),
+          do:
+            {Map.fetch!(by_id, lot_id), loc, by_location |> Map.fetch!(lot_id) |> Map.fetch!(loc)}
 
     total = Enum.reduce(sources, Decimal.new(0), fn {_, _, q}, acc -> Decimal.add(acc, q) end)
 
@@ -238,6 +264,10 @@ defmodule RockcutApi.Ingredients.Inventory do
       {:ok, Enum.reverse(taken)}
     end
   end
+
+  # The locations ready to use for the product's type (Ready to use, §8.3).
+  defp available_for(product_id),
+    do: Locations.available_ids(Locations.readiness(), Catalog.product_key(product_id))
 
   defp only(by_location, nil), do: by_location
   defp only(by_location, location_id), do: Map.take(by_location, [location_id])

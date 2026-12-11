@@ -24,8 +24,9 @@ defmodule RockcutApi.Planning.NeedInput do
   lauter and kettle oz together, as one brew-day line per salt.
 
   Options: `today` (required), `p_numbers` (the schedule read's, to save a
-  query), `readiness: true` (adds `Locations.readiness/0`, for Stop 5's
-  flags).
+  query). `Locations.readiness/0` is always in the input (the draw order
+  reads it, lead decisions 1 item 7); the old `readiness: true` option is
+  ignored.
   """
   import Ecto.Query
 
@@ -77,11 +78,17 @@ defmodule RockcutApi.Planning.NeedInput do
       batches: batch_maps(batches, by_id, brew_days, pnums, versions, subs_by_batch),
       versions: Map.new(resolved, fn {id, {lines, _}} -> {id, lines} end),
       items: Map.merge(substitute_items(subs, products), items(resolved, products, fallback)),
-      lots: lots,
-      positions: Locations.positions()
+      lots: lots
     }
 
-    if opts[:readiness], do: Map.put(input, :readiness, Locations.readiness()), else: input
+    # Lead decisions 1 item 7: the draw order reads Ready to use, so every
+    # caller gets it (and Stop 5's flags read it from here). Positions come
+    # from its active locations: an inactive one holds no stock.
+    readiness = Locations.readiness()
+
+    input
+    |> Map.put(:readiness, readiness)
+    |> Map.put(:positions, Map.new(readiness.locations, &{&1.id, &1.position}))
   end
 
   ## Batches

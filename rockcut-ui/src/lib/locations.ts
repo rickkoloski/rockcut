@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 import api from './api'
 import { formatQuantity, type QuantityDisplay } from './brewingUnits'
-import type { LocationOnHand, StockLocation } from './types'
+import type { LocationOnHand, ReadinessType, StockLocation } from './types'
 
 export const LOCATIONS_KEY = ['stock_locations']
 
@@ -34,6 +34,38 @@ export function mostLocationId(x: Located | null | undefined): number | null {
   let best: LocationOnHand | null = null
   for (const r of x?.on_hand_by_location ?? []) if (Number(r.on_hand) > 0 && (!best || Number(r.on_hand) > Number(best.on_hand))) best = r
   return best?.location_id ?? null
+}
+
+export const READINESS_KEY = ['location_readiness']
+
+/** Ready to use (§8.3): the location ids available for an ingredient type key; empty until loaded. */
+export function useReadyLocationIds(typeKey: string | null | undefined): number[] {
+  const q = useQuery({
+    queryKey: READINESS_KEY,
+    queryFn: async () => (await api.get<{ data: { locations: StockLocation[]; types: ReadinessType[] } }>('/api/location_readiness')).data,
+  })
+  return q.data?.data.types.find((t) => t.key === typeKey)?.available ?? []
+}
+
+/**
+ * D67 lead decisions 1 item 7 (the API's `Locations.draw_order/5`): where a
+ * draw from `lots` (already in age order, hops in use order) starts. Every
+ * piece (lot × location) in a location ready to use goes before any that
+ * isn't; then the oldest lot; within a lot the smallest share, ties the
+ * location listed first (the API sends `on_hand_by_location` by position).
+ * Null with no stock.
+ */
+export function firstDrawLocationId(lots: Located[], readyIds: number[]): number | null {
+  let best: { group: number; rank: number; q: number; at: number; id: number } | null = null
+  lots.forEach((lot, rank) =>
+    (lot.on_hand_by_location ?? []).forEach((r, at) => {
+      const q = Number(r.on_hand)
+      if (!(q > 0)) return
+      const c = { group: readyIds.includes(r.location_id) ? 0 : 1, rank, q, at, id: r.location_id }
+      if (!best || c.group < best.group || (c.group === best.group && (c.rank < best.rank || (c.rank === best.rank && (c.q < best.q || (c.q === best.q && c.at < best.at)))))) best = c
+    }),
+  )
+  return best ? (best as { id: number }).id : null
 }
 
 /** Decision 11, L11: grain and hops start in the Warehouse, everything else On-site (the API's rule, by name). */

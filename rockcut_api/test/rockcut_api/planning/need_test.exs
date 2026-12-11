@@ -112,15 +112,26 @@ defmodule RockcutApi.Planning.NeedTest do
     )
   end
 
-  defp run(batches, versions, lots) do
+  defp run(batches, versions, lots, opts \\ []) do
     Need.compute(%{
       today: @today,
       batches: batches,
       versions: versions,
       items: @items,
       lots: lots,
-      positions: @positions
+      positions: Keyword.get(opts, :positions, @positions),
+      readiness: Keyword.get(opts, :readiness)
     })
+  end
+
+  defp on_site_ready, do: ready(%{"hops" => [@on_site], "grains" => [@on_site]})
+
+  # Ready to use: `%{type_key => [location ids]}` → `Locations.readiness/0`'s shape.
+  defp ready(by_type) do
+    %{
+      locations: [],
+      types: Enum.map(by_type, fn {key, ids} -> %{key: key, lead_days: 1, available: ids} end)
+    }
   end
 
   defp entries(result, batch_id), do: Map.get(result.by_batch, batch_id, [])
@@ -279,7 +290,7 @@ defmodule RockcutApi.Planning.NeedTest do
     end
 
     test "stock in two locations counts in full, Warehouse stock not ready to use included" do
-      # The most-held location first within a lot (Stop 3's order).
+      # No location ready to use: oldest lot, then the smallest share (lead decisions 1 item 7).
       lots = [
         grain_lot(1, [{@wh, 3}, {@on_site, 5}]),
         grain_lot(2, [{@wh, 4}], received_date: ~D[2026-12-01])
@@ -287,7 +298,7 @@ defmodule RockcutApi.Planning.NeedTest do
 
       result = run([batch(1, ~D[2027-03-02])], %{1 => [line(1, @pils, 10)]}, lots)
       e = one(result, 1)
-      assert draws(e) == [{1, @on_site, "5"}, {1, @wh, "3"}, {2, @wh, "2"}]
+      assert draws(e) == [{1, @wh, "3"}, {1, @on_site, "5"}, {2, @wh, "2"}]
       assert eq(e.short, 0)
       assert e.type_key == "grains"
     end
@@ -304,6 +315,173 @@ defmodule RockcutApi.Planning.NeedTest do
       result = run([batch(1, ~D[2027-03-02])], %{1 => [line(1, @pils, 10)]}, [])
       assert one(result, 1).draws == []
       assert eq(one(result, 1).short, 10)
+    end
+  end
+
+  describe "draw order (lead decisions 1 item 7, QA gap 5)" do
+    test "QA's repro: after moving 2 lb On-site, the lot's On-site share is drawn, nothing from the Warehouse" do
+      # H1: 17 Warehouse, 2 On-site (the Move fix's 2 lb). A 2 lb boil line.
+      lots = [hop_lot(1, [{@wh, 17}, {@on_site, 2}])]
+
+      r =
+        run([batch(1, ~D[2027-03-02])], %{1 => [line(1, @citra, 2)]}, lots,
+          readiness: on_site_ready()
+        )
+
+      assert draws(one(r, 1)) == [{1, @on_site, "2"}]
+    end
+
+    test "50 Warehouse / 10 On-site with a 5 lb need draws On-site only" do
+      lots = [grain_lot(1, [{@wh, 50}, {@on_site, 10}])]
+
+      r =
+        run([batch(1, ~D[2027-03-02])], %{1 => [line(1, @pils, 5)]}, lots,
+          readiness: on_site_ready()
+        )
+
+      assert draws(one(r, 1)) == [{1, @on_site, "5"}]
+    end
+
+    test "an older lot all in the Warehouse waits for a newer On-site lot to run out" do
+      lots = [
+        grain_lot(1, [{@wh, 20}], received_date: ~D[2026-09-01]),
+        grain_lot(2, [{@on_site, 6}], received_date: ~D[2026-11-01])
+      ]
+
+      versions = %{1 => [line(1, @pils, 4)]}
+      batches = [batch(1, ~D[2027-03-02]), batch(2, ~D[2027-03-03])]
+      r = run(batches, versions, lots, readiness: on_site_ready())
+      assert draws(one(r, 1)) == [{2, @on_site, "4"}]
+      # The On-site lot runs out: the rest spills into the older Warehouse lot.
+      assert draws(one(r, 2)) == [{2, @on_site, "2"}, {1, @wh, "2"}]
+    end
+
+    test "three locations, two available, stock in all three: the smaller available share first" do
+      cooler = 3
+      positions = Map.put(@positions, cooler, 2)
+      readiness = ready(%{"grains" => [@on_site, cooler]})
+      lots = [grain_lot(1, [{@wh, 1}, {@on_site, 8}, {cooler, 3}])]
+
+      r =
+        run([batch(1, ~D[2027-03-02])], %{1 => [line(1, @pils, 11.5)]}, lots,
+          readiness: readiness,
+          positions: positions
+        )
+
+      assert draws(one(r, 1)) == [{1, cooler, "3"}, {1, @on_site, "8"}, {1, @wh, "0.5"}]
+    end
+
+    test "ties within a lot go to the location listed first" do
+      lots = [grain_lot(1, [{@wh, 4}, {@on_site, 4}])]
+      r = run([batch(1, ~D[2027-03-02])], %{1 => [line(1, @pils, 6)]}, lots)
+      assert draws(one(r, 1)) == [{1, @wh, "4"}, {1, @on_site, "2"}]
+    end
+
+    test "hops follow the use order inside the available group" do
+      lots = [
+        hop_lot(1, [{@wh, 10}], use_position: 1),
+        hop_lot(2, [{@on_site, 3}], use_position: 3),
+        hop_lot(3, [{@on_site, 4}], use_position: 2)
+      ]
+
+      r =
+        run([batch(1, ~D[2027-03-02])], %{1 => [line(1, @citra, 9)]}, lots,
+          readiness: on_site_ready()
+        )
+
+      assert draws(one(r, 1)) == [{3, @on_site, "4"}, {2, @on_site, "3"}, {1, @wh, "2"}]
+    end
+
+    test "a lot preference goes first from any location, then the available group" do
+      lots = [
+        hop_lot(1, [{@on_site, 10}], use_position: 1),
+        hop_lot(2, [{@wh, 2}, {@on_site, 1}], use_position: 2)
+      ]
+
+      r =
+        run(
+          [batch(1, ~D[2027-03-02])],
+          %{1 => [line(1, @citra, 5, preferred_lot_id: 2)]},
+          lots,
+          readiness: on_site_ready()
+        )
+
+      e = one(r, 1)
+      assert e.preference == "used"
+      assert draws(e) == [{2, @on_site, "1"}, {2, @wh, "2"}, {1, @on_site, "2"}]
+    end
+
+    test "Locations.draw_order/5 is the order allocate and need share" do
+      alias RockcutApi.Ingredients.Locations
+      stock = %{1 => %{@wh => d(17), @on_site => d(2)}, 2 => %{@on_site => d(5)}, 3 => %{}}
+      available = MapSet.new([@on_site])
+
+      assert Locations.draw_order([1, 2, 3], stock, available, @positions) ==
+               [{1, @on_site}, {2, @on_site}, {1, @wh}]
+
+      assert Locations.draw_order([1, 2, 3], stock, available, @positions, 2) ==
+               [{2, @on_site}, {1, @on_site}, {1, @wh}]
+
+      # Nothing available: age, then the smallest share.
+      assert Locations.draw_order([1, 2], stock, MapSet.new(), @positions) ==
+               [{1, @on_site}, {1, @wh}, {2, @on_site}]
+    end
+  end
+
+  describe "a pencilled batch's preview (QA gap 3)" do
+    test "QA's repro: 33 lb, 25 lb planned before, 9 lb pencilled: Short 1 lb, as after Schedule this batch" do
+      # H1 22 lb, H2 11 lb. Planned uses of 25 lb before Jan 25 (22 + 3 from H2).
+      lots = [hop_lot(1, [{@wh, 22}], use_position: 1), hop_lot(2, [{@wh, 11}], use_position: 2)]
+
+      versions = %{
+        1 => [line(1, @citra, 22)],
+        2 => [line(2, @citra, 3)],
+        # The pencilled batch: 3 turns, two lines of the hop (First Wort 1 lb
+        # and boil 2 lb a turn), 9 lb in all.
+        3 => [line(3, @citra, 1), line(4, @citra, 2)]
+      }
+
+      planned = [
+        batch(1, ~D[2027-01-16]),
+        batch(2, ~D[2027-01-20], version_id: 2)
+      ]
+
+      x = batch(3, ~D[2027-01-25], version_id: 3, turns: 3, pencilled: true, p_number: "X2")
+      pencilled = run(planned ++ [x], versions, lots)
+      scheduled = run(planned ++ [%{x | pencilled: false, p_number: "P3"}], versions, lots)
+
+      shorts = fn r -> r |> entries(3) |> Enum.map(&Decimal.to_string(&1.short)) end
+      drawn = fn r -> r |> entries(3) |> Enum.map(&draws/1) end
+
+      # 8 lb left in H2 for 9 lb: the second line is short 1 lb, both ways.
+      assert shorts.(pencilled) == shorts.(scheduled)
+      assert drawn.(pencilled) == drawn.(scheduled)
+      assert [first, second] = entries(pencilled, 3)
+      assert eq(first.short, 0) and eq(second.short, 1)
+      assert pencilled.batches[3].lines_short == scheduled.batches[3].lines_short
+      assert pencilled.batches[3].lines_short == 1
+
+      # Still counts nowhere: the item's total and the stock are the planned batches' only.
+      assert eq(pencilled.items[@citra].total, 25)
+      assert pencilled.batches[3].counted == false
+    end
+
+    test "two pencilled batches each preview against the counted stock, not each other's" do
+      lots = [grain_lot(1, [{@wh, 10}])]
+      versions = %{1 => [line(1, @pils, 8)]}
+
+      r =
+        run(
+          [
+            batch(1, ~D[2027-03-02], pencilled: true, p_number: "X1"),
+            batch(2, ~D[2027-03-03], pencilled: true, p_number: "X2")
+          ],
+          versions,
+          lots
+        )
+
+      assert eq(one(r, 1).short, 0)
+      assert eq(one(r, 2).short, 0)
     end
   end
 
