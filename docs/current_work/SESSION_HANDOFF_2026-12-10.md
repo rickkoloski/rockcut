@@ -16,3 +16,17 @@ Replaces `SESSION_HANDOFF_2026-12-09b.md`.
   restart servers, reseed, full local run (also checks the brewery-board slowdown, see the COMPLETE doc) →
   Matt's OK for the DEV gate (Galactic recipe delete, import 19 recipes, scale up, reseed, `--workers=2`, DEV QA).
 - Flag wording "P3 Enos Pils" kept (lead decisions 1 item 5). Builder is idle with its flags intact.
+
+## Update 2026-12-11 00:45
+
+- QA pass 1 finished: **fail**, 11 gaps (4 must-fix). Matt's decisions: lead decisions 1 items 6 (brand
+  change Undo) and 7 (draw order: lot preference, available locations, oldest lot / hop use order, smallest
+  share); gaps 6, 7, 11 accepted. Gap 2 (empty old Batches list) predates D67 (D47) and is on prod; the fix
+  reverses D47 lead decisions 2 (told Matt).
+- Builder fixed all gaps (`c4480d4`..`2de639a`, brief `prompts/d67_builder_brief_qa_fix.md`); migration
+  `batches.lock_version` applied locally (backup `rockcut_api/backups/rockcut_api_dev_pre_d67qafix_20261211_0019.db`).
+  ExUnit 3,539/0; targeted specs green; selector log clean.
+- **Next (morning, after 07:00):** reseed, full local run in the "D67 Stop 5 full PW" tab with pwwatch; then
+  QA recheck 1: move `results/progress.log` to `progress_pass1.log`, empty it, restart qawatch (Ctrl-C the old
+  one first), re-mint and copy auth files, prompt `qa` to read `~/src/rockcut-d67-qa/RECHECK.md`.
+- Then the server-restart brewery-board timing check, then Matt's OK for the DEV gate.
