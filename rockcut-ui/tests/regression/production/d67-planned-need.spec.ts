@@ -147,6 +147,49 @@ test('a pencilled batch with a big need: "not counted", and no change in To orde
   expect(product.planned_need).toBeNull()
 })
 
+test('QA gap 3: a pencilled batch’s Need previews its place in the order: Short 1 lb, as after Schedule this batch', async ({ page }) => {
+  const hop = await makeHopProduct('D67 need gap3')
+  // 33 lb: 22 + 11, in use order.
+  await makeHopLot(hop, '22', 30)
+  await makeHopLot(hop, '11', 10)
+  const brandA = await recipes.brand('D67 Gap3 A')
+  await recipes.recipe(brandA.id, 'D67 Gap3 A recipe', [{ section: 'hop_brew_day', ingredient_id: hop.ingredient_id, form: 'T90 Pellet', amount: 11 }])
+  const brandB = await recipes.brand('D67 Gap3 B')
+  await recipes.recipe(brandB.id, 'D67 Gap3 B recipe', [{ section: 'hop_brew_day', ingredient_id: hop.ingredient_id, form: 'T90 Pellet', amount: 1.5 }])
+  const brandX = await recipes.brand('D67 Gap3 X')
+  await recipes.recipe(brandX.id, 'D67 Gap3 X recipe', [
+    { section: 'hop_brew_day', ingredient_id: hop.ingredient_id, form: 'T90 Pellet', amount: 1, use: 'first_wort' },
+    { section: 'hop_brew_day', ingredient_id: hop.ingredient_id, form: 'T90 Pellet', amount: 2 },
+  ])
+  // 22 lb and 3 lb planned before; 9 lb (3 turns) pencilled after, with 8 lb left.
+  await plan(brandA.id, 10, 'FV67Q1')
+  await plan(brandB.id, 12, 'FV67Q2')
+  const tank = await made.tank('FV67Q3')
+  const x = await made.plan({ brand_id: brandX.id, template: ALE, brew_on: addDays(today(), 14), volume: 21, tank_ids: [tank.id] })
+  const api = await apiAs('brewer1')
+  expect((await api.post(`${P}/batches/${x.id}/pencil`)).status()).toBe(200)
+
+  const shorts = async () => (await needOf(x.id)).entries.map((e) => Number(e.short))
+  const pencilled = await needOf(x.id)
+  expect(pencilled.counted).toBe(false)
+  expect(await shorts()).toEqual([0, 1])
+  expect(pencilled.lines_short).toBe(1)
+
+  await openGantt(page)
+  await openNeed(page, x.id)
+  await expect(page.getByTestId('batch-need-not-counted')).toHaveText('Pencilled: this need is not counted.')
+  await expect(page.getByTestId('batch-need-short')).toHaveCount(1)
+  await expect(page.getByTestId('batch-need-short')).toHaveText('Short 1 lb')
+
+  // Scheduled: the same answer, now counted.
+  expect((await api.post(`${P}/batches/${x.id}/schedule`)).status()).toBe(200)
+  const scheduled = await needOf(x.id)
+  expect(scheduled.counted).toBe(true)
+  expect(await shorts()).toEqual([0, 1])
+  expect(scheduled.lines_short).toBe(1)
+  expect(scheduled.entries.map((e) => e.draws)).toEqual(pencilled.entries.map((e) => e.draws))
+})
+
 test('Turns 2 → 1 clears the shortage', async ({ page }) => {
   const hop = await makeHopProduct('D67 need turns')
   await makeHopLot(hop, '9', 20)
