@@ -1280,7 +1280,9 @@ defmodule RockcutApi.Seeds.Synthetic do
     )
 
     # D67 Stop 3: tagged stock locations no movement names (their Ready to
-    # use rows cascade). One still holding stock stays, deactivated.
+    # use rows cascade). Tagged lots went above (their movements cascade), so
+    # a location holding only those goes too (QA recheck 1); one still
+    # holding other stock stays as it is.
     used = from(m in Movement, where: not is_nil(m.location_id), select: m.location_id)
 
     Repo.delete_all(

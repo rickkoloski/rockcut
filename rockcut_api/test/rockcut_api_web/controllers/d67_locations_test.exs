@@ -784,6 +784,39 @@ defmodule RockcutApiWeb.D67LocationsTest do
       assert Repo.get(RockcutApi.Ingredients.StockLocation, unused.id) == nil
       assert Repo.get(RockcutApi.Ingredients.StockLocation, held.id)
     end
+
+    # D67 QA recheck 1, cleanup item: QA left an active `[TEST-TEMP] QA Loc`
+    # holding 8 lb of a `[TEST-TEMP]` hop (a tagged variety, a product with no
+    # name). Its lots go (their movements cascade), so the location is free and goes too.
+    test "a [TEST-TEMP] location holding only [TEST-TEMP] lots goes with them", c do
+      variety = Repo.insert!(%Ingredient{name: "[TEST-TEMP] QA Mosaic", category_id: c.hops.id})
+      maker = party!("[TEST-TEMP] QA Hop Co", ~w(manufacturer supplier))
+
+      hop =
+        Repo.insert!(%RockcutApi.Ingredients.Product{
+          ingredient_id: variety.id,
+          manufacturer_party_id: maker.id,
+          form: "T90 Pellet",
+          origin: "USA"
+        })
+
+      lot = hop_lot!(hop, ~D[2026-01-05], "11", "12", "QA-L1")
+      {:ok, loc} = Locations.create(%{"name" => "[TEST-TEMP] QA Loc"})
+      assert loc.active
+      move!(c, lot, Locations.default_id_for_lot(lot.id), loc.id, "8")
+      assert at(lot.id)[loc.id] == "8"
+
+      # Seeded stock elsewhere is untouched.
+      kept = stocked_lot!(c.product, ~D[2026-01-05], "10", "KEEP")
+
+      RockcutApi.Seeds.Synthetic.cleanup_temp()
+
+      assert Repo.get(RockcutApi.Ingredients.StockLocation, loc.id) == nil
+      assert Repo.get(IngredientLot, lot.id) == nil
+      assert Repo.all(from(m in Movement, where: m.location_id == ^loc.id)) == []
+      assert Repo.get(RockcutApi.Ingredients.Product, hop.id) == nil
+      assert at(kept.id) == %{Locations.default_id_for_lot(kept.id) => "10"}
+    end
   end
 
   describe "Ready to use (§8.3)" do
