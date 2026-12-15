@@ -818,6 +818,13 @@ export const KNOWN_FLAKES: Flake[] = [
     source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
     note: 'not settled: same-tab reload to /brewery/production, DEV run 1 (3 ms after the page change to Brinks; no Brinks call in 5 s, every call under 1.1 s). The test now names it if it happens again; passed on retry',
   },
+  {
+    spec: `${T}/production/d48-fix-cycle-4.spec.ts`,
+    line: 29,
+    dependsOn: 'timing',
+    source: 'D67 DEV run 1 (20261215-103122, API shared-cpu-2x, 2 GB); 5911',
+    note: 'X2: the second dragToLane (line 73, after a refused drop) never showed gantt-drag-hint, likely the Gantt still redrawing; passed on retry and 3 of 3 alone on DEV',
+  },
 ]
 
 // ── Shared state a spec changes and puts back (D70 Stop 3, spec §3.3, §3.12) ──

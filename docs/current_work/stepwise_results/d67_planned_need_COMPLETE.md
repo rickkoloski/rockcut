@@ -2,13 +2,14 @@
 
 **Spec:** `docs/current_work/specs/d67_planned_need_spec.md`
 **Plan:** `docs/current_work/planning/d67_planned_need_plan.md`
-**Completed:** in progress (Stops 0, 1 and 2 done 2026-12-09; Stops 3, 4 and 5 done 2026-12-10; Stop 6 part 1
-(docs) 2026-12-10)
-**Last code commit → ready:** _(the lead fills at the gate: last code commit, date and time → DEV gate passed
-and merged, time = duration)_
+**Completed:** 2026-12-15 (DEV gate; Stops 0, 1 and 2 done 2026-12-09; Stops 3, 4 and 5 done 2026-12-10; Stop 6
+part 1 (docs) 2026-12-10). Ships with D66 and D68.
+**Last code commit → ready:** `33f4970d` 2026-12-15 08:38 → DEV gate passed and merge approved by Matt
+2026-12-15 13:02 (4 h 24 min). Gate run on `b287b87`; the commit after it adds only this record and one
+`KNOWN_FLAKES` entry (no app or test-behavior change, no rerun).
 
 **Fallback point:** tag `pre-d67-2026-12-09` → `c89ad642a9e186f25030638bb5e87a094c0a84b7`.
-**DEV snapshot:** _(added before the first DEV deploy)_
+**DEV snapshot:** `vs_Rw9Qxxy96ojSy5Gzag` (2026-12-15, before the first D67 DEV deploy; 5-day retention). DEV data: Galactic test recipe (id 56) deleted, then reseed, then the 19 recipes imported (brand `template` keys left out: DEV has only the `[SEED]` templates). PR #105.
 
 ---
 
@@ -94,6 +95,8 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-11 02:4x | local | same | 4 | `production`: `d67-planned-need`, `d67-fixes`; then `recipes`: `stop7` | 12 + 26 | 0 | 0 | 0 | 4.5 | 0 | — | The other specs that clean up products (`cleanupIngredients`). No reset. |
 | 2026-12-15 07:17 | local | `b68ed8a` (after restarting both servers and a reseed) | 4 | full `pnpm e2e` (lead) | 1,223 | 0 | 0 | 3 skipped | 62.9 | 0 | — | Local gate, lead's run (log `/tmp/claude-501/pwlogs/d67_localgate_full_0717.log`, results `rockcut-ui/e2e-results/20261215-071722/`). Green. Per stage: `production` 10.1 (250), stage 2 9.5, `brewery-board` 8.5 (230), `ingredients` 24.0 (281), stage 5 10.3 (`recipes` 77), `brewery-solo` 0.2. |
 | 2026-12-15 | local | `b68ed8a` | ExUnit | full `mix test` ×3 (lead) | 3,544 | 0 | 0 | 0 (1 excluded) | — | 0 | — | Local gate. `pnpm typecheck` clean, lint the 3 known errors, `selector-log --check` up to date. `vite build` failed: the next section. |
+| 2026-12-15 10:31 | DEV (lead) | `b287b87` | 2 | full `E2E_TARGET=dev pnpm e2e --workers=2` (**DEV run 1**), after the Galactic delete, a DEV reseed and the 19-recipe import; DEV at shared-cpu-2x / 2 GB | 1,222 | 0 | 2 | 0 (2 skipped) | 58.0 | 0 | — | DEV gate run. **Flaky:** `d48-fix-cycle-4.spec.ts:29` X2 (new: the second `dragToLane` never started a drag, `gantt-drag-hint` not found; filed on 5911) and `d63-stop-2.spec.ts:394` (known flake, DEV load). Stages 0.1 / 7.1 / 7.5 / 15.8 / 19.8 / 7.2 / 0.4. Log `/tmp/claude-501/pwlogs/d67_devgate_full_1031.log`; results `e2e-results/20261215-103122/`. |
+| 2026-12-15 11:3x | DEV (lead) | `b287b87` | 1, `--repeat-each=3`, `--retries=0` | `production` `--no-deps`: `d48-fix-cycle-4.spec.ts:29` alone | 3 | 0 | 0 | 0 | 0.2 | 0 | — | X2 3 of 3 alone on DEV: a timing flake under 2-worker load, not D67 code. Log `/tmp/claude-501/pwlogs/d67_devgate_x2_rerun.log`. |
 
 ### `brewery-board` timing over the three full runs (Stop 6)
 
@@ -199,8 +202,23 @@ dev DB as the lead left it (14 batches, 182 steps), not after a reseed. First = 
 | local | changed | `Flags.compute` | 0.1 | 0.1 | `2fe8ae6` |
 | local | changed | json | 0.1 | 0.1 | `2fe8ae6` |
 | local | changed | encode (38 KB) | 0.3 | 0.4 | `2fe8ae6` |
-| DEV | first | total | | | _(lead)_ |
-| DEV | changed | total | | | _(lead)_ |
+| DEV | first | total | **26.4** (26.5 in a second set) | 33.5 | `b287b87` |
+| DEV | changed | total | **23.0** (24.4) | 28.7 | `b287b87` |
+
+**DEV gate (2026-12-15, lead).** `b287b87` on DEV at shared-cpu-2x / 2 GB, after the reseed and the 19-recipe
+import (15 batches in the first range, 2 in the changed one, 22 flags, 53 queries). Over HTTP from a scratch
+Playwright script as `owner` (the `Server-Timing` header; the UI's `/api` proxy drops it, so the API origin),
+15 calls a case, medians, while the DEV QA agent was also working. Board read for comparison: Brewery
+week (`board_read`) **44.8 ms** median (worst 59), against Stop 0's 13–15 ms locally.
+
+- **DEV runs every read about 3× local** (schedule 26.4 / 23.0 against local B's 8.4 / 7.7; the board read
+  45 against 13–15, which D67 doesn't change). The local budget (8.9 / 8.3) doesn't carry over to DEV, and
+  there is no pre-D67 DEV figure (Stop 0's DEV rows were never taken).
+- **D67's share on DEV is the same as locally:** from the `schedule_read` log lines (changed range), `need`
+  4.7–5.2 ms, `on_order` 0.2, `flags` 0.6–0.7: about 6 of 23–25 ms (≈ 24 %; locally ≈ 2 of 8.4). The
+  largest parts are older: `batches` 9.2–9.6 ms and `tanks` 4.0–4.9 ms.
+- The changed range (2 batches) costs nearly as much as the first (15): need and flags run over every
+  planned batch whatever the range (by design: a shortage depends on every earlier use).
 
 **Stop 4 (planned need in the read).** The same in-process method (Stop 0's script, the DB path set to a
 copy), 15 runs a case, medians; the worst of "first" is the cold first call. **Before** = the pre-Stop 4
@@ -267,7 +285,7 @@ tasks GET (S138, All departments; D71 COMPLETE "DEV's changed-range board fetch"
 | local | Brewery board, next week | load (19 queries) | 13.1 | 13.3 | `2fe8ae6` |
 | local | All departments, this week | load (49 queries) | 60.0 | 62.8 | `2fe8ae6` |
 | local | All departments, next week | load (42 queries) | 58.4 | 58.6 | `2fe8ae6` |
-| DEV | board reads | | | | _(lead)_ |
+| DEV | Brewery board, this week (over HTTP, `Server-Timing`) | `board_read` | 44.8 | 59 | `b287b87` |
 
 ---
 
@@ -1031,6 +1049,33 @@ list to show its batches, and 6285's Edit Batch is reached from it.
   errors, and `dist/sw.js` (the plugin's output; `sw.mjs` is its intermediate build) lists
   `assets/index-Do8T6WrW.js` in its precache manifest.
 
+## DEV gate (2026-12-15)
+
+- **Playwright:** `E2E_TARGET=dev pnpm e2e --workers=2` on `b287b87` (API shared-cpu-2x / 2 GB): 1,222 passed,
+  0 failed, 2 flaky, 2 skipped, 0 not run, 58.0 min. Flaky: `d63-stop-2:394` (known, DEV load) and
+  `d48-fix-cycle-4:29` X2 (new: the second `dragToLane` after a refused drop never showed `gantt-drag-hint`;
+  3 of 3 alone on DEV). X2 filed on 5911 and added to `KNOWN_FLAKES` (`timing`). Rows in the Runs table.
+- **Read timings:** see "Schedule read timings". DEV is about 3× local on every read; D67's share (≈24%) is the
+  same as locally. **Matt accepted the DEV timing** (2026-12-15).
+- **DEV QA** (independent agent, `~/src/rockcut-d67-devqa/results/d67_dev_qa_report.md`): **pass with gaps**,
+  D1–D10, all 12 personas (D8: 216 checks, UI and API agree), no 500s, no console errors; the diff against the
+  D1 snapshot shows only the agent's own `[TEST-TEMP]` rows; settings put back. Staff code: the agent's own
+  `[TEST-TEMP] QA Brew Staff` (7339, deactivated after D8), as in local QA.
+  - Gap 1 (should-fix): two saves in one batch dialog on a slow network conflict with each other (same
+    `lock_version`). **Carried to D66 Stop 0, must-fix (Matt): 6895.**
+  - Gap 2 (should-fix): after a stale recipe save (409) the Recipe picker keeps the rejected choice; a second
+    Save would overwrite the other person's change. **D66 Stop 0, must-fix: 6896.**
+  - Gap 4 (should-fix): Batches Active/Completed is 621 px wide at 360 px; the Status Filter and Show all
+    batches (D67, local QA gap 13) are off-screen. **D66 Stop 0, must-fix: 6897.**
+  - Gap 3 (minor): the taproom device's typed brewery URLs show the "Not available on a shared device" page
+    instead of going Home (no data loaded, API 403). Not placed yet (D66 or backlog: Matt).
+  - Gap 5 (minor): Record movement's Location help says "Takes from the location with the most first"; the
+    real draw (smallest share first) is right. Not placed yet (D66 or backlog: Matt).
+  - Observations: an inactive product a recipe names (the inactive `[SEED]` salts too) still counts in Need,
+    flags and To order; Add lot has no location (opening amounts go to Warehouse); 0.001 bbl accepted;
+    "1000 lb" without a separator in the substitutes list; To order blank instead of 0. Not tested: the "New
+    version available" prompt live, long-press drag on a real phone, a batch moved across a receipt.
+
 ---
 
 ## Implementation Details
@@ -1133,7 +1178,11 @@ indexes (Stop 0, task 6710). Read timings: "Schedule read timings" above.
 - **Carried from earlier D67 records:** the Stop 5 "For Stop 6" local QA items (Flags list at 360 px with fix
   buttons; a substitute and a recipe change at once; slow network on Add to an order); watch any test that
   counts all open flags (the `[SEED]` brands now carry need flags).
-- **D66 carry-ins** (CLAUDE.md, Stop 0): task 6507, D63's, D70's lint errors and maker search, D68's.
+- **D66 carry-ins** (CLAUDE.md, Stop 0): task 6507, D63's, D70's lint errors and maker search, D68's, and
+  D67's DEV QA gaps 1, 2 and 4 (6895, 6896, 6897, must-fix; D66 QA rechecks gap 1 on a slow network on the
+  brewhouse device).
+- **DEV QA gaps 3 and 5** (minor) and the observations: see "DEV gate"; placement is Matt's.
+- **X2's real fix** (5911): wait for the Gantt to settle before the second drag; with the test sweep after D66.
 
 ---
 
