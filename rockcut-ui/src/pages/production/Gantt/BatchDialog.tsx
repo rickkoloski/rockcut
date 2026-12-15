@@ -24,6 +24,7 @@ import { AddRampDialog, AddStepDialog, AddTransferDialog, SplitDialog } from './
 import { removeMessage, removeQuestion, removable, brandChangedText } from './scheduleText'
 import ErrorAlert from '../ErrorAlert'
 import { FlagRow } from './FlagsDialog'
+import { FlagErrorContext } from './flagFixContext'
 import TankSelect from './TankSelect'
 import { dayN } from './scheduleText'
 import { stepResultText } from '../../../lib/testResults'
@@ -431,9 +432,12 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
         {myFlags.length > 0 && (
           <Box ref={flagsRef} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid="batch-flags">
             <Typography variant="subtitle2">Flags</Typography>
-            {myFlags.map((f) => (
-              <FlagRow key={f.key} flag={f} />
-            ))}
+            {/* QA gap 12: a flag's refusal (a stale Set volume) shows in this dialog's alert. */}
+            <FlagErrorContext.Provider value={setError}>
+              {myFlags.map((f) => (
+                <FlagRow key={f.key} flag={f} />
+              ))}
+            </FlagErrorContext.Provider>
           </Box>
         )}
         <Divider />

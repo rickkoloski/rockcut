@@ -17,3 +17,16 @@ export const FlagFixContext = createContext<FlagFixHost | null>(null);
 export function useFlagFixHost(): FlagFixHost | null {
   return useContext(FlagFixContext);
 }
+
+/**
+ * D67 QA gap 12: where a flag row's refusal shows. A 409 refreshes the
+ * schedule, and the flag it came from changes its key or goes, so a sentence
+ * kept in the row was lost; the dialog around the rows (the batch dialog, the
+ * Flags list) keeps it at its top instead.
+ */
+export const FlagErrorContext = createContext<((error: string | null) => void) | null>(null);
+
+/** The dialog's error setter, or null when the rows show their own. */
+export function useFlagErrorSink(): ((error: string | null) => void) | null {
+  return useContext(FlagErrorContext);
+}

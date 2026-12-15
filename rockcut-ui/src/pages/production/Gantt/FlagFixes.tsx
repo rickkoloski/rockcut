@@ -37,7 +37,7 @@ import MoveDialog from "../../ingredients/MoveDialog";
 import DateField from "../DateField";
 import ErrorAlert from "../ErrorAlert";
 import { useFlows } from "./flowsContext";
-import { useFlagFixHost } from "./flagFixContext";
+import { useFlagErrorSink, useFlagFixHost } from "./flagFixContext";
 
 /** "#41 Enos Pils" from a flag's text ("#41 Enos Pils: …"). */
 const batchTitle = (flag: Flag) => flag.message.split(": ")[0];
@@ -565,7 +565,11 @@ function VolumeFixes({
 }) {
   const flows = useFlows();
   const host = useFlagFixHost();
+  // QA gap 12: a stale Set volume's 409 refreshes the schedule, which can
+  // remove this row; the dialog around it shows the sentence then.
+  const sink = useFlagErrorSink();
   const [error, setError] = useState<string | null>(null);
+  const report = sink ?? setError;
   return (
     <>
       {host && (
@@ -582,6 +586,7 @@ function VolumeFixes({
         size="small"
         variant="outlined"
         onClick={async () => {
+          report(null);
           const r = await flows.write(
             (a) =>
               a.patch(prodPath("batches", batchId), {
@@ -590,7 +595,7 @@ function VolumeFixes({
               }),
             `${batchTitle(flag)}: volume is now ${fix.volume} bbl.`,
           );
-          setError(r.ok || r.code === "cancelled" ? null : r.error);
+          report(r.ok || r.code === "cancelled" ? null : r.error);
         }}
         data-testid="fix-set-volume"
       >

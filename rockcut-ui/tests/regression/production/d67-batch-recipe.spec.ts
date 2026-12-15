@@ -370,6 +370,51 @@ test('QA gap 8: two people on one batch: the stale save is refused with a senten
   await other.close()
 })
 
+test('QA gap 12: a stale Set volume is refused with the sentence in the batch dialog and the Flags list, then shows the batch as it is', async ({ page }) => {
+  const b1 = await brand('D67 Gap12')
+  await recipeOn(b1.id, 'D67 Gap12 recipe')
+  const tank = await made.tank('FV67G12')
+  const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 22), volume: 14, tank_ids: [tank.id] })
+  const key = `volume_mismatch:${b.id}`
+  const api = await apiAs('brewer2')
+  const turns = async (n: number) => {
+    const res = await api.patch(`${P}/batches/${b.id}`, { data: { turns: n } })
+    expect(res.status(), await res.text()).toBe(200)
+  }
+  await turns(3)
+
+  // The batch dialog: brewer2 sets Turns 2 meanwhile (the flag goes); brewer1's Set volume to 21 is stale.
+  await openGantt(page)
+  await openBatch(page, b.id)
+  const row = page.getByTestId(`flag-${key}`)
+  await expect(row.getByTestId('fix-set-volume')).toHaveText('Set volume to 21 bbl')
+  await turns(2)
+  await row.getByTestId('fix-set-volume').click()
+  await expect(page.getByTestId('batch-dialog-error')).toContainText('Someone changed this batch since you opened it.')
+  await expect(row).toHaveCount(0)
+  await expect(page.getByTestId('batch-turns')).toHaveText('2')
+  expect((await fresh(b.id)).volume_bbl).toBe(14)
+  await page.getByTestId('batch-dialog-close').click()
+
+  // The Flags list: Turns 3 again, then 1 meanwhile; the stale 21 is refused and the row offers 7.
+  await turns(3)
+  await page.reload()
+  await page.getByTestId('gantt-flags').click()
+  const listed = page.getByTestId('flags-dialog').getByTestId(`flag-${key}`)
+  await expect(listed.getByTestId('fix-set-volume')).toHaveText('Set volume to 21 bbl')
+  await turns(1)
+  await listed.getByTestId('fix-set-volume').click()
+  await expect(page.getByTestId('flags-dialog-error')).toContainText('Someone changed this batch since you opened it.')
+  await expect(listed.getByTestId('fix-set-volume')).toHaveText('Set volume to 7 bbl')
+  expect((await fresh(b.id)).volume_bbl).toBe(14)
+
+  // On the current version it saves, and the sentence goes.
+  await listed.getByTestId('fix-set-volume').click()
+  await expect(snack(page)).toContainText('volume is now 7 bbl.')
+  await expect(page.getByTestId('flags-dialog-error')).toHaveCount(0)
+  expect((await fresh(b.id)).volume_bbl).toBe(7)
+})
+
 test('a brand with no recipe plans without one', async ({ page }) => {
   const none = await brand('D67 Plan none')
   const tank = await made.tank('FV67D')
