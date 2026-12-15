@@ -18,6 +18,8 @@ defmodule RockcutApiWeb.D63BrewerySettingsTest do
     {"boil_temp_f", "202", "180", "212", "179.9", "212.1", "Boil temperature"},
     {"ibu_tolerance", "2", "0", "20", "-0.01", "20.01", "IBU tolerance"},
     {"pellet_factor", "1.1", "1", "1.5", "0.99", "1.51", "Pellet factor"},
+    # D67 §9.1
+    {"first_wort_factor", "1.1", "1", "1.5", "0.99", "1.51", "First Wort factor"},
     {"hop_stand_temp_f", "170", "100", "212", "99.9", "212.1", "Hop stand temperature"},
     {"hop_stand_cooling_min", "15", "0", "120", "-1", "121", "Hop stand cooling"},
     {"hop_stand_whirl_min", "20", "0", "120", "-1", "121", "Hop stand whirl"},

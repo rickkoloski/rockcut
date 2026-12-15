@@ -70,8 +70,13 @@ test.describe('brewer1', () => {
 
     // D70: off the icon, onto the page's own margin (was the page's (0, 0)).
     await page.getByRole('main').hover({ position: { x: 4, y: 4 } })
-    await icon.hover()
-    await popup.click()
+    // D67 full run 01:01: another worker's task landed in today's column between the hover
+    // and the click (the board is shared at 4 workers), the card moved under the pointer and
+    // the next card's title took the click. Hover and click again until the click lands.
+    await expect(async () => {
+      await icon.hover()
+      await popup.click({ timeout: 2000 })
+    }).toPass({ timeout: 15_000 })
     await expect(page.getByTestId('task-notes-input')).toBeFocused()
     await expect(page.getByTestId('task-menu-header')).toHaveCount(0)
   })

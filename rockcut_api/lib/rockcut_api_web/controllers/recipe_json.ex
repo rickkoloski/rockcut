@@ -15,7 +15,7 @@ defmodule RockcutApiWeb.RecipeJSON do
   alias RockcutApi.Recipes
   alias RockcutApi.Recipes.Version
 
-  def list_item(%{recipe: r, in_use: in_use, drafts: drafts, last_changed_at: at}) do
+  def list_item(%{recipe: r, in_use: in_use, drafts: drafts, last_changed_at: at} = item) do
     %{
       id: r.id,
       name: r.name,
@@ -23,6 +23,17 @@ defmodule RockcutApiWeb.RecipeJSON do
       position: r.position,
       brand: %{id: r.brand.id, name: r.brand.name},
       in_use: ref(in_use),
+      # D67 §4.2: the batch dialogs' Recipe picker (newest first, no drafts).
+      published:
+        Enum.map(
+          Map.get(item, :published, []),
+          &%{
+            id: &1.id,
+            label: Version.label(&1),
+            display_label: Version.display_label(&1),
+            target_yield_bbl: &1.target_yield_bbl && Decimal.to_float(&1.target_yield_bbl)
+          }
+        ),
       drafts: drafts,
       last_changed_at: at
     }
@@ -55,12 +66,17 @@ defmodule RockcutApiWeb.RecipeJSON do
           %{
             id: v.id,
             label: Version.label(v),
+            # D67 §9.2: "1.2 · Citra short".
+            name: v.name,
+            display_label: Version.display_label(v),
             major: v.major,
             minor: v.minor,
             published_at: v.published_at,
             published_by: person(v.published_by)
           }
         end),
+      # D67 §9.3: "1.2 deleted by …", newest first.
+      notes: Enum.map(r.notes, &%{id: &1.id, text: &1.text, inserted_at: &1.inserted_at}),
       inserted_at: r.inserted_at,
       updated_at: r.updated_at
     }
@@ -94,6 +110,7 @@ defmodule RockcutApiWeb.RecipeJSON do
       },
       status: v.status,
       label: Version.label(v),
+      display_label: Version.display_label(v),
       name: v.name,
       major: v.major,
       minor: v.minor,
@@ -243,7 +260,9 @@ defmodule RockcutApiWeb.RecipeJSON do
   end
 
   defp ref(nil), do: nil
-  defp ref(%Version{} = v), do: %{id: v.id, label: Version.label(v)}
+
+  defp ref(%Version{} = v),
+    do: %{id: v.id, label: Version.label(v), display_label: Version.display_label(v)}
 
   # Stop 7c (gap 28): a base in another recipe (a copy's) names that recipe.
   defp ref(nil, _recipe_id), do: nil

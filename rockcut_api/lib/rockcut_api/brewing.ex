@@ -224,7 +224,7 @@ defmodule RockcutApi.Brewing do
 
   @doc """
   Fill each ingredient's virtual `delete_blocked`: the refusal
-  `delete_ingredient/1` would give, or nil. Two queries.
+  `delete_ingredient/1` would give, or nil. Five queries (products, lots, and the recipe lines and salts: `Recipes.used_in/2`).
   """
   def put_ingredient_delete_blocked(ingredients) when is_list(ingredients) do
     ids = Enum.map(ingredients, & &1.id)
@@ -241,6 +241,9 @@ defmodule RockcutApi.Brewing do
     with_lots =
       used.(from(l in IngredientLot, where: l.ingredient_id in ^ids, select: l.ingredient_id))
 
+    # D67 QA fix: a hop or salt on a recipe (`ON DELETE RESTRICT`, D68) was a 500.
+    in_recipes = RockcutApi.Recipes.used_in(:ingredient_id, ids)
+
     Enum.map(ingredients, fn ing ->
       blocked =
         cond do
@@ -249,6 +252,9 @@ defmodule RockcutApi.Brewing do
 
           MapSet.member?(with_lots, ing.id) ->
             "#{ing.name} has lots; it can't be deleted"
+
+          recipes = in_recipes[ing.id] ->
+            RockcutApi.Recipes.used_in_sentence(recipes)
 
           true ->
             nil
@@ -396,20 +402,20 @@ defmodule RockcutApi.Brewing do
 
   @batch_preloads [
     :brand,
-    brew_turns: from(t in BrewTurn, order_by: t.turn_number)
+    brew_turns: from(t in BrewTurn, order_by: t.turn_number),
+    # D67 §4: the recipe it will brew (a part: its parent's).
+    recipe_version: :recipe,
+    split_parent: [recipe_version: :recipe]
   ]
 
   @doc """
-  The batches for the old Batches page and the Brewery Dashboard. Batches on
-  the production schedule (D47, with `batch_vessels`) aren't listed: those
-  pages are on their way out (lead decisions 2).
+  The batches for the old Batches page and the Brewery Dashboard: every
+  batch, newest first. D47 (lead decisions 2) left out the batches on the
+  production schedule; since D47 every batch is one, so the list was always
+  empty and Edit batch (6285) couldn't be reached by tapping (D67 QA gap 2).
   """
   def list_batches(params \\ %{}) do
     Batch
-    |> where(
-      [b],
-      b.id not in subquery(from(v in RockcutApi.Production.BatchVessel, select: v.batch_id))
-    )
     |> maybe_filter_by(:brand_id, params)
     |> maybe_filter_by(:status, params)
     |> order_by([b], desc: b.inserted_at)
@@ -430,11 +436,46 @@ defmodule RockcutApi.Brewing do
     |> preload_on_ok(@batch_preloads)
   end
 
-  def update_batch(%Batch{} = batch, attrs) do
-    batch
-    |> Batch.changeset(attrs)
-    |> Repo.update()
-    |> preload_on_ok(@batch_preloads)
+  @doc """
+  The old Edit Batch. D67 §4.2: `recipe_version_id`, `turns` and
+  `day_one_turns` go through `Production.BatchRecipe` (the Gantt's rules
+  and History lines, as `actor`), judged on the batch as it was (a batch
+  marked brewed in the same save is still planned for its recipe); a new
+  brand takes its default recipe unless one is named.
+  """
+  def update_batch(%Batch{} = batch, attrs, opts \\ []) do
+    attrs = Map.new(attrs, fn {k, v} -> {to_string(k), v} end)
+    recipe_attrs = Map.take(attrs, RockcutApi.Production.BatchRecipe.fields())
+
+    Repo.transaction(fn ->
+      # D67 QA gap 8: Edit Batch sends the version it opened; every save bumps it.
+      case RockcutApi.Production.Batches.check_version(batch.id, attrs["lock_version"]) do
+        :ok -> RockcutApi.Production.Batches.bump_versions!([batch.id])
+        {:error, reason} -> Repo.rollback(reason)
+      end
+
+      updated =
+        case batch |> Batch.changeset(Map.drop(attrs, Map.keys(recipe_attrs))) |> Repo.update() do
+          {:ok, b} -> b
+          {:error, cs} -> Repo.rollback(cs)
+        end
+
+      brand_changed = updated.brand_id != batch.brand_id
+
+      if brand_changed or recipe_attrs != %{} do
+        case RockcutApi.Production.Batches.set_recipe(
+               %{updated | status: batch.status},
+               recipe_attrs,
+               brand_changed: brand_changed,
+               actor: opts[:actor]
+             ) do
+          {:ok, _} -> :ok
+          {:error, reason} -> Repo.rollback(reason)
+        end
+      end
+
+      get_batch!(batch.id)
+    end)
   end
 
   @doc """

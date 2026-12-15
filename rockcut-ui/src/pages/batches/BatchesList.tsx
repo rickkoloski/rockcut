@@ -1,7 +1,8 @@
 import { useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box,
+  Button,
   FormControl,
   InputAdornment,
   InputLabel,
@@ -18,11 +19,11 @@ import { useApiQuery } from '../../hooks/useApiQuery';
 import PageHeader from '../../components/PageHeader';
 import StatusChip from '../../components/StatusChip';
 import BatchFormDialog from './BatchFormDialog';
-
-const STATUS_OPTIONS = ['planned', 'brewing', 'fermenting', 'conditioning', 'completed', 'dumped'];
+import { BATCH_STATUSES, filterBatches, parseBatchFilter } from '../../lib/batchFilter';
 
 const columns: GridColDef[] = [
-  { field: 'batch_number', headerName: 'Batch #', flex: 1 },
+  // D67 QA gap 2: "#40", "P3", "X1" or "#40.1" (a planned batch has no number yet).
+  { field: 'batch_number', headerName: 'Batch #', flex: 1, valueGetter: (_value: unknown, row: Batch) => row.label || row.batch_number || '' },
   {
     field: 'brand_name',
     headerName: 'Brand',
@@ -43,28 +44,38 @@ const columns: GridColDef[] = [
 
 export default function BatchesList() {
   const navigate = useNavigate();
-  const [statusFilter, setStatusFilter] = useState<string>('');
+  // D67 QA gap 13: the filter is in the URL (`?status=active`, `?status=completed`),
+  // so the Dashboard's cards open the list showing what they count, and Back works.
+  const [params, setParams] = useSearchParams();
+  const statusFilter = parseBatchFilter(params.get('status'));
+  const setStatusFilter = (value: string) =>
+    setParams(
+      (p) => {
+        if (value) p.set('status', value);
+        else p.delete('status');
+        return p;
+      },
+      { replace: true },
+    );
   const [formOpen, setFormOpen] = useState(false);
   const [search, setSearch] = useState('');
 
-  const { data: batches = [] } = useApiQuery<Batch[]>(
-    ['batches', { status: statusFilter }],
-    '/api/batches',
-    statusFilter ? { status: statusFilter } : undefined,
-  );
+  // Every batch, filtered here (the Dashboard's counts use the same rule).
+  const { data: batches = [] } = useApiQuery<Batch[]>(['batches'], '/api/batches');
 
   const filteredBatches = useMemo(() => {
-    if (!search) return batches;
+    const shown = filterBatches(batches, statusFilter);
+    if (!search) return shown;
     const term = search.toLowerCase();
-    return batches.filter((b) =>
-      [b.batch_number, b.brand?.name, b.status, b.actual_og, b.actual_fg, b.actual_abv, b.ferm_start_date]
+    return shown.filter((b) =>
+      [b.label, b.batch_number, b.brand?.name, b.status, b.actual_og, b.actual_fg, b.actual_abv, b.ferm_start_date]
         .filter(Boolean)
         .map(String)
         .join(' ')
         .toLowerCase()
         .includes(term),
     );
-  }, [batches, search]);
+  }, [batches, statusFilter, search]);
 
   return (
     <>
@@ -89,13 +100,20 @@ export default function BatchesList() {
             value={statusFilter}
             label="Status Filter"
             onChange={(e) => setStatusFilter(e.target.value)}
+            data-testid="batches-status-filter"
           >
             <MenuItem value="">All</MenuItem>
-            {STATUS_OPTIONS.map((s) => (
+            <MenuItem value="active">active (not completed or dumped)</MenuItem>
+            {BATCH_STATUSES.map((s) => (
               <MenuItem key={s} value={s}>{s}</MenuItem>
             ))}
           </Select>
         </FormControl>
+        {statusFilter && (
+          <Button size="small" onClick={() => setStatusFilter('')} data-testid="batches-show-all">
+            Show all batches
+          </Button>
+        )}
       </Box>
 
       <Paper sx={{ border: '1px solid', borderColor: 'divider' }}>

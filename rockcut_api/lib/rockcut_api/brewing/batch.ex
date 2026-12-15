@@ -40,10 +40,18 @@ defmodule RockcutApi.Brewing.Batch do
     # D49 §3.12b: pencilled in, not scheduled yet (only while planned; a
     # split's parts carry their parent's value).
     field :pencilled, :boolean, default: false
+    # D67 §4.1: the recipe version it will brew, its turns (1–3) and, brewed
+    # over two days, the turns on day 1 (nil: the default split). Set through
+    # `Production.BatchRecipe` only (never cast here); none on a split's part.
+    field :turns, :integer
+    field :day_one_turns, :integer
+    # D67 QA gap 8: the batch dialog's writes send it back (`Batches.check_version/2`).
+    field :lock_version, :integer, default: 1
 
     belongs_to :brand, RockcutApi.Brewing.Brand
     belongs_to :template, RockcutApi.Production.Template
     belongs_to :split_parent, RockcutApi.Brewing.Batch
+    belongs_to :recipe_version, RockcutApi.Recipes.Version
     has_many :vessels, RockcutApi.Production.BatchVessel
     has_many :steps, RockcutApi.Production.Step
     has_many :brew_turns, RockcutApi.Brewing.BrewTurn
@@ -58,11 +66,21 @@ defmodule RockcutApi.Brewing.Batch do
   def changeset(batch, attrs) do
     batch
     |> cast(attrs, [
-      :brand_id, :batch_number, :status,
-      :actual_og, :actual_fg, :actual_abv, :actual_volume,
-      :ferm_start_date, :ferm_end_date, :ferm_temp,
-      :package_date, :package_type,
-      :rating, :tasting_notes, :notes
+      :brand_id,
+      :batch_number,
+      :status,
+      :actual_og,
+      :actual_fg,
+      :actual_abv,
+      :actual_volume,
+      :ferm_start_date,
+      :ferm_end_date,
+      :ferm_temp,
+      :package_date,
+      :package_type,
+      :rating,
+      :tasting_notes,
+      :notes
     ])
     |> validate_required([:brand_id])
     |> validate_number_unless_planned()
@@ -78,10 +96,20 @@ defmodule RockcutApi.Brewing.Batch do
     |> RockcutApi.Changeset.validate_parents([:brand_id])
   end
 
-  # D47: only a planned batch may be without a number.
+  # D47: only a planned batch may be without a number. 6285 (D67 Stop 0): a
+  # split's part never has one of its own (it reads "#40.1"), whatever its status.
   defp validate_number_unless_planned(changeset) do
-    if get_field(changeset, :status) == "planned",
-      do: changeset,
-      else: validate_required(changeset, [:batch_number])
+    cond do
+      get_field(changeset, :split_parent_id) ->
+        changeset
+
+      get_field(changeset, :status) == "planned" ->
+        changeset
+
+      true ->
+        validate_required(changeset, [:batch_number],
+          message: "A brewed batch needs a batch number."
+        )
+    end
   end
 end

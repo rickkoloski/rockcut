@@ -26,6 +26,12 @@ defmodule RockcutApi.Production.Undo do
   stale when any of them changed since, not only the rows it changed, and
   what it puts back must pass `BatchChanges.no_tree_twice!/3` (`:same_tank`).
 
+  **A batch's recipe** (D67 §4.2) is columns on `batches`, put back like
+  the others; the History lines the write added (`batch_history`) are
+  removed with it. A batch's substitutions (`batch_substitutions`, Stop 5)
+  are tracked by batch the same way: Undo of Use a substitute removes it,
+  Undo of a Remove or of a recipe change that cleared them puts them back.
+
   **Linked tasks** (D49 §3.12): both end with `TaskLink.sync!/1` in the same
   transaction. Tasks aren't tracked; they follow the steps.
 
@@ -48,7 +54,9 @@ defmodule RockcutApi.Production.Undo do
   @ttl_seconds 120
 
   # Parents before children (inserts and updates); deletes go the other way.
-  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks)
+  # D67: a batch's History lines (`batch_history`) and substitutions
+  # (`batch_substitutions`, Stop 5) follow their batch.
+  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks batch_history batch_substitutions)
 
   @doc """
   Run `fun` (returning `{:ok, result}` or an error) as `user`, tracking the
@@ -67,6 +75,8 @@ defmodule RockcutApi.Production.Undo do
           entries = entries(before, after_)
           # D49 §3.12: the Brewery board's linked tasks follow, in this transaction.
           TaskLink.sync!(step_ids(Map.keys(before) ++ Map.keys(after_)))
+          # D67 QA gap 8: a dialog open on a batch this changed is stale now.
+          Batches.bump_versions!(entry_batches(entries, after_))
 
           {result,
            if(entries == [],
@@ -176,6 +186,9 @@ defmodule RockcutApi.Production.Undo do
 
       # D49: the linked tasks follow what was put back (they aren't tracked).
       TaskLink.sync!(step_ids(Enum.map(entries, &{&1["table"], &1["id"]})))
+
+      # D67 QA gap 8: Undo bumps the version (never puts an old one back).
+      Batches.bump_versions!(for(id <- entry_batches(entries, %{}), Repo.get(Batch, id), do: id))
 
       Repo.delete!(record)
 
@@ -294,6 +307,8 @@ defmodule RockcutApi.Production.Undo do
     [
       {"batches", select("batches", "id", batch_ids)},
       {"batch_vessels", select("batch_vessels", "batch_id", batch_ids)},
+      {"batch_history", select("batch_history", "batch_id", batch_ids)},
+      {"batch_substitutions", select("batch_substitutions", "batch_id", batch_ids)},
       {"production_steps", steps},
       {"production_step_links",
        select("production_step_links", "from_step_id", all_step_ids) ++
@@ -322,11 +337,21 @@ defmodule RockcutApi.Production.Undo do
   defp select(table, column, values) do
     values = Enum.uniq(values)
     marks = Enum.map_join(values, ", ", fn _ -> "?" end)
-    to_maps(Repo.query!("SELECT * FROM #{table} WHERE #{column} IN (#{marks})", values))
+
+    "SELECT * FROM #{table} WHERE #{column} IN (#{marks})"
+    |> Repo.query!(values)
+    |> to_maps()
+    |> Enum.map(&unversioned(table, &1))
   end
 
+  # D67 QA gap 8: a batch's `lock_version` isn't part of what Undo tracks or
+  # puts back (every write bumps it; a bump alone never makes an Undo stale).
+  defp unversioned("batches", row), do: Map.delete(row, "lock_version")
+  defp unversioned(_table, row), do: row
+
   defp row(table, id) do
-    case to_maps(Repo.query!("SELECT * FROM #{table} WHERE id = ?", [id])) do
+    case to_maps(Repo.query!("SELECT * FROM #{table} WHERE id = ?", [id]))
+         |> Enum.map(&unversioned(table, &1)) do
       [row] -> row
       [] -> nil
     end
@@ -452,6 +477,23 @@ defmodule RockcutApi.Production.Undo do
     |> Enum.map(&{&1["id"], hash(&1)})
     |> Enum.sort()
     |> digest()
+  end
+
+  # The batches an entry list touches: a batch row's id, or a row's batch_id
+  # (before or after the write).
+  defp entry_batches(entries, after_) do
+    entries
+    |> Enum.flat_map(fn e ->
+      if e["table"] == "batches" do
+        [e["id"]]
+      else
+        for row <- [e["before"], after_[{e["table"], e["id"]}]],
+            is_map(row),
+            is_integer(row["batch_id"]),
+            do: row["batch_id"]
+      end
+    end)
+    |> Enum.uniq()
   end
 
   defp entries(before, after_) do

@@ -5,7 +5,7 @@ defmodule RockcutApi.Recipes.Line do
   **product**; hop lines name an **ingredient + form** (a variety, never a
   maker or lot). `amount` is in the line's `unit`; `amount_text` is what
   was typed ("55 x 1.5", "8 oz"; Stop 2 parses it). `use` is one of the
-  section's (`uses/1`); `bittering` only on a Boil hop and at most one per
+  section's (`uses/1`); `bittering` only on a Boil or First Wort hop (D67) and at most one per
   version (the database checks both too); `auto` on a process aid whose
   amount is calculated (§5.10); `preferred_lot_id` is the lot preference
   (§14 A6): a planning preference, never stock held.
@@ -17,12 +17,15 @@ defmodule RockcutApi.Recipes.Line do
   @uses %{
     "grist" => ~w(mash),
     "sugar" => ~w(kettle flame_out whirlpool fermenter),
-    "hop_brew_day" => ~w(boil whirlpool hop_stand),
+    "hop_brew_day" => ~w(first_wort boil whirlpool hop_stand),
     "hop_dry" => [],
     "process_aid" => ~w(mash kettle whirlpool fermenter),
     "spice" => ~w(mash kettle flame_out whirlpool fermenter),
     "yeast" => ~w(pitch)
   }
+
+  # D67 §9.1: a First Wort hop can be the bittering hop too.
+  @bittering_uses ~w(boil first_wort)
 
   @sections ~w(grist sugar hop_brew_day hop_dry process_aid spice yeast)
   @hop_sections ~w(hop_brew_day hop_dry)
@@ -137,8 +140,13 @@ defmodule RockcutApi.Recipes.Line do
   defp validate_bittering(changeset) do
     if get_field(changeset, :bittering) and
          not (get_field(changeset, :section) == "hop_brew_day" and
-                get_field(changeset, :use) == "boil"),
-       do: add_error(changeset, :bittering, "Only a Boil hop can be the bittering hop"),
+                get_field(changeset, :use) in @bittering_uses),
+       do:
+         add_error(
+           changeset,
+           :bittering,
+           "Only a Boil or First Wort hop can be the bittering hop"
+         ),
        else: changeset
   end
 end

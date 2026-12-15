@@ -220,6 +220,13 @@ defmodule RockcutApiWeb.Router do
     # D65 (salts amendment): a Water Salts ingredient's ion values.
     put "/ingredients/:id/ions", IngredientController, :put_ions
     resources "/ingredient_lots", IngredientLotController, only: [:create, :update, :delete]
+    # D67 §8.2: Move stock between locations; the Locations list (owners and
+    # Brewery managers) and Ready to use (§8.3), people only.
+    post "/ingredient_lots/:id/move", IngredientLotController, :move
+    post "/stock_locations", StockLocationController, :create
+    put "/stock_locations/order", StockLocationController, :order
+    patch "/stock_locations/:id", StockLocationController, :update
+    put "/location_readiness", LocationReadinessController, :update
     # D63 §4.2: which hop lot is used next.
     put "/hop_use_lists/order", HopUseListController, :order
 
@@ -230,6 +237,10 @@ defmodule RockcutApiWeb.Router do
       only: [:create, :update, :delete]
 
     post "/ingredient_products/:id/count", IngredientProductController, :count
+    # D67 §6.3: a grain product's substitutes (owners and Brewery managers).
+    put "/ingredient_products/:id/substitutes", IngredientProductController, :substitutes
+    # D67 §6.2 item 1: Add to an order, where a shortage goes (people only, L8).
+    get "/ingredient_reorder/target", IngredientReorderController, :target
     resources "/supplier_offers", SupplierOfferController, only: [:create, :update, :delete]
     post "/supplier_offers/:id/prices", SupplierOfferController, :create_price
     resources "/inventory_movements", InventoryMovementController, only: [:create]
@@ -270,6 +281,9 @@ defmodule RockcutApiWeb.Router do
     patch "/recipes/:id", RecipeController, :update
     patch "/recipe_versions/:id", RecipeVersionController, :update
     delete "/recipe_versions/:id", RecipeVersionController, :delete
+    # D67 §9.2–9.3: rename any version; delete a published one no batch uses.
+    put "/recipe_versions/:id/name", RecipeVersionController, :rename
+    delete "/recipe_versions/:id/published", RecipeVersionController, :delete_published
     post "/recipe_versions/:id/drafts", RecipeVersionController, :draft
     post "/recipe_versions/:id/publish", RecipeVersionController, :publish
     post "/recipe_versions/:id/lines", RecipeVersionController, :create_line
@@ -434,6 +448,14 @@ defmodule RockcutApiWeb.Router do
     get "/schedule", ProductionScheduleController, :show
     post "/batches", ProductionScheduleController, :create_batch
     patch "/batches/:id", ProductionScheduleController, :update_batch
+    # D67: a batch's History lines (recipe, turns, Publish → Move).
+    get "/batches/:id/history", ProductionScheduleController, :batch_history
+    # D67 §5.3: a batch's Need tab.
+    get "/batches/:id/need", ProductionScheduleController, :batch_need
+    # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
+    post "/batches/:id/substitutions", ProductionScheduleController, :use_substitute
+    delete "/batches/:id/substitutions/:line_id", ProductionScheduleController, :remove_substitute
+    get "/batches/:id/cover_day", ProductionScheduleController, :cover_day
     delete "/batches/:id", ProductionScheduleController, :delete_batch
     post "/batches/:id/shift", ProductionScheduleController, :shift_batch
     post "/batches/:id/schedule", ProductionScheduleController, :schedule_batch
@@ -486,6 +508,9 @@ defmodule RockcutApiWeb.Router do
     get "/recipes/:id", RecipeController, :show
     get "/recipe_versions/:id", RecipeVersionController, :show
     get "/recipe_versions/:id/brew_log", RecipeVersionController, :brew_log
+    # D67 §4.3: Publish → Move batches, a schedule write (the brewhouse
+    # device with a staff code, `StaffCodeActing` on `:production`).
+    post "/recipe_versions/:id/move_batches", RecipeVersionController, :move_batches
     get "/brand_categories", BrandCategoryController, :index
 
     # D68 Stop 0b (Matt): the brewhouse device sees the Ingredient Library,
@@ -499,6 +524,9 @@ defmodule RockcutApiWeb.Router do
     get "/ingredients/:id/ions", IngredientController, :ions
     get "/ingredient_lots", IngredientLotController, :index
     get "/ingredient_lots/:id", IngredientLotController, :show
+    # D67 §8: the Locations list and Ready to use, view only for the device.
+    get "/stock_locations", StockLocationController, :index
+    get "/location_readiness", LocationReadinessController, :show
     get "/hop_use_lists", HopUseListController, :index
     get "/parties", PartyController, :index
     get "/parties/:id", PartyController, :show

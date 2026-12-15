@@ -1,0 +1,111 @@
+import { useState } from 'react'
+import { Box, Button, Collapse, Typography } from '@mui/material'
+import { ExpandLess, ExpandMore } from '@mui/icons-material'
+import { useApiQuery } from '../../../hooks/useApiQuery'
+import { prodPath, type SchedBatch } from '../../../lib/production'
+import { formatDayHeading, formatTime } from '../../../lib/datetime'
+import RecipeFields, { RecipeReadOnly } from './RecipeFields'
+import { choiceOf, recipePayload, type RecipeChoice } from './recipeChoice'
+import { currentVersionOf } from '../../../lib/batchRecipe'
+import { useFlows } from './flowsContext'
+
+const same = (a: RecipeChoice, b: RecipeChoice) => a.versionId === b.versionId && a.turns === b.turns && a.dayOne === b.dayOne
+
+/**
+ * D67 §4.2: the batch dialog's Recipe, Turns and turns by day, saved with
+ * Save (the volume-mismatch sentence shows first; Save is never refused).
+ * A split's part shows its parent's recipe and its share; a brewed batch's
+ * is read-only. Keyed by the batch's saved values: a change from the
+ * server (a brand change, Undo) starts it afresh.
+ */
+export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (call: () => Promise<{ ok: boolean; error?: string }>) => Promise<boolean> }) {
+  const flows = useFlows()
+  const saved = choiceOf(batch)
+  const [choice, setChoice] = useState<RecipeChoice | null>(saved)
+  // QA gap 9: one PATCH on a double tap (slow network).
+  const [saving, setSaving] = useState(false)
+
+  if (!batch.recipe_editable) return <RecipeReadOnly batch={batch} testId="batch" />
+
+  const changed = choice != null && !same(choice, saved)
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid="batch-recipe-section">
+      <RecipeFields brandId={batch.brand_id} volume={batch.volume_bbl} twoDays={batch.brew_two_days} value={choice} onChange={setChoice} testId="batch" size="small" current={currentVersionOf(batch)} />
+      <Box sx={{ display: 'flex', gap: 1 }}>
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={!changed || saving}
+          onClick={async () => {
+            if (saving) return
+            setSaving(true)
+            try {
+              await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { ...recipePayload(choice!, batch.brew_two_days), lock_version: batch.lock_version }), `${batch.label}: recipe saved.`))
+            } finally {
+              setSaving(false)
+            }
+          }}
+          data-testid="batch-recipe-save"
+        >
+          Save recipe
+        </Button>
+        {changed && (
+          <Button size="small" onClick={() => setChoice(saved)} data-testid="batch-recipe-reset">
+            Undo changes
+          </Button>
+        )}
+      </Box>
+    </Box>
+  )
+}
+
+interface HistoryLine {
+  id: number
+  text: string
+  at: string
+  by: string | null
+  on_device: string | null
+}
+
+/** D67: the batch's History (recipe, turns, Publish → Move), newest first, read-only. */
+export function BatchHistory({ batch }: { batch: SchedBatch }) {
+  const [open, setOpen] = useState(false)
+  // Keyed by what writes lines, so a change (or its Undo) reads it again.
+  const q = useApiQuery<HistoryLine[]>(
+    ['production', 'batch-history', batch.id, batch.brand_id, batch.recipe_version_id, batch.turns, batch.day_one_turns],
+    prodPath('batches', batch.id, 'history'),
+    undefined,
+    { enabled: open },
+  )
+  const lines = q.data ?? []
+
+  return (
+    <Box data-testid="batch-history">
+      <Button size="small" onClick={() => setOpen((o) => !o)} endIcon={open ? <ExpandLess /> : <ExpandMore />} data-testid="batch-history-toggle">
+        History
+      </Button>
+      <Collapse in={open}>
+        {/* QA gap 9: loading, not "No changes recorded yet", until it has loaded. */}
+        {q.data === undefined ? (
+          <Typography variant="body2" color="text.secondary" sx={{ pl: 1 }} data-testid="batch-history-loading">
+            {q.isError ? "Couldn't load the History. Close it and open it again." : 'Loading…'}
+          </Typography>
+        ) : lines.length === 0 ? (
+          <Typography variant="body2" color="text.secondary" sx={{ pl: 1 }} data-testid="batch-history-empty">
+            No changes recorded yet.
+          </Typography>
+        ) : (
+          lines.map((l) => (
+            <Typography key={l.id} variant="body2" sx={{ pl: 1, py: 0.25, overflowWrap: 'anywhere' }} data-testid="batch-history-line">
+              {l.text}
+              <Typography component="span" variant="caption" color="text.secondary">
+                {' · '}
+                {[l.by, l.on_device && `on ${l.on_device}`, `${formatDayHeading(l.at)} ${formatTime(l.at)}`].filter(Boolean).join(' · ')}
+              </Typography>
+            </Typography>
+          ))
+        )}
+      </Collapse>
+    </Box>
+  )
+}

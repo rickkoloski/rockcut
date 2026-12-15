@@ -502,7 +502,12 @@ defmodule RockcutApiWeb.RecipesApiTest do
       whirl = Repo.get_by!(Line, version_id: id, section: "hop_brew_day", use: "whirlpool")
       magnum = Repo.get_by!(Line, version_id: id, section: "hop_brew_day", use: "boil")
 
-      assert {422, %{"errors" => %{"bittering" => ["Only a Boil hop can be the bittering hop"]}}} =
+      assert {422,
+              %{
+                "errors" => %{
+                  "bittering" => ["Only a Boil or First Wort hop can be the bittering hop"]
+                }
+              }} =
                write(c.p["brewer1"], :patch, "#{path}/#{whirl.id}", id, %{"bittering" => true})
 
       assert {422, %{"errors" => %{"bittering" => ["Only one hop can be the bittering hop"]}}} =
@@ -548,7 +553,12 @@ defmodule RockcutApiWeb.RecipesApiTest do
                write(c.p["brewer1"], :patch, "#{path}/#{second["id"]}", id, %{"bittering" => true})
 
       # Not a Boil hop: refused, and the old mark stays (the clear rolls back).
-      assert {422, %{"errors" => %{"bittering" => ["Only a Boil hop can be the bittering hop"]}}} =
+      assert {422,
+              %{
+                "errors" => %{
+                  "bittering" => ["Only a Boil or First Wort hop can be the bittering hop"]
+                }
+              }} =
                write(c.p["brewer1"], :patch, "#{path}/#{whirl.id}", id, %{
                  "bittering" => true,
                  "move_bittering" => true
@@ -734,7 +744,8 @@ defmodule RockcutApiWeb.RecipesApiTest do
       {201, %{"data" => try}} =
         req(c.p["brewer1"], :post, "/api/recipe_versions/#{from}/drafts", %{name: "Try 152 °F"})
 
-      assert {422, %{"errors" => %{"name" => ["This recipe already has a draft with that name"]}}} =
+      assert {422,
+              %{"errors" => %{"name" => ["This recipe already has a version with that name"]}}} =
                req(c.p["brewer1"], :post, "/api/recipe_versions/#{from}/drafts", %{
                  name: "citra SHORT"
                })
@@ -750,7 +761,8 @@ defmodule RockcutApiWeb.RecipesApiTest do
           }
         )
 
-      assert one_one["label"] == "1.1" and one_one["name"] == nil
+      # D67 §9.2: a published version keeps its name.
+      assert one_one["label"] == "1.1" and one_one["name"] == "Citra short"
 
       try = version(c.p["brewer1"], try["id"])
       assert try["based_on"]["label"] == "1.0"

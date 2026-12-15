@@ -93,7 +93,7 @@ test('S4: a double-click on Receive receives once (D61)', async ({ page }) => {
   await page.goto(`/ingredients/orders/${order.id}`)
   const posts = countPosts(page, `/api/purchase_orders/${order.id}/receive`)
   const d = await openDialog(page, page.getByTestId('order-receive'), 'receive-dialog')
-  await expect(d.getByTestId('receive-line-0-row-0').getByRole('combobox')).toContainText('Lot ')
+  await expect(d.getByTestId('receive-line-0-row-0').getByRole('combobox', { name: /^Goes to/ })).toContainText('Lot ')
   const fast = await slow(page)
   const save = d.getByRole('button', { name: 'Receive' })
   await save.dblclick()

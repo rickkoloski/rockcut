@@ -29,6 +29,8 @@ defmodule RockcutApi.Application do
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: RockcutApi.Supervisor]
+    # D67 Stop 0: the schedule read's timing (on in dev and DEV only).
+    RockcutApi.Production.ReadTiming.attach()
     Supervisor.start_link(children, opts)
   end
 

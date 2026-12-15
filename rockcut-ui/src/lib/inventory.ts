@@ -14,6 +14,7 @@ export const KIND_LABELS: Record<MovementKind, string> = {
   traded_in: 'Traded in',
   loaned_in: 'Loaned in',
   count: 'Count adjustment',
+  moved: 'Moved',
 }
 
 /** A movement's kind as the history shows it: a count that matched on-hand (0) is "Counted, no change" (gap 11). */
@@ -141,7 +142,7 @@ export const recipeLotChoices = <T extends Pick<IngredientLot, 'id' | 'status'>>
 export const ORDER_KEYS: unknown[][] = [['purchase_orders'], ['purchase_order'], ['parties'], ['ingredient_reorder'], ['contracts'], ['contract_shortfall'], ['ingredient_totals']]
 
 /** Query keys every inventory or catalog write refreshes. */
-export const GRAIN_KEYS: unknown[][] = [['ingredient_products'], ['ingredient_product'], ['ingredient_lots'], ['inventory_movements'], ['ingredients'], ['ingredient'], ['ingredient_reorder'], ['ingredient_totals'], ['hop_use_lists']]
+export const GRAIN_KEYS: unknown[][] = [['ingredient_products'], ['ingredient_product'], ['ingredient_lots'], ['inventory_movements'], ['ingredients'], ['ingredient'], ['ingredient_reorder'], ['ingredient_totals'], ['hop_use_lists'], ['stock_locations'], ['location_readiness']]
 
 /**
  * D62 lead decisions 4: refetch GRAIN_KEYS after a 409 and resolve once the

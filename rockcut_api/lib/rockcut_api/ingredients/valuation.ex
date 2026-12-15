@@ -95,6 +95,28 @@ defmodule RockcutApi.Ingredients.Valuation do
     |> Enum.reduce(%{}, fn {id, q}, acc -> Map.update(acc, id, q, &Decimal.add(&1, q)) end)
   end
 
+  @doc "D67: `%{lot_id => %{location_id => on_hand}}` as of `date`."
+  def on_hand_as_of_by_location(lot_ids, %Date{} = date) do
+    from(m in Movement,
+      where: m.lot_id in ^lot_ids and m.occurred_on <= ^date,
+      select: {m.lot_id, m.location_id, m.quantity}
+    )
+    |> Repo.all()
+    |> Enum.reduce(%{}, fn {lot, loc, q}, acc ->
+      Map.update(acc, lot, %{loc => q}, &Map.update(&1, loc, q, fn s -> Decimal.add(s, q) end))
+    end)
+  end
+
+  defp row_locations(lots, at, locations) do
+    lots
+    |> Enum.map(&Map.get(at, &1.id, %{}))
+    |> RockcutApi.Ingredients.Locations.add()
+    |> RockcutApi.Ingredients.Locations.rows(locations)
+    |> Enum.map(
+      &%{location_id: &1.location_id, name: &1.name, quantity: Decimal.round(&1.on_hand, 2)}
+    )
+  end
+
   @doc "Each lot's unit cost as of `date`: its latest costed receipt on or before it (A4)."
   def costs_as_of(lot_ids, %Date{} = date) do
     from(m in Movement,
@@ -168,18 +190,53 @@ defmodule RockcutApi.Ingredients.Valuation do
         |> Repo.all()
         |> Map.new(&{&1.id, &1})
 
+      # D67 §8.2: each row's quantity per location as of the date too.
+      at = on_hand_as_of_by_location(Enum.map(stocked, & &1.id), as_of)
+      all_locations = RockcutApi.Ingredients.Locations.list()
+
       rows =
         stocked
         |> Enum.group_by(& &1.product_id)
-        |> Enum.map(fn {product_id, lots} -> row(products[product_id], lots, values) end)
+        |> Enum.map(fn {product_id, lots} ->
+          products[product_id]
+          |> row(lots, values)
+          |> Map.put(:by_location, row_locations(lots, at, all_locations))
+        end)
         |> Enum.sort_by(&{&1.ingredient, &1.manufacturer, &1.display_name})
+
+      held = rows |> Enum.flat_map(& &1.by_location) |> MapSet.new(& &1.location_id)
+      locations = Enum.filter(all_locations, &(&1.active or MapSet.member?(held, &1.id)))
 
       {:ok,
        %{
          as_of: as_of,
+         # D67: the locations as columns (active, or holding stock that day), by position.
+         locations: Enum.map(locations, &%{id: &1.id, name: &1.name}),
          rows: rows,
          total: %{
            by_unit: by_unit(rows),
+           by_location:
+             Enum.map(locations, fn l ->
+               at_l =
+                 Enum.map(rows, fn r ->
+                   q =
+                     Enum.find_value(r.by_location, Decimal.new(0), fn x ->
+                       x.location_id == l.id && x.quantity
+                     end)
+
+                   %{r | quantity: q, expired: Decimal.new(0)}
+                 end)
+
+               %{
+                 location_id: l.id,
+                 name: l.name,
+                 by_unit:
+                   at_l
+                   |> Enum.reject(&Decimal.eq?(&1.quantity, 0))
+                   |> by_unit()
+                   |> Enum.map(&Map.delete(&1, :expired))
+               }
+             end),
            value: Decimal.round(sum(rows, :value), 2)
          }
        }}

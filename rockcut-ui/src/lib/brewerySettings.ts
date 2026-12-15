@@ -71,6 +71,8 @@ export const SETTING_GROUPS: { title: string; testId: string; fields: SettingFie
       { key: 'ibu_equation', label: 'IBU equation', equation: true },
       { key: 'ibu_tolerance', label: 'IBU tolerance', unit: 'IBU', min: 0, max: 20, decimals: 2 },
       { key: 'pellet_factor', label: 'Pellet factor (T90, Cryo)', min: 1, max: 1.5, decimals: 2 },
+      // D67 §9.1: beside the pellet factor.
+      { key: 'first_wort_factor', label: 'First Wort factor', min: 1, max: 1.5, decimals: 2 },
       { key: 'hop_stand_temp_f', label: 'Hop stand temperature', unit: '°F', min: 100, max: 212, decimals: 1 },
       minutes('hop_stand_cooling_min', 'Hop stand cooling'),
       minutes('hop_stand_whirl_min', 'Hop stand whirl'),

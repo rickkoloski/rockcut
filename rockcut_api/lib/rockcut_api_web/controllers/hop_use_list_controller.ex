@@ -8,14 +8,24 @@ defmodule RockcutApiWeb.HopUseListController do
 
   alias RockcutApi.Authz
   alias RockcutApi.Ingredients.UseOrder
-  import RockcutApiWeb.JSONHelpers, only: [hop_use_list: 1]
+  import RockcutApiWeb.JSONHelpers, only: [hop_use_list: 1, hop_use_list: 2]
 
   action_fallback RockcutApiWeb.FallbackController
 
   def index(conn, params) do
     with :ok <- allow(conn, :read),
          {:ok, id} <- ingredient_id(params["ingredient_id"]) do
-      json(conn, %{data: Enum.map(UseOrder.list(id), &hop_use_list/1)})
+      lists = UseOrder.list(id)
+      # D67 §5.3: each form's planned need (one computation for the request).
+      need = if lists == [], do: nil, else: RockcutApi.Planning.need()
+
+      json(conn, %{
+        data:
+          Enum.map(
+            lists,
+            &hop_use_list(&1, need && RockcutApi.Planning.for_hop(need, id, &1.form))
+          )
+      })
     end
   end
 

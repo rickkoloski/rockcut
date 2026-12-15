@@ -11,7 +11,7 @@ import { httpStatus } from '../../lib/notFound'
 import parseApiError from '../../lib/parseApiError'
 import { PRICE_DECIMALS, packPlural, packSizeText, parseDecimal } from '../../lib/brewingUnits'
 import { FUTURE_DATE, ORDER_KEYS } from '../../lib/inventory'
-import { emptyOrderPack, offerPackText, orderLineWords, parsePacks, runningTotal, sharedPackName, targetProgress } from '../../lib/purchasing'
+import { emptyOrderPack, offerPackText, orderLineWords, parsePacks, priceHelp, runningTotal, sharedPackName, startLines, targetProgress, type OrderLineDraft } from '../../lib/purchasing'
 import { WRAP_ITEM, WRAP_SELECT, pickerName, unitLabel } from '../../lib/ingredientFeatures'
 import { coloradoToday } from '../../lib/tasks'
 import type { IngredientProduct, Party, PurchaseOrder, SupplierOffer } from '../../lib/types'
@@ -26,6 +26,12 @@ interface OrderDialogProps {
   initial?: { supplierId: number; lines: { offerId: number; packs: number; price: string | null }[] }
   /** Added to the title ("1 of 2" when To order starts several). */
   titleNote?: string
+  /**
+   * D67 Stop 5 (a shortage flag's Add to an order): a line added to `order`'s
+   * (packs added to a line already on that offer), or the one line of a new
+   * order with `initial`.
+   */
+  addLine?: { offerId: number; packs: number; price: string | null }
 }
 
 /**
@@ -41,13 +47,7 @@ export default function OrderDialog({ open, ...props }: OrderDialogProps) {
   return open ? <OrderForm {...props} /> : null
 }
 
-interface Line {
-  key: number
-  id?: number
-  offerId: number | ''
-  packs: string
-  price: string
-}
+type Line = OrderLineDraft
 
 const wholePacks = (packName: string | null | undefined) => `Whole ${packPlural(packName)}, 1 or more`
 
@@ -55,20 +55,15 @@ const wholePacks = (packName: string | null | undefined) => `Whole ${packPlural(
 let lineKeys = 0
 const newLine = (): Line => ({ key: lineKeys++, offerId: '', packs: '', price: '' })
 
-function OrderForm({ onClose, order, onSaved, initial, titleNote }: Omit<OrderDialogProps, 'open'>) {
+
+function OrderForm({ onClose, order, onSaved, initial, titleNote, addLine }: Omit<OrderDialogProps, 'open'>) {
   const [supplierId, setSupplierId] = useState<number | ''>(order?.supplier_party_id ?? initial?.supplierId ?? '')
   const [orderedOn, setOrderedOn] = useState(order?.ordered_on ?? coloradoToday())
   const [expectedOn, setExpectedOn] = useState(order?.expected_on ?? '')
   const [reference, setReference] = useState(order?.reference ?? '')
   const [offContract, setOffContract] = useState(order?.off_contract ?? false)
   const [notes, setNotes] = useState(order?.notes ?? '')
-  const [lines, setLines] = useState<Line[]>(() =>
-    order
-      ? order.lines.map((l) => ({ key: lineKeys++, id: l.id, offerId: l.offer_id, packs: String(l.packs_ordered), price: String(Number(l.price_per_pack)) }))
-      : initial
-        ? initial.lines.map((l) => ({ key: lineKeys++, offerId: l.offerId, packs: String(l.packs), price: l.price != null ? String(Number(l.price)) : '' }))
-        : [newLine()],
-  )
+  const [lines, setLines] = useState<Line[]>(() => startLines(order, initial, addLine, () => lineKeys++))
   const [error, setError] = useState<string | null>(null)
   // Lead decisions 2 (gap 1): the version this dialog opened, kept if the page
   // refetches under it, so a save over someone else's change stays refused.
@@ -261,7 +256,7 @@ function OrderForm({ onClose, order, onSaved, initial, titleNote }: Omit<OrderDi
               size="small"
               value={l.price}
               onChange={(t) => setLine(l.key, { price: t })}
-              helperText={offer && !offer.current_price ? 'No current price' : undefined}
+              helperText={priceHelp(offer, l.price)}
               sx={{ flex: 1 }}
               slotProps={{ htmlInput: { 'data-testid': `order-line-${i}-price` } }}
             />

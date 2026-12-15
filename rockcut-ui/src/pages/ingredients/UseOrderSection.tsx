@@ -12,10 +12,12 @@ import { useQuantityDisplay } from '../../hooks/useQuantityDisplay'
 import { formatFeature, formatQuantity, type QuantityDisplay } from '../../lib/brewingUnits'
 import { toggleLabels } from '../../lib/ingredientFeatures'
 import { inUseId, reorderError, splitUsedUp } from '../../lib/inventory'
+import { byLocationText } from '../../lib/locations'
 import parseApiError from '../../lib/parseApiError'
 import { saveQueue } from '../../lib/saveQueue'
 import type { ApiResponse, HopUseList, HopUseLot } from '../../lib/types'
 import OrderedList from '../production/OrderedList'
+import PlannedNeedButton from './PlannedNeedButton'
 
 /** D68 Stop 0: the hop page's anchor for the product page's Use order button. */
 const USE_ORDER_ANCHOR = 'use-order'
@@ -92,7 +94,8 @@ function UseList({ ingredientId, list, readOnly }: { ingredientId: number; list:
       async (lotIds, version) => {
         const { data } = await api.put<ApiResponse<HopUseList>>('/api/hop_use_lists/order', { ingredient_id: ingredientId, form, lot_ids: lotIds, version })
         // Only this form's list: the other's may be saving.
-        qc.setQueryData<HopUseList[]>(['hop_use_lists', ingredientId], (lists) => lists?.map((l) => (l.form === form ? data.data : l)))
+        // D67: the write's answer has no planned need; keep the list's.
+        qc.setQueryData<HopUseList[]>(['hop_use_lists', ingredientId], (lists) => lists?.map((l) => (l.form === form ? { ...data.data, planned_need: l.planned_need } : l)))
         return data.data
       },
       () => {
@@ -115,6 +118,8 @@ function UseList({ ingredientId, list, readOnly }: { ingredientId: number; list:
       <Typography variant="subtitle1" sx={{ mb: 0.75 }}>
         {form ?? 'No form'}
       </Typography>
+      {/* D67 §5.3: this variety + form's planned need, opening the batches. */}
+      <PlannedNeedButton need={list.planned_need} title={form ?? 'this hop'} testId={`${testId}-planned-need`} />
       <OrderedList
         items={items}
         onReorder={reorder}
@@ -176,6 +181,12 @@ function LotRow({ lot, place, inUse, mode }: { lot: HopUseLot; place: number | n
           {inUse && <Chip size="small" color="primary" label="In use" data-testid={`use-order-in-use-${lot.id}`} />}
           {lot.status === 'expired' && <StatusChip status="expired" domain="lot" />}
         </Box>
+        {/* D67 §8.2: where the lot is. */}
+        {(lot.on_hand_by_location ?? []).length > 0 && (
+          <Typography variant="caption" color="text.secondary" component="div" data-testid={`use-order-locations-${lot.id}`}>
+            {byLocationText(lot, { name: lot.pack_name, size: lot.pack_size }, lot.unit ?? 'lb', mode)}
+          </Typography>
+        )}
       </Box>
     </Box>
   )

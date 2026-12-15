@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { cleanupIngredients, makeProduct } from '../ingredients/helpers'
-import { A, B, apiAs, choose, openRecipe, openRecipes, recipeId, retire, row, saved, tempCopy, tempTag, typeAmount } from './helpers'
+import { A, B, apiAs, choose, openRecipe, openRecipes, openRename, recipeId, retire, row, saved, tempCopy, tempTag, typeAmount } from './helpers'
 
 // D68 Stop 7: the local QA's gaps (docs/current_work/stepwise_results/
 // d68_local_qa_report.md), one test per UI gap, "S7 gap n". Every screen is
@@ -363,9 +363,9 @@ test.describe('versions', () => {
     await expect(label(page)).toHaveText('Version 1.0')
   }
 
-  test('S7 gap 9: a draft is renamed in place; a duplicate is refused with the sentence; a published version has no rename', async ({ page }) => {
+  test('S7 gap 9: a draft is renamed in place; a duplicate is refused with the sentence; a published version offers Rename (D67)', async ({ page }) => {
     await copy(page, A, 'S7 g9 rename')
-    await page.getByTestId('recipe-rename').click()
+    await openRename(page)
     await page.getByTestId('recipe-rename-name').fill('S7 renamed')
     await page.getByTestId('recipe-rename-save').click()
     await expect(page.getByTestId('recipe-rename-bar')).toHaveCount(0)
@@ -375,23 +375,25 @@ test.describe('versions', () => {
     await page.keyboard.press('Escape')
 
     await newDraft(page, 'S7 other')
-    await page.getByTestId('recipe-rename').click()
+    await openRename(page)
     await page.getByTestId('recipe-rename-name').fill('s7 RENAMED')
     await page.getByTestId('recipe-rename-save').click()
-    await expect(page.getByTestId('recipe-bar-error')).toHaveText('This recipe already has a draft with that name')
+    await expect(page.getByTestId('recipe-bar-error')).toHaveText('This recipe already has a version with that name')
     await expect(page.getByTestId('recipe-save-state')).not.toContainText('Not saved')
     await page.getByTestId('recipe-bar-cancel').click()
 
-    // A published version (A's 1.0) has no rename.
+    // D67 §9.2: a published version (A's 1.0) can be renamed too, from the version menu.
     await openRecipe(page, A)
     await expect(label(page)).toHaveText('Version 1.0')
-    await expect(page.getByTestId('recipe-rename')).toHaveCount(0)
+    await page.getByTestId('recipe-version-menu').click()
+    await expect(page.getByTestId('recipe-rename')).toBeVisible()
+    await page.keyboard.press('Escape')
   })
 
   test('S7b gap 22: the Rename bar opens with the name selected; Enter saves; Esc cancels', async ({ page }) => {
     await copy(page, A, 'S7b g22 rename')
     const before = (await label(page).textContent())!
-    await page.getByTestId('recipe-rename').click()
+    await openRename(page)
     const name = page.getByTestId('recipe-rename-name')
     await expect(name).toBeFocused()
     const selected = await name.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd, el.value.length])
@@ -407,7 +409,7 @@ test.describe('versions', () => {
 
     // Esc cancels: nothing is sent and the name stays.
     const sent = countWrites(page, /\/api\/recipe_versions\/\d+$/)
-    await page.getByTestId('recipe-rename').click()
+    await openRename(page)
     await expect(name).toBeFocused()
     await page.keyboard.type('S7b not kept')
     await page.keyboard.press('Escape')
@@ -429,7 +431,8 @@ test.describe('versions', () => {
     await expect(label(page)).toHaveText(`S7c second · based on "Draft 1" (from "${A}" 1.0)`)
     await page.getByTestId('recipe-publish').click()
     await page.getByTestId('recipe-publish-minor').click()
-    await expect(label(page)).toHaveText('Version 1.0')
+    // D67 §9.2: the published version keeps the draft's name.
+    await expect(label(page)).toHaveText('Version 1.0 · S7c second')
 
     await openVersion(page, /^Draft 1/)
     await expect(label(page)).toHaveText(`Draft 1 · based on "${A}" 1.0`)

@@ -10,6 +10,8 @@ defmodule RockcutApi.BrewerySettings.Settings do
 
   `@numbers`: each number's name in refusals, limits (inclusive), unit and
   decimal places. `@equations`: the IBU equations.
+
+  D67 §9.1: the First Wort factor (1.10, 1.00–1.50, 2 places).
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -25,6 +27,7 @@ defmodule RockcutApi.BrewerySettings.Settings do
     boil_temp_f: {"Boil temperature", "180", "212", "°F", 1},
     ibu_tolerance: {"IBU tolerance", "0", "20", "IBU", 2},
     pellet_factor: {"Pellet factor", "1", "1.5", nil, 2},
+    first_wort_factor: {"First Wort factor", "1", "1.5", nil, 2},
     hop_stand_temp_f: {"Hop stand temperature", "100", "212", "°F", 1},
     hop_stand_cooling_min: {"Hop stand cooling", "0", "120", "minutes", 0},
     hop_stand_whirl_min: {"Hop stand whirl", "0", "120", "minutes", 0},
@@ -56,6 +59,7 @@ defmodule RockcutApi.BrewerySettings.Settings do
     boil_temp_f: "202",
     ibu_tolerance: "2.0",
     pellet_factor: "1.1",
+    first_wort_factor: "1.1",
     hop_stand_temp_f: "170",
     hop_stand_cooling_min: "15",
     hop_stand_whirl_min: "20",

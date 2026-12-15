@@ -32,6 +32,7 @@ defmodule RockcutApi.Recipes.Samples do
       boil_temp_f: 202,
       evaporation_bbl_per_hr: 0.23,
       pellet_factor: 1.1,
+      first_wort_factor: 1.1,
       ibu_equation: "modified_tinseth",
       ibu_tolerance: 2.0,
       hop_stand_temp_f: 170,
@@ -454,6 +455,7 @@ defmodule RockcutApi.Recipes.Samples do
 
         Repo.insert!(%RockcutApi.Ingredients.Movement{
           lot_id: lot.id,
+          location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
           kind: "opening",
           quantity: Decimal.new(quantity),
           occurred_on: today,

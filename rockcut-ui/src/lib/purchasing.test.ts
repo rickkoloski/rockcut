@@ -128,13 +128,19 @@ describe('contract price changes (decision 23, A2, decision 40)', () => {
 
 describe('to order with a chosen offer (§3.5)', () => {
   it('⌈minimum − on hand − on order⌉, never below 0', () => {
-    expect(toOrder(3, 110, 55, 0)).toEqual({ onHandPacks: 2, onOrderPacks: 0, toOrder: 1 })
-    expect(toOrder(3, 110, 50, 0)).toEqual({ onHandPacks: 2.2, onOrderPacks: 0, toOrder: 1 })
-    expect(toOrder(3, 110, 55, 4 * 55)).toEqual({ onHandPacks: 2, onOrderPacks: 4, toOrder: 0 })
+    expect(toOrder(3, 110, 55, 0)).toEqual({ onHandPacks: 2, onOrderPacks: 0, needPacks: 0, toOrder: 1 })
+    expect(toOrder(3, 110, 50, 0)).toEqual({ onHandPacks: 2.2, onOrderPacks: 0, needPacks: 0, toOrder: 1 })
+    expect(toOrder(3, 110, 55, 4 * 55)).toEqual({ onHandPacks: 2, onOrderPacks: 4, needPacks: 0, toOrder: 0 })
     // Item 20: 2 × 50 lb + 2 × 55 lb on order = 210 lb = 4.2 of a 50 lb offer's sacks.
-    expect(toOrder(10, 0, 50, 210)).toEqual({ onHandPacks: 0, onOrderPacks: 4.2, toOrder: 6 })
+    expect(toOrder(10, 0, 50, 210)).toEqual({ onHandPacks: 0, onOrderPacks: 4.2, needPacks: 0, toOrder: 6 })
     expect(toOrder(5, 0, 55, 0).toOrder).toBe(5)
     expect(toOrder(3, 165, 55, 0).toOrder).toBe(0)
+    // D67 §7: minimum 4, 3 on hand, 2 sacks of planned need: 3.
+    expect(toOrder(4, 165, 55, 0, 110).toOrder).toBe(3)
+    // No minimum: only planned need over on hand + on order.
+    expect(toOrder(null, 165, 55, 0, 110).toOrder).toBe(0)
+    expect(toOrder(null, 165, 55, 0, 220).toOrder).toBe(1)
+    expect(toOrder(null, 165, 55, 110, 220).toOrder).toBe(0)
   })
 })
 

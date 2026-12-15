@@ -237,10 +237,11 @@ function InventoryTotalsRows({ data, asOf, today }: { data: InventoryTotals | un
           <TableCell align="right">Packs</TableCell>
           <TableCell align="right">Value</TableCell>
           <TableCell align="right">$/unit</TableCell>
+          <TableCell align="right">Planned need</TableCell>
         </TableRow>
       </TableHead>
       <TableBody>
-        {rows.length === 0 && <NothingOnHand what="stock" asOf={asOf} today={today} cols={7} />}
+        {rows.length === 0 && <NothingOnHand what="stock" asOf={asOf} today={today} cols={8} />}
         {rows.map((r) => (
           <TableRow key={r.product_id} data-testid={`totals-inventory-${r.product_id}`}>
             <TableCell>{r.ingredient}</TableCell>
@@ -253,13 +254,14 @@ function InventoryTotalsRows({ data, asOf, today }: { data: InventoryTotals | un
               )}
             </TableCell>
             <TableCell>{r.form ?? ''}</TableCell>
-            <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} data-testid={`totals-inventory-${r.product_id}-lb`}>
-              {amountText(r.quantity, r.unit_label ?? r.unit)}
+            <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+              <span data-testid={`totals-inventory-${r.product_id}-lb`}>{amountText(r.quantity, r.unit_label ?? r.unit)}</span>
               {Number(r.expired) > 0 && (
                 <Typography variant="caption" color="text.secondary" component="div">
                   {amountText(r.expired, r.unit_label ?? r.unit)} expired
                 </Typography>
               )}
+              <RowLocations r={r} unit={r.unit_label ?? r.unit} />
             </TableCell>
             <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} data-testid={`totals-inventory-${r.product_id}-packs`}>
               {packsText(r)}
@@ -270,6 +272,9 @@ function InventoryTotalsRows({ data, asOf, today }: { data: InventoryTotals | un
             </TableCell>
             <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
               {r.per_unit == null ? '—' : `${money(r.per_unit, 4)}/${perUnitLabel(r.unit_label ?? r.unit)}`}
+            </TableCell>
+            <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} data-testid={`totals-inventory-${r.product_id}-planned-need`}>
+              {r.planned_need ? amountText(r.planned_need, r.unit_label ?? r.unit) : ''}
             </TableCell>
           </TableRow>
         ))}
@@ -289,13 +294,47 @@ function InventoryTotalsRows({ data, asOf, today }: { data: InventoryTotals | un
                   {byUnitText(data.total.by_unit.filter((u) => Number(u.expired) > 0).map((u) => ({ unit: u.unit, unit_label: u.unit_label, quantity: u.expired })))} expired
                 </Typography>
               )}
+              <TotalLocations data={data} />
             </TableCell>
             <TableCell />
             <TableCell align="right">{money(data.total.value)}</TableCell>
             <TableCell />
+            <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} data-testid="totals-inventory-total-planned-need">
+              {(data.total.planned_need_by_unit ?? []).map((u) => (
+                <div key={u.unit}>{amountText(u.quantity, u.unit)}</div>
+              ))}
+            </TableCell>
           </TableRow>
         )}
       </TableBody>
+    </>
+  )
+}
+
+/** D67 §8.2: a row's quantity at a location, as Copy writes it ('' with none). */
+const atLocation = (r: InventoryTotalsRow, id: number) => r.by_location?.find((x) => x.location_id === id)?.quantity ?? ''
+
+/** D67 §8.2: "Warehouse 120 lb · On-site 210 lb" under a row's quantity. */
+function RowLocations({ r, unit }: { r: InventoryTotalsRow; unit: string }) {
+  if (!r.by_location?.length) return null
+  return (
+    <Typography variant="caption" color="text.secondary" component="div" data-testid={`totals-inventory-${r.product_id}-locations`}>
+      {r.by_location.map((x) => `${x.name} ${amountText(x.quantity, unit)}`).join(' · ')}
+    </Typography>
+  )
+}
+
+/** D67 §8.2: the total per location, one line each ("Warehouse: 1,200 lb · 22 lb"). */
+function TotalLocations({ data }: { data: InventoryTotals }) {
+  return (
+    <>
+      {(data.total.by_location ?? [])
+        .filter((l) => l.by_unit.length > 0)
+        .map((l) => (
+          <Typography key={l.location_id} variant="caption" component="div" data-testid={`totals-inventory-total-location-${l.location_id}`}>
+            {l.name}: {byUnitText(l.by_unit)}
+          </Typography>
+        ))}
     </>
   )
 }
@@ -306,20 +345,68 @@ function InventoryTotalsRows({ data, asOf, today }: { data: InventoryTotals | un
  * gap 4); the per-unit Total rows have no $, and the $ total has its own
  * "Total value" row (gap 3).
  */
+/** D67 §7: the grain view's planned need total (lb), or undefined. */
+const lbNeed = (data: InventoryTotals | undefined) => data?.total.planned_need_by_unit?.find((u) => u.unit === 'lb')?.quantity
+
+/** D67 §7: the planned need total in `unit` for Copy ('' when none). */
+const plannedTotal = (data: InventoryTotals | undefined, unit: string): Cell => {
+  const q = data?.total.planned_need_by_unit?.find((u) => u.unit === unit)?.quantity
+  return q == null ? '' : copyQuantity(q, unit)
+}
+
 function inventoryTsv(data: InventoryTotals | undefined): string {
   const rows = data?.rows ?? []
+  // D67 §8.2: a column per location, at the end (in the row's unit).
+  const locs = data?.locations ?? []
+  const blanks = locs.map(() => '')
+  const totalAt = (unit: string, label: string | null | undefined, id: number) =>
+    data?.total.by_location?.find((l) => l.location_id === id)?.by_unit.find((u) => u.unit === unit && (u.unit_label ?? u.unit) === (label ?? unit))?.quantity ?? ''
   return toTsv(
-    ['Ingredient', 'Manufacturer', 'Product', 'Form', 'On hand', 'Unit', 'Expired', 'Packs', 'Pack', 'Value', '$/unit', 'Estimated'],
+    // D67 §7: today's planned need last.
+    ['Ingredient', 'Manufacturer', 'Product', 'Form', 'On hand', 'Unit', 'Expired', 'Packs', 'Pack', 'Value', '$/unit', 'Estimated', ...locs.map((l) => l.name), 'Planned need'],
     [
       ...rows.map((r): Cell[] => {
         const unit = r.unit_label ?? r.unit
-        return [r.ingredient, r.manufacturer, r.display_name, r.form, copyQuantity(r.quantity, unit), unit, copyQuantity(r.expired, unit), r.packs, r.packs == null ? null : r.pack_name, r.value, r.per_unit, r.estimated]
+        return [
+          r.ingredient,
+          r.manufacturer,
+          r.display_name,
+          r.form,
+          copyQuantity(r.quantity, unit),
+          unit,
+          copyQuantity(r.expired, unit),
+          r.packs,
+          r.packs == null ? null : r.pack_name,
+          r.value,
+          r.per_unit,
+          r.estimated,
+          ...locs.map((l) => (atLocation(r, l.id) === '' ? '' : copyQuantity(atLocation(r, l.id), unit))),
+          r.planned_need ? copyQuantity(r.planned_need, unit) : '',
+        ]
       }),
       ...(data?.total.by_unit ?? []).map((u): Cell[] => {
         const unit = u.unit_label ?? u.unit
-        return ['Total', '', '', '', copyQuantity(u.quantity, unit), unit, copyQuantity(u.expired, unit), '', '', '', '', '']
+        return [
+          'Total',
+          '',
+          '',
+          '',
+          copyQuantity(u.quantity, unit),
+          unit,
+          copyQuantity(u.expired, unit),
+          '',
+          '',
+          '',
+          '',
+          '',
+          ...locs.map((l) => {
+            const q = totalAt(u.unit, u.unit_label, l.id)
+            return q === '' ? '' : copyQuantity(q, unit)
+          }),
+          plannedTotal(data, u.unit),
+        ]
       }),
-      ...(data ? [['Total value', '', '', '', '', '', '', '', '', data.total.value, '', ''] as Cell[]] : []),
+      ...(data ? [['Total value', '', '', '', '', '', '', '', '', data.total.value, '', '', ...blanks, ''] as Cell[]] : []),
     ],
   )
 }
@@ -340,10 +427,11 @@ function GrainTotals({ data, asOf, today }: { data: InventoryTotals | undefined;
           <TableCell align="right">Sacks</TableCell>
           <TableCell align="right">$/lb</TableCell>
           <TableCell align="right">Value</TableCell>
+          <TableCell align="right">Planned need lb</TableCell>
         </TableRow>
       </TableHead>
       <TableBody>
-        {rows.length === 0 && <NothingOnHand what="grain" asOf={asOf} today={today} cols={8} />}
+        {rows.length === 0 && <NothingOnHand what="grain" asOf={asOf} today={today} cols={9} />}
         {rows.map((r) => (
           <TableRow key={r.product_id} data-testid={`totals-inventory-${r.product_id}`}>
             <TableCell>{r.ingredient}</TableCell>
@@ -356,8 +444,9 @@ function GrainTotals({ data, asOf, today }: { data: InventoryTotals | undefined;
               )}
             </TableCell>
             <TableCell>{r.category}</TableCell>
-            <TableCell align="right" data-testid={`totals-inventory-${r.product_id}-lb`}>
-              {lb(r.quantity)}
+            <TableCell align="right">
+              <span data-testid={`totals-inventory-${r.product_id}-lb`}>{lb(r.quantity)}</span>
+              <RowLocations r={r} unit="lb" />
             </TableCell>
             <TableCell align="right">{Number(r.expired) > 0 ? lb(r.expired) : ''}</TableCell>
             <TableCell align="right">{r.packs == null ? '—' : lb(r.packs)}</TableCell>
@@ -366,17 +455,26 @@ function GrainTotals({ data, asOf, today }: { data: InventoryTotals | undefined;
               {r.value == null ? '—' : money(r.value)}
               {r.value != null && r.estimated && ' est.'}
             </TableCell>
+            <TableCell align="right" data-testid={`totals-inventory-${r.product_id}-planned-need`}>
+              {r.planned_need ? lb(r.planned_need) : ''}
+            </TableCell>
           </TableRow>
         ))}
         {data && rows.length > 0 && (
           <TableRow sx={{ '& td': { fontWeight: 600 } }} data-testid="totals-inventory-total">
             <TableCell colSpan={3}>Total</TableCell>
-            <TableCell align="right">{lb(totalLb?.quantity ?? 0)}</TableCell>
+            <TableCell align="right">
+              {lb(totalLb?.quantity ?? 0)}
+              <TotalLocations data={data} />
+            </TableCell>
             <TableCell align="right" data-testid="totals-inventory-total-expired">
               {Number(totalLb?.expired ?? 0) > 0 ? lb(totalLb?.expired) : ''}
             </TableCell>
             <TableCell colSpan={2} />
             <TableCell align="right">{money(data.total.value)}</TableCell>
+            <TableCell align="right" data-testid="totals-inventory-total-planned-need">
+              {lbNeed(data) ? lb(lbNeed(data)) : ''}
+            </TableCell>
           </TableRow>
         )}
       </TableBody>
@@ -387,11 +485,14 @@ function GrainTotals({ data, asOf, today }: { data: InventoryTotals | undefined;
 function grainTsv(data: InventoryTotals | undefined): string {
   const rows = data?.rows ?? []
   const totalLb = inLb(data?.total.by_unit)
+  // D67 §8.2: a column per location (lb), at the end.
+  const locs = data?.locations ?? []
+  const totalAt = (id: number) => data?.total.by_location?.find((l) => l.location_id === id)?.by_unit.find((u) => u.unit === 'lb')?.quantity ?? ''
   return toTsv(
-    ['Grain', 'Maltster', 'Product', 'Category', 'lb', 'Expired lb', 'Sacks', '$/lb', 'Value', 'Estimated'],
+    ['Grain', 'Maltster', 'Product', 'Category', 'lb', 'Expired lb', 'Sacks', '$/lb', 'Value', 'Estimated', ...locs.map((l) => `${l.name} lb`), 'Planned need lb'],
     [
-      ...rows.map((r): Cell[] => [r.ingredient, r.manufacturer, r.display_name, r.category, r.quantity, r.expired, r.packs, r.per_unit, r.value, r.estimated]),
-      ['Total', '', '', '', totalLb?.quantity ?? '0', totalLb?.expired ?? '0', '', '', data?.total.value, ''],
+      ...rows.map((r): Cell[] => [r.ingredient, r.manufacturer, r.display_name, r.category, r.quantity, r.expired, r.packs, r.per_unit, r.value, r.estimated, ...locs.map((l) => atLocation(r, l.id)), r.planned_need ?? '']),
+      ['Total', '', '', '', totalLb?.quantity ?? '0', totalLb?.expired ?? '0', '', '', data?.total.value, '', ...locs.map((l) => totalAt(l.id)), lbNeed(data) ?? ''],
     ],
   )
 }

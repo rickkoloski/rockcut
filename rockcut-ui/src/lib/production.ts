@@ -2,8 +2,10 @@
 // types, process templates (spec §3.2–§3.4). Types, API paths, error text,
 // the phase palette and the template preview's model.
 
+import type { BatchRecipeFields } from './batchRecipe'
 import { contrastText } from './colors'
 import type { TestResult } from './types'
+import type { NeedSummary } from './plannedNeed'
 
 // ── Types (the API's JSON) ──
 
@@ -201,11 +203,14 @@ export interface SchedLink {
   default_answer: Answer
 }
 
-export interface SchedBatch {
+/** D67 §4: a scheduled batch carries its recipe (`BatchRecipeFields`). */
+export interface SchedBatch extends BatchRecipeFields {
   id: number
   brand_id: number
   brand_name: string | null
   batch_number: string | null
+  /** D67 QA gap 8: the dialog's writes send it back (409 when someone changed the batch since). */
+  lock_version?: number
   /** "P2" while planned; "X1" while pencilled (D49). */
   p_number: string | null
   /** "Galactic #40" / "Altruism P1" / "Oktoberfest X1" */
@@ -226,6 +231,8 @@ export interface SchedBatch {
   vessels: { vessel_index: number; tank_id: number | null }[]
   steps: SchedStep[]
   links: SchedLink[]
+  /** D67 §5.3: planned need's summary (the schedule read only; write answers leave it out). */
+  need?: NeedSummary | null
 }
 
 export interface TankStatusLine {
@@ -240,10 +247,61 @@ export interface TankStatusLine {
   batch_label: string | null
 }
 
+/** D67 Stop 5: what a shortage flag's fix buttons need. */
+export interface ShortFix {
+  type: 'short'
+  /** "p12" (a product), "h5:T90 Pellet" (a hop variety + form), "s7" (a salt). */
+  item: string
+  name: string | null
+  type_key: string | null
+  /** The product a shortage is ordered as (Add to an order). */
+  product_id: number | null
+  /** The shortfall, in `unit`, at its display places. */
+  short: string
+  unit: string | null
+  use_day: string
+  on_order_packs: number
+  /** The recipe lines short, each with the recipe's own product (its substitutes are listed on it). */
+  lines: { line_id: number; product_id: number | null }[]
+}
+
+/** D67 Stop 5: a Not ready to use flag's lots, each a Move to the first available location. */
+export interface NotReadyFix {
+  type: 'not_ready'
+  type_key: string
+  use_day: string
+  moves: { lot_id: number; lot_number: string | null; product_id: number; name: string | null; from_location_id: number; to_location_id: number | null; amount: string; unit: string | null }[]
+}
+
+/** D67 Stop 5: a volume mismatch's Set volume (turns × target yield). */
+export interface VolumeFix {
+  type: 'volume'
+  volume: string
+  turns: number
+  /** D67 QA gap 8: the batch's version when the flag was read (Set volume sends it). */
+  lock_version?: number | null
+}
+
 export interface Flag {
   key: string
-  kind: 'tank_overlap' | 'too_big' | 'dirty_fill' | 'dirty_no_cip' | 'out_of_order' | 'transfer_order' | 'no_tank' | 'out_of_service' | 'cip_with_beer' | 'unsanitized_fill' | 'failed_tests'
+  kind:
+    | 'tank_overlap'
+    | 'too_big'
+    | 'dirty_fill'
+    | 'dirty_no_cip'
+    | 'out_of_order'
+    | 'transfer_order'
+    | 'no_tank'
+    | 'out_of_service'
+    | 'cip_with_beer'
+    | 'unsanitized_fill'
+    | 'failed_tests'
+    | 'ingredient_short'
+    | 'not_ready_to_use'
+    | 'volume_mismatch'
   message: string
+  /** D67 Stop 5: what its fix buttons need (null for the D47–D56 flags). */
+  fix?: ShortFix | NotReadyFix | VolumeFix | null
   signature: string
   batch_ids: number[]
   tank_id: number | null

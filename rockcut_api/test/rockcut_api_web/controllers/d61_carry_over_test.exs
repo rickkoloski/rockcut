@@ -35,6 +35,7 @@ defmodule RockcutApiWeb.D61CarryOverTest do
 
       Repo.insert!(%Movement{
         lot_id: lot.id,
+        location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
         kind: "traded_out",
         quantity: Decimal.new(-5),
         occurred_on: Tasks.today(),

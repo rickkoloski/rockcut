@@ -58,7 +58,8 @@ defmodule RockcutApiWeb.TaskBoardController do
   alias RockcutApi.{Authz, Repo, Tasks}
   alias RockcutApi.Production.{Step, Steps, Undo}
   alias RockcutApi.Tasks.{Assignees, Series, Task}
-  alias RockcutApiWeb.{ProductionErrors, StaffCodeActing, TaskErrors}
+  alias RockcutApi.Production.ReadTiming
+  alias RockcutApiWeb.{ProductionErrors, ReadTimingReply, StaffCodeActing, TaskErrors}
 
   action_fallback RockcutApiWeb.FallbackController
 
@@ -67,10 +68,20 @@ defmodule RockcutApiWeb.TaskBoardController do
     with :ok <- allow(conn, :read),
          {:ok, from} <- date_param(params["from"]),
          {:ok, to} <- date_param(params["to"]),
+         :ok <- ReadTiming.start("board_read"),
          {:ok, board} <-
-           Tasks.board(board(conn), from, to, Tasks.today(), linked: params["linked"] == "true") do
-      reply(conn, %{data: with_from_idea(task_board(board), current_user(conn))})
+           ReadTiming.part(:load, fn ->
+             Tasks.board(board(conn), from, to, Tasks.today(), linked: params["linked"] == "true")
+           end) do
+      # D67 Stop 0: timed like the schedule read (D71's slow changed-range fetch).
+      ReadTimingReply.json(conn, %{from: from, to: to, board: board(conn).key}, fn ->
+        for_viewer(
+          %{data: with_from_idea(task_board(board), current_user(conn))},
+          current_user(conn)
+        )
+      end)
     end
+    |> tap(fn _ -> ReadTiming.discard() end)
     |> TaskErrors.handle(conn)
   end
 
@@ -82,9 +93,13 @@ defmodule RockcutApiWeb.TaskBoardController do
     with :ok <- allow_all(conn),
          {:ok, from} <- date_param(params["from"]),
          {:ok, to} <- date_param(params["to"]),
-         {:ok, boards} <- Tasks.all_boards(from, to) do
-      json(conn, %{data: with_from_idea(all_task_boards(boards), current_user(conn))})
+         :ok <- ReadTiming.start("board_read"),
+         {:ok, boards} <- ReadTiming.part(:load, fn -> Tasks.all_boards(from, to) end) do
+      ReadTimingReply.json(conn, %{from: from, to: to, board: "all"}, fn ->
+        %{data: with_from_idea(all_task_boards(boards), current_user(conn))}
+      end)
     end
+    |> tap(fn _ -> ReadTiming.discard() end)
     |> TaskErrors.handle(conn)
   end
 

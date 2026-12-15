@@ -3,7 +3,10 @@ defmodule RockcutApi.Recipes.Version do
   D68 spec §4.1–4.2: one version of a recipe (UDM Engineering Change). A
   **draft** has a `name` ("Draft 1", "Citra short"; unique within the
   recipe ignoring case) and no number; a **published** version has
-  `major.minor` and no name, and never changes. `based_on_version_id` is
+  `major.minor` and never changes. D67 §9.2: a published version keeps its
+  draft's name (none when it was a default "Draft n"), names are unique
+  per recipe across drafts and published versions, and any version can be
+  renamed (`name_changeset/2`). `based_on_version_id` is
   the version a draft was copied from. `lock_version` guards every draft
   write (Stop 2). Publishing is `RockcutApi.Recipes.publish/3`.
 
@@ -81,15 +84,50 @@ defmodule RockcutApi.Recipes.Version do
     )
     |> validate_places([:mash_efficiency_pct, :ferm_temp_f, :knockout_temp_f], 1)
     |> validate_length(:notes, max: 10_000)
-    |> unique_constraint(:name,
-      name: :recipe_versions_recipe_id_lower_name_index,
-      message: "This recipe already has a draft with that name"
-    )
+    |> unique_name()
     |> foreign_key_constraint(:recipe_id)
     |> RockcutApi.Changeset.validate_parents([:recipe_id, :based_on_version_id])
   end
 
+  @name_taken "This recipe already has a version with that name"
+  def name_taken, do: @name_taken
+
+  @doc """
+  D67 §9.2: any version's name. A draft needs one; a published version's
+  may be cleared (blank is no name).
+  """
+  def name_changeset(version, attrs) do
+    version
+    |> cast(attrs, [:name], empty_values: [])
+    |> update_change(:name, fn
+      nil -> nil
+      name -> if String.trim(name) == "", do: nil, else: String.trim(name)
+    end)
+    |> then(fn cs ->
+      if version.status == "draft", do: validate_required(cs, [:name]), else: cs
+    end)
+    |> validate_length(:name, max: 60)
+    |> unique_name()
+  end
+
+  defp unique_name(cs),
+    do:
+      unique_constraint(cs, :name,
+        name: :recipe_versions_recipe_id_lower_name_index,
+        message: @name_taken
+      )
+
   @doc "\"1.2\" for a published version, the draft's name for a draft."
   def label(%__MODULE__{status: "published", major: major, minor: minor}), do: "#{major}.#{minor}"
   def label(%__MODULE__{name: name}), do: name
+
+  @doc """
+  D67 §9.2: the label people read: "1.2 · Citra short" for a published
+  version with a name, "1.2" without one, the name for a draft.
+  """
+  def display_label(%__MODULE__{status: "published", name: name} = v)
+      when is_binary(name) and name != "",
+      do: "#{label(v)} · #{name}"
+
+  def display_label(%__MODULE__{} = v), do: label(v)
 end

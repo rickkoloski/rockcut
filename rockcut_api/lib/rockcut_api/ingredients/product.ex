@@ -27,6 +27,8 @@ defmodule RockcutApi.Ingredients.Product do
     field :on_hand, :decimal, virtual: true
     # The part of it in expired lots.
     field :expired, :decimal, virtual: true
+    # D67 §8.2: `[%{location_id, name, on_hand}]`, the locations with stock, by position.
+    field :on_hand_by_location, {:array, :map}, virtual: true, default: []
     # D61 §3.5: on hand (not expired) under the minimum (`Ingredients.Reorder`).
     field :below_minimum, :boolean, virtual: true, default: false
     # D65: its ingredient's ion values (`Ingredients.Ions`), read-only here.

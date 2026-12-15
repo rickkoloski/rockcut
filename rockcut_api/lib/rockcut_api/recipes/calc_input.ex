@@ -57,7 +57,8 @@ defmodule RockcutApi.Recipes.CalcInput do
   @doc "Calc's `settings` from the Brewery settings row."
   def settings(s) do
     numbers =
-      ~w(boil_temp_f evaporation_bbl_per_hr pellet_factor ibu_tolerance hop_stand_temp_f
+      ~w(boil_temp_f evaporation_bbl_per_hr pellet_factor first_wort_factor ibu_tolerance
+         hop_stand_temp_f
          hop_stand_cooling_min hop_stand_whirl_min hop_stand_rest_min whirlpool_whirl_min
          whirlpool_rest_min whirlfloc_tablets_per_bbl clarity_ferm_ml_per_plato_bbl
          zinc_g_per_bbl pitch_rate slurry_billion_cells_per_ml slurry_density_lb_per_gal)a

@@ -250,7 +250,8 @@ export function sectionColumns(c: SectionCtx): GridColumn<Line>[] {
             ) : (
               <CheckCell
                 checked={l.bittering}
-                disabled={shownUse(c, l) !== 'boil'}
+                // D67 §9.1: a Boil or First Wort hop can be the bittering hop.
+                disabled={!['boil', 'first_wort'].includes(shownUse(c, l) ?? '')}
                 // Stop 8 (DEV gap 1): ticking another Boil hop moves the mark (one write).
                 onChange={(on) => c.update(l, on ? { bittering: true, move_bittering: true } : { bittering: false }, { key: tid(c, l, 'bittering'), text: String(on) })}
                 testId={tid(c, l, 'bittering')}

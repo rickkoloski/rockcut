@@ -86,6 +86,50 @@ const IDEA_BOARD_CODE = [
   `${UI}/components/dnd/DropTarget.tsx`, // area file
 ]
 
+// The production, ingredients and recipe areas' code (D67: coupled to each other below).
+const PRODUCTION_CODE = [
+  `${API}/production.ex`,
+  `${API}/production/**`,
+  `${CTL}/production_*.ex`,
+  `${UI}/pages/production/**`,
+  // Area files. lib/production.ts, gantt.ts, testResults.ts, harvest.ts and
+  // yeast.ts are imported from other areas too (brands, the boards, View
+  // Schedule, batches, hooks/useAuth), so they stay shared; codedApi.ts
+  // stays shared by the lead's call (device writes in any area).
+  `${UI}/lib/undoSnack.ts`,
+  `${UI}/hooks/useRefusal.ts`,
+]
+const INGREDIENTS_CODE = [
+  `${API}/ingredients.ex`,
+  `${API}/ingredients/**`,
+  `${API}/brewing/{ingredient,ingredient_lot,ingredient_category,category_field_definition}.ex`,
+  `${CTL}/{ingredient_category,ingredient,ingredient_lot,ingredient_product,ingredient_reorder,ingredient_totals}_controller.ex`,
+  `${CTL}/{contract,purchase_order,supplier_offer,party,feature_type,category_field_definition,hop_use_list,inventory_movement}_controller.ex`,
+  // D67 Stop 3: locations (the Locations list, Ready to use, on hand per location).
+  `${CTL}/{stock_location,location_readiness}_controller.ex`,
+  `${UI}/lib/locations.ts`,
+  `${UI}/pages/brewery/ReadyToUseSection.tsx`,
+  `${UI}/pages/ingredients/**`,
+  `${UI}/pages/settings/**`,
+  // Area files.
+  `${UI}/lib/{libraryView,purchasing,saveQueue,tsv}.ts`,
+  `${UI}/components/{ConvertButton,CopyTableButton,HideUsedUpSwitch,QuantityInput,QuantityToggle}.tsx`,
+  `${UI}/hooks/useStrainTypes.ts`,
+]
+// D67 Stop 4: planned need (`Planning.Need`, one pure module, and its input),
+// read by the schedule, the batch Need section, the product and Use order
+// pages, To order and Totals.
+const PLANNING_CODE = [`${API}/planning.ex`, `${API}/planning/**`]
+const RECIPES_CODE = [
+  `${API}/recipes.ex`,
+  `${API}/recipes/**`,
+  `${CTL}/{recipe_controller,recipe_json,recipe_version_controller}.ex`,
+  'rockcut_api/lib/mix/tasks/rockcut.import_recipes.ex',
+  `${UI}/pages/recipes/**`,
+  // Area files (lib/recipes.ts is shared: brands and the Brewery dashboard import it).
+  `${UI}/lib/{amountExpr,brewLogFit,cellRules,draftQueue,recipeFormat}.ts`,
+]
+
 /** Shared code (spec §2 decision 2): any change runs the full suite. */
 export const SHARED: string[] = [
   // UI: shared code, app shell, routing, auth screens, build and deps.
@@ -218,6 +262,20 @@ export const ENTRIES: Entry[] = [
     source: 'D63, D68 (playwright.config.ts recipes comment)',
   },
   {
+    id: 'ready-to-use-on-brewery-settings',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/brewery/{BrewerySettingsPage,ReadyToUseSection}.tsx`,
+        `${CTL}/brewery_settings_controller.ex`,
+        `${API}/ingredients/locations.ex`,
+      ],
+    },
+    run: { specs: [`${T}/ingredients/d67-locations.spec.ts`] },
+    why: 'Ready to use (D67 §8.3) is a section of the Brewery settings page; d67-locations edits and views it',
+    source: 'D67 Stop 3',
+  },
+  {
     id: 'beer-board-replace-clears-the-board',
     kind: 'coupling',
     when: { paths: [`${API}/beer_board.ex`, `${API}/beer_board/**`, `${CTL}/beer_board*_controller.ex`, `${UI}/pages/taproom/**`, `${UI}/lib/beerBoard.ts`, `${T}/taproom/**`] },
@@ -253,23 +311,110 @@ export const ENTRIES: Entry[] = [
     source: 'D64',
   },
 
+  // D67 (spec §3.4): batches carry a recipe version (Stop 2) and planned need
+  // reads stock, lots and the use list (Stop 4). Path-based, both directions;
+  // couplings for D67's new spec folders come in the stops that add them.
+  // Stop 2 narrowed recipes ↔ production to the specs that read recipes on
+  // batches (the Stop 0 entries ran the whole other project).
+  {
+    id: 'recipes-on-batches',
+    kind: 'coupling',
+    when: { paths: RECIPES_CODE },
+    run: { specs: [`${T}/production/d67-batch-recipe.spec.ts`, `${T}/production/d67-move-batches.spec.ts`] },
+    why: "a planned batch carries a recipe version (the Recipe picker reads the recipes list; Publish moves batches), so a recipe change runs the production specs that read the batch's recipe",
+    source: 'D67 Stop 2',
+  },
+  {
+    id: 'batches-in-recipes',
+    kind: 'coupling',
+    when: { paths: PRODUCTION_CODE },
+    run: { specs: [`${T}/recipes/d67-additions.spec.ts`] },
+    why: 'a used version cannot be deleted and is renamed after a batch uses it, so a production change runs the recipes spec that puts batches on versions',
+    source: 'D67 Stop 2',
+  },
+  {
+    id: 'recipe-editor-reads-the-product-list',
+    kind: 'coupling',
+    when: { paths: INGREDIENTS_CODE },
+    run: { specs: [`${T}/recipes/d67-product-fetches.spec.ts`] },
+    why: "the recipe editor's pull-downs are the whole product list (one request, cached under ['ingredient_products'] with the ingredients pages), so an ingredients change runs the spec that counts the editor's product-list requests",
+    source: 'D67 Stop 3 item 0',
+  },
+  {
+    id: 'planned-need-module',
+    kind: 'coupling',
+    when: { paths: PLANNING_CODE },
+    run: {
+      specs: [
+        `${T}/production/d67-planned-need.spec.ts`,
+        `${T}/production/d67-batch-recipe.spec.ts`,
+        `${T}/ingredients/d67-planned-need.spec.ts`,
+        // Stop 5: the flags read need (shortage, not ready to use, volume mismatch).
+        `${T}/production/d67-fixes.spec.ts`,
+        `${T}/ingredients/d67-locations.spec.ts`,
+      ],
+    },
+    why: 'planned need is one module read by the Gantt (the Need section, the bar summary), the product and Use order pages, To order and Totals, so a change to it runs the specs that show it in each',
+    source: 'D67 Stop 4',
+  },
+  {
+    id: 'planned-need-reads-stock',
+    kind: 'coupling',
+    when: { paths: INGREDIENTS_CODE },
+    run: { projects: ['production'] },
+    why: "planned need and the shortage flags read stock, lots, locations and the use list, so an ingredients change runs the production specs that show them",
+    source: 'D67',
+  },
+  // D67 Stop 5: the planned-need flags and their fix buttons. The flags are
+  // worked out in the schedule read (production) from stock, locations and
+  // Ready to use (ingredients, Brewery settings); the fix buttons open the
+  // ingredients' Order and Move dialogs and the product page's substitutes.
+  // The Ready to use flag tests live in d67-locations (one worker, after
+  // production: they change the shared settings).
+  {
+    id: 'need-flags-read-ready-to-use',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/production/{flags,schedule,substitutions}.ex`,
+        `${UI}/pages/production/Gantt/{FlagFixes,FlagsDialog,BatchNeedSection}.tsx`,
+        `${UI}/pages/production/Gantt/flagFixContext.ts`,
+      ],
+    },
+    run: { specs: [`${T}/ingredients/d67-locations.spec.ts`, `${T}/production/d67-fixes.spec.ts`] },
+    why: 'the not_ready_to_use flag reads the Ready to use settings and lot locations, and its Move opens the lot Move dialog; d67-locations tests it, d67-fixes the shortage fixes',
+    source: 'D67 Stop 5',
+  },
+  {
+    id: 'fix-buttons-open-ingredient-dialogs',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/ingredients/{OrderDialog,MoveDialog,SubstitutesSection,ProductPage}.tsx`,
+        `${API}/ingredients/{substitutes,reorder,locations,orders,products}.ex`,
+        `${CTL}/{ingredient_product,ingredient_reorder,location_readiness,stock_location}_controller.ex`,
+        `${UI}/pages/brewery/ReadyToUseSection.tsx`,
+      ],
+    },
+    run: { specs: [`${T}/production/d67-fixes.spec.ts`, `${T}/production/d67-planned-need.spec.ts`] },
+    why: "Add to an order opens the Order dialog on the supplier's open order (Reorder's offer), Use a substitute reads the product's substitutes, and the shortage text counts open orders",
+    source: 'D67 Stop 5',
+  },
+  {
+    id: 'stock-shows-planned-need',
+    kind: 'coupling',
+    when: { paths: PRODUCTION_CODE },
+    run: { projects: ['ingredients'] },
+    why: 'To order and the product and Use order pages count every planned batch, so a production change runs the ingredients specs that show planned need',
+    source: 'D67',
+  },
+
   // ── Areas: app code → the specs that exercise it ────────────────────────
   {
     id: 'area-production',
     kind: 'area',
     when: {
-      paths: [
-        `${API}/production.ex`,
-        `${API}/production/**`,
-        `${CTL}/production_*.ex`,
-        `${UI}/pages/production/**`,
-        // Area files. lib/production.ts, gantt.ts, testResults.ts, harvest.ts and
-        // yeast.ts are imported from other areas too (brands, the boards, View
-        // Schedule, batches, hooks/useAuth), so they stay shared; codedApi.ts
-        // stays shared by the lead's call (device writes in any area).
-        `${UI}/lib/undoSnack.ts`,
-        `${UI}/hooks/useRefusal.ts`,
-      ],
+      paths: PRODUCTION_CODE,
     },
     run: { projects: ['production'], specs: [`${T}/devices/brewhouse_show_planned.spec.ts`] },
     why: 'the production schedule and setup; tanks, phases, step types and templates are shared lists and a reorder names every active row (D71: parallel, each worker as its own copies; tests read their own rows; the tank order under withTankOrderLock; P13 in production-solo)',
@@ -297,19 +442,7 @@ export const ENTRIES: Entry[] = [
     id: 'area-ingredients',
     kind: 'area',
     when: {
-      paths: [
-        `${API}/ingredients.ex`,
-        `${API}/ingredients/**`,
-        `${API}/brewing/{ingredient,ingredient_lot,ingredient_category,category_field_definition}.ex`,
-        `${CTL}/{ingredient_category,ingredient,ingredient_lot,ingredient_product,ingredient_reorder,ingredient_totals}_controller.ex`,
-        `${CTL}/{contract,purchase_order,supplier_offer,party,feature_type,category_field_definition,hop_use_list,inventory_movement}_controller.ex`,
-        `${UI}/pages/ingredients/**`,
-        `${UI}/pages/settings/**`,
-        // Area files.
-        `${UI}/lib/{libraryView,purchasing,saveQueue,tsv}.ts`,
-        `${UI}/components/{ConvertButton,CopyTableButton,HideUsedUpSwitch,QuantityInput,QuantityToggle}.tsx`,
-        `${UI}/hooks/useStrainTypes.ts`,
-      ],
+      paths: INGREDIENTS_CODE,
     },
     run: { projects: ['ingredients'] },
     why: 'the ingredient library, lots, purchasing, contracts and totals; the packs/lb toggle is per account',
@@ -319,15 +452,7 @@ export const ENTRIES: Entry[] = [
     id: 'area-recipes',
     kind: 'area',
     when: {
-      paths: [
-        `${API}/recipes.ex`,
-        `${API}/recipes/**`,
-        `${CTL}/{recipe_controller,recipe_json,recipe_version_controller}.ex`,
-        'rockcut_api/lib/mix/tasks/rockcut.import_recipes.ex',
-        `${UI}/pages/recipes/**`,
-        // Area files (lib/recipes.ts is shared: brands and the Brewery dashboard import it).
-        `${UI}/lib/{amountExpr,brewLogFit,cellRules,draftQueue,recipeFormat}.ts`,
-      ],
+      paths: RECIPES_CODE,
     },
     run: { projects: ['recipes'] },
     why: 'the recipe editor, versions and the Brew Log',
@@ -693,6 +818,13 @@ export const KNOWN_FLAKES: Flake[] = [
     source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
     note: 'not settled: same-tab reload to /brewery/production, DEV run 1 (3 ms after the page change to Brinks; no Brinks call in 5 s, every call under 1.1 s). The test now names it if it happens again; passed on retry',
   },
+  {
+    spec: `${T}/production/d48-fix-cycle-4.spec.ts`,
+    line: 29,
+    dependsOn: 'timing',
+    source: 'D67 DEV run 1 (20261215-103122, API shared-cpu-2x, 2 GB); 5911',
+    note: 'X2: the second dragToLane (line 73, after a refused drop) never showed gantt-drag-hint, likely the Gantt still redrawing; passed on retry and 3 of 3 alone on DEV',
+  },
 ]
 
 // ── Shared state a spec changes and puts back (D70 Stop 3, spec §3.3, §3.12) ──
@@ -750,6 +882,30 @@ export const SHARED_STATE: SharedState[] = [
     what: "the IBU equation (Brewery settings), Ale's knockout, [SEED] brand attenuation and knockout",
     restore: 'afterEach runs the restores each test registers before its change',
     source: 'D68 Stop 3',
+  },
+  {
+    spec: `${T}/recipes/d67-additions.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: 'the First Wort factor (Brewery settings)',
+    restore: 'the factor test registers setFactor(1.1) in afterEach before its change',
+    source: 'D67 Stop 1',
+  },
+  {
+    spec: `${T}/ingredients/d67-locations.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: 'the Ready to use settings (one set for the brewery), the Locations list ([TEST-TEMP] locations), and brewer1\'s packs/total (lb); Stop 5\'s RF1–RF3 change Ready to use (Hops lead time, Grains unticked, a [TEST-TEMP] Cold room ticked) to see the not_ready_to_use flag',
+    restore: "R1's and RF1–RF3's afterEach put the Ready to use rows they read back (RF2 also deactivates its location after moving its stock out); L5's afterAll deactivates its location (setup deletes it); afterAll puts brewer1's quantity display back on packs (as brewer.spec does). The `ingredients` project runs on one worker after `production`, so no production worker reads the changed settings",
+    source: 'D67 Stop 3, Stop 5',
+  },
+  {
+    spec: `${T}/ingredients/d67-planned-need.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: "brewer1's packs/total (lb)",
+    restore: "afterAll puts brewer1's quantity display back on packs (as brewer.spec and d67-locations do); its products, lots, recipes and batches are its own [TEST-TEMP] ones",
+    source: 'D67 Stop 4',
   },
   {
     spec: `${T}/ingredients/d63-stop-3.spec.ts`,

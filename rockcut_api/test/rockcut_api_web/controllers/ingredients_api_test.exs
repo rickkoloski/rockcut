@@ -339,8 +339,9 @@ defmodule RockcutApiWeb.IngredientsApiTest do
       assert ids.("?on_hand=true") == [c.product.id]
     end
 
-    # D65: a sixth, the ingredients' ions (`Ions.by_ingredient/1`).
-    test "the list is six queries however many products", c do
+    # D65: a sixth, the ingredients' ions (`Ions.by_ingredient/1`). D67: a
+    # seventh, the locations' names (stock per location shares the stock query).
+    test "the list is seven queries however many products", c do
       count = fn ->
         ref = make_ref()
         parent = self()
@@ -357,7 +358,7 @@ defmodule RockcutApiWeb.IngredientsApiTest do
         count_messages(ref, 0)
       end
 
-      assert count.() == 6
+      assert count.() == 7
 
       for n <- 1..6 do
         grain =
@@ -367,7 +368,7 @@ defmodule RockcutApiWeb.IngredientsApiTest do
         stocked_lot!(product, day(-n), "55")
       end
 
-      assert count.() == 6
+      assert count.() == 7
     end
 
     test "a product with offers or lots can't be deleted; one without can", c do

@@ -169,6 +169,13 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:patch, "/api/ingredient_lots/:id"},
     {:put, "/api/ingredient_lots/:id"},
     {:delete, "/api/ingredient_lots/:id"},
+    # D67 §8.2, §11: Move, the Locations list and Ready to use are changed on
+    # a personal account (the device views them).
+    {:post, "/api/ingredient_lots/:id/move"},
+    {:post, "/api/stock_locations"},
+    {:put, "/api/stock_locations/order"},
+    {:patch, "/api/stock_locations/:id"},
+    {:put, "/api/location_readiness"},
     # D63 §4.2: a hop's use order: no device.
     {:put, "/api/hop_use_lists/order"},
     # D63 §6.2: the brewery's settings are changed on a personal account.
@@ -183,6 +190,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:put, "/api/ingredient_products/:id"},
     {:delete, "/api/ingredient_products/:id"},
     {:post, "/api/ingredient_products/:id/count"},
+    # D67 Stop 5: a product's substitutes and Add to an order, people only.
+    {:put, "/api/ingredient_products/:id/substitutes"},
+    {:get, "/api/ingredient_reorder/target"},
     {:post, "/api/supplier_offers"},
     {:patch, "/api/supplier_offers/:id"},
     {:put, "/api/supplier_offers/:id"},
@@ -239,6 +249,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:patch, "/api/recipe_versions/:id/steps/:step_id"},
     {:delete, "/api/recipe_versions/:id/steps/:step_id"},
     {:put, "/api/recipe_versions/:id/salts"},
+    # D67 Stop 1: rename any version, delete a published one (§11: people only).
+    {:put, "/api/recipe_versions/:id/name"},
+    {:delete, "/api/recipe_versions/:id/published"},
     {:patch, "/api/brand_categories/:id"},
     {:post, "/api/brands"},
     {:patch, "/api/brands/:id"},
@@ -352,7 +365,13 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/production/step_types"},
     {:get, "/api/production/templates"},
     {:get, "/api/production/templates/:id"},
-    {:get, "/api/production/schedule"}
+    {:get, "/api/production/schedule"},
+    # D67: a batch's History lines.
+    {:get, "/api/production/batches/:id/history"},
+    # D67 Stop 4: a batch's Need tab (read-only on the device).
+    {:get, "/api/production/batches/:id/need"},
+    # D67 Stop 5: Move the batch's date (§6.2 item 4).
+    {:get, "/api/production/batches/:id/cover_day"}
   ]
 
   # D68 Stop 0b (Matt): the Ingredient Library, view only, for the brewhouse
@@ -388,7 +407,10 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/purchase_orders/:id"},
     {:get, "/api/ingredient_totals/inventory"},
     {:get, "/api/ingredient_totals/orders"},
-    {:get, "/api/ingredient_reorder"}
+    {:get, "/api/ingredient_reorder"},
+    # D67 §8, §11: the Locations list and Ready to use, view only.
+    {:get, "/api/stock_locations"},
+    {:get, "/api/location_readiness"}
   ]
 
   # D68 §9 (Stop 2): recipes, versions, the Brew Log and the brand
@@ -443,7 +465,12 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/production/cips/:id/uncomplete"},
     {:post, "/api/production/flags/signoff"},
     {:delete, "/api/production/flags/signoff/:key"},
-    {:post, "/api/production/undo/:token"}
+    {:post, "/api/production/undo/:token"},
+    # D67 §4.3, L13: Publish → Move batches.
+    {:post, "/api/recipe_versions/:id/move_batches"},
+    # D67 Stop 5, L13: Use a substitute (and Remove).
+    {:post, "/api/production/batches/:id/substitutions"},
+    {:delete, "/api/production/batches/:id/substitutions/:line_id"}
   ]
 
   defp app_routes do
@@ -777,8 +804,16 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     p = personas(~w(brewer1 bartender1))
     template = RockcutApi.ProductionFixtures.ale_template!()
 
+    batch =
+      RockcutApi.ProductionFixtures.plan!(
+        RockcutApi.ProductionFixtures.brand!("Matrix brand"),
+        template,
+        ~D[2026-12-01]
+      )
+
     for {verb, path} <- @brewery_device_ok do
-      path = String.replace(path, ":id", "#{template.id}")
+      id = if path =~ "/batches/", do: batch.id, else: template.id
+      path = String.replace(path, ":id", "#{id}")
       assert call(p["brewer1"], verb, path).status in 200..299, "#{verb} #{path}"
       assert call(p["bartender1"], verb, path).status == 403, "#{verb} #{path}"
     end

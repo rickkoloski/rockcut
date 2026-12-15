@@ -147,7 +147,14 @@ defmodule RockcutApi.Ingredients.Orders do
           packs = packs!(entry["packs_received"], line, 0)
 
           ids =
-            for {lot, n} <- allocations!(line, packs, entry["allocations"], received_on) do
+            for {lot, n, location_id} <-
+                  allocations!(
+                    line,
+                    packs,
+                    entry["allocations"],
+                    received_on,
+                    entry["location_id"]
+                  ) do
               # D65 §4.3: an `each` receipt is whole (packs × a whole pack size).
               case Products.check_whole(
                      line.offer.product_id,
@@ -164,6 +171,7 @@ defmodule RockcutApi.Ingredients.Orders do
                 quantity: Decimal.mult(line.offer.pack_size, n),
                 occurred_on: received_on,
                 purchase_order_line_id: line.id,
+                location_id: location_id,
                 unit_cost: unit_cost(line),
                 entered_by_id: user.id
               })
@@ -565,18 +573,21 @@ defmodule RockcutApi.Ingredients.Orders do
         })
   end
 
-  # [{lot, packs}] for a line: the allocations given, adding up to the packs
-  # received; with none, all of them into the previous lot (A3).
-  defp allocations!(_line, 0, _given, _received_on), do: []
+  # [{lot, packs, location_id}] for a line: the allocations given, adding up
+  # to the packs received; with none, all of them into the previous lot (A3).
+  # D67 §8.2 (L11): each allocation names its location (`location_id`); none
+  # given, the line's `location_id`, else Warehouse for grain and hops and
+  # On-site for the rest.
+  defp allocations!(_line, 0, _given, _received_on, _line_location), do: []
 
-  defp allocations!(line, packs, given, _received_on) when given in [nil, []] do
+  defp allocations!(line, packs, given, _received_on, line_location) when given in [nil, []] do
     case previous_lot(line.offer) do
       nil -> rollback(%{base: ["Enter a lot number for #{product_name(line)}"]})
-      lot -> [{lot, packs}]
+      lot -> [{lot, packs, location!(line, line_location)}]
     end
   end
 
-  defp allocations!(line, packs, given, received_on) when is_list(given) do
+  defp allocations!(line, packs, given, received_on, line_location) when is_list(given) do
     parts =
       Enum.map(given, fn
         a when is_map(a) ->
@@ -600,11 +611,22 @@ defmodule RockcutApi.Ingredients.Orders do
       })
     end
 
-    for {a, n} <- parts, do: {allocation_lot!(line, a, received_on), n}
+    for {a, n} <- parts,
+        do:
+          {allocation_lot!(line, a, received_on), n,
+           location!(line, a["location_id"] || line_location)}
   end
 
-  defp allocations!(line, _packs, _given, _received_on),
+  defp allocations!(line, _packs, _given, _received_on, _line_location),
     do: rollback(%{base: ["The lots for #{product_name(line)} are invalid"]})
+
+  defp location!(line, value) do
+    case RockcutApi.Ingredients.Locations.given(value) do
+      {:ok, nil} -> RockcutApi.Ingredients.Locations.default_id_for_product(line.offer.product_id)
+      {:ok, id} -> id
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
 
   defp allocation_lot!(line, %{"lot_id" => id}, _received_on) when id not in [nil, ""] do
     case Ids.parse(id) && Repo.get(IngredientLot, Ids.parse(id)) do

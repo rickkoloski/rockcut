@@ -242,7 +242,10 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
         await refresh()
         return { ok: true, data }
       } catch (err) {
-        return failure(err)
+        const f = failure(err)
+        // D67 QA gap 8: someone changed the batch since: show what it is now.
+        if (bodyOf(err)?.status === 409 && !f.code) await refresh()
+        return f
       }
     },
     [notify, refresh],

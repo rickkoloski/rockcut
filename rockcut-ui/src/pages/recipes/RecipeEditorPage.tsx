@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Box, Button, Chip, CircularProgress, Link, MenuItem, Paper, Snackbar, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, CircularProgress, IconButton, Link, Menu, MenuItem, Paper, Snackbar, TextField, Typography } from '@mui/material'
+import MoreVertIcon from '@mui/icons-material/MoreVert'
 import api from '../../lib/api'
 import parseApiError from '../../lib/parseApiError'
 import useIsDevice from '../../hooks/useIsDevice'
 import PageHeader from '../../components/PageHeader'
 import ItemNotFound from '../../components/ItemNotFound'
+import ConfirmDialog from '../../components/ConfirmDialog'
 import { httpStatus, retryUnless404 } from '../../lib/notFound'
 import { draftQueue, type QueueState } from '../../lib/draftQueue'
 import {
   SECTIONS,
+  deletePublished,
   discardDraft,
   draftCalls,
   getVersion,
@@ -21,11 +24,14 @@ import {
   publish,
   recipeError,
   refBasedOn,
+  renameVersion,
+  retireUsedText,
   setRecipeStatus,
   staleBase,
   type DraftCall,
   type Equation,
   type Line,
+  type MoveCandidate,
   type Recipe,
   type Section,
   type Step,
@@ -40,6 +46,7 @@ import TopBar from './TopBar'
 import WaterSection from './WaterSection'
 import { lineLabel, sectionColumns, sectionSummary, shownName } from './sectionColumns'
 import useRecipeCatalog from './useRecipeCatalog'
+import MoveBatchesDialog from './MoveBatchesDialog'
 
 // D68 §6 (Stop 3): the recipe editor. `/recipes/:id` opens the version in
 // use (the latest published; a never-published recipe: its draft),
@@ -53,6 +60,12 @@ import useRecipeCatalog from './useRecipeCatalog'
 // draft only once the recipe has a published version, Retire recipe always
 // (gap 21); each cell keeps what was typed until its save answers (gaps 4,
 // 13); a draft discarded by someone else says so and stops (gap 11).
+//
+// D67 §9.2–9.3: the version menu (⋮) has Rename on any version and Delete
+// version on a published one (a confirm; the API refuses a used one or the
+// recipe's only one with a sentence). Published versions show their names
+// ("Version 1.2 · Citra short"), and the recipe's notes ("1.1 deleted by …")
+// sit under the version picker.
 
 const GOLD = '#b8860b'
 
@@ -105,9 +118,26 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
   const [equation, setEquation] = useState<Equation>(initial.calc.ibu.equation)
   const [folded, setFolded] = useState<Record<string, boolean>>({})
   const [bar, setBar] = useState<null | 'publish' | 'new' | 'discard' | 'rename' | 'retire'>(null)
+  // D67 §4.3: Move batches to x.y? after a publish that returned batches.
+  const [moving, setMoving] = useState<{ id: number; label: string; batches: MoveCandidate[] } | null>(null)
+  const [moved, setMoved] = useState<string | null>(null)
   const [draftName, setDraftName] = useState('')
   const [barError, setBarError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [menu, setMenu] = useState<HTMLElement | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  // D67: the Rename bar opens from the version menu; its field takes focus
+  // (name selected) once the menu has let go of it.
+  const renameInput = useRef<HTMLInputElement | null>(null)
+  useEffect(() => {
+    if (bar !== 'rename' || menu) return
+    const id = requestAnimationFrame(() => {
+      renameInput.current?.focus()
+      renameInput.current?.select()
+    })
+    return () => cancelAnimationFrame(id)
+  }, [bar, menu])
   const [scale, setScale] = useState<null | { from: number; to: number; ratio: number }>(null)
   // Stop 7d (gap 31): every removal is undoable for its own 10 s; those
   // still undoable share one Undo bar, and Undo brings them all back.
@@ -341,13 +371,27 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
   }
 
   const pending = saveState === 'saving' || saveState === 'failed'
-  const canRename = !busy && !pending && !!draftName.trim()
+  const published = draft.status === 'published'
+  // D67 §9.2: a published version's name may be cleared; a draft's may not.
+  const canRename = !busy && !pending && (published || !!draftName.trim())
   const rename = () =>
     runBar(async () => {
-      const v = await commitAndWait(draftCalls.values(vid, { name: draftName.trim() }), 'rename')
+      const v = published ? await renameVersion(vid, draftName.trim()) : await commitAndWait(draftCalls.values(vid, { name: draftName.trim() }), 'rename')
       setDraft(v)
       await refresh()
     })
+  const doDelete = async () => {
+    setDeleteError(null)
+    try {
+      await deletePublished(vid)
+    } catch (err) {
+      setDeleteError(recipeError(err, parseApiError))
+      return
+    }
+    setConfirmDelete(false)
+    await refresh()
+    navigate(`/recipes/${recipe.id}`)
+  }
   const numbers = nextNumbers(draft.latest_published)
   const stale = staleBase(draft)
   const toggle = (key: string) => setFolded((f) => ({ ...f, [key]: !f[key] }))
@@ -391,7 +435,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
 
   // Gap 15: a draft copied from a draft names it and its published base.
   const based = refBasedOn(draft)
-  const versionLabel = draft.status === 'draft' ? `${draft.name}${based ? ` · ${based}` : ''}` : `Version ${draft.label}`
+  const versionLabel = draft.status === 'draft' ? `${draft.name}${based ? ` · ${based}` : ''}` : `Version ${draft.display_label ?? draft.label}`
   const canDiscard = recipe.published.length > 0
 
   return (
@@ -405,18 +449,40 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
           </Typography>
           <Chip label={versionLabel} size="small" color={draft.status === 'draft' ? 'warning' : 'default'} data-testid="recipe-version-label" />
           {retired && <Chip label="Retired" size="small" variant="outlined" data-testid="recipe-retired" />}
-          {draft.status === 'draft' && !readOnly && (
-            <Button
-              size="small"
-              onClick={() => {
-                setDraftName(draft.name ?? '')
-                setBarError(null)
-                setBar('rename')
-              }}
-              data-testid="recipe-rename"
-            >
-              Rename
-            </Button>
+          {/* D67: the version menu. Rename any version (not on a retired recipe); Delete a published one. */}
+          {!isDevice && !retired && !gone && (
+            <>
+              <IconButton size="small" aria-label="Version menu" onClick={(e) => setMenu(e.currentTarget)} data-testid="recipe-version-menu">
+                <MoreVertIcon fontSize="small" />
+              </IconButton>
+              {/* The Rename bar's field takes focus: the menu doesn't hand it back to ⋮. */}
+              <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)} disableRestoreFocus>
+                <MenuItem
+                  onClick={() => {
+                    setMenu(null)
+                    setDraftName(draft.name ?? '')
+                    setBarError(null)
+                    setBar('rename')
+                  }}
+                  data-testid="recipe-rename"
+                >
+                  Rename
+                </MenuItem>
+                {published && (
+                  <MenuItem
+                    onClick={() => {
+                      setMenu(null)
+                      setDeleteError(null)
+                      setConfirmDelete(true)
+                    }}
+                    sx={{ color: 'error.main' }}
+                    data-testid="recipe-delete-version"
+                  >
+                    Delete version
+                  </MenuItem>
+                )}
+              </Menu>
+            </>
           )}
           <TextField
             select
@@ -436,7 +502,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
             ))}
             {recipe.published.map((p) => (
               <MenuItem key={p.id} value={p.id} data-testid={`version-option-${p.id}`}>
-                Version {p.label}
+                Version {p.display_label ?? p.label}
               </MenuItem>
             ))}
           </TextField>
@@ -446,7 +512,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
               Show Brew Log
             </Button>
             {!isDevice && !retired && !gone && (
-              <Button variant="text" color="error" onClick={() => (setBar('retire'), setBarError(null))} data-testid="recipe-retire">
+              <Button variant="text" color="error" onClick={() => (setBar('retire'), setBarError(null), qc.invalidateQueries({ queryKey: ['recipe', recipe.id] }))} data-testid="recipe-retire">
                 Retire recipe
               </Button>
             )}
@@ -492,6 +558,15 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
             )}
           </Box>
         </Box>
+        {!!recipe.notes?.length && (
+          <Box sx={{ mt: 0.5 }} data-testid="recipe-notes">
+            {recipe.notes.map((n) => (
+              <Typography key={n.id} variant="caption" color="text.secondary" sx={{ display: 'block' }} data-testid="recipe-note">
+                {n.text}
+              </Typography>
+            ))}
+          </Box>
+        )}
         {stale && (
           <Typography variant="body2" sx={{ mt: 1, color: GOLD }} data-testid="recipe-stale-base">
             {stale}
@@ -526,10 +601,12 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
                 disabled={busy || pending}
                 onClick={() =>
                   runBar(async () => {
-                    const v = await publish(draft.id, kind, draftRef.current.lock_version)
+                    const { version: v, moveBatches } = await publish(draft.id, kind, draftRef.current.lock_version)
                     await refresh()
                     await qc.invalidateQueries({ queryKey: ['recipe_version', v.id] })
                     setDraft(v)
+                    // D67 §4.3: unbrewed batches on an earlier version: offer to move them.
+                    if (moveBatches.length) setMoving({ id: v.id, label: v.label, batches: moveBatches })
                   })
                 }
                 data-testid={`recipe-publish-${kind}`}
@@ -569,9 +646,9 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
             {/* Stop 7b (gap 22): opens with the name selected; Enter saves, Esc cancels. */}
             <TextField
               size="small"
-              label="Draft name"
+              label={published ? 'Version name' : 'Draft name'}
               value={draftName}
-              autoFocus
+              inputRef={renameInput}
               onFocus={(e) => e.target.select()}
               onChange={(e) => setDraftName(e.target.value)}
               onKeyDown={(e) => {
@@ -596,6 +673,11 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
         {bar === 'retire' && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mt: 1 }} data-testid="recipe-retire-bar">
             <Typography variant="body2">Retire {recipe.name}? It leaves the recipe lists and can't be changed until it's put back in use.</Typography>
+            {retireUsedText(recipe.planned_batches) && (
+              <Typography variant="body2" sx={{ width: '100%' }} data-testid="recipe-retire-used">
+                {retireUsedText(recipe.planned_batches)}
+              </Typography>
+            )}
             <Button
               color="error"
               variant="contained"
@@ -644,6 +726,38 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
           </Alert>
         )}
       </Paper>
+
+      {moving && (
+        <MoveBatchesDialog
+          versionId={moving.id}
+          versionLabel={moving.label}
+          batches={moving.batches}
+          onClose={(moved) => {
+            setMoving(null)
+            if (moved) {
+              setMoved(`${moved} ${moved === 1 ? 'batch' : 'batches'} moved to ${moving.label}.`)
+              void qc.invalidateQueries({ queryKey: ['production'] })
+            }
+          }}
+        />
+      )}
+      <Snackbar open={!!moved} autoHideDuration={5000} onClose={() => setMoved(null)} message={moved} data-testid="move-batches-done" />
+
+      <ConfirmDialog
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={doDelete}
+        title={`Delete version ${draft.label}?`}
+        message={`Version ${draft.label} and its lines are deleted for good. The recipe keeps a note that you deleted it.`}
+        confirmLabel="Delete version"
+        testId="recipe-delete-confirm"
+      >
+        {deleteError && (
+          <Alert severity="error" sx={{ mt: 2 }} data-testid="recipe-delete-error">
+            {deleteError}
+          </Alert>
+        )}
+      </ConfirmDialog>
 
       {conflict && (
         <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setConflict(null)} data-testid="recipe-conflict">

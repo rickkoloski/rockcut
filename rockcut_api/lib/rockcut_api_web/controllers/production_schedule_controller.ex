@@ -25,6 +25,7 @@ defmodule RockcutApiWeb.ProductionScheduleController do
       production_batch: 1,
       production_step: 2,
       production_condition_mark: 1,
+      batch_need: 4,
       for_viewer: 2
     ]
 
@@ -33,9 +34,12 @@ defmodule RockcutApiWeb.ProductionScheduleController do
 
   alias RockcutApi.Production.{
     BatchChanges,
+    BatchHistory,
+    BatchRecipe,
     Batches,
     Cips,
     ConditionMarks,
+    ReadTiming,
     Schedule,
     Signoffs,
     Splits,
@@ -45,7 +49,7 @@ defmodule RockcutApiWeb.ProductionScheduleController do
     Undo
   }
 
-  alias RockcutApiWeb.{ProductionErrors, StaffCodeActing}
+  alias RockcutApiWeb.{ProductionErrors, ReadTimingReply, StaffCodeActing}
 
   action_fallback RockcutApiWeb.FallbackController
 
@@ -56,9 +60,22 @@ defmodule RockcutApiWeb.ProductionScheduleController do
     with :ok <- allow(conn, :read),
          {:ok, from} <- date(params["from"], Date.add(today, -7)),
          {:ok, to} <- date(params["to"], Date.add(today, 35)),
-         {:ok, sched} <- Schedule.load(from, to, today) do
-      reply(conn, %{data: production_schedule(sched)})
+         :ok <- ReadTiming.start(),
+         {:ok, sched} <- ReadTiming.part(:load, fn -> Schedule.load(from, to, today) end) do
+      ReadTimingReply.json(
+        conn,
+        %{
+          from: sched.from,
+          to: sched.to,
+          batches: length(sched.batches),
+          steps: Enum.reduce(sched.batches, 0, &(length(&1.steps) + &2)),
+          flags: length(sched.flags)
+        },
+        fn -> for_viewer(%{data: production_schedule(sched)}, conn.assigns.current_user) end
+      )
     end
+    # A refused read leaves no timing behind in a kept-alive connection's process.
+    |> tap(fn _ -> ReadTiming.discard() end)
     |> ProductionErrors.handle(conn)
   end
 
@@ -85,37 +102,178 @@ defmodule RockcutApiWeb.ProductionScheduleController do
   @doc """
   PATCH /api/production/batches/:id: `volume_bbl`, `batch_number` (brewed),
   and while planned `brand_id` and `template_id` (D48: the steps are
-  rebuilt; `message` says what was kept).
+  rebuilt; `message` says what was kept) and (D67 §4.2)
+  `recipe_version_id`, `turns`, `day_one_turns` (`BatchRecipe`).
   """
   def update_batch(conn, %{"id" => id} = params) do
     with {:ok, conn} <- writer(conn),
          {:ok, batch} <- fetch_batch(id),
          {:ok, {extra, token}} <-
            Undo.track(actor(conn), %{batches: [batch.id]}, fn ->
-             change_batch(batch, params)
+             change_batch(batch, params, actor(conn))
            end) do
       render_write(conn, [batch.id], extra, token)
     end
     |> ProductionErrors.handle(conn)
   end
 
-  defp change_batch(batch, params) do
+  defp change_batch(batch, params, actor) do
     Repo.transaction(fn ->
+      # D67 QA gap 8: the dialog's version (none from other callers).
+      with {:error, reason} <- Batches.check_version(batch.id, params["lock_version"]),
+           do: Repo.rollback(reason)
+
       extra =
         if Map.has_key?(params, "template_id"),
           do: ok!(BatchChanges.change_template(batch, params["template_id"])),
           else: %{renumbered: []}
 
+      # D67 §4.2: a new brand clears the recipe and takes its default.
+      brand_changed =
+        Map.has_key?(params, "brand_id") and
+          Batches.to_int(params["brand_id"]) != batch.brand_id
+
       if Map.has_key?(params, "brand_id"),
         do: ok!(BatchChanges.change_brand(Batches.get(batch.id), params["brand_id"]))
 
-      ok!(Batches.update(Batches.get(batch.id), Map.take(params, ["volume_bbl", "batch_number"])))
+      ok!(
+        Batches.update(
+          Batches.get(batch.id),
+          Map.take(params, ["volume_bbl", "batch_number" | BatchRecipe.fields()]),
+          brand_changed: brand_changed,
+          actor: actor
+        )
+      )
+
       Map.take(extra, [:renumbered, :message])
     end)
   end
 
   defp ok!({:ok, result}), do: result
   defp ok!({:error, reason}), do: Repo.rollback(reason)
+
+  @doc """
+  GET /api/production/batches/:id/history (D67): the batch's History lines,
+  newest first (`text`, `at`, `by`, `on_device`).
+  """
+  def batch_history(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch_batch(id) do
+      lines =
+        for h <- BatchHistory.list(batch.id),
+            do: %{
+              id: h.id,
+              text: h.text,
+              at: h.inserted_at,
+              by: h.user && h.user.name,
+              on_device: h.device && h.device.name
+            }
+
+      json(conn, for_viewer(%{data: lines}, conn.assigns.current_user))
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  @doc """
+  GET /api/production/batches/:id/need (D67 §5.3): the batch's Need tab:
+  each line's need, day, the lots and locations it would draw in order, and
+  Short (with what's on order beside it, L7). A pencilled batch's need is
+  worked out and marked not counted; a part shows its share. Brewery people
+  and the brewhouse device.
+  """
+  def batch_need(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch_batch(id) do
+      need = RockcutApi.Planning.need()
+      entries = RockcutApi.Planning.for_batch(need, batch.id)
+      short_items = for e <- entries, Decimal.gt?(e.short, 0), uniq: true, do: e.item
+      on_order = on_order(short_items, need.item_info)
+      locations = Map.new(RockcutApi.Ingredients.Locations.list(), &{&1.id, &1.name})
+
+      json(
+        conn,
+        for_viewer(
+          %{data: batch_need(batch.id, need, locations, on_order)},
+          conn.assigns.current_user
+        )
+      )
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  @doc """
+  POST /api/production/batches/:id/substitutions (D67 §6.2 item 2): `{
+  line_id, product_id, amount? }`: use a listed substitute for a grain line
+  of this batch (`Production.Substitutions`; replaces the line's earlier
+  one). A schedule write: Undo takes it back; the brewhouse device with a
+  staff code (L13).
+  """
+  def use_substitute(conn, %{"id" => id} = params) do
+    with {:ok, conn} <- writer(conn),
+         {:ok, batch} <- fetch_batch(id),
+         {:ok, {sub, token}} <-
+           Undo.track(actor(conn), %{batches: [batch.id]}, fn ->
+             RockcutApi.Production.Substitutions.put(batch, params, actor(conn))
+           end) do
+      conn
+      |> put_status(:created)
+      |> render_write(
+        [batch.id],
+        %{line_id: sub.recipe_line_id, product_id: sub.product_id},
+        token
+      )
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  @doc "DELETE /api/production/batches/:id/substitutions/:line_id: back to the recipe's product (Undo too)."
+  def remove_substitute(conn, %{"id" => id, "line_id" => line_id}) do
+    with {:ok, conn} <- writer(conn),
+         {:ok, batch} <- fetch_batch(id),
+         {:ok, {_, token}} <-
+           Undo.track(actor(conn), %{batches: [batch.id]}, fn ->
+             RockcutApi.Production.Substitutions.remove(batch, line_id, actor(conn))
+           end) do
+      render_write(conn, [batch.id], %{}, token)
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  @doc """
+  GET /api/production/batches/:id/cover_day?item=p12 (D67 §6.2 item 4):
+  `{ day }`, the brew day on which stock first covers the batch's need of
+  that item (`Planning.cover_day/3`), or null.
+  """
+  def cover_day(conn, %{"id" => id} = params) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch_batch(id) do
+      day =
+        if is_binary(params["item"]),
+          do: RockcutApi.Planning.cover_day(batch.id, params["item"])
+
+      json(conn, %{data: %{day: day}})
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  # %{item => quantity on open orders} over the item's products (L7: shown
+  # beside a shortage, never covering it).
+  defp on_order([], _info), do: %{}
+
+  defp on_order(items, info) do
+    ids = Enum.flat_map(items, &Map.get(info[&1] || %{}, :product_ids, []))
+    open = RockcutApi.Ingredients.Reorder.on_order(ids)
+
+    Map.new(items, fn item ->
+      total =
+        (info[item] || %{})
+        |> Map.get(:product_ids, [])
+        |> Enum.map(&elem(Map.get(open, &1, {Decimal.new(0), 0}), 0))
+        |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+
+      {item, if(Decimal.gt?(total, 0), do: total)}
+    end)
+  end
 
   ## Changing a batch (D48 §3.11)
 

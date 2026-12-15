@@ -273,6 +273,51 @@ defmodule RockcutApi.Seeds.SyntheticTest do
     end
   end
 
+  describe "[SEED] recipes on the unbrewed batches (D67 Stop 2)" do
+    test "Altruism P1, Enos and Oktoberfest X1 each on a [SEED] recipe of their brand, 1.0, default turns; setup again rebuilds them" do
+      alias RockcutApi.Brewing.Batch
+      alias RockcutApi.Production.BatchRecipe
+
+      RockcutApi.IngredientFixtures.grain_catalog!()
+      RockcutApi.IngredientFixtures.d65_catalog!()
+      RockcutApi.IngredientFixtures.yeast_catalog!()
+
+      for round <- 1..2 do
+        {:ok, _} = Synthetic.setup()
+
+        got =
+          Repo.all(
+            from(b in Batch,
+              where:
+                like(b.notes, "[SEED]%") and b.status == "planned" and is_nil(b.split_parent_id),
+              order_by: b.id,
+              preload: [:brand, recipe_version: :recipe]
+            )
+          )
+          |> Enum.map(
+            &{&1.brand.name, &1.pencilled, BatchRecipe.label(&1.recipe_version), &1.turns}
+          )
+
+        assert got == [
+                 {"Altruism", false, "[SEED] Altruism 1.0", 3},
+                 {"Enos", false, "[SEED] Enos 1.0", 3},
+                 {"Oktoberfest", true, "[SEED] Oktoberfest 1.0", 3}
+               ],
+               "round #{round}"
+
+        # Brewed batches stay without one.
+        assert Repo.aggregate(
+                 from(b in Batch,
+                   where:
+                     like(b.notes, "[SEED]%") and b.status != "planned" and
+                       not is_nil(b.recipe_version_id)
+                 ),
+                 :count
+               ) == 0
+      end
+    end
+  end
+
   describe "[SEED] recipes (D68 Stop 2)" do
     test "A and B on [SEED] brands, published 1.0 through Recipes; A has Draft 1; Calc gives the samples' numbers; setup again rebuilds them" do
       alias RockcutApi.Recipes

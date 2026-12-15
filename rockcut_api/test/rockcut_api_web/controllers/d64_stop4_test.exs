@@ -209,6 +209,7 @@ defmodule RockcutApiWeb.D64Stop4Test do
 
       Repo.insert!(%RockcutApi.Ingredients.Movement{
         lot_id: lot.id,
+        location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
         kind: "opening",
         quantity: Decimal.new(3),
         occurred_on: day(-1)

@@ -8,6 +8,7 @@ defmodule RockcutApi.Recipes.ImportTest do
   """
   use RockcutApi.DataCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import ExUnit.CaptureIO
   import RockcutApi.IngredientFixtures
 
@@ -379,6 +380,18 @@ defmodule RockcutApi.Recipes.ImportTest do
              }
 
       assert counts() == before
+    end
+
+    test "D67 §9.1: a hop line with use first_wort imports as First Wort (and may be bittering)" do
+      data = put_line(fixture(), 1, "hop_brew_day", 0, "use", "first_wort")
+      assert {:ok, _report} = Import.run(data)
+
+      [v] = recipe("Fixture Helles").versions
+
+      [hop] =
+        Repo.all(from(l in Line, where: l.version_id == ^v.id and l.section == "hop_brew_day"))
+
+      assert hop.use == "first_wort" and hop.bittering
     end
 
     test "a write the app refuses rolls back everything before it, brands included" do

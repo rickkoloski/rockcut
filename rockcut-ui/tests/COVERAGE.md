@@ -2020,3 +2020,73 @@ Report: `docs/current_work/stepwise_results/d68_local_qa_recheck5_report.md`. "S
 | 35 The hop Use pull-down shows the old Use while the new one is saving or queued; choosing again sends a second write | Every line's Use / When pull-down (Hops, Sugars, Spices, Process aids), the mash step's type, and the Bittering tick are keyed cell writes: the choice shows at once while Saving, queued, failed ("Not saved yet.", Retry sends it) or refused (the sentence; Esc puts the stored one back). Choosing what's shown sends nothing. Min or day and the Bittering box follow the Use just chosen | S9 "gap 35…" (held saves: Hop stand shows at once, Hop stand again sends nothing, Boil, the tick shows at once; 3 PATCHes in order; queued behind a failed amount: the untick shows with "Not saved yet.", Retry saves it; a stubbed 422: Hop stand with the sentence, "Not saved: see why in red.", Esc back to Whirlpool; kept after a reload). Reverted, the pull-down read "whirlpool" while Hop stand saved |
 
 ExUnit 3309 passed, 1 excluded (seeds 634177, 436755); vitest 664; `recipes` 70/70; `d68-stop-0` 12/12.
+
+## D67: Planned need
+
+Spec `docs/current_work/specs/d67_planned_need_spec.md` §15; plan `docs/current_work/planning/d67_planned_need_plan.md`; record `docs/current_work/stepwise_results/d67_planned_need_COMPLETE.md`. Playwright paths are under `regression/`; ExUnit under `rockcut_api/test/`. **ExUnit only** and **not covered** rows say why. `production` specs run at 4 workers (D71 copies), the `ingredients` and `recipes` ones at one.
+
+| §15 scenario | Playwright | ExUnit |
+|---|---|---|
+| **Recipe on the batch** | | |
+| Plan batch for a brand at 14 bbl: Recipe defaults to its recipe in use, Turns 2; the batch dialog shows it; reload: same | `production/d67-batch-recipe` "Plan batch at 14 bbl…" | `d67_batch_recipe_test` "Plan takes the brand's default…" |
+| Turns 3 on 14 bbl: the dialog says "3 turns × 7 bbl = 21 bbl"; Save is allowed | `d67-batch-recipe` "Turns 3 on 14 bbl…" | `production/batch_recipe_test` "pure rules" (turns; the sentence is the UI's) |
+| The volume mismatch flag; Set volume to 21 bbl clears it; a 15 bbl batch at 2 turns, signed off, reopens at 16 | `d67-batch-recipe` "the volume mismatch flag (Stop 5)…" | `production/need_flags_test` "volume_mismatch (§4.2, L2)" |
+| Change the brand: the recipe clears and the new brand's default is offered | `d67-batch-recipe` "changing the brand clears the recipe…" | `d67_batch_recipe_test` "a brand change through the dialog…" |
+| A brand with no recipe: save works; the bar tooltip says "No recipe: planned need not counted" | `d67-batch-recipe` "changing the brand…" (dialog and bar tooltip), "a brand with no recipe plans without one" (Plan) | `batch_recipe_test` "a retired recipe is skipped; a brand with none plans without a recipe"; `planning/need_test` "no recipe: nothing counted…" |
+| `breweryMgr`, Edit batch on a planned batch with no number and on a split part: both save (6285) | `production/d67-edit-batch` "6285…" | `controllers/batch_edit_number_test` (3: both save; a brewed batch with none is 422) |
+| Split 14 bbl 7 / 7: each part's Need is half the parent's | `d67-batch-recipe` "Need follows the turns by day… and a split part's Need is its share", "a split part shows its parent's recipe and its share, read-only" | `planning/need_test` "a split 7 / 7…"; `batch_recipe_test` "a split's part refuses recipe fields…" |
+| Over two days at 21 bbl: Turns 3, "Day 1: 2 turns · Day 2: 1 turn"; Need two thirds / a third; 1 + 2 kept after reload; untick: all on day 1 | `d67-batch-recipe` "over two days at 21 bbl…", "Need follows the turns by day…" | `d67_batch_recipe_test` "a two-day brew shows its split"; `need_test` "a two-day 2 + 1…"; `batch_recipe_test` "turns by day on a two-day brew" (4) |
+| (deviation) Untick "over two days" on an existing batch | **not covered:** the setting is offered in Plan only (an existing batch's two-day setting can't change; COMPLETE "Deviations", Stop 2). The Plan untick is tested | |
+| **Publish → Move batches** | | |
+| #1, #2 ticked, X1 unticked; untick #2, Move: #1 on 1.1, #2 and X1 on 1.0; History says so | `production/d67-move-batches` "Publish 1.1: #1 and #2 ticked…" | `d67_batch_recipe_test` "Publish → Move batches (§4.3)" (5) |
+| Publish recipe B (no batches): no question | `d67-move-batches` "Not now moves none; a recipe with no batches publishes without a question" | `d67_batch_recipe_test` "…publishing with none asks nothing" |
+| **Planned need** | | |
+| Two planned batches on one hop, stock for the first only: the earlier has no flag, the later is short by the difference, lots in use-list order | `production/d67-planned-need` "two batches on one hop…", "the shortage flag (Stop 5)…" | `need_test` "two batches on one hop…"; `need_flags_test` "ingredient_short (§6.1)" |
+| A day 7 dry hop of an earlier batch and a day 3 boil hop: the day 3 boil hop gets the stock first | `d67-planned-need` "a day 7 dry hop…" | `need_test` "a day 7 dry hop of an earlier batch comes after a day 3 boil hop" |
+| A pencilled batch with a big need: no flag, no change in To order; its dialog says "not counted" | `d67-planned-need` "a pencilled batch with a big need…" | `d67_planned_need_test` "a pencilled batch: worked out, \"not counted\"…" |
+| Turns 2 → 1: the shortage clears | `d67-planned-need` "Turns 2 → 1 clears the shortage" | `need_test` "turns 2 → 1 clears a shortage" |
+| **Shortages and fix buttons** | | |
+| Add to an order: the supplier's open order gets a line in whole packs; the flag says "on order"; receiving clears it | `production/d67-fixes` "Add to an order…" | `d67_fixes_api_test` "whole packs; the single open order, else none; never the device" |
+| Use a substitute: `breweryMgr` lists Pilsner-Barke for Pilsner; `brewer1` chooses it: the flag clears, Need shows it; Undo puts it back | `d67-fixes` "Use a substitute…" (made-up `[TEST-TEMP]` grains, not the named products) | `need_flags_test` "Use a substitute (§6.2 item 2)" (4); `d67_fixes_api_test` (substitutions with Undo and Remove); `migrations/d67_substitutes_test` |
+| Pick another recipe or version from the flag | `d67-fixes` "Pick another recipe or version…" | |
+| Move the batch from the flag | `d67-fixes` "Move the batch: filled with the latest day before its brew day that the stock covers…" | `need_flags_test` "cover_day (§6.2 item 4)"; `d67_fixes_api_test` "cover_day: people and the device" |
+| (deviation) "moving later than a receipt clears the flag" | **not covered:** not offered. Moving later never frees planning's stock (receipts aren't planned), so Move offers the latest covering day before the brew day; a receipt clears the flag by itself (Add to an order's test) | |
+| **To order** | | |
+| Minimum 4 packs, 3 on hand, 0 on order, 2 packs of planned need: To order 3; the Planned need cell opens the two batches | `ingredients/d67-planned-need` "minimum 4, 3 on hand…" | `d67_planned_need_test` "To order (§7)" |
+| No minimum: shows with need above stock; blank with need below | `ingredients/d67-planned-need` "no minimum…" | `d67_planned_need_test` "no minimum…" |
+| (also) a hop's Use order shows the form's planned need; To order at 360 px | `ingredients/d67-planned-need` "a hop's Use order…" | `d67_planned_need_test` "one answer everywhere" |
+| **Locations** | | |
+| After migration: a grain lot all in the Warehouse, a process aid On-site | `ingredients/d67-locations` L1 (on the reseeded DB) | `migrations/d67_stock_locations_test` (the fill rule, and down) |
+| `brewer1` moves 4 lb Warehouse → On-site: both update, totals unchanged; more than is there is refused | `d67-locations` L2 | `d67_locations_test` "Move (§8.2)" (3); `authz_parity/locations_test` (moves) |
+| Receive hops: Warehouse by default; one allocation to On-site | `d67-locations` L3 | `d67_locations_test` "receiving (§8.2, L11)" |
+| Count On-site only: the Warehouse is unchanged | `d67-locations` L4 | `d67_locations_test` "count (§8.2, reading 2)" |
+| `breweryMgr`: add "Cold room", rename it; a location with stock can't be deactivated (lots named) | `d67-locations` L5 | `d67_locations_test` "the Locations list" |
+| (also) Move at 360 px, phone Back closes it | `d67-locations` P1 | |
+| **Ready to use** | | |
+| Hops in the Warehouse brewing tomorrow: not ready on brew day only (grain ready from the Warehouse); Move clears it; Hops lead time 8 flags the dry hop day | `d67-locations` RF1 | `need_flags_test` "not_ready_to_use (§8.3)" (the lead-time window; moving the hops) |
+| Untick Warehouse for Grains: the grain flagged; a new location starts unticked; ticked for Hops with the hops there: no flag | `d67-locations` RF2 | `need_flags_test` "moving the hops on site clears it; unticking…", "a new location starts unticked…"; `d67_locations_test` "add (at the end, unticked for every type)…" |
+| A sugar received into the Warehouse, used within the lead time: flagged | `d67-locations` RF3 | `need_flags_test` "the lead-time window…" (any type by its key) |
+| (also) the settings: seeds, edit, limits, 360 px, brewer1 and the device view only | `d67-locations` R1–R4 | `d67_fixes_api_test` "managers and owners change it; brewers and the device see it" |
+| **Recipe additions** | | |
+| First Wort IBU = the same hop at full boil × 1.1; bittering allowed; the suggestion shows | `recipes/d67-additions` "First Wort: its IBU…" | `recipes/d67_first_wort_calc_test`; `d67_recipe_additions_test` "First Wort (§9.1)" |
+| `breweryMgr` sets the factor to 1.0: the IBU drops to full boil | `d67-additions` "the First Wort factor…" | `d67_recipe_additions_test` "the First Wort factor (§9.1, §11)" |
+| A draft published as "Citra short" shows "1.1 · Citra short"; renamed after a batch uses it | `d67-additions` "a published version keeps its name…" | `d67_recipe_additions_test` "version names (§9.2)" |
+| Delete 1.1 (latest, no batches): gone, with a note; the next minor is 1.1 again; delete 1.2 between 1.1 and 1.3: a gap; 1.0 used by #1 refused naming #1 | `d67-additions` "delete the latest…", "delete is refused for a used version…" | `d67_recipe_additions_test` "delete a version (§9.3, L14)" (the latest, a gap, used, the only version) |
+| (also) the version menu at 360 px | `d67-additions` "360 px…" | |
+| **Refusals** | | |
+| The brewhouse device sees Need and flags; Use a substitute and Move the batch, never Add to an order | `d67-fixes` "the brewhouse device: sees the shortage flag…" | `d67_fixes_api_test` "the schedule's flags carry `fix`; the device sees them" |
+| The device sets a batch recipe with a staff code | **ExUnit only:** `d67_batch_recipe_test` "the brewhouse device (L13)" (2: with a code, recorded as the person; a Taproom person's code can't, another device 403). The device's Recipe picker is the same dialog the people tests use; a Playwright test would only add the staff-code prompt, which D50's specs cover | `d67_batch_recipe_test` |
+| The device: no substitutes list editing, no stock Move, no settings edits (403 with a sentence) | `d67-locations` R4 (settings view only); **the rest ExUnit only** (the device has no Ingredient Library writes since D68 Stop 0b, so there is no button to press) | `d67_fixes_api_test` (substitutes PUT), `authz_parity/locations_test`, `device_route_matrix_test` (the D67 routes classified) |
+| The device chooses a substitute with a staff code | **ExUnit only:** `d67_fixes_api_test` "the device with a staff code (L13); without one 422; a bartender 403". The Playwright device test stops at the buttons shown | `d67_fixes_api_test` |
+| `bartender1`, `office1`, a Taproom device: none of the new screens; API 403 | **ExUnit only.** The new screens sit inside pages those people can't open already (Gantt, Ingredient Library, Brewery settings: D31, D41, D68 Stop 0b Playwright); the new routes' 403s are API checks | `authz_parity/locations_test`, `d67_planned_need_test` "permissions…", `d67_fixes_api_test`, `d67_recipe_additions_test` "permissions (§11)", `device_route_matrix_test` |
+| `brewer1`: Locations list and the two settings view-only; API 403 on writes | `d67-locations` R3 (Ready to use view only) | `authz_parity/locations_test` (adds, renames, reorders, Ready to use only as an owner or Brewery manager) |
+
+**Stop items outside §15**
+
+| Item | Coverage |
+|---|---|
+| Stop 0: schedule and board read timing (`ReadTiming`, `Server-Timing`) | ExUnit `controllers/read_timing_test` (2) |
+| Stop 0: reseed in stages, task 6710 (order, idempotent, a failed stage then a rerun) | ExUnit `seeds/d67_setup_stages_test` (3) |
+| Stop 3 item 0: the recipe editor asks for the product list once per open (was 8; 634 in one DEV run) | `recipes/d67-product-fetches` (`@smoke`) |
+| Stop 4: one planned-need answer in the schedule, product, Use order, To order and Totals | ExUnit `d67_planned_need_test` "one answer everywhere"; `planning/need_input_test` (query ceiling 14) |
+| Stop 5: `tsc -b` clean | `pnpm typecheck` (`tests/RUNNING.md`) |

@@ -21,14 +21,17 @@ import {
 } from '../../../lib/production'
 import type { Brand } from '../../../lib/types'
 import { AddRampDialog, AddStepDialog, AddTransferDialog, SplitDialog } from './BatchChangeDialogs'
-import { removeMessage, removeQuestion, removable } from './scheduleText'
+import { removeMessage, removeQuestion, removable, brandChangedText } from './scheduleText'
 import ErrorAlert from '../ErrorAlert'
 import { FlagRow } from './FlagsDialog'
+import { FlagErrorContext } from './flagFixContext'
 import TankSelect from './TankSelect'
 import { dayN } from './scheduleText'
 import { stepResultText } from '../../../lib/testResults'
 import { useFlows } from './flowsContext'
 import DateField from '../DateField'
+import { BatchHistory, BatchRecipeSection } from './BatchRecipeSection'
+import { BatchNeedSection } from './BatchNeedSection'
 
 interface Props {
   batch: SchedBatch
@@ -45,6 +48,8 @@ interface Props {
   batches?: SchedBatch[]
   /** Scroll to the flags (opened from a bar's badge). */
   focusFlags?: boolean
+  /** D67 Stop 5: opened from a flag's fix button: the Recipe picker or Turns, scrolled to and focused. */
+  focus?: 'recipe' | 'turns'
   onOpenStep: (step: SchedStep) => void
   onClose: () => void
 }
@@ -210,7 +215,7 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
         value={brands.some((b) => b.id === batch.brand_id) ? batch.brand_id : ''}
         onChange={(e) =>
           run(() =>
-            flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { brand_id: Number(e.target.value) }), (d) => `${batch.label} is now ${d.batches?.[0]?.label ?? 'changed'}.`),
+            flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { brand_id: Number(e.target.value), lock_version: batch.lock_version }), (d) => brandChangedText(batch, d.batches?.[0])),
           )
         }
         disabled={locked}
@@ -246,7 +251,7 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
         onConfirm={async () => {
           const t = template!
           setTemplate(null)
-          await run(() => flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { template_id: t.id }), (d) => d.message ?? `Now ${t.name}.`))
+          await run(() => flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { template_id: t.id, lock_version: batch.lock_version }), (d) => d.message ?? `Now ${t.name}.`))
         }}
         title="Change template"
         message={`Rebuild ${batch.label}’s steps from ${template?.name ?? ''}, from the same brew day? Steps you added are kept; added transfers are dropped.`}
@@ -266,7 +271,7 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
  * pencilled one; Pencil in on a scheduled planned one while nothing in its
  * split is done.
  */
-export default function BatchDialog({ batch, tanks, flags, today, types, phases, brewers, parts: splitParts = [], batches = [], focusFlags, onOpenStep, onClose }: Props) {
+export default function BatchDialog({ batch, tanks, flags, today, types, phases, brewers, parts: splitParts = [], batches = [], focusFlags, focus, onOpenStep, onClose }: Props) {
   const flows = useFlows()
   usePhoneBackCloses(true, onClose)
   const planned = batch.status === 'planned'
@@ -305,6 +310,17 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
   useEffect(() => {
     if (focusFlags) flagsRef.current?.scrollIntoView({ block: 'start' })
   }, [focusFlags])
+
+  // D67 Stop 5: a fix button's Recipe picker or Turns, once the dialog is in.
+  useEffect(() => {
+    if (!focus) return
+    const t = setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="batch-${focus === 'turns' ? 'turns' : 'recipe'}"]`)
+      el?.scrollIntoView({ block: 'center' })
+      el?.focus()
+    }, 50)
+    return () => clearTimeout(t)
+  }, [focus])
 
   // The banner is about the last change: a new one, or another dialog opened from here, clears it (DEV QA R2).
   const run = async (call: () => Promise<{ ok: boolean; error?: string }>) => {
@@ -360,7 +376,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
                 onClick={async () => {
                   const n = plainBatchNumber(number)
                   // Saved: the field shows the number as saved (trimmed, no #).
-                  if (await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { batch_number: n }), `Batch number is now #${n}.`))) setNumber(n)
+                  if (await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { batch_number: n, lock_version: batch.lock_version }), `Batch number is now #${n}.`))) setNumber(n)
                 }}
                 data-testid="batch-number-save"
               >
@@ -381,7 +397,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             />
             <Button
               disabled={split || volume === '' || Number(volume) === batch.volume_bbl}
-              onClick={() => run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { volume_bbl: Number(volume) }), 'Volume saved.'))}
+              onClick={() => run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { volume_bbl: Number(volume), lock_version: batch.lock_version }), 'Volume saved.'))}
               data-testid="batch-volume-save"
             >
               Save
@@ -409,12 +425,19 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             />
           ))}
         </Box>
+        {/* D67 §4.2: the recipe it will brew; keyed by the saved values so a change from the server starts it afresh. */}
+        <BatchRecipeSection key={`${batch.brand_id}-${batch.recipe_version_id}-${batch.turns}-${batch.day_one_turns}`} batch={batch} run={run} />
+        {/* D67 §5.3: what it will use, the lots it would draw, and Short. */}
+        <BatchNeedSection batch={batch} />
         {myFlags.length > 0 && (
           <Box ref={flagsRef} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid="batch-flags">
             <Typography variant="subtitle2">Flags</Typography>
-            {myFlags.map((f) => (
-              <FlagRow key={f.key} flag={f} />
-            ))}
+            {/* QA gap 12: a flag's refusal (a stale Set volume) shows in this dialog's alert. */}
+            <FlagErrorContext.Provider value={setError}>
+              {myFlags.map((f) => (
+                <FlagRow key={f.key} flag={f} />
+              ))}
+            </FlagErrorContext.Provider>
           </Box>
         )}
         <Divider />
@@ -461,6 +484,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             />
           ))}
         </Box>
+        <BatchHistory batch={batch} />
       </DialogContent>
       <DialogActions>
         {/* Not while split, and never a part on its own: Undo split first (QA M2, minor 8). */}

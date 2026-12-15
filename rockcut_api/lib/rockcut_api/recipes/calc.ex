@@ -17,6 +17,7 @@ defmodule RockcutApi.Recipes.Calc do
                  knockout_temp_f, whirlpool_min, hop_stand_min,
                  category_knockout_temp_f, category_name},
         settings: %{boil_temp_f, evaporation_bbl_per_hr, pellet_factor,
+                    first_wort_factor,
                     ibu_equation, ibu_tolerance, hop_stand_temp_f,
                     hop_stand_cooling_min, hop_stand_whirl_min,
                     hop_stand_rest_min, whirlpool_whirl_min, whirlpool_rest_min,
@@ -429,6 +430,15 @@ defmodule RockcutApi.Recipes.Calc do
   end
 
   # One brew-day hop line's IBUs in the three equations at `lb`.
+  #
+  # D67 §9.1 (L1): a First Wort hop is a boil addition for the whole boil
+  # (t = boil minutes) in all three equations, then × the First Wort factor.
+  # The pellet / Cryo factor applies as for any pellet hop.
+  defp hop_ibu(%{use: "first_wort"} = l, lb, grav, vol, s, v, timeline) do
+    boil = hop_ibu(%{l | use: "boil", minutes: v.boil_min}, lb, grav, vol, s, v, timeline)
+    Map.new(boil, fn {k, ibu} -> {k, ibu * s.first_wort_factor} end)
+  end
+
   defp hop_ibu(l, lb, grav, vol, s, v, timeline) do
     alpha = l.alpha_pct
 
@@ -690,6 +700,8 @@ defmodule RockcutApi.Recipes.Calc do
 
     numbers
     |> Map.new(&{&1, num(Map.fetch!(s, &1))})
+    # D67 §9.1: the First Wort factor (1.10 when a caller's map has none).
+    |> Map.put(:first_wort_factor, num(Map.get(s, :first_wort_factor) || 1.1))
     |> Map.put(:ibu_equation, Map.get(s, :ibu_equation) || "modified_tinseth")
     |> Map.put(:water, Map.new(s.water, fn {k, val} -> {to_string(k), num(val)} end))
   end

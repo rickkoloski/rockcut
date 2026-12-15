@@ -2,7 +2,8 @@ defmodule RockcutApi.AuthzParity.RecipesTest do
   @moduledoc """
   D31 parity for D68 §9 (Stop 2): `Authz` `:recipes`. Any Brewery member, of
   any role, or an owner reads recipes, versions and the Brew Log and writes
-  them (a new recipe, a draft write, publish); everyone else is 403. Brand
+  them (a new recipe, a draft write, publish; D67: rename, delete a
+  version); everyone else is 403. Brand
   categories read like the Brewery settings; only Brewery managers and
   owners change their knockout. Devices: `device_route_matrix_test`.
   """
@@ -57,6 +58,29 @@ defmodule RockcutApi.AuthzParity.RecipesTest do
              }) == if(unquote(code) == 200, do: 201, else: 403)
 
       assert Authz.can?(p[unquote(who)], :write, :recipes) == (unquote(code) == 200)
+    end
+  end
+
+  # D67 §11: rename a version and delete an unused published one, as any
+  # Brewery member or an owner; everyone else 403.
+  for {who, code} <- Enum.map(@members, &{&1, 200}) ++ Enum.map(@others, &{&1, 403}) do
+    test "#{who} renames a version and deletes an unused published one → #{code}", %{
+      p: p,
+      v: v
+    } do
+      user = p[unquote(who)]
+      recipe = Repo.preload(v, :recipe).recipe
+      published = RockcutApi.RecipeFixtures.version!(recipe, %{name: "Parity spare"})
+
+      published
+      |> Ecto.Changeset.change(status: "published", major: 1, minor: 0, name: nil)
+      |> Repo.update!()
+
+      assert status(user, :put, "/api/recipe_versions/#{v.id}/name", %{name: "Parity"}) ==
+               unquote(code)
+
+      assert status(user, :delete, "/api/recipe_versions/#{published.id}/published") ==
+               if(unquote(code) == 200, do: 204, else: 403)
     end
   end
 

@@ -12,9 +12,18 @@ defmodule RockcutApi.Ingredients.Reorder do
   offer) ÷ that pack size too, to 2 decimals (lead decisions 1, item 20, as
   17a). To order =
   ⌈minimum − on hand − on order⌉ when above 0. Below minimum = on hand <
-  minimum. D63 adds the future brews' need. A product with no offer has no
+  minimum. A product with no offer has no
   pack size, so nothing is computed for it (`offer` nil). Quantities are in
   the product's unit.
+
+  **D67 §7 (decision 9):** planned need counts too: To order =
+  ⌈(planned need + minimum − on hand − on order) ÷ pack size⌉, never below 0
+  (planned need in packs to 2 decimals, as on hand and on order). A product
+  with **no minimum** gets a To order when planned need is more than on hand
+  + on order, and is listed while it has planned need. Below minimum is
+  unchanged. A hop's need is its share of its variety + form's (L9,
+  `Planning.Need`). Planned need is one `Planning.need/1` for the whole
+  page.
   """
   import Ecto.Query
 
@@ -32,19 +41,25 @@ defmodule RockcutApi.Ingredients.Reorder do
   }
 
   @doc """
-  The To order list: every product with a minimum, by name, each with its
-  reorder offer (supplier and current price), `on_hand_packs`,
-  `on_order_packs`, `to_order` and `below_minimum`.
+  The To order list: every product with a minimum or with planned need, by
+  name, each with its reorder offer (supplier and current price),
+  `on_hand_packs`, `on_order_packs`, `planned_need` (`Planning.Need`'s
+  product total, or nil), `planned_need_packs`, `to_order` and
+  `below_minimum`. `need` is a `Planning.need/1` result (one is computed
+  when not given).
   """
-  def list do
+  def list(need \\ nil) do
+    need = need || RockcutApi.Planning.need()
+    needed = Map.keys(need.by_product)
+
     products =
       from(p in Product,
-        where: not is_nil(p.min_on_hand_packs),
+        where: not is_nil(p.min_on_hand_packs) or p.id in ^needed,
         preload: [:manufacturer, :ingredient]
       )
       |> Repo.all()
 
-    status = status(products)
+    status = status(products, need)
 
     products
     |> Enum.map(fn p -> Map.merge(%{product: p}, Map.fetch!(status, p.id)) end)
@@ -53,12 +68,19 @@ defmodule RockcutApi.Ingredients.Reorder do
 
   @doc """
   `%{product_id => %{offer, on_hand, on_hand_packs, on_order,
-  on_order_packs, to_order, below_minimum}}` for `products` (four queries however many; none when
-  no product has a minimum). Products without a minimum get nil figures and
-  `below_minimum` false.
+  on_order_packs, planned_need, planned_need_packs, to_order,
+  below_minimum}}` for `products` (four queries however many; none when no
+  product has a minimum or planned need). `need` is a `Planning.need/1`
+  result, or nil to leave planned need out (the product list, which shows
+  only Below minimum). Products with neither a minimum nor planned need get
+  nil figures and `below_minimum` false.
   """
-  def status(products) do
-    with_min = Enum.filter(products, &(&1.min_on_hand_packs != nil))
+  def status(products, need \\ nil) do
+    by_product = (need && need.by_product) || %{}
+
+    with_min =
+      Enum.filter(products, &(&1.min_on_hand_packs != nil or Map.has_key?(by_product, &1.id)))
+
     ids = Enum.map(with_min, & &1.id)
 
     blank = %{
@@ -67,6 +89,8 @@ defmodule RockcutApi.Ingredients.Reorder do
       on_hand_packs: nil,
       on_order: nil,
       on_order_packs: nil,
+      planned_need: nil,
+      planned_need_packs: nil,
       to_order: nil,
       below_minimum: false
     }
@@ -81,9 +105,11 @@ defmodule RockcutApi.Ingredients.Reorder do
       Map.new(products, fn p ->
         offer = Map.get(offers, p.id)
         quantity = Map.get(usable, p.id, Decimal.new(0))
+        planned = Map.get(by_product, p.id)
+        planned_quantity = planned && planned.total
 
         cond do
-          is_nil(p.min_on_hand_packs) ->
+          is_nil(p.min_on_hand_packs) and is_nil(planned) ->
             {p.id, %{blank | offer: offer}}
 
           # No offer, no pack size: on hand in the unit only (To order says
@@ -91,7 +117,14 @@ defmodule RockcutApi.Ingredients.Reorder do
           is_nil(offer) ->
             {ordered, ordered_packs} = Map.get(on_order, p.id, {Decimal.new(0), 0})
 
-            {p.id, %{blank | on_hand: quantity, on_order: ordered, on_order_packs: ordered_packs}}
+            {p.id,
+             %{
+               blank
+               | on_hand: quantity,
+                 on_order: ordered,
+                 on_order_packs: ordered_packs,
+                 planned_need: planned
+             }}
 
           true ->
             on_hand = Decimal.round(Decimal.div(quantity, offer.pack_size), 2)
@@ -99,8 +132,14 @@ defmodule RockcutApi.Ingredients.Reorder do
             ordered_in_size = Decimal.round(Decimal.div(ordered_quantity, offer.pack_size), 2)
             ordered = packs(ordered_in_size)
 
+            need_packs =
+              if planned_quantity,
+                do: Decimal.round(Decimal.div(planned_quantity, offer.pack_size), 2),
+                else: Decimal.new(0)
+
             need =
-              Decimal.new(p.min_on_hand_packs)
+              Decimal.new(p.min_on_hand_packs || 0)
+              |> Decimal.add(need_packs)
               |> Decimal.sub(on_hand)
               |> Decimal.sub(ordered_in_size)
               |> Decimal.round(0, :ceiling)
@@ -113,8 +152,11 @@ defmodule RockcutApi.Ingredients.Reorder do
                on_hand_packs: on_hand,
                on_order: ordered_quantity,
                on_order_packs: ordered,
+               planned_need: planned,
+               planned_need_packs: planned && packs(need_packs),
                to_order: max(need, 0),
-               below_minimum: Decimal.lt?(on_hand, p.min_on_hand_packs)
+               below_minimum:
+                 p.min_on_hand_packs != nil and Decimal.lt?(on_hand, p.min_on_hand_packs)
              }}
         end
       end)
@@ -192,8 +234,56 @@ defmodule RockcutApi.Ingredients.Reorder do
       else: Decimal.to_float(d)
   end
 
-  # `{quantity, packs}` on open order lines, per product (any supplier, any offer).
-  defp on_order(product_ids) do
+  @doc """
+  D67 Stop 5, **Add to an order** (§6.2 item 1, L8): where a shortage of
+  `quantity` (in the product's unit) of `product_id` goes. The product's
+  reorder offer (picked, else the latest order's, else the first active),
+  the packs (⌈quantity ÷ pack size⌉, at least 1: §7's whole packs) and the
+  offer's current price; `order_id` is the supplier's open order when it
+  has exactly one, else nil (a new order). `{:error, :no_offer}` when the
+  product has no active offer.
+  """
+  def order_target(product_id, %Decimal{} = quantity) do
+    product = Repo.get!(Product, product_id)
+
+    case reorder_offers([product])[product.id] do
+      nil ->
+        {:error, :no_offer}
+
+      offer ->
+        packs =
+          quantity
+          |> Decimal.div(offer.pack_size)
+          |> Decimal.round(0, :ceiling)
+          |> Decimal.to_integer()
+          |> max(1)
+
+        open =
+          Repo.all(
+            from(o in PurchaseOrder,
+              where: o.supplier_party_id == ^offer.supplier_party_id and o.status == "open",
+              order_by: o.id,
+              select: o.id
+            )
+          )
+
+        {:ok,
+         %{
+           product_id: product.id,
+           offer_id: offer.id,
+           supplier_party_id: offer.supplier_party_id,
+           supplier_name: offer.supplier && offer.supplier.name,
+           packs: packs,
+           pack_name: offer.pack_name,
+           price: offer.current_price && offer.current_price.price_per_pack,
+           order_id: if(length(open) == 1, do: hd(open)),
+           open_orders: length(open)
+         }}
+    end
+  end
+
+  @doc "`%{product_id => {quantity, packs}}` on open order lines (any supplier, any offer)."
+  def on_order(product_ids) do
     from(l in PurchaseOrderLine,
       join: o in PurchaseOrder,
       on: o.id == l.order_id,

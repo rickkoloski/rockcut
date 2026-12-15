@@ -61,6 +61,20 @@ defmodule RockcutApi.Ingredients.Products do
     |> hd()
   end
 
+  @doc "The products `ids` filled as `get!/1` fills one (on hand by location too), in `ids`' order."
+  def by_ids([]), do: []
+
+  def by_ids(ids) do
+    found =
+      base_query()
+      |> where([p], p.id in ^ids)
+      |> Repo.all()
+      |> fill()
+      |> Map.new(&{&1.id, &1})
+
+    for id <- ids, p = found[id], p != nil, do: p
+  end
+
   def get(id) do
     case Repo.get(Product, id) do
       nil -> nil
@@ -150,9 +164,49 @@ defmodule RockcutApi.Ingredients.Products do
           from(l in RockcutApi.Ingredients.ContractLine, where: l.product_id == ^product.id)
         )
 
-    if in_use,
-      do: {:error, {:invalid, %{base: [@in_use]}}},
-      else: Repo.delete(product)
+    recipes = Map.get(RockcutApi.Recipes.used_in(:product_id, [product.id]), product.id)
+
+    cond do
+      in_use ->
+        {:error, {:invalid, %{base: [@in_use]}}}
+
+      # D67 QA fix: a recipe line's product (`ON DELETE RESTRICT`, D68) was a 500.
+      recipes ->
+        {:error, {:invalid, %{base: [RockcutApi.Recipes.used_in_sentence(recipes)]}}}
+
+      # D67 §6.2: a batch's substitute (the row refuses too, `ON DELETE RESTRICT`).
+      batch = substitute_on(product.id) ->
+        {:error,
+         {:invalid,
+          %{
+            base: [
+              "#{display_name(product)} is the substitute on #{batch}. Remove it there first."
+            ]
+          }}}
+
+      # Its substitute lists (both sides) go with it (`ON DELETE CASCADE`).
+      true ->
+        Repo.delete(product)
+    end
+  end
+
+  # The label of a batch using `product_id` as a substitute ("Enos Pils P3"), or nil.
+  defp substitute_on(product_id) do
+    case Repo.one(
+           from(s in RockcutApi.Production.BatchSubstitution,
+             where: s.product_id == ^product_id,
+             order_by: s.id,
+             limit: 1,
+             select: s.batch_id
+           )
+         ) do
+      nil ->
+        nil
+
+      batch_id ->
+        batch = Repo.get!(RockcutApi.Brewing.Batch, batch_id) |> Repo.preload(:brand)
+        RockcutApi.Production.Batches.label(batch, RockcutApi.Production.Batches.p_numbers())
+    end
   end
 
   @doc ~S'''
@@ -329,7 +383,8 @@ defmodule RockcutApi.Ingredients.Products do
       |> Offers.put_current_prices()
       |> Enum.group_by(& &1.product_id)
 
-    stock = Inventory.stock_by_product(ids)
+    {stock, by_location} = Inventory.stock_and_locations(ids)
+    locations = RockcutApi.Ingredients.Locations.list()
     ions = RockcutApi.Ingredients.Ions.by_ingredient(Enum.map(products, & &1.ingredient_id))
     reorder = Reorder.status(products)
 
@@ -340,6 +395,8 @@ defmodule RockcutApi.Ingredients.Products do
           offers: Map.get(offers, p.id, []),
           on_hand: elem(Map.fetch!(stock, p.id), 0),
           expired: elem(Map.fetch!(stock, p.id), 1),
+          on_hand_by_location:
+            RockcutApi.Ingredients.Locations.rows(Map.fetch!(by_location, p.id), locations),
           below_minimum: Map.fetch!(reorder, p.id).below_minimum,
           ions: Map.get(ions, p.ingredient_id, %{})
       }

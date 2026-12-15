@@ -74,7 +74,7 @@ feature branch dNN-slug ──PR──▶ develop ──release PR──▶ main
 The order (D44): this local gate → an **independent local QA** (360 px, a slow network, and two people on one record) → the DEV gate (§4: DEV Playwright plus a shorter DEV QA).
 
 - [ ] `cd rockcut_api && MIX_ENV=test mix test`: all green, **once per fix loop and twice at the final gate**. **Format only the files you changed.** Never repo-wide `mix format`, never `mix precommit`.
-- [ ] `cd rockcut-ui && npx tsc --noEmit -p tsconfig.app.json && npx tsc --noEmit -p tsconfig.e2e.json && pnpm exec vite build && pnpm lint`: no new lint errors.
+- [ ] `cd rockcut-ui && pnpm typecheck && pnpm exec vite build && pnpm lint`: 0 type errors, no new lint errors. `pnpm typecheck` is `tsc -b` (the app and node configs) plus `tsc -p tsconfig.e2e.json --noEmit` (the specs); use it in every brief's checks too. Never `pnpm tsc --noEmit`: the root `tsconfig.json` has only references, so it checks no file (D67).
 - [ ] `cd rockcut-ui && node scripts/selector-log.mjs --check`: no unmarked rows in `tests/SELECTOR_LOG.md` (§6).
 - [ ] **Fix loops** run `cd rockcut-ui && pnpm e2e --changed`: the specs `tests/impact.ts` selects for the branch's changes (`develop...HEAD` plus uncommitted and untracked files), plus every `@smoke` test. Shared code (the `SHARED` list in `tests/impact.ts`) and any path no entry covers get the full suite.
 - [ ] **The final local gate** is one full `cd rockcut-ui && pnpm e2e`: green, **including the new spec(s)** from §6. To watch it and keep a log: `pnpm e2e 2>&1 | tee -i <log>` (`-i`, so Ctrl-C doesn't stop `tee` before the summary).

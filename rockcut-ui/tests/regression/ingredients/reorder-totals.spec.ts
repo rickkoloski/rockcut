@@ -113,7 +113,9 @@ test.describe('brewer1', () => {
     await expect(page.getByTestId('totals-inventory-copy-note')).toHaveText('Copied')
     const text = await page.evaluate(() => navigator.clipboard.readText())
     const lines = text.split('\n').map((l) => l.split('\t'))
-    expect(lines[0]).toEqual(['Grain', 'Maltster', 'Product', 'Category', 'lb', 'Expired lb', 'Sacks', '$/lb', 'Value', 'Estimated'])
+    // D67 Stop 3: a column per location follows ("Warehouse lb", "On-site lb", …).
+    expect(lines[0].slice(0, 10)).toEqual(['Grain', 'Maltster', 'Product', 'Category', 'lb', 'Expired lb', 'Sacks', '$/lb', 'Value', 'Estimated'])
+    expect(lines[0].slice(10, 12)).toEqual(['Warehouse lb', 'On-site lb'])
     expect(lines).toHaveLength(3)
     expect(lines[1].slice(0, 3)).toEqual(['2-Row', 'Rahr', product.display_name])
     expect([Number(lines[1][4]), Number(lines[1][8]), lines[1][9]]).toEqual([110, 84, 'yes'])

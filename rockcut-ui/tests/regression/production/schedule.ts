@@ -218,7 +218,7 @@ export class Made {
     return t
   }
 
-  async plan(attrs: { brand_id: number; template: string; brew_on: string; volume?: number; tank_ids?: (number | null)[]; two_days?: boolean }): Promise<SBatch> {
+  async plan(attrs: { brand_id: number; template: string; brew_on: string; volume?: number; tank_ids?: (number | null)[]; two_days?: boolean; pencilled?: boolean }): Promise<SBatch> {
     await this.before()
     const body = await ok<{ data: { batches: SBatch[] } }>(
       await (await apiAs('brewer1')).post(`${P}/batches`, {
@@ -229,6 +229,7 @@ export class Made {
           volume_bbl: attrs.volume ?? 20,
           brew_two_days: attrs.two_days ?? false,
           tank_ids: attrs.tank_ids ?? [],
+          ...(attrs.pencilled ? { pencilled: true } : {}),
         },
       }),
       201,
@@ -444,4 +445,26 @@ export const snack = (page: Page) => page.getByTestId('gantt-snack-text').last()
 export async function undo(page: Page) {
   await page.getByTestId('gantt-undo').click()
   await expect(snack(page)).toHaveText('Undone.')
+}
+
+/**
+ * A brand from the Plan or batch dialog's Brand menu without depending on where
+ * it sits in the list (Stop 4, lead): [TEST-TEMP] brands with recipes can't be
+ * deleted, so the menu grows between reseeds (on DEV too), and a click on an
+ * option that had to be scrolled to could land on nothing (`:163` failed so).
+ * The option is focused and chosen with Enter, the menu must close and the
+ * select must show the brand; else the pick is tried again.
+ */
+export async function pickBrand(page: Page, select: 'plan-brand' | 'batch-brand', brand: { id: number; name: string }) {
+  await expect(async () => {
+    // A menu left open by a try that didn't take (Escape only then: it would close the dialog).
+    if ((await page.getByRole('listbox').count()) > 0) await page.keyboard.press('Escape')
+    await page.getByTestId(select).click()
+    const item = page.getByTestId(`${select}-${brand.id}`)
+    await expect(item).toBeAttached()
+    await item.focus()
+    await item.press('Enter')
+    await expect(page.getByRole('listbox')).toHaveCount(0, { timeout: 2000 })
+    await expect(page.getByTestId(select)).toHaveText(brand.name, { timeout: 2000 })
+  }).toPass({ timeout: 15_000 })
 }

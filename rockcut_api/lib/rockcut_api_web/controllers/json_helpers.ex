@@ -661,7 +661,10 @@ defmodule RockcutApiWeb.JSONHelpers do
       tanks: Enum.map(sched.tanks, &production_tank(&1, sched.today)),
       phases: Enum.map(sched.phases, &production_phase/1),
       step_types: Enum.map(sched.step_types, &production_step_type/1),
-      batches: Enum.map(sched.batches, &production_batch/1),
+      batches:
+        Enum.map(sched.batches, fn entry ->
+          entry |> production_batch() |> Map.put(:need, need_summary(sched, entry.batch.id))
+        end),
       cips: Enum.map(sched.cips, &production_step(&1, [])),
       statuses: sched.statuses,
       flags: sched.flags,
@@ -671,6 +674,17 @@ defmodule RockcutApiWeb.JSONHelpers do
       brewers: sched.brewers
     }
   end
+
+  # D67 §5.3: what the Gantt shows of a batch's planned need (the Need tab
+  # reads `/api/production/batches/:id/need`).
+  defp need_summary(%{need: %{batches: batches}}, batch_id) do
+    case Map.get(batches, batch_id) do
+      nil -> nil
+      s -> Map.take(s, [:has_recipe, :counted, :lines, :lines_short])
+    end
+  end
+
+  defp need_summary(_sched, _batch_id), do: nil
 
   @doc "D48: a tank's clean / dirty mark, with who made it."
   def production_condition_mark(m) do
@@ -688,11 +702,52 @@ defmodule RockcutApiWeb.JSONHelpers do
 
   @doc "A scheduled batch from `Production.Schedule.batches/1`, with its vessels, steps and links."
   def production_batch(%{batch: b} = entry) do
+    entry
+    |> production_batch_fields(b)
+    |> Map.merge(batch_recipe(b))
+  end
+
+  @doc """
+  D67 §4: a batch's recipe as the dialogs show it. A split's part shows its
+  parent's (`recipe_from_parent`, read-only) and its `share` of it; a brewed
+  batch's is read-only too (`recipe_editable`). `turns_by_day` is `[day 1,
+  day 2]`. Needs `recipe_version: :recipe` (and the parent's) loaded.
+  """
+  def batch_recipe(%{} = b) do
+    alias RockcutApi.Production.BatchRecipe
+
+    parent = if b.split_parent_id, do: loaded(b.split_parent)
+    source = parent || b
+    version = loaded(source.recipe_version)
+    split = BatchRecipe.turns_by_day(source.turns, source.brew_two_days, source.day_one_turns)
+
+    %{
+      recipe_version_id: source.recipe_version_id,
+      recipe_id: version && version.recipe_id,
+      recipe_name: version && loaded(version.recipe) && version.recipe.name,
+      recipe_version_label: version && RockcutApi.Recipes.Version.display_label(version),
+      recipe_label: version && loaded(version.recipe) && BatchRecipe.label(version),
+      # D67 QA gap 10: the dialog shows "(retired)" and keeps it as the current value.
+      recipe_retired:
+        (version && loaded(version.recipe) && version.recipe.status == "retired") || false,
+      target_yield_bbl: version && decimal_number(version.target_yield_bbl),
+      turns: source.turns,
+      day_one_turns: source.day_one_turns,
+      turns_by_day: split && Tuple.to_list(split),
+      recipe_from_parent: parent != nil,
+      share: parent && decimal_number(BatchRecipe.share(b.volume_bbl, parent.volume_bbl)),
+      recipe_editable: is_nil(b.split_parent_id) and b.status == "planned"
+    }
+  end
+
+  defp production_batch_fields(entry, b) do
     %{
       id: b.id,
       brand_id: b.brand_id,
       brand_name: b.brand && b.brand.name,
       batch_number: b.batch_number,
+      # D67 QA gap 8: the batch dialog's writes send it back.
+      lock_version: b.lock_version,
       p_number: entry.p_number,
       label: entry.label,
       status: b.status,
@@ -1068,6 +1123,8 @@ defmodule RockcutApiWeb.JSONHelpers do
       # D62 §4.8: a hop lot's picker label, else nil.
       label: RockcutApi.Ingredients.Inventory.lot_label(lot),
       on_hand: lot.on_hand,
+      # D67 §8.2: the locations with stock, by position.
+      on_hand_by_location: lot.on_hand_by_location,
       unit_cost: lot.unit_cost,
       value: lot.value,
       estimated: lot.estimated,
@@ -1083,6 +1140,103 @@ defmodule RockcutApiWeb.JSONHelpers do
   def hop_use_list(%{form: form, version: version, lots: lots}),
     do: %{form: form, version: version, lots: Enum.map(lots, &hop_use_lot/1)}
 
+  @doc "D67 §5.3: a use list with the variety + form's planned need (nil when none)."
+  def hop_use_list(list, need), do: Map.put(hop_use_list(list), :planned_need, planned_need(need))
+
+  @doc """
+  D67 §5.3, §7: a product's (or hop variety + form's) planned need:
+  `%{total, unit, batch_count, batches: [%{batch_id, label, brew_day,
+  use_day, amount}]}`, amounts at the unit's display places (L16); nil
+  when nothing is needed.
+  """
+  def planned_need(nil), do: nil
+
+  def planned_need(%{total: total, unit: unit, batch_count: n, batches: batches}) do
+    %{
+      total: need_amount(total, unit),
+      unit: unit,
+      batch_count: n,
+      batches:
+        Enum.map(batches, fn b ->
+          %{
+            batch_id: b.batch_id,
+            label: b.label,
+            brew_day: b.brew_day,
+            use_day: b.use_day,
+            amount: need_amount(b.amount, unit)
+          }
+        end)
+    }
+  end
+
+  defp need_amount(amount, unit),
+    do:
+      amount
+      |> RockcutApi.Planning.Need.display(unit)
+      |> Decimal.normalize()
+      |> Decimal.to_string(:normal)
+
+  @doc """
+  D67 §5.3: a batch's Need tab: each entry (a recipe line on a day) with
+  its amount, the lots and locations it draws in order, and Short.
+  `locations` names the location ids; `on_order` is `%{item => quantity}`.
+  """
+  def batch_need(batch_id, need, locations, on_order) do
+    summary = Map.get(need.batches, batch_id)
+    entries = RockcutApi.Planning.for_batch(need, batch_id)
+    first = List.first(entries)
+
+    %{
+      batch_id: batch_id,
+      has_recipe: (summary && summary.has_recipe) || false,
+      counted: (summary && summary.counted) || false,
+      # "pencilled", "brewed", "packaged" … when nothing of it counts.
+      reason:
+        if(summary && !summary.counted && first,
+          do: Enum.find_value(entries, & &1.reason)
+        ),
+      lines_short: (summary && summary.lines_short) || 0,
+      entries:
+        Enum.map(entries, fn e ->
+          %{
+            line_id: e.line_id,
+            section: e.section,
+            use: e.use,
+            name: e.name,
+            unit: e.unit,
+            type_key: e.type_key,
+            amount: need_amount(e.amount, e.unit),
+            use_day: e.use_day,
+            brew_day: e.brew_day,
+            turn_day: e.turn_day,
+            counted: e.counted,
+            reason: e.reason,
+            on_parent: e.on_parent,
+            no_amount: e.no_amount,
+            unit_mismatch: e.unit_mismatch,
+            preference: e.preference,
+            # D67 Stop 5: "Pilsner → Pilsner-Barke (substitute)".
+            substitute_for: e.substitute_for && e.substitute_for.name,
+            short: need_amount(e.short, e.unit),
+            on_order:
+              if(Decimal.gt?(e.short, 0),
+                do: on_order |> Map.get(e.item) |> then(&(&1 && need_amount(&1, e.unit)))
+              ),
+            draws:
+              Enum.map(e.draws, fn d ->
+                %{
+                  lot_id: d.lot_id,
+                  lot_number: d.lot_number,
+                  location_id: d.location_id,
+                  location: Map.get(locations, d.location_id),
+                  amount: need_amount(d.amount, e.unit)
+                }
+              end)
+          }
+        end)
+    }
+  end
+
   defp hop_use_lot(lot) do
     %{
       id: lot.id,
@@ -1094,6 +1248,7 @@ defmodule RockcutApiWeb.JSONHelpers do
       alpha: get_in(lot_features(lot), ["alpha_acid_pct", :value]),
       received_date: lot.received_date,
       on_hand: lot.on_hand,
+      on_hand_by_location: lot.on_hand_by_location,
       pack_name: lot.pack_name,
       pack_size: lot.pack_size,
       unit: RockcutApi.Ingredients.Products.unit(lot.product),
@@ -1145,6 +1300,8 @@ defmodule RockcutApiWeb.JSONHelpers do
       below_minimum: p.below_minimum,
       lock_version: p.lock_version,
       on_hand: p.on_hand,
+      # D67 §8.2: the locations with stock, by position.
+      on_hand_by_location: p.on_hand_by_location,
       expired: p.expired,
       inserted_at: p.inserted_at,
       updated_at: p.updated_at
@@ -1243,6 +1400,9 @@ defmodule RockcutApiWeb.JSONHelpers do
       purchase_order_id: maybe_render(m, :purchase_order_line, & &1.order_id),
       # D64 §4.6: the batch a pitch went into.
       batch_id: m.batch_id,
+      # D67 §8.1: where it went in or came out.
+      location_id: m.location_id,
+      location: maybe_render(m, :location, & &1.name),
       entered_by: maybe_render(m, :entered_by, &person_name/1),
       inserted_at: m.inserted_at
     }
@@ -1356,6 +1516,9 @@ defmodule RockcutApiWeb.JSONHelpers do
       on_hand_packs: r.on_hand_packs,
       on_order: r.on_order,
       on_order_packs: r.on_order_packs,
+      # D67 §7: planned need (the product's unit and packs) and the batches behind it.
+      planned_need: planned_need(r.planned_need),
+      planned_need_packs: r.planned_need_packs,
       to_order: r.to_order,
       below_minimum: r.below_minimum
     }
@@ -1392,6 +1555,10 @@ defmodule RockcutApiWeb.JSONHelpers do
       brand: maybe_render(b, :brand, &brand/1),
       brew_turns: maybe_render(b, :brew_turns, &Enum.map(&1, fn t -> brew_turn(t) end)),
       batch_number: b.batch_number,
+      # D67 QA gap 8: Edit Batch sends it back.
+      lock_version: b.lock_version,
+      # 6285 (D67 Stop 0): the old Edit Batch shows a part's label, not a number.
+      split_parent_id: b.split_parent_id,
       status: b.status,
       actual_og: b.actual_og,
       actual_fg: b.actual_fg,
@@ -1405,9 +1572,13 @@ defmodule RockcutApiWeb.JSONHelpers do
       rating: b.rating,
       tasting_notes: b.tasting_notes,
       notes: b.notes,
+      # D67 §4: the volume beside the turns, and the recipe (with preloads).
+      volume_bbl: decimal_number(b.volume_bbl),
+      brew_two_days: b.brew_two_days,
       inserted_at: b.inserted_at,
       updated_at: b.updated_at
     }
+    |> Map.merge(batch_recipe(b))
   end
 
   def brew_turn(t) do

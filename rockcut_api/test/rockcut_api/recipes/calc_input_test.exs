@@ -143,6 +143,7 @@ defmodule RockcutApi.Recipes.CalcInputTest do
     test "a used-up lot and an expired one are skipped", t do
       Repo.insert!(%Movement{
         lot_id: t.first.id,
+        location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(t.first.id),
         kind: "used",
         quantity: Decimal.new(-3),
         occurred_on: ~D[2026-04-01]

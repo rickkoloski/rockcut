@@ -41,6 +41,7 @@ defmodule RockcutApi.Recipes do
     Calc,
     CalcInput,
     Line,
+    Note,
     Recipe,
     RemovedLines,
     Salt,
@@ -71,8 +72,9 @@ defmodule RockcutApi.Recipes do
 
   @doc """
   The recipes (of `brand_id` when given), by brand name then position:
-  `[%{recipe, in_use, drafts, last_changed_at}]`. `in_use` is the latest
-  published version or nil; `drafts` how many drafts it has.
+  `[%{recipe, in_use, published, drafts, last_changed_at}]`. `in_use` is
+  the latest published version or nil; `published` every published version,
+  newest first; `drafts` how many drafts it has.
   """
   def list_recipes(params \\ %{}) do
     recipes =
@@ -100,6 +102,11 @@ defmodule RockcutApi.Recipes do
       %{
         recipe: r,
         in_use: in_use(vs),
+        # D67 §4.2: the batch dialogs' Recipe picker (newest first, no drafts).
+        published:
+          vs
+          |> Enum.filter(&(&1.status == "published"))
+          |> Enum.sort_by(&{&1.major, &1.minor}, :desc),
         drafts: Enum.count(vs, &(&1.status == "draft")),
         last_changed_at: Enum.max([r.updated_at | Enum.map(vs, & &1.updated_at)], DateTime)
       }
@@ -113,7 +120,13 @@ defmodule RockcutApi.Recipes do
         nil
 
       r ->
-        r = Repo.preload(r, [:brand, versions: [:based_on, :updated_by, :published_by]])
+        r =
+          Repo.preload(r, [
+            :brand,
+            versions: [:based_on, :updated_by, :published_by],
+            notes: from(n in Note, order_by: [desc: n.inserted_at, desc: n.id])
+          ])
+
         %{r | versions: sort_versions(r.versions)}
     end
   end
@@ -308,28 +321,57 @@ defmodule RockcutApi.Recipes do
     draft_write(id, attrs, user, fn v ->
       v
       |> Version.changeset(Map.take(attrs, ["name" | Enum.map(Version.values(), &to_string/1)]))
-      |> unique_draft_name(v.recipe_id, v.id)
+      |> unique_version_name(v.recipe_id, v.id)
       |> update_or_rollback()
     end)
   end
 
-  defp unique_draft_name(%Changeset{valid?: false} = cs, _recipe_id, _id), do: cs
+  # D67 §9.2: names are unique per recipe across drafts and published
+  # versions, ignoring case (the index is the backstop).
+  defp unique_version_name(%Changeset{valid?: false} = cs, _recipe_id, _id), do: cs
 
-  defp unique_draft_name(cs, recipe_id, id) do
-    name = Changeset.get_field(cs, :name)
+  defp unique_version_name(cs, recipe_id, id) do
+    case Changeset.get_field(cs, :name) do
+      nil ->
+        cs
 
-    taken =
-      from(v in Version,
-        where:
-          v.recipe_id == ^recipe_id and v.status == "draft" and
-            fragment("lower(?)", v.name) == ^String.downcase(name || "")
-      )
-      |> then(fn q -> if id, do: where(q, [v], v.id != ^id), else: q end)
-      |> Repo.exists?()
+      name ->
+        taken =
+          from(v in Version,
+            where:
+              v.recipe_id == ^recipe_id and
+                fragment("lower(?)", v.name) == ^String.downcase(name)
+          )
+          |> then(fn q -> if id, do: where(q, [v], v.id != ^id), else: q end)
+          |> Repo.exists?()
 
-    if taken,
-      do: Changeset.add_error(cs, :name, "This recipe already has a draft with that name"),
-      else: cs
+        if taken, do: Changeset.add_error(cs, :name, Version.name_taken()), else: cs
+    end
+  end
+
+  @doc """
+  D67 §9.2: rename any version (a draft or a published one, used or not),
+  as any Brewery member. A retired recipe's versions keep their names (as
+  recipe names, D68 gap 25). A published version's name may be cleared; a
+  draft's may not. No `lock_version`: the name isn't part of a draft's
+  content, and an open editor keeps its place.
+
+  `{:ok, version}`; `{:error, :not_found}`; `{:error, {:invalid, _}}` or
+  `{:error, changeset}`.
+  """
+  def rename_version(id, attrs, %User{} = _user) do
+    Repo.transaction(
+      fn ->
+        v = (RockcutApi.Ids.parse(id) && Repo.get(Version, id)) || Repo.rollback(:not_found)
+        refuse_if_retired!(v.recipe_id)
+
+        v
+        |> Version.name_changeset(Map.take(attrs, ["name"]))
+        |> unique_version_name(v.recipe_id, v.id)
+        |> update_or_rollback()
+      end,
+      mode: :immediate
+    )
   end
 
   @doc """
@@ -352,11 +394,11 @@ defmodule RockcutApi.Recipes do
     )
   end
 
-  @doc "The first \"Draft n\" (n from 1) no draft of the recipe has."
+  @doc "The first \"Draft n\" (n from 1) no version of the recipe has (D67: names span published ones)."
   def next_draft_name(recipe_id) do
     names =
       from(v in Version,
-        where: v.recipe_id == ^recipe_id and v.status == "draft",
+        where: v.recipe_id == ^recipe_id and not is_nil(v.name),
         select: fragment("lower(?)", v.name)
       )
       |> Repo.all()
@@ -420,7 +462,7 @@ defmodule RockcutApi.Recipes do
           "based_on_version_id" => source.id
         })
       )
-      |> unique_draft_name(recipe.id, nil)
+      |> unique_version_name(recipe.id, nil)
       |> Changeset.put_change(:updated_by_id, user.id)
       |> insert_or_rollback()
 
@@ -450,9 +492,14 @@ defmodule RockcutApi.Recipes do
   taken at that moment from the recipe's highest published x.y: x.(y+1) or
   (x+1).0; a recipe's first is 1.0 either way. It's read and written in one
   `BEGIN IMMEDIATE` transaction, so two publishes at once take different
-  numbers. The draft's name goes (a published version has none); the other
-  drafts stay drafts. With `lock_version` (the API always sends it) a stale
-  draft is `{:error, {:stale, id}}`.
+  numbers. D67 §9.2: the draft's name stays on the published version,
+  unless it's a default "Draft n" (that name only says it was a draft); the
+  other drafts stay drafts. With `lock_version` (the API always sends it) a
+  stale draft is `{:error, {:stale, id}}`.
+
+  Numbers come from the highest **existing** published version, so after
+  `delete_published/2` removes the latest its number is taken again, and
+  removing an older one leaves a gap (D67 §9.3, L14).
 
   `{:ok, version}`; `{:error, :not_found}`; `{:error, {:invalid, errors}}`
   for a published version or another kind.
@@ -474,7 +521,7 @@ defmodule RockcutApi.Recipes do
             status: "published",
             major: major,
             minor: minor,
-            name: nil,
+            name: published_name(draft.name),
             published_at: DateTime.utc_now(:second),
             published_by_id: user.id,
             updated_by_id: user.id,
@@ -489,6 +536,10 @@ defmodule RockcutApi.Recipes do
       end,
       mode: :immediate
     )
+  end
+
+  defp published_name(name) do
+    if name && !Regex.match?(~r/\Adraft \d+\z/i, name), do: name
   end
 
   defp kind(kind) when kind in ["minor", "major"], do: {:ok, kind}
@@ -536,6 +587,12 @@ defmodule RockcutApi.Recipes do
              }}
           )
 
+      # D67 QA fix: an old brew turn can name a draft (`ON DELETE RESTRICT`); a sentence, not a 500.
+      case used_by(v.id) do
+        [] -> :ok
+        labels -> refuse!("Used by #{Enum.join(labels, ", ")}: change their recipe to discard it")
+      end
+
       # Gap 10: drafts copied from this one keep a base: its own (so their
       # nearest published version, and the stale-base notice, stay).
       Repo.update_all(from(x in Version, where: x.based_on_version_id == ^v.id),
@@ -549,6 +606,197 @@ defmodule RockcutApi.Recipes do
 
   defp published(v),
     do: "Version #{Version.label(v)} is published. Make a new draft to change it."
+
+  @doc """
+  D67 §9.3 (L14 option b): delete a **published** version no batch uses,
+  completely (its lines, steps and salts go with it), as `user`. In one
+  `BEGIN IMMEDIATE` write with the recipe's note "1.2 deleted by Jake
+  Brewer, Dec 9, 2026" (Colorado date). Drafts based on it keep its base
+  (D68 gap 10). Refused (422 sentences): a draft ("Discard"), a retired
+  recipe, the recipe's only version ("Retire the recipe instead"), a used
+  version ("Used by #41, P2: change their recipe to delete it").
+
+  `{:ok, :deleted}`; `{:error, :not_found}`; `{:error, {:invalid, _}}`.
+  """
+  def delete_published(id, %User{} = user) do
+    Repo.transaction(
+      fn ->
+        v = (RockcutApi.Ids.parse(id) && Repo.get(Version, id)) || Repo.rollback(:not_found)
+
+        if v.status != "published",
+          do: refuse!("#{v.name} is a draft. Use Discard draft to remove it.")
+
+        refuse_if_retired!(v.recipe_id)
+
+        if Repo.aggregate(from(x in Version, where: x.recipe_id == ^v.recipe_id), :count) == 1,
+          do: refuse!("This is the recipe's only version. Retire the recipe instead.")
+
+        case used_by(v.id) do
+          [] ->
+            :ok
+
+          labels ->
+            refuse!("Used by #{Enum.join(labels, ", ")}: change their recipe to delete it")
+        end
+
+        Repo.update_all(from(x in Version, where: x.based_on_version_id == ^v.id),
+          set: [based_on_version_id: v.based_on_version_id]
+        )
+
+        Repo.delete!(v)
+
+        Repo.insert!(%Note{
+          recipe_id: v.recipe_id,
+          user_id: user.id,
+          text: "#{Version.label(v)} deleted by #{user.name}, #{colorado_date()}"
+        })
+
+        :deleted
+      end,
+      mode: :immediate
+    )
+  end
+
+  defp refuse!(sentence), do: Repo.rollback({:invalid, %{base: [sentence]}})
+
+  defp colorado_date do
+    d = RockcutApi.Tasks.today()
+    "#{Calendar.strftime(d, "%b")} #{d.day}, #{d.year}"
+  end
+
+  @doc """
+  D67 §9.3: the batches that use version `version_id`, as their labels
+  ("#41", or "P2" / "X1" for an unbrewed one), by label. A used version
+  can't be deleted.
+
+  The batches on it (`batches.recipe_version_id`: planned, pencilled or
+  brewed; D67 Stop 2) and the old brew turns (`brew_turns.recipe_version_id`).
+  The one place "used" is decided.
+  """
+  def used_by(version_id) do
+    on_turns =
+      from(t in RockcutApi.Brewing.BrewTurn,
+        where: t.recipe_version_id == ^version_id,
+        select: t.batch_id
+      )
+
+    batches =
+      from(b in RockcutApi.Brewing.Batch,
+        where: b.recipe_version_id == ^version_id or b.id in subquery(on_turns),
+        preload: :split_parent
+      )
+      |> Repo.all()
+
+    pnums =
+      if Enum.any?(batches, &is_nil(&1.batch_number)),
+        do: RockcutApi.Production.Batches.p_numbers(),
+        else: %{}
+
+    batches
+    |> Enum.map(fn b ->
+      case RockcutApi.Production.Batches.number_label(b, pnums) do
+        "" -> "batch #{b.id}"
+        label -> label
+      end
+    end)
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  @doc """
+  D67 QA fix (a D68 delete's 500): the recipes whose lines (or, for
+  `:ingredient_id`, salts) use each of `ids` in `field` (`:product_id`,
+  `:ingredient_id`), any version, retired recipes too:
+  `%{id => ["Enos Pils 1.2", "Enos Pils Draft 2"]}` (sorted, unique). Three
+  queries. A delete refuses with these names instead of the foreign key's
+  ConstraintError.
+  """
+  def used_in(_field, []), do: %{}
+
+  def used_in(field, ids) when field in [:product_id, :ingredient_id] do
+    lines =
+      from(l in Line,
+        where: field(l, ^field) in ^ids,
+        distinct: true,
+        select: {field(l, ^field), l.version_id}
+      )
+      |> Repo.all()
+
+    salts =
+      if field == :ingredient_id,
+        do:
+          Repo.all(
+            from(s in Salt,
+              where: s.ingredient_id in ^ids,
+              distinct: true,
+              select: {s.ingredient_id, s.version_id}
+            )
+          ),
+        else: []
+
+    pairs = lines ++ salts
+    version_ids = pairs |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
+
+    names =
+      from(v in Version, where: v.id in ^version_ids, preload: :recipe)
+      |> Repo.all()
+      |> Map.new(&{&1.id, "#{&1.recipe.name} #{Version.label(&1)}"})
+
+    pairs
+    |> Enum.group_by(&elem(&1, 0), &Map.fetch!(names, elem(&1, 1)))
+    |> Map.new(fn {id, list} -> {id, list |> Enum.uniq() |> Enum.sort()} end)
+  end
+
+  @doc """
+  "Used in recipe Enos Pils 1.2: remove it from the recipe first", or with
+  several, "Used in recipes A 1.0 and B 1.2: remove it from the recipes
+  first" (Oxford comma).
+  """
+  def used_in_sentence([one]), do: "Used in recipe #{one}: remove it from the recipe first"
+
+  def used_in_sentence(list),
+    do:
+      "Used in recipes #{RockcutApi.Ingredients.Locations.oxford(list)}: remove it from the recipes first"
+
+  @doc """
+  D67 QA gap 10: the planned (unbrewed) batches on any version of recipe
+  `recipe_id`, pencilled ones included, as their labels ("P7", "X3"), in
+  number order. Retire names them first: they keep the recipe until someone
+  changes them.
+  """
+  def planned_batches(recipe_id) do
+    versions = from(v in Version, where: v.recipe_id == ^recipe_id, select: v.id)
+
+    batches =
+      from(b in RockcutApi.Brewing.Batch,
+        where: b.recipe_version_id in subquery(versions) and b.status == "planned",
+        preload: :split_parent
+      )
+      |> Repo.all()
+
+    pnums = if batches == [], do: %{}, else: RockcutApi.Production.Batches.p_numbers()
+
+    batches
+    |> Enum.map(fn b ->
+      case RockcutApi.Production.Batches.number_label(b, pnums) do
+        "" -> "batch #{b.id}"
+        label -> label
+      end
+    end)
+    |> Enum.uniq()
+    |> Enum.sort_by(&label_order/1)
+  end
+
+  # "P7" before "P10", P before X, then anything else.
+  defp label_order(label) do
+    case Regex.run(~r/^([PX#])(\d+)/, label) do
+      [_, letter, n] ->
+        {Map.get(%{"#" => 0, "P" => 1, "X" => 2}, letter), String.to_integer(n), label}
+
+      _ ->
+        {3, 0, label}
+    end
+  end
 
   ## Lines
 

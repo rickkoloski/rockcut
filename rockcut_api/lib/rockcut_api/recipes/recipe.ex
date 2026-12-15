@@ -17,6 +17,8 @@ defmodule RockcutApi.Recipes.Recipe do
 
     belongs_to :brand, RockcutApi.Brewing.Brand
     has_many :versions, RockcutApi.Recipes.Version
+    # D67 §9.3: "1.2 deleted by …", newest first.
+    has_many :notes, RockcutApi.Recipes.Note
 
     timestamps(type: :utc_datetime)
   end

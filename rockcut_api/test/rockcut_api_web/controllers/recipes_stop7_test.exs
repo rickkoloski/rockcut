@@ -441,7 +441,14 @@ defmodule RockcutApiWeb.RecipesStop7Test do
 
       [d1] = r["drafts"]
       a = %{"id" => c.a.recipe.id, "name" => c.a.recipe.name}
-      assert d1["based_on"] == %{"id" => c.a.published.id, "label" => "1.0", "recipe" => a}
+
+      assert d1["based_on"] ==
+               %{
+                 "id" => c.a.published.id,
+                 "label" => "1.0",
+                 "display_label" => "1.0",
+                 "recipe" => a
+               }
 
       # A second draft of the copy, published as the copy's own 1.0.
       {:ok, d2} = Recipes.new_draft(d1["id"], %{"name" => "Second"}, user)
@@ -450,11 +457,21 @@ defmodule RockcutApiWeb.RecipesStop7Test do
       {200, %{"data" => v}} = req(user, :get, "/api/recipe_versions/#{d1["id"]}")
       assert v["based_on"]["recipe"] == a
       assert v["based_on_published"]["recipe"] == a
-      assert v["latest_published"] == %{"id" => d2.id, "label" => "1.0"}
+
+      assert v["latest_published"] == %{
+               "id" => d2.id,
+               "label" => "1.0",
+               "display_label" => "1.0 · Second"
+             }
 
       # A base in the same recipe (A's draft on A's 1.0) names no recipe.
       {200, %{"data" => av}} = req(user, :get, "/api/recipe_versions/#{c.a.draft.id}")
-      assert av["based_on"] == %{"id" => c.a.published.id, "label" => "1.0"}
+
+      assert av["based_on"] == %{
+               "id" => c.a.published.id,
+               "label" => "1.0",
+               "display_label" => "1.0"
+             }
 
       {200, %{"data" => %{"header" => h}}} =
         req(user, :get, "/api/recipe_versions/#{d1["id"]}/brew_log")
@@ -528,7 +545,6 @@ defmodule RockcutApiWeb.RecipesStop7Test do
 
       assert Repo.aggregate(from(l in Line, where: l.version_id == ^id and l.bittering), :count) ==
                1
-
     end
   end
 end

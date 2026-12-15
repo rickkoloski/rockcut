@@ -104,7 +104,7 @@ test('PO3: Receive in full: the previous lot is preselected and topped up (recei
   await expect(d.getByTestId('receive-date')).toHaveValue(denverToday())
   await expect(d.getByTestId('receive-line-0-packs')).toHaveValue('4')
   await expect(d.getByText('Received in full')).toBeVisible()
-  await expect(d.getByTestId('receive-line-0-row-0').getByRole('combobox')).toHaveText(`Lot ${prev.lot_number} · received ${addDays(denverToday(), -10)} · 8 sacks on hand`)
+  await expect(d.getByTestId('receive-line-0-row-0').getByRole('combobox', { name: /^Goes to/ })).toHaveText(`Lot ${prev.lot_number} · received ${addDays(denverToday(), -10)} · 8 sacks on hand`)
   await d.getByRole('button', { name: 'Receive' }).click()
   await expect(d).toHaveCount(0)
 
@@ -161,7 +161,7 @@ test('PO5: first delivery: the line starts on New lot # with the standard specs 
   const number = tempTag('PO5')
   await page.goto(`/ingredients/orders/${order.id}`)
   const d = await openDialog(page, page.getByTestId('order-receive'), 'receive-dialog')
-  await expect(d.getByTestId('receive-line-0-row-0').getByRole('combobox')).toHaveText('New lot #')
+  await expect(d.getByTestId('receive-line-0-row-0').getByRole('combobox', { name: /^Goes to/ })).toHaveText('New lot #')
   await expect(d.getByRole('button', { name: 'Receive' })).toBeDisabled()
   await d.getByTestId('receive-line-0-row-0-number').fill(number)
   await d.getByTestId('receive-line-0-row-0-specs').click()
@@ -185,7 +185,7 @@ test('PO6: an expired lot number is refused on the line; a new number receives',
   await page.goto(`/ingredients/orders/${order.id}`)
   const d = await openDialog(page, page.getByTestId('order-receive'), 'receive-dialog')
   // An expired lot isn't offered; a number it has, in another case, is refused by the API.
-  await expect(d.getByTestId('receive-line-0-row-0').getByRole('combobox')).toHaveText('New lot #')
+  await expect(d.getByTestId('receive-line-0-row-0').getByRole('combobox', { name: /^Goes to/ })).toHaveText('New lot #')
   await d.getByTestId('receive-line-0-row-0-number').fill(expired.lot_number!.toLowerCase())
   await d.getByRole('button', { name: 'Receive' }).click()
   await expect(d.getByTestId('receive-line-0-error')).toHaveText(`Lot ${expired.lot_number} is expired; use a new lot number`)

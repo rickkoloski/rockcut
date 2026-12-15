@@ -10,7 +10,12 @@ defmodule RockcutApiWeb.BatchController do
 
   def index(conn, params) do
     batches = Brewing.list_batches(params)
-    json(conn, %{data: Enum.map(batches, &batch/1)})
+    # D67 QA gap 2: "#40", "P3", "X1" or "#40.1", as the batch page shows it.
+    pnums = Batches.p_numbers()
+
+    json(conn, %{
+      data: Enum.map(batches, &Map.put(batch(&1), :label, Batches.number_label(&1, pnums)))
+    })
   end
 
   def create(conn, params) do
@@ -31,7 +36,7 @@ defmodule RockcutApiWeb.BatchController do
   def update(conn, %{"id" => id} = params) do
     b = Brewing.get_batch!(id)
 
-    with {:ok, b} <- Brewing.update_batch(b, params) do
+    with {:ok, b} <- Brewing.update_batch(b, params, actor: conn.assigns.current_user) do
       json(conn, %{data: batch(b)})
     end
   end

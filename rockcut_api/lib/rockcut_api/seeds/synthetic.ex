@@ -94,6 +94,7 @@ defmodule RockcutApi.Seeds.Synthetic do
     IngredientLot
   }
 
+  alias RockcutApi.Recipes
   alias RockcutApi.Recipes.{Line, Recipe, Salt, Version}
 
   alias RockcutApi.Ingredients.{
@@ -133,6 +134,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
   alias RockcutApi.Production.{
     BatchChanges,
+    BatchRecipe,
     BatchVessel,
     Batches,
     Cips,
@@ -278,27 +280,124 @@ defmodule RockcutApi.Seeds.Synthetic do
   Upserts the personas and rebuilds the scenario data around `today`'s week.
   `today` defaults to the Colorado date (Fly runs in UTC), so an evening setup
   in Colorado doesn't seed next week.
+
+  D67 Stop 0 (task 6710): in stages (`stages/0`), each in its own transaction
+  and logged with its time, so none runs into DEV's 15 s limit after a full
+  DEV run. A stage that fails rolls back alone and its error is raised (the
+  log names the stage): the stages before it stay committed, the DB stays
+  usable, and running setup again finishes it (each stage clears what it
+  rebuilds first). A rolled-back stage without a raise returns
+  `{:error, {stage, reason}}`.
+
+  `opts[:fail_at]` (tests only) makes that stage raise after its work.
   """
-  def setup(today \\ Tasks.today()) do
+  def setup(today \\ Tasks.today(), opts \\ []) do
     Guard.guard!()
     hash = Argon2.hash_pwd_salt(Credentials.password())
     depts = departments!()
+    ctx = %{today: today, hash: hash, depts: depts, now: now()}
 
-    Repo.transaction(fn ->
-      cleanup_temp()
-      heal_default_daily_items()
-      users = Map.new(personas(), fn p -> {p.key, upsert_persona(p, hash, depts)} end)
-      devices = Map.new(device_personas(), fn d -> {d.key, upsert_device(d, depts)} end)
-      sync_staff_codes(users)
-      prune_device_tokens()
-      reset_board_settings()
-      seed_scenario(users, today)
-      Map.merge(users, devices)
+    Enum.reduce_while(stages(), {:ok, ctx}, fn {name, fun}, {:ok, ctx} ->
+      case stage(name, fn -> fun.(ctx) end, opts[:fail_at]) do
+        {:ok, more} -> {:cont, {:ok, Map.merge(ctx, more)}}
+        {:error, reason} -> {:halt, {:error, {name, reason}}}
+      end
     end)
     |> case do
-      {:ok, users} -> {:ok, map_size(users)}
+      {:ok, ctx} -> {:ok, map_size(ctx.users) + map_size(ctx.devices)}
       other -> other
     end
+  end
+
+  @doc "The setup stages, in order (D67 Stop 0): `{name, fun(ctx) -> map merged into ctx}`."
+  def stages do
+    [
+      {:cleanup,
+       fn _ ->
+         cleanup_temp_rows()
+         heal_default_daily_items()
+         %{}
+       end},
+      {:temp_people,
+       fn _ ->
+         delete_temp_people()
+         %{}
+       end},
+      {:people,
+       fn c ->
+         %{
+           users: Map.new(personas(), fn p -> {p.key, upsert_persona(p, c.hash, c.depts)} end),
+           devices: Map.new(device_personas(), fn d -> {d.key, upsert_device(d, c.depts)} end)
+         }
+       end},
+      {:access,
+       fn c ->
+         sync_staff_codes(c.users)
+         prune_device_tokens()
+         reset_board_settings()
+         %{}
+       end},
+      # The scenario: the first part clears every [SEED] row, the rest rebuild.
+      {:scenario_people,
+       fn c ->
+         seed_scenario(c.users, c.today)
+         %{}
+       end},
+      {:scenario_boards,
+       fn c ->
+         monday = Date.beginning_of_week(c.today)
+         seed_brewery_board(c.users, monday, c.today, c.now)
+         seed_other_boards(c.users, c.today, c.now)
+         seed_idea_boards(c.users, c.today)
+         %{}
+       end},
+      {:scenario_production,
+       fn c ->
+         seed_production(c.users, c.today)
+         %{}
+       end},
+      {:scenario_inventory,
+       fn c ->
+         seed_inventory(c.users, c.today)
+         seed_d65_inventory(c.users, c.today)
+         seed_d64_yeast(c.users, c.today)
+         seed_d63_hop(c.users, c.today)
+         %{}
+       end},
+      {:scenario_recipes,
+       fn c ->
+         seed_recipes(c.users)
+         seed_welcome_notifications(c.users, c.now)
+         %{}
+       end}
+    ]
+  end
+
+  # One stage in its own transaction, timed. A failure is logged with the
+  # stage's name and raised as it was (its transaction rolled back alone).
+  defp stage(name, fun, fail_at) do
+    t = System.monotonic_time(:millisecond)
+    ms = fn -> System.monotonic_time(:millisecond) - t end
+
+    result =
+      try do
+        Repo.transaction(fn ->
+          more = fun.()
+          if name == fail_at, do: raise("injected failure in stage #{name}")
+          more
+        end)
+      rescue
+        e ->
+          Logger.error("Synthetic setup stage #{name} failed after #{ms.()} ms; rerun the setup")
+          reraise e, __STACKTRACE__
+      end
+
+    case result do
+      {:ok, _} -> Logger.info("Synthetic setup stage #{name}: #{ms.()} ms")
+      {:error, reason} -> Logger.error("Synthetic setup stage #{name} failed: #{inspect(reason)}")
+    end
+
+    result
   end
 
   def reset do
@@ -326,6 +425,12 @@ defmodule RockcutApi.Seeds.Synthetic do
 
   def cleanup_temp do
     Guard.guard!()
+    cleanup_temp_rows()
+    delete_temp_people()
+  end
+
+  # Everything cleanup_temp/0 removes but the throwaway people.
+  defp cleanup_temp_rows do
     delete_tagged(@temp_tag)
     Repo.delete_all(from(p in Position, where: like(p.name, ^"#{@temp_tag}%")))
     # D33: devices and tablet tokens agents created (tokens, codes and channel
@@ -369,6 +474,8 @@ defmodule RockcutApi.Seeds.Synthetic do
 
     version_ids = from(v in Version, where: v.recipe_id in ^recipe_ids, select: v.id)
     Repo.delete_all(from(t in BrewTurn, where: t.recipe_version_id in subquery(version_ids)))
+    # D67: batches on a [TEST-TEMP] recipe lose it (the version restricts its delete).
+    clear_batch_recipes(version_ids)
 
     # D64 Stop 4: yeast rows outside the tagged ones (a pitch from a reference
     # lot, a harvest into a seeded brink) that name a tagged batch lose the
@@ -433,9 +540,14 @@ defmodule RockcutApi.Seeds.Synthetic do
     # D49: the Brewery board's linked tasks went with their steps; the rest
     # may have changed P-numbers.
     TaskLink.sync!()
+    :ok
+  end
 
-    # D34: throwaway people a spec created to change or reset a password
-    # without touching a persona (sessions, memberships, audit rows cascade).
+  # D34: throwaway people a spec created to change or reset a password
+  # without touching a persona (sessions, memberships, audit rows cascade).
+  # D67 Stop 0: a setup stage of its own (`stages/0`); the slow part on DEV
+  # before the user-reference indexes (migration 20261209120001).
+  defp delete_temp_people do
     Repo.delete_all(
       from(u in User,
         where:
@@ -937,18 +1049,14 @@ defmodule RockcutApi.Seeds.Synthetic do
       })
     end
 
-    seed_brewery_board(u, monday, today, now)
-    seed_other_boards(u, today, now)
-    seed_idea_boards(u, today)
-    seed_production(u, today)
-    seed_inventory(u, today)
-    seed_d65_inventory(u, today)
-    seed_d64_yeast(u, today)
-    seed_d63_hop(u, today)
-    seed_recipes(u)
+    # D67 Stop 0: the boards, production, inventory and recipes follow in
+    # stages of their own (`stages/0`).
+    :ok
+  end
 
-    # One notification per persona so the bell has something in it (no push/email).
-    # D71: not the worker copies, which start with no scenario rows.
+  # One notification per persona so the bell has something in it (no push/email).
+  # D71: not the worker copies, which start with no scenario rows.
+  defp seed_welcome_notifications(u, now) do
     for {key, user} <- u, not worker_copy?(key) do
       Repo.insert!(%Notification{
         user_id: user.id,
@@ -1170,6 +1278,18 @@ defmodule RockcutApi.Seeds.Synthetic do
             p.id not in subquery(from(o in SupplierOffer, select: o.supplier_party_id))
       )
     )
+
+    # D67 Stop 3: tagged stock locations no movement names (their Ready to
+    # use rows cascade). Tagged lots went above (their movements cascade), so
+    # a location holding only those goes too (QA recheck 1); one still
+    # holding other stock stays as it is.
+    used = from(m in Movement, where: not is_nil(m.location_id), select: m.location_id)
+
+    Repo.delete_all(
+      from(l in RockcutApi.Ingredients.StockLocation,
+        where: like(l.name, ^pattern) and l.id not in subquery(used)
+      )
+    )
   end
 
   # Every board's lists, and every list's cards, numbered 1, 2, 3, … again.
@@ -1330,12 +1450,17 @@ defmodule RockcutApi.Seeds.Synthetic do
 
         Repo.insert!(%Movement{
           lot_id: lot.id,
+          location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
           kind: "opening",
           quantity: Decimal.mult(size, sacks),
           occurred_on: received,
           note: "#{@seed_tag} Opening amount",
           entered_by_id: u["brewer1"].id
         })
+
+        # D67 Stop 3: a grain lot in both locations, for specs and QA.
+        if number == "Rahr 2-Row B",
+          do: seed_split!(lot, Decimal.mult(size, 3), received, u)
       end
     else
       Logger.info("Synthetic setup: no Rahr 2-Row or BSG (grain reference data); no [SEED] lots.")
@@ -1415,6 +1540,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
           Repo.insert!(%Movement{
             lot_id: lot.id,
+            location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
             kind: "opening",
             quantity: Decimal.new(on_hand),
             occurred_on: received,
@@ -1493,6 +1619,7 @@ defmodule RockcutApi.Seeds.Synthetic do
         for {kind, quantity, note} <- movements do
           Repo.insert!(%Movement{
             lot_id: lot.id,
+            location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
             kind: kind,
             quantity: quantity,
             occurred_on: received,
@@ -1500,12 +1627,37 @@ defmodule RockcutApi.Seeds.Synthetic do
             entered_by_id: u["brewer1"].id
           })
         end
+
+        # D67 Stop 3: a hop lot in both locations, for specs and QA.
+        if number == "Summit Cone C", do: seed_split!(lot, Decimal.new(11), received, u)
       end
     else
       Logger.info("Synthetic setup: no Hops, Yakima Chief Hops or BSG; no [SEED] hop.")
     end
 
     :ok
+  end
+
+  # D67 §8.1: `quantity` of a seeded lot moved from its default location to
+  # the other one (a `moved` pair, as Move writes), on its received date.
+  defp seed_split!(lot, quantity, on, u) do
+    alias RockcutApi.Ingredients.Locations
+    from = Locations.default_id_for_lot(lot.id)
+    to = Enum.find(Locations.active(), &(&1.id != from))
+
+    if to do
+      for {location, q} <- [{from, Decimal.negate(quantity)}, {to.id, quantity}] do
+        Repo.insert!(%Movement{
+          lot_id: lot.id,
+          location_id: location,
+          kind: "moved",
+          quantity: q,
+          occurred_on: on,
+          note: "#{@seed_tag} Moved for the split-lot scenario",
+          entered_by_id: u["brewer1"].id
+        })
+      end
+    end
   end
 
   ## Yeast (D64 Stop 4)
@@ -1649,6 +1801,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
           Repo.insert!(%Movement{
             lot_id: lot.id,
+            location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
             kind: "opening",
             quantity: Decimal.new(quantity),
             occurred_on: received,
@@ -1771,19 +1924,88 @@ defmodule RockcutApi.Seeds.Synthetic do
     brand_ids =
       Repo.all(from(b in Brand, where: like(b.name, ^"#{@seed_tag}%"), select: b.id))
 
-    recipe_ids = from(r in Recipe, where: r.brand_id in ^brand_ids, select: r.id)
+    # D67 Stop 2: and the "[SEED] <brand>" copies on the seeded batches' brands.
+    recipe_ids =
+      from(r in Recipe,
+        where: r.brand_id in ^brand_ids or like(r.name, ^"#{@seed_tag}%"),
+        select: r.id
+      )
+
     version_ids = from(v in Version, where: v.recipe_id in subquery(recipe_ids), select: v.id)
     Repo.delete_all(from(t in BrewTurn, where: t.recipe_version_id in subquery(version_ids)))
-    Repo.delete_all(from(r in Recipe, where: r.brand_id in ^brand_ids))
+    # D67: a version with a batch on it restricts its delete; the batches lose it first.
+    clear_batch_recipes(version_ids)
+    Repo.delete_all(from(r in Recipe, where: r.id in subquery(recipe_ids)))
     Repo.delete_all(from(b in Brand, where: b.id in ^brand_ids))
 
     if Samples.categories_ready?() do
       maker = seed_party!("#{@seed_tag} Sample Maltster", "manufacturer")
 
-      for which <- [:a, :b],
-          do: Samples.build!(which, u["breweryMgr"], tag: @seed_tag, maker: maker)
+      built =
+        for which <- [:a, :b],
+            into: %{},
+            do: {which, Samples.build!(which, u["breweryMgr"], tag: @seed_tag, maker: maker)}
+
+      seed_batch_recipes(u, built)
     else
       Logger.info("Synthetic setup: a recipe category is missing; no [SEED] recipes.")
+    end
+  end
+
+  # D67 §4: batches on the versions `version_ids` (a query) lose their recipe.
+  defp clear_batch_recipes(version_ids) do
+    Repo.update_all(from(b in Batch, where: b.recipe_version_id in subquery(version_ids)),
+      set: [recipe_version_id: nil, turns: nil, day_one_turns: nil]
+    )
+  end
+
+  # D67 Stop 2: each unbrewed [SEED] batch (Altruism P1, Enos, Oktoberfest
+  # X1) on a made-up "[SEED] <brand>" recipe of its own brand, copied from
+  # sample A (B for a lager template) and published 1.0, with default turns.
+  # Written straight to the rows: no History lines on seeded batches.
+  defp seed_batch_recipes(u, built) do
+    batches =
+      Repo.all(
+        from(b in Batch,
+          where:
+            like(b.notes, ^"#{@seed_tag}%") and b.status == "planned" and
+              is_nil(b.split_parent_id),
+          order_by: b.id,
+          preload: [:brand, :template]
+        )
+      )
+
+    versions =
+      batches
+      |> Enum.uniq_by(& &1.brand_id)
+      |> Map.new(fn b ->
+        which = if b.template && b.template.name =~ "Lager", do: :b, else: :a
+
+        {:ok, recipe} =
+          Recipes.create_recipe(
+            %{
+              "brand_id" => b.brand_id,
+              "from_version_id" => built[which].published.id,
+              "name" => "#{@seed_tag} #{b.brand.name}"
+            },
+            u["breweryMgr"]
+          )
+
+        [draft] = recipe.versions
+        {:ok, v} = Recipes.publish(draft.id, "minor", u["breweryMgr"])
+        {b.brand_id, v}
+      end)
+
+    for b <- batches do
+      v = versions[b.brand_id]
+
+      b
+      |> Ecto.Changeset.change(
+        recipe_version_id: v.id,
+        turns: BatchRecipe.default_turns(b.volume_bbl, v.target_yield_bbl),
+        day_one_turns: nil
+      )
+      |> Repo.update!()
     end
   end
 
