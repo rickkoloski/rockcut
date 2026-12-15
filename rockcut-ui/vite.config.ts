@@ -40,6 +40,8 @@ export default defineConfig({
       },
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+        // D67: the main bundle passed the 2 MiB default (and the build fails over it); code splitting is backlog.
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },
       // Don't run the service worker during `pnpm dev` (avoids cache-trapping HMR).
       devOptions: { enabled: false },
