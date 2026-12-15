@@ -13,11 +13,11 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 
 ## Counts
 
-**654 items: 140 stand-in, 514 intentional, 0 unmarked.**
+**656 items: 140 stand-in, 516 intentional, 0 unmarked.**
 
 | kind | items |
 |---|---|
-| css | 446 |
+| css | 448 |
 | first | 155 |
 | nth | 24 |
 | xpath | 12 |
@@ -30,7 +30,7 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 | ingredients | 128 |
 | chromium | 119 |
 | brewery-board | 69 |
-| production | 63 |
+| production | 65 |
 | idea-boards | 45 |
 | timeoff | 19 |
 | d58 | 5 |
@@ -369,9 +369,11 @@ Stand-ins by the component that would carry the test id:
 | `e34a9408` | regression/production/d56-gantt.spec.ts:50 | production | css | `locator('option')` |  |  | intentional: a native element the test checks as such (input type, checkbox, svg, meta) | the options of a native select, in order |
 | `0a9fc34e` | regression/production/d56-gantt.spec.ts:100 | production | xpath | `locator('xpath=ancestor::*[contains(@class,"MuiSnackbarContent-root")][1]')` |  |  | intentional: MUI's snackbar box around the test-id'd text, measured |  |
 | `92d830a4` | regression/production/d56-gantt.spec.ts:137 | production | css | `locator('.MuiPopover-paper')` | gantt-hint-popover | pages/production/Gantt | stand-in | hover Popover paper |
-| `c24a21ab` | regression/production/d67-batch-recipe.spec.ts:428 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"]`)` |  |  | intentional: a test-id'd row picked by its own data attribute (the line id) | a Need line by recipe line |
-| `807f5a17` | regression/production/d67-batch-recipe.spec.ts:429 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"][data-turn-day="2"]`)` |  |  | intentional: a test-id'd row picked by its own data attributes (line id, turn day) | day 2 of a two-day brew |
-| `ac53574a` | regression/production/d67-batch-recipe.spec.ts:438 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"][data-turn-day="${d}"]`)` |  |  | intentional: a test-id'd row picked by its own data attributes (line id, turn day) | each brew day of a two-day brew |
+| `c24a21ab` | regression/production/d67-batch-recipe.spec.ts:473 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"]`)` |  |  | intentional: a test-id'd row picked by its own data attribute (the line id) | a Need line by recipe line |
+| `807f5a17` | regression/production/d67-batch-recipe.spec.ts:474 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"][data-turn-day="2"]`)` |  |  | intentional: a test-id'd row picked by its own data attributes (line id, turn day) | day 2 of a two-day brew |
+| `ac53574a` | regression/production/d67-batch-recipe.spec.ts:483 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"][data-turn-day="${d}"]`)` |  |  | intentional: a test-id'd row picked by its own data attributes (line id, turn day) | each brew day of a two-day brew |
+| `d82c13f7` | regression/production/d67-edit-batch.spec.ts:110 | production | css | `locator('.MuiDataGrid-root')` |  |  | intentional: the vendored plain MUI DataGrid takes no test id; its own class is the grid | D67 QA gap 13: the list has rendered before its rows are read |
+| `0e0cc56a` | regression/production/d67-edit-batch.spec.ts:111 | production | css | `locator('.MuiDataGrid-row [data-field="status"]')` |  |  | intentional: the vendored plain MUI DataGrid takes no test id per cell; `data-field` is the column | D67 QA gap 13: every row shown is completed |
 | `0b12e77f` | regression/production/followups-4650.spec.ts:264 | production | css | `locator('[role="button"] button')` |  |  | intentional: an accessibility check: no button nested in a role=button |  |
 | `263f1dab` | regression/production/followups-4650.spec.ts:274 | production | css | `locator('[id^="DndLiveRegion"]')` |  |  | intentional: dnd-kit's own live region (the screen-reader text under test) |  |
 | `f252080e` | regression/production/followups-4650.spec.ts:281 | production | css | `locator('[data-testid^="tanks-list-row-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the rows in order |

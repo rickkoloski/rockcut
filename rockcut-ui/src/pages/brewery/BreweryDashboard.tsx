@@ -9,6 +9,7 @@ import type { Brand, Batch } from '../../lib/types'
 import type { RecipeListItem } from '../../lib/recipes'
 import useAuth from '../../hooks/useAuth'
 import TodaysTasksCard from './TodaysTasksCard'
+import { filterBatches } from '../../lib/batchFilter'
 
 export default function BreweryDashboard() {
   const navigate = useNavigate()
@@ -19,7 +20,7 @@ export default function BreweryDashboard() {
   const { data: batches } = useApiQuery<Batch[]>(['batches'], '/api/batches')
   const { data: recipes } = useApiQuery<RecipeListItem[]>(['recipes'], '/api/recipes')
 
-  const activeBatches = batches?.filter(b => b.status !== 'completed' && b.status !== 'dumped') ?? []
+  const activeBatches = filterBatches(batches ?? [], 'active')
 
   const batchColumns: GridColDef[] = [
     // D67 QA gap 2: "#40", "P3", "X1" or "#40.1" (a planned batch has no number yet).
@@ -34,8 +35,9 @@ export default function BreweryDashboard() {
   const stats = [
     { key: 'brands', label: 'Brands', value: brands?.length ?? 0, path: '/brands' },
     { key: 'recipes', label: 'Recipes', value: recipes?.length ?? 0, path: '/recipes' },
-    { key: 'active', label: 'Active Batches', value: activeBatches.length, path: '/batches' },
-    { key: 'completed', label: 'Completed', value: batches?.filter(b => b.status === 'completed').length ?? 0, path: '/batches' },
+    // D67 QA gap 13: each opens the list filtered to the batches it counts.
+    { key: 'active', label: 'Active Batches', value: activeBatches.length, path: '/batches?status=active' },
+    { key: 'completed', label: 'Completed', value: filterBatches(batches ?? [], 'completed').length, path: '/batches?status=completed' },
   ]
 
   return (

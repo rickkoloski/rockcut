@@ -71,7 +71,7 @@ for (const who of ['owner', 'brewer1'] as const) {
       // The card's count is above 0 (it read 0 for everyone before the fix).
       await expect(page.getByTestId('dashboard-stat-active-value')).not.toHaveText('0')
       await page.getByTestId('dashboard-stat-active').click()
-      await expect(page).toHaveURL(/\/batches$/)
+      await expect(page).toHaveURL(/\/batches\?status=active$/)
 
       await page.getByPlaceholder('Search...').fill(brand.name)
       const row = page.getByRole('row', { name: new RegExp(`^P\\d+ ${brand.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} planned$`) })
@@ -83,3 +83,38 @@ for (const who of ['owner', 'brewer1'] as const) {
     })
   })
 }
+
+// D67 local QA gap 13: Active Batches and Completed each open the list filtered
+// to what they count, with Show all batches back to every batch. Worker-safe:
+// the rows are found by the test's own brand; other workers' batches only
+// change the counts, so those are checked against the list's own rule.
+test('gap 13: Dashboard → Active Batches and → Completed open the list filtered; Show all batches goes back', async ({ page }) => {
+  const tank = await made.tank('FVG13')
+  const brand = await made.brand('Gap 13')
+  await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 13), tank_ids: [tank.id] })
+  const escaped = brand.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const row = page.getByRole('row', { name: new RegExp(`^P\\d+ ${escaped} planned$`) })
+
+  await page.goto('/brewery')
+  await page.getByTestId('dashboard-stat-active').click()
+  await expect(page).toHaveURL(/\/batches\?status=active$/)
+  await expect(page.getByTestId('batches-status-filter')).toContainText('active (not completed or dumped)')
+  await page.getByPlaceholder('Search...').fill(brand.name)
+  await expect(row).toBeVisible()
+
+  await page.goto('/brewery')
+  await page.getByTestId('dashboard-stat-completed').click()
+  await expect(page).toHaveURL(/\/batches\?status=completed$/)
+  await expect(page.getByTestId('batches-status-filter')).toContainText('completed')
+  // Every row shown is completed; the planned batch isn't one.
+  await expect(page.locator('.MuiDataGrid-root')).toBeVisible()
+  for (const status of await page.locator('.MuiDataGrid-row [data-field="status"]').allInnerTexts()) expect(status.trim().toLowerCase()).toBe('completed')
+  await page.getByPlaceholder('Search...').fill(brand.name)
+  await expect(row).toHaveCount(0)
+
+  // The way back: Show all batches, and the planned batch is listed again.
+  await page.getByTestId('batches-show-all').click()
+  await expect(page).toHaveURL(/\/batches$/)
+  await expect(page.getByTestId('batches-show-all')).toHaveCount(0)
+  await expect(row).toBeVisible()
+})

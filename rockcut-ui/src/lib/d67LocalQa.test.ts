@@ -3,6 +3,7 @@ import { firstDrawLocationId } from './locations'
 import { currentVersionOf } from './batchRecipe'
 import { retireUsedText } from './recipes'
 import { priceHelp, startLines } from './purchasing'
+import { filterBatches, parseBatchFilter } from './batchFilter'
 
 // D67 local QA fixes. Gap 5 / lead decisions 1 item 7: Record movement's
 // default location follows the API's one draw order.
@@ -67,5 +68,21 @@ describe('gap 4: Add to an order without a price', () => {
     expect(priceHelp({ current_price: { price_per_pack: '9' } }, '')).toBe('Enter a price for this line')
     expect(priceHelp({ current_price: null }, '100')).toBe('No current price')
     expect(priceHelp(undefined, '')).toBeUndefined()
+  })
+})
+
+// Gap 13: the Dashboard's cards and the Batches list's filter use one rule.
+describe('gap 13: the Batches list filter', () => {
+  const rows = ['planned', 'brewing', 'fermenting', 'conditioning', 'completed', 'completed', 'dumped'].map((status, id) => ({ id, status }))
+  it('active is every batch not completed or dumped; completed is only those', () => {
+    expect(filterBatches(rows, 'active').map((b) => b.status)).toEqual(['planned', 'brewing', 'fermenting', 'conditioning'])
+    expect(filterBatches(rows, 'completed')).toHaveLength(2)
+    expect(filterBatches(rows, '')).toHaveLength(7)
+  })
+  it('reads ?status=, anything else is all', () => {
+    expect(parseBatchFilter('active')).toBe('active')
+    expect(parseBatchFilter('completed')).toBe('completed')
+    expect(parseBatchFilter('bogus')).toBe('')
+    expect(parseBatchFilter(null)).toBe('')
   })
 })
