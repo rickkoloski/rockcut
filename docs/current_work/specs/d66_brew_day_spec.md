@@ -1,8 +1,8 @@
 # D66: Brew Day — Spec
 
-**Status:** DRAFT for Matt's review. Scoping was done in chat on 2026-12-15 ("scoping is done, write the
-spec"). Section 2 records Matt's decisions (2026-11-24 to 2026-12-15); section 17 lists the lead's
-assumptions L1–L20 for review.
+**Status:** APPROVED (Matt, 2026-12-15). Scoping was done in chat on 2026-12-15 ("scoping is done, write the
+spec"). Section 2 records Matt's decisions (2026-11-24 to 2026-12-15); section 17 records the lead's
+assumptions L1–L20 as reviewed (L9, L10 and L16 changed by Matt; the rest approved as written).
 **Series:** D67 planned need, D68 recipes, D70 QA gate and D71 per-worker test users are complete on
 `develop` → **D66 brew day** → D69 fermentation. **D66, D67 and D68 go to prod together.** Next new ID: **D72**.
 **Branch:** `d66-brew-day`, cut from `develop` @ `e6c6afe`.
