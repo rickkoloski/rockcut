@@ -40,6 +40,8 @@ is a Work Effort of the batch with its readings as **Work Effort** fixed-asset m
 4. Changing the copy **before brew day** is allowed, and the batch then **stops following new versions**
    (D67's Publish → Move batches no longer lists it).
 5. **"Make a draft recipe from this batch."**
+5a. **Each turn can pick its own recipe or version** (Matt, 2026-12-15). The batch's recipe (D67) is the
+    default for every turn; a turn may use another version of it or another recipe.
 
 **Lots and stock (2026-11-24, 2026-12-09)**
 6. Stock leaves inventory **only when a use is checked off**, by the amount and lot recorded then (D67
@@ -171,7 +173,22 @@ is a Work Effort of the batch with its readings as **Work Effort** fixed-asset m
   3); a turn's own value overrides the batch line for that turn only.
 - The batch shows **"Own recipe · from <recipe> <version>"** once copied. D67's Publish → Move batches skips
   it (decision 4). Changing its recipe or version on the batch dialog asks first ("Replace this batch's own
-  recipe? Its changes are lost.") and is refused once turn 1 has started.
+  recipe? Its changes are lost.") and changes only the turns that **haven't started** (L16).
+
+### 4.1a A recipe per turn (decision 5a)
+- Each turn has its **recipe version** (`brew_turns.recipe_version_id`, kept by D68 for this). A turn with
+  none set follows the batch's recipe; a turn set on its own keeps its choice when the batch's recipe changes.
+- **Where it's chosen:** the batch page's Turns list (a Recipe pick on each turn not yet started) and the
+  **Start turn** dialog (default: the previous turn's recipe and version; turn 1: the batch's). The pick lists
+  the brand's recipes in use first (each with its versions), then **Other recipes…** (any published recipe).
+- A turn on a recipe other than the batch's gets **its own copy** of that version's lines (same rules as
+  §4.1); "All remaining turns" changes apply to the remaining turns **on the same recipe and version**.
+- A turn's recipe can change until its **first check-off**; after that it is fixed (Change on its lines
+  still works).
+- The turn screen, its targets (OG, IBU, SRM, yield), the swap prompt and its Brew Log use **the turn's**
+  recipe. The batch shows "Mixed recipes" in its summary when turns differ, listing each turn's.
+- **D67 Publish → Move batches** lists a batch when any of its unstarted turns follow that recipe; moving it
+  moves only the turns that follow the batch's recipe (turns set on their own stay).
 
 ### 4.2 Editing it
 - On the batch page, **Recipe** opens the batch's recipe in the recipe editor's layout (sections, units,
@@ -180,11 +197,12 @@ is a Work Effort of the batch with its readings as **Work Effort** fixed-asset m
 - From a turn screen, a line's **Change** opens a small dialog (amount, lot, product, Use / minutes) with
   "This turn / All remaining turns".
 - **Make a draft recipe from this batch** (batch page menu): the brewer picks a turn (default: the last
-  finished); a new draft on the batch's recipe with that turn's **used** lines (planned where not checked),
+  finished); a new draft on **that turn's** recipe with its **used** lines (planned where not checked),
   scaled to the recipe's target yield; it opens in the editor.
 
 ### 4.3 Planned need (D67)
-- A batch with its own copy counts **its copy's** lines, by turn, in D67's order and rules.
+- Each **turn** counts its own recipe's lines (its copy when it has one), in D67's order and rules; the
+  two-day split (D67 `day_one_turns`) puts each turn's lines on its day.
 - A brew-day line **stops counting when it is checked off** (replaces the brew-day half of D67's L5
   interim); on hand drops by what was recorded. A turn not yet brewed keeps counting.
 - With "No brew record" approved (decision 14), the batch's brew-day lines stop counting and nothing leaves
@@ -267,7 +285,7 @@ In Brew Log order, one column on a phone, two on a tablet in landscape and wider
   (decision 20; Yes makes a draft on the recipe, never edits a published version).
 
 ### 5.7 Sugar calculator (decision 18)
-- After a pre-boil or end-of-boil gravity, when the expected OG is below target by more than 0.2 °P (L9):
+- After a pre-boil or end-of-boil gravity, when the expected OG is below target by more than 0.5 °P (L9):
   "OG will be 13.9 °P (target 14.6). Add 42 lb dextrose to the kettle?" with a product choice among the
   Sugars that have extract (dextrose 91.3%, DME 96%), rounded to 0.5 lb. Accepting adds a **kettle sugar
   line** to this turn (marked "added on brew day"), ready to check off.
@@ -282,7 +300,8 @@ In Brew Log order, one column on a phone, two on a tablet in landscape and wider
 ## 6. Who and when
 
 ### 6.1 Starting, numbering, status (decision 14)
-- **Start turn 1:** asks for the brew date (default today) and confirms the batch number (the next number,
+- **Start turn N:** asks the turn's **recipe and version** (§4.1a) and, on turn 1, the brew date (default
+  today) and the batch number (the next number,
   as the Gantt gives it today); the batch is **Brewing**. A planned batch with no recipe can still be brewed:
   the screen has no lines, readings only, plus **Add line**.
 - The brew-day step's check-off with **no turns started** asks "No brew record for this batch. Check off
@@ -305,10 +324,11 @@ In Brew Log order, one column on a phone, two on a tablet in landscape and wider
 ## 7. Yeast
 
 ### 7.1 Pitch on the turn screen (decisions 22, 23; L10)
-- **Pitch** asks **Strain** (the recipe's yeast line preselected; any strain), then **Source**:
+- **Pitch** asks **Strain** (the turn's recipe's yeast line preselected; any strain), then **Source**:
   - **A brink** with that strain: shows each brink's latest count on or before today ("YB2 · 1,410 M/mL ·
-    counted 12/12 · 38 lb on hand"); the weight to pitch = cells needed for **this turn's** knockout volume and
-    OG at the recipe's pitch rate ÷ count × slurry density, rounded to 0.5 lb; editable. Saves through D64's
+    counted 12/12 · 38 lb on hand"); the weight to pitch = cells needed for the **batch's total target OG and
+    volume** (all turns; each turn's own recipe target OG × its volume when turns differ) at the recipe's pitch rate ÷ count × slurry density, less what is already pitched,
+    rounded to 0.5 lb; editable. Saves through D64's
     `Harvests.pitch` with the turn.
   - **A purchased lot** (bricks / pitchables): count to pitch from the product's pitch size; draws down the
     lot through D64's `Inventory.pitch`.
@@ -380,7 +400,8 @@ and isn't counted (D50).
 - The test sweep (selector stand-ins, 5911's real fixes) after D66.
 
 ## 13. Data and release
-- **Migrations (outline; the plan fixes names):** rebuild `brew_turns` (batch, number, day, status
+- **Migrations (outline; the plan fixes names):** rebuild `brew_turns` (batch, number, day, recipe version
+  (nil = the batch's), status
   not_started / in_progress / finished, brew date, started / finished at and by, holder, knockout volume,
   notes, `lock_version`); turn readings (turn, key, value, unit, at, by, device; history kept); batch recipe
   lines / salts / steps (copy, source line, skipped, added-on-brew-day, per-turn overrides); line check-offs
@@ -422,6 +443,11 @@ and isn't counted (D50).
 - Change the batch's recipe to B on the batch dialog: asked "Replace this batch's own recipe?"; No keeps it.
 - Skip the Whirlfloc line, split the base malt across two products, replace a hop with another variety:
   Need follows; planned against used shows each.
+- Batch on A 1.0, 2 turns: set turn 2 to **A 1.1** on the Turns list: Need counts turn 1 on 1.0 and turn 2
+  on 1.1; the summary says "Mixed recipes". Start turn 2: the dialog offers A 1.1 (the previous pick); change
+  it to recipe B (Other recipes…): the turn screen's targets and Brew Log are B's. After turn 2's first
+  check-off its recipe can't be changed. Change the batch's recipe to C: only turns not started without their
+  own pick follow.
 
 **Brewing a turn (desktop and phone)**
 - As `brewer1`: Start turn 1 on #P: batch number assigned, status Brewing. Check the mash salts and each
@@ -461,8 +487,8 @@ and isn't counted (D50).
   brew-day lines. Then start turn 1 from the batch page: allowed; checks draw stock.
 
 **Yeast**
-- As `brewer1` on turn 1: Pitch → strain from the recipe → YB2 (count 1,410 M/mL on 12/12): "Pitch 31.5
-  lb"; change to 30; Save: YB2 on hand drops 30 lb; the batch page Yeast section shows it under turn 1.
+- As `brewer1` on turn 1: Pitch → strain from the recipe → YB2 (count 1,410 M/mL on 12/12): "Pitch 63.0
+  lb" (both turns); change to 30; Save: YB2 on hand drops 30 lb; the batch page Yeast section shows it under turn 1.
 - Pitch with no brink or lot of that strain: **Yeast source needed** on the batch page and the bar. Yeast →
   Add yeast to YB3 from "A batch" (a packaged batch): generation and Mother default from it; Save; back on the
   pitch, **Link a source** → YB3: the flag clears; YB3's draw is dated the pitch day.
@@ -509,10 +535,11 @@ and isn't counted (D50).
   History; not limited to the person who checked.
 - **L7** The 30-minute idle hold is per turn screen; closing the screen or the app ends it.
 - **L8** A recipe-less planned batch can be brewed (readings and Add line only).
-- **L9** The sugar calculator triggers when the expected OG is more than 0.2 °P below target; rounds to 0.5
-  lb; offers Sugars with an extract value, dextrose first.
-- **L10** Pitch is recorded per turn (sized for that turn's volume); a brewer pitching everything on turn 1
-  types the total there, and the batch page shows pitched against needed for the batch.
+- **L9** The sugar calculator triggers when the expected OG is more than **0.5 °P** below target (Matt,
+  2026-12-15); rounds to 0.5 lb; offers Sugars with an extract value, dextrose first.
+- **L10** The pitch is calculated from the batch's **total target gravity and volume** (all turns; Matt,
+  2026-12-15). It is recorded on whichever turn it happens; a later pitch offers what is still needed, and
+  the batch page shows pitched against needed for the batch.
 - **L11** Kettle fill readings rows from the 3rd bbl to ceil(pre-boil volume), as the D68 sheet.
 - **L12** Every reading is optional; Finish turn lists missing OG and knockout volume but doesn't block.
 - **L13** The batch's blended OG is by extract and knockout volume of its finished turns; fermentation
@@ -521,8 +548,9 @@ and isn't counted (D50).
   yield.
 - **L15** Starting turn 1 takes the next batch number the Gantt would give at check-off today, and the
   brew-day step's check-off no longer assigns one when a turn has.
-- **L16** The batch's own recipe can't be replaced (recipe / version change) once turn 1 has started; line
-  changes stay open until packaged.
+- **L16** (Matt, 2026-12-15: each turn picks its own recipe or version.) A turn's recipe can change until
+  its first check-off; the batch's recipe can change any time and applies to the turns not started that
+  don't have their own pick. Line changes stay open until packaged.
 - **L17** Code splitting keeps the shared devices precaching every chunk (they work as before); phones and
   desktops load chunks on demand.
 - **L18** Corrections keep each old reading value in History; movements changed by a correction are deleted
