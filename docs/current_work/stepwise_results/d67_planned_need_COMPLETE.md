@@ -92,6 +92,8 @@ non-deterministic test (what it depends on, and fixed or filed as 5911).
 | 2026-12-11 02:1x | local | `73d4019` | ExUnit | full `mix test` | 3,543 | 0 | 0 | 0 (1 excluded) | 3.8 | 0 | — | The D68 delete fix (+4 in `d67_qa_delete_refusals_test`). |
 | 2026-12-11 02:16 | local | same | 4 | `ingredients` `--no-deps` (every file) | 281 | 0 | 0 | 0 | 24.6 | 0 | — | The specs that delete products, after the D68 delete fix. |
 | 2026-12-11 02:4x | local | same | 4 | `production`: `d67-planned-need`, `d67-fixes`; then `recipes`: `stop7` | 12 + 26 | 0 | 0 | 0 | 4.5 | 0 | — | The other specs that clean up products (`cleanupIngredients`). No reset. |
+| 2026-12-15 07:17 | local | `b68ed8a` (after restarting both servers and a reseed) | 4 | full `pnpm e2e` (lead) | 1,223 | 0 | 0 | 3 skipped | 62.9 | 0 | — | Local gate, lead's run (log `/tmp/claude-501/pwlogs/d67_localgate_full_0717.log`, results `rockcut-ui/e2e-results/20261215-071722/`). Green. Per stage: `production` 10.1 (250), stage 2 9.5, `brewery-board` 8.5 (230), `ingredients` 24.0 (281), stage 5 10.3 (`recipes` 77), `brewery-solo` 0.2. |
+| 2026-12-15 | local | `b68ed8a` | ExUnit | full `mix test` ×3 (lead) | 3,544 | 0 | 0 | 0 (1 excluded) | — | 0 | — | Local gate. `pnpm typecheck` clean, lint the 3 known errors, `selector-log --check` up to date. `vite build` failed: the next section. |
 
 ### `brewery-board` timing over the three full runs (Stop 6)
 
@@ -1013,6 +1015,22 @@ The independent local QA pass (2026-12-10, `~/src/rockcut-d67-qa/results/d67_qa_
 **Gap 2's change reverses D47 lead decisions 2** ("those pages are on their way out"): the brief asked for the
 list to show its batches, and 6285's Edit Batch is reached from it.
 
+
+## Local gate (2026-12-15)
+
+- **Runs:** full `pnpm e2e` 1,223 passed, 0 failed, 0 flaky, 3 skipped (62.9 min); `mix test` ×3, 3,544 passed;
+  `pnpm typecheck` clean; lint the 3 known errors (D70's `react-hooks`); `selector-log --check` up to date. Rows
+  in the Runs table.
+- **`pnpm exec vite build` failed:** `assets/index-*.js is 2.14 MB, and won't be precached`. The PWA plugin's
+  `injectManifest` limit is 2 MiB by default, and over it the build errors. D67's code pushed the main bundle
+  (2,141,697 bytes) past it. The UI's Dockerfile runs the same `pnpm exec vite build` (builder stage), so the
+  Fly UI deploy would have failed the same way: this blocked DEV.
+- **Fix:** `rockcut-ui/vite.config.ts` sets `injectManifest.maximumFileSizeToCacheInBytes` to 3 MiB
+  (`3 * 1024 * 1024`). The tablets keep precaching the whole app, as before; no code splitting in D67. After
+  it: `pnpm typecheck` clean, `vite build` passes (precache 19 entries, 2,323.69 KiB), `pnpm lint` the 3 known
+  errors, and `dist/sw.js` (the plugin's output; `sw.mjs` is its intermediate build) lists
+  `assets/index-Do8T6WrW.js` in its precache manifest.
+
 ---
 
 ## Implementation Details
@@ -1078,6 +1096,11 @@ indexes (Stop 0, task 6710). Read timings: "Schedule read timings" above.
 - **6711:** the `ingredients` stage at 4 workers (backlog, lead decisions 1 item 4). It is the longest stage
   (24.7 min at 15:30, one worker).
 - **6712:** the Brew Log's three sequential requests; Scale saving line by line (backlog, same item).
+- **Code splitting the main bundle (backlog):** `assets/index-*.js` is 2.14 MB (2,141,697 bytes) after D67, past
+  the PWA plugin's 2 MiB precache default; the local gate raised `maximumFileSizeToCacheInBytes` to 3 MiB so the
+  build passes. Every route is in one bundle, so every device downloads and precaches the whole app; route-level
+  `lazy()` imports (recipes, ingredients, production) would shrink it. At about 1 MB more (3 MiB is 3,145,728 bytes) the limit fails
+  the build again; D66 and D69 add to it.
 - **D68 bug, found in the QA-fix full run (fixed in the QA fixes, lead 2026-12-11; see "Local QA fixes"):** `DELETE /api/ingredient_products/:id`
   on a product a recipe line uses raises `Ecto.ConstraintError` (`recipe_lines.product_id` is `ON DELETE
   RESTRICT`, D68 `9748523`; `Products.delete/1` checks offers, lots and contract lines only) and answers 500.
