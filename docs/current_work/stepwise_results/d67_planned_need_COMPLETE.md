@@ -1068,9 +1068,9 @@ list to show its batches, and 6285's Edit Batch is reached from it.
   - Gap 4 (should-fix): Batches Active/Completed is 621 px wide at 360 px; the Status Filter and Show all
     batches (D67, local QA gap 13) are off-screen. **D66 Stop 0, must-fix: 6897.**
   - Gap 3 (minor): the taproom device's typed brewery URLs show the "Not available on a shared device" page
-    instead of going Home (no data loaded, API 403). Not placed yet (D66 or backlog: Matt).
+    instead of going Home (no data loaded, API 403). **Carried to D66 (Matt): 6898.**
   - Gap 5 (minor): Record movement's Location help says "Takes from the location with the most first"; the
-    real draw (smallest share first) is right. Not placed yet (D66 or backlog: Matt).
+    real draw (smallest share first) is right. **Carried to D66 (Matt): 6899.**
   - Observations: an inactive product a recipe names (the inactive `[SEED]` salts too) still counts in Need,
     flags and To order; Add lot has no location (opening amounts go to Warehouse); 0.001 bbl accepted;
     "1000 lb" without a separator in the substitutes list; To order blank instead of 0. Not tested: the "New
@@ -1181,7 +1181,7 @@ indexes (Stop 0, task 6710). Read timings: "Schedule read timings" above.
 - **D66 carry-ins** (CLAUDE.md, Stop 0): task 6507, D63's, D70's lint errors and maker search, D68's, and
   D67's DEV QA gaps 1, 2 and 4 (6895, 6896, 6897, must-fix; D66 QA rechecks gap 1 on a slow network on the
   brewhouse device).
-- **DEV QA gaps 3 and 5** (minor) and the observations: see "DEV gate"; placement is Matt's.
+- **DEV QA gaps 3 and 5** (minor): carried to D66 (6898, 6899). The observations: see "DEV gate".
 - **X2's real fix** (5911): wait for the Gantt to settle before the second drag; with the test sweep after D66.
 
 ---
