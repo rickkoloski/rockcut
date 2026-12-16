@@ -168,14 +168,13 @@ test('Pitch 1 brick into a batch: a used movement naming the batch; Oldest first
   const api = await apiAs('brewer1')
   await ok(await api.post('/api/ingredient_lots', { data: { product_id: product.id, lot_number: tempTag('brick lot'), received_date: denverToday(), initial_kind: 'opening', initial_quantity: '3' } }))
 
-  // An open batch to name (the local and DEV data have some; else one is made).
-  let batches = await ok<{ id: number; label: string; open: boolean }[]>(await api.get('/api/yeast/batches'), 200)
-  if (!batches.some((b) => b.open)) {
-    const brands = await ok<{ id: number }[]>(await api.get('/api/brands'), 200)
-    await ok(await api.post('/api/batches', { data: { brand_id: brands[0].id, batch_number: tempTag('b'), status: 'fermenting' } }))
-    batches = await ok(await api.get('/api/yeast/batches'), 200)
-  }
-  const batch = batches.find((b) => b.open)!
+  // An open batch of its own to name (6711: another worker's batch can go while the dialog lists it).
+  // Its [TEST-TEMP] brand and batch keep the pitch, so setup deletes them, not this test.
+  const brand = await ok<{ id: number }>(await api.post('/api/brands', { data: { name: tempTag('D64 pitch brand') } }), 201)
+  const made = await ok<{ id: number }>(await api.post('/api/batches', { data: { brand_id: brand.id, batch_number: tempTag('b'), status: 'fermenting' } }), 201)
+  const batches = await ok<{ id: number; label: string; open: boolean }[]>(await api.get('/api/yeast/batches'), 200)
+  const batch = batches.find((b) => b.id === made.id)!
+  expect(batch.open).toBe(true)
 
   await page.goto(`/ingredients/products/${product.id}`)
   await expect(page.getByTestId('product-on-hand')).toHaveText('3 bricks')

@@ -20,7 +20,7 @@ import {
   pick,
   setQuantityDisplay,
   tempTag,
-} from './helpers'
+} from '../ingredients/helpers'
 import { addDays, Made, schedule, type SFlag } from '../production/schedule'
 import { NeedRecipes, needOf } from '../production/need'
 

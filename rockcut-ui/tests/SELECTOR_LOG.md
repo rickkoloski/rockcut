@@ -13,12 +13,12 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 
 ## Counts
 
-**656 items: 140 stand-in, 516 intentional, 0 unmarked.**
+**669 items: 144 stand-in, 525 intentional, 0 unmarked.**
 
 | kind | items |
 |---|---|
-| css | 448 |
-| first | 155 |
+| css | 459 |
+| first | 157 |
 | nth | 24 |
 | xpath | 12 |
 | last | 9 |
@@ -26,34 +26,33 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 
 | project | items |
 |---|---|
-| recipes | 172 |
-| ingredients | 128 |
-| chromium | 119 |
+| recipes | 179 |
+| chromium | 145 |
+| ingredients | 106 |
 | brewery-board | 69 |
-| production | 65 |
+| production | 67 |
 | idea-boards | 45 |
 | timeoff | 19 |
 | d58 | 5 |
 | owners | 5 |
+| brewery-board, chromium, ingredients, production | 5 |
 | pwa-update | 4 |
 | board-replace, brewery-board, chromium, d58, owners | 4 |
 | chromium, timeoff | 4 |
 | brewery-board, chromium, d58, idea-boards, ingredients, owners, production, pwa-update | 3 |
-| brewery-board, chromium, ingredients, production | 3 |
 | board-replace, brewery-board, chromium, d58, owners, production, timeoff | 3 |
-| brewery-board, ingredients, production | 2 |
 | board-replace | 2 |
 | chromium, idea-boards, owners | 1 |
-| brewery-board, ingredients, production, recipes | 1 |
-| ingredients, production | 1 |
+| brewery-board, chromium, ingredients, production, recipes | 1 |
+| chromium, ingredients, production | 1 |
 | brewery-board, chromium, production | 1 |
 
 Stand-ins by the component that would carry the test id:
 
 | component | items |
 |---|---|
-| App.tsx | 68 |
-| PageTitle.tsx | 11 |
+| App.tsx | 71 |
+| PageTitle.tsx | 12 |
 | pages/ingredients (yeast products table) | 6 |
 | pages/timeoff/TimeOff.tsx | 6 |
 | WeekGrid.tsx | 6 |
@@ -70,11 +69,11 @@ Stand-ins by the component that would carry the test id:
 | pages/taproom (beer board import) | 1 |
 | pages/taproom (beer board History) | 1 |
 | pages/ideas (Send dialog) | 1 |
+| Brewery settings page | 1 |
+| QuantityToggle.tsx | 1 |
 | pages/ingredients (product page) | 1 |
 | pages/ingredients (offer dialog) | 1 |
 | pages/ingredients (lot dialog) | 1 |
-| Brewery settings page | 1 |
-| QuantityToggle.tsx | 1 |
 | pages/ingredients (categories) | 1 |
 | pages/production/Gantt | 1 |
 | Brewery dashboard | 1 |
@@ -89,6 +88,10 @@ Stand-ins by the component that would carry the test id:
 | `2933fa2d` | pwa-update/update_prompt.spec.ts:41 | pwa-update | css | `locator('header h1')` | page-title | PageTitle.tsx | stand-in |  |
 | `6cdc6a13` | pwa-update/update_prompt.spec.ts:68 | pwa-update | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
 | `16f25bcb` | pwa-update/update_prompt.spec.ts:196 | pwa-update | css | `locator('header h1')` | page-title | PageTitle.tsx | stand-in |  |
+| `3141cd10` | regression/app/d66-lazy-chunk.spec.ts:16 | chromium | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `2a1eb3da` | regression/app/d66-lazy-chunk.spec.ts:27 | chromium | first | `page.getByRole('heading', { name: 'Brands' }).first()` | page-title | PageTitle.tsx | stand-in | "Brands" is the title and the list heading |
+| `6ae5fa59` | regression/app/d66-lazy-chunk.spec.ts:34 | chromium | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `5639e841` | regression/app/d66-lazy-chunk.spec.ts:43 | chromium | css | `locator('body')` |  |  | intentional: the whole page: not blank after a failed chunk load |  |
 | `500521f9` | regression/auth/password_toggle.spec.ts:13 | chromium | css | `locator('input')` |  |  | intentional: the native input inside a test-id'd MUI field (value, type and focus live on it) |  |
 | `26f7f3dc` | regression/auth/password_toggle.spec.ts:16 | chromium | css | `locator('input')` |  |  | intentional: the native input inside a test-id'd MUI field (value, type and focus live on it) |  |
 | `1455a8b5` | regression/auth/password_toggle.spec.ts:21 | chromium | css | `locator('input')` |  |  | intentional: the native input inside a test-id'd MUI field (value, type and focus live on it) |  |
@@ -216,6 +219,28 @@ Stand-ins by the component that would carry the test id:
 | `36391959` | regression/ideas/idea-boards-smoke.spec.ts:185 | idea-boards | css | `locator('[data-testid^="idea-history-entry-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | History lists newest first |
 | `01d6277d` | regression/ideas/idea-boards-smoke.spec.ts:221 | idea-boards | css | `locator('[data-testid^="idea-list-"][data-list-name]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | lists in order (data-list-name marks a list column) |
 | `0b326099` | regression/ideas/list-drag.spec.ts:41 | idea-boards | css | `locator('[data-testid^="idea-list-"][data-list-name]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | lists in order (data-list-name marks a list column) |
+| `c19e30c5` | regression/ingredients-solo/d63-stop-3.spec.ts:32 | chromium | css | `locator('input')` |  |  | intentional: the native input inside a test-id'd MUI field (value, type and focus live on it) |  |
+| `25a623d5` | regression/ingredients-solo/d63-stop-3.spec.ts:33 | chromium | css | `locator('.MuiFormHelperText-root')` |  |  | intentional: MUI's helper text inside a test-id'd field |  |
+| `207d239e` | regression/ingredients-solo/d63-stop-3.spec.ts:76 | chromium | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `a1b95f85` | regression/ingredients-solo/d63-stop-3.spec.ts:80 | chromium | css | `locator('main')` |  |  | intentional: no text box anywhere in the page's main area (read-only view) |  |
+| `d6fb73b3` | regression/ingredients-solo/d63-stop-3.spec.ts:244 | chromium | css | `locator('.MuiDialogContent-root')` | settings-dialog-content | Brewery settings page | stand-in | DialogContent; measured for sideways scroll |
+| `ddff7c52` | regression/ingredients-solo/d63-stop-3.spec.ts:277 | chromium | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `73e8d772` | regression/ingredients-solo/d63-stop-3.spec.ts:302 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `d520f39d` | regression/ingredients-solo/d63-stop-3.spec.ts:302 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `62a4c53c` | regression/ingredients-solo/d63-stop-3.spec.ts:303 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `7d7e50ce` | regression/ingredients-solo/d63-stop-3.spec.ts:303 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `3391a55f` | regression/ingredients-solo/d63-stop-3.spec.ts:316 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `f022f4c0` | regression/ingredients-solo/d63-stop-3.spec.ts:316 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `5bd5a354` | regression/ingredients-solo/d63-stop-3.spec.ts:344 | chromium | css | `locator(`[data-testid^="${LIST}-row-"]`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
+| `f63c1916` | regression/ingredients-solo/d63-stop-3.spec.ts:349 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `6b22ccc7` | regression/ingredients-solo/d63-stop-3.spec.ts:350 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `ab3be42e` | regression/ingredients-solo/d63-stop-3.spec.ts:351 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `2d38612b` | regression/ingredients-solo/d63-stop-3.spec.ts:352 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `7c5e0568` | regression/ingredients-solo/d63-stop-3.spec.ts:353 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `1831b8a4` | regression/ingredients-solo/d63-stop-3.spec.ts:354 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `ec55e2be` | regression/ingredients-solo/d63-stop-3.spec.ts:364 | chromium | first | `page.getByTestId('quantity-toggle').first()` | quantity-toggle | QuantityToggle.tsx | stand-in | two toggles on the hop page; the first is the lots section's |
+| `e932e59b` | regression/ingredients-solo/d63-stop-3.spec.ts:370 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `69017342` | regression/ingredients-solo/d63-stop-3.spec.ts:377 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
 | `65d4e6ad` | regression/ingredients/brewer.spec.ts:112 | ingredients | nth | `rows.nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | price history, newest first |
 | `b4ede625` | regression/ingredients/brewer.spec.ts:113 | ingredients | nth | `rows.nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | price history, newest first |
 | `30493829` | regression/ingredients/brewer.spec.ts:114 | ingredients | nth | `rows.nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | price history, newest first |
@@ -249,28 +274,6 @@ Stand-ins by the component that would carry the test id:
 | `34dc60b9` | regression/ingredients/d63-stop-2.spec.ts:208 | ingredients | css | `locator('[data-testid^="use-order-in-use-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
 | `b3aca20f` | regression/ingredients/d63-stop-2.spec.ts:238 | ingredients | first | `handle(page, b).first()` |  |  | intentional: the list's own handle, not dnd-kit's overlay copy (same test id) |  |
 | `32d729b3` | regression/ingredients/d63-stop-2.spec.ts:269 | ingredients | first | `d.getByLabel(/Alpha/).first()` | lot-alpha | pages/ingredients (lot dialog) | stand-in | Alpha field; two fields match /Alpha/ |
-| `11b7a132` | regression/ingredients/d63-stop-3.spec.ts:32 | ingredients | css | `locator('input')` |  |  | intentional: the native input inside a test-id'd MUI field (value, type and focus live on it) |  |
-| `dee20157` | regression/ingredients/d63-stop-3.spec.ts:33 | ingredients | css | `locator('.MuiFormHelperText-root')` |  |  | intentional: MUI's helper text inside a test-id'd field |  |
-| `f35c2c04` | regression/ingredients/d63-stop-3.spec.ts:76 | ingredients | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `db4bdf97` | regression/ingredients/d63-stop-3.spec.ts:80 | ingredients | css | `locator('main')` |  |  | intentional: no text box anywhere in the page's main area (read-only view) |  |
-| `6ca64495` | regression/ingredients/d63-stop-3.spec.ts:244 | ingredients | css | `locator('.MuiDialogContent-root')` | settings-dialog-content | Brewery settings page | stand-in | DialogContent; measured for sideways scroll |
-| `83e577dd` | regression/ingredients/d63-stop-3.spec.ts:277 | ingredients | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `499d0b1a` | regression/ingredients/d63-stop-3.spec.ts:302 | ingredients | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `86f33ccd` | regression/ingredients/d63-stop-3.spec.ts:302 | ingredients | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `1e97ee27` | regression/ingredients/d63-stop-3.spec.ts:303 | ingredients | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `d3fff24e` | regression/ingredients/d63-stop-3.spec.ts:303 | ingredients | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `fe00c71c` | regression/ingredients/d63-stop-3.spec.ts:316 | ingredients | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `e912bae1` | regression/ingredients/d63-stop-3.spec.ts:316 | ingredients | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `75ec843d` | regression/ingredients/d63-stop-3.spec.ts:344 | ingredients | css | `locator(`[data-testid^="${LIST}-row-"]`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
-| `a41d3568` | regression/ingredients/d63-stop-3.spec.ts:349 | ingredients | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `28a8f68f` | regression/ingredients/d63-stop-3.spec.ts:350 | ingredients | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `21effda0` | regression/ingredients/d63-stop-3.spec.ts:351 | ingredients | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `5107b09d` | regression/ingredients/d63-stop-3.spec.ts:352 | ingredients | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `6a4cf2a3` | regression/ingredients/d63-stop-3.spec.ts:353 | ingredients | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `f0830cc8` | regression/ingredients/d63-stop-3.spec.ts:354 | ingredients | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `155e496f` | regression/ingredients/d63-stop-3.spec.ts:364 | ingredients | first | `page.getByTestId('quantity-toggle').first()` | quantity-toggle | QuantityToggle.tsx | stand-in | two toggles on the hop page; the first is the lots section's |
-| `19aea22f` | regression/ingredients/d63-stop-3.spec.ts:370 | ingredients | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `45f04ee9` | regression/ingredients/d63-stop-3.spec.ts:377 | ingredients | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
 | `913051be` | regression/ingredients/d64-local-qa.spec.ts:68 | ingredients | css | `locator('[data-testid^="brink-history-remove-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
 | `31958252` | regression/ingredients/d64-local-qa.spec.ts:71 | ingredients | css | `locator('[data-testid^="brink-history-entry-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
 | `e7f51ec1` | regression/ingredients/d64-local-qa.spec.ts:72 | ingredients | css | `locator('[data-testid^="brink-history-remove-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
@@ -295,8 +298,8 @@ Stand-ins by the component that would carry the test id:
 | `8bba9e35` | regression/ingredients/d64.spec.ts:227 | ingredients | last | `mgr.getByRole('button', { name: 'Confirm' }).or(mgr.getByRole('button', { name: 'Delete' })).last()` | confirm-ok | ConfirmDialog.tsx | stand-in | confirm button; Confirm or Delete, the last one open |
 | `a4e5a1cd` | regression/ingredients/d65-fix-2.spec.ts:75 | ingredients | xpath | `locator('..')` |  |  | intentional: the disabled button's wrapper, which takes the hover for the tooltip (a disabled button gets no pointer events) |  |
 | `dc080dab` | regression/ingredients/d65-fix-3.spec.ts:53 | ingredients | css | `locator('.MuiSelect-select')` |  |  | intentional: MUI Select's display / combobox element inside a test-id'd select (its text and aria state are what's checked) |  |
-| `8b584936` | regression/ingredients/d65-fix-3.spec.ts:205 | ingredients | css | `locator('body')` |  |  | intentional: the whole page as the scope for a labelled combobox (pick() takes a scope) |  |
-| `98aab7a1` | regression/ingredients/d65-fix-3.spec.ts:222 | ingredients | css | `locator('body')` |  |  | intentional: the whole page as the scope for a labelled combobox (pick() takes a scope) |  |
+| `8b584936` | regression/ingredients/d65-fix-3.spec.ts:202 | ingredients | css | `locator('body')` |  |  | intentional: the whole page as the scope for a labelled combobox (pick() takes a scope) |  |
+| `98aab7a1` | regression/ingredients/d65-fix-3.spec.ts:219 | ingredients | css | `locator('body')` |  |  | intentional: the whole page as the scope for a labelled combobox (pick() takes a scope) |  |
 | `92274a2a` | regression/ingredients/d65-stop-0.spec.ts:65 | ingredients | css | `locator('body')` |  |  | intentional: the whole page as the scope for a labelled combobox (pick() takes a scope) |  |
 | `4d43b144` | regression/ingredients/d65-stop-0.spec.ts:107 | ingredients | css | `locator('.MuiSelect-select')` |  |  | intentional: MUI Select's display / combobox element inside a test-id'd select (its text and aria state are what's checked) |  |
 | `0ad95815` | regression/ingredients/d65-stop2.spec.ts:269 | ingredients | css | `locator('thead')` |  |  | intentional: the rows/cells of a test-id'd table, counted or read in order | the header of a test-id'd table |
@@ -319,7 +322,7 @@ Stand-ins by the component that would carry the test id:
 | `6fab4676` | regression/ingredients/d68-stop-0.spec.ts:249 | ingredients | css | `locator('[data-testid^="brink-actions-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | every brink's menu, each checked |
 | `fa35e2ef` | regression/ingredients/d68-stop-0.spec.ts:253 | ingredients | nth | `menus.nth(i)` |  |  | intentional: every test-id'd menu item, in order |  |
 | `fcc054bc` | regression/ingredients/d68-stop-0.spec.ts:259 | ingredients | first | `menus.first()` |  |  | intentional: any one of identical items; which one doesn't matter | any brink's History |
-| `3e02502f` | regression/ingredients/helpers.ts:345 | brewery-board, ingredients, production, recipes | css | `locator('thead')` |  |  | intentional: the rows/cells of a test-id'd table, counted or read in order | the header row of a test-id'd table |
+| `3e02502f` | regression/ingredients/helpers.ts:345 | brewery-board, chromium, ingredients, production, recipes | css | `locator('thead')` |  |  | intentional: the rows/cells of a test-id'd table, counted or read in order | the header row of a test-id'd table |
 | `2883a665` | regression/ingredients/hops-edges.spec.ts:61 | ingredients | css | `locator('body')` |  |  | intentional: the whole page as the scope for a labelled combobox (pick() takes a scope) |  |
 | `e7ea8de7` | regression/ingredients/hops-edges.spec.ts:103 | ingredients | css | `locator('thead')` |  |  | intentional: the rows/cells of a test-id'd table, counted or read in order | the header of a test-id'd table |
 | `8b4c9e73` | regression/ingredients/hops-edges.spec.ts:109 | ingredients | css | `locator('body')` |  |  | intentional: the whole page as the scope for a labelled combobox (pick() takes a scope) |  |
@@ -361,7 +364,7 @@ Stand-ins by the component that would carry the test id:
 | `dd03fd39` | regression/production/d50-brewhouse-device.spec.ts:112 | production | css | `locator('[data-testid^="phases-edit-"], [data-testid^="step_types-retire-"], [data-testid^="phases-up-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none of these controls (count 0) |
 | `54751f68` | regression/production/d50-brewhouse-device.spec.ts:117 | production | css | `locator('[data-testid^="template-duplicate-"], [data-testid^="template-retire-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none of these controls (count 0) |
 | `e0f23952` | regression/production/d50-brewhouse-device.spec.ts:123 | production | css | `locator('[data-testid^="entry-edit-"], [data-testid^="entry-remove-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none of these controls (count 0) |
-| `d6f15850` | regression/production/d50-brewhouse-device.spec.ts:258 | production | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `d6f15850` | regression/production/d50-brewhouse-device.spec.ts:259 | production | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
 | `dc883e2e` | regression/production/d50-links.spec.ts:102 | production | last | `page.getByRole('button', { name: 'Remove' }).last()` | confirm-ok | ConfirmDialog.tsx | stand-in | confirm button; the confirm's "Remove" over the step dialog's |
 | `255b8902` | regression/production/d52-gantt.spec.ts:74 | production | css | `locator('[data-testid^="preview-step-label-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | counted against the template |
 | `32ae80c5` | regression/production/d52-gantt.spec.ts:75 | production | css | `locator('[data-testid^="preview-diamond-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | counted against the template |
@@ -369,6 +372,8 @@ Stand-ins by the component that would carry the test id:
 | `e34a9408` | regression/production/d56-gantt.spec.ts:50 | production | css | `locator('option')` |  |  | intentional: a native element the test checks as such (input type, checkbox, svg, meta) | the options of a native select, in order |
 | `0a9fc34e` | regression/production/d56-gantt.spec.ts:100 | production | xpath | `locator('xpath=ancestor::*[contains(@class,"MuiSnackbarContent-root")][1]')` |  |  | intentional: MUI's snackbar box around the test-id'd text, measured |  |
 | `92d830a4` | regression/production/d56-gantt.spec.ts:137 | production | css | `locator('.MuiPopover-paper')` | gantt-hint-popover | pages/production/Gantt | stand-in | hover Popover paper |
+| `563cda8e` | regression/production/d66-deleted-batch.spec.ts:27 | production | first | `page.getByRole('row').filter({ hasText: label }).first()` |  |  | intentional: the one row its own [TEST-TEMP] brand names (the grid may repeat a row while it redraws) |  |
+| `aa91d6da` | regression/production/d66-deleted-batch.spec.ts:41 | production | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
 | `c24a21ab` | regression/production/d67-batch-recipe.spec.ts:473 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"]`)` |  |  | intentional: a test-id'd row picked by its own data attribute (the line id) | a Need line by recipe line |
 | `807f5a17` | regression/production/d67-batch-recipe.spec.ts:474 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"][data-turn-day="2"]`)` |  |  | intentional: a test-id'd row picked by its own data attributes (line id, turn day) | day 2 of a two-day brew |
 | `ac53574a` | regression/production/d67-batch-recipe.spec.ts:483 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"][data-turn-day="${d}"]`)` |  |  | intentional: a test-id'd row picked by its own data attributes (line id, turn day) | each brew day of a two-day brew |
@@ -392,7 +397,7 @@ Stand-ins by the component that would carry the test id:
 | `16d068f7` | regression/production/helpers.ts:160 | brewery-board, chromium, ingredients, production | first | `page.locator(selector).first()` |  |  | intentional: the caller passes a test-id selector; reads the id from the first match |  |
 | `4724ce79` | regression/production/helpers.ts:160 | brewery-board, chromium, ingredients, production | css (dynamic) | `locator(selector)` |  |  | intentional: the caller passes a test-id selector; reads the id from the first match |  |
 | `d17546cb` | regression/production/lists.spec.ts:20 | production | css | `locator(`[data-testid^="${list}-name-"]`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | D71: the rows' ids, so a new row is checked after every earlier one (was `.last()`: other workers add rows); P11 and the phase test |
-| `76684a88` | regression/production/need.ts:102 | ingredients, production | css | `locator(`[data-turn-day="${turnDay}"]`)` |  |  | intentional: a test-id'd row picked by its own data attribute (turn day), with .and() | needLine() narrows a named Need line to one brew day |
+| `76684a88` | regression/production/need.ts:102 | chromium, ingredients, production | css | `locator(`[data-turn-day="${turnDay}"]`)` |  |  | intentional: a test-id'd row picked by its own data attribute (turn day), with .and() | needLine() narrows a named Need line to one brew day |
 | `3019698e` | regression/production/pre-brew.spec.ts:74 | production | first | `page.locator('[data-testid^="entry-name-"]').first()` |  |  | intentional: the n-th item by design (the test checks order or position) | a pre-brew step sorts first |
 | `2c4557e0` | regression/production/pre-brew.spec.ts:74 | production | css | `locator('[data-testid^="entry-name-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | a pre-brew step sorts first |
 | `18a35572` | regression/production/qa-fixes.spec.ts:76 | production | css | `locator('label')` |  |  | intentional: the field label text inside the test-id'd dialog (which label shows is under test) |  |
@@ -401,8 +406,8 @@ Stand-ins by the component that would carry the test id:
 | `a41cec07` | regression/production/qa-fixes.spec.ts:246 | production | css | `locator('.MuiChip-label')` |  |  | intentional: MUI's chip label inside a test-id'd chip |  |
 | `5375581a` | regression/production/qa-fixes.spec.ts:250 | production | css | `locator('.MuiChip-label')` |  |  | intentional: MUI's chip label inside a test-id'd chip |  |
 | `d9b15bf4` | regression/production/qa-fixes.spec.ts:255 | production | css | `locator('.MuiChip-label')` |  |  | intentional: MUI's chip label inside a test-id'd chip |  |
-| `3840d7fe` | regression/production/schedule.ts:326 | brewery-board, ingredients, production | css | `locator('.MuiTooltip-popper')` |  |  | intentional: any open MUI tooltip, whoever's (getByRole('tooltip') misses one a modal marks aria-hidden) | D71 `clearTooltips` |
-| `1e601814` | regression/production/schedule.ts:443 | brewery-board, ingredients, production | last | `page.getByTestId('gantt-snack-text').last()` |  |  | intentional: the newest of repeated elements (the latest snackbar, notice or row) | the latest Gantt snackbar |
+| `3840d7fe` | regression/production/schedule.ts:326 | brewery-board, chromium, ingredients, production | css | `locator('.MuiTooltip-popper')` |  |  | intentional: any open MUI tooltip, whoever's (getByRole('tooltip') misses one a modal marks aria-hidden) | D71 `clearTooltips` |
+| `1e601814` | regression/production/schedule.ts:443 | brewery-board, chromium, ingredients, production | last | `page.getByTestId('gantt-snack-text').last()` |  |  | intentional: the newest of repeated elements (the latest snackbar, notice or row) | the latest Gantt snackbar |
 | `836ce112` | regression/production/tanks.spec.ts:21 | production | css | `locator('[data-testid^="tank-name-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the rows in order |
 | `2b694f40` | regression/production/tanks.spec.ts:60 | production | xpath | `locator('..')` |  |  | intentional: the parent of a test-id'd element, whose wrapper carries the state under test | the row line around a test-id'd name |
 | `5b9723d3` | regression/production/tanks.spec.ts:160 | production | first | `names(page).first()` |  |  | intentional: the n-th item by design (the test checks order or position) | moved to the top |
@@ -464,6 +469,13 @@ Stand-ins by the component that would carry the test id:
 | `a67a5620` | regression/recipes/carry-ins.spec.ts:109 | recipes | css | `locator('[data-testid^="salt-row-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
 | `40a042f9` | regression/recipes/carry-ins.spec.ts:113 | recipes | css | `locator('[data-testid^="salt-row-"][data-inactive="true"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
 | `41d52ada` | regression/recipes/carry-ins.spec.ts:124 | recipes | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `9bc78302` | regression/recipes/d66-carry-ins.spec.ts:34 | recipes | css | `locator('select[data-testid$="-use"]')` |  |  | intentional: the Use select inside a test-id'd recipe row (the row's line id is in its test id) |  |
+| `a61c6d7b` | regression/recipes/d66-carry-ins.spec.ts:38 | recipes | css | `locator('select[data-testid$="-use"]')` |  |  | intentional: the Use select inside a test-id'd recipe row (the row's line id is in its test id) |  |
+| `696bb520` | regression/recipes/d66-carry-ins.spec.ts:44 | recipes | css | `locator('select[data-testid$="-use"]')` |  |  | intentional: the Use select inside a test-id'd recipe row (the row's line id is in its test id) |  |
+| `5c98f9f7` | regression/recipes/d66-carry-ins.spec.ts:51 | recipes | css | `locator('select[data-testid$="-use"]')` |  |  | intentional: the Use select inside a test-id'd recipe row (the row's line id is in its test id) |  |
+| `5d2c2cec` | regression/recipes/d66-carry-ins.spec.ts:63 | recipes | css | `locator('[data-testid$="-use-error"]')` |  |  | intentional: the Use cell's refusal inside a test-id'd recipe row (the row's line id is in its test id) |  |
+| `f1f2f323` | regression/recipes/d66-carry-ins.spec.ts:68 | recipes | css | `locator('[data-testid$="-use-error"]')` |  |  | intentional: the Use cell's refusal inside a test-id'd recipe row (the row's line id is in its test id) |  |
+| `85ba7c2a` | regression/recipes/d66-carry-ins.spec.ts:71 | recipes | css | `locator('select[data-testid$="-use"]')` |  |  | intentional: the Use select inside a test-id'd recipe row (the row's line id is in its test id) |  |
 | `ea197447` | regression/recipes/d67-additions.spec.ts:135 | recipes | first | `line.locator('select[data-testid$="-use"] option').first()` |  |  | intentional: a native element the test checks as such (input type, checkbox, svg, meta) | the Use select's first option (First Wort leads the list) |
 | `0a27fbb6` | regression/recipes/d67-additions.spec.ts:135 | recipes | css | `locator('select[data-testid$="-use"] option')` |  |  | intentional: a native element the test checks as such (input type, checkbox, svg, meta) | the Use select's options, in the row found by its test id |
 | `c1c1d8ab` | regression/recipes/d67-additions.spec.ts:136 | recipes | css | `locator('select[data-testid$="-use"]')` |  |  | intentional: a native element the test checks as such (input type, checkbox, svg, meta) | the row's native Use select (selectOption), test-id suffix -use |

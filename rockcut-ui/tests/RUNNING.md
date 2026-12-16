@@ -73,10 +73,11 @@ API machine is the limit, not the browsers. 4 workers is for local runs.
 | 1 | `production` (4 workers), alone | The longest project, so it starts first. D71: alone, so nothing else's browsers slow it (layout c, below). |
 | 2 | `chromium`, `idea-boards`, `owners`, `timeoff` | They depend only on `setup`; they wait for `production` only to stay off its browsers (layout c). |
 | 3 | lane a: `brewery-board` (4 workers); lane b: `board-replace` | After `production` (D49: production steps are Brewery board tasks) and after `chromium` (D37: Replace clears the whole beer board). D71: `brewery-board` in a lane of its own, so its child's workers are its own (the index rule). |
-| 4 | `ingredients` | After `brewery-board` (D64: its specs brew batches and make board tasks). |
-| 5 | `recipes`, `d58`, `production-solo` | After `ingredients` (D68: Brewery settings; D58, D64: the same personas' board settings and the Brewery board; D71: P13 renames the shared built-in Transfer step type, so never beside `production`, `brewery-board` or `ingredients`). |
-| 6 | `brewery-solo` | Alone, after stage 5 (D71): S20/S21, S23h and S23i act on a whole shared Brewery board list (every overdue or Future task); not beside `d58`, which reads the Brewery board and the same personas. |
-| 7 | `pwa-update` | Only with `PWA_UPDATE=1`; last and alone. |
+| 4 | `ingredients` (4 workers) | After `brewery-board` (D64: its specs brew batches and make board tasks). D66 Stop 0 (6711): parallel, each worker as its own copies, in a lane of its own (the index rule). |
+| 5 | `ingredients-solo` | Alone, after `ingredients` (6711): `d63-stop-3` changes the one Brewery settings row (recipes changes it too) and `d67-locations` the one Ready to use set (the production flags read it; its batches put tasks on the Brewery board). |
+| 6 | `recipes`, `d58`, `production-solo` | After `ingredients-solo` (D68: Brewery settings; D58, D64: the same personas' board settings and the Brewery board; D71: P13 renames the shared built-in Transfer step type, so never beside `production`, `brewery-board` or `ingredients`). |
+| 7 | `brewery-solo` | Alone, after stage 6 (D71): S20/S21, S23h and S23i act on a whole shared Brewery board list (every overdue or Future task); not beside `d58`, which reads the Brewery board and the same personas. |
+| 8 | `pwa-update` | Only with `PWA_UPDATE=1`; last and alone. |
 
 **Stage 1's layout (D71), `E2E_LAYOUT=a|b|c`** (default `c`, the table above):
 
@@ -284,12 +285,13 @@ playwright test`, which keeps the config's `dependencies`.
 | `timeoff` | `regression/timeoff/` (D44) | stage 2 | One worker: badge counts are every pending request. | `setup` |
 | `brewery-board` | `task-board-*.spec.ts` (D38–D43) | stage 3, lane a | Parallel since D71 (4 workers, or a smaller `--workers`; its own lane): each worker as its own copies; tests check their own tasks against what was there before, or what the page drew; the Daily card takes turns (`BREWERY_DAILY`, `tests/regression/workerLock.ts`); the whole-list tests (Move all to today, S23h, S23i) are in `brewery-solo`. After `production` (D49: the schedule's steps are tasks on the Brewery board). Drag specs use a tall viewport so no list ends near the screen's bottom. | `setup`, `production` |
 | `board-replace` | `regression/taproom/beer-board-replace.spec.ts` (D37 S25, S28) | stage 3, lane b | One worker. After `chromium`: Import → Replace clears the **whole shared board**. Each test snapshots the board and restores it after. | `setup`, `chromium` |
-| `ingredients` | `regression/ingredients/` (D60–D65, D67) | stage 4 | One worker. After `brewery-board` (D64: its specs brew batches and make Brewery board tasks). The packs/total toggle is per account on the server and the specs set brewer1's, brewer2's and breweryMgr's. Each spec makes its own `[TEST-TEMP]` products and lots; a product whose lots have movements can't be deleted through the API, so it's left inactive for the next `mix rockcut.synthetic.setup`. D62: the hop reference seed puts 27 hop products and 28 real lots (Matt's cooler) on every environment; specs make their own `[TEST-TEMP]` hops and only read the seeded ones. D67: `d67-locations` changes the Ready to use settings (one set for the brewery) and puts them back per test; it is here, not in `production`, so no parallel worker reads them changed (`impact.ts` `SHARED_STATE`). | `setup`, `brewery-board` |
-| `production-solo` | `regression/production-solo/` (D71: P13, from `production/lists.spec`) | stage 5 | One worker, original personas. After `ingredients`: P13 renames the built-in Transfer step type, which template steps show live and batch steps copy when planned. | `setup`, `ingredients` |
-| `brewery-solo` | `regression/brewery-solo/` (D71: S20/S21 from `task-board-range`, S23h and S23i from `task-board-future`) | stage 6 | One worker, alone, after stage 5: they move every overdue task or empty the Future list on the shared Brewery board. Original personas. | `setup`, `recipes`, `d58`, `production-solo` |
-| `recipes` | `regression/recipes/` (D68, D67) | stage 5 | One worker. After `ingredients`: it changes the Brewery settings that ingredients' d63-stop-3 reads. | `setup`, `ingredients` |
-| `d58` | `regression/d58/` (D58 S1–S27) | stage 5 | One worker. After `ingredients` (so after `brewery-board`): board settings are per account on the server (D58), and these specs change the same personas' boards and add a repeat task on the Brewery board. | `setup`, `ingredients` |
-| `pwa-update` | `pwa-update/` (D45 S170–S177, S189) | stage 7 | **Only with `PWA_UPDATE=1`**, so not in the default run. One worker, last and alone. Builds the app twice and serves it with `vite preview` on :4173. See below. | `setup` |
+| `ingredients` | `regression/ingredients/` (D60–D65, D67) | stage 4 | D66 Stop 0 (6711): 4 workers, each as its own copies (`COPYING_PROJECTS`; the D71 rules above). After `brewery-board` (D64: its specs brew batches and make Brewery board tasks). The packs/total toggle is per account on the server and the specs set brewer1's, brewer2's and breweryMgr's. Each spec makes its own `[TEST-TEMP]` products and lots; a product whose lots have movements can't be deleted through the API, so it's left inactive for the next `mix rockcut.synthetic.setup`. D62: the hop reference seed puts 27 hop products and 28 real lots (Matt's cooler) on every environment; specs make their own `[TEST-TEMP]` hops and only read the seeded ones. `d63-stop-3` and `d67-locations` moved to `ingredients-solo` (6711). | `setup`, `brewery-board` |
+| `ingredients-solo` | `regression/ingredients-solo/` (6711: `d63-stop-3` and `d67-locations`, from `ingredients/`) | stage 5 | One worker, alone, original personas. `d63-stop-3` changes the one Brewery settings row and `d67-locations` the Ready to use settings (one set for the brewery); each puts them back per test (`impact.ts` `SHARED_STATE`). Not beside `recipes` (it changes Brewery settings too), `production` (its flags read Ready to use) or `brewery-solo` (`d67-locations`' batches put tasks on the Brewery board). | `setup`, `ingredients` |
+| `production-solo` | `regression/production-solo/` (D71: P13, from `production/lists.spec`) | stage 6 | One worker, original personas. After `ingredients-solo`: P13 renames the built-in Transfer step type, which template steps show live and batch steps copy when planned. | `setup`, `ingredients` |
+| `brewery-solo` | `regression/brewery-solo/` (D71: S20/S21 from `task-board-range`, S23h and S23i from `task-board-future`) | stage 7 | One worker, alone, after stage 6: they move every overdue task or empty the Future list on the shared Brewery board. Original personas. | `setup`, `recipes`, `d58`, `production-solo` |
+| `recipes` | `regression/recipes/` (D68, D67) | stage 6 | One worker. After `ingredients-solo`: it changes the Brewery settings that d63-stop-3 reads. | `setup`, `ingredients-solo` |
+| `d58` | `regression/d58/` (D58 S1–S27) | stage 6 | One worker. After `ingredients-solo` (so after `brewery-board`): board settings are per account on the server (D58), and these specs change the same personas' boards and add a repeat task on the Brewery board. | `setup`, `ingredients-solo` |
+| `pwa-update` | `pwa-update/` (D45 S170–S177, S189) | stage 8 | **Only with `PWA_UPDATE=1`**, so not in the default run. One worker, last and alone. Builds the app twice and serves it with `vite preview` on :4173. See below. | `setup` |
 
 ### Worker copies (D71)
 
@@ -448,7 +450,7 @@ rollout) also builds the last release before D45 (`OLD_RELEASE` in
 starts and stops the preview server itself; :4173 must be free.
 
 ```bash
-PWA_UPDATE=1 pnpm e2e tests/pwa-update                    # setup, then stage 7; about 2 minutes
+PWA_UPDATE=1 pnpm e2e tests/pwa-update                    # setup, then stage 8; about 2 minutes
 PWA_UPDATE=1 npx playwright test --project=pwa-update   # the same, without the runner
 ```
 

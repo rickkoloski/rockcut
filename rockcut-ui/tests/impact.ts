@@ -205,6 +205,14 @@ export const ENTRIES: Entry[] = [
     source: 'D49 (playwright.config.ts, RUNNING.md)',
   },
   {
+    id: 'ingredients-solo-with-ingredients',
+    kind: 'coupling',
+    when: { projects: ['ingredients'] },
+    run: { projects: ['ingredients-solo'] },
+    why: "d63-stop-3 and d67-locations were ingredients specs until 6711 moved them to ingredients-solo (one worker, alone: the one Brewery settings row and Ready to use set); they go with any ingredients run",
+    source: 'D66 Stop 0 (6711)',
+  },
+  {
     id: 'ingredients-brew-batches-and-make-board-tasks',
     kind: 'coupling',
     when: { projects: ['ingredients'] },
@@ -225,7 +233,7 @@ export const ENTRIES: Entry[] = [
     kind: 'coupling',
     when: { projects: ['brewery-board'] },
     run: { projects: ['brewery-solo'] },
-    why: "brewery-solo's S20/S21, S23h and S23i (moved from task-board-range and -future) act on a whole shared Brewery board list (every overdue or Future task); they run alone in stage 6 and go with any brewery-board run",
+    why: "brewery-solo's S20/S21, S23h and S23i (moved from task-board-range and -future) act on a whole shared Brewery board list (every overdue or Future task); they run alone in stage 7 and go with any brewery-board run",
     source: 'D71 Stop 5 (lead)',
   },
   {
@@ -233,14 +241,14 @@ export const ENTRIES: Entry[] = [
     kind: 'coupling',
     when: { projects: ['production'] },
     run: { projects: ['production-solo'] },
-    why: "production-solo's P13 (moved from production/lists.spec) renames the shared built-in Transfer step type; it runs in stage 5 (not beside production), and goes with any production run",
+    why: "production-solo's P13 (moved from production/lists.spec) renames the shared built-in Transfer step type; it runs in stage 6 (not beside production), and goes with any production run",
     source: 'D71 Stop 3 (lead)',
   },
   {
     id: 'recipes-change-brewery-settings',
     kind: 'coupling',
     when: { projects: ['recipes'] },
-    run: { specs: [`${T}/ingredients/d63-stop-3.spec.ts`] },
+    run: { specs: [`${T}/ingredients-solo/d63-stop-3.spec.ts`] },
     why: "recipes specs change the shared Brewery settings (IBU equation), Ale's knockout and [SEED] brand targets, which d63-stop-3 reads",
     source: 'D68 Stop 3 (playwright.config.ts)',
   },
@@ -257,7 +265,7 @@ export const ENTRIES: Entry[] = [
         `${UI}/lib/brewerySettings.ts`, // area file
       ],
     },
-    run: { projects: ['recipes'], specs: [`${T}/ingredients/d63-stop-3.spec.ts`] },
+    run: { projects: ['recipes'], specs: [`${T}/ingredients-solo/d63-stop-3.spec.ts`] },
     why: 'the Brewery settings page (D63) feeds the recipe math (D68); d63-stop-3 and the recipes specs read it',
     source: 'D63, D68 (playwright.config.ts recipes comment)',
   },
@@ -271,7 +279,7 @@ export const ENTRIES: Entry[] = [
         `${API}/ingredients/locations.ex`,
       ],
     },
-    run: { specs: [`${T}/ingredients/d67-locations.spec.ts`] },
+    run: { specs: [`${T}/ingredients-solo/d67-locations.spec.ts`] },
     why: 'Ready to use (D67 §8.3) is a section of the Brewery settings page; d67-locations edits and views it',
     source: 'D67 Stop 3',
   },
@@ -351,7 +359,7 @@ export const ENTRIES: Entry[] = [
         `${T}/ingredients/d67-planned-need.spec.ts`,
         // Stop 5: the flags read need (shortage, not ready to use, volume mismatch).
         `${T}/production/d67-fixes.spec.ts`,
-        `${T}/ingredients/d67-locations.spec.ts`,
+        `${T}/ingredients-solo/d67-locations.spec.ts`,
       ],
     },
     why: 'planned need is one module read by the Gantt (the Need section, the bar summary), the product and Use order pages, To order and Totals, so a change to it runs the specs that show it in each',
@@ -369,7 +377,7 @@ export const ENTRIES: Entry[] = [
   // worked out in the schedule read (production) from stock, locations and
   // Ready to use (ingredients, Brewery settings); the fix buttons open the
   // ingredients' Order and Move dialogs and the product page's substitutes.
-  // The Ready to use flag tests live in d67-locations (one worker, after
+  // The Ready to use flag tests live in d67-locations (ingredients-solo since 6711: one worker, after
   // production: they change the shared settings).
   {
     id: 'need-flags-read-ready-to-use',
@@ -381,7 +389,7 @@ export const ENTRIES: Entry[] = [
         `${UI}/pages/production/Gantt/flagFixContext.ts`,
       ],
     },
-    run: { specs: [`${T}/ingredients/d67-locations.spec.ts`, `${T}/production/d67-fixes.spec.ts`] },
+    run: { specs: [`${T}/ingredients-solo/d67-locations.spec.ts`, `${T}/production/d67-fixes.spec.ts`] },
     why: 'the not_ready_to_use flag reads the Ready to use settings and lot locations, and its Move opens the lot Move dialog; d67-locations tests it, d67-fixes the shortage fixes',
     source: 'D67 Stop 5',
   },
@@ -928,11 +936,11 @@ export const SHARED_STATE: SharedState[] = [
     source: 'D67 Stop 1',
   },
   {
-    spec: `${T}/ingredients/d67-locations.spec.ts`,
+    spec: `${T}/ingredients-solo/d67-locations.spec.ts`,
     outcome: 'b',
     dependsOn: 'shared data',
     what: 'the Ready to use settings (one set for the brewery), the Locations list ([TEST-TEMP] locations), and brewer1\'s packs/total (lb); Stop 5\'s RF1–RF3 change Ready to use (Hops lead time, Grains unticked, a [TEST-TEMP] Cold room ticked) to see the not_ready_to_use flag',
-    restore: "R1's and RF1–RF3's afterEach put the Ready to use rows they read back (RF2 also deactivates its location after moving its stock out); L5's afterAll deactivates its location (setup deletes it); afterAll puts brewer1's quantity display back on packs (as brewer.spec does). The `ingredients` project runs on one worker after `production`, so no production worker reads the changed settings",
+    restore: "R1's and RF1–RF3's afterEach put the Ready to use rows they read back (RF2 also deactivates its location after moving its stock out); L5's afterAll deactivates its location (setup deletes it); afterAll puts brewer1's quantity display back on packs (as brewer.spec does). Since 6711 it is in `ingredients-solo` (one worker, alone, after `production` and `ingredients`), so no other worker reads the changed settings",
     source: 'D67 Stop 3, Stop 5',
   },
   {
@@ -944,7 +952,7 @@ export const SHARED_STATE: SharedState[] = [
     source: 'D67 Stop 4',
   },
   {
-    spec: `${T}/ingredients/d63-stop-3.spec.ts`,
+    spec: `${T}/ingredients-solo/d63-stop-3.spec.ts`,
     outcome: 'b',
     dependsOn: 'shared data',
     what: 'the one Brewery settings row',
@@ -1083,7 +1091,7 @@ export const SHARED_STATE: SharedState[] = [
     outcome: 'b',
     dependsOn: 'shared data',
     what: 'S20/S21 move every overdue task to today; S23h moves every overdue task away; S23i moves every Future task away',
-    restore: 'afterEach (and the S20 describe) moves them back; runs alone: project brewery-solo, one worker, runner stage 6 (lead)',
+    restore: 'afterEach (and the S20 describe) moves them back; runs alone: project brewery-solo, one worker, runner stage 7 (lead)',
     source: 'D71 Stop 5',
   },
 ]

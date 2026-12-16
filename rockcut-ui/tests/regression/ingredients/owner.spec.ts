@@ -66,7 +66,8 @@ test('O2: Settings → Categories: Grains shows its five children; no Origin or 
   await page.goto('/ingredients/categories')
   await page.getByText('Grains', { exact: true }).first().click()
   await expect(page).toHaveURL(new RegExp(`/ingredients/categories/${grains.id}$`))
-  const children = page.getByTestId('category-children').getByRole('button')
+  // The seeded five, in order. 6711: O3 in another worker may have a [TEST-TEMP] child here meanwhile.
+  const children = page.getByTestId('category-children').getByRole('button').filter({ hasNotText: '[TEST-TEMP]' })
   await expect(children).toHaveText(['Base', 'Crystal/Caramel', 'Kilned', 'Specialty', 'Roasted'])
   await expect(page.getByRole('heading', { name: 'Field Definitions' })).toBeVisible()
   const grid = page.getByRole('grid')

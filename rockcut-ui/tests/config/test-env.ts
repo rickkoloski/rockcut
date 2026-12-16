@@ -139,6 +139,8 @@ export function isWorkerCopy(nameOrEmail: string | null | undefined): boolean {
 export const COPYING_PROJECTS = {
   production: /regression\/production\/.*\.spec\.ts/,
   'brewery-board': /task-board-.*\.spec\.ts/,
+  // D66 Stop 0 (6711): not ingredients-solo/ (Brewery settings, Ready to use: one worker, originals).
+  ingredients: /regression\/ingredients\/.*\.spec\.ts/,
 } as const
 
 /** The spec file that is running (in a test or hook) or loading (at the file's top level), if any. */
