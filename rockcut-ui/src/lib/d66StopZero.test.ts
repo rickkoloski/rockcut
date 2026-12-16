@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DRAW_ORDER_HELP, drawLocationIds } from './locations'
+import { drawLocationIds, drawOrderHelp } from './locations'
 
 // D66 Stop 0 (6899): Record movement's default location, named in the draw
 // order (`Locations.draw_order/5`), and the help that says what it does.
@@ -21,6 +21,9 @@ describe('6899: the draw order, every location in turn', () => {
     expect(drawLocationIds([lot([WH, 0])], [WH])).toEqual([])
   })
   it('the help names the rule, not "the most first"', () => {
-    expect(DRAW_ORDER_HELP).toBe('Takes from locations ready to use first, then the oldest lot, and within a lot the smaller share first.')
+    expect(drawOrderHelp('oldest')).toBe('Takes from locations ready to use first, then the oldest lot, and within a lot the smaller share first.')
+    // A hop's lots go in use order (D63): never "oldest".
+    expect(drawOrderHelp('use')).toBe('Takes from locations ready to use first, then the next lot in use order, and within a lot the smaller share first.')
+    expect(drawOrderHelp('lot')).toBe('Takes from locations ready to use first, and the smaller share first.')
   })
 })

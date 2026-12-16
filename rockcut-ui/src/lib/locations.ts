@@ -52,7 +52,16 @@ export function useReadyLocationIds(typeKey: string | null | undefined): number[
  * words: `Locations.draw_order/5` (the API). One sentence, shared with the
  * brew-day draw (D66 Stop 2).
  */
-export const DRAW_ORDER_HELP = 'Takes from locations ready to use first, then the oldest lot, and within a lot the smaller share first.'
+/**
+ * D66 Stop 0 (6898): how an outgoing movement with no location named draws.
+ * `oldest` across the lots oldest first, `use` across a hop's lots in use
+ * order (D63), `lot` from the one picked lot.
+ */
+export function drawOrderHelp(order: 'oldest' | 'use' | 'lot'): string {
+  if (order === 'lot') return 'Takes from locations ready to use first, and the smaller share first.'
+  const lots = order === 'use' ? 'the next lot in use order' : 'the oldest lot'
+  return `Takes from locations ready to use first, then ${lots}, and within a lot the smaller share first.`
+}
 
 /** The locations an outgoing movement draws from, in `draw_order/5`'s order, each once. */
 export function drawLocationIds(lots: Located[], readyIds: number[]): number[] {

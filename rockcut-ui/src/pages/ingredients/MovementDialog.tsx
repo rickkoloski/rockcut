@@ -11,7 +11,7 @@ import { FUTURE_DATE, GRAIN_KEYS, INCOMING, KIND_LABELS, OUTGOING, WITH_PARTNER,
 import { coloradoToday } from '../../lib/tasks'
 import type { IngredientLot, IngredientProduct, InventoryMovement, MovementKind, Party } from '../../lib/types'
 import { unitLabel } from '../../lib/ingredientFeatures'
-import { defaultLocationId, DRAW_ORDER_HELP, drawLocationIds, mostLocationId, onHandAt, useReadyLocationIds, useStockLocations } from '../../lib/locations'
+import { defaultLocationId, drawLocationIds, drawOrderHelp, mostLocationId, onHandAt, useReadyLocationIds, useStockLocations } from '../../lib/locations'
 
 const OLDEST = 'oldest'
 
@@ -188,7 +188,7 @@ function MovementForm({ onClose, product, lots }: MovementDialogProps) {
             </MenuItem>
           ))}
         </Select>
-        {outgoing && locationId === '' && <FormHelperText data-testid="movement-location-help">{DRAW_ORDER_HELP}</FormHelperText>}
+        {outgoing && locationId === '' && <FormHelperText data-testid="movement-location-help">{drawOrderHelp(lotChoice !== OLDEST ? 'lot' : product.category_key === 'hops' ? 'use' : 'oldest')}</FormHelperText>}
       </FormControl>
       {needsPartner && (
         // Not `required` on the control: the browser would stop the form before the app's message (lead decisions 1, item 2).
