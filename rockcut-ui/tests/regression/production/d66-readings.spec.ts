@@ -40,8 +40,18 @@ interface Screen {
   swap: { aims: string[]; aim_target: number | null } | null
 }
 
-test.beforeEach(() => test.slow())
+/** brewer1's gravity fields open in °P (a test that switches to SG saves it on the account). */
+async function platoFields() {
+  const res = await (await apiAs('brewer1')).put('/api/me/board_settings/ingredients', { data: { gravity_unit: 'plato' } })
+  expect(res.ok(), await res.text()).toBe(true)
+}
+
+test.beforeEach(async () => {
+  test.slow()
+  await platoFields()
+})
 test.afterEach(async () => {
+  await platoFields()
   const api = await apiAs('brewer1')
   const mgr = await apiAs('breweryMgr')
   for (const id of batches.splice(0)) {
@@ -167,9 +177,17 @@ test.describe('desktop (brewer1)', () => {
     expect(checked.targets!.expected_og).toBeGreaterThan(before.targets!.expected_og)
     await expect(page.getByTestId('turn-targets-expected-og')).toContainText(`${checked.targets!.expected_og.toFixed(1)} °P`)
 
-    // End of boil: 1.059 typed in the °P field is read as SG; 14.5 °P beside it.
+    // End of boil (Matt: the toggle decides): 1.059 typed in °P is refused with
+    // "switch to SG" and nothing is saved; switched to SG it reads 14.5 °P beside it.
     const eob = page.getByTestId('reading-flame_out_gravity')
+    await expect(page.getByTestId('reading-flame_out_gravity-unit')).toHaveText('°P')
     await eob.fill('1.059')
+    await eob.press('Enter')
+    await expect(page.getByTestId('reading-flame_out_gravity-row')).toContainText('For an SG like 1.059, switch to SG.')
+    expect((await screenOf(s.batchId)).readings.flame_out_gravity).toBeUndefined()
+    await page.getByTestId('reading-flame_out_gravity-unit').click()
+    await expect(page.getByTestId('reading-flame_out_gravity-unit')).toHaveText('SG')
+    await expect(eob).toHaveValue('1.059')
     await expect(page.getByTestId('reading-flame_out_gravity-other')).toHaveText('14.5 °P')
     await eob.press('Enter')
     await expect(page.getByTestId('reading-flame_out_gravity-saved')).toBeVisible()
@@ -263,7 +281,9 @@ test.describe('the brewhouse device, with a staff code', () => {
     await page.getByTestId('turn-code-submit').click()
     await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name}`)
 
-    await enterReading(page, 'og', '1.060')
+    // The device's own unit: °P until it switches.
+    await expect(page.getByTestId('reading-og-unit')).toHaveText('°P')
+    await enterReading(page, 'og', '14.7')
     await expect(page.getByTestId('turn-code-dialog')).toHaveCount(0)
     await expect(page.getByTestId('reading-og-by')).toContainText(ana!.person.name)
     await expect(page.getByTestId('reading-og-by')).toContainText('on ')

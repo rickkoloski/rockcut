@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Box, Button, TextField, Typography } from '@mui/material'
-import { parseGravity, plato, platoText, sgText, typedAsSg, type GravityUnit } from '../lib/gravity'
+import { parseGravity, plato, platoText, sgText, type GravityUnit } from '../lib/gravity'
 
 /**
  * D66 §8 (4987): a gravity typed in °P or SG, with the other beside it. The
  * unit button switches what the field is in (remembered per person, or per
- * device: `useGravityUnit`); either is accepted whichever it shows (1.059
- * typed while in °P is SG). `onCommit` gets the SG to store (4 places), or
+ * device: `useGravityUnit`), and every number is read in that unit (Matt:
+ * 1.059 typed in °P is refused with "switch to SG"; switching keeps what was
+ * typed, so it then reads as SG). `onCommit` gets the SG to store (4 places), or
  * null when the field was emptied; it runs on Enter and on leaving the field
  * when the text changed.
  */
@@ -27,7 +28,7 @@ export default function GravityField(props: {
   const [fieldUnit, setFieldUnit] = useState(unit)
   const [error, setError] = useState<string | null>(null)
   const parsed = parseGravity(text, fieldUnit)
-  const preview = parsed && 'sg' in parsed ? (typedAsSg(text, fieldUnit) ? platoText(plato(parsed.sg)) : `${sgText(parsed.sg)} SG`) : ''
+  const preview = parsed && 'sg' in parsed ? (fieldUnit === 'sg' ? platoText(plato(parsed.sg)) : `${sgText(parsed.sg)} SG`) : ''
 
   const commit = () => {
     if (text === shown(fieldUnit)) return
@@ -46,10 +47,12 @@ export default function GravityField(props: {
 
   const switchUnit = () => {
     const next: GravityUnit = fieldUnit === 'sg' ? 'plato' : 'sg'
-    // A typed value moves with it; a saved one is shown in the new unit.
+    // A value that reads in the old unit is converted; one it refused (1.059
+    // typed in °P) stays as typed, to be read in the new unit.
     const p = parseGravity(text, fieldUnit)
     setText(p && 'sg' in p ? (next === 'sg' ? p.sg.toFixed(3) : plato(p.sg).toFixed(1)) : text)
     setFieldUnit(next)
+    setError(null)
     props.onUnitChange(next)
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gravityText, parseGravity, plato, sg } from './gravity'
+import { PLATO_REFUSAL, SG_REFUSAL, gravityText, parseGravity, plato, sg } from './gravity'
 import { weightedAlpha, type ItemLot, type TurnCheck } from './brewDay'
 import gravityTable from '../../../rockcut_api/test/fixtures/d66/gravity_table.json'
 import alphaFixture from '../../../rockcut_api/test/fixtures/d66/weighted_alpha.json'
@@ -21,13 +21,30 @@ describe('gravity: one cubic, one table', () => {
     expect(gravityText(1.059)).toBe('14.5 °P (1.059)')
   })
 
-  it('reads either unit, stores SG, refuses what the API refuses', () => {
-    expect(parseGravity('1.059', 'plato')).toEqual({ sg: 1.059 })
-    expect(parseGravity('14.5', 'sg')).toEqual({ sg: Math.round(sg(14.5) * 10000) / 10000 })
+  // Matt (Stop 3): the toggle decides; nothing guesses the unit.
+  it('in °P every number is °P: 1.0 accepted, 1.059 refused with "switch to SG"', () => {
     expect(parseGravity('14.5', 'plato')).toEqual({ sg: Math.round(sg(14.5) * 10000) / 10000 })
+    expect(parseGravity('1.0', 'plato')).toEqual({ sg: Math.round(sg(1) * 10000) / 10000 })
+    expect(parseGravity('-13.5', 'plato')).toHaveProperty('sg')
+    expect(parseGravity('43.9', 'plato')).toHaveProperty('sg')
+    for (const bad of ['1.059', '1.05', '14.25', '44', '-14', '60']) expect(parseGravity(bad, 'plato'), bad).toEqual({ error: PLATO_REFUSAL })
+    expect(PLATO_REFUSAL).toContain('switch to SG')
+  })
+
+  it('in SG every number is SG: 1.059 accepted, 14.5 refused with "switch to °P"', () => {
+    expect(parseGravity('1.059', 'sg')).toEqual({ sg: 1.059 })
+    expect(parseGravity('0.950', 'sg')).toEqual({ sg: 0.95 })
+    expect(parseGravity('1.2', 'sg')).toEqual({ sg: 1.2 })
+    for (const bad of ['14.5', '1.3', '0.9', '1.0']) {
+      if (bad === '1.0') expect(parseGravity(bad, 'sg')).toEqual({ sg: 1 })
+      else expect(parseGravity(bad, 'sg'), bad).toEqual({ error: SG_REFUSAL })
+    }
+    expect(SG_REFUSAL).toContain('switch to °P')
+  })
+
+  it('empty is nothing; text is refused', () => {
     expect(parseGravity('', 'plato')).toBeNull()
-    expect(parseGravity('abc', 'plato')).toEqual({ error: 'Enter a number.' })
-    expect(parseGravity('60', 'plato')).toHaveProperty('error')
+    expect(parseGravity('abc', 'sg')).toEqual({ error: 'Enter a number.' })
   })
 })
 
