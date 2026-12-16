@@ -177,7 +177,7 @@ clearing ≈ 50k once). `--changed` between full runs.
 | Backdating rules misfire | Pure function + ExUnit per branch of decision 24(b) before any UI |
 | Real recipe data in git or a brief | Fixtures made up; lead checks `git diff` for workbook names before each landing |
 | 4-worker runs collide on stock and brinks | Per-worker `[TEST-TEMP]` products, lots and brinks; shared seeds in `SHARED_STATE` |
-| A run crossing midnight | Don't start a full run after 23:00 Denver |
+| A run crossing midnight | Don't start a full run between 23:00 and midnight Denver (after midnight is fine) |
 
 ## Release
 D66 ships with D67 and D68 (spec decision, D67 §18). The train's release plan carries: the pre-release

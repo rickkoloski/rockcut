@@ -389,7 +389,8 @@ check after: 0 turn-spec batches; the Unassigned lane holds 4 batches (was 17).
 - The targets bar is a placeholder (`turn-targets`); IBU needs the checks' weighted alpha
   (`weightedAlpha` in `lib/brewDay.ts` does it for one line).
 - Pitch is a placeholder; Add line on a recipe-less turn isn't built.
-- **Line moves** (moving a line to another section or turn): Stop 3 (Matt, LEAD 5).
+- **Add line** on a recipe-less turn (L8): Stop 3 (Matt, LEAD 5). (Corrected by the lead: an earlier note
+  here said "line moves", a misreading of LEAD 5.)
 - The old `/api/brew_turns` routes and `BrewTurnDialog` remain (Stop 5).
 
 ---
