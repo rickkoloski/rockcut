@@ -633,9 +633,16 @@ defmodule RockcutApi.Production.D66BatchCopyTest do
       assert Enum.map(Repo.preload(d1, :lines).lines, & &1.section) == ["hop_brew_day"]
 
       # Scaled: a 3.5 bbl knockout on a 7 bbl recipe doubles the amounts.
-      Repo.update_all(from(t in BrewTurn, where: t.batch_id == ^batch.id and t.turn_number == 2),
-        set: [knockout_volume_bbl: Decimal.new("3.5")]
-      )
+      # Stop 5: the turn's knockout volume reading (the old column is gone).
+      t2 = Repo.get_by!(BrewTurn, batch_id: batch.id, turn_number: 2)
+
+      Repo.insert!(%RockcutApi.Production.BrewTurnReading{
+        brew_turn_id: t2.id,
+        key: "knockout_volume",
+        value: Decimal.new("3.5"),
+        unit: "bbl",
+        entered_at: DateTime.utc_now(:second)
+      })
 
       {:ok, d2} = BatchCopy.make_draft(reload(batch), 2, ctx.user, name: "Scaled")
 

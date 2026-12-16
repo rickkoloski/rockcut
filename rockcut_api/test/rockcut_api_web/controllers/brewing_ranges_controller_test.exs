@@ -39,11 +39,8 @@ defmodule RockcutApiWeb.BrewingRangesControllerTest do
        "must be between 0 and 100"},
       {"/api/batches", Brewing.Batch, ~s("brand_id": #{c.brand.id}), "actual_og", "1.061",
        "must be a specific gravity between 0.950 and 1.200"},
-      {"/api/brew_turns", Brewing.BrewTurn, ~s("batch_id": #{c.batch.id}, "turn_number": 1),
-       "actual_efficiency", "73.5", "must be between 0 and 100"},
-      {"/api/batch_log_entries", Brewing.BatchLogEntry,
-       ~s("batch_id": #{c.batch.id}, "timestamp": "2026-10-28T12:00:00Z", "event_type": "ph_reading"),
-       "ph", "5.2", "must be between 0 and 14"},
+      # D66 Stop 5: brew turns' old numbers and the old log routes are gone
+      # (readings and Add note have their own checks, d66_*_test).
       {"/api/ingredient_lots", Brewing.IngredientLot,
        ~s("ingredient_id": #{c.hop.id}, "lot_number": "R-2"), "pack_size", "55",
        "must be more than 0 and at most 10,000"}

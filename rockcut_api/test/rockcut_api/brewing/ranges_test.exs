@@ -8,7 +8,6 @@ defmodule RockcutApi.Brewing.RangesTest do
     Batch,
     BatchLogEntry,
     Brand,
-    BrewTurn,
     IngredientLot
   }
 
@@ -26,9 +25,6 @@ defmodule RockcutApi.Brewing.RangesTest do
     {Batch, :actual_abv, "0", "100", "-5", "1000", "must be between 0 and 100"},
     {Batch, :actual_volume, "0", "10000", "-1", "10000.1", "must be between 0 and 10,000"},
     {Batch, :ferm_temp, "25", "110", "24.9", "110.1", "must be between 25 and 110"},
-    {BrewTurn, :actual_og, "0.950", "1.200", "0.9", "1050", @sg},
-    {BrewTurn, :actual_volume, "0", "10000", "-1", "10001", "must be between 0 and 10,000"},
-    {BrewTurn, :actual_efficiency, "0", "100", "-1", "101", "must be between 0 and 100"},
     {BatchLogEntry, :gravity, "0.950", "1.200", "0.5", "12.5", @sg},
     {BatchLogEntry, :temperature, "20", "220", "19", "221", "must be between 20 and 220"},
     {BatchLogEntry, :ph, "0", "14", "-0.1", "14.1", "must be between 0 and 14"},

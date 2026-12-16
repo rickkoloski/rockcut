@@ -362,9 +362,7 @@ defmodule RockcutApi.Production.D66ReadingsTest do
 
     test "Finish lists OG and knockout volume from the readings table", ctx do
       batch = plan(ctx)
-      t = start!(batch, 1, ctx.user)
-      # The old dialog's column isn't read any more.
-      t |> Ecto.Changeset.change(actual_og: d("1.050")) |> Repo.update!()
+      start!(batch, 1, ctx.user)
       {:ok, preview} = BrewDay.finish_turn(reload(batch), 1, %{preview: true}, ctx.user)
       assert preview.missing == ["OG", "Knockout volume"]
 
