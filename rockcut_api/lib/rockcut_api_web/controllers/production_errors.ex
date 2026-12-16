@@ -96,7 +96,9 @@ defmodule RockcutApiWeb.ProductionErrors do
     retest_done: "Mark the retest not done first.",
     # D64 §5: the Yeast harvest step.
     yeast_required: "Choose Harvest yeast or Yeast dumped.",
-    yeast_outcome_invalid: "Choose Harvest yeast or Yeast dumped."
+    yeast_outcome_invalid: "Choose Harvest yeast or Yeast dumped.",
+    # D66 decision 14 (§6.1): a Brew day with no turn started.
+    needs_no_record_approval: "No brew record for this batch. Check off anyway?"
   }
 
   @doc "The sentence of a refusal code."

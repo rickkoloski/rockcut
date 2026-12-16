@@ -41,7 +41,7 @@ defmodule RockcutApi.Production.Steps do
   alias RockcutApi.{Accounts, Authz, Repo, Tasks}
   alias RockcutApi.Accounts.User
   alias RockcutApi.Brewing.Batch
-  alias RockcutApi.Production.{Batches, Parts, Phase, Step, StepLink, StepType}
+  alias RockcutApi.Production.{Batches, BrewDay, Parts, Phase, Step, StepLink, StepType}
 
   @answers ~w(move_all move_only)
   # What empties a tank (D48 DEV QA Y2).
@@ -612,7 +612,8 @@ defmodule RockcutApi.Production.Steps do
     do:
       ~w(done_on batch_number answer result fail_action retest_days) ++
         ~w(yeast_outcome yeast_brink_id yeast_lb yeast_product_ids yeast_generation) ++
-        ~w(yeast_brink_answer yeast_record_id yeast_lock_version yeast_dirty_ok yeast_note)
+        ~w(yeast_brink_answer yeast_record_id yeast_lock_version yeast_dirty_ok yeast_note) ++
+        ~w(no_brew_record)
 
   @doc """
   Check off `step` (§3.7) as `actor`: `done_on` (default today; not in the
@@ -677,6 +678,14 @@ defmodule RockcutApi.Production.Steps do
       numbering? =
         batch != nil and batch.status == "planned" and first_brew?(step, Map.values(graph.steps))
 
+      # D66 decision 14 (L4, L15): a Brew day with no turn started needs the
+      # brewer's "No brew record"; a batch turn 1 numbered isn't numbered again
+      # (it's `brewing`, so `numbering?` is false) and becomes fermenting.
+      no_record? = batch != nil and behavior(step) == "brew" and BrewDay.needs_no_record?(batch)
+
+      brewing? =
+        batch != nil and batch.status == "brewing" and first_brew?(step, Map.values(graph.steps))
+
       # D56 decision 11: a pre-brew step done on brew day or later stays
       # on its planned day and moves nothing.
       due_on = if late_pre_brew?(graph, step, done_on), do: step.due_on, else: done_on
@@ -698,7 +707,8 @@ defmodule RockcutApi.Production.Steps do
            retest_allowed: retest_allowed?(step),
            retest_on: retest_on,
            needs_yeast: yeast != nil,
-           yeast: yeast && yeast_preview(step)
+           yeast: yeast && yeast_preview(step),
+           needs_no_record: no_record?
          }}
       else
         number =
@@ -708,6 +718,12 @@ defmodule RockcutApi.Production.Steps do
               {:error, reason} -> Repo.rollback(reason)
             end
           end
+
+        if no_record? and attrs["no_brew_record"] not in [true, "true"],
+          do: Repo.rollback(:needs_no_record_approval)
+
+        if no_record? and not Authz.can?(actor, :no_record, {:brew_turn, batch}),
+          do: Repo.rollback(:forbidden)
 
         if plan && plan.following != [] && is_nil(answer),
           do: Repo.rollback({:answer_required, preview(graph, plan, [step.id], leaving)})
@@ -734,12 +750,17 @@ defmodule RockcutApi.Production.Steps do
               yeast_note: yeast && yeast.note
             )
             |> Repo.update!()
+            |> then(fn step -> if no_record?, do: BrewDay.no_record!(step, actor), else: step end)
 
             cond do
               numbering? ->
                 batch
                 |> Changeset.change(status: "fermenting", batch_number: number)
                 |> Repo.update!()
+
+              # D66 L15: turn 1 gave the number; brew day done makes it fermenting.
+              brewing? ->
+                batch |> Changeset.change(status: "fermenting") |> Repo.update!()
 
               batch && behavior(step) == "package" && not step.package_partial ->
                 batch |> Changeset.change(status: "completed") |> Repo.update!()
@@ -848,11 +869,19 @@ defmodule RockcutApi.Production.Steps do
             due_on: due_on,
             result: nil,
             yeast_outcome: nil,
-            yeast_note: nil
+            yeast_note: nil,
+            no_brew_record: false,
+            no_brew_record_by_id: nil,
+            no_brew_record_at: nil
           )
           |> Repo.update!()
 
           cond do
+            # D66 L15: a batch whose turns have started keeps its number and brews on.
+            first_brew? and batch.status != "planned" and turns_started?(batch) ->
+              batch |> Changeset.change(status: "brewing") |> Repo.update!()
+              "#{Batches.label(batch, %{})} is brewing again."
+
             first_brew? and batch.status != "planned" ->
               label = Batches.label(batch, %{})
               batch |> Changeset.change(status: "planned", batch_number: nil) |> Repo.update!()
@@ -884,6 +913,14 @@ defmodule RockcutApi.Production.Steps do
       %{batch_ids: batch_ids([step.id], graph), renumbered: renumbered, message: message}
     end)
   end
+
+  defp turns_started?(%Batch{id: id}),
+    do:
+      Repo.exists?(
+        from(t in RockcutApi.Brewing.BrewTurn,
+          where: t.batch_id == ^id and t.status != "not_started"
+        )
+      )
 
   # D56 decision 11: `step` is a pre-brew step and `done_on` is on its
   # batch's first Brew day or later.
