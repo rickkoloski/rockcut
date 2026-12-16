@@ -107,10 +107,13 @@ async function setup(label: string) {
   return { batchId: await plan(brand.id, r.v10), grain, hop, dextrose }
 }
 
-async function startTurn(page: Page) {
+/** Start a turn. Turn 1 numbers the batch: the number is cleared so the API takes the next one. */
+async function startTurn(page: Page, numbering = true) {
   await page.getByTestId('turn-start').click()
-  await expect(page.getByTestId('turn-start-number')).not.toHaveValue('')
-  await page.getByTestId('turn-start-number').fill('')
+  if (numbering) {
+    await expect(page.getByTestId('turn-start-number')).not.toHaveValue('')
+    await page.getByTestId('turn-start-number').fill('')
+  }
   await page.getByTestId('turn-start-save').click()
   await expect(page.getByTestId('turn-status')).toHaveText('Brewing')
 }
@@ -187,7 +190,7 @@ test.describe('desktop (brewer1)', () => {
     await expect(page.getByTestId('turn-aim')).toHaveCount(0)
 
     await page.goto(`/batches/${s.batchId}/turns/2`)
-    await startTurn(page)
+    await startTurn(page, false)
     await expect(page.getByTestId('turn-aim')).toBeVisible()
     const recipeAim = await page.getByTestId('turn-aim-target').textContent()
     await page.getByTestId('turn-aim-batch').click()
