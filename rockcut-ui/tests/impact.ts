@@ -470,10 +470,15 @@ export const ENTRIES: Entry[] = [
         `${UI}/pages/tasks/TaskMenu.tsx`,
         `${CTL}/brew_day_controller.ex`,
         `${API}/planning/**`,
+        // Stop 3: the readings, the ledger, IBU per lot and the swap (the gravity field follows TurnReadings' imports).
+        `${API}/production/turn_calc.ex`,
+        `${API}/production/brew_turn_reading.ex`,
+        `${API}/recipes/ledger.ex`,
+        `${API}/recipes/hop_swap.ex`,
       ],
     },
-    run: { specs: [`${T}/production/d66-brew-turn.spec.ts`] },
-    why: "the turn screen (Stop 2): its writes, the board's Brew turn N, and planned need, which stops counting a checked line",
+    run: { specs: [`${T}/production/d66-brew-turn.spec.ts`, `${T}/production/d66-readings.spec.ts`] },
+    why: "the turn screen (Stops 2 and 3): its writes and readings, the board's Brew turn N, and planned need, which stops counting a checked line",
     source: 'D66',
   },
 
