@@ -221,6 +221,17 @@ defmodule RockcutApi.Production.D66ReadingsTest do
       assert_in_delta Decimal.to_float(r2.reading.value), Calc.sg(14.5), 0.00006
       assert r2.reading.lock_version == 2
 
+      # Matt: in °P every number is °P, so 1.0 °P is typed and stored as its SG.
+      low =
+        set!(
+          batch,
+          1,
+          %{key: "preboil_gravity", value: "1.0", unit: "plato"},
+          ctx.user
+        )
+
+      assert_in_delta Decimal.to_float(low.reading.value), Calc.sg(1.0), 0.00006
+
       {:ok, _} =
         BrewDay.clear_reading(
           reload(batch),
@@ -235,7 +246,9 @@ defmodule RockcutApi.Production.D66ReadingsTest do
       events =
         Repo.all(
           from(e in TurnEvent,
-            where: e.brew_turn_id == ^t.id and e.kind in ["reading", "reading_cleared"],
+            where:
+              e.brew_turn_id == ^t.id and e.kind in ["reading", "reading_cleared"] and
+                fragment("json_extract(?, '$.key')", e.payload) == "og",
             order_by: e.id
           )
         )
@@ -252,8 +265,13 @@ defmodule RockcutApi.Production.D66ReadingsTest do
       b = reload(batch)
 
       for {attrs, words} <- [
-            {%{key: "og", value: "1.3"}, "gravity between 0.950 and 1.200"},
-            {%{key: "og", value: "60", unit: "plato"}, "gravity between"},
+            {%{key: "og", value: "1.3"},
+             "Enter SG from 0.950 to 1.200. For °P like 14.5, switch to °P."},
+            {%{key: "og", value: "14.5"}, "switch to °P"},
+            {%{key: "og", value: "60", unit: "plato"}, "Enter °P from −13.5 to 43.9"},
+            # Matt: the toggle decides; 1.059 as °P is refused, never read as SG.
+            {%{key: "og", value: "1.059", unit: "plato"}, "For an SG like 1.059, switch to SG."},
+            {%{key: "og", value: "14.25", unit: "plato"}, "one decimal"},
             {%{key: "mash_temp", value: "300"}, "temperature from 0 to 250"},
             {%{key: "knockout_ph", value: "5.123"}, "at most 2 decimals"},
             {%{key: "knockout_volume", value: "-1"}, "volume from 0 to 100"},
