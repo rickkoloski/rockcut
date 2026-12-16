@@ -24,10 +24,13 @@ export const retireCoded = async (people: (Coded | null)[]) => {
 }
 
 /** The staff-code dialog: type `code` and Continue. */
-export async function enterCode(page: Page, code: string) {
+export async function enterCode(page: Page, code: string, by: 'click' | 'tap' = 'click') {
   await expect(page.getByTestId('acting-code-dialog')).toBeVisible()
   await page.getByTestId('acting-staff-code').fill(code)
-  await page.getByTestId('acting-submit').click()
+  // D66: after a touch drag, a finger taps. A mouse click moves the pointer first, and the
+  // long-pressed dot's tooltip (still open for MUI's 1.5 s) shows again over Continue.
+  if (by === 'tap') await page.getByTestId('acting-submit').tap()
+  else await page.getByTestId('acting-submit').click()
 }
 
 export const firstName = (c: Coded) => c.person.name.split(' ')[0]
