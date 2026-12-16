@@ -920,17 +920,17 @@ defmodule RockcutApi.Yeast.Harvests do
     :ok
   end
 
-  # Anything but a harvest on the record after `entry`, or a count entered
-  # since (a count in the same second counts as since).
+  # Anything but a harvest on the record after `entry`, or a count since
+  # (D66, LEAD 3: by date, the same date by id; a count the same day by
+  # when it was entered, the same second counting as since).
   defp locked?(record, entry) do
-    Repo.exists?(
+    Repo.all(
       from e in Entry,
-        where: e.harvest_id == ^record.id and e.id > ^entry.id and e.kind not in ["harvested"]
-    ) or
-      Repo.exists?(
-        from c in Count,
-          where: c.harvest_id == ^record.id and c.inserted_at >= ^entry.inserted_at
-      )
+        where: e.harvest_id == ^record.id and e.kind not in ["harvested"]
+    )
+    |> Enum.any?(&entry_later?(&1, entry)) or
+      Repo.all(from c in Count, where: c.harvest_id == ^record.id)
+      |> Enum.any?(&count_since?(&1, entry))
   end
 
   @doc """
@@ -1045,35 +1045,59 @@ defmodule RockcutApi.Yeast.Harvests do
 
       if sentence = remove_refusal(entry, facts), do: refuse(sentence)
 
-      Repo.delete!(entry)
-
-      if record.status == "emptied" do
-        record =
-          record
-          |> Ecto.Changeset.change(
-            status: "in_brink",
-            emptied_on: nil,
-            lock_version: record.lock_version + 1
-          )
-          |> Repo.update!()
-
-        brink |> Ecto.Changeset.change(dirty: false, dirty_since: nil) |> Repo.update!()
-
-        # A Clean task from before this yeast went in (a harvest recorded
-        # anyway) is still to do.
-        unless Repo.exists?(
-                 from e in Entry, where: e.harvest_id == ^record.id and e.cleared_dirty
-               ),
-               do: delete_open_task!(brink, "clean", actor)
-
-        if due = entry.closed_recount_due_on,
-          do: BoardTasks.open!(brink, "recount", due, actor)
-
-        record
+      if entry.kind in ["harvested"] and record.source_kind do
+        remove_added!(record, entry, actor)
       else
-        record |> Ecto.Changeset.change(lock_version: record.lock_version + 1) |> Repo.update!()
+        Repo.delete!(entry)
+
+        if record.status == "emptied" do
+          record =
+            record
+            |> Ecto.Changeset.change(
+              status: "in_brink",
+              emptied_on: nil,
+              lock_version: record.lock_version + 1
+            )
+            |> Repo.update!()
+
+          brink |> Ecto.Changeset.change(dirty: false, dirty_since: nil) |> Repo.update!()
+
+          # A Clean task from before this yeast went in (a harvest recorded
+          # anyway) is still to do.
+          unless Repo.exists?(
+                   from e in Entry, where: e.harvest_id == ^record.id and e.cleared_dirty
+                 ),
+                 do: delete_open_task!(brink, "clean", actor)
+
+          if due = entry.closed_recount_due_on,
+            do: BoardTasks.open!(brink, "recount", due, actor)
+
+          record
+        else
+          record |> Ecto.Changeset.change(lock_version: record.lock_version + 1) |> Repo.update!()
+        end
       end
     end)
+  end
+
+  # D66 (LEAD 2): Add yeast's record goes with its entries, counts and
+  # strains (cascade). An open one: its Count task goes and a dirty mark it
+  # cleared comes back. A record it replaced keeps its own close.
+  defp remove_added!(record, entry, actor) do
+    brink = record.brink
+
+    if record.status == "in_brink" do
+      delete_open_task!(brink, "recount", actor)
+
+      if entry.cleared_dirty,
+        do:
+          brink
+          |> Ecto.Changeset.change(dirty: true, dirty_since: entry.cleared_dirty_since)
+          |> Repo.update!()
+    end
+
+    Repo.delete!(record)
+    record
   end
 
   @doc """
@@ -1084,6 +1108,10 @@ defmodule RockcutApi.Yeast.Harvests do
   """
   def remove_refusal(%Entry{} = entry, %{record: record, brink: brink} = facts) do
     cond do
+      # D66 (LEAD 2): yeast added by hand is removed here, the whole record.
+      entry.kind in ["harvested"] and not is_nil(record.source_kind) ->
+        added_refusal(entry, facts)
+
       entry.kind in ["harvested"] ->
         "A harvest is removed by un-checking its Yeast harvest step."
 
@@ -1103,10 +1131,12 @@ defmodule RockcutApi.Yeast.Harvests do
       record.status == "voided" ->
         "That harvest was un-checked, so its record can't change."
 
-      Enum.any?(facts.entries, &(&1.id > entry.id)) ->
+      # D66 (LEAD 3): later by date, the same date by id; backdated yeast and
+      # Link a source write entries out of id order.
+      Enum.any?(facts.entries, &entry_later?(&1, entry)) ->
         "Only the latest entry on #{brink.name} can be removed."
 
-      Enum.any?(facts.counts, &(DateTime.compare(&1.inserted_at, entry.inserted_at) != :lt)) ->
+      Enum.any?(facts.counts, &count_since?(&1, entry)) ->
         "#{brink.name} has been counted since, so this can't be removed."
 
       record.status == "emptied" and facts.newer ->
@@ -1135,17 +1165,69 @@ defmodule RockcutApi.Yeast.Harvests do
 
   defp retired(brink), do: "#{brink.name} is retired. Restore it first."
 
+  # D66 (LEAD 2): an Add yeast record goes whole, while nothing but its own
+  # harvest (and, as history, its "Replaced by" close) is on it, and no count.
+  defp added_refusal(entry, %{record: record, brink: brink} = facts) do
+    cond do
+      record.status == "voided" ->
+        "That harvest was un-checked, so its record can't change."
+
+      Enum.any?(facts.entries, &(&1.id != entry.id and not replaced_closing?(&1))) ->
+        "Only the latest entry on #{brink.name} can be removed."
+
+      facts.counts != [] ->
+        "#{brink.name} has been counted since, so this can't be removed."
+
+      true ->
+        nil
+    end
+  end
+
+  @doc false
+  def entry_later?(%Entry{} = other, %Entry{} = entry),
+    do:
+      other.id != entry.id and
+        Backdating.later?({other.occurred_on, other.id}, {entry.occurred_on, entry.id})
+
+  @doc false
+  def count_since?(%Count{} = count, %Entry{} = entry),
+    do:
+      Backdating.later?(
+        {count.counted_on, count.inserted_at},
+        {entry.occurred_on, entry.inserted_at}
+      )
+
+  @doc """
+  D66 (LEAD 3): whether the brink has a record, not voided, that starts after
+  `record` (`Backdating.record_start/2`: by date, the same date by id).
+  `records` carry their `entries`.
+  """
+  def newer_record?(%Harvest{} = record, records) do
+    mine = Backdating.record_start(record, entries_of(record, records))
+
+    Enum.any?(records, fn r ->
+      r.id != record.id and r.status != "voided" and
+        Backdating.later?(Backdating.record_start(r, r.entries), mine)
+    end)
+  end
+
+  defp entries_of(record, records),
+    do: (Enum.find(records, &(&1.id == record.id)) || record).entries
+
   defp removal_facts(record) do
+    records =
+      Repo.all(
+        from h in Harvest,
+          where: h.brink_id == ^record.brink_id,
+          preload: [entries: ^from(e in Entry, order_by: e.id)]
+      )
+
     %{
       record: record,
       brink: record.brink,
       entries: Repo.all(from e in Entry, where: e.harvest_id == ^record.id),
       counts: Repo.all(from c in Count, where: c.harvest_id == ^record.id),
-      newer:
-        Repo.exists?(
-          from h in Harvest,
-            where: h.brink_id == ^record.brink_id and h.id > ^record.id and h.status != "voided"
-        )
+      newer: newer_record?(record, records)
     }
   end
 

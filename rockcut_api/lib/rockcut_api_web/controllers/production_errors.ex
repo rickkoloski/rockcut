@@ -181,14 +181,10 @@ defmodule RockcutApiWeb.ProductionErrors do
   end
 
   # D64 Stop 4: a batch that yeast was pitched into or harvested from isn't deleted.
-  def handle({:error, {:batch_has_yeast, _} = reason}, conn) do
-    conn
-    |> put_status(:unprocessable_entity)
-    |> json(%{
-      error: "batch_has_yeast",
-      message: RockcutApi.Production.Batches.yeast_message(reason)
-    })
-  end
+  def handle({:error, {:batch_yeast_source, _, _, _} = reason}, conn),
+    do: handle_yeast_block(reason, conn)
+
+  def handle({:error, {:batch_has_yeast, _} = reason}, conn), do: handle_yeast_block(reason, conn)
 
   # D64 §5.4 (decision 12): un-check and Undo of a harvest something followed.
   def handle({:error, {:yeast_locked, brink}}, conn) do
@@ -425,4 +421,15 @@ defmodule RockcutApiWeb.ProductionErrors do
 
   defp bbl(nil), do: "0"
   defp bbl(%Decimal{} = d), do: d |> Decimal.normalize() |> Decimal.to_string(:normal)
+
+  # D64 Stop 4, D66 (LEAD 2): the batch delete's yeast refusal, one sentence.
+  defp handle_yeast_block(reason, conn) do
+    conn
+    |> put_status(:unprocessable_entity)
+    |> json(%{
+      error: "batch_has_yeast",
+      message: RockcutApi.Production.Batches.yeast_message(reason)
+    })
+  end
+
 end

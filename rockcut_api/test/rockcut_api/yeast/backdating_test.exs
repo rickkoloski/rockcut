@@ -89,4 +89,30 @@ defmodule RockcutApi.Yeast.BackdatingTest do
   test "a record with no start (a voided one) is left out" do
     assert Backdating.place([%{id: 9, start: nil, end: nil, events: []}], d("2026-12-01")) == :new
   end
+
+  describe "later?/2 and record_start/2 (LEAD 3: by date, the same date by id)" do
+    test "by date first, then the tie" do
+      assert Backdating.later?({~D[2026-12-12], 1}, {~D[2026-12-10], 9})
+      refute Backdating.later?({~D[2026-12-10], 9}, {~D[2026-12-12], 1})
+      assert Backdating.later?({~D[2026-12-10], 9}, {~D[2026-12-10], 1})
+      refute Backdating.later?({~D[2026-12-10], 1}, {~D[2026-12-10], 9})
+      t = ~U[2026-12-10 12:00:00Z]
+      # Insert times tie inclusively (a count in the same second counts as since).
+      assert Backdating.later?({~D[2026-12-10], t}, {~D[2026-12-10], t})
+    end
+
+    test "a record starts at its first harvest, else its insert date" do
+      r = %{id: 4, inserted_at: ~U[2026-12-16 09:00:00Z]}
+
+      entries = [
+        %{kind: "harvested", occurred_on: ~D[2026-12-09]},
+        %{kind: "pitched", occurred_on: ~D[2026-12-01]},
+        %{kind: "harvested", occurred_on: ~D[2026-12-05]}
+      ]
+
+      assert Backdating.record_start(r, entries) == {~D[2026-12-05], 4}
+      assert Backdating.record_start(r, []) == {~D[2026-12-16], 4}
+    end
+  end
+
 end

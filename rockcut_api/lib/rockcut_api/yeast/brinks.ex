@@ -279,7 +279,7 @@ defmodule RockcutApi.Yeast.Brinks do
       brink: brink,
       entries: record.entries,
       counts: record.counts,
-      newer: Enum.any?(records, &(&1.id > record.id and &1.status != "voided"))
+      newer: Harvests.newer_record?(record, records)
     }
 
     is_nil(Harvests.remove_refusal(entry, facts))

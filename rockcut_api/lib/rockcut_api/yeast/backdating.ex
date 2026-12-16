@@ -92,4 +92,40 @@ defmodule RockcutApi.Yeast.Backdating do
   defp word("adjusted"), do: "a weight change"
   defp word("harvested"), do: "a harvest"
   defp word(other), do: "an entry (#{other})"
+
+  @doc """
+  D66 (LEAD 3): whether `a` comes after `b`, each `{date, tie}`: by date,
+  the same date by the tie. Ids of one table tie by id (a larger id is
+  later); insert times (a count against an entry) tie inclusively, as
+  D64's "a count in the same second counts as since".
+  """
+  def later?({%Date{} = da, ta}, {%Date{} = db, tb}) do
+    case Date.compare(da, db) do
+      :gt -> true
+      :lt -> false
+      :eq -> tie_later?(ta, tb)
+    end
+  end
+
+  defp tie_later?(%DateTime{} = a, %DateTime{} = b), do: DateTime.compare(a, b) != :lt
+
+  defp tie_later?(%NaiveDateTime{} = a, %NaiveDateTime{} = b),
+    do: NaiveDateTime.compare(a, b) != :lt
+
+  defp tie_later?(a, b) when is_integer(a) and is_integer(b), do: a > b
+
+  @doc """
+  D66 (LEAD 3): `{start, id}` of a record, its first harvest's date (records
+  are placed by date, not by id, once yeast can be added with an earlier
+  date). `entries` are the record's; with no harvest, its insert date.
+  """
+  def record_start(%{id: id, inserted_at: at}, entries) do
+    first =
+      entries
+      |> Enum.filter(&(&1.kind in ["harvested"]))
+      |> Enum.map(& &1.occurred_on)
+      |> Enum.min(Date, fn -> nil end)
+
+    {first || DateTime.to_date(at), id}
+  end
 end

@@ -589,7 +589,7 @@ defmodule RockcutApi.Production.D66YeastTest do
           ctx.user
         )
 
-      assert {:error, {:batch_has_yeast, _}} =
+      assert {:error, {:batch_yeast_source, _, "[TEST] YB-W", _}} =
                RockcutApi.Production.Batches.delete_planned(reload(source))
     end
 
@@ -713,6 +713,225 @@ defmodule RockcutApi.Production.D66YeastTest do
       assert {:error, {:add_yeast_question, :dirty, _, nil}} = Harvests.add(attrs, ctx.user)
       {:ok, _} = Harvests.add(Map.put(attrs, :dirty_ok, true), ctx.user)
       refute Repo.get!(RockcutApi.Yeast.Brink, brink.id).dirty
+    end
+  end
+
+  describe "D64's later-entry and later-record checks go by date (LEAD 3)" do
+    test "a record added with an earlier date doesn't block Remove of the dump on a later one",
+         ctx do
+      brink = filled_brink!(ctx, "[TEST] YB-D1", 30, 5)
+      r1 = Harvests.open_record(brink.id)
+
+      {:ok, _} =
+        Harvests.dump(
+          brink.id,
+          %{"occurred_on" => Date.to_iso8601(Date.add(ctx.today, -2))},
+          ctx.user
+        )
+
+      # Added with an earlier date: history before r1, a larger id.
+      {:ok, old} =
+        Harvests.add(
+          %{
+            brink_id: brink.id,
+            occurred_on: Date.to_iso8601(Date.add(ctx.today, -20)),
+            lb: "8",
+            source_kind: "starter",
+            product_ids: [ctx.us05.id]
+          },
+          ctx.user
+        )
+
+      assert old.id > r1.id and old.replaced_by_id == r1.id
+      dump = Repo.one!(from(e in Entry, where: e.harvest_id == ^r1.id and e.kind == "dumped"))
+      assert {:ok, reopened} = Harvests.remove_entry(dump.id, ctx.p["breweryMgr"])
+      assert reopened.id == r1.id and reopened.status == "in_brink"
+    end
+
+    test "a later-dated record still blocks it", ctx do
+      brink = filled_brink!(ctx, "[TEST] YB-D2", 30, 10)
+      r1 = Harvests.open_record(brink.id)
+
+      {:ok, _} =
+        Harvests.dump(
+          brink.id,
+          %{"occurred_on" => Date.to_iso8601(Date.add(ctx.today, -6))},
+          ctx.user
+        )
+
+      {:ok, _} =
+        Harvests.add(
+          %{
+            brink_id: brink.id,
+            occurred_on: Date.to_iso8601(Date.add(ctx.today, -3)),
+            lb: "8",
+            source_kind: "starter",
+            dirty_ok: true,
+            product_ids: [ctx.us05.id]
+          },
+          ctx.user
+        )
+
+      dump = Repo.one!(from(e in Entry, where: e.harvest_id == ^r1.id and e.kind == "dumped"))
+
+      assert {:error,
+              {:conflict, "[TEST] YB-D2 has been filled again since, so this can't be removed."}} =
+               Harvests.remove_entry(dump.id, ctx.p["breweryMgr"])
+    end
+
+    test "entries: an earlier-dated pitch written later doesn't block the later-dated one; it is blocked",
+         ctx do
+      brink = filled_brink!(ctx, "[TEST] YB-D3", 40, 10)
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user, %{brew_date: Date.to_iso8601(Date.add(ctx.today, -4))})
+      other = IngredientFixtures.batch!("T#{System.unique_integer([:positive])}", "fermenting")
+
+      {:ok, _} =
+        Harvests.pitch(
+          brink.id,
+          %{"lb" => "5", "batch_id" => other.id, "occurred_on" => Date.to_iso8601(ctx.today)},
+          ctx.user
+        )
+
+      today_pitch =
+        Repo.one!(from(e in Entry, where: e.kind == "pitched" and e.batch_id == ^other.id))
+
+      # Link a source draws on the pitch day, 4 days back: a larger id, an earlier date.
+      p = pitch!(batch, 1, %{source: "none", product_id: ctx.us05.id, lb: "6"}, ctx.user)
+
+      {:ok, %{pitch: linked}} =
+        TurnPitches.link(p.id, %{source: "brink", brink_id: brink.id}, ctx.user)
+
+      assert linked.yeast_entry_id > today_pitch.id
+
+      # The earlier-dated draw: the today pitch is later by date, so it is blocked.
+      assert {:error, {:conflict, "Only the latest entry on [TEST] YB-D3 can be removed."}} =
+               TurnPitches.remove(linked.id, %{}, ctx.user)
+
+      # The today pitch is the latest by date (by id it wasn't).
+      assert {:ok, _} = Harvests.remove_entry(today_pitch.id, ctx.p["breweryMgr"])
+      assert {:ok, _} = TurnPitches.remove(linked.id, %{}, ctx.user)
+    end
+  end
+
+  describe "removing Add yeast's record (LEAD 2)" do
+    test "an open record goes whole: on hand empty, its Count task gone, the dirty mark back",
+         ctx do
+      brink = IngredientFixtures.brink!("[TEST] YB-R1", dirty: true)
+
+      {:ok, record} =
+        Harvests.add(
+          %{
+            brink_id: brink.id,
+            occurred_on: Date.to_iso8601(ctx.today),
+            lb: "9",
+            source_kind: "starter",
+            product_ids: [ctx.us05.id],
+            dirty_ok: true
+          },
+          ctx.user
+        )
+
+      entry = Repo.one!(from(e in Entry, where: e.harvest_id == ^record.id))
+      assert {:ok, _} = Harvests.remove_entry(entry.id, ctx.user)
+      refute Repo.get(Harvest, record.id)
+      assert Harvests.open_record(brink.id) == nil
+      assert Repo.get!(RockcutApi.Yeast.Brink, brink.id).dirty
+      refute RockcutApi.Yeast.BoardTasks.open_task(brink.id, "recount")
+    end
+
+    test "a count or a pitch on it refuses; a history record goes with its close", ctx do
+      brink = filled_brink!(ctx, "[TEST] YB-R2", 30, 5, {1, 1200})
+      open = Harvests.open_record(brink.id)
+
+      harvest =
+        Repo.one!(from(e in Entry, where: e.harvest_id == ^open.id and e.kind == "harvested"))
+
+      # A harvest step's record still goes by un-checking the step.
+      assert {:error, {:conflict, "A harvest is removed by un-checking its Yeast harvest step."}} =
+               Harvests.remove_entry(harvest.id, ctx.p["breweryMgr"])
+
+      {:ok, old} =
+        Harvests.add(
+          %{
+            brink_id: brink.id,
+            occurred_on: Date.to_iso8601(Date.add(ctx.today, -20)),
+            lb: "8",
+            source_kind: "starter",
+            product_ids: [ctx.us05.id]
+          },
+          ctx.user
+        )
+
+      added =
+        Repo.one!(from(e in Entry, where: e.harvest_id == ^old.id and e.kind == "harvested"))
+
+      assert {:ok, _} = Harvests.remove_entry(added.id, ctx.user)
+      refute Repo.get(Harvest, old.id)
+      assert Repo.aggregate(from(e in Entry, where: e.harvest_id == ^old.id), :count) == 0
+
+      # Counted: refused.
+      empty = IngredientFixtures.brink!("[TEST] YB-R3")
+
+      {:ok, r} =
+        Harvests.add(
+          %{
+            brink_id: empty.id,
+            occurred_on: Date.to_iso8601(Date.add(ctx.today, -2)),
+            lb: "5",
+            source_kind: "starter",
+            product_ids: [ctx.us05.id]
+          },
+          ctx.user
+        )
+
+      {:ok, _} =
+        Counts.create(
+          %{
+            "brink_id" => empty.id,
+            "counted_on" => Date.to_iso8601(ctx.today),
+            "viable_millions_per_ml" => "900",
+            "viability_pct" => "90"
+          },
+          ctx.user
+        )
+
+      e = Repo.one!(from(x in Entry, where: x.harvest_id == ^r.id))
+
+      assert {:error,
+              {:conflict, "[TEST] YB-R3 has been counted since, so this can't be removed."}} =
+               Harvests.remove_entry(e.id, ctx.user)
+    end
+
+    test "a batch named as the source: refused naming the brink record; removed, the batch goes",
+         ctx do
+      source = plan(ctx)
+      brink = IngredientFixtures.brink!("[TEST] YB-R4")
+
+      {:ok, record} =
+        Harvests.add(
+          %{
+            brink_id: brink.id,
+            occurred_on: Date.to_iso8601(ctx.today),
+            lb: "5",
+            source_kind: "batch",
+            source_batch_id: source.id,
+            product_ids: [ctx.us05.id]
+          },
+          ctx.user
+        )
+
+      body = call(ctx.user, :delete, "/api/production/batches/#{source.id}") |> json_response(422)
+      assert body["error"] == "batch_has_yeast"
+
+      assert body["message"] =~
+               "is where the yeast added to [TEST] YB-R4 on #{ctx.today.month}/#{ctx.today.day} came from."
+
+      assert body["message"] =~ "Remove that record from [TEST] YB-R4's History first."
+
+      entry = Repo.one!(from(e in Entry, where: e.harvest_id == ^record.id))
+      assert {:ok, _} = Harvests.remove_entry(entry.id, ctx.user)
+      assert {:ok, _} = RockcutApi.Production.Batches.delete_planned(reload(source))
     end
   end
 

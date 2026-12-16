@@ -74,9 +74,17 @@ defmodule RockcutApi.Yeast.LotPitches do
     )
   end
 
+  # D66 (LEAD 3): a count dated after the pitch, the same day by id (a
+  # Link a source draw is dated the pitch day, out of id order).
   defp refusal(movement, product, counted) do
-    if (counted[product.id] || 0) > movement.id,
-      do: "#{product.name} has been counted since, so this pitch can't be removed."
+    case counted[product.id] do
+      {on, id} ->
+        if RockcutApi.Yeast.Backdating.later?({on, id}, {movement.occurred_on, movement.id}),
+          do: "#{product.name} has been counted since, so this pitch can't be removed."
+
+      nil ->
+        nil
+    end
   end
 
   # The yeast product of each lot (other lots are left out).
@@ -94,14 +102,15 @@ defmodule RockcutApi.Yeast.LotPitches do
     |> Map.new()
   end
 
+  # Each product's latest count, `{date, id}` (by date, the same day by id).
   defp last_counts(product_ids) do
     Repo.all(
       from m in Movement,
         join: l in assoc(m, :lot),
         where: l.product_id in ^product_ids and m.kind in ["count"],
-        group_by: l.product_id,
-        select: {l.product_id, max(m.id)}
+        order_by: [m.occurred_on, m.id],
+        select: {l.product_id, m.occurred_on, m.id}
     )
-    |> Map.new()
+    |> Enum.reduce(%{}, fn {product_id, on, id}, acc -> Map.put(acc, product_id, {on, id}) end)
   end
 end

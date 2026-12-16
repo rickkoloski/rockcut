@@ -499,6 +499,35 @@ defmodule RockcutApi.Production.Batches do
   starts, and nothing changes.
   """
   def yeast_blocked(batch_ids) do
+    # D66 (LEAD 2): yeast added by hand "from a batch" names the brink record.
+    case source_record(batch_ids) do
+      nil -> pitched_or_harvested(batch_ids)
+      found -> found
+    end
+  end
+
+  defp source_record(batch_ids) do
+    Repo.one(
+      from h in RockcutApi.Yeast.Harvest,
+        join: b in assoc(h, :brink),
+        join: e in RockcutApi.Yeast.Entry,
+        on: e.harvest_id == h.id and e.kind in ["harvested"],
+        where: h.source_batch_id in ^batch_ids and h.status != "voided",
+        order_by: [e.occurred_on, e.id],
+        limit: 1,
+        select: {h.source_batch_id, b.name, e.occurred_on}
+    )
+    |> case do
+      nil ->
+        nil
+
+      {id, brink, on} ->
+        batch = Repo.get!(Batch, id) |> Repo.preload([:brand, :split_parent])
+        {:batch_yeast_source, String.trim(label(batch, p_numbers())), brink, on}
+    end
+  end
+
+  defp pitched_or_harvested(batch_ids) do
     held = RockcutApi.Yeast.Generations.batches_with_yeast(batch_ids)
 
     case Enum.find(batch_ids, &MapSet.member?(held, &1)) do
@@ -514,6 +543,11 @@ defmodule RockcutApi.Production.Batches do
   @doc "The refusal's sentence."
   def yeast_message({:batch_has_yeast, label}),
     do: "#{label} has yeast pitched into it or harvested from it. Remove those first."
+
+  def yeast_message({:batch_yeast_source, label, brink, on}),
+    do:
+      "#{label} is where the yeast added to #{brink} on #{on.month}/#{on.day} came from. " <>
+        "Remove that record from #{brink}'s History first."
 
   @doc "`yeast_blocked/1` inside a transaction: rolls it back with the refusal."
   def yeast_blocked!(batch_ids) do
