@@ -79,6 +79,10 @@ non-deterministic test.
 | 2026-12-16 07:29 | local (lead) | `ec2ef14` | runner | full local Playwright after Stop 2 (reseeded first), `e2e-results/20261216-072939/` | 1,251 | 2 | 0 | — | 46.9 | 0 | 0 | One regression at 1366 px and 360 px: ingredients d63-fix-1 :70 (batch), "not found" drawn between the Delete and the list (D63/6302). Stop 1's 13a (`4f74d07e`) drew "not found" as soon as the delete marked the row, before the page left. Fixed below. 4 of 4 alone before the fix. |
 | 2026-12-16 | local | `ec2ef14` + fix (work tree) | 4 | `ingredients`: d63-fix-1, two runs | 12, 12 | 0, 0 | 0 | 0 | 0.3, 0.3 | 0 | 0 | The batch page keeps drawing the batch until it has left for the list; a Back after that shows "not found" even if the page never unmounted (13a). |
 | 2026-12-16 | local | same | 4 | `production`: d66-brew-turn, d66-deleted-batch | 8 | 0 | 0 | 0 | 0.3 | 0 | 0 | d66-deleted-batch is 13a's own spec. Vitest 698, typecheck clean. |
+| 2026-12-16 | ExUnit | Stop 3 work tree | — | `d66_readings_test` (new), first runs | 25; 30; 33 | 8; 3; 0 | 0 | 0 | — | 2 | — | Mostly my expectations (a float aim, the made-up recipe weaker than §15's so the pre-boil reading moved to 4 °P in ExUnit, the grain lot changed on the lot drawn, not the expected one). One real: Add line on a recipe-less turn failed the line changeset's `version_id` required check; the checks now run on a stand-in version id (never saved). |
+| 2026-12-16 | ExUnit | Stop 3 work tree | — | the D66 files, `planning/`, `recipes/`, the Brew Log, missing-parent, ParamIds, wrong-type and out-of-range sweeps | 388 | 0 | 0 | 0 (1 excluded) | 0.7 | 0 | — | |
+| 2026-12-16 09:57 | ExUnit | Stop 3 work tree | — | full `mix test` (alone) | 3,681 | 0 | 0 | 0 (1 excluded) | 4.0 | 0 | — | +33 (`d66_readings_test`). |
+| 2026-12-16 | local | Stop 3 work tree | — | `production`: d66-readings, d66-brew-turn | — | — | — | all | — | — | — | **Not run:** the dev DB doesn't have `20261216130001` and `20261216130002` (`mix ecto.migrations`, read only), so the turn screen can't load there. LEAD: run them, then I run the specs. |
 
 ---
 
@@ -94,12 +98,14 @@ chunk is in `dist/sw.js`'s manifest; `maximumFileSizeToCacheInBytes` stays 3 MiB
 | End of Stop 0 | `af39fc4` | 776,578 (gzip 248 kB) | 116 | 133 entries, 2,380.69 KiB |
 | End of Stop 1 | `4f74d07` (built from `cd60c7d` + that fix) | 833,521 (gzip 266 kB) | 119 | 136 entries, 2,453.73 KiB |
 | End of Stop 2 | `4158f4b` | 833,969 (gzip 266 kB) | 122 | 139 entries, 2,488.21 KiB |
+| End of Stop 3 | Stop 3 work tree | 834,104 (gzip 266 kB) | 122 | 139 entries, 2,507.84 KiB |
 
 Stop 1: +56,943 bytes in the main chunk are the data router (`createBrowserRouter`, for 6503's
 `useBlocker`): the same tree built with `BrowserRouter` gives 777,560 (gzip 248 kB). The recipe editor's
 shared sections are a lazy chunk of their own (with `useUnsavedWarning`); `BatchRecipeEditorPage` is 3.5 kB. Stop 2: the turn screen is a
 lazy chunk (`TurnPage`, 29.3 kB, gzip 9.3 kB); the main chunk grew 448 bytes (the Gantt's No brew record
-question and `turnsForStep`).
+question and `turnsForStep`). Stop 3: `TurnPage` 46.9 kB (the readings, targets and prompts are in its chunk,
+`TurnReadings.tsx`); the main chunk grew 135 bytes (`gravity_unit` in `brewingUnits.ts`).
 
 Every route page but Home, sign-in, the forced reset and the not-found pages loads as its own chunk
 (`src/lib/lazyPage.ts`, one `Suspense` around the routes with a page spinner). The largest other chunks:
@@ -392,6 +398,128 @@ check after: 0 turn-spec batches; the Unassigned lane holds 4 batches (was 17).
 - **Add line** on a recipe-less turn (L8): Stop 3 (Matt, LEAD 5). (Corrected by the lead: an earlier note
   here said "line moves", a misreading of LEAD 5.)
 - The old `/api/brew_turns` routes and `BrewTurnDialog` remain (Stop 5).
+
+---
+
+## Stop 3: readings, gravity, IBU
+
+Tasks 4986, 4987, 5203 (and LEAD 5's Add line). Brief: `prompts/d66_builder_brief_stop3.md`.
+
+**Migrations to run (dev DB, then DEV and prod with the release):**
+- `20261216130001_d66_brew_turn_readings`: `brew_turn_readings`, one current row per turn and key
+  (value or time, unit, who, device, client id, `lock_version`); unique (turn, key). The change history is
+  the turn's events (`reading`, `reading_cleared`), as the check-offs'.
+- `20261216130002_d66_brew_day_lines`: rebuilds `batch_recipe_lines` (FKs off, row count checked, 6
+  indexes) with `recipe_version_id` nullable (a recipe-less turn's added lines) and `brew_turn_number`
+  (a line added on brew day belongs to that turn only). `down` removes the recipe-less lines first.
+
+**A. The readings API**
+1. **One key list (L11):** `Recipes.BrewLog` gives each printed row its keys (`mash_in`, `strike_temp`,
+   `rest_2_ph`, `first_gravity`, `preboil_volume`, `og`, `knockout_end`, …) plus D66's `flame_out_gravity`
+   (End-of-boil gravity), `post_boil_ph`, `knockout_volume` and the kettle fill keys
+   `fill_<bbl>_{grant_ph,grant_gravity,kettle_ph,kettle_gravity}` from the 3rd barrel to ceil(pre-boil).
+   `reading_spec/1` says what a key is (time, gravity in SG, °F, pH, bbl); `reading_rows/3` is the screen's
+   rows with the sheet's targets (a recipe-less turn: the rows, no targets, fill to 9 bbl).
+2. **Finish and Undo start read the readings table:** Finish's "No reading yet" is OG and Knockout volume
+   from it; Undo start's "has readings" is any reading row (or notes), and it takes the turn's unchecked
+   added lines with it. **Kept for the old `BrewTurnDialog` until Stop 5:** `brew_turns.actual_og`,
+   `actual_volume`, `actual_efficiency` and `knockout_volume_bbl` (in the schema; nothing in D66 reads
+   them; the turn screen's JSON dropped `actual_og` and `knockout_volume_bbl`).
+3. **`BrewDay.set_reading/4` and `clear_reading/5`:** one `BEGIN IMMEDIATE` each; the holder, staff-code
+   and device rules of a check (`Authz` `{:brew_turn, _}` gains `:reading`, `:add_line` and
+   `:bittering_draft`; `Authz.Device` `:reading` and `:add_line`, with a code); a repeated `client_id` saves
+   once; staleness per reading (LEAD 3): the screen sends the reading's `lock_version`, or none when it had
+   none; someone else's value or a clear since is 409 `stale_reading` "Ana changed this reading at 06:41.
+   It shows what it is now." A clear without a `lock_version` isn't checked. Time rows take "now" or the
+   Denver wall clock on the brew date ("06:30", L2). Values through the ranges: SG 0.950–1.200 (°P accepted
+   with `unit: "plato"`, stored as SG by `Calc.sg/1`, 4 places), 0–250 °F (1 dp), pH 0–14 (2 dp), 0–100 bbl
+   (2 dp). Routes: `POST …/turns/:number/readings`, `DELETE …/readings/:key`, `POST …/lines`,
+   `DELETE …/lines/:line_id` (the device scope), `POST /api/batches/:id/turns/:number/bittering_draft`
+   (people only). Parity (`brew_turn_test`: the new actions, the device refused the draft), the device
+   route matrix (4 routes with a code, the draft denied), ParamIds, the wrong-type, out-of-range and
+   missing-parent sweeps: green.
+4. **Add line (L8, LEAD 5):** `BrewDay.add_line/4` and `remove_added_line/4`. Grist, sugar, brew-day
+   hops, process aids and spices, uses up to whirlpool (nothing after brew day). The line goes through the
+   recipe line changeset and into `batch_recipe_lines` marked `added_on_brew_day` with its turn number
+   (the batch copy's own lines; no second store); a recipe-less turn's line has no version.
+   `BatchCopy.lines_for_turn/2` shows it on its turn only; it's checked, drawn and un-checked like any
+   line. An unchecked added line can be removed ("Un-check it first" otherwise).
+
+**B. The math (pure)**
+5. **`lib/gravity.ts`:** the workbook cubic (`plato`) and Newton for `sg`, as `Calc.plato/1` and `sg/1`;
+   `parseGravity` takes either unit. One table, `rockcut_api/test/fixtures/d66/gravity_table.json` (SG
+   1.000–1.120), read by ExUnit and vitest (1.059 SG = 14.5 °P).
+6. **`Recipes.Ledger`:** pre-boil, end of boil and knockout, each with volume, extract and °P; a
+   measurement overrides from that point on (gravity sets the extract, a volume keeps it); the measured OG
+   wins; FG and ABV from the expected OG; `blend/1` for the batch (extract and volume, L13).
+7. **IBU per lot:** `Production.TurnCalc` brews each checked line at its drawn lots' weighted features
+   (alpha, extract, moisture; the expected lot's for unchecked lines) through `Calc.line_ibu/4` →
+   `hop_line_ibu/7`; the turn's total so far, with every hop in, and the batch average by volume. The
+   spill fixture (`fixtures/d66/weighted_alpha.json`, 12.6) is tested on both sides.
+8. **`Recipes.HopSwap`:** decision 19's branches (no target, within, over before the bittering at the
+   amount that hits it or 0 plus the line that took it over, under before it, over after it with skip /
+   keep / a portion of the next addition, every hop in, never negative) and decision 20's aim on turn 2+
+   (target × (k + 1) − average × k). One ExUnit test per branch.
+9. **Bittering default:** offered (people only) when the checked hops' alpha differs from the recipe's
+   expected lots; Yes calls `Recipes.bittering_draft/3`, a new draft with the bittering hop's amount, never
+   the published version.
+10. **Sugar:** offered when the expected OG is more than 0.5 °P under the target and the OG isn't in;
+    every active sugar with an extract value, dextrose first, 0.5 lb steps. Accepting adds a kettle sugar
+    line through Add line.
+
+**C. The screen**
+11. The readings in Brew Log order in their sections (Mash and lauter, Kettle fill readings a block per
+    barrel, Boil, Flame out, Whirlpool and hop stand, Knockout) with the sheet's targets at the right; each
+    saves on Enter or leaving the field (time rows: Now or a typed time), Saving / Saved / Not saved +
+    Retry, in the same save map as the lines, so the leave guard and phone Back cover them. Pitch and Notes
+    stay placeholders (Stop 4).
+12. **`GravityField`:** °P or SG with the other beside it, a unit button (`board_settings.ingredients.
+    gravity_unit`, default °P; the device keeps its own in local storage), stores SG.
+13. **Targets bar** (`turn-targets`): target and expected (or measured) OG in °P and SG, IBU target /
+    this turn / batch, with every hop in, SRM, into fermenter, expected FG and ABV; recomputed in every
+    reply.
+14. Swap prompt with "Aim for: Recipe target / Bring the batch average back" on turn 2+ (`?aim=`, the
+    writes carry it so replies match); its amounts fill the hop's check field ("Swap: 1.40 lb"). The sugar
+    offer's buttons add the line. The bittering default's Yes links to the draft.
+15. Add line on a recipe-less turn (dialog: section, product or hop from the library, amount as text,
+    use, minutes). 360 px: one column, no sideways scroll (asserted in the spec).
+
+**D. Tests**
+16. **ExUnit:** `d66_readings_test.exs` (33): the key list and rows; set as SG or °P, change, clear with
+    History; ranges and places; HH:MM in Denver; staleness both ways; client id; not started; Finish's
+    list from the readings table; the device with and without a code; the ledger (plan = recipe, each
+    override, volume keeps extract, blend, a lot's extract moves expected OG not lb); IBU per lot with the
+    spill; every HopSwap branch and the turn 2 aims; the sugar threshold, rounding and order, and §15's
+    flow (offer → add → check → movement → no offer once OG is in; turn 2 doesn't list it); Add line
+    recipe-less through check, un-check and remove; refusals; Undo start takes added lines; the
+    bittering draft (published unchanged); the shared °P table; the screen's JSON and a 409.
+    `d66_brew_day_test`: Undo start counts a reading, not the old column.
+17. **Vitest** 717 (Stop 2: 698): `gravity.test.ts` (the shared table, 14.5 °P, parsing) and
+    `weightedAlpha` on the shared fixture.
+18. **Playwright:** `production/d66-readings.spec.ts` (5 tests: §15 pre-boil 13.2 °P at 8.3 bbl → sugar
+    offer → accept → check → expected OG up, 1.059 typed → 14.5 °P; turn 2 Aim for; Add line recipe-less;
+    360 px; the device's reading with the held code). Its own `[TEST-TEMP]` products, lots, brands and
+    batches; cleanup clears every reading, un-checks, undoes each start as `breweryMgr` and deletes by id.
+    `impact.ts`: `brew-turn-screen` runs it, with `turn_calc.ex`, `brew_turn_reading.ex`, `ledger.ex` and
+    `hop_swap.ex`; `--changed --dry-run` self-check clean. **Not run yet** (the dev DB migrations, above).
+
+**Query counts:** ExUnit `NeedInput.build` **18** with no batch brewing, **19** with copies, **20** with
+brewing batches, check-offs and three readings each: unchanged from Stop 2 and flat from 2 to 12 batches
+(NeedInput doesn't read readings). The readings are read only by the turn screen (one query per turn).
+**Dev DB `Schedule.load`:** not measured; the dev DB doesn't have the migrations yet (`BatchCopy` now
+filters on `brew_turn_number`). After the lead runs them I measure it read only as in Stop 2 (57).
+
+**Checks:** full `mix test` 3,681 (alone), `--warnings-as-errors` clean, `pnpm typecheck`, `vite build`,
+`pnpm lint` (the 2 known errors), vitest 717.
+
+**Notes for Stop 4:**
+- Pitch (`turn-section-pitch`) and Notes are placeholders; `reading_rows/3` already gives the pitch
+  section's rows (pitch time, heat exchanger, fermentation and set temps), which the screen leaves out.
+- `brew_turns.actual_*` and `knockout_volume_bbl` are still in the schema for `BrewTurnDialog` (Stop 5);
+  the turn screen and Finish read `brew_turn_readings`.
+- The swap only fills the hop's check field; nothing is saved until the brewer checks the line.
+- A gravity field takes 0.95–1.2 as SG whichever unit it shows (§8); a °P reading of exactly 1.0 can't be
+  typed (it reads as SG 1.000).
 
 ---
 
