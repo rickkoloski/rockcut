@@ -3,7 +3,8 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
   D31 parity for D66 §11 (Stop 2): `Authz` `{:brew_turn, _}`. Any Brewery
   member, of any role, or an owner sees a turn, starts it, checks a line off,
   corrects and un-checks it (L6: not only who checked it), finishes it, hands
-  it over, Changes a line from the turn screen and approves "No brew record";
+  it over, Changes a line from the turn screen, approves "No brew record",
+  enters readings and adds a line on brew day (Stop 3);
   everyone else is 403. Undo start (LEAD 4): the turn's holder or a Brewery
   manager. The brewhouse device does each with a staff code
   (`Authz.Device`); another device gets the `:brewery` plug's 403
@@ -26,7 +27,9 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
     :finish,
     :hand_over,
     :change_line,
-    :no_record
+    :no_record,
+    :reading,
+    :add_line
   ]
 
   setup do
@@ -46,7 +49,7 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
     })
 
     {:ok, v} = Recipes.publish(v.id, "minor", p["owner"])
-    %{p: p, v: v, brand: brand}
+    %{p: p, v: v, brand: brand, product: c.product}
   end
 
   defp batch!(ctx) do
@@ -96,6 +99,34 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
       assert status(user, :delete, "/api/production/turn_checks/#{check.id}", %{}) ==
                unquote(code)
 
+      # Stop 3: a reading, its clear, and a line added on brew day (and taken back).
+      assert status(user, :post, base <> "/readings", %{key: "og", value: "1.050"}) ==
+               unquote(code)
+
+      assert status(user, :delete, base <> "/readings/og", %{}) == unquote(code)
+
+      added =
+        call(ctx.p["brewer1"], :post, base <> "/lines", %{
+          section: "grist",
+          product_id: ctx.product.id,
+          amount_text: "5",
+          use: "mash"
+        })
+        |> json_response(200)
+
+      assert status(user, :delete, base <> "/lines/#{added["data"]["added_line_id"]}", %{}) ==
+               unquote(code)
+
+      assert status(user, :post, base <> "/lines", %{
+               section: "grist",
+               product_id: ctx.product.id,
+               amount_text: "5",
+               use: "mash"
+             }) == unquote(code)
+
+      # Decision 20's draft: Brewery members (people only).
+      assert Authz.can?(user, :bittering_draft, {:brew_turn, batch}) == (unquote(code) == 200)
+
       assert status(user, :post, base <> "/hand_over", %{}) == unquote(code)
       assert status(user, :post, base <> "/finish", %{}) == unquote(code)
 
@@ -118,6 +149,13 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
       assert Authz.can?(brewhouse, action, {:brew_turn, batch})
       refute Authz.can?(taproom, action, {:brew_turn, batch})
     end
+
+    # Stop 3 (decision 20): the bittering default's draft is people only.
+    refute Authz.can?(brewhouse, :bittering_draft, {:brew_turn, batch})
+
+    assert call_device(token, :post, "/api/batches/#{batch.id}/turns/1/bittering_draft", %{
+             lb: "1"
+           }).status == 403
   end
 
   # LEAD 4 (Matt): Undo start, by the turn's holder or a Brewery manager

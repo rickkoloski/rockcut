@@ -1,0 +1,65 @@
+{
+  "rows": [
+    {
+      "sg": 1.0,
+      "plato": -0.003
+    },
+    {
+      "sg": 1.01,
+      "plato": 2.5608
+    },
+    {
+      "sg": 1.02,
+      "plato": 5.0809
+    },
+    {
+      "sg": 1.03,
+      "plato": 7.5582
+    },
+    {
+      "sg": 1.04,
+      "plato": 9.9935
+    },
+    {
+      "sg": 1.048,
+      "plato": 11.9121
+    },
+    {
+      "sg": 1.05,
+      "plato": 12.3876
+    },
+    {
+      "sg": 1.054,
+      "plato": 13.3339
+    },
+    {
+      "sg": 1.059,
+      "plato": 14.5078
+    },
+    {
+      "sg": 1.06,
+      "plato": 14.7414
+    },
+    {
+      "sg": 1.07,
+      "plato": 17.0556
+    },
+    {
+      "sg": 1.08,
+      "plato": 19.331
+    },
+    {
+      "sg": 1.09,
+      "plato": 21.5685
+    },
+    {
+      "sg": 1.1,
+      "plato": 23.7689
+    },
+    {
+      "sg": 1.12,
+      "plato": 28.0616
+    }
+  ],
+  "note": "D66 §8 (4987): SG ↔ °P by the workbook cubic (Recipes.Calc.plato/1, sg/1). Read by ExUnit (d66_readings_test) and vitest (lib/gravity.test.ts)."
+}

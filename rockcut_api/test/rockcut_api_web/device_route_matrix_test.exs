@@ -242,6 +242,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/batches/:id/recipe/lines/:line_id/split"},
     {:put, "/api/batches/:id/recipe/salts"},
     {:post, "/api/batches/:id/recipe/draft"},
+    # D66 Stop 3 (decision 20): the bittering default's draft, people only.
+    {:post, "/api/batches/:id/turns/:number/bittering_draft"},
     {:put, "/api/batches/:id/turns/:number/recipe"},
     # D68 Stop 2: recipe writes are people's.
     {:post, "/api/recipes"},
@@ -495,7 +497,12 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/production/batches/:id/turns/:number/undo_start"},
     {:patch, "/api/production/batches/:id/turns/:number/lines/:line_id"},
     {:patch, "/api/production/turn_checks/:id"},
-    {:delete, "/api/production/turn_checks/:id"}
+    {:delete, "/api/production/turn_checks/:id"},
+    # D66 Stop 3: readings and lines added on brew day.
+    {:post, "/api/production/batches/:id/turns/:number/readings"},
+    {:delete, "/api/production/batches/:id/turns/:number/readings/:key"},
+    {:post, "/api/production/batches/:id/turns/:number/lines"},
+    {:delete, "/api/production/batches/:id/turns/:number/lines/:line_id"}
   ]
 
   defp app_routes do

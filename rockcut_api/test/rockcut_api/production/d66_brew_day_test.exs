@@ -804,7 +804,11 @@ defmodule RockcutApi.Production.D66BrewDayTest do
                "Turn 1 has lines checked off, so its start can't be undone. Un-check them first."
 
       {:ok, _} = BrewDay.uncheck(r.check.id, %{}, ctx.user)
-      turn(batch, 1) |> Ecto.Changeset.change(actual_og: Decimal.new("12.5")) |> Repo.update!()
+      # Stop 3: a reading in the readings table (the old column isn't read).
+      turn(batch, 1) |> Ecto.Changeset.change(actual_og: Decimal.new("1.050")) |> Repo.update!()
+      assert {:ok, _} = undo(batch, 1, ctx.user)
+      start!(reload(batch), 1, ctx.user)
+      {:ok, _} = BrewDay.set_reading(reload(batch), 1, %{key: "og", value: "1.050"}, ctx.user)
 
       assert {:error,
               {:invalid,
