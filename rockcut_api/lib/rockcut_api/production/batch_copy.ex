@@ -73,7 +73,7 @@ defmodule RockcutApi.Production.BatchCopy do
   def copied_versions(batch_id) do
     Repo.all(
       from(l in BatchRecipeLine,
-        where: l.batch_id == ^batch_id,
+        where: l.batch_id == ^batch_id and not is_nil(l.recipe_version_id),
         distinct: true,
         select: l.recipe_version_id
       )
@@ -118,6 +118,7 @@ defmodule RockcutApi.Production.BatchCopy do
   """
   def lines_for_turn(%Batch{} = batch, n) do
     vid = turn_version(batch, n)
+    # Stop 3: a recipe-less turn reads its lines added on brew day (no version).
     sets = load_sets([batch.id], if(vid, do: [vid], else: []), steps: true)
     entry = Map.get(sets, batch.id, empty_entry())
 
@@ -133,8 +134,18 @@ defmodule RockcutApi.Production.BatchCopy do
   `version_lines` (maps from `version_lines/1`) when the batch has no set of
   that version.
   """
-  def turn_lines(_entry, nil, _n, _version_lines),
-    do: %{version_id: nil, source: :none, lines: [], salts: [], steps: []}
+  def turn_lines(entry, nil, n, _version_lines) do
+    # L8 (Stop 3): a recipe-less turn has only the lines added on it.
+    lines = entry.copies |> Map.get(nil, []) |> of_turn(n)
+
+    %{
+      version_id: nil,
+      source: :none,
+      lines: Enum.map(lines, &apply_override(&1, nil)),
+      salts: [],
+      steps: []
+    }
+  end
 
   def turn_lines(entry, vid, n, version_lines) do
     case Map.fetch(entry.copies, vid) do
@@ -144,7 +155,10 @@ defmodule RockcutApi.Production.BatchCopy do
         %{
           version_id: vid,
           source: :copy,
-          lines: Enum.map(lines, &apply_override(&1, Map.get(overrides, &1.id))),
+          lines:
+            lines
+            |> of_turn(n)
+            |> Enum.map(&apply_override(&1, Map.get(overrides, &1.id))),
           salts: Map.get(entry.salts, vid, []),
           steps: Map.get(entry.steps, vid, [])
         }
@@ -159,6 +173,10 @@ defmodule RockcutApi.Production.BatchCopy do
         }
     end
   end
+
+  # Stop 3: a line added on brew day shows on its own turn only (nil: the
+  # batch's view, which lists none of them).
+  defp of_turn(lines, n), do: Enum.filter(lines, &(Map.get(&1, :brew_turn_number) in [nil, n]))
 
   @doc "A line with a turn's own values on it (nil: none)."
   def apply_override(line, nil), do: Map.put(line, :overridden, [])
@@ -202,7 +220,13 @@ defmodule RockcutApi.Production.BatchCopy do
         order_by: [l.batch_id, l.recipe_version_id, l.section, l.position, l.id, o.turn_number],
         select: {l, i.name, o}
       )
-      |> then(fn q -> if vids, do: where(q, [l], l.recipe_version_id in ^vids), else: q end)
+      |> then(fn q ->
+        case vids do
+          nil -> q
+          [] -> where(q, [l], is_nil(l.recipe_version_id))
+          vids -> where(q, [l], l.recipe_version_id in ^vids)
+        end
+      end)
       |> Repo.all()
 
     lines =
@@ -310,6 +334,7 @@ defmodule RockcutApi.Production.BatchCopy do
       version_id: l.recipe_version_id,
       skipped: l.skipped,
       added_on_brew_day: l.added_on_brew_day,
+      brew_turn_number: l.brew_turn_number,
       ingredient_name: ingredient_name
     })
   end

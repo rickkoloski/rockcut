@@ -34,6 +34,9 @@ defmodule RockcutApi.Production.BatchRecipeLine do
     field :pitch_rate, :decimal
     field :skipped, :boolean, default: false
     field :added_on_brew_day, :boolean, default: false
+    # Stop 3: a line added on brew day belongs to the turn it was added on
+    # (nil: every turn of the set); a recipe-less batch's has no version.
+    field :brew_turn_number, :integer
 
     belongs_to :batch, RockcutApi.Brewing.Batch
     belongs_to :recipe_version, RockcutApi.Recipes.Version

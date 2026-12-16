@@ -674,7 +674,13 @@ defmodule RockcutApi.Planning.NeedInput do
 
                 Map.has_key?(entry.copies, vid) ->
                   read = BatchCopy.turn_lines(entry, vid, n, [])
-                  own? = Enum.any?(read.lines, &(&1.overridden != []))
+                  # A turn's own values, or lines added on it (Stop 3), make its own key.
+                  own? =
+                    Enum.any?(
+                      read.lines,
+                      &(&1.overridden != [] or Map.get(&1, :brew_turn_number) != nil)
+                    )
+
                   key = if own?, do: {:copy, b.id, vid, n}, else: {:copy, b.id, vid}
 
                   acc =
