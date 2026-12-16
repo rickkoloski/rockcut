@@ -328,9 +328,17 @@ export const ENTRIES: Entry[] = [
     id: 'recipes-on-batches',
     kind: 'coupling',
     when: { paths: RECIPES_CODE },
-    run: { specs: [`${T}/production/d67-batch-recipe.spec.ts`, `${T}/production/d67-move-batches.spec.ts`] },
-    why: "a planned batch carries a recipe version (the Recipe picker reads the recipes list; Publish moves batches), so a recipe change runs the production specs that read the batch's recipe",
-    source: 'D67 Stop 2',
+    run: {
+      specs: [
+        `${T}/production/d67-batch-recipe.spec.ts`,
+        `${T}/production/d67-move-batches.spec.ts`,
+        // D66 Stop 1: the batch's own recipe is edited in the recipe editor's sections (pages/recipes/RecipeBody).
+        `${T}/production/d66-own-recipe.spec.ts`,
+        `${T}/production/d66-unsaved.spec.ts`,
+      ],
+    },
+    why: "a planned batch carries a recipe version (the Recipe picker reads the recipes list; Publish moves batches), and its own recipe is edited in the recipe editor's sections, so a recipe change runs the production specs that read the batch's recipe",
+    source: 'D67 Stop 2, D66 Stop 1',
   },
   {
     id: 'batches-in-recipes',
