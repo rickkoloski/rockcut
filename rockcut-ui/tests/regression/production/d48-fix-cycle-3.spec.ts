@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, addProcess, batchOf, clearTooltips, Made, openGantt, saying, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, clearTooltips, Made, openGantt, pickBrand, saying, schedule, snack, stepOf, today, type SBatch } from './schedule'
 import { dayLabel } from '../../../src/lib/gantt'
 
 // D48 DEV gate fix cycle 3 (lead decisions 4): refusals clear when the
@@ -94,8 +94,7 @@ test('R2: the batch dialog’s banner clears when another dialog opens from it; 
   // Plan batch: the same tank twice, then another.
   await addProcess(page, 'plan')
   const dialog = page.getByTestId('plan-dialog')
-  await page.getByTestId('plan-brand').click()
-  await page.getByTestId(`plan-brand-${brand.id}`).click()
+  await pickBrand(page, 'plan-brand', brand)
   await page.getByTestId('plan-template').click()
   await page.getByRole('option', { name: LAGER, exact: true }).click()
   await page.getByTestId('plan-brew-on').fill(addDays(today(), 40))

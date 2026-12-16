@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { addDays, batchOf, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, templateId, today, type SBatch } from './schedule'
+import { addDays, batchOf, dragBy, Made, openGantt, pickBrand, said, saying, schedule, snack, stepOf, templateId, today, type SBatch } from './schedule'
 import { apiAs } from '../scheduler/helpers'
 import { doneActing, enterCode, firstName, retireCoded, staffWithCode, type Coded } from './device'
 
@@ -130,8 +130,7 @@ test('D1: Plan batch with a code; its P-number and its linked tasks on the Brewe
   await openGantt(page)
   await page.getByTestId('gantt-add-process').click()
   await page.getByTestId('gantt-plan').click()
-  await page.getByTestId('plan-brand').click()
-  await page.getByTestId(`plan-brand-${brand.id}`).click()
+  await pickBrand(page, 'plan-brand', brand)
   await page.getByTestId('plan-template').click()
   await page.getByRole('option', { name: ALE, exact: true }).click()
   await page.getByTestId('plan-brew-on').fill(brewOn)

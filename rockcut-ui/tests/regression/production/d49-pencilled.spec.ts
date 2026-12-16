@@ -1,7 +1,7 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, addProcess, batchOf, chipCount, clearTooltips, dragToLane, Made, openGantt, pageSchedules, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, chipCount, clearTooltips, dragToLane, Made, openGantt, pageSchedules, pickBrand, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 import { Setup } from './d56'
 
 // D49 §3.12b Pencilled batches: P130–P134 on the Gantt. The rules in full
@@ -34,18 +34,13 @@ async function pencilled(label: string, brewIn: number, tankIds: (number | null)
   return fresh(b.id)
 }
 
-async function pickOption(page: Page, select: string, option: string) {
-  await page.getByTestId(select).click()
-  await page.getByTestId(option).click()
-}
-
 test('P130: Plan batch → Pencil in, Unassigned: an X-number, faded and labeled Pencilled; no "No tank" flag', async ({ page }) => {
   const brand = await made.brand('Oktoberfest')
   await openGantt(page)
   await addProcess(page, 'plan')
   await expect(page.getByTestId('plan-schedule')).toBeChecked()
   await page.getByTestId('plan-pencil').check()
-  await pickOption(page, 'plan-brand', `plan-brand-${brand.id}`)
+  await pickBrand(page, 'plan-brand', brand)
   await page.getByTestId('plan-template').click()
   await page.getByRole('option', { name: LAGER, exact: true }).click()
   // Two days out: a scheduled batch here would get "No tank assigned".

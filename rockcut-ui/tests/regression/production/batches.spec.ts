@@ -2,7 +2,7 @@ import { test, expect, type Page, type Response } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addTemplateStep, apiAs, createTemplate, retireAll, stepTypes, tanksFirst, tempTag, withTankOrderLock } from './helpers'
 import { painted } from '../settle'
-import { addDays, addProcess, batchOf, clearTooltips, dayPx, dragBy, dragToLane, Made, openGantt, pNumbers, renumberings, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, batchOf, clearTooltips, dayPx, dragBy, dragToLane, Made, openGantt, pickBrand, pNumbers, renumberings, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D47 §3.5–§3.6 planning batches, their numbers, moving and re-tanking bars,
 // and the flags planning raises: P21–P24, P30–P33, P36–P40, P53, P54, P60,
@@ -31,8 +31,8 @@ async function pickOption(page: Page, select: string, option: string) {
   await page.getByTestId(option).click()
 }
 
-async function planThroughDialog(page: Page, f: { brand: number; template: string; brewOn: string; volume: number; tanks?: (number | null)[]; twoDays?: boolean }) {
-  await pickOption(page, 'plan-brand', `plan-brand-${f.brand}`)
+async function planThroughDialog(page: Page, f: { brand: { id: number; name: string }; template: string; brewOn: string; volume: number; tanks?: (number | null)[]; twoDays?: boolean }) {
+  await pickBrand(page, 'plan-brand', f.brand)
   await page.getByTestId('plan-template').click()
   await page.getByRole('option', { name: f.template, exact: true }).click()
   await page.getByTestId('plan-brew-on').fill(f.brewOn)
@@ -87,7 +87,7 @@ test('P21: Plan batch: ghosted with its P-number; later planned batches renumber
   await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 30) })
   await openGantt(page)
   await addProcess(page, 'plan')
-  await planThroughDialog(page, { brand: brand.id, template: ALE, brewOn: addDays(today(), 1), volume: 20, tanks: [tank.id] })
+  await planThroughDialog(page, { brand, template: ALE, brewOn: addDays(today(), 1), volume: 20, tanks: [tank.id] })
   const batch = await newest(brand.id)
   expect(batch.p_number).toMatch(/^P\d+$/)
   await expect(snack(page)).toContainText(saying`${batch} planned. Batch numbers updated: `)
@@ -124,7 +124,7 @@ test('P22: tap an empty spot → Plan a batch with a transfer left Unassigned: t
   await page.getByTestId('spot-plan').click()
   await expect(page.getByTestId('plan-brew-on')).toHaveValue(addDays(from, 10))
   await expect(page.getByTestId('plan-tank-0')).toContainText(tank.name)
-  await planThroughDialog(page, { brand: brand.id, template: LAGER, brewOn: addDays(from, 10), volume: 20, tanks: [undefined as never, null] })
+  await planThroughDialog(page, { brand, template: LAGER, brewOn: addDays(from, 10), volume: 20, tanks: [undefined as never, null] })
   const batch = await newest(brand.id)
   expect(batch.vessels).toEqual([
     { vessel_index: 0, tank_id: tank.id },
@@ -147,7 +147,7 @@ test('P23, P24: the first planned keeps the lower P-number; a two-day brew', asy
 
   await openGantt(page)
   await addProcess(page, 'plan')
-  await planThroughDialog(page, { brand: brand.id, template: ALE, brewOn: addDays(today(), 4), volume: 15, twoDays: true })
+  await planThroughDialog(page, { brand, template: ALE, brewOn: addDays(today(), 4), volume: 15, twoDays: true })
   const two = await newest(brand.id)
   const first = stepOf(two, 'Brew day - 1 of 2')
   const second = stepOf(two, 'Brew day - 2 of 2')
