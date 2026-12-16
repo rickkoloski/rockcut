@@ -229,7 +229,10 @@ defmodule RockcutApi.Production.TaskLinkTest do
       brew = named(galactic, "Brew day")
 
       batch_write(ctx, galactic, fn ->
-        Steps.complete(brew.id, %{"batch_number" => "44", "done_on" => "2026-11-10"}, ctx.brewer,
+        Steps.complete(
+          brew.id,
+          %{"no_brew_record" => true, "batch_number" => "44", "done_on" => "2026-11-10"},
+          ctx.brewer,
           today: ~D[2026-11-10]
         )
       end)
@@ -413,7 +416,7 @@ defmodule RockcutApi.Production.TaskLinkTest do
 
       {_, token} =
         write(ctx, %{steps: [cip.id]}, fn ->
-          Steps.complete(cip.id, %{}, ctx.brewer, today: ~D[2026-10-21])
+          Steps.complete(cip.id, %{"no_brew_record" => true}, ctx.brewer, today: ~D[2026-10-21])
         end)
 
       # Done today, so it moved to today (P94's rule) and is checked off.

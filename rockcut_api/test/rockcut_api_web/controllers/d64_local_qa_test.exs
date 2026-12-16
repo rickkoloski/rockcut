@@ -82,6 +82,7 @@ defmodule RockcutApiWeb.D64LocalQaTest do
     brew = named(batch, "Brew day")
 
     call(c.brewer, :post, "/api/production/steps/#{brew.id}/complete", %{
+      "no_brew_record" => true,
       done_on: iso(-8),
       batch_number: number
     })
@@ -107,7 +108,9 @@ defmodule RockcutApiWeb.D64LocalQaTest do
         user || c.brewer,
         :post,
         "/api/production/steps/#{step.id}/complete",
-        %{done_on: iso(0)} |> Map.merge(asked(c, params)) |> Map.merge(params)
+        %{"no_brew_record" => true, done_on: iso(0)}
+        |> Map.merge(asked(c, params))
+        |> Map.merge(params)
       )
 
   # What a has-yeast answer carries (lead decisions 7, gap 19): the brink's record now.
@@ -1047,6 +1050,7 @@ defmodule RockcutApiWeb.D64LocalQaTest do
 
       {200, %{"data" => %{"preview" => %{"needs_yeast" => true, "yeast" => yeast}}}} =
         req(c.brewer, :post, "/api/production/steps/#{step.id}/complete", %{
+          "no_brew_record" => true,
           done_on: iso(0),
           preview: true
         })

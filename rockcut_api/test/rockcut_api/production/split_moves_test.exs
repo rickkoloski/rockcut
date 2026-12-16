@@ -68,7 +68,11 @@ defmodule RockcutApi.Production.SplitMovesTest do
       assert {:ok, _} = Batches.shift(reload(ctx.p2), 20)
 
       brew = named(ctx.batch, "Brew day")
-      {:ok, _} = Steps.complete(brew.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
+
+      {:ok, _} =
+        Steps.complete(brew.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+          today: @brew
+        )
 
       assert {:error, :before_split} = Batches.shift(reload(ctx.p2), -20, preview: true)
       assert {:error, :before_split} = Batches.shift(reload(ctx.p2), -20)
@@ -219,8 +223,15 @@ defmodule RockcutApi.Production.SplitMovesTest do
       split = split_step(ctx)
 
       refusal = {:error, {:before_brew_day, :check_off}}
-      assert refusal == Steps.complete(split.id, %{}, ctx.brewer, today: today)
-      assert refusal == Steps.complete(split.id, %{}, ctx.brewer, today: today, preview: true)
+
+      assert refusal ==
+               Steps.complete(split.id, %{"no_brew_record" => true}, ctx.brewer, today: today)
+
+      assert refusal ==
+               Steps.complete(split.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: today,
+                 preview: true
+               )
 
       assert reload(ctx.batch).status == "planned"
       assert Batches.p_numbers()[ctx.batch.id]
@@ -235,7 +246,9 @@ defmodule RockcutApi.Production.SplitMovesTest do
       package = named(ctx.p1, "Package")
 
       assert {:error, {:before_brew_day, :check_off}} =
-               Steps.complete(package.id, %{}, ctx.brewer, today: ~D[2026-11-22])
+               Steps.complete(package.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: ~D[2026-11-22]
+               )
 
       assert reload(ctx.p1).status == "planned"
     end
@@ -248,7 +261,10 @@ defmodule RockcutApi.Production.SplitMovesTest do
 
       for s <- [transfer, package] do
         assert {:error, {:before_brew_day, :check_off}} =
-                 Steps.complete(s.id, %{"done_on" => Date.to_iso8601(@today)}, ctx.brewer,
+                 Steps.complete(
+                   s.id,
+                   %{"no_brew_record" => true, "done_on" => Date.to_iso8601(@today)},
+                   ctx.brewer,
                    today: @today,
                    preview: true
                  )
@@ -256,7 +272,11 @@ defmodule RockcutApi.Production.SplitMovesTest do
         assert {:error, {:before_brew_day, :check_off}} =
                  Steps.complete(
                    s.id,
-                   %{"done_on" => Date.to_iso8601(@today), "answer" => "move_only"},
+                   %{
+                     "no_brew_record" => true,
+                     "done_on" => Date.to_iso8601(@today),
+                     "answer" => "move_only"
+                   },
                    ctx.brewer,
                    today: @today
                  )
@@ -268,7 +288,10 @@ defmodule RockcutApi.Production.SplitMovesTest do
         Enum.find(steps_of(lager), &(Steps.behavior(&1) not in ~w(brew transfer package split)))
 
       assert {:error, {:brew_first, _}} =
-               Steps.complete(other.id, %{"answer" => "move_only"}, ctx.brewer,
+               Steps.complete(
+                 other.id,
+                 %{"no_brew_record" => true, "answer" => "move_only"},
+                 ctx.brewer,
                  today: other.due_on
                )
 
@@ -280,9 +303,15 @@ defmodule RockcutApi.Production.SplitMovesTest do
       brew = named(ctx.batch, "Brew day")
 
       {:ok, _} =
-        Steps.complete(brew.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
+        Steps.complete(brew.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+          today: @brew
+        )
 
-      assert {:ok, _} = Steps.complete(split_step(ctx).id, %{}, ctx.brewer, today: today)
+      assert {:ok, _} =
+               Steps.complete(split_step(ctx).id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: today
+               )
+
       assert reload(ctx.batch).status == "completed"
       assert reload(ctx.p1).status == "fermenting"
 
@@ -317,12 +346,20 @@ defmodule RockcutApi.Production.SplitMovesTest do
   describe "Z1: a split part can't get ahead of its parent's Split" do
     defp brew_day!(ctx) do
       brew = named(ctx.batch, "Brew day")
-      {:ok, _} = Steps.complete(brew.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
+
+      {:ok, _} =
+        Steps.complete(brew.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+          today: @brew
+        )
+
       brew
     end
 
     defp check!(step, ctx, today),
-      do: Steps.complete(step.id, %{"answer" => "move_only"}, ctx.brewer, today: today)
+      do:
+        Steps.complete(step.id, %{"no_brew_record" => true, "answer" => "move_only"}, ctx.brewer,
+          today: today
+        )
 
     test "a part's Package waits for the Split, on either part (QA's route 2)", ctx do
       brew_day!(ctx)
@@ -333,7 +370,10 @@ defmodule RockcutApi.Production.SplitMovesTest do
         package = named(part, "Package")
 
         assert refusal ==
-                 Steps.complete(package.id, %{}, ctx.brewer, today: ~D[2026-11-22], preview: true)
+                 Steps.complete(package.id, %{"no_brew_record" => true}, ctx.brewer,
+                   today: ~D[2026-11-22],
+                   preview: true
+                 )
 
         assert refusal == check!(package, ctx, ~D[2026-11-22])
         assert is_nil(named(part, "Package").done_on)
@@ -351,7 +391,10 @@ defmodule RockcutApi.Production.SplitMovesTest do
       package = named(ctx.p2, "Package")
 
       assert {:error, {:before_brew_day, :check_off}} =
-               Steps.complete(package.id, %{}, ctx.brewer, today: ~D[2026-11-22], preview: true)
+               Steps.complete(package.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: ~D[2026-11-22],
+                 preview: true
+               )
     end
 
     test "the Split stays done while a part's exit is (QA's route 1)", ctx do
@@ -405,7 +448,10 @@ defmodule RockcutApi.Production.SplitMovesTest do
       lager_brew = named(lager, "Brew day")
 
       {:ok, _} =
-        Steps.complete(lager_brew.id, %{"batch_number" => "41"}, ctx.brewer,
+        Steps.complete(
+          lager_brew.id,
+          %{"no_brew_record" => true, "batch_number" => "41"},
+          ctx.brewer,
           today: lager_brew.due_on
         )
 
@@ -439,7 +485,11 @@ defmodule RockcutApi.Production.SplitMovesTest do
     # Brew day done; part 2 gets a Transfer on Nov 18 into FV8.
     setup ctx do
       brew = named(ctx.batch, "Brew day")
-      {:ok, _} = Steps.complete(brew.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
+
+      {:ok, _} =
+        Steps.complete(brew.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+          today: @brew
+        )
 
       {:ok, _} =
         RockcutApi.Production.BatchChanges.add_transfer(reload(ctx.p2), %{
@@ -453,7 +503,10 @@ defmodule RockcutApi.Production.SplitMovesTest do
     defp tracked(ctx, fun), do: Undo.track(ctx.brewer, %{batches: [ctx.batch.id]}, fun)
 
     defp check(step, user, today),
-      do: Steps.complete(step.id, %{"answer" => "move_only"}, user, today: today)
+      do:
+        Steps.complete(step.id, %{"no_brew_record" => true, "answer" => "move_only"}, user,
+          today: today
+        )
 
     defp transfer(ctx), do: named(ctx.p2, "Transfer")
 
@@ -529,7 +582,10 @@ defmodule RockcutApi.Production.SplitMovesTest do
 
       {:ok, {_, brew_token}} =
         track.(fn ->
-          Steps.complete(lager_brew.id, %{"batch_number" => "41"}, ctx.brewer,
+          Steps.complete(
+            lager_brew.id,
+            %{"no_brew_record" => true, "batch_number" => "41"},
+            ctx.brewer,
             today: lager_brew.due_on
           )
         end)
@@ -618,7 +674,10 @@ defmodule RockcutApi.Production.SplitMovesTest do
     test "brew day's Undo in a split family after the Split: exit_done", ctx do
       {:ok, {_, token}} =
         tracked(ctx, fn ->
-          Steps.complete(named(ctx.batch, "Brew day").id, %{"batch_number" => "40"}, ctx.brewer,
+          Steps.complete(
+            named(ctx.batch, "Brew day").id,
+            %{"no_brew_record" => true, "batch_number" => "40"},
+            ctx.brewer,
             today: @brew
           )
         end)
@@ -659,7 +718,10 @@ defmodule RockcutApi.Production.SplitMovesTest do
 
       {:ok, {_, token}} =
         tracked(ctx, fn ->
-          Steps.complete(split_step(ctx).id, %{"answer" => "move_all"}, ctx.brewer,
+          Steps.complete(
+            split_step(ctx).id,
+            %{"no_brew_record" => true, "answer" => "move_all"},
+            ctx.brewer,
             today: ~D[2026-11-16]
           )
         end)
@@ -690,7 +752,10 @@ defmodule RockcutApi.Production.SplitMovesTest do
       # The Split 2 days early (the parts move with it), as the owner.
       {:ok, {_, token}} =
         tracked(ctx, fn ->
-          Steps.complete(split_step(ctx).id, %{"answer" => "move_all"}, ctx.brewer,
+          Steps.complete(
+            split_step(ctx).id,
+            %{"no_brew_record" => true, "answer" => "move_all"},
+            ctx.brewer,
             today: ~D[2026-11-11]
           )
         end)
@@ -701,7 +766,10 @@ defmodule RockcutApi.Production.SplitMovesTest do
       package = full_package(ctx)
 
       assert {:ok, _} =
-               Steps.complete(package.id, %{"answer" => "move_all"}, ctx.brewer,
+               Steps.complete(
+                 package.id,
+                 %{"no_brew_record" => true, "answer" => "move_all"},
+                 ctx.brewer,
                  today: Date.add(package.due_on, -8)
                )
 
@@ -727,7 +795,7 @@ defmodule RockcutApi.Production.SplitMovesTest do
 
       # FDH done 2 days late; its Set temp moved with it, then by hand.
       {:ok, _} =
-        Steps.complete(fdh.id, %{"answer" => "move_all"}, ctx.brewer,
+        Steps.complete(fdh.id, %{"no_brew_record" => true, "answer" => "move_all"}, ctx.brewer,
           today: Date.add(fdh.due_on, 2)
         )
 
@@ -739,7 +807,9 @@ defmodule RockcutApi.Production.SplitMovesTest do
       assert named(ctx.batch, "Set temp - 58°").due_on == Date.add(ramp.due_on, 3)
 
       # Done on its day: nothing recorded, nothing moves on Mark not done.
-      {:ok, _} = Steps.complete(fdh.id, %{}, ctx.brewer, today: fdh.due_on)
+      {:ok, _} =
+        Steps.complete(fdh.id, %{"no_brew_record" => true}, ctx.brewer, today: fdh.due_on)
+
       assert is_nil(named(ctx.batch, "FDH").checkoff_move)
       assert {:ok, _} = Steps.uncomplete(fdh.id)
       assert named(ctx.batch, "FDH").due_on == fdh.due_on
@@ -766,14 +836,23 @@ defmodule RockcutApi.Production.SplitMovesTest do
   describe "AA2: exit_done names the part" do
     test "a part's done exit is named with the part; the parent's own isn't", ctx do
       brew = named(ctx.batch, "Brew day")
-      {:ok, _} = Steps.complete(brew.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
+
+      {:ok, _} =
+        Steps.complete(brew.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+          today: @brew
+        )
 
       # AA1's state, written directly: a part's Package done, the Split not.
       package = done!(named(ctx.p2, "Package"))
       assert {:error, {:exit_done, "Galactic #40.2: Package"}} = Steps.uncomplete(brew.id)
 
       package |> Ecto.Changeset.change(done_on: nil) |> Repo.update!()
-      assert {:ok, _} = Steps.complete(split_step(ctx).id, %{}, ctx.brewer, today: ~D[2026-11-13])
+
+      assert {:ok, _} =
+               Steps.complete(split_step(ctx).id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: ~D[2026-11-13]
+               )
+
       assert {:error, {:exit_done, "Split - Transfer"}} = Steps.uncomplete(brew.id)
     end
   end

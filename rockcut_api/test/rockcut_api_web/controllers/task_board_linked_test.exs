@@ -47,6 +47,7 @@ defmodule RockcutApiWeb.TaskBoardLinkedTest do
     brew = named(batch, "Brew day")
 
     call(ctx.p["brewer1"], :post, "/api/production/steps/#{brew.id}/complete", %{
+      "no_brew_record" => true,
       done_on: iso(-offset),
       batch_number: "42"
     })
@@ -213,14 +214,22 @@ defmodule RockcutApiWeb.TaskBoardLinkedTest do
       b1 = ctx.p["brewer1"]
 
       assert %{"data" => %{"preview" => %{"needs_batch_number" => true}}} =
-               call(b1, :post, task_url(task, "/complete"), %{preview: true})
+               call(b1, :post, task_url(task, "/complete"), %{
+                 "no_brew_record" => true,
+                 preview: true
+               })
                |> json_response(200)
 
       assert %{"error" => "batch_number_required"} =
-               call(b1, :post, task_url(task, "/complete"), %{}) |> json_response(422)
+               call(b1, :post, task_url(task, "/complete"), %{"no_brew_record" => true})
+               |> json_response(422)
 
       body =
-        call(b1, :post, task_url(task, "/complete"), %{batch_number: "44"}) |> json_response(200)
+        call(b1, :post, task_url(task, "/complete"), %{
+          "no_brew_record" => true,
+          batch_number: "44"
+        })
+        |> json_response(200)
 
       assert body["data"]["done"]
       assert body["data"]["title"] == "FV4 · Galactic #44 · Brew day"
@@ -235,10 +244,15 @@ defmodule RockcutApiWeb.TaskBoardLinkedTest do
       b1 = ctx.p["brewer1"]
 
       assert %{"error" => "answer_required"} =
-               call(b1, :post, task_url(task, "/complete"), %{}) |> json_response(422)
+               call(b1, :post, task_url(task, "/complete"), %{"no_brew_record" => true})
+               |> json_response(422)
 
       body =
-        call(b1, :post, task_url(task, "/complete"), %{answer: "move_only"}) |> json_response(200)
+        call(b1, :post, task_url(task, "/complete"), %{
+          "no_brew_record" => true,
+          answer: "move_only"
+        })
+        |> json_response(200)
 
       assert %{"done" => true, "due_on" => due, "completed_on" => due} = body["data"]
       assert due == iso(0)
@@ -361,7 +375,7 @@ defmodule RockcutApiWeb.TaskBoardLinkedTest do
         {:delete, task_url(task), %{}},
         {:post, task_url(task, "/move"), %{due_on: iso(10), answer: "move_all"}},
         {:post, task_url(task, "/move"), %{due_on: iso(9)}},
-        {:post, task_url(task, "/complete"), %{}},
+        {:post, task_url(task, "/complete"), %{"no_brew_record" => true}},
         {:post, task_url(task, "/uncomplete"), %{}}
       ]
 
@@ -421,6 +435,7 @@ defmodule RockcutApiWeb.TaskBoardLinkedTest do
       brew = named(batch, "Brew day")
 
       call_device(token, :post, task_url(task_of(brew), "/complete"), %{
+        "no_brew_record" => true,
         done_on: iso(-8),
         batch_number: "51",
         staff_code: "1111"
@@ -428,6 +443,7 @@ defmodule RockcutApiWeb.TaskBoardLinkedTest do
       |> json_response(200)
 
       call_device(token, :post, task_url(task, "/complete"), %{
+        "no_brew_record" => true,
         done_on: iso(-1),
         staff_code: "1111"
       })
@@ -458,6 +474,7 @@ defmodule RockcutApiWeb.TaskBoardLinkedTest do
 
       assert %{"error" => "batch_number_required"} =
                call_device(token, :post, task_url(task_of(brew), "/complete"), %{
+                 "no_brew_record" => true,
                  staff_code: "2222"
                })
                |> json_response(422)
@@ -465,6 +482,7 @@ defmodule RockcutApiWeb.TaskBoardLinkedTest do
       assert step(brew).done_on == nil
 
       call_device(token, :post, task_url(task_of(brew), "/complete"), %{
+        "no_brew_record" => true,
         batch_number: "61",
         staff_code: "2222"
       })

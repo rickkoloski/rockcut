@@ -255,7 +255,11 @@ defmodule RockcutApi.Production.PreBrewTest do
     test "with nothing following there's no prompt; a finished one stays put", ctx do
       batch = plan(ctx)
       yeast = named(batch, "Order yeast")
-      assert {:ok, _} = Steps.complete(yeast.id, %{}, ctx.brewer, today: yeast.due_on)
+
+      assert {:ok, _} =
+               Steps.complete(yeast.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: yeast.due_on
+               )
 
       # Brew day and everything after it: nothing left to follow.
       ids = for s <- steps_of(batch), Date.compare(s.due_on, @brew) != :lt, do: s.id
@@ -288,7 +292,11 @@ defmodule RockcutApi.Production.PreBrewTest do
     test "the whole-batch drag moves the unfinished ones; a finished one stays", ctx do
       batch = plan(ctx)
       yeast = named(batch, "Order yeast")
-      assert {:ok, _} = Steps.complete(yeast.id, %{}, ctx.brewer, today: yeast.due_on)
+
+      assert {:ok, _} =
+               Steps.complete(yeast.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: yeast.due_on
+               )
 
       assert {:ok, %{moved: 7, kept: 1}} = Batches.shift(reload(batch), 3)
       assert due(batch, "Brew day") == ~D[2026-12-05]
@@ -302,7 +310,10 @@ defmodule RockcutApi.Production.PreBrewTest do
       brew = named(batch, "Brew day")
 
       assert {:ok, {:preview, %{move: move}}} =
-               Steps.complete(brew.id, %{"done_on" => "2026-12-04"}, ctx.brewer,
+               Steps.complete(
+                 brew.id,
+                 %{"no_brew_record" => true, "done_on" => "2026-12-04"},
+                 ctx.brewer,
                  preview: true,
                  today: ~D[2026-12-10]
                )
@@ -312,7 +323,12 @@ defmodule RockcutApi.Production.PreBrewTest do
       assert {:ok, _} =
                Steps.complete(
                  brew.id,
-                 %{"done_on" => "2026-12-04", "answer" => "move_only", "batch_number" => "40"},
+                 %{
+                   "no_brew_record" => true,
+                   "done_on" => "2026-12-04",
+                   "answer" => "move_only",
+                   "batch_number" => "40"
+                 },
                  ctx.brewer,
                  today: ~D[2026-12-10]
                )
@@ -394,7 +410,12 @@ defmodule RockcutApi.Production.PreBrewTest do
     defp yeast_done(ctx) do
       batch = plan(ctx)
       yeast = named(batch, "Order yeast")
-      assert {:ok, _} = Steps.complete(yeast.id, %{}, ctx.brewer, today: yeast.due_on)
+
+      assert {:ok, _} =
+               Steps.complete(yeast.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: yeast.due_on
+               )
+
       batch
     end
 
@@ -440,7 +461,10 @@ defmodule RockcutApi.Production.PreBrewTest do
       brew = named(batch, "Brew day")
 
       assert {:error, @refused} =
-               Steps.complete(brew.id, %{"done_on" => "2026-11-27"}, ctx.brewer,
+               Steps.complete(
+                 brew.id,
+                 %{"no_brew_record" => true, "done_on" => "2026-11-27"},
+                 ctx.brewer,
                  preview: true,
                  today: ~D[2026-11-28]
                )
@@ -448,7 +472,12 @@ defmodule RockcutApi.Production.PreBrewTest do
       assert {:error, @refused} =
                Steps.complete(
                  brew.id,
-                 %{"done_on" => "2026-11-27", "answer" => "move_only", "batch_number" => "40"},
+                 %{
+                   "no_brew_record" => true,
+                   "done_on" => "2026-11-27",
+                   "answer" => "move_only",
+                   "batch_number" => "40"
+                 },
                  ctx.brewer,
                  today: ~D[2026-11-28]
                )
@@ -456,7 +485,10 @@ defmodule RockcutApi.Production.PreBrewTest do
       assert named(batch, "Brew day").done_on == nil
 
       assert {:ok, {:preview, _}} =
-               Steps.complete(brew.id, %{"done_on" => "2026-11-28"}, ctx.brewer,
+               Steps.complete(
+                 brew.id,
+                 %{"no_brew_record" => true, "done_on" => "2026-11-28"},
+                 ctx.brewer,
                  preview: true,
                  today: ~D[2026-11-28]
                )
@@ -464,7 +496,12 @@ defmodule RockcutApi.Production.PreBrewTest do
       assert {:ok, _} =
                Steps.complete(
                  brew.id,
-                 %{"done_on" => "2026-11-28", "answer" => "move_only", "batch_number" => "40"},
+                 %{
+                   "no_brew_record" => true,
+                   "done_on" => "2026-11-28",
+                   "answer" => "move_only",
+                   "batch_number" => "40"
+                 },
                  ctx.brewer,
                  today: ~D[2026-11-28]
                )
@@ -484,7 +521,7 @@ defmodule RockcutApi.Production.PreBrewTest do
         batch = plan!(brand!(brand), ctx.template, @brew, %{"tank_ids" => [tank!(tank).id]})
         brew = named(batch, "Brew day")
         late = ~D[2026-12-09]
-        attrs = %{"done_on" => "2026-12-09", "answer" => "move_all"}
+        attrs = %{"no_brew_record" => true, "done_on" => "2026-12-09", "answer" => "move_all"}
 
         for tick <- ticks do
           case tick do
@@ -593,7 +630,7 @@ defmodule RockcutApi.Production.PreBrewTest do
       fdh = named(batch, "FDH")
 
       assert {:error, {:brew_first, "FDH"}} =
-               Steps.complete(fdh.id, %{}, ctx.brewer, today: fdh.due_on)
+               Steps.complete(fdh.id, %{"no_brew_record" => true}, ctx.brewer, today: fdh.due_on)
     end
 
     test "the migration's backfill", ctx do
@@ -624,7 +661,12 @@ defmodule RockcutApi.Production.PreBrewTest do
       {:ok, _} =
         Steps.complete(
           water.id,
-          %{"result" => "fail", "fail_action" => "retest", "retest_days" => 1},
+          %{
+            "no_brew_record" => true,
+            "result" => "fail",
+            "fail_action" => "retest",
+            "retest_days" => 1
+          },
           ctx.brewer,
           today: water.due_on
         )
@@ -703,7 +745,12 @@ defmodule RockcutApi.Production.PreBrewTest do
     test "Change template keeps a kept step's flag", ctx do
       batch = plan(ctx)
       yeast = named(batch, "Order yeast")
-      assert {:ok, _} = Steps.complete(yeast.id, %{}, ctx.brewer, today: yeast.due_on)
+
+      assert {:ok, _} =
+               Steps.complete(yeast.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: yeast.due_on
+               )
+
       other = ale_template!("Other ale")
       other = add!(other, "Order yeast", -2, [])
       assert {:ok, _} = BatchChanges.change_template(reload(batch), other.id)
@@ -721,7 +768,10 @@ defmodule RockcutApi.Production.PreBrewTest do
 
       for preview <- [true, false] do
         assert {:error, {:brew_first, "FDH"}} =
-                 Steps.complete(fdh.id, %{"answer" => "move_only"}, ctx.brewer,
+                 Steps.complete(
+                   fdh.id,
+                   %{"no_brew_record" => true, "answer" => "move_only"},
+                   ctx.brewer,
                    preview: preview,
                    today: ~D[2026-11-28]
                  )
@@ -731,14 +781,24 @@ defmodule RockcutApi.Production.PreBrewTest do
 
       # Once brewed, it works.
       brew = named(batch, "Brew day")
-      {:ok, _} = Steps.complete(brew.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
-      assert {:ok, _} = Steps.complete(fdh.id, %{}, ctx.brewer, today: fdh.due_on)
+
+      {:ok, _} =
+        Steps.complete(brew.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+          today: @brew
+        )
+
+      assert {:ok, _} =
+               Steps.complete(fdh.id, %{"no_brew_record" => true}, ctx.brewer, today: fdh.due_on)
     end
 
     test "pre-brew steps are exempt; a pencilled batch still says schedule first", ctx do
       batch = plan(ctx)
       grain = named(batch, "Prepare grain")
-      assert {:ok, _} = Steps.complete(grain.id, %{}, ctx.brewer, today: grain.due_on)
+
+      assert {:ok, _} =
+               Steps.complete(grain.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: grain.due_on
+               )
 
       pencilled =
         plan!(brand!("Altruism"), ctx.template, @brew, %{
@@ -749,7 +809,7 @@ defmodule RockcutApi.Production.PreBrewTest do
       fdh = named(pencilled, "FDH")
 
       assert {:error, :schedule_first} =
-               Steps.complete(fdh.id, %{}, ctx.brewer, today: fdh.due_on)
+               Steps.complete(fdh.id, %{"no_brew_record" => true}, ctx.brewer, today: fdh.due_on)
     end
 
     test "a standalone CIP isn't held by any brew day", ctx do
@@ -760,15 +820,24 @@ defmodule RockcutApi.Production.PreBrewTest do
           ~D[2026-11-20]
         )
 
-      assert {:ok, _} = Steps.complete(cip.id, %{}, ctx.brewer, today: ~D[2026-11-20])
+      assert {:ok, _} =
+               Steps.complete(cip.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: ~D[2026-11-20]
+               )
     end
 
     test "Undo doesn't bring back a step done before brew day", ctx do
       batch = plan(ctx)
       brew = named(batch, "Brew day")
       fdh = named(batch, "FDH")
-      {:ok, _} = Steps.complete(brew.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
-      {:ok, _} = Steps.complete(fdh.id, %{}, ctx.brewer, today: fdh.due_on)
+
+      {:ok, _} =
+        Steps.complete(brew.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+          today: @brew
+        )
+
+      {:ok, _} =
+        Steps.complete(fdh.id, %{"no_brew_record" => true}, ctx.brewer, today: fdh.due_on)
 
       # FDH marked not done (Undo-able), then brew day marked not done.
       {:ok, {_, token}} =
@@ -785,12 +854,22 @@ defmodule RockcutApi.Production.PreBrewTest do
       batch = plan(ctx)
       brew = named(batch, "Brew day")
       grain = named(batch, "Prepare grain")
-      {:ok, _} = Steps.complete(grain.id, %{}, ctx.brewer, today: grain.due_on)
-      {:ok, _} = Steps.complete(brew.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
+
+      {:ok, _} =
+        Steps.complete(grain.id, %{"no_brew_record" => true}, ctx.brewer, today: grain.due_on)
+
+      {:ok, _} =
+        Steps.complete(brew.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+          today: @brew
+        )
 
       for name <- ["Set temp - 58°", "FDH"] do
         s = named(batch, name)
-        {:ok, _} = Steps.complete(s.id, %{"answer" => "move_only"}, ctx.brewer, today: s.due_on)
+
+        {:ok, _} =
+          Steps.complete(s.id, %{"no_brew_record" => true, "answer" => "move_only"}, ctx.brewer,
+            today: s.due_on
+          )
       end
 
       assert {:error, {:done_after_brew, "FDH"}} = Steps.uncomplete(brew.id)
@@ -814,11 +893,15 @@ defmodule RockcutApi.Production.PreBrewTest do
 
       {:ok, {_, token}} =
         Undo.track(ctx.brewer, Undo.step_scope([brew.id]), fn ->
-          Steps.complete(brew.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
+          Steps.complete(brew.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+            today: @brew
+          )
         end)
 
       fdh = named(batch, "FDH")
-      {:ok, _} = Steps.complete(fdh.id, %{}, ctx.brewer, today: fdh.due_on)
+
+      {:ok, _} =
+        Steps.complete(fdh.id, %{"no_brew_record" => true}, ctx.brewer, today: fdh.due_on)
 
       assert {:error, :undo_stale} = Undo.undo(ctx.brewer, token)
       assert named(batch, "Brew day").done_on == @brew
@@ -837,7 +920,9 @@ defmodule RockcutApi.Production.PreBrewTest do
 
       {:ok, {_, token}} =
         Undo.track(ctx.brewer, Undo.step_scope([brew.id]), fn ->
-          Steps.complete(brew.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
+          Steps.complete(brew.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+            today: @brew
+          )
         end)
 
       assert {:ok, _} = Undo.undo(ctx.brewer, token)
@@ -856,10 +941,20 @@ defmodule RockcutApi.Production.PreBrewTest do
       assert {:ok, _} = Steps.move([two.id], 11, answer: "move_only")
 
       assert {:error, {:brew_first, "Set temp - 58°"}} =
-               Steps.complete(set_temp.id, %{}, ctx.brewer, today: ~D[2026-12-12])
+               Steps.complete(set_temp.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: ~D[2026-12-12]
+               )
 
-      {:ok, _} = Steps.complete(one.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
-      assert {:ok, _} = Steps.complete(set_temp.id, %{}, ctx.brewer, today: ~D[2026-12-12])
+      {:ok, _} =
+        Steps.complete(one.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+          today: @brew
+        )
+
+      assert {:ok, _} =
+               Steps.complete(set_temp.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: ~D[2026-12-12]
+               )
+
       assert {:ok, _} = Steps.move([two.id], 2, answer: "move_only")
       assert %{due_on: ~D[2026-12-16], done_on: nil} = named(batch, "Brew day - 2 of 2")
       assert named(batch, "Set temp - 58°").done_on == ~D[2026-12-12]
@@ -879,7 +974,12 @@ defmodule RockcutApi.Production.PreBrewTest do
         s = named(batch, name)
 
         assert {:ok, _} =
-                 Steps.complete(s.id, %{"done_on" => "2026-12-09"}, ctx.brewer, today: late)
+                 Steps.complete(
+                   s.id,
+                   %{"no_brew_record" => true, "done_on" => "2026-12-09"},
+                   ctx.brewer,
+                   today: late
+                 )
       end
 
       brew = named(batch, "Brew day")
@@ -887,7 +987,12 @@ defmodule RockcutApi.Production.PreBrewTest do
       assert {:ok, _} =
                Steps.complete(
                  brew.id,
-                 %{"done_on" => "2026-12-09", "answer" => "move_all", "batch_number" => "44"},
+                 %{
+                   "no_brew_record" => true,
+                   "done_on" => "2026-12-09",
+                   "answer" => "move_all",
+                   "batch_number" => "44"
+                 },
                  ctx.brewer,
                  today: late
                )
@@ -909,9 +1014,16 @@ defmodule RockcutApi.Production.PreBrewTest do
       grain = named(batch, "Prepare grain")
 
       assert {:ok, {:preview, %{needs_batch_number: false, move: nil}}} =
-               Steps.complete(grain.id, %{}, ctx.brewer, preview: true, today: grain.due_on)
+               Steps.complete(grain.id, %{"no_brew_record" => true}, ctx.brewer,
+                 preview: true,
+                 today: grain.due_on
+               )
 
-      assert {:ok, _} = Steps.complete(grain.id, %{}, ctx.brewer, today: grain.due_on)
+      assert {:ok, _} =
+               Steps.complete(grain.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: grain.due_on
+               )
+
       assert %{status: "planned", batch_number: nil} = reload(batch)
       assert named(batch, "Prepare grain").done_on == ~D[2026-12-01]
     end
@@ -921,7 +1033,9 @@ defmodule RockcutApi.Production.PreBrewTest do
       grain = named(batch, "Prepare grain")
 
       assert {:error, :schedule_first} =
-               Steps.complete(grain.id, %{}, ctx.brewer, today: grain.due_on)
+               Steps.complete(grain.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: grain.due_on
+               )
     end
 
     test "on brew day or after: stays on its planned day, nothing moves, no prompt", ctx do
@@ -932,13 +1046,19 @@ defmodule RockcutApi.Production.PreBrewTest do
         grain = named(b, "Prepare grain")
 
         assert {:ok, {:preview, %{move: nil}}} =
-                 Steps.complete(grain.id, %{"done_on" => done_on}, ctx.brewer,
+                 Steps.complete(
+                   grain.id,
+                   %{"no_brew_record" => true, "done_on" => done_on},
+                   ctx.brewer,
                    preview: true,
                    today: ~D[2026-12-10]
                  )
 
         assert {:ok, _} =
-                 Steps.complete(grain.id, %{"done_on" => done_on}, ctx.brewer,
+                 Steps.complete(
+                   grain.id,
+                   %{"no_brew_record" => true, "done_on" => done_on},
+                   ctx.brewer,
                    today: ~D[2026-12-10]
                  )
 
@@ -960,7 +1080,10 @@ defmodule RockcutApi.Production.PreBrewTest do
       grain = named(batch, "Prepare grain")
 
       assert {:ok, _} =
-               Steps.complete(grain.id, %{"done_on" => "2026-11-30"}, ctx.brewer,
+               Steps.complete(
+                 grain.id,
+                 %{"no_brew_record" => true, "done_on" => "2026-11-30"},
+                 ctx.brewer,
                  today: ~D[2026-12-10]
                )
 
@@ -970,14 +1093,17 @@ defmodule RockcutApi.Production.PreBrewTest do
       grain = named(linked, "Prepare grain")
 
       assert {:error, {:answer_required, _}} =
-               Steps.complete(grain.id, %{"done_on" => "2026-11-30"}, ctx.brewer,
+               Steps.complete(
+                 grain.id,
+                 %{"no_brew_record" => true, "done_on" => "2026-11-30"},
+                 ctx.brewer,
                  today: ~D[2026-12-10]
                )
 
       assert {:ok, _} =
                Steps.complete(
                  grain.id,
-                 %{"done_on" => "2026-11-30", "answer" => "move_only"},
+                 %{"no_brew_record" => true, "done_on" => "2026-11-30", "answer" => "move_only"},
                  ctx.brewer,
                  today: ~D[2026-12-10]
                )
@@ -1034,7 +1160,9 @@ defmodule RockcutApi.Production.PreBrewTest do
 
   describe "Change template keeps a finished pre-brew step (decision 12)" do
     defp done_on_day!(ctx, step),
-      do: {:ok, _} = Steps.complete(step.id, %{}, ctx.brewer, today: step.due_on)
+      do:
+        {:ok, _} =
+          Steps.complete(step.id, %{"no_brew_record" => true}, ctx.brewer, today: step.due_on)
 
     test "the new template's step of its type: it takes its place, entry and links", ctx do
       batch = plan(ctx)
@@ -1188,13 +1316,21 @@ defmodule RockcutApi.Production.PreBrewTest do
                Steps.complete(set_temp.id, attrs, ctx.brewer, today: ~D[2026-12-10])
 
       brew = named(batch, "Brew day")
-      {:ok, _} = Steps.complete(brew.id, %{"batch_number" => "40"}, ctx.brewer, today: @brew)
+
+      {:ok, _} =
+        Steps.complete(brew.id, %{"no_brew_record" => true, "batch_number" => "40"}, ctx.brewer,
+          today: @brew
+        )
 
       for preview <- [true, false] do
         assert {:error, {:not_before_brew, "Set temp"}} =
                  Steps.complete(
                    set_temp.id,
-                   %{"done_on" => "2026-12-01", "answer" => "move_only"},
+                   %{
+                     "no_brew_record" => true,
+                     "done_on" => "2026-12-01",
+                     "answer" => "move_only"
+                   },
                    ctx.brewer,
                    preview: preview,
                    today: ~D[2026-12-10]

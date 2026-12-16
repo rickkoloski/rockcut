@@ -1081,16 +1081,18 @@ defmodule RockcutApi.Production.BrewDay do
 
   @doc """
   Whether the brew-day step of `batch` needs the "No brew record" approval:
-  the batch has turns (a recipe), none has started, and no Brew day of it
-  was approved already. A batch with no turns (no recipe) has nothing to
-  record and checks off as before.
+  no turn of the batch has started (a batch with no recipe has none), and no
+  Brew day of it was approved already. A split's part: never (it brews with
+  its parent).
   """
   def needs_no_record?(%Batch{split_parent_id: p}) when not is_nil(p), do: false
 
   def needs_no_record?(%Batch{id: id}) do
+    # L4 (Matt, LEAD 2): every batch, recipe or not; one with no turn rows
+    # (no recipe) has started none.
     statuses = Repo.all(from(t in BrewTurn, where: t.batch_id == ^id, select: t.status))
 
-    statuses != [] and Enum.all?(statuses, &(&1 == "not_started")) and
+    Enum.all?(statuses, &(&1 == "not_started")) and
       not Repo.exists?(from(s in Step, where: s.batch_id == ^id and s.no_brew_record == true))
   end
 
