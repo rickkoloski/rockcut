@@ -875,14 +875,15 @@ defmodule RockcutApi.Production.BatchCopy do
       fn ->
         batch = Repo.get(Batch, batch.id) || Repo.rollback(:not_found)
         turns = batch.turns || 0
-        n = to_int(n) || turns
+        n = to_int(n) || last_finished(batch.id) || turns
 
         unless n >= 1 and n <= turns,
           do: invalid!("Pick a turn from 1 to #{max(turns, 1)}.")
 
         turn = Repo.get_by(BrewTurn, batch_id: batch.id, turn_number: n)
-        # Stop 2: used lines where checked (the check's amount and lot), planned elsewhere.
-        read = lines_for_turn(batch, n)
+        # D66 §4.2: used amounts where the line was checked on that turn, planned elsewhere.
+        read = turn && used_lines(lines_for_turn(batch, n), turn)
+        read = read || lines_for_turn(batch, n)
         source = read.version_id && Repo.get(Version, read.version_id)
         unless source, do: invalid!("Turn #{n} has no recipe to make a draft from.")
 
@@ -930,6 +931,53 @@ defmodule RockcutApi.Production.BatchCopy do
       end,
       mode: :immediate
     )
+  end
+
+  defp last_finished(batch_id) do
+    Repo.one(
+      from(t in BrewTurn,
+        where: t.batch_id == ^batch_id and t.status == "finished",
+        order_by: [desc: t.turn_number],
+        limit: 1,
+        select: t.turn_number
+      )
+    )
+  end
+
+  # The turn's lines with each checked line's recorded amount (in the line's
+  # unit) and the lot it drew first as its preferred lot.
+  defp used_lines(read, %BrewTurn{id: turn_id}) do
+    checks =
+      Repo.all(
+        from(c in RockcutApi.Production.BrewTurnCheck,
+          where: c.brew_turn_id == ^turn_id and not is_nil(c.batch_recipe_line_id),
+          preload: [movements: ^from(m in RockcutApi.Ingredients.Movement, order_by: m.id)]
+        )
+      )
+      |> Map.new(&{&1.batch_recipe_line_id, &1})
+
+    lines =
+      Enum.map(read.lines, fn l ->
+        case l.batch_line_id && checks[l.batch_line_id] do
+          nil ->
+            l
+
+          c ->
+            unit = l.unit || c.unit
+            amount = RockcutApi.Planning.NeedInput.convert(c.amount, c.unit, unit) || c.amount
+            amount = Decimal.round(amount, 4)
+            lot = Enum.find_value(c.movements, & &1.lot_id) || l.preferred_lot_id
+
+            %{
+              l
+              | amount: amount,
+                amount_text: fmt(amount),
+                preferred_lot_id: lot
+            }
+        end
+      end)
+
+    %{read | lines: lines}
   end
 
   # "From #41 turn 2" (a planned batch: "From P3 turn 2"), at most 60.
