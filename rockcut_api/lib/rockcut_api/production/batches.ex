@@ -288,6 +288,8 @@ defmodule RockcutApi.Production.Batches do
                   })
 
             copy_steps!(batch, template, fields.brew_on, fields.brew_two_days)
+            # D66: a row per turn.
+            RockcutApi.Production.BrewTurns.sync!(batch)
             # D48 DEV QA N1: no tank twice in a row among the tanks picked.
             RockcutApi.Production.BatchChanges.no_tank_twice!(batch, :all)
             batch
@@ -772,6 +774,9 @@ defmodule RockcutApi.Production.Batches do
         end)
 
       batch = batch |> Changeset.change(changes) |> Repo.update!()
+
+      # D66 §4.1: the batch dialog's answer to "Replace this batch's own recipe?".
+      opts = Keyword.put(opts, :replace_copy, attrs["replace_copy"] in [true, "true"])
       set_recipe!(batch, Map.take(attrs, BatchRecipe.fields()), opts)
     end)
   end
@@ -800,16 +805,61 @@ defmodule RockcutApi.Production.Batches do
       batch
     else
       lines = BatchRecipe.history(before, Map.merge(before, recipe))
+
+      changed_version? =
+        Map.get(recipe, :recipe_version_id, before.recipe_version_id) != before.recipe_version_id
+
+      if changed_version?, do: replace_own_recipe!(batch, opts)
+
       batch = batch |> Changeset.change(recipe) |> Repo.update!()
       BatchHistory.add!(batch.id, lines, opts[:actor])
 
       # D67 Stop 5: substitutions name the old version's lines.
-      if Map.get(recipe, :recipe_version_id, before.recipe_version_id) != before.recipe_version_id,
+      if changed_version?,
         do: RockcutApi.Production.Substitutions.clear!(batch.id, opts[:actor])
 
+      # D66: the turn rows follow the turns (a started turn is never dropped).
+      RockcutApi.Production.BrewTurns.sync!(batch)
       batch
     end
   end
+
+  # D66 §4.1, L16: a batch with its own copy of its recipe asks first
+  # (`replace_copy`, else `:replace_own_recipe`). Turns that have started keep
+  # the old recipe (it becomes their own pick); the old copy goes unless such
+  # a turn still reads it. Turns with their own pick keep it.
+  defp replace_own_recipe!(%Batch{recipe_version_id: nil}, _opts), do: :ok
+
+  defp replace_own_recipe!(%Batch{} = batch, opts) do
+    alias RockcutApi.Brewing.BrewTurn
+    alias RockcutApi.Production.BatchCopy
+
+    old = batch.recipe_version_id
+
+    if BatchCopy.copied?(batch.id, old) and !opts[:replace_copy],
+      do: Repo.rollback(:replace_own_recipe)
+
+    started =
+      from(t in BrewTurn,
+        where:
+          t.batch_id == ^batch.id and is_nil(t.recipe_version_id) and
+            t.status != "not_started"
+      )
+
+    kept = Repo.update_all(started, set: [recipe_version_id: old]) |> elem(0)
+
+    still_read =
+      kept > 0 or
+        Repo.exists?(
+          from(t in BrewTurn, where: t.batch_id == ^batch.id and t.recipe_version_id == ^old)
+        )
+
+    unless still_read, do: BatchCopy.drop_copies!(batch.id, [old])
+    :ok
+  end
+
+  @doc false
+  def replace_own_recipe_sentence, do: "Replace this batch's own recipe? Its changes are lost."
 
   defp ok_or_rollback({:ok, value}), do: value
   defp ok_or_rollback({:error, reason}), do: Repo.rollback(reason)

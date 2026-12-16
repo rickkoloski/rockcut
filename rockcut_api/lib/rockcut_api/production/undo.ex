@@ -56,7 +56,8 @@ defmodule RockcutApi.Production.Undo do
   # Parents before children (inserts and updates); deletes go the other way.
   # D67: a batch's History lines (`batch_history`) and substitutions
   # (`batch_substitutions`, Stop 5) follow their batch.
-  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks batch_history batch_substitutions)
+  # D66: its turn rows and its own copy of its recipe too.
+  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks batch_history batch_substitutions brew_turns batch_recipe_lines batch_recipe_salts batch_recipe_steps batch_turn_overrides)
 
   @doc """
   Run `fun` (returning `{:ok, result}` or an error) as `user`, tracking the
@@ -309,6 +310,11 @@ defmodule RockcutApi.Production.Undo do
       {"batch_vessels", select("batch_vessels", "batch_id", batch_ids)},
       {"batch_history", select("batch_history", "batch_id", batch_ids)},
       {"batch_substitutions", select("batch_substitutions", "batch_id", batch_ids)},
+      {"brew_turns", select("brew_turns", "batch_id", batch_ids)},
+      {"batch_recipe_lines", select("batch_recipe_lines", "batch_id", batch_ids)},
+      {"batch_recipe_salts", select("batch_recipe_salts", "batch_id", batch_ids)},
+      {"batch_recipe_steps", select("batch_recipe_steps", "batch_id", batch_ids)},
+      {"batch_turn_overrides", select("batch_turn_overrides", "batch_id", batch_ids)},
       {"production_steps", steps},
       {"production_step_links",
        select("production_step_links", "from_step_id", all_step_ids) ++

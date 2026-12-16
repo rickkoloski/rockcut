@@ -233,6 +233,16 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/purchase_orders/:id/cancel"},
     {:post, "/api/purchase_orders/:id/receive"},
     {:get, "/api/brands/:id"},
+    # D66 Stop 1: a batch's own recipe, its turns' recipe picks and Make a
+    # draft are people's this stop (Stop 2: the turn screen's Change).
+    {:post, "/api/batches/:id/recipe/lines"},
+    {:put, "/api/batches/:id/recipe/lines/order"},
+    {:patch, "/api/batches/:id/recipe/lines/:line_id"},
+    {:delete, "/api/batches/:id/recipe/lines/:line_id"},
+    {:post, "/api/batches/:id/recipe/lines/:line_id/split"},
+    {:put, "/api/batches/:id/recipe/salts"},
+    {:post, "/api/batches/:id/recipe/draft"},
+    {:put, "/api/batches/:id/turns/:number/recipe"},
     # D68 Stop 2: recipe writes are people's.
     {:post, "/api/recipes"},
     {:patch, "/api/recipes/:id"},
@@ -370,6 +380,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/production/batches/:id/history"},
     # D67 Stop 4: a batch's Need tab (read-only on the device).
     {:get, "/api/production/batches/:id/need"},
+    # D66 Stop 1: a batch's own recipe and its turns' recipes, view only.
+    {:get, "/api/production/batches/:id/recipe"},
     # D67 Stop 5: Move the batch's date (§6.2 item 4).
     {:get, "/api/production/batches/:id/cover_day"}
   ]

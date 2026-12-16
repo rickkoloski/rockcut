@@ -139,7 +139,7 @@ defmodule RockcutApiWeb.ProductionScheduleController do
       ok!(
         Batches.update(
           Batches.get(batch.id),
-          Map.take(params, ["volume_bbl", "batch_number" | BatchRecipe.fields()]),
+          Map.take(params, ["volume_bbl", "batch_number", "replace_copy" | BatchRecipe.fields()]),
           brand_changed: brand_changed,
           actor: actor
         )

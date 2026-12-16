@@ -131,6 +131,11 @@ defmodule RockcutApi.Production.Substitutions do
     :ok
   end
 
+  @doc false
+  def own_recipe_sentence,
+    do:
+      "This batch has its own recipe: replace the line there (batch page → Recipe), not with a substitute."
+
   @doc "`%{line_id => substitute product id}` for `batch_id`."
   def for_batch(batch_id) do
     Repo.all(
@@ -160,6 +165,11 @@ defmodule RockcutApi.Production.Substitutions do
   # The batch's recipe's grain line `line_id`.
   defp line!(batch, line_id) do
     planned!(batch)
+
+    # D66 §4.1: a batch with its own recipe changes the line there.
+    if RockcutApi.Production.BatchCopy.copied?(batch.id, batch.recipe_version_id),
+      do: rollback(own_recipe_sentence())
+
     id = RockcutApi.Ids.parse(line_id)
 
     line =

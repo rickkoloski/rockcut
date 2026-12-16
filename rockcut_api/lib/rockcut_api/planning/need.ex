@@ -204,6 +204,79 @@ defmodule RockcutApi.Planning.Need do
   defp batch_entries(%{turns: nil}, _versions, _items, _today), do: []
   defp batch_entries(%{brew_days: []}, _versions, _items, _today), do: []
 
+  # D66 §4.3: a batch whose turns read their own lines (a pick, a copy, a
+  # turn's own values): each turn counts its own set, on its day. Turns on
+  # the same set and day are one entry (× those turns), as D67's are.
+  defp batch_entries(%{turn_sets: keys} = batch, versions, items, today) when is_list(keys) do
+    [day_one | rest] = batch.brew_days
+    day_two = List.first(rest) || Date.add(day_one, 1)
+
+    {t1, _t2} =
+      BatchRecipe.turns_by_day(batch.turns, batch.two_days == true, batch.day_one_turns)
+
+    share = batch.share || Decimal.new(1)
+    part? = not is_nil(batch.parent_id)
+
+    turns =
+      keys
+      |> Enum.with_index(1)
+      |> Enum.reject(fn {key, _n} -> is_nil(key) end)
+
+    brew_groups =
+      turns
+      |> Enum.group_by(fn {key, n} -> {key, if(n <= t1, do: 1, else: 2)} end)
+      |> Enum.sort_by(fn {{_key, day}, list} -> {day, list |> hd() |> elem(1)} end)
+
+    later_groups =
+      turns
+      |> Enum.group_by(fn {key, _n} -> key end)
+      |> Enum.sort_by(fn {_key, list} -> list |> hd() |> elem(1) end)
+
+    brew_day =
+      Enum.flat_map(brew_groups, fn {{key, turn_day}, list} ->
+        use_day = if turn_day == 1, do: day_one, else: day_two
+
+        for line <- Map.get(versions, key, []),
+            kind(line) == :brew_day,
+            entry <-
+              own(
+                batch,
+                line,
+                :brew_day,
+                [{turn_day, use_day, Enum.map(list, &elem(&1, 1))}],
+                share,
+                items,
+                today,
+                part?
+              ),
+            do: entry
+      end)
+
+    later =
+      if batch.has_parts do
+        []
+      else
+        Enum.flat_map(later_groups, fn {key, list} ->
+          for line <- Map.get(versions, key, []),
+              kind(line) == :later,
+              entry <-
+                own(
+                  batch,
+                  line,
+                  :later,
+                  [{nil, Date.add(day_one, line.day || 0), Enum.map(list, &elem(&1, 1))}],
+                  share,
+                  items,
+                  today,
+                  false
+                ),
+              do: entry
+        end)
+      end
+
+    brew_day ++ later
+  end
+
   defp batch_entries(batch, versions, items, today) do
     lines = Map.get(versions, batch.version_id, [])
     [day_one | rest] = batch.brew_days
@@ -233,8 +306,11 @@ defmodule RockcutApi.Planning.Need do
 
   defp own(batch, line, kind, days, share, items, today, on_parent) do
     # D67 Stop 5: a substitute takes the line's place for this batch (L10).
+    # D66: a copy line has its substitute on it already.
+    subs = if Map.get(line, :batch_line_id), do: %{}, else: Map.get(batch, :substitutions, %{})
+
     {line, substitute_for} =
-      case batch |> Map.get(:substitutions, %{}) |> Map.get(line.id) do
+      case Map.get(subs, line.id) do
         %{item: sub_item, amount: amount} ->
           original = items |> Map.get(line.item, %{}) |> Map.get(:name)
 
@@ -248,7 +324,10 @@ defmodule RockcutApi.Planning.Need do
     item = Map.get(items, line.item, %{})
     first_brew = hd(batch.brew_days)
 
-    for {turn_day, use_day, turns} <- days, turns > 0 do
+    for {turn_day, use_day, turns} <- days, count(turns) > 0 do
+      # D66: the per-turn path names the turns an entry stands for.
+      {turns, turn_numbers} = if is_list(turns), do: {length(turns), turns}, else: {turns, nil}
+
       {counted, reason} =
         if on_parent, do: {false, "on_parent"}, else: counts(batch, kind, use_day, today)
 
@@ -265,7 +344,9 @@ defmodule RockcutApi.Planning.Need do
         # entries take from what its later ones see.
         root_id: batch.parent_id || batch.id,
         line_id: line.id,
-        line_position: {Map.get(line, :position, 0), line.id},
+        # D66: the batch's copy line (nil for a version line).
+        batch_line_id: Map.get(line, :batch_line_id),
+        line_position: {Map.get(line, :position, 0), Map.get(line, :batch_line_id) || line.id},
         section: line.section,
         use: line.use,
         item: line.item,
@@ -276,6 +357,7 @@ defmodule RockcutApi.Planning.Need do
         use_day: use_day,
         brew_day: first_brew,
         turn_day: turn_day,
+        turn_numbers: turn_numbers,
         kind: kind,
         counted: counted,
         reason: reason,
@@ -291,6 +373,9 @@ defmodule RockcutApi.Planning.Need do
       }
     end
   end
+
+  defp count(list) when is_list(list), do: length(list)
+  defp count(n), do: n
 
   defp kind(%{section: "hop_dry"}), do: :later
   defp kind(%{use: use}) when use in @later_uses, do: :later

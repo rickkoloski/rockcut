@@ -588,8 +588,10 @@ defmodule RockcutApi.Production.Flags do
   end
 
   defp lines(entries) do
+    # D66: a batch's own copy changes its lines there, not with a substitute.
     for e <- entries,
         e.line_id > 0,
+        is_nil(Map.get(e, :batch_line_id)),
         uniq: true,
         do: %{line_id: e.line_id, product_id: original_product(e)}
   end

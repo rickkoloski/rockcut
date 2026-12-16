@@ -30,7 +30,7 @@ defmodule RockcutApi.Production.BatchRecipe do
 
   History lines are written by `apply!/3`'s caller through `history/2`.
   """
-  import Ecto.Query, only: [from: 2]
+  import Ecto.Query, only: [from: 2, dynamic: 2]
 
   alias RockcutApi.Repo
   alias RockcutApi.Brewing.Batch
@@ -264,11 +264,13 @@ defmodule RockcutApi.Production.BatchRecipe do
     batches =
       Repo.all(
         from(b in Batch,
+          as: :batch,
           join: v in Version,
           on: v.id == b.recipe_version_id,
           where:
             v.recipe_id == ^version.recipe_id and v.id != ^version.id and
               b.status == "planned" and is_nil(b.split_parent_id),
+          where: ^follows(),
           preload: [:brand, recipe_version: :recipe]
         )
       )
@@ -289,6 +291,43 @@ defmodule RockcutApi.Production.BatchRecipe do
     end)
     |> Enum.sort_by(
       &{&1.pencilled, &1.brew_on && Date.to_gregorian_days(&1.brew_on), &1.batch_id}
+    )
+  end
+
+  # D66 §4.1, §4.1a (decision 4, L16): a batch follows its recipe's new
+  # versions while it has no copy of its own version and some turn that
+  # hasn't started has no pick of its own (no turn rows: D67's batches).
+  defp follows do
+    alias RockcutApi.Brewing.BrewTurn
+    alias RockcutApi.Production.{BatchRecipeLine, BatchRecipeSalt}
+
+    dynamic(
+      [b],
+      not exists(
+        from(l in BatchRecipeLine,
+          where:
+            l.batch_id == parent_as(:batch).id and
+              l.recipe_version_id == parent_as(:batch).recipe_version_id,
+          select: 1
+        )
+      ) and
+        not exists(
+          from(s in BatchRecipeSalt,
+            where:
+              s.batch_id == parent_as(:batch).id and
+                s.recipe_version_id == parent_as(:batch).recipe_version_id,
+            select: 1
+          )
+        ) and
+        (exists(
+           from(t in BrewTurn,
+             where:
+               t.batch_id == parent_as(:batch).id and t.status == "not_started" and
+                 is_nil(t.recipe_version_id),
+             select: 1
+           )
+         ) or
+           not exists(from(t in BrewTurn, where: t.batch_id == parent_as(:batch).id, select: 1)))
     )
   end
 
@@ -358,6 +397,17 @@ defmodule RockcutApi.Production.BatchRecipe do
           label,
           "already brewed",
           "already brewed"
+        )
+
+        # D66 decision 4: a batch with its own copy of its recipe stays on it.
+        refuse(
+          Enum.filter(
+            batches,
+            &RockcutApi.Production.BatchCopy.copied?(&1.id, &1.recipe_version_id)
+          ),
+          label,
+          "on its own recipe",
+          "on their own recipes"
         )
 
         refuse(

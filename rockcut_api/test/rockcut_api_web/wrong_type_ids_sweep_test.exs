@@ -26,7 +26,9 @@ defmodule RockcutApiWeb.WrongTypeIdsSweepTest do
     "key" => "all",
     "token" => "not-a-token",
     "on_date" => "2026-11-10",
-    "index" => "0"
+    "index" => "0",
+    # D66 Stop 1: a turn's number (`/api/batches/:id/turns/:number/recipe`).
+    "number" => "1"
   }
 
   setup do

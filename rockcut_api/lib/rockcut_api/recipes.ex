@@ -445,6 +445,30 @@ defmodule RockcutApi.Recipes do
     draft
   end
 
+  @doc """
+  D66 §4.2 (Make a draft recipe from this batch): a new draft of `source`'s
+  recipe named `name` (the first free "Draft n" when blank), with `source`'s
+  values and the given `rows` (`%{lines:, steps:, salts:}`, maps with the
+  line, step and salt fields) in place of its own, based on `source`. Inside
+  the caller's transaction; the kept steps follow (`sync_kept_steps!/1`).
+  """
+  def draft_from_rows!(%Version{} = source, name, %User{} = user, rows) do
+    source = Repo.preload(source, :recipe)
+    refuse_if_retired!(source.recipe_id)
+    name = blank(name) || next_draft_name(source.recipe_id)
+
+    draft =
+      copy_version!(
+        %{source | lines: rows.lines, steps: rows.steps, salts: rows.salts},
+        source.recipe,
+        name,
+        user
+      )
+
+    sync_kept_steps!(draft)
+    draft
+  end
+
   defp copy_version!(source, recipe, name, user) do
     source = Repo.preload(source, [:lines, :steps, :salts])
 
@@ -680,9 +704,24 @@ defmodule RockcutApi.Recipes do
         select: t.batch_id
       )
 
+    # D66: and a batch's own copy of it.
+    copies =
+      from(l in RockcutApi.Production.BatchRecipeLine,
+        where: l.recipe_version_id == ^version_id,
+        select: l.batch_id
+      )
+
+    copy_salts =
+      from(s in RockcutApi.Production.BatchRecipeSalt,
+        where: s.recipe_version_id == ^version_id,
+        select: s.batch_id
+      )
+
     batches =
       from(b in RockcutApi.Brewing.Batch,
-        where: b.recipe_version_id == ^version_id or b.id in subquery(on_turns),
+        where:
+          b.recipe_version_id == ^version_id or b.id in subquery(on_turns) or
+            b.id in subquery(copies) or b.id in subquery(copy_salts),
         preload: :split_parent
       )
       |> Repo.all()
@@ -927,10 +966,25 @@ defmodule RockcutApi.Recipes do
      ) || -1) + 1
   end
 
+  @doc """
+  D66 §4.1: a batch copy line's change, checked as a recipe line's
+  (`Production.BatchCopy`): `line` is the copy line as a `%Line{}` of
+  version `v` (its own id kept), `mode` `:create` or `:update`. Every rule
+  but the one-bittering-line check, which the copy set makes itself.
+  """
+  def copy_line_changeset(%Line{} = line, attrs, %Version{} = v, mode),
+    do: line_checks(line, attrs, v, mode)
+
   # The line's unit, amount, auto flag and defaults, and the rules a
   # changeset can't see alone (the product's section, the hop's products,
   # the lot preference, one bittering line).
   defp line_changeset(line, attrs, v, mode) do
+    line
+    |> line_checks(attrs, v, mode)
+    |> check_bittering(v, mode)
+  end
+
+  defp line_checks(line, attrs, v, mode) do
     cs = Line.changeset(line, attrs)
     section = Changeset.get_field(cs, :section)
     product = product(Changeset.get_field(cs, :product_id))
@@ -942,7 +996,6 @@ defmodule RockcutApi.Recipes do
     |> check_product(section, product, mode)
     |> check_hop(section, mode)
     |> check_lot(section)
-    |> check_bittering(v, mode)
   end
 
   defp product(nil), do: nil

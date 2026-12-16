@@ -521,6 +521,14 @@ defmodule RockcutApi.Authz do
   def can?(%User{} = user, action, :recipes) when action in [:read, :write],
     do: member_of?(user, "brewery")
 
+  # D66 §11 (Stop 1): a batch's own recipe (read it, change its lines and
+  # salts), a turn's recipe pick and Make a draft recipe from a batch: any
+  # Brewery member, of any role. Owners pass above; the brewhouse device
+  # reads the batch's recipe (`Authz.Device`) and changes nothing this stop.
+  def can?(%User{} = user, action, :batch_recipe)
+      when action in [:read, :write, :pick_turn_recipe, :make_draft],
+      do: member_of?(user, "brewery")
+
   # D64 yeast settings (spec §6.5, A7, A13): the Strain Type list (and, from
   # Stop 2, the brinks). Any Brewery member reads it; owners (above) and
   # Brewery managers change it. No device (`Authz.Device` denies by default).

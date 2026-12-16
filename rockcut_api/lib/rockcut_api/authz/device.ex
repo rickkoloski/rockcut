@@ -28,7 +28,9 @@ defmodule RockcutApi.Authz.Device do
       brinks, Strain Types and purchasing, view only, with no staff code; and
       save its own packs/total and Hide used-up lots settings;
     * if it's the brewhouse device, read recipes, versions and the Brew Log
-      (D68 §9), view only, and the brand categories (as the settings).
+      (D68 §9), view only, and the brand categories (as the settings);
+    * if it's the brewhouse device, read a batch's own recipe and its turns'
+      recipes (D66 Stop 1), view only.
 
   When roles become data (RBAC roadmap Phases 2–6), this list becomes the
   system role for device accounts; `authz_device_test.exs` pins it.
@@ -116,6 +118,11 @@ defmodule RockcutApi.Authz.Device do
   # D68 §9: the brewhouse device sees recipes, versions and the Brew Log,
   # view only; `:write` falls through to the catch-all.
   def can?(%User{} = device, :read, :recipes), do: home_key(device) == "brewery"
+
+  # D66 §11 (Stop 1): the brewhouse device reads a batch's own recipe and its
+  # turns' picks; `:write`, `:pick_turn_recipe` and `:make_draft` fall through
+  # to the catch-all (Stop 2: the turn screen's Change with a staff code).
+  def can?(%User{} = device, :read, :batch_recipe), do: home_key(device) == "brewery"
 
   def can?(_device, _action, _resource), do: false
 

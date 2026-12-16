@@ -138,6 +138,18 @@ defmodule RockcutApiWeb.ProductionErrors do
     })
   end
 
+  # D66 §4.1: a recipe change on a batch with its own copy asks first; the
+  # batch dialog resends with `replace_copy: true`.
+  def handle({:error, :replace_own_recipe}, conn) do
+    conn
+    |> put_status(:unprocessable_entity)
+    |> json(%{
+      error: "replace_own_recipe",
+      code: "replace_own_recipe",
+      message: Production.Batches.replace_own_recipe_sentence()
+    })
+  end
+
   # D64 Stop 4: a batch that yeast was pitched into or harvested from isn't deleted.
   def handle({:error, {:batch_has_yeast, _} = reason}, conn) do
     conn

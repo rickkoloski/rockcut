@@ -473,7 +473,6 @@ defmodule RockcutApi.Seeds.Synthetic do
       )
 
     version_ids = from(v in Version, where: v.recipe_id in ^recipe_ids, select: v.id)
-    Repo.delete_all(from(t in BrewTurn, where: t.recipe_version_id in subquery(version_ids)))
     # D67: batches on a [TEST-TEMP] recipe lose it (the version restricts its delete).
     clear_batch_recipes(version_ids)
 
@@ -1163,6 +1162,24 @@ defmodule RockcutApi.Seeds.Synthetic do
     )
 
     Repo.delete_all(from(s in Salt, where: s.ingredient_id in subquery(grain_ids)))
+
+    # D66: and a batch's own copy lines, salts and turn values that name them
+    # (lot preferences are cleared by the database).
+    alias RockcutApi.Production.{BatchRecipeLine, BatchRecipeSalt, BatchTurnOverride}
+
+    Repo.delete_all(
+      from(o in BatchTurnOverride,
+        where: o.product_id in ^product_ids or o.ingredient_id in subquery(grain_ids)
+      )
+    )
+
+    Repo.delete_all(
+      from(l in BatchRecipeLine,
+        where: l.product_id in ^product_ids or l.ingredient_id in subquery(grain_ids)
+      )
+    )
+
+    Repo.delete_all(from(s in BatchRecipeSalt, where: s.ingredient_id in subquery(grain_ids)))
 
     Repo.update_all(from(l in Line, where: l.preferred_lot_id in subquery(lot_ids)),
       set: [preferred_lot_id: nil]
@@ -1924,15 +1941,21 @@ defmodule RockcutApi.Seeds.Synthetic do
     brand_ids =
       Repo.all(from(b in Brand, where: like(b.name, ^"#{@seed_tag}%"), select: b.id))
 
-    # D67 Stop 2: and the "[SEED] <brand>" copies on the seeded batches' brands.
+    # D67 Stop 2: and the "[SEED] <brand>" recipes this setup puts on the
+    # seeded batches' brands. D66 Stop 1: only those, by their exact name on
+    # those brands; a real brand's recipe copied from a [SEED] one (named
+    # "[SEED] … 1.0" by default) stays.
+    seeded_names = seeded_batch_recipe_names()
+
     recipe_ids =
       from(r in Recipe,
-        where: r.brand_id in ^brand_ids or like(r.name, ^"#{@seed_tag}%"),
+        where:
+          r.brand_id in ^brand_ids or
+            fragment("? || char(31) || ?", r.brand_id, r.name) in ^seeded_names,
         select: r.id
       )
 
     version_ids = from(v in Version, where: v.recipe_id in subquery(recipe_ids), select: v.id)
-    Repo.delete_all(from(t in BrewTurn, where: t.recipe_version_id in subquery(version_ids)))
     # D67: a version with a batch on it restricts its delete; the batches lose it first.
     clear_batch_recipes(version_ids)
     Repo.delete_all(from(r in Recipe, where: r.id in subquery(recipe_ids)))
@@ -1952,8 +1975,44 @@ defmodule RockcutApi.Seeds.Synthetic do
     end
   end
 
+  # "<brand id>\x1f[SEED] <brand name>" for each brand a [SEED] batch is on:
+  # the recipes `seed_batch_recipes/2` makes (D66 Stop 1).
+  defp seeded_batch_recipe_names do
+    Repo.all(
+      from(b in Batch,
+        join: br in Brand,
+        on: br.id == b.brand_id,
+        where: like(b.notes, ^"#{@seed_tag}%"),
+        distinct: true,
+        select: {br.id, br.name}
+      )
+    )
+    |> Enum.map(fn {id, name} -> "#{id}\x1f#{@seed_tag} #{name}" end)
+  end
+
   # D67 §4: batches on the versions `version_ids` (a query) lose their recipe.
+  # D66: their own copies of those versions go (a copy restricts its
+  # version's delete), and so do their turns that haven't started and have no
+  # pick of their own; a turn's pick of one of those versions goes back to
+  # the batch's.
   defp clear_batch_recipes(version_ids) do
+    alias RockcutApi.Production.{BatchRecipeLine, BatchRecipeSalt, BatchRecipeStep}
+
+    for schema <- [BatchRecipeLine, BatchRecipeSalt, BatchRecipeStep] do
+      Repo.delete_all(from(x in schema, where: x.recipe_version_id in subquery(version_ids)))
+    end
+
+    Repo.update_all(from(t in BrewTurn, where: t.recipe_version_id in subquery(version_ids)),
+      set: [recipe_version_id: nil]
+    )
+
+    batch_ids =
+      from(b in Batch, where: b.recipe_version_id in subquery(version_ids), select: b.id)
+
+    Repo.delete_all(
+      from(t in BrewTurn, where: t.batch_id in subquery(batch_ids) and t.status == "not_started")
+    )
+
     Repo.update_all(from(b in Batch, where: b.recipe_version_id in subquery(version_ids)),
       set: [recipe_version_id: nil, turns: nil, day_one_turns: nil]
     )
@@ -2006,6 +2065,8 @@ defmodule RockcutApi.Seeds.Synthetic do
         day_one_turns: nil
       )
       |> Repo.update!()
+      # D66: a row per turn.
+      |> RockcutApi.Production.BrewTurns.sync!()
     end
   end
 

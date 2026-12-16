@@ -298,6 +298,17 @@ defmodule RockcutApiWeb.Router do
     # D68 §4.5: a category's knockout default (`:brewery_settings` :manage).
     patch "/brand_categories/:id", BrandCategoryController, :update
 
+    # D66 Stop 1: a batch's own recipe and its turns' recipes, people only
+    # (`Authz` `:batch_recipe`; the read is in the production scope).
+    post "/batches/:id/recipe/lines", BatchRecipeController, :create_line
+    put "/batches/:id/recipe/lines/order", BatchRecipeController, :order_lines
+    patch "/batches/:id/recipe/lines/:line_id", BatchRecipeController, :update_line
+    delete "/batches/:id/recipe/lines/:line_id", BatchRecipeController, :delete_line
+    post "/batches/:id/recipe/lines/:line_id/split", BatchRecipeController, :split_line
+    put "/batches/:id/recipe/salts", BatchRecipeController, :salts
+    post "/batches/:id/recipe/draft", BatchRecipeController, :draft
+    put "/batches/:id/turns/:number/recipe", BatchRecipeController, :turn_recipe
+
     # Batch tracking
     resources "/batches", BatchController, except: [:new, :edit]
     resources "/brew_turns", BrewTurnController, except: [:new, :edit]
@@ -452,6 +463,9 @@ defmodule RockcutApiWeb.Router do
     get "/batches/:id/history", ProductionScheduleController, :batch_history
     # D67 §5.3: a batch's Need tab.
     get "/batches/:id/need", ProductionScheduleController, :batch_need
+    # D66 Stop 1: a batch's own recipe and its turns' recipes (read only on
+    # the brewhouse device).
+    get "/batches/:id/recipe", BatchRecipeController, :show
     # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
     post "/batches/:id/substitutions", ProductionScheduleController, :use_substitute
     delete "/batches/:id/substitutions/:line_id", ProductionScheduleController, :remove_substitute
