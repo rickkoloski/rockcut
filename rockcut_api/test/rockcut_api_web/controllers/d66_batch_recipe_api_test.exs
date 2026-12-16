@@ -239,6 +239,40 @@ defmodule RockcutApiWeb.D66BatchRecipeApiTest do
     assert Repo.get!(Batch, ctx.batch.id).recipe_version_id == ctx.bv.id
   end
 
+  test "the old Edit Batch (PATCH /api/batches/:id) asks the same question", ctx do
+    grain = line_id(ctx.v, "grist")
+
+    assert call(ctx.p["brewer1"], :patch, "/api/batches/#{ctx.batch.id}/recipe/lines/#{grain}", %{
+             of: "version",
+             amount_text: "50",
+             lock_version: lock(ctx.batch)
+           }).status == 200
+
+    {422, refused} =
+      json(
+        call(ctx.p["brewer1"], :patch, "/api/batches/#{ctx.batch.id}", %{
+          recipe_version_id: ctx.bv.id,
+          notes: "[TEST] kept only with the recipe",
+          lock_version: lock(ctx.batch)
+        })
+      )
+
+    assert refused["code"] == "replace_own_recipe"
+    # One transaction: the notes didn't save either.
+    assert Repo.get!(Batch, ctx.batch.id).notes != "[TEST] kept only with the recipe"
+
+    assert call(ctx.p["brewer1"], :patch, "/api/batches/#{ctx.batch.id}", %{
+             recipe_version_id: ctx.bv.id,
+             notes: "[TEST] kept only with the recipe",
+             replace_copy: true,
+             lock_version: lock(ctx.batch)
+           }).status == 200
+
+    b = Repo.get!(Batch, ctx.batch.id)
+    assert {b.recipe_version_id, b.notes} == {ctx.bv.id, "[TEST] kept only with the recipe"}
+    refute RockcutApi.Production.BatchCopy.copied?(ctx.batch.id, ctx.v.id)
+  end
+
   test "a turn's recipe pick answers the turns; Mixed recipes", ctx do
     {200, body} =
       json(

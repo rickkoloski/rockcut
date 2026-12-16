@@ -135,4 +135,54 @@ defmodule RockcutApi.Seeds.D66CleanupTest do
     assert Repo.get(Recipe, real.id)
     assert Repo.exists?(from(v in Version, where: v.recipe_id == ^real.id))
   end
+
+  # D66 Stop 1 (brief item 12): setup's "[SEED]…" recipe delete is limited to
+  # the seeded brands and to the "[SEED] <brand>" recipe it puts on each
+  # seeded batch's brand. A real brand's copy of a [SEED] recipe keeps its
+  # default name ("[SEED] Sample Trail Pale 1.0") and stays.
+  test "setup rebuilds a seeded batch brand's [SEED] recipe; a real brand's \"[SEED] … 1.0\" copy stays" do
+    brewer = Accounts.get_user_by_email("brewer1@rockcut-test.com")
+
+    {brand_id, brand_name} =
+      Repo.one!(
+        from(b in Batch,
+          join: br in Brand,
+          on: br.id == b.brand_id,
+          where: like(b.notes, "[SEED]%") and not is_nil(b.recipe_version_id),
+          select: {br.id, br.name},
+          limit: 1
+        )
+      )
+
+    seeded = Repo.get_by!(Recipe, brand_id: brand_id, name: "[SEED] #{brand_name}")
+    sample = Repo.one!(from(r in Recipe, where: r.name == "[SEED] Sample Trail Pale"))
+
+    sample_version =
+      Repo.one!(
+        from(v in Version, where: v.recipe_id == ^sample.id and v.status == "published", limit: 1)
+      )
+
+    {:ok, real_brand} =
+      RockcutApi.Brewing.create_brand(%{
+        "name" => "Real D66 Stop 1 Ale",
+        "category_id" => RockcutApi.Brewing.ale_id()
+      })
+
+    {:ok, real} =
+      Recipes.create_recipe(
+        %{"brand_id" => real_brand.id, "from_version_id" => sample_version.id},
+        brewer
+      )
+
+    assert "[SEED] Sample Trail Pale " <> _ = real.name
+
+    {:ok, _} = Synthetic.setup()
+
+    # The seeded brand's recipe was deleted and made again; the real one is the same row.
+    refute Repo.get(Recipe, seeded.id)
+    assert Repo.get_by(Recipe, brand_id: brand_id, name: "[SEED] #{brand_name}")
+    assert %Recipe{name: name} = Repo.get(Recipe, real.id)
+    assert name == real.name
+    assert Repo.exists?(from(v in Version, where: v.recipe_id == ^real.id))
+  end
 end
