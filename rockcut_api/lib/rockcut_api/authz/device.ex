@@ -132,7 +132,8 @@ defmodule RockcutApi.Authz.Device do
   # D66 §11 (Stop 2): the brewhouse device opens a batch's turns and works
   # them: start, check off, un-check, correct, finish, hand over, the turn
   # screen's Change and "No brew record", each write with a person's staff
-  # code (`StaffCodeActing`). Any other device: the catch-all.
+  # code (`StaffCodeActing`). Any other device: the catch-all. Stop 3:
+  # readings and Add line too; the bittering default's draft is people only.
   def can?(%User{} = device, action, {:brew_turn, _})
       when action in [
              :read,
@@ -144,7 +145,9 @@ defmodule RockcutApi.Authz.Device do
              :hand_over,
              :change_line,
              :no_record,
-             :undo_start
+             :undo_start,
+             :reading,
+             :add_line
            ],
       do: home_key(device) == "brewery"
 

@@ -537,6 +537,9 @@ defmodule RockcutApi.Authz do
   # each with a staff code (`Authz.Device`; `StaffCodeActing` decides for the
   # code's person with the same action). The batch's own rules (packaged,
   # a split's part) are `Production.BrewDay`'s.
+  # Stop 3: readings (`:reading`), a line added on brew day (`:add_line`)
+  # and the bittering default's draft (`:bittering_draft`, decision 20: a
+  # draft on the recipe; people only, as Make a draft is).
   # LEAD 4 (Matt): Undo start, by the turn's holder or a Brewery manager.
   # `{:brew_turn, :any}` is the route's gate before the turn is read (any
   # member); `BrewDay.undo_start/4` asks again with the turn.
@@ -556,7 +559,10 @@ defmodule RockcutApi.Authz do
              :finish,
              :hand_over,
              :change_line,
-             :no_record
+             :no_record,
+             :reading,
+             :add_line,
+             :bittering_draft
            ],
       do: member_of?(user, "brewery")
 

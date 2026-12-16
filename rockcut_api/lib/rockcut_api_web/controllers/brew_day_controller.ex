@@ -25,6 +25,25 @@ defmodule RockcutApiWeb.BrewDayController do
       amount_text, preferred_lot_id, product_id, use, minutes, of}` (the turn
       screen's Change, `BatchCopy.change_line/4`).
 
+  Stop 3 (§5.4–5.7, §8; L8):
+
+    * `POST …/turns/:number/readings` `{key, value, unit (sg | plato), at
+      (now | HH:MM | ISO), lock_version, client_id}` sets a reading (blank
+      clears it); `DELETE …/turns/:number/readings/:key` `{lock_version}`
+      clears one (`BrewDay.set_reading/4`, `clear_reading/5`);
+    * `POST …/turns/:number/lines` `{section, product_id | ingredient_id +
+      form, amount_text, use, minutes}` adds a brew-day line to the turn
+      (Add line, the sugar calculator); `DELETE …/turns/:number/lines/:line_id`
+      takes back one not checked;
+    * `POST /api/batches/:id/turns/:number/bittering_draft` `{lb}` (people
+      only, in the people-only Brewery scope): a draft
+      of the turn's recipe with its bittering hop at `lb` (decision 20).
+
+  The screen adds `readings` (by key), `rows` (the reading rows in Brew Log
+  order with their targets), `targets`, `ledger`, `hops` (IBU per line),
+  `swap` (`?aim=recipe | batch_average` on turn 2+), `sugar` and
+  `bittering_default` (`Production.TurnCalc`).
+
   Each write answers with the screen (`show`'s body), plus `check`,
   `switched` and `repeat` for a check, `check_off` for a finish. A line
   someone else checked, or a check changed since, is 409 `stale_check` with
@@ -37,7 +56,18 @@ defmodule RockcutApiWeb.BrewDayController do
   alias RockcutApi.{Authz, Repo}
   alias RockcutApi.Brewing.{Batch, BrewTurn, IngredientLot}
   alias RockcutApi.Ingredients.{Inventory, Products}
-  alias RockcutApi.Production.{BatchCopy, BatchRecipe, Batches, BrewDay, BrewTurnCheck, BrewTurns}
+
+  alias RockcutApi.Production.{
+    BatchCopy,
+    BatchRecipe,
+    Batches,
+    BrewDay,
+    BrewTurnCheck,
+    BrewTurnReading,
+    BrewTurns,
+    TurnCalc
+  }
+
   alias RockcutApi.Recipes.Version
   alias RockcutApi.Scheduling.Recurrence
   alias RockcutApiWeb.{ProductionErrors, StaffCodeActing}
@@ -48,7 +78,7 @@ defmodule RockcutApiWeb.BrewDayController do
     with :ok <- allow(conn, :read),
          {:ok, batch} <- fetch(id),
          {:ok, turn} <- fetch_turn(batch, number) do
-      json(conn, screen(batch, turn, conn.assigns.current_user))
+      json(conn, screen(batch, turn, conn.assigns.current_user, conn.params))
     end
     |> ProductionErrors.handle(conn)
   end
@@ -150,6 +180,72 @@ defmodule RockcutApiWeb.BrewDayController do
     |> errors(conn)
   end
 
+  ## Readings, added lines, the bittering draft (Stop 3)
+
+  def reading(conn, %{"id" => id, "number" => number} = params) do
+    with :ok <- allow(conn, :reading),
+         {:ok, actor} <- actor(conn, :reading),
+         {:ok, batch} <- fetch(id),
+         {:ok, result} <- BrewDay.set_reading(batch, number, params, actor),
+         {:ok, turn} <- fetch_turn(batch, number) do
+      reply(conn, batch, turn, actor, %{
+        reading: result.reading && reading_json(BrewDay.load_reading(result.reading.id)),
+        repeat: result.repeat
+      })
+    end
+    |> errors(conn)
+  end
+
+  def clear_reading(conn, %{"id" => id, "number" => number, "key" => key} = params) do
+    with :ok <- allow(conn, :reading),
+         {:ok, actor} <- actor(conn, :reading),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- BrewDay.clear_reading(batch, number, key, params, actor) do
+      reply(conn, batch, turn, actor, %{})
+    end
+    |> errors(conn)
+  end
+
+  def add_line(conn, %{"id" => id, "number" => number} = params) do
+    with :ok <- allow(conn, :add_line),
+         {:ok, actor} <- actor(conn, :add_line),
+         {:ok, batch} <- fetch(id),
+         {:ok, line} <- BrewDay.add_line(batch, number, params, actor),
+         {:ok, turn} <- fetch_turn(batch, number) do
+      reply(conn, batch, turn, actor, %{added_line_id: line.id})
+    end
+    |> errors(conn)
+  end
+
+  def remove_line(conn, %{"id" => id, "number" => number, "line_id" => line_id}) do
+    with :ok <- allow(conn, :add_line),
+         {:ok, actor} <- actor(conn, :add_line),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- BrewDay.remove_added_line(batch, number, line_id, actor) do
+      reply(conn, batch, turn, actor, %{})
+    end
+    |> errors(conn)
+  end
+
+  @doc """
+  POST …/turns/:number/bittering_draft `{lb}` (decision 20): a new draft of
+  the turn's recipe version with its bittering hop at `lb`; the published
+  version never changes. People only (`Authz` `:bittering_draft`). Answers
+  `{data: {version_id, recipe_id, name}}`.
+  """
+  def bittering_draft(conn, %{"id" => id, "number" => number} = params) do
+    with :ok <- allow(conn, :bittering_draft),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- fetch_turn(batch, number),
+         vid when is_integer(vid) <-
+           BatchCopy.turn_version(batch, turn.turn_number) || {:error, :not_found},
+         {:ok, draft} <-
+           RockcutApi.Recipes.bittering_draft(vid, params["lb"], conn.assigns.current_user) do
+      json(conn, %{data: %{version_id: draft.id, recipe_id: draft.recipe_id, name: draft.name}})
+    end
+    |> errors(conn)
+  end
+
   def hand_over(conn, %{"id" => id, "number" => number} = params) do
     with :ok <- allow(conn, :hand_over),
          {:ok, actor} <- actor(conn, :hand_over),
@@ -190,7 +286,7 @@ defmodule RockcutApiWeb.BrewDayController do
 
   ## The screen
 
-  defp screen(%Batch{} = batch, %BrewTurn{} = turn, viewer) do
+  defp screen(%Batch{} = batch, %BrewTurn{} = turn, viewer, params) do
     batch = Repo.get!(Batch, batch.id) |> Repo.preload(:brand)
 
     turn =
@@ -202,6 +298,15 @@ defmodule RockcutApiWeb.BrewDayController do
     lots = item_lots(lines, salts)
     continued = continued(batch, turn, lots)
     version = read.version_id && Repo.get(Version, read.version_id)
+    readings = TurnCalc.readings(turn.id)
+
+    calc =
+      if turn.id do
+        others = TurnCalc.turn_summaries(batch, turn)
+        TurnCalc.build(batch, turn, lines, readings, aim: aim(params["aim"]), others: others)
+      else
+        TurnCalc.build(batch, turn, lines, readings, aim: aim(params["aim"]))
+      end
 
     %{
       data: %{
@@ -233,13 +338,21 @@ defmodule RockcutApiWeb.BrewDayController do
           recipe_label: version && BatchRecipe.label(version),
           own_recipe: read.source == :copy,
           fixed: BrewTurns.fixed?(turn),
-          actual_og: turn.actual_og,
-          knockout_volume_bbl: turn.knockout_volume_bbl
+          recipe_less: is_nil(read.version_id)
         },
         editable: batch.status not in ["completed", "dumped"],
         lines: Enum.map(lines, &line_json(&1, lots, continued)),
         salts: Enum.map(salts, &salt_json/1),
         lots: lots |> Map.new(fn {key, ls} -> {item_key(key), Enum.map(ls, &lot_json/1)} end),
+        readings: Map.new(readings, fn {k, r} -> {k, reading_json(r)} end),
+        rows: calc.rows,
+        targets: calc.targets,
+        ledger: calc.ledger,
+        hops: calc.hops,
+        swap: calc.swap,
+        sugar: calc.sugar,
+        bittering_default: calc.bittering_default,
+        batch_ibu: calc.batch,
         check_off: if(turn.status == "finished", do: BrewDay.check_off(batch, turn)),
         history: if(turn.id, do: Enum.map(BrewDay.events(turn.id), &event_json/1), else: []),
         viewer: %{id: viewer.id, device: Authz.device?(viewer)}
@@ -248,7 +361,7 @@ defmodule RockcutApiWeb.BrewDayController do
   end
 
   defp reply(conn, batch, turn, actor, extra) do
-    body = screen(batch, turn, conn.assigns.current_user)
+    body = screen(batch, turn, conn.assigns.current_user, conn.params)
     body = %{body | data: Map.merge(body.data, extra)}
 
     body =
@@ -336,6 +449,23 @@ defmodule RockcutApiWeb.BrewDayController do
         end)
     }
   end
+
+  defp reading_json(%BrewTurnReading{} = r) do
+    %{
+      key: r.key,
+      value: r.value,
+      at: r.at,
+      time: clock(r.at),
+      unit: r.unit,
+      entered_at: r.entered_at,
+      by: person(r.entered_by),
+      device: r.device && r.device.name,
+      lock_version: r.lock_version
+    }
+  end
+
+  defp aim("batch_average"), do: "batch_average"
+  defp aim(_), do: "recipe"
 
   defp event_json(e) do
     %{
@@ -528,6 +658,11 @@ defmodule RockcutApiWeb.BrewDayController do
         |> put_status(:conflict)
         |> json(%{error: "stale_check", message: stale_check_message(check)})
 
+      {:error, {:stale_reading, reading}} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{error: "stale_reading", message: stale_reading_message(reading)})
+
       {:error, {:stale_turn, _turn}} ->
         conn
         |> put_status(:conflict)
@@ -545,6 +680,14 @@ defmodule RockcutApiWeb.BrewDayController do
         ProductionErrors.handle(other, conn)
     end
   end
+
+  defp stale_reading_message(%BrewTurnReading{} = r) do
+    who = (r.entered_by && r.entered_by.name) || "Someone"
+    "#{who} changed this reading at #{clock(r.entered_at)}. It shows what it is now."
+  end
+
+  defp stale_reading_message(_),
+    do: "Someone cleared this reading since you opened it. It shows what it is now."
 
   defp stale_check_message(nil),
     do: "That line changed since you opened it. It shows what it is now."

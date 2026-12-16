@@ -52,10 +52,29 @@ defmodule RockcutApi.Production.BrewDay do
   any Brewery member (and the brewhouse device with a staff code) until the
   batch is packaged.
 
+  ## Readings (§5.4, decision 12, L2, L12, L18; Stop 3)
+
+  `set_reading/4` and `clear_reading/4` keep one current value per reading
+  key (`Recipes.BrewLog.reading_spec/1`), in a `BEGIN IMMEDIATE`
+  transaction with the same holder, staff code and device rules as a check.
+  A time row takes `now` or a Denver wall-clock time on the brew date (L2);
+  every other row a number through `Brewing.Ranges` (gravity stored as SG,
+  given as SG or °P), °F, bbl or pH. Staleness is per reading: a reading
+  someone else set or changed since the screen read it is
+  `{:error, {:stale_reading, reading}}`. The same `client_id` answers the
+  first save. Each change keeps the old value in the History (L18).
+
+  ## Lines added on brew day (L8, LEAD 5; decision 18)
+
+  `add_line/4` adds a brew-day line to one turn (a recipe-less turn's Add
+  line, the sugar calculator's kettle sugar): a copy line marked "added on
+  brew day" with `brew_turn_number`, checked off as any other.
+  `remove_added_line/4` takes back one that isn't checked.
+
   ## Finishing (§5.8, L12)
 
   `finish_turn/4` with `preview: true` lists the unchecked brew-day lines
-  and the empty OG and knockout volume; it never blocks. After a day's last
+  and the empty OG and knockout volume readings; it never blocks. After a day's last
   turn the answer names the brew-day step to check off (`check_off`).
   """
   import Ecto.Query
@@ -72,14 +91,17 @@ defmodule RockcutApi.Production.BrewDay do
     BatchHistory,
     BatchRecipe,
     Batches,
+    BatchRecipeLine,
     BrewTurnCheck,
+    BrewTurnReading,
     BrewTurns,
     Step,
     StepType,
     TurnEvent
   }
 
-  alias RockcutApi.Recipes.Version
+  alias RockcutApi.Recipes.{BrewLog, Calc, Version}
+  alias RockcutApi.Scheduling.Recurrence
 
   @zero Decimal.new(0)
   @brew_groups ~w(mash boil flame_out whirlpool)a
@@ -951,10 +973,13 @@ defmodule RockcutApi.Production.BrewDay do
           for(l <- lines, brew_day?(l), not l.skipped, is_nil(l.check), do: line_name(l)) ++
             for(s <- salts, is_nil(s.check), do: line_name(s))
 
+        # Stop 3: the readings table is the one source.
+        have = reading_keys(turn.id)
+
         missing =
           [
-            is_nil(turn.actual_og) && "OG",
-            is_nil(turn.knockout_volume_bbl) && "Knockout volume"
+            "og" not in have && "OG",
+            "knockout_volume" not in have && "Knockout volume"
           ]
           |> Enum.filter(& &1)
 
@@ -1113,6 +1138,15 @@ defmodule RockcutApi.Production.BrewDay do
             end
           end)
 
+        # Stop 3: lines added on this turn go with its start (none is checked).
+        Repo.delete_all(
+          from(l in BatchRecipeLine,
+            where:
+              l.batch_id == ^batch.id and l.brew_turn_number == ^turn.turn_number and
+                l.added_on_brew_day == true
+          )
+        )
+
         copy = payload["copy_made"]
 
         if is_integer(copy) and
@@ -1151,10 +1185,15 @@ defmodule RockcutApi.Production.BrewDay do
     )
   end
 
+  # Stop 3: any reading in the readings table (the old dialog's columns are
+  # no longer read here), or notes.
   defp readings?(%BrewTurn{} = t) do
-    Enum.any?([t.actual_og, t.actual_volume, t.actual_efficiency, t.knockout_volume_bbl]) or
+    Repo.exists?(from(r in BrewTurnReading, where: r.brew_turn_id == ^t.id)) or
       (is_binary(t.notes) and String.trim(t.notes) != "")
   end
+
+  defp reading_keys(turn_id),
+    do: Repo.all(from(r in BrewTurnReading, where: r.brew_turn_id == ^turn_id, select: r.key))
 
   # A pitch: purchased yeast's `used` movement naming the batch (not a
   # brew-day check's), or a brink's `pitched` entry.
@@ -1177,6 +1216,377 @@ defmodule RockcutApi.Production.BrewDay do
         limit: 1
       )
     )
+  end
+
+  ## Readings (§5.4; Stop 3)
+
+  @doc """
+  Set reading `key` of turn `n` as `actor`. `attrs`: `key`; `value` (a
+  number; a gravity with `unit` `"sg"` (default) or `"plato"`) or, for a
+  time row, `at` (`"now"`, a Denver wall-clock `"HH:MM"` on the brew date,
+  or an ISO 8601 time); `lock_version` (the reading's as the screen had it;
+  blank when it had none); `client_id`. Blank `value` / `at` clears it.
+  `{:ok, %{reading, repeat}}` (`reading` nil after a clear).
+  """
+  def set_reading(%Batch{} = batch, n, attrs, %User{} = actor) do
+    attrs = stringify(attrs)
+    key = to_string(attrs["key"] || "")
+
+    blank? =
+      case BrewLog.reading_spec(key) do
+        {:ok, %{kind: :time}} -> blank(attrs["at"]) == nil
+        _ -> blank(attrs["value"]) == nil
+      end
+
+    if blank?,
+      do: clear_reading(batch, n, key, attrs, actor) |> then(&wrap_clear/1),
+      else: write_reading(batch, n, key, attrs, actor)
+  end
+
+  defp wrap_clear({:ok, _}), do: {:ok, %{reading: nil, repeat: false}}
+  defp wrap_clear(other), do: other
+
+  defp write_reading(batch, n, key, attrs, actor) do
+    Repo.transaction(
+      fn ->
+        {_batch, turn} = writable_turn!(batch, n)
+        spec = reading_spec!(key)
+        client_id = blank(attrs["client_id"])
+        existing = Repo.get_by(BrewTurnReading, brew_turn_id: turn.id, key: key)
+
+        if existing && client_id && existing.client_id == client_id do
+          %{reading: existing, repeat: true}
+        else
+          reading_lock!(existing, attrs["lock_version"])
+          {value, at} = reading_value!(spec, attrs, turn)
+          old = existing && reading_text(existing)
+          now = now()
+
+          reading =
+            (existing || %BrewTurnReading{brew_turn_id: turn.id, key: key, lock_version: 0})
+            |> Ecto.Changeset.change(
+              value: value,
+              at: at,
+              unit: spec.unit,
+              entered_by_id: actor.id,
+              device_id: actor.on_device_id,
+              entered_at: now,
+              client_id: client_id,
+              lock_version: ((existing && existing.lock_version) || 0) + 1
+            )
+            |> Repo.insert_or_update!()
+
+          event!(turn, "reading", actor, %{
+            key: key,
+            old: old,
+            new: reading_text(reading),
+            unit: spec.unit
+          })
+
+          %{reading: reading, repeat: false}
+        end
+      end,
+      mode: :immediate
+    )
+  end
+
+  @doc """
+  Clear reading `key` of turn `n` (`lock_version`: the reading's as the
+  screen had it). The old value stays in the History. `{:ok, turn}`.
+  """
+  def clear_reading(%Batch{} = batch, n, key, attrs, %User{} = actor) do
+    attrs = stringify(attrs)
+    key = to_string(key)
+
+    Repo.transaction(
+      fn ->
+        {_batch, turn} = writable_turn!(batch, n)
+        spec = reading_spec!(key)
+
+        case Repo.get_by(BrewTurnReading, brew_turn_id: turn.id, key: key) do
+          nil ->
+            # Cleared already (by someone else, or a repeat): nothing to do.
+            turn
+
+          reading ->
+            # As a check's un-check: no lock_version given is not checked.
+            unless blank(attrs["lock_version"]) == nil,
+              do: reading_lock!(reading, attrs["lock_version"])
+
+            Repo.delete!(reading)
+
+            event!(turn, "reading_cleared", actor, %{
+              key: key,
+              old: reading_text(reading),
+              unit: spec.unit
+            })
+
+            turn
+        end
+      end,
+      mode: :immediate
+    )
+  end
+
+  defp reading_spec!(key) do
+    case BrewLog.reading_spec(key) do
+      {:ok, spec} -> spec
+      :error -> invalid!("That isn't a reading on this turn.")
+    end
+  end
+
+  # A reading that's there must be the one the screen had; one the screen
+  # had (a lock_version) must still be there.
+  defp reading_lock!(nil, given) when given in [nil, ""], do: :ok
+  defp reading_lock!(nil, _given), do: Repo.rollback({:stale_reading, nil})
+
+  defp reading_lock!(%BrewTurnReading{} = r, given) do
+    if to_int(given) == r.lock_version,
+      do: :ok,
+      else: Repo.rollback({:stale_reading, load_reading(r.id)})
+  end
+
+  @doc false
+  def load_reading(id),
+    do: Repo.one(from(r in BrewTurnReading, where: r.id == ^id, preload: [:entered_by, :device]))
+
+  @gravity_min Decimal.new("0.950")
+  @gravity_max Decimal.new("1.200")
+
+  # {value, at} for the reading, or a sentence.
+  defp reading_value!(%{kind: :time}, attrs, turn), do: {nil, time!(attrs["at"], turn)}
+
+  defp reading_value!(%{kind: kind}, attrs, _turn) do
+    raw = number!(attrs["value"], "reading")
+
+    value =
+      if kind == :gravity and to_string(attrs["unit"] || "sg") == "plato" do
+        p = Decimal.to_float(raw)
+
+        if p < -15 or p > 50,
+          do: invalid!("Enter a gravity between 0.950 and 1.200 SG (about −12.8 to 45 °P)."),
+          else: p |> Calc.sg() |> Decimal.from_float() |> Decimal.round(4)
+      else
+        raw
+      end
+
+    {check_range!(kind, value), nil}
+  end
+
+  # `Brewing.Ranges`' limits: SG 0.950–1.200; temperatures, pH and volumes
+  # in their plain ranges.
+  defp check_range!(:gravity, v) do
+    if Decimal.lt?(v, @gravity_min) or Decimal.gt?(v, @gravity_max),
+      do: invalid!("Enter a gravity between 0.950 and 1.200 SG (about −12.8 to 45 °P)."),
+      else: Decimal.round(v, 4)
+  end
+
+  defp check_range!(:temp, v), do: between!(v, 0, 250, "a temperature from 0 to 250 °F", 1)
+  defp check_range!(:ph, v), do: between!(v, 0, 14, "a pH from 0 to 14", 2)
+  defp check_range!(:volume, v), do: between!(v, 0, 100, "a volume from 0 to 100 bbl", 2)
+
+  defp between!(v, min, max, words, places) do
+    cond do
+      Decimal.lt?(v, min) or Decimal.gt?(v, max) ->
+        invalid!("Enter #{words}.")
+
+      not Decimal.eq?(Decimal.round(v, places), v) ->
+        invalid!("#{RockcutApi.Brewing.Ranges.places_message(places)}.")
+
+      true ->
+        v
+    end
+  end
+
+  # L2: "now", a Denver wall-clock "HH:MM" on the turn's brew date, or an
+  # ISO 8601 time (with its offset).
+  defp time!("now", _turn), do: now()
+
+  defp time!(value, turn) when is_binary(value) do
+    value = String.trim(value)
+
+    cond do
+      Regex.match?(~r/\A\d{1,2}:\d{2}\z/, value) ->
+        [h, m] = value |> String.split(":") |> Enum.map(&String.to_integer/1)
+
+        with true <- h < 24 and m < 60,
+             {:ok, time} <- Time.new(h, m, 0),
+             {:ok, naive} <- NaiveDateTime.new(turn.brew_date || Tasks.today(), time) do
+          case DateTime.from_naive(naive, Recurrence.zone()) do
+            {:ok, dt} -> dt
+            {:ambiguous, first, _} -> first
+            {:gap, _, after_gap} -> after_gap
+            _ -> invalid!("Enter the time as HH:MM.")
+          end
+          |> DateTime.shift_zone!("Etc/UTC")
+          |> DateTime.truncate(:second)
+        else
+          _ -> invalid!("Enter the time as HH:MM.")
+        end
+
+      true ->
+        case DateTime.from_iso8601(value) do
+          {:ok, dt, _} -> dt |> DateTime.shift_zone!("Etc/UTC") |> DateTime.truncate(:second)
+          _ -> invalid!("Enter the time as HH:MM.")
+        end
+    end
+  end
+
+  defp time!(_value, _turn), do: invalid!("Enter the time as HH:MM.")
+
+  @doc "A reading as History shows it: \"14:32\" or the value (\"1.059\")."
+  def reading_text(%BrewTurnReading{at: %DateTime{} = at}), do: clock_text(at)
+  def reading_text(%BrewTurnReading{value: %Decimal{} = v}), do: fmt(v)
+  def reading_text(_), do: nil
+
+  defp clock_text(at),
+    do: at |> DateTime.shift_zone!(Recurrence.zone()) |> Calendar.strftime("%H:%M")
+
+  ## Lines added on brew day (L8, LEAD 5; decision 18)
+
+  @added_sections ~w(grist sugar hop_brew_day process_aid spice)
+
+  @doc """
+  Add a brew-day line to turn `n` as `actor` (a recipe-less turn's Add line;
+  the sugar calculator's kettle sugar): `section` (grist, sugar,
+  hop_brew_day, process_aid, spice), `product_id` (or `ingredient_id` +
+  `form` for a hop), `amount_text`, `use`, `minutes`. It's a copy line of
+  the turn's set (none for a recipe-less batch) marked "added on brew day"
+  that belongs to this turn only, ready to check off. `{:ok, line}`.
+  """
+  def add_line(%Batch{} = batch, n, attrs, %User{} = actor) do
+    attrs = stringify(attrs)
+
+    Repo.transaction(
+      fn ->
+        {batch, turn} = writable_turn!(batch, n)
+        section = to_string(attrs["section"] || "")
+
+        unless section in @added_sections,
+          do: invalid!("Pick what to add: grain, a sugar, a hop, a process aid or a spice.")
+
+        vid = BatchCopy.turn_version(batch, turn.turn_number)
+        if vid, do: BatchCopy.ensure_copy!(batch, vid)
+
+        version =
+          if vid,
+            do: Repo.get!(Version, vid),
+            else: %Version{recipe: %RockcutApi.Recipes.Recipe{brand: nil}}
+
+        attrs =
+          attrs
+          |> Map.take(~w(product_id ingredient_id form amount_text use minutes))
+          |> Map.put("section", section)
+
+        # A recipe-less turn has no rest minutes to default from.
+        attrs =
+          if is_nil(vid) and attrs["use"] in ["whirlpool", "hop_stand"] and
+               blank(attrs["minutes"]) == nil,
+             do: Map.put(attrs, "minutes", "0"),
+             else: attrs
+
+        position =
+          (Repo.one(
+             from(l in BatchRecipeLine,
+               where: l.batch_id == ^batch.id and l.section == ^section,
+               select: max(l.position)
+             )
+           ) || -1) + 1
+
+        cs =
+          RockcutApi.Recipes.copy_line_changeset(
+            # A recipe-less turn's line names no version: the line checks run on
+            # a stand-in (never saved; only the line's own fields are kept).
+            %RockcutApi.Recipes.Line{version_id: vid || 0, position: position},
+            attrs,
+            version,
+            :create
+          )
+
+        fields =
+          if cs.valid?,
+            do: Ecto.Changeset.apply_changes(cs),
+            else: Repo.rollback({:invalid, changeset_errors(cs)})
+
+        if is_nil(fields.amount), do: invalid!("Enter the amount.")
+
+        line =
+          %BatchRecipeLine{}
+          |> Ecto.Changeset.change(
+            fields
+            |> Map.take(BatchRecipeLine.line_fields())
+            |> Map.merge(%{
+              batch_id: batch.id,
+              recipe_version_id: vid,
+              position: position,
+              section: section,
+              bittering: false,
+              added_on_brew_day: true,
+              brew_turn_number: turn.turn_number
+            })
+          )
+          |> Repo.insert!()
+
+        {_read, lines, _salts} = turn_lines(batch, turn)
+        added = Enum.find(lines, &(&1.batch_line_id == line.id))
+
+        if added && not brew_day?(added) do
+          invalid!("That use comes after brew day (D69). Pick a brew-day use.")
+        end
+
+        name = (added && line_name(added)) || "A line"
+
+        event!(turn, "line_added", actor, %{line: name, amount: fmt(line.amount), unit: line.unit})
+
+        BatchHistory.add!(
+          batch.id,
+          ["Turn #{turn.turn_number}: added #{name} on brew day"],
+          actor
+        )
+
+        Batches.bump_versions!([batch.id])
+        line
+      end,
+      mode: :immediate
+    )
+  end
+
+  @doc """
+  Take back a line added on brew day to turn `n` (not checked off).
+  `{:ok, turn}`.
+  """
+  def remove_added_line(%Batch{} = batch, n, line_id, %User{} = actor) do
+    Repo.transaction(
+      fn ->
+        {batch, turn} = writable_turn!(batch, n)
+        id = RockcutApi.Ids.parse(to_string(line_id)) || Repo.rollback(:not_found)
+
+        line =
+          Repo.get_by(BatchRecipeLine,
+            id: id,
+            batch_id: batch.id,
+            brew_turn_number: turn.turn_number,
+            added_on_brew_day: true
+          ) || Repo.rollback(:not_found)
+
+        if Repo.exists?(from(c in BrewTurnCheck, where: c.batch_recipe_line_id == ^line.id)),
+          do: invalid!("That line is checked off. Un-check it first.")
+
+        {_read, lines, _salts} = turn_lines(batch, turn)
+        name = (found = Enum.find(lines, &(&1.batch_line_id == line.id))) && line_name(found)
+        Repo.delete!(line)
+        event!(turn, "line_removed", actor, %{line: name || "A line"})
+        Batches.bump_versions!([batch.id])
+        turn
+      end,
+      mode: :immediate
+    )
+  end
+
+  defp changeset_errors(cs) do
+    Ecto.Changeset.traverse_errors(cs, fn {msg, opts} ->
+      Enum.reduce(opts, msg, fn {k, v}, acc -> String.replace(acc, "%{#{k}}", to_string(v)) end)
+    end)
   end
 
   ## Hand over (decision 16, §6.2)

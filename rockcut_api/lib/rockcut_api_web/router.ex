@@ -307,6 +307,8 @@ defmodule RockcutApiWeb.Router do
     post "/batches/:id/recipe/lines/:line_id/split", BatchRecipeController, :split_line
     put "/batches/:id/recipe/salts", BatchRecipeController, :salts
     post "/batches/:id/recipe/draft", BatchRecipeController, :draft
+    # D66 Stop 3 (decision 20): the bittering default's draft, people only.
+    post "/batches/:id/turns/:number/bittering_draft", BrewDayController, :bittering_draft
     put "/batches/:id/turns/:number/recipe", BatchRecipeController, :turn_recipe
 
     # Batch tracking
@@ -475,6 +477,11 @@ defmodule RockcutApiWeb.Router do
     post "/batches/:id/turns/:number/hand_over", BrewDayController, :hand_over
     post "/batches/:id/turns/:number/undo_start", BrewDayController, :undo_start
     patch "/batches/:id/turns/:number/lines/:line_id", BrewDayController, :change_line
+    # D66 Stop 3: readings, lines added on brew day, the bittering draft.
+    post "/batches/:id/turns/:number/readings", BrewDayController, :reading
+    delete "/batches/:id/turns/:number/readings/:key", BrewDayController, :clear_reading
+    post "/batches/:id/turns/:number/lines", BrewDayController, :add_line
+    delete "/batches/:id/turns/:number/lines/:line_id", BrewDayController, :remove_line
     patch "/turn_checks/:id", BrewDayController, :correct
     delete "/turn_checks/:id", BrewDayController, :uncheck
     # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
