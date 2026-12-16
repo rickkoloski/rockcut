@@ -357,11 +357,18 @@ const PERSON_PAGES = createRoutesFromChildren(
 /** D55 gap 2: ask GET /api/me again while the server is down (stable, for useReconnect). */
 const recheckNow = () => void recheckServer()
 
+/** The Brewery's pages (6898): the Dashboard, production, settings and the Ingredient Library. */
+const BREWERY_AREA = /^\/(brewery|ingredients)(\/|$)/
+
 /** A shared tablet's catch-all: a real page it can't use, or no page at all. */
-function TabletFallback() {
+function TabletFallback({ brewery }: { brewery: boolean }) {
   const location = useLocation()
   // D68 Stop 7 gap 2: recipes (the brewhouse device's alone) go Home, as people do.
   if (/^\/recipes(\/|$)/.test(location.pathname)) return <Navigate to="/" replace />
+  // D66 Stop 0 (6898): so do the Brewery's pages (production, settings, the
+  // Ingredient Library) on a device whose home isn't the Brewery, as they do
+  // for people outside the Brewery.
+  if (!brewery && BREWERY_AREA.test(location.pathname)) return <Navigate to="/" replace />
   return matchRoutes(PERSON_PAGES, location) ? <DeviceNotAvailable /> : <NotFound />
 }
 
@@ -1048,7 +1055,7 @@ function App() {
               <Route path="/boards/:board/cards/:cardId" element={<IdeaBoardPage />} />
               {/* D54: no personal logins on a shared tablet. */}
               <Route path="/login" element={<SharedDeviceLoginRefused />} />
-              <Route path="*" element={<TabletFallback />} />
+              <Route path="*" element={<TabletFallback brewery={capabilities.home_department === 'brewery'} />} />
             </Routes>
           ) : (
           personRoutes({ hasBrewery, hasTaproom, canManageSchedule, canManageUsers, isOwner, sharedDevices })
