@@ -41,7 +41,7 @@ export class Yeast {
   brinks: number[] = []
   templates: number[] = []
   private templateName: string | null = null
-  private kept: number[] = []
+  private kept: { id: number; brand_id: number }[] = []
 
   /**
    * `lean` (specs outside the one-worker `production` project): no tank or
@@ -101,16 +101,36 @@ export class Yeast {
 
   /**
    * D64 Stop 4: a batch purchased yeast was pitched into can't be deleted
-   * (the movement holds it, and no API removes a movement). It and its brand
-   * are left for `mix rockcut.synthetic.setup`, which drops the link first.
-   * Lead decisions 2: its steps come off the Brewery task list in `cleanup`,
-   * so its linked tasks don't stay on the shared board (they made today's
-   * list too tall for D39 S73's touch drag at phone width).
+   * while the pitch's movement holds it. D66 Stop 1 (13b): `cleanup` takes
+   * its lot pitches back (`DELETE /api/yeast/pitches/:id`, D64 gap 5) once
+   * the brinks are cleaned up, then deletes it and its brand like any other.
+   * A pitch the product was counted after can't be taken back: that batch
+   * and its brand are left for `mix rockcut.synthetic.setup` (no tank, in
+   * the Gantt's Unassigned lane until then). Lead decisions 2: its steps
+   * come off the Brewery task list first, so its linked tasks don't stay on
+   * the shared board (they made today's list too tall for D39 S73's touch
+   * drag at phone width).
    */
   keep(batch: { id: number; brand_id: number }) {
     this.made.batches = this.made.batches.filter((id) => id !== batch.id)
     this.made.brands = this.made.brands.filter((id) => id !== batch.brand_id)
-    this.kept.push(batch.id)
+    this.kept.push(batch)
+  }
+
+  /** Take back `batchId`'s lot pitches: true when none is left (the batch can go). */
+  private async unpitch(batchId: number): Promise<boolean> {
+    const mgr = await apiAs('breweryMgr')
+    const page = (await (await mgr.get(`/api/yeast/batches/${batchId}`)).json()).data as { pitched: { source: string; movement_id?: number }[]; harvested: unknown[] }
+    let left = page.harvested.length
+    for (const p of page.pitched) {
+      if (p.source !== 'lot' || p.movement_id == null) {
+        left++
+        continue
+      }
+      const res = await mgr.delete(`/api/yeast/pitches/${p.movement_id}`)
+      if (res.status() !== 204) left++
+    }
+    return left === 0
   }
 
   async cleanup() {
@@ -142,7 +162,14 @@ export class Yeast {
         break
       }
     }
-    for (const id of this.kept.splice(0)) {
+    for (const kept of this.kept.splice(0)) {
+      const id = kept.id
+      if (await this.unpitch(id)) {
+        // Nothing holds it now: Made.cleanup deletes it (un-checking its steps) and its brand.
+        this.made.batches.push(id)
+        this.made.brands.push(kept.brand_id)
+        continue
+      }
       const b = await batchOf(id)
       for (const step of b?.steps ?? []) {
         if (step.marker || !(step as { on_task_list?: boolean }).on_task_list) continue
