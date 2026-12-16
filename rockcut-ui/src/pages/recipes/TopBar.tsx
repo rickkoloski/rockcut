@@ -17,6 +17,8 @@ import Fold from './Fold'
 interface Props {
   version: Version
   readOnly: boolean
+  /** D66 Stop 5: the batch's own mash steps are editable while its values aren't (default: readOnly). */
+  stepsReadOnly?: boolean
   open: boolean
   onToggle: () => void
   /** `cell`: the cell it came from and what was typed (Stop 7 gaps 4, 13). */
@@ -57,7 +59,8 @@ function Row({ label, children, testId }: { label: string; children: ReactNode; 
   )
 }
 
-export default function TopBar({ version: v, readOnly, open, onToggle, setValue, step }: Props) {
+export default function TopBar({ version: v, readOnly, stepsReadOnly, open, onToggle, setValue, step }: Props) {
+  const stepsRO = stepsReadOnly ?? readOnly
   const c = v.calc
   const mash = v.steps.filter((s) => !s.kept)
 
@@ -134,7 +137,7 @@ export default function TopBar({ version: v, readOnly, open, onToggle, setValue,
           <RecipeGrid<Step>
             testId="mash"
             rows={mash}
-            readOnly={readOnly}
+            readOnly={stepsRO}
             label={(s) => stepLabel(s.type)}
             onReorder={step.order}
             onRemove={step.remove}
@@ -144,7 +147,7 @@ export default function TopBar({ version: v, readOnly, open, onToggle, setValue,
                 header: 'Step',
                 width: 'minmax(130px, 1.5fr)',
                 cell: (s) =>
-                  readOnly ? (
+                  stepsRO ? (
                     <Shown text={stepLabel(s.type)} testId={`mash-${s.id}-type`} />
                   ) : (
                     <SelectCell value={s.type} options={STEP_TYPES} onChange={(type) => step.update(s, { type }, { key: `mash-${s.id}-type`, text: type })} testId={`mash-${s.id}-type`} label={`Step, ${stepLabel(s.type)}`} />
@@ -157,7 +160,7 @@ export default function TopBar({ version: v, readOnly, open, onToggle, setValue,
                 width: '72px',
                 align: 'right' as const,
                 cell: (s: Step) =>
-                  readOnly ? (
+                  stepsRO ? (
                     <Shown text={s[field] ?? ''} align="right" testId={`mash-${s.id}-${field}`} />
                   ) : (
                     <TextCell
@@ -176,7 +179,7 @@ export default function TopBar({ version: v, readOnly, open, onToggle, setValue,
                 header: 'Note',
                 width: 'minmax(100px, 1fr)',
                 cell: (s) =>
-                  readOnly ? (
+                  stepsRO ? (
                     <Shown text={s.note} testId={`mash-${s.id}-note`} />
                   ) : (
                     <TextCell value={s.note ?? ''} onCommit={(text) => step.update(s, { note: text || null })} testId={`mash-${s.id}-note`} label={`Note, ${stepLabel(s.type)}`} />

@@ -18,6 +18,8 @@ import RecipeFields, { RecipeReadOnly } from '../production/Gantt/RecipeFields';
 import { choiceOf, recipePayload, type RecipeChoice } from '../production/Gantt/recipeChoice';
 import { REPLACE_OWN_RECIPE, currentVersionOf, replaceOwnRecipe } from '../../lib/batchRecipe';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import GravityField from '../../components/GravityField';
+import useGravityUnit from '../../hooks/useGravityUnit';
 
 interface BatchFormDialogProps {
   open: boolean;
@@ -75,6 +77,7 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
     batch ? choiceOf({ recipe_version_id: batch.recipe_version_id ?? null, turns: batch.turns ?? null, day_one_turns: batch.day_one_turns ?? null }) : null,
   );
   const recipeEditable = !!batch?.recipe_editable;
+  const gravity = useGravityUnit();
   const qc = useQueryClient();
 
   const createMutation = useApiCreate<Batch>('/api/batches', {
@@ -262,24 +265,23 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
       </FormControl>
 
       <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Actuals</Typography>
-      <Box sx={{ display: 'flex', gap: 1 }}>
-        <TextField
-          fullWidth
-          margin="dense"
+      {/* D66 Stop 5 (§8, 4987): the batch's OG and FG in °P or SG, stored as SG. */}
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+        <GravityField
+          value={actualOg || null}
+          unit={gravity.unit}
+          onUnitChange={gravity.setUnit}
+          onCommit={(sg) => setActualOg(sg == null ? '' : sg.toFixed(4))}
           label="Actual OG"
-          type="number"
-          slotProps={{ htmlInput: { min: 0.95, max: 1.2, step: 'any' } }}
-          value={actualOg}
-          onChange={(e) => setActualOg(e.target.value)}
+          testId="batch-form-actual-og"
         />
-        <TextField
-          fullWidth
-          margin="dense"
+        <GravityField
+          value={actualFg || null}
+          unit={gravity.unit}
+          onUnitChange={gravity.setUnit}
+          onCommit={(sg) => setActualFg(sg == null ? '' : sg.toFixed(4))}
           label="Actual FG"
-          type="number"
-          slotProps={{ htmlInput: { min: 0.95, max: 1.2, step: 'any' } }}
-          value={actualFg}
-          onChange={(e) => setActualFg(e.target.value)}
+          testId="batch-form-actual-fg"
         />
       </Box>
       <Box sx={{ display: 'flex', gap: 1 }}>

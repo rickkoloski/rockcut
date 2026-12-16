@@ -2,8 +2,6 @@ import { useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Box, Button, Chip, Paper, Typography } from '@mui/material'
 import RemovePitchDialog from '../../components/RemovePitchDialog'
-import { useApiQuery } from '../../hooks/useApiQuery'
-import { httpStatus } from '../../lib/notFound'
 import { pitchedText, pullText, type YeastBatchPage } from '../../lib/harvest'
 import { shortDate } from '../../lib/yeast'
 import { pitchText } from '../../lib/brewDay'
@@ -17,14 +15,13 @@ const LINE = { overflowWrap: 'anywhere' } as const
  * pull ("11/20 · 30 lb → YB2", "11/22 · 12 lb → YB2 (on top)"), and a Yeast
  * dumped check-off with its note. Brewery members and owners; anyone else
  * (the API's 403) sees no section. D66 Stop 4: the pitches on its turns, by
- * turn, a Yeast source needed one flagged with a link to its turn.
+ * turn, a Yeast source needed one flagged with a link to its turn. Stop 5:
+ * its data comes with the batch page's one read (null: the viewer can't
+ * see the ingredients, so no section).
  */
-export default function BatchYeastSection({ batchId }: { batchId: number }) {
-  const { data, error } = useApiQuery<YeastBatchPage>(['yeast_batch', batchId], `/api/yeast/batches/${batchId}`, undefined, {
-    retry: (n: number, err: unknown) => httpStatus(err) !== 403 && n < 2,
-  })
+export default function BatchYeastSection({ batchId, data, canRemove = true }: { batchId: number; data: YeastBatchPage | null; canRemove?: boolean }) {
   const [removing, setRemoving] = useState<{ id: number; what: string } | null>(null)
-  if (error || !data) return null
+  if (!data) return null
   const turnPitches = data.turn_pitches ?? []
   const nothing = data.pitched.length === 0 && data.harvested.length === 0 && data.dumped.length === 0 && turnPitches.length === 0
   const turns = [...new Set(turnPitches.map((p) => p.turn))].sort((a, b) => (a ?? 0) - (b ?? 0))
@@ -64,7 +61,7 @@ export default function BatchYeastSection({ batchId }: { batchId: number }) {
               <Typography key={i} variant="body2" sx={LINE} data-testid="batch-yeast-pitched">
                 {`${shortDate(p.occurred_on)} · ${pitchedText(p)}${p.note ? ` · ${p.note}` : ''}`}
                 {/* Lead decisions 3, gap 5: a pitch on the wrong batch is taken back here too. */}
-                {p.source === 'lot' && p.can_remove && p.movement_id != null && (
+                {canRemove && p.source === 'lot' && p.can_remove && p.movement_id != null && (
                   <Button
                     size="small"
                     color="error"

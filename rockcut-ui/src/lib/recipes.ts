@@ -135,6 +135,8 @@ export interface Step {
   minutes: string | null
   note: string | null
   kept: boolean
+  /** D66 Stop 5: on a batch's recipe, the copy's step id once the batch has its own copy. */
+  batch_step_id?: number | null
 }
 
 export interface Salt {
@@ -342,6 +344,8 @@ export const draftCalls = {
   removeStep: (id: number, stepId: number) => write('delete', `${versionPath(id)}/steps/${stepId}`),
   orderSteps: (id: number, ids: number[]) => write('put', `${versionPath(id)}/steps/order`, { ids }),
   salts: (id: number, salts: Record<string, unknown>[]) => write('put', `${versionPath(id)}/salts`, { salts }),
+  /** D66 Stop 5 (6712.2): Scale ingredients by `ratio` in one write. */
+  scale: (id: number, ratio: number) => write('post', `${versionPath(id)}/scale`, { ratio }),
 }
 
 /**
@@ -359,7 +363,7 @@ export interface RecipeCalls {
   addStep: (attrs: Record<string, unknown>) => DraftCall
   updateStep: (step: Step, attrs: Record<string, unknown>) => DraftCall
   removeStep: (step: Step) => DraftCall
-  orderSteps: (ids: number[]) => DraftCall
+  orderSteps: (ids: number[], steps?: Step[]) => DraftCall
   salts: (salts: Record<string, unknown>[]) => DraftCall
 }
 
@@ -430,7 +434,7 @@ export async function getBatchRecipe(batchId: number, summary = false): Promise<
 }
 
 const notHere = (): DraftCall => async () => {
-  throw new Error("A batch's recipe values and mash steps are changed on the recipe.")
+  throw new Error("A batch's recipe values are changed on the recipe.")
 }
 
 /**
@@ -440,6 +444,7 @@ const notHere = (): DraftCall => async () => {
  */
 export const batchCalls = (batchId: number): RecipeCalls => {
   const of = (line: Line) => (line.batch_line_id == null ? { of: 'version' } : {})
+  const stepOf = (step: Step) => (step.batch_step_id == null ? { of: 'version' } : {})
   return {
     values: notHere,
     addLine: (attrs) => write('post', `${batchRecipePath(batchId)}/lines`, attrs),
@@ -448,10 +453,13 @@ export const batchCalls = (batchId: number): RecipeCalls => {
     orderLines: (section, ids, lines) =>
       write('put', `${batchRecipePath(batchId)}/lines/order`, { section, ids, ...(lines.some((l) => l.batch_line_id == null) ? { of: 'version' } : {}) }),
     splitLine: (line, attrs) => write('post', `${batchRecipePath(batchId)}/lines/${line.id}/split`, { ...attrs, ...of(line) }),
-    addStep: notHere,
-    updateStep: notHere,
-    removeStep: notHere,
-    orderSteps: notHere,
+    // Stop 5 (Stop 1 lead answer 4): the batch's own mash steps; a step not
+    // yet copied goes by the recipe's step id, and that write makes the copy.
+    addStep: (attrs) => write('post', `${batchRecipePath(batchId)}/steps`, attrs),
+    updateStep: (step, attrs) => write('patch', `${batchRecipePath(batchId)}/steps/${step.id}`, { ...attrs, ...stepOf(step) }),
+    removeStep: (step) => write('delete', `${batchRecipePath(batchId)}/steps/${step.id}`, stepOf(step)),
+    orderSteps: (ids, steps) =>
+      write('put', `${batchRecipePath(batchId)}/steps/order`, { ids, ...((steps ?? []).some((st) => st.batch_step_id == null) ? { of: 'version' } : {}) }),
     salts: (salts) => write('put', `${batchRecipePath(batchId)}/salts`, { salts }),
   }
 }
@@ -617,7 +625,22 @@ function fieldName(field: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-/** D68 §7 (Stop 4): `GET /api/recipe_versions/:id/brew_log?turn=`, already worded and rounded. */
+/** What a batch turn recorded for a grist, hop or addition row (D66 Stop 5); null until checked. */
+export interface BrewLogRecorded {
+  lot?: string
+  lb?: string | null
+  /** A hop line's actual IBU. */
+  ibu?: string | null
+  amount?: string | null
+  /** lb that had no lot to come from ("Source needed"), or false. */
+  source_needed?: string | false | null
+}
+
+/**
+ * D68 §7 (Stop 4), D66 Stop 5 (6712): the Brew Log sheet, already worded and
+ * rounded. A batch turn's carries what was recorded (`recorded`, `values`,
+ * the header's Batch #, Date, Brewer and actual IBU).
+ */
 export interface BrewLog {
   header: {
     recipe: string
@@ -642,17 +665,40 @@ export interface BrewLog {
     srm_target: string | null
     abv: string | null
     notes: string | null
+    batch_number?: string | null
+    date?: string | null
+    brewer?: string | null
+    ibu_actual?: string | null
   }
   salts: { name: string; mash: string | null; lauter: string | null; kettle: string | null }[]
   water: { ion: string; ppm: string | null }[]
-  grist: { malt: string | null; lot: string | null; lb: string | null; extract: string | null }[]
+  grist: { line_id?: number; malt: string | null; lot: string | null; lb: string | null; extract: string | null; recorded?: BrewLogRecorded | null }[]
   total_grist: string | null
-  additions: { item: string | null; unit: string | null; amount: string | null; when: string }[]
-  hops: { lot: string | null; hop: string; lb: string | null; when: string }[]
+  additions: { line_id?: number; item: string | null; unit: string | null; amount: string | null; when: string; recorded?: BrewLogRecorded | null }[]
+  hops: { line_id?: number; lot: string | null; hop: string; lb: string | null; when: string; recorded?: BrewLogRecorded | null }[]
   kettle_fill: number[]
-  steps: { kind: 'time' | 'reading'; label: string; target: string | null; split: boolean }[]
+  /** A batch turn's kettle fill readings by bbl: grant pH, grant gravity, kettle pH, kettle gravity. */
+  kettle_fill_values?: Record<string, (string | null)[]>
+  steps: { kind: 'time' | 'reading'; label: string; target: string | null; split: boolean; keys?: string[] | null; values?: (string | null)[] }[]
+  /** A batch turn's own notes. */
+  turn_notes?: string | null
+  recorded?: boolean
 }
 
-export async function getBrewLog(versionId: number, turn: number): Promise<BrewLog> {
-  return (await api.get<{ data: BrewLog }>(`/api/recipe_versions/${versionId}/brew_log`, { params: { turn } })).data.data
+/** D66 Stop 5 (6712.1): `GET /api/brew_log`: the sheet and everything the page shows, in one read. */
+export interface BrewLogRead {
+  /** Null for a batch turn with no recipe. */
+  data: BrewLog | null
+  recipe: Recipe | null
+  version: { id: number; recipe_id: number; label: string; own_recipe: boolean } | null
+  batch: { id: number; label: string; title: string; turns: { number: number; status: string }[] } | null
+  turn: { number: number; of: number | null; status: string | null; brew_date: string | null; recorded: boolean; recipe_less: boolean }
+  settings: { ibu_equation: string; ibu_tolerance: string | number | null }
+}
+
+export type BrewLogSource = { versionId: number; turn: number } | { batchId: number; turn: number }
+
+export async function getBrewLog(src: BrewLogSource): Promise<BrewLogRead> {
+  const params = 'versionId' in src ? { version_id: src.versionId, turn: src.turn } : { batch_id: src.batchId, turn: src.turn }
+  return (await api.get<BrewLogRead>('/api/brew_log', { params })).data
 }

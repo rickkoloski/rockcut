@@ -17,9 +17,9 @@ import { batchRecipeKey } from './batchRecipeSummary'
 // own recipe in the recipe editor's layout (RecipeBody, source "batch"),
 // titled with the batch. Each change saves as you go to the batch's copy
 // only (the first one makes the copy); the recipe itself never changes.
-// Skip, split, and replace (the product cell) are here; the recipe's values
-// and mash steps are read only (Stop 5). A packaged batch or a split part
-// is read only. Writes carry the batch's lock_version (409 shows the
+// Skip, split, and replace (the product cell) and the mash steps (Stop 5)
+// are here; the recipe's values (targets, yield) are read only. A packaged
+// batch or a split part is read only. Writes carry the batch's lock_version (409 shows the
 // batch as it is now).
 
 export default function BatchRecipeEditorPage() {
@@ -88,7 +88,7 @@ function Editor({ body, initial }: { body: BatchRecipeBody; initial: Version }) 
             ? batch.part
               ? 'A split part brews its parent batch’s recipe: change it there.'
               : 'This batch is packaged, so its recipe can’t change.'
-            : 'Changes here are this batch’s only; the recipe stays as it is. Its values and mash steps are changed on the recipe.'}
+            : 'Changes here are this batch’s only; the recipe stays as it is. Its values (targets, yield and the rest) are changed on the recipe.'}
         </Typography>
         {!readOnly && (
           <Typography variant="caption" color={saveState === 'failed' || saveState === 'refused' ? 'error' : 'text.secondary'} sx={{ display: 'block', mt: 0.5 }} data-testid="recipe-save-state">

@@ -330,6 +330,7 @@ function personRoutes({ hasBrewery, hasTaproom, canManageSchedule, canManageUser
           <Route path="/batches/:id" element={<BatchDetail />} />
           <Route path="/batches/:id/recipe" element={<BatchRecipeEditorPage />} />
           <Route path="/batches/:id/turns/:n" element={<TurnPage />} />
+          <Route path="/batches/:id/turns/:n/brew-log" element={<BrewLogPage />} />
           {/* Old Settings bookmarks. */}
           <Route path="/settings" element={<Navigate to="/ingredients/categories" replace />} />
           <Route path="/settings/categories" element={<Navigate to="/ingredients/categories" replace />} />
@@ -1045,8 +1046,11 @@ function App() {
                     <Route path="/brewery/production/lists" element={<ListsPage />} />
                     <Route path="/brewery/production/templates" element={<TemplatesPage />} />
                     <Route path="/brewery/production/templates/:id" element={<TemplateEditor />} />
-                    {/* D66 Stop 2: the turn screen, worked with a staff code (no batch page here). */}
+                    {/* D66 Stop 2: the turn screen, worked with a staff code. Stop 5 (§11): the
+                        batch page, view only with Add note (a staff code), and a turn's Brew Log. */}
+                    <Route path="/batches/:id" element={<BatchDetail />} />
                     <Route path="/batches/:id/turns/:n" element={<TurnPage />} />
+                    <Route path="/batches/:id/turns/:n/brew-log" element={<BrewLogPage />} />
                     {/* D68 Stop 3: recipes and versions, view only. */}
                     <Route path="/recipes" element={<RecipesPage />} />
                     <Route path="/recipes/:id" element={<RecipeEditorPage />} />

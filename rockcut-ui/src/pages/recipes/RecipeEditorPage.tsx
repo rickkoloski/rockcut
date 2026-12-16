@@ -161,23 +161,12 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
     }, cell)
   }
 
+  // D66 Stop 5 (6712.2): Scale is one write (`POST …/scale`): every line with
+  // an amount (not automatic, not yeast) and every salt, each to the places
+  // it's stored at (lines 4, salts 3), so nothing is refused.
   const doScale = () => {
     if (!scale) return
-    const r = scale.ratio
-    // Stop 7 gap 7: each to the precision it's stored at (lines 4 decimals,
-    // salts 3), so nothing is refused.
-    const scaled = (v: string, places: number) => String(Number((Number(v) * r).toFixed(places)))
-    for (const l of draft.lines) {
-      if (!l.amount || l.auto || l.section === 'yeast') continue
-      commit(draftCalls.updateLine(vid, l.id, { amount_text: scaled(l.amount, 4) }))
-    }
-    if (draft.salts.length)
-      commit(
-        draftCalls.salts(
-          vid,
-          draft.salts.map((s) => ({ ingredient_id: s.ingredient.id, mash_oz: scaled(s.mash_oz, 3), lauter_oz: scaled(s.lauter_oz, 3), kettle_oz: scaled(s.kettle_oz, 3) })),
-        ),
-      )
+    commit(draftCalls.scale(vid, scale.ratio))
     setScale(null)
   }
 

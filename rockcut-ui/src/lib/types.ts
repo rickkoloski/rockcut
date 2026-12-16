@@ -683,38 +683,9 @@ export interface Batch extends Partial<import('./batchRecipe').BatchRecipeFields
   rating: number | null
   tasting_notes: string | null
   notes: string | null
-  brew_turns: BrewTurn[] | null
   /** D67 §4: the volume beside the turns, and whether it's brewed over two days. */
   volume_bbl?: number | null
   brew_two_days?: boolean
-  inserted_at: string
-  updated_at: string
-}
-
-export interface BrewTurn {
-  id: number
-  batch_id: number
-  /** D68 §4.1: the recipe version brewed (null until D66). */
-  recipe_version_id: number | null
-  turn_number: number
-  brew_date: string | null
-  actual_og: number | null
-  actual_volume: number | null
-  actual_efficiency: number | null
-  notes: string | null
-  inserted_at: string
-  updated_at: string
-}
-
-export interface BatchLogEntry {
-  id: number
-  batch_id: number
-  timestamp: string
-  event_type: string
-  gravity: number | null
-  temperature: number | null
-  ph: number | null
-  notes: string | null
   inserted_at: string
   updated_at: string
 }

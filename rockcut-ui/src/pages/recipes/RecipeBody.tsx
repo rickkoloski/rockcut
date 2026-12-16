@@ -127,7 +127,7 @@ export default function RecipeBody({ source, w, calls, readOnly, catalog, notice
     add: (attrs: Record<string, unknown>) => w.commit(calls.addStep(attrs)),
     update: (s: Step, attrs: Record<string, unknown>, cell?: { key: string; text: string }) => w.send(calls.updateStep(s, attrs), cell),
     remove: (s: Step) => w.commit(calls.removeStep(s)),
-    order: (ids: number[]) => w.commitAndWait(calls.orderSteps(ids)),
+    order: (ids: number[]) => w.commitAndWait(calls.orderSteps(ids, draft.steps)),
   }
 
   const bitteringRow = (line: Line) => {
@@ -202,7 +202,7 @@ export default function RecipeBody({ source, w, calls, readOnly, catalog, notice
       <CellContext.Provider value={w.cellCtx}>
         <SummaryBar version={draft} equation={equation} onEquation={setEquation} />
 
-        <TopBar version={draft} readOnly={readOnly || batch} open={!folded.top} onToggle={() => toggle('top')} setValue={setValue ?? ((attrs, cell) => w.send(calls.values(attrs), cell))} step={step} />
+        <TopBar version={draft} readOnly={readOnly || batch} stepsReadOnly={readOnly} open={!folded.top} onToggle={() => toggle('top')} setValue={setValue ?? ((attrs, cell) => w.send(calls.values(attrs), cell))} step={step} />
 
         {SECTIONS.map(({ key, title }) => {
           const lines = draft.lines.filter((l) => l.section === key)

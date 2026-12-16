@@ -27,7 +27,7 @@ import {
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import parseApiError from '../../lib/parseApiError'
 import { makeBatchDraft, recipeError, setTurnRecipe, type BatchRecipeBody, type BatchTurnRow, type TurnOption } from '../../lib/recipes'
-import type { BrewTurn } from '../../lib/types'
+import { ibuText, ogText, volumeText, dayText, type PageTurn } from '../../lib/batchPage'
 
 // D66 Stop 1 (brief item 10, spec §4.1–4.2, decision 4): the batch page's
 // recipe parts, as sections the turn screen (Stop 2) can reuse:
@@ -38,10 +38,12 @@ import type { BrewTurn } from '../../lib/types'
 //   * BatchTurnsSection: a row per turn with its status and a Recipe pick on
 //     each turn not yet started (the brand's recipes in use first, each with
 //     its versions, then Other recipes…).
-// The brewhouse device gets none of these this stop (no batch page there).
+// Stop 5: both read the page's one answer (`useBatchRecipeSummary`); the
+// turns' rows carry each turn's brewer, OG, volume and IBU and Show Brew
+// Log. On the brewhouse device they're view only (no picks, no draft).
 
 
-export function BatchRecipeSummary({ batchId }: { batchId: number }) {
+export function BatchRecipeSummary({ batchId, canDraft = true }: { batchId: number; canDraft?: boolean }) {
   const q = useBatchRecipeSummary(batchId)
   const navigate = useNavigate()
   const [menu, setMenu] = useState<HTMLElement | null>(null)
@@ -75,7 +77,7 @@ export function BatchRecipeSummary({ batchId }: { batchId: number }) {
               Recipe
             </Button>
           )}
-          {batch.recipe_version_id != null && !batch.part && (
+          {batch.recipe_version_id != null && !batch.part && canDraft && (
             <>
               <IconButton size="small" aria-label="Recipe menu" onClick={(e) => setMenu(e.currentTarget)} data-testid="batch-page-recipe-menu">
                 <MoreVertIcon fontSize="small" />
@@ -163,20 +165,19 @@ function MakeDraftDialog({ body, onClose, onMade }: { body: BatchRecipeBody; onC
 const statusText: Record<BatchTurnRow['status'], string> = { not_started: 'Not started', in_progress: 'Brewing', finished: 'Finished' }
 
 /** The turns, with a Recipe pick on each not yet started. Row click: the old turn dialog (actuals). */
-export function BatchTurnsSection({ batchId, oldTurns, onOpenTurn }: { batchId: number; oldTurns: BrewTurn[]; onOpenTurn: (t: BrewTurn) => void }) {
+export function BatchTurnsSection({ batchId, rows, canPick = true, canBrew = true }: { batchId: number; rows: PageTurn[]; canPick?: boolean; canBrew?: boolean }) {
   const q = useBatchRecipeSummary(batchId)
   const qc = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const [other, setOther] = useState<BatchTurnRow | null>(null)
   if (!q.data) return null
   const { batch, turns, turn_options } = q.data
-  const pickable = (t: BatchTurnRow) => batch.editable && !t.fixed && t.status === 'not_started'
+  const pickable = (t: BatchTurnRow) => canPick && batch.editable && !t.fixed && t.status === 'not_started'
   const pick = async (t: BatchTurnRow, versionId: number | null) => {
     setError(null)
     try {
-      const body = await setTurnRecipe(batchId, t.number, versionId, batch.lock_version)
-      qc.setQueryData(batchRecipeKey(batchId), body)
-      void qc.invalidateQueries({ queryKey: ['batch', batchId] })
+      await setTurnRecipe(batchId, t.number, versionId, batch.lock_version)
+      await qc.invalidateQueries({ queryKey: batchRecipeKey(batchId) })
       void qc.invalidateQueries({ queryKey: ['production'] })
     } catch (err) {
       setError(recipeError(err, parseApiError))
@@ -215,24 +216,21 @@ export function BatchTurnsSection({ batchId, oldTurns, onOpenTurn }: { batchId: 
                 <TableCell>Status</TableCell>
                 <TableCell sx={{ minWidth: 220 }}>Recipe</TableCell>
                 <TableCell>Brew date</TableCell>
+                <TableCell>Brewer</TableCell>
                 <TableCell>OG</TableCell>
                 <TableCell>Volume</TableCell>
+                <TableCell>IBU</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
             <TableBody>
               {turns.map((t) => {
-                const old = oldTurns.find((o) => o.turn_number === t.number)
+                const row = rows.find((r) => r.number === t.number)
                 return (
                   <TableRow key={t.number} hover data-testid={`batch-page-turn-${t.number}`}>
-                    <TableCell>
-                      {old ? (
-                        <Button size="small" onClick={() => onOpenTurn(old)} data-testid={`batch-page-turn-open-${t.number}`}>
-                          Turn {t.number}
-                        </Button>
-                      ) : (
-                        `Turn ${t.number}`
-                      )}
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      Turn {t.number}
+                      {row?.source_needed && <Chip size="small" color="warning" label="Source needed" sx={{ ml: 1 }} data-testid={`batch-page-turn-source-${t.number}`} />}
                     </TableCell>
                     <TableCell>{statusText[t.status]}</TableCell>
                     <TableCell>
@@ -245,12 +243,18 @@ export function BatchTurnsSection({ batchId, oldTurns, onOpenTurn }: { batchId: 
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell>{old?.brew_date ?? '—'}</TableCell>
-                    <TableCell>{old?.actual_og ?? '—'}</TableCell>
-                    <TableCell>{old?.actual_volume ?? '—'}</TableCell>
-                    <TableCell>
+                    <TableCell data-testid={`batch-page-turn-date-${t.number}`}>{row?.brew_date ? dayText(row.brew_date) : '—'}</TableCell>
+                    <TableCell data-testid={`batch-page-turn-brewer-${t.number}`}>{row?.brewer?.name ?? '—'}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }} data-testid={`batch-page-turn-og-${t.number}`}>
+                      {row && row.status !== 'not_started' ? ogText(row.og, row.og_sg, row.og_measured) : '—'}
+                    </TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }} data-testid={`batch-page-turn-volume-${t.number}`}>
+                      {row && row.status !== 'not_started' ? volumeText(row.volume, row.volume_measured) : '—'}
+                    </TableCell>
+                    <TableCell data-testid={`batch-page-turn-ibu-${t.number}`}>{row ? ibuText(row.ibu) : '—'}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
                       {/* D66 §5.1: the turn screen. Brew before it starts, Open after. */}
-                      {!batch.part && (
+                      {!batch.part && canBrew && (
                         <Button
                           size="small"
                           variant={t.status === 'not_started' ? 'contained' : 'outlined'}
@@ -259,6 +263,12 @@ export function BatchTurnsSection({ batchId, oldTurns, onOpenTurn }: { batchId: 
                           data-testid={`batch-page-turn-brew-${t.number}`}
                         >
                           {t.status === 'not_started' ? 'Brew' : 'Open'}
+                        </Button>
+                      )}
+                      {/* Stop 5 (§10): the turn's Brew Log, filled in from what was recorded. */}
+                      {!batch.part && t.label != null && (
+                        <Button size="small" component={RouterLink} to={`/batches/${batchId}/turns/${t.number}/brew-log`} sx={{ ml: 0.5 }} data-testid={`batch-page-turn-brew-log-${t.number}`}>
+                          Show Brew Log
                         </Button>
                       )}
                     </TableCell>
