@@ -409,6 +409,42 @@ export const ENTRIES: Entry[] = [
     source: 'D67',
   },
 
+  // D66 (brew day): brewing a batch takes its recipe's ingredients out of
+  // stock, pitches yeast from a lot or a brink, and checks off the brew-day
+  // steps on the schedule. D66's specs live in production/d66-*.spec.ts
+  // (the production project, 4 workers); the stops that add brew-day code
+  // narrow these if they run too much.
+  {
+    id: 'brew-day-uses-stock',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/ingredients/{inventory,movement,locations,location_readiness,stock_location,lot_feature_value}.ex`,
+        `${API}/brewing/ingredient_lot.ex`,
+        `${CTL}/{inventory_movement,ingredient_lot,stock_location,location_readiness}_controller.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/d66-*.spec.ts`] },
+    why: "a brew takes the recipe's ingredients out of stock as movements, from the lots the draw order picks, so a stock change runs the brew-day specs",
+    source: 'D66',
+  },
+  {
+    id: 'brew-day-pitches-yeast',
+    kind: 'coupling',
+    when: { paths: [`${API}/yeast/**`, `${CTL}/yeast_*.ex`, `${UI}/pages/ingredients/{BrinksPage,PitchDialog}.tsx`] },
+    run: { specs: [`${T}/production/d66-*.spec.ts`] },
+    why: 'a brew pitches yeast from a lot or a brink (a pitch with no record is marked "Yeast source needed"), so a yeast change runs the brew-day specs',
+    source: 'D66',
+  },
+  {
+    id: 'brew-day-on-the-schedule',
+    kind: 'coupling',
+    when: { paths: [...PRODUCTION_CODE, `${UI}/pages/batches/**`, `${API}/brewing/{batch,brew_turn,batch_log_entry}.ex`] },
+    run: { specs: [`${T}/production/d66-*.spec.ts`, `${T}/ingredients/{lots,d64,d64-stop2,d67-planned-need}.spec.ts`] },
+    why: 'brew day is checked off on the schedule and the batch page, and its stock movements and pitches show on the lots, brinks and planned need',
+    source: 'D66',
+  },
+
   // ── Areas: app code → the specs that exercise it ────────────────────────
   {
     id: 'area-production',
