@@ -95,6 +95,15 @@ non-deterministic test.
 | 2026-12-16 11:1x | ExUnit | `7af5455` (work tree) | — | full `mix test`, alone | 3,721 | 1 | 0 | 0 (1 excluded) | 4.0 | 1 | — | The one: `d64_local_qa` "every row that points at a batch" lists `yeast_harvests.source_batch_id` now (Add yeast "from a batch"); `batches_with_yeast/1` counts it so the delete refuses with D64's sentence, and the test names it. That file, `d66_yeast_test` and D64's five controller files pass after (201 + 33). |
 | 2026-12-16 11:3x | vitest | `683c6ff` | — | all | 722 | 0 | 0 | 0 | — | 0 | — | 719 + 3 (`d66StopFour.test.ts`: the brink line, pitch words, History lines). |
 | 2026-12-16 | local | — | — | `production/d66-yeast.spec.ts` | — | — | — | 6 | — | — | — | **Not run:** migration `20261216140001` isn't on the dev DB, so the dev API answers 503 (`PendingMigrationError`) for every request. Waiting on the lead. An accidental `pnpm e2e --help` started the setup stage; it stopped at the first token check (503), no spec ran. |
+| 2026-12-16 11:37 | — | — | — | — | — | — | — | — | — | — | — | The lead ran migration `20261216140001` on the dev DB and restarted the API. |
+| 2026-12-16 ~13:0x | ExUnit | work tree (LEAD 2, 3) | — | `d66_yeast_test`, `backdating_test`, D64's five controller files, `authz_boundary` | 48 + 231 | 0 | 0 | 0 | — | 1 | — | By-date checks and Add yeast's Remove. One first-run miss in my test (a dirty brink needed `dirty_ok`). |
+| 2026-12-16 ~13:1x | local | `bdc1d8c` | 4 | `production`: d66-yeast, first run | 5 | 1 | 0 | 0 | 0.4 | 0 | 0 | The pitch test started turn 2 as if it numbered the batch (only turn 1 does). Spec fix. |
+| 2026-12-16 ~13:1x | local | same | 4 | `production`: d66-yeast, two runs | 5, 5 | 1, 1 | 0 | 0 | 0.4, 0.4 | 0 | 0 | Cleanup: turn 2's Undo start was refused by turn 1's pitch (Stop 2's batch-wide "yeast was pitched" check). Product fix `032e8bd`: a turn's own pitches count only for that turn; a pitch outside the turns still blocks. The two runs left batches 26845 and 26849 (with pitches) and brinks 3466 and 3472; removed by exact id through the API with a throwaway spec (deleted after), and recipes 4033 and 4037 retired. |
+| 2026-12-16 13:17 | local | `032e8bd` | 4 | `production`: d66-yeast, two runs | 6, 6 | 0, 0 | 0 | 0 | 0.4, 0.4 | 0 | 0 | Green twice. |
+| 2026-12-16 13:19 | local | same | 4 | `production`: d66-*, d64-harvest* (coupled) | 44 | 0 | 0 | 0 | 1.9 | 0 | 0 | Once. |
+| 2026-12-16 13:21 | local | same | 4 | `ingredients`: lots, d64* (Yeast pages, History, RemovePitchDialog, scenarios), d67-planned-need, d63-stop-0 (coupled) | 54 | 1 | 0 | 0 | 2.2 | 1 | 0 | d64 :201 (strain types) failed on `apiRequestContext.get: read ECONNRESET` (a request dropped, not an assertion); passed alone at once. Not touched by Stop 4. |
+| 2026-12-16 13:23 | local | same | 4 | `brewery-board`: task-board-d64-harvest (coupled) | 4 | 0 | 0 | 0 | 0.2 | 0 | 0 | Once. |
+| 2026-12-16 13:24 | ExUnit | `032e8bd` | — | full `mix test`, alone | 3,732 | 0 | 0 | 0 (1 excluded) | 4.0 | 0 | — | After LEAD 2 and 3. |
 
 ---
 
@@ -565,7 +574,9 @@ Measured read only (`mix run --no-start`, the repo alone, a telemetry count). **
 ## Stop 4: the pitch, Add yeast, Yeast source needed
 
 Commits: `1646fe5` (backdating, pure, a test per branch), `7af5455` (API), `683c6ff` (UI), `fe08da3`
-(Playwright spec, `impact.ts`, selector log), and this record.
+(Playwright spec, `impact.ts`, selector log), `3e07692` (record), then after the lead's answers `bdc1d8c`
+(by-date checks, Add yeast's Remove, the source sentence), `032e8bd` (Undo start per turn), `903bd96`
+(spec cleanup) and this update.
 
 **Migration to run on the dev DB (lead): `20261216140001_d66_brew_turn_pitches`.** Until it runs the dev
 API answers 503 to everything (`Phoenix.Ecto.CheckRepoStatus`). Reversible (`down` drops the table and
@@ -629,11 +640,40 @@ the columns).
 **Query counts** (ExUnit, `d66_yeast_test`, batches flagged Yeast source needed): `Planning.need`
 **17** with 2 and with 6 flagged batches (unchanged: NeedInput doesn't read pitches); `Schedule.batches`
 **12** with 2 and with 6 (one grouped query for the flag, `TurnPitches.source_needed_ids/1`, so +1 over
-Stop 3 and flat). The dev DB read isn't measured yet (the migration isn't there).
+Stop 3 and flat). **Dev DB** (2026-12-16 13:3x, default range, read only with `mix run --no-start`, the
+repo alone, a telemetry count): with one `[TEST-TEMP]` batch Brewing and flagged (15 batches)
+`Schedule.load` **57**, `NeedInput.build` **19**; with it removed (14 batches, none Brewing) **56** and
+**18**. Stop 3 was 55 and 18 with none Brewing: the flag is +1 query, always, never per batch; the rest
+with a Brewing batch is Stop 2's turns-and-checks query. The batch was made and removed through the API by
+exact id (a throwaway spec, deleted); nothing left (0 pitches, the batch and its brand gone).
 
-**Checks:** full `mix test` 3,721 / 1 (fixed, above), `--warnings-as-errors` clean, `pnpm typecheck`,
-`vite build`, `pnpm lint` (the 2 known errors), vitest 722, `pnpm e2e --changed --dry-run` (the new
-`brew-day-yeast` coupling selects `d66-yeast`). **Playwright not run** (the migration).
+**Checks:** full `mix test` 3,732 (alone, after LEAD 2 and 3; the first run was 3,721 / 1, fixed above),
+`--warnings-as-errors` clean, `pnpm typecheck`, `vite build`, `pnpm lint` (the 2 known errors), vitest
+722, `pnpm e2e --changed --dry-run` (the new `brew-day-yeast` coupling selects `d66-yeast`). Playwright:
+`d66-yeast` green twice at 4 workers, the coupled specs once (Runs).
+
+**Lead answers (2026-12-16):**
+1. Migration run on the dev DB (11:37).
+2. A batch that is a yeast source can't be deleted, with a sentence naming the record ("#73 is where
+   the yeast added to YB2 on 12/16 came from. Remove that record from YB2's History first.";
+   `{:batch_yeast_source, …}`, the same `batch_has_yeast` 422). Add yeast's record is removed from its
+   harvest entry under D64's Remove rules (History's Remove; `DELETE /api/yeast/entries/:id`): only while
+   nothing but its harvest (and, as history, its "Replaced by" close) is on it and no count; the record
+   goes whole; an open one's Count task goes and a dirty mark it cleared comes back. The draw-down
+   movement stays (stock already moved; a count corrects it). The spec removes its records, then deletes
+   its batches by id; `Yeast.cleanup` (shared with D64's specs) tries entries newest by date first.
+3. D64's later-entry, counted-since and filled-again checks (Remove and History's `removable`), the
+   harvest un-check lock and a lot pitch's counted-since go by date: an entry by `occurred_on`, a count by
+   `counted_on`, a record by its first harvest's date; the same date by id (a count against an entry by
+   when it was entered, the same second counting as since, as D64 had it). `Backdating.later?/2` and
+   `record_start/2`, with pure tests. ExUnit: a record added with an earlier date doesn't block Remove of
+   the dump on a later one; a later-dated record still does; an earlier-dated draw written later (Link a
+   source) doesn't block the later-dated pitch, and is itself blocked by it.
+
+**Undo start (found by the spec's cleanup, `032e8bd`):** Stop 2's batch-wide "Yeast was pitched into this
+batch" refused turn 2's Undo start while turn 1 had a pitch. A turn's own pitches now count only for that
+turn; yeast pitched into the batch outside the turn screen (D64's pitch from a brink or a lot) still
+blocks every turn's Undo start. ExUnit covers both.
 
 **Deviations (for the lead):**
 - A lot pitch's movements point at the pitch (`brew_turn_pitch_id`), not the pitch at one movement.
@@ -648,9 +688,10 @@ Stop 3 and flat). The dev DB read isn't measured yet (the migration isn't there)
   (no new read route).
 
 **Notes for Stop 5:**
-- Run `d66-yeast` twice at 4 workers and the coupled specs once after the migration (Runs).
-- Measure `Schedule.load` and `NeedInput.build` on the dev DB with a flagged batch.
 - `BrewTurnDialog` still reads `brew_turns.actual_*`; the turn screen reads readings.
+- Specs that use recipes leave their `[TEST-TEMP]` products, parties and brands (inactive) for `setup`, as
+  D67's and Stop 3's do: a product on a retired recipe can't be deleted. Stop 4 adds yeast products to that.
+- The `ingredients` project's one ECONNRESET (d64 :201) is worth watching if it repeats.
 
 ---
 
