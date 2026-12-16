@@ -20,9 +20,8 @@ import { cleanupIngredients, makeHopLot, makeHopProduct, makeLot, makeProduct, m
 //   * a double tap on a slow network writes one movement.
 // Worker-safe (D71): products, lots, brands, recipes and batches are the
 // test's own [TEST-TEMP] ones. Cleanup un-checks every check by id (stock
-// goes back) and retires the recipes; a started batch is Brewing, which the
-// API doesn't delete, so its [TEST-TEMP] brand and batch go with the next
-// `mix rockcut.synthetic.setup` (as D61's orders do).
+// goes back), undoes each start (LEAD 4), deletes the batch and retires the
+// recipes. Also: Undo start from the turn screen's menu.
 
 const P = '/api/production'
 const ALE = '[SEED] Standard ale'
@@ -31,9 +30,13 @@ const batches: number[] = []
 
 test.beforeEach(() => test.slow())
 test.afterEach(async () => {
+  // Un-check every check (the stock goes back), undo each started turn's
+  // start as a Brewery manager (LEAD 4: the batch is Planned again), then
+  // delete the batch, all by id. Every request has to succeed.
   const api = await apiAs('brewer1')
+  const mgr = await apiAs('breweryMgr')
   for (const id of batches.splice(0)) {
-    for (const n of [1, 2]) {
+    for (const n of [2, 1]) {
       const res = await api.get(`${P}/batches/${id}/turns/${n}`)
       if (res.status() !== 200) continue
       const screen = (await res.json()).data as Screen
@@ -42,13 +45,13 @@ test.afterEach(async () => {
         const del = await api.delete(`${P}/turn_checks/${l.check.id}`, { data: { lock_version: l.check.lock_version } })
         expect(del.status(), await del.text()).toBe(200)
       }
+      if (screen.turn.status === 'not_started') continue
+      const again = ((await (await api.get(`${P}/batches/${id}/turns/${n}`)).json()).data as Screen).turn
+      const undo = await mgr.post(`${P}/batches/${id}/turns/${n}/undo_start`, { data: { lock_version: again.lock_version } })
+      expect(undo.status(), await undo.text()).toBe(200)
     }
-    // Never started (a test that stopped early): the API deletes a planned batch.
-    const turn1 = await api.get(`${P}/batches/${id}/turns/1`)
-    if (turn1.status() === 200 && ((await turn1.json()).data as Screen).batch.status === 'planned') {
-      const del = await api.delete(`${P}/batches/${id}`)
-      expect(del.ok(), await del.text()).toBe(true)
-    }
+    const del = await api.delete(`${P}/batches/${id}`)
+    expect(del.ok(), await del.text()).toBe(true)
   }
   await recipes.cleanup()
   await cleanupIngredients()
@@ -211,6 +214,43 @@ test.describe('desktop (brewer1)', () => {
     await expect(page.getByTestId(`${h}-checked`)).toBeVisible()
     await expect.poll(async () => (await used(s.hop.id)).length).toBe(2)
     expect((await screenOf(s.batchId)).lines.filter((l) => l.check).length).toBe(1)
+  })
+})
+
+test.describe('Undo start (LEAD 4)', () => {
+  test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1100 } })
+
+  test('the holder undoes a start from the menu: Not started, the batch planned again; refused once a line is checked', async ({ page }) => {
+    const s = await setup('D66 Undo')
+    await page.goto(`/batches/${s.batchId}/turns/1`)
+    await startTurn(page)
+    await expect(page.getByTestId('turn-status')).toHaveText('Brewing')
+    const numbered = (await screenOf(s.batchId)).batch.number
+    expect(numbered).not.toMatch(/^[PX]\d+$/)
+
+    await page.getByTestId('turn-menu').click()
+    await page.getByTestId('turn-undo-start').click()
+    await page.getByTestId('turn-undo-start-confirm').getByRole('button', { name: 'Undo start' }).click()
+    await expect(page.getByTestId('turn-status')).toHaveText('Not started')
+    await expect(page.getByTestId('turn-banner')).toHaveText("Turn 1's start is undone. The batch is planned again.")
+    const after = await screenOf(s.batchId)
+    expect(after.batch.status).toBe('planned')
+    // The batch number is freed: the batch shows its P-number again.
+    expect(after.batch.number).toMatch(/^P\d+$/)
+
+    // Started again and a line checked: the menu offers no Undo start; the API refuses with the sentence.
+    await startTurn(page)
+    const h = await lineId(s.batchId, s.hop)
+    await page.getByTestId(`${h}-check`).click()
+    await expect(page.getByTestId(`${h}-checked`)).toBeVisible()
+    await page.getByTestId('turn-menu').click()
+    await expect(page.getByTestId('turn-history-open')).toBeVisible()
+    await expect(page.getByTestId('turn-undo-start')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    const lock = (await screenOf(s.batchId)).turn.lock_version
+    const res = await (await apiAs('brewer1')).post(`${P}/batches/${s.batchId}/turns/1/undo_start`, { data: { lock_version: lock } })
+    expect(res.status()).toBe(422)
+    expect(await res.text()).toContain("Turn 1 has lines checked off, so its start can't be undone. Un-check them first.")
   })
 })
 
