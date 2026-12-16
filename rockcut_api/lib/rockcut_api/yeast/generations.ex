@@ -22,7 +22,7 @@ defmodule RockcutApi.Yeast.Generations do
   alias RockcutApi.Brewing.Batch
   alias RockcutApi.Ingredients.{Catalog, Movement, Product, Products}
   alias RockcutApi.Production.{Batches, Step}
-  alias RockcutApi.Yeast.{Entry, Harvest, LotPitches, Rules}
+  alias RockcutApi.Yeast.{Entry, Harvest, Harvests, LotPitches, Rules}
 
   @doc """
   D64 Stop 4: which of `batch_ids` have yeast pitched into them (a lot's
@@ -49,7 +49,16 @@ defmodule RockcutApi.Yeast.Generations do
           select: e.batch_id
       )
 
-    MapSet.new(movements ++ entries)
+    # D66 Stop 4: yeast added by hand "from a batch" names it too.
+    added =
+      Repo.all(
+        from h in Harvest,
+          where: h.source_batch_id in ^batch_ids,
+          distinct: true,
+          select: h.source_batch_id
+      )
+
+    MapSet.new(movements ++ entries ++ added)
   end
 
   @doc """
@@ -141,13 +150,16 @@ defmodule RockcutApi.Yeast.Generations do
   """
   def batch_page(batch_id, user) do
     family = family(batch_id)
-    lot_rows = lot_pitches(family)
+    # D66 Stop 4: a turn's pitches are listed by turn (below), not twice.
+    turn_entries = Harvests.turn_pitch_entries(Enum.map(brink_pitches(family), & &1.id))
+
+    lot_rows = Enum.reject(lot_pitches(family), fn {_, m} -> m.brew_turn_pitch_id != nil end)
 
     # The parent's pitches are taken back on the parent's page.
     removable =
       for({_, m} <- lot_rows, m.batch_id == batch_id, do: m) |> LotPitches.removable_ids(user)
 
-    brink_rows = brink_pitches(family)
+    brink_rows = Enum.reject(brink_pitches(family), &MapSet.member?(turn_entries, &1.id))
     into = fn row -> if row.batch_id != batch_id, do: number(row.batch_id) end
 
     harvests =
@@ -221,10 +233,22 @@ defmodule RockcutApi.Yeast.Generations do
           select: %{done_on: s.done_on, note: s.yeast_note}
       )
 
+    turn_pitches = RockcutApi.Production.TurnPitches.for_batch(batch_id)
+
     %{
       pitched: Enum.sort_by(pitched, & &1.occurred_on, Date),
       harvested: harvested,
-      dumped: dumped
+      dumped: dumped,
+      # D66 Stop 4 (§9, L10): the pitches by turn, Yeast source needed, and
+      # pitched against needed for the batch (cells, billions).
+      turn_pitches: Enum.map(turn_pitches, &RockcutApi.Production.TurnPitches.pitch_json/1),
+      yeast_source_needed: Enum.any?(turn_pitches, &(&1.source == "none")),
+      need:
+        if(turn_pitches != [],
+          do:
+            RockcutApi.Production.TurnPitches.need(Repo.get!(Batch, batch_id), turn_pitches)
+            |> Map.take([:needed, :pitched, :left])
+        )
     }
   end
 

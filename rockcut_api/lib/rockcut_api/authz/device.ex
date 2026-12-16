@@ -134,6 +134,7 @@ defmodule RockcutApi.Authz.Device do
   # screen's Change and "No brew record", each write with a person's staff
   # code (`StaffCodeActing`). Any other device: the catch-all. Stop 3:
   # readings and Add line too; the bittering default's draft is people only.
+  # Stop 4: the pitch, Remove and Link a source, and the turn's notes.
   def can?(%User{} = device, action, {:brew_turn, _})
       when action in [
              :read,
@@ -147,9 +148,16 @@ defmodule RockcutApi.Authz.Device do
              :no_record,
              :undo_start,
              :reading,
-             :add_line
+             :add_line,
+             :pitch,
+             :remove_pitch,
+             :link_source,
+             :notes
            ],
       do: home_key(device) == "brewery"
+
+  # D66 §11 (Stop 4): Add yeast to a brink, with a person's staff code.
+  def can?(%User{} = device, :add_yeast, :yeast_brinks), do: home_key(device) == "brewery"
 
   def can?(_device, _action, _resource), do: false
 

@@ -37,6 +37,8 @@ defmodule RockcutApi.Ingredients.Movement do
     # entered on (beside `entered_by`, the person).
     belongs_to :brew_turn_check, RockcutApi.Production.BrewTurnCheck
     belongs_to :entered_on_device, RockcutApi.Accounts.User
+    # D66 Stop 4 (§7.1): the turn's pitch of purchased yeast that wrote it.
+    belongs_to :brew_turn_pitch, RockcutApi.Production.BrewTurnPitch
 
     timestamps(type: :utc_datetime)
   end
@@ -58,7 +60,8 @@ defmodule RockcutApi.Ingredients.Movement do
       :batch_id,
       :location_id,
       :brew_turn_check_id,
-      :entered_on_device_id
+      :entered_on_device_id,
+      :brew_turn_pitch_id
     ])
     |> validate_required([:lot_id, :kind, :quantity, :occurred_on, :location_id])
     |> validate_inclusion(:kind, @kinds)
@@ -77,7 +80,8 @@ defmodule RockcutApi.Ingredients.Movement do
       :purchase_order_line_id,
       :batch_id,
       :brew_turn_check_id,
-      :entered_on_device_id
+      :entered_on_device_id,
+      :brew_turn_pitch_id
     ])
   end
 end

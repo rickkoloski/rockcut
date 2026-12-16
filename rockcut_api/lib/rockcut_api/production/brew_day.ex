@@ -64,6 +64,11 @@ defmodule RockcutApi.Production.BrewDay do
   `{:error, {:stale_reading, reading}}`. The same `client_id` answers the
   first save. Each change keeps the old value in the History (L18).
 
+  ## Notes and the pitch (Stop 4)
+
+  `set_notes/4` saves the turn's notes like a reading (History keeps the old
+  text). The yeast pitch is `Production.TurnPitches` (`pitch/4` here).
+
   ## Lines added on brew day (L8, LEAD 5; decision 18)
 
   `add_line/4` adds a brew-day line to one turn (a recipe-less turn's Add
@@ -1110,6 +1115,14 @@ defmodule RockcutApi.Production.BrewDay do
         if readings?(turn),
           do: invalid!("#{label} has readings, so its start can't be undone. Clear them first.")
 
+        # Stop 4: a pitch on this turn, any source (a Yeast source needed
+        # one too), is something recorded.
+        if RockcutApi.Production.TurnPitches.any?(turn.id),
+          do:
+            invalid!(
+              "#{label} has a yeast pitch, so its start can't be undone. Remove the pitch first."
+            )
+
         if pitched?(batch.id),
           do:
             invalid!(
@@ -1451,6 +1464,60 @@ defmodule RockcutApi.Production.BrewDay do
   defp clock_text(at),
     do: at |> DateTime.shift_zone!(Recurrence.zone()) |> Calendar.strftime("%H:%M")
 
+  ## Notes (§5.2 item 12; Stop 4)
+
+  @doc "D66 §7.1: a yeast pitch on turn `n` (`Production.TurnPitches.pitch/4`)."
+  def pitch(%Batch{} = batch, n, attrs, %User{} = actor),
+    do: RockcutApi.Production.TurnPitches.pitch(batch, n, attrs, actor)
+
+  @doc """
+  The turn's notes, saved like a reading: `notes` (blank clears them, at
+  most 4,000 characters) and `previous` (the notes as the screen had them;
+  someone else's change since is `{:error, {:stale_notes, turn}}`). The same
+  text again is no change (a retried save answers once). The old text stays
+  in the History. `{:ok, turn}`.
+  """
+  def set_notes(%Batch{} = batch, n, attrs, %User{} = actor) do
+    attrs = stringify(attrs)
+
+    Repo.transaction(
+      fn ->
+        {_batch, turn} = writable_turn!(batch, n)
+        new = notes_text(attrs["notes"])
+        old = notes_text(turn.notes)
+
+        cond do
+          new == old ->
+            turn
+
+          Map.has_key?(attrs, "previous") and notes_text(attrs["previous"]) != old ->
+            Repo.rollback({:stale_notes, turn})
+
+          true ->
+            turn = turn |> Ecto.Changeset.change(notes: new) |> Repo.update!()
+            event!(turn, "notes", actor, %{old: old, new: new})
+            turn
+        end
+      end,
+      mode: :immediate
+    )
+  end
+
+  defp notes_text(v) when is_binary(v) do
+    case String.trim(v) do
+      "" ->
+        nil
+
+      t when byte_size(t) > 16_000 ->
+        invalid!("Notes are at most 4,000 characters.")
+
+      t ->
+        if String.length(t) > 4_000, do: invalid!("Notes are at most 4,000 characters."), else: t
+    end
+  end
+
+  defp notes_text(_), do: nil
+
   ## Lines added on brew day (L8, LEAD 5; decision 18)
 
   @added_sections ~w(grist sugar hop_brew_day process_aid spice)
@@ -1699,7 +1766,8 @@ defmodule RockcutApi.Production.BrewDay do
   ## Helpers
 
   # The batch (not packaged, not a part) and its started turn `n`.
-  defp writable_turn!(%Batch{} = batch, n) do
+  @doc false
+  def writable_turn!(%Batch{} = batch, n) do
     batch = Repo.get(Batch, batch.id) || Repo.rollback(:not_found)
     open!(batch)
     turn = get_turn(batch, n) || Repo.rollback(:not_found)

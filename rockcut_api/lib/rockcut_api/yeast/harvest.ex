@@ -15,8 +15,16 @@ defmodule RockcutApi.Yeast.Harvest do
     field :emptied_on, :date
     field :notes, :string
     field :lock_version, :integer, default: 1
+    # D66 decision 24: where yeast added by hand came from (nil: a harvest
+    # from a Yeast harvest step), and the record a backdated one closed for.
+    field :source_kind, :string
+    field :source_name, :string
+    field :source_note, :string
 
     belongs_to :brink, RockcutApi.Yeast.Brink
+    belongs_to :source_batch, RockcutApi.Brewing.Batch
+    belongs_to :source_lot, RockcutApi.Brewing.IngredientLot
+    belongs_to :replaced_by, RockcutApi.Yeast.Harvest
     has_many :entries, RockcutApi.Yeast.Entry
     has_many :counts, RockcutApi.Yeast.Count
     has_many :product_links, RockcutApi.Yeast.HarvestProduct

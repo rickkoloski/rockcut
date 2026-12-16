@@ -14,12 +14,19 @@ defmodule RockcutApiWeb.YeastBrinkController do
     or a Brewery manager). History marks each entry `can_remove`, and each
     count `can_change`, for the viewer.
 
-  No device does any of it (the `:brewery` plug and `Authz.Device`).
+  No device does any of it (the `:brewery` plug and `Authz.Device`), but:
+
+  * `add_yeast` (D66 Stop 4, `POST /api/production/yeast/add`, §7.2): Add
+    yeast to a brink by hand (`Harvests.add/2`), any Brewery member
+    (`Authz` `:add_yeast` on `:yeast_brinks`) and the brewhouse device with a
+    person's staff code. Its questions (a dirty brink, "dumped and replaced")
+    are 409 `add_yeast_question`; the answer is the brink with its state.
   """
   use RockcutApiWeb, :controller
 
   alias RockcutApi.Authz
   alias RockcutApi.Yeast.{Brinks, Harvests}
+  alias RockcutApiWeb.{ProductionErrors, StaffCodeActing}
 
   action_fallback RockcutApiWeb.FallbackController
 
@@ -95,6 +102,17 @@ defmodule RockcutApiWeb.YeastBrinkController do
          {:ok, _} <- fun.(id, conn.assigns.current_user) do
       json(conn, %{data: one(String.to_integer(id))})
     end
+  end
+
+  def add_yeast(conn, params) do
+    with :ok <- allow(conn, :add_yeast, :yeast_brinks),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :yeast_brinks, :add_yeast),
+         {:ok, record} <- Harvests.add(Map.drop(params, ["staff_code"]), actor) do
+      body = %{data: one(record.brink_id), record_id: record.id, status: record.status}
+      body = if actor.on_device_id, do: Map.put(body, :recorded_as, actor.name), else: body
+      json(conn, body)
+    end
+    |> ProductionErrors.handle(conn)
   end
 
   def remove_entry(conn, %{"id" => id}) do

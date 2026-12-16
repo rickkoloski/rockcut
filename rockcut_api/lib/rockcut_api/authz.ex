@@ -540,6 +540,8 @@ defmodule RockcutApi.Authz do
   # Stop 3: readings (`:reading`), a line added on brew day (`:add_line`)
   # and the bittering default's draft (`:bittering_draft`, decision 20: a
   # draft on the recipe; people only, as Make a draft is).
+  # Stop 4: the yeast pitch (`:pitch`, `:remove_pitch`, `:link_source`) and
+  # the turn's notes (`:notes`).
   # LEAD 4 (Matt): Undo start, by the turn's holder or a Brewery manager.
   # `{:brew_turn, :any}` is the route's gate before the turn is read (any
   # member); `BrewDay.undo_start/4` asks again with the turn.
@@ -562,9 +564,19 @@ defmodule RockcutApi.Authz do
              :no_record,
              :reading,
              :add_line,
-             :bittering_draft
+             :bittering_draft,
+             :pitch,
+             :remove_pitch,
+             :link_source,
+             :notes
            ],
       do: member_of?(user, "brewery")
+
+  # D66 §11 (Stop 4): Add yeast to a brink by hand (decision 24), any
+  # Brewery member; owners pass above. The brewhouse device with a staff
+  # code (`Authz.Device`). Pitch, Remove a pitch, Link a source and the turn's
+  # notes are `{:brew_turn, _}` actions above (L6: any member).
+  def can?(%User{} = user, :add_yeast, :yeast_brinks), do: member_of?(user, "brewery")
 
   # D64 yeast settings (spec §6.5, A7, A13): the Strain Type list (and, from
   # Stop 2, the brinks). Any Brewery member reads it; owners (above) and

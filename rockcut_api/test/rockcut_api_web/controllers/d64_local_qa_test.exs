@@ -1021,7 +1021,9 @@ defmodule RockcutApiWeb.D64LocalQaTest do
       assert Enum.sort(holding) == [
                {"batches", "split_parent_id"},
                {"inventory_movements", "batch_id"},
-               {"yeast_harvest_entries", "batch_id"}
+               {"yeast_harvest_entries", "batch_id"},
+               # D66 Stop 4: yeast added by hand "from a batch" (`batches_with_yeast/1`).
+               {"yeast_harvests", "source_batch_id"}
              ]
     end
   end

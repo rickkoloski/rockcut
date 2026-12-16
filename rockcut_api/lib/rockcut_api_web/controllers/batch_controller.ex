@@ -30,7 +30,17 @@ defmodule RockcutApiWeb.BatchController do
     b = Brewing.get_batch!(id)
     # D64 gap 22: "#44.1" or "P3" for a batch with no number of its own ("" when unscheduled).
     label = Batches.number_label(b, Batches.p_numbers())
-    json(conn, %{data: Map.put(batch(b), :label, label)})
+    # D66 Stop 4 (§9, L3): the summary's flags.
+    data =
+      batch(b)
+      |> Map.merge(%{
+        label: label,
+        yeast_source_needed:
+          MapSet.member?(RockcutApi.Production.TurnPitches.source_needed_ids([b.id]), b.id),
+        no_brew_record: RockcutApi.Production.BrewDay.no_record?(b.id)
+      })
+
+    json(conn, %{data: data})
   end
 
   def update(conn, %{"id" => id} = params) do

@@ -39,6 +39,12 @@ defmodule RockcutApiWeb.BrewDayController do
       only, in the people-only Brewery scope): a draft
       of the turn's recipe with its bittering hop at `lb` (decision 20).
 
+  Stop 4 (§7, decision 15; §5.2 item 12): `POST …/turns/:number/pitches`,
+  `PATCH`/`DELETE /api/production/turn_pitches/:id` (correct, remove),
+  `POST /api/production/turn_pitches/:id/link` (Link a source) and
+  `POST …/turns/:number/notes`. The screen adds `yeast` (the Pitch section,
+  `TurnPitches.screen/3`) and `notes`.
+
   The screen adds `readings` (by key), `rows` (the reading rows in Brew Log
   order with their targets), `targets`, `ledger`, `hops` (IBU per line),
   `swap` (`?aim=recipe | batch_average` on turn 2+), `sugar` and
@@ -65,7 +71,8 @@ defmodule RockcutApiWeb.BrewDayController do
     BrewTurnCheck,
     BrewTurnReading,
     BrewTurns,
-    TurnCalc
+    TurnCalc,
+    TurnPitches
   }
 
   alias RockcutApi.Recipes.Version
@@ -176,6 +183,77 @@ defmodule RockcutApiWeb.BrewDayController do
          {:ok, batch} <- fetch(id),
          {:ok, turn} <- fetch_turn(batch, number) do
       reply(conn, batch, turn, actor, %{renumbered: renumbered})
+    end
+    |> errors(conn)
+  end
+
+  ## The pitch and the notes (Stop 4)
+
+  @doc """
+  POST …/turns/:number/pitches `{source (brink | lot | none), product_id,
+  brink_id, lb, lot_id, quantity, pitched_on, note, lock_version (the
+  brink's record), client_id}` (§7.1, `TurnPitches.pitch/4`). The answer is
+  the screen with `pitch` and `repeat`.
+  """
+  def pitch(conn, %{"id" => id, "number" => number} = params) do
+    with :ok <- allow(conn, :pitch),
+         {:ok, actor} <- actor(conn, :pitch),
+         {:ok, batch} <- fetch(id),
+         {:ok, result} <- BrewDay.pitch(batch, number, params, actor),
+         {:ok, turn} <- fetch_turn(batch, number) do
+      reply(conn, batch, turn, actor, %{
+        pitch: TurnPitches.pitch_json(result.pitch),
+        repeat: result.repeat
+      })
+    end
+    |> errors(conn)
+  end
+
+  @doc "PATCH /api/production/turn_pitches/:id `{lb | quantity, note, pitched_on, lock_version}`."
+  def correct_pitch(conn, %{"id" => pitch_id} = params) do
+    with :ok <- allow(conn, :pitch),
+         {:ok, actor} <- actor(conn, :pitch),
+         {batch, turn} <- TurnPitches.turn_of(pitch_id) || {:error, :not_found},
+         {:ok, result} <- TurnPitches.correct(pitch_id, params, actor) do
+      reply(conn, batch, turn, actor, %{pitch: TurnPitches.pitch_json(result.pitch)})
+    end
+    |> errors(conn)
+  end
+
+  @doc "DELETE /api/production/turn_pitches/:id `{lock_version}` (D64's rules)."
+  def remove_pitch(conn, %{"id" => pitch_id} = params) do
+    with :ok <- allow(conn, :remove_pitch),
+         {:ok, actor} <- actor(conn, :remove_pitch),
+         {batch, turn} <- TurnPitches.turn_of(pitch_id) || {:error, :not_found},
+         {:ok, _turn} <- TurnPitches.remove(pitch_id, params, actor) do
+      reply(conn, batch, turn, actor, %{})
+    end
+    |> errors(conn)
+  end
+
+  @doc """
+  POST /api/production/turn_pitches/:id/link `{source (brink | lot),
+  brink_id, record_lock_version, lot_id, quantity, lb, lock_version}`
+  (§7.1): a Yeast source needed pitch gets its source, the draw dated the
+  pitch day.
+  """
+  def link_source(conn, %{"id" => pitch_id} = params) do
+    with :ok <- allow(conn, :link_source),
+         {:ok, actor} <- actor(conn, :link_source),
+         {batch, turn} <- TurnPitches.turn_of(pitch_id) || {:error, :not_found},
+         {:ok, result} <- TurnPitches.link(pitch_id, params, actor) do
+      reply(conn, batch, turn, actor, %{pitch: TurnPitches.pitch_json(result.pitch)})
+    end
+    |> errors(conn)
+  end
+
+  @doc "POST …/turns/:number/notes `{notes, previous}` (saved like a reading)."
+  def notes(conn, %{"id" => id, "number" => number} = params) do
+    with :ok <- allow(conn, :notes),
+         {:ok, actor} <- actor(conn, :notes),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- BrewDay.set_notes(batch, number, params, actor) do
+      reply(conn, batch, turn, actor, %{})
     end
     |> errors(conn)
   end
@@ -355,6 +433,9 @@ defmodule RockcutApiWeb.BrewDayController do
         batch_ibu: calc.batch,
         check_off: if(turn.status == "finished", do: BrewDay.check_off(batch, turn)),
         history: if(turn.id, do: Enum.map(BrewDay.events(turn.id), &event_json/1), else: []),
+        # Stop 4: the Pitch section and the turn's notes.
+        yeast: TurnPitches.screen(batch, turn, read.lines),
+        notes: turn.notes,
         viewer: %{id: viewer.id, device: Authz.device?(viewer)}
       }
     }
@@ -662,6 +743,22 @@ defmodule RockcutApiWeb.BrewDayController do
         conn
         |> put_status(:conflict)
         |> json(%{error: "stale_reading", message: stale_reading_message(reading)})
+
+      {:error, {:stale_pitch, _pitch}} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          error: "stale_pitch",
+          message: "Someone changed this pitch since you opened it. It shows what it is now."
+        })
+
+      {:error, {:stale_notes, _turn}} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          error: "stale_notes",
+          message: "Someone changed the notes since you opened them. They show what they are now."
+        })
 
       {:error, {:stale_turn, _turn}} ->
         conn

@@ -140,6 +140,34 @@ defmodule RockcutApiWeb.ProductionErrors do
     })
   end
 
+  # D66 §7.2 (decision 24): Add yeast asks before recording into a dirty
+  # brink, or before dumping the yeast in it for the new record ("dumped and
+  # replaced"); the answer carries `record_id` and `record_lock_version`.
+  def handle({:error, {:add_yeast_question, kind, brink, record}}, conn) do
+    message =
+      case kind do
+        :dirty ->
+          "#{brink.name} is marked as dirty. Add the yeast anyway?"
+
+        :replace ->
+          "#{brink.name} has yeast in it with nothing recorded after this date. " <>
+            "Was it dumped and replaced with this yeast?"
+      end
+
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      error: "add_yeast_question",
+      code: "add_yeast_question",
+      question: Atom.to_string(kind),
+      brink_id: brink.id,
+      brink: brink.name,
+      record_id: record && record.id,
+      record_lock_version: record && record.lock_version,
+      message: message
+    })
+  end
+
   # D66 §4.1: a recipe change on a batch with its own copy asks first; the
   # batch dialog resends with `replace_copy: true`.
   def handle({:error, :replace_own_recipe}, conn) do

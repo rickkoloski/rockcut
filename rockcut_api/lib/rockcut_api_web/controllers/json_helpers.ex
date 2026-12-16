@@ -762,6 +762,8 @@ defmodule RockcutApiWeb.JSONHelpers do
       part_number: b.part_number,
       # D48 DEV QA fix cycle 4: the part that stays in its parent's tank.
       split_stays: b.split_stays,
+      # D66 Stop 4 (L3): a pitch with no yeast record (no notification).
+      yeast_source_needed: Map.get(entry, :yeast_source_needed, false),
       # D48: a part's fill is its parent's Split step.
       split_step_id: entry[:origin] && entry.origin.fill && entry.origin.fill.id,
       vessels: Enum.map(entry.vessels, &%{vessel_index: &1.vessel_index, tank_id: &1.tank_id}),

@@ -484,6 +484,14 @@ defmodule RockcutApiWeb.Router do
     delete "/batches/:id/turns/:number/lines/:line_id", BrewDayController, :remove_line
     patch "/turn_checks/:id", BrewDayController, :correct
     delete "/turn_checks/:id", BrewDayController, :uncheck
+    # D66 Stop 4: the yeast pitch (§7.1), Link a source, the turn's notes, and
+    # Add yeast to a brink by hand (§7.2; brink in the body).
+    post "/batches/:id/turns/:number/pitches", BrewDayController, :pitch
+    patch "/turn_pitches/:id", BrewDayController, :correct_pitch
+    delete "/turn_pitches/:id", BrewDayController, :remove_pitch
+    post "/turn_pitches/:id/link", BrewDayController, :link_source
+    post "/batches/:id/turns/:number/notes", BrewDayController, :notes
+    post "/yeast/add", YeastBrinkController, :add_yeast
     # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
     post "/batches/:id/substitutions", ProductionScheduleController, :use_substitute
     delete "/batches/:id/substitutions/:line_id", ProductionScheduleController, :remove_substitute

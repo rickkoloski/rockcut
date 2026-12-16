@@ -200,6 +200,97 @@ defmodule RockcutApi.Recipes.Ledger do
     if og < target, do: bisect(k, target, mid, hi, n + 1), else: bisect(k, target, lo, mid, n + 1)
   end
 
+  ## Pitch size (decision 22, L10)
+
+  @l_per_gal 3.785411784
+
+  @doc """
+  Decision 22, L10: the yeast to pitch for the **batch's total** target.
+
+  `batch`: `%{turns: [%{og, volume_bbl, pitch_rate}], pitched_billions}`:
+  each turn's own recipe target OG (°P), its planned or recorded volume into
+  the fermenter (bbl) and its recipe's pitch rate (M cells/mL/°P); the cells
+  already pitched on any turn (billions). `brink`: `%{count, density}`: the
+  brink's latest viable count on or before the pitch day (M cells/mL; nil:
+  none by then) and the slurry density (lb/gal, a Brewery setting).
+
+  `%{needed, pitched, left, volume_bbl, lb}`: cells in billions; `lb` is
+  what is left ÷ the count × the density, rounded to 0.5 lb (nil with no
+  count, or nothing left).
+  """
+  def pitch_needed(batch, brink) do
+    turns = Map.get(batch, :turns, [])
+    needed = sum(turns, &turn_cells/1)
+    pitched = num(Map.get(batch, :pitched_billions) || 0)
+    left = max(needed - pitched, 0.0)
+    count = Map.get(brink, :count)
+
+    lb = slurry_lb(left, count, brink.density)
+
+    %{
+      needed: needed,
+      pitched: pitched,
+      left: left,
+      volume_bbl: sum(turns, &num(&1.volume_bbl)),
+      lb: lb
+    }
+  end
+
+  @doc """
+  The slurry (lb, rounded to 0.5) that gives `billions` cells at `count` M
+  cells/mL and `density` lb/gal; nil with no count or nothing to give.
+  """
+  def slurry_lb(billions, count, density) do
+    if count && num(count) > 0 && num(billions) > 0,
+      do:
+        round_half(
+          num(billions) * 1.0e9 / (num(count) * 1.0e6) / 1000 / @l_per_gal * num(density)
+        ),
+      else: nil
+  end
+
+  defp turn_cells(t),
+    do:
+      num(t.pitch_rate) * 1.0e6 * num(t.og) * num(t.volume_bbl) * @gal_per_bbl * @l_per_gal * 1000 /
+        1.0e9
+
+  @doc """
+  The cells (billions) a pitch of `lb` of slurry gives at `count` M
+  cells/mL and `density` lb/gal; nil with no count.
+  """
+  def slurry_cells(_lb, nil, _density), do: nil
+
+  def slurry_cells(lb, count, density) do
+    if num(density) > 0,
+      do: num(lb) / num(density) * @l_per_gal * 1000 * num(count) * 1.0e6 / 1.0e9,
+      else: nil
+  end
+
+  @doc """
+  Purchased pitchables (decision 22, §7.1): how many of `pitch_bbl` each
+  cover what is left of `need` (`pitch_needed/2`'s), at least 1; nil with no
+  pitch size. `pitchable_cells/3`: the cells `quantity` of them give.
+  """
+  def pitchables(_need, nil), do: nil
+
+  def pitchables(%{needed: needed, left: left, volume_bbl: vol}, pitch_bbl) do
+    size = num(pitch_bbl)
+
+    cond do
+      size <= 0 -> nil
+      needed <= 0 -> max(ceil_div(vol, size), 1)
+      true -> max(ceil_div(vol * left / needed, size), 1)
+    end
+  end
+
+  def pitchable_cells(_need, _quantity, nil), do: nil
+
+  def pitchable_cells(%{needed: needed, volume_bbl: vol}, quantity, pitch_bbl) do
+    if vol > 0, do: needed * min(num(quantity) * num(pitch_bbl) / vol, 1.0e6), else: nil
+  end
+
+  defp ceil_div(a, b), do: trunc(Float.ceil(a / b - 1.0e-9))
+
   ## Shared
 
   @doc "The extract (lb) in `bbl` of wort at `plato` °P."

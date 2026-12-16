@@ -502,7 +502,15 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/production/batches/:id/turns/:number/readings"},
     {:delete, "/api/production/batches/:id/turns/:number/readings/:key"},
     {:post, "/api/production/batches/:id/turns/:number/lines"},
-    {:delete, "/api/production/batches/:id/turns/:number/lines/:line_id"}
+    {:delete, "/api/production/batches/:id/turns/:number/lines/:line_id"},
+    # D66 Stop 4: the pitch, its correction, removal and Link a source, the
+    # turn's notes, and Add yeast to a brink by hand.
+    {:post, "/api/production/batches/:id/turns/:number/pitches"},
+    {:patch, "/api/production/turn_pitches/:id"},
+    {:delete, "/api/production/turn_pitches/:id"},
+    {:post, "/api/production/turn_pitches/:id/link"},
+    {:post, "/api/production/batches/:id/turns/:number/notes"},
+    {:post, "/api/production/yeast/add"}
   ]
 
   defp app_routes do

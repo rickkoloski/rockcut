@@ -373,7 +373,8 @@ defmodule RockcutApi.Recipes.BrewLog do
   takes it) with its `calc` (`Calc.calculate/1`), in Brew Log order:
   `[%{key, kind, unit, label, section, target, target_sg}]`. `section`:
   `"mash"` (mash and lauter), `"kettle_fill"`, `"boil"`, `"flame_out"`,
-  `"whirlpool"` (hop stand and whirlpool), `"knockout"` or `"pitch"`.
+  `"whirlpool"` (hop stand and whirlpool), `"knockout"` or `"pitch"` (the
+  pitch time, HeatX, ferm and set temps, Stop 4).
   `target` is the sheet's text; `target_sg` a gravity row's target as SG.
   The same keys as the sheet's rows, plus `flame_out_gravity`,
   `post_boil_ph` at flame out, `knockout_volume` at knockout and the kettle
@@ -478,8 +479,9 @@ defmodule RockcutApi.Recipes.BrewLog do
       {"boil", boil},
       {"flame_out", flame},
       {"whirlpool", Enum.filter(knockout, &whirl?/1)},
-      {"knockout", Enum.reject(knockout, &whirl?/1) ++ tail},
-      {"pitch", pitch}
+      {"knockout", Enum.reject(knockout, &whirl?/1)},
+      # D66 Stop 4: the Pitch section holds the pitch time and the temps after it.
+      {"pitch", pitch ++ tail}
     ]
     |> Enum.flat_map(fn {section, rows} ->
       for row <- rows do

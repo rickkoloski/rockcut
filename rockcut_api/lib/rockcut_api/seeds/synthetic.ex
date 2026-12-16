@@ -1123,6 +1123,14 @@ defmodule RockcutApi.Seeds.Synthetic do
       from(t in Task, where: not is_nil(t.yeast_brink_id) and like(t.notes, ^pattern))
     )
 
+    # D66 Stop 4: a turn's pitch from a tagged brink goes too (the brink
+    # restricts its delete); a record it replaced loses the link.
+    Repo.delete_all(
+      from(p in RockcutApi.Production.BrewTurnPitch,
+        where: p.yeast_brink_id in subquery(brink_ids)
+      )
+    )
+
     Repo.delete_all(from(h in RockcutApi.Yeast.Harvest, where: h.brink_id in subquery(brink_ids)))
 
     Repo.delete_all(from(b in RockcutApi.Yeast.Brink, where: like(b.name, ^pattern)))
@@ -1183,6 +1191,19 @@ defmodule RockcutApi.Seeds.Synthetic do
 
     Repo.update_all(from(l in Line, where: l.preferred_lot_id in subquery(lot_ids)),
       set: [preferred_lot_id: nil]
+    )
+
+    # D66 Stop 4: turn pitches of those products or lots, and yeast added by
+    # hand from such a lot loses the lot (the record stays).
+    Repo.delete_all(
+      from(p in RockcutApi.Production.BrewTurnPitch,
+        where: p.product_id in ^product_ids or p.lot_id in subquery(lot_ids)
+      )
+    )
+
+    Repo.update_all(
+      from(h in RockcutApi.Yeast.Harvest, where: h.source_lot_id in subquery(lot_ids)),
+      set: [source_lot_id: nil]
     )
 
     Repo.delete_all(from(l in IngredientLot, where: l.id in subquery(lot_ids)))
@@ -1729,6 +1750,13 @@ defmodule RockcutApi.Seeds.Synthetic do
     Repo.update_all(
       from(e in RockcutApi.Yeast.Entry, where: e.batch_id in subquery(batches)),
       set: [batch_id: nil]
+    )
+
+    # D66 Stop 4: yeast added by hand "from a batch" keeps its record and
+    # loses the batch (the turns' pitches cascade with the turns).
+    Repo.update_all(
+      from(h in RockcutApi.Yeast.Harvest, where: h.source_batch_id in subquery(batches)),
+      set: [source_batch_id: nil]
     )
 
     # D66: a brewed turn's check-offs (their movements keep the stock and lose
