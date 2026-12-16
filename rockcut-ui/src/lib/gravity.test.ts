@@ -22,12 +22,15 @@ describe('gravity: one cubic, one table', () => {
   })
 
   // Matt (Stop 3): the toggle decides; nothing guesses the unit.
-  it('in °P every number is °P: 1.0 accepted, 1.059 refused with "switch to SG"', () => {
+  it('in °P every number is °P: 1.0, 1.05 and 14.25 accepted; 1.059 and 1.050 refused with "switch to SG"', () => {
     expect(parseGravity('14.5', 'plato')).toEqual({ sg: Math.round(sg(14.5) * 10000) / 10000 })
     expect(parseGravity('1.0', 'plato')).toEqual({ sg: Math.round(sg(1) * 10000) / 10000 })
     expect(parseGravity('-13.5', 'plato')).toHaveProperty('sg')
     expect(parseGravity('43.9', 'plato')).toHaveProperty('sg')
-    for (const bad of ['1.059', '1.05', '14.25', '44', '-14', '60']) expect(parseGravity(bad, 'plato'), bad).toEqual({ error: PLATO_REFUSAL })
+    // Matt: up to two decimals as typed.
+    expect(parseGravity('14.25', 'plato')).toEqual({ sg: Math.round(sg(14.25) * 10000) / 10000 })
+    expect(parseGravity('1.05', 'plato')).toEqual({ sg: Math.round(sg(1.05) * 10000) / 10000 })
+    for (const bad of ['1.059', '1.050', '14.255', '44', '-14', '60']) expect(parseGravity(bad, 'plato'), bad).toEqual({ error: PLATO_REFUSAL })
     expect(PLATO_REFUSAL).toContain('switch to SG')
   })
 

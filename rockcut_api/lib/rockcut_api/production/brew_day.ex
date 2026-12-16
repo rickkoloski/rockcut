@@ -1356,7 +1356,7 @@ defmodule RockcutApi.Production.BrewDay do
   # {value, at} for the reading, or a sentence.
   @plato_min Decimal.new("-13.5")
   @plato_max Decimal.new("43.9")
-  @plato_refusal "Enter °P from −13.5 to 43.9 with one decimal. For an SG like 1.059, switch to SG."
+  @plato_refusal "Enter °P from −13.5 to 43.9 with up to two decimals. For an SG like 1.059, switch to SG."
   @sg_refusal "Enter SG from 0.950 to 1.200. For °P like 14.5, switch to °P."
 
   defp reading_value!(%{kind: :time}, attrs, turn), do: {nil, time!(attrs["at"], turn)}
@@ -1365,12 +1365,13 @@ defmodule RockcutApi.Production.BrewDay do
     raw = number!(attrs["value"], "reading")
 
     # Matt (Stop 3): the unit is what the field's toggle says, never a guess.
-    # A °P value is −13.5 to 43.9 (SG 0.950–1.200) with one decimal, so
+    # A °P value is −13.5 to 43.9 (SG 0.950–1.200) with up to two decimals
+    # as typed (Matt: 14.25 and 1.05 are °P; "1.050" has three), so
     # 1.059 sent as °P is refused, not read as SG.
     value =
       if kind == :gravity and to_string(attrs["unit"] || "sg") == "plato" do
         if Decimal.lt?(raw, @plato_min) or Decimal.gt?(raw, @plato_max) or
-             not Decimal.eq?(Decimal.round(raw, 1), raw),
+             raw.exp < -2,
            do: invalid!(@plato_refusal),
            else:
              raw |> Decimal.to_float() |> Calc.sg() |> Decimal.from_float() |> Decimal.round(4)

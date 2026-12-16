@@ -254,7 +254,10 @@ test.describe('phone (360 px)', () => {
     await startTurn(page)
     await expect(page.getByTestId('turn-section-knockout')).toBeVisible()
     await page.getByTestId('reading-og').scrollIntoViewIfNeeded()
-    await enterReading(page, 'og', '14')
+    // Matt: °P takes up to two decimals.
+    await enterReading(page, 'og', '14.25')
+    const og = (await screenOf(s.batchId)).readings.og
+    expect([Number(og.value), og.unit]).toEqual([1.0579, 'sg'])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.getByTestId('reading-mash_in-now').tap()
     await expect(page.getByTestId('reading-mash_in-saved')).toBeVisible()

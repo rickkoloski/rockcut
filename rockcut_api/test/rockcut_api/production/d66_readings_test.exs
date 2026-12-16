@@ -232,6 +232,12 @@ defmodule RockcutApi.Production.D66ReadingsTest do
 
       assert_in_delta Decimal.to_float(low.reading.value), Calc.sg(1.0), 0.00006
 
+      # Matt: up to two decimals in °P (14.25 and 1.05 are °P, never SG).
+      for {key, p} <- [{"flame_out_gravity", 14.25}, {"first_gravity", 1.05}] do
+        r = set!(batch, 1, %{key: key, value: to_string(p), unit: "plato"}, ctx.user)
+        assert_in_delta Decimal.to_float(r.reading.value), Calc.sg(p), 0.00006
+      end
+
       {:ok, _} =
         BrewDay.clear_reading(
           reload(batch),
@@ -271,7 +277,8 @@ defmodule RockcutApi.Production.D66ReadingsTest do
             {%{key: "og", value: "60", unit: "plato"}, "Enter °P from −13.5 to 43.9"},
             # Matt: the toggle decides; 1.059 as °P is refused, never read as SG.
             {%{key: "og", value: "1.059", unit: "plato"}, "For an SG like 1.059, switch to SG."},
-            {%{key: "og", value: "14.25", unit: "plato"}, "one decimal"},
+            {%{key: "og", value: "1.050", unit: "plato"}, "with up to two decimals"},
+            {%{key: "og", value: "14.255", unit: "plato"}, "switch to SG"},
             {%{key: "mash_temp", value: "300"}, "temperature from 0 to 250"},
             {%{key: "knockout_ph", value: "5.123"}, "at most 2 decimals"},
             {%{key: "knockout_volume", value: "-1"}, "volume from 0 to 100"},

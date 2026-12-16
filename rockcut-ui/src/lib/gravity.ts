@@ -48,15 +48,15 @@ export const PLATO_MIN = -13.5
 export const PLATO_MAX = 43.9
 
 /** The API's sentences, word for word. */
-export const PLATO_REFUSAL = 'Enter °P from −13.5 to 43.9 with one decimal. For an SG like 1.059, switch to SG.'
+export const PLATO_REFUSAL = 'Enter °P from −13.5 to 43.9 with up to two decimals. For an SG like 1.059, switch to SG.'
 export const SG_REFUSAL = 'Enter SG from 0.950 to 1.200. For °P like 14.5, switch to °P.'
 
 /**
  * What a gravity field's text means: `{sg}` to store (4 places), an error
  * sentence, or null when empty. Matt (D66 Stop 3): the unit is the field's
- * toggle, never a guess. In °P every number is °P (−13.5 to 43.9, one
- * decimal, so 1.0 °P can be typed and 1.059 is refused with "switch to
- * SG"); in SG every number is SG (0.950–1.200).
+ * toggle, never a guess. In °P every number is °P (−13.5 to 43.9, up to
+ * two decimals as typed, so 1.0, 1.05 and 14.25 are °P and 1.059 or 1.050
+ * is refused with "switch to SG"); in SG every number is SG (0.950–1.200).
  */
 export function parseGravity(text: string, unit: GravityUnit): { sg: number } | { error: string } | null {
   const t = text.trim()
@@ -65,7 +65,7 @@ export function parseGravity(text: string, unit: GravityUnit): { sg: number } | 
   const n = Number(t)
   if (unit === 'plato') {
     const decimals = t.includes('.') ? t.length - t.indexOf('.') - 1 : 0
-    if (n < PLATO_MIN || n > PLATO_MAX || decimals > 1) return { error: PLATO_REFUSAL }
+    if (n < PLATO_MIN || n > PLATO_MAX || decimals > 2) return { error: PLATO_REFUSAL }
     return { sg: Math.round(sg(n) * 10000) / 10000 }
   }
   if (!(n >= 0.95 && n <= 1.2)) return { error: SG_REFUSAL }
