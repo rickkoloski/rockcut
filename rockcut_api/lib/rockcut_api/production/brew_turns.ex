@@ -99,8 +99,11 @@ defmodule RockcutApi.Production.BrewTurns do
         if batch.status in ["completed", "dumped"],
           do: invalid!("This batch is packaged, so its turns can't change.")
 
+        # Not a whole number from 1 (a word, "1.5", a huge number): no such turn.
+        n = to_int(number) || Repo.rollback(:not_found)
+
         turn =
-          Repo.get_by(BrewTurn, batch_id: batch.id, turn_number: to_int(number)) ||
+          Repo.get_by(BrewTurn, batch_id: batch.id, turn_number: n) ||
             Repo.rollback(:not_found)
 
         if fixed?(turn),
@@ -176,11 +179,13 @@ defmodule RockcutApi.Production.BrewTurns do
 
   defp invalid!(sentence), do: Repo.rollback({:invalid, %{base: [sentence]}})
 
-  defp to_int(i) when is_integer(i), do: i
+  @max_turn 1_000
+
+  defp to_int(i) when is_integer(i) and i >= 1 and i <= @max_turn, do: i
 
   defp to_int(s) when is_binary(s) do
     case Integer.parse(s) do
-      {i, ""} -> i
+      {i, ""} -> to_int(i)
       _ -> nil
     end
   end

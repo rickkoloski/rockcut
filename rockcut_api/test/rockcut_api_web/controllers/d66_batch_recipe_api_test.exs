@@ -251,9 +251,11 @@ defmodule RockcutApiWeb.D66BatchRecipeApiTest do
     assert body["batch"]["mixed"] == true
     assert Enum.map(body["turns"], & &1["label"]) == ["[TEST] API A 1.0", "[TEST] API B 1.0"]
 
-    assert call(ctx.p["brewer1"], :put, "/api/batches/#{ctx.batch.id}/turns/9/recipe", %{
-             recipe_version_id: ctx.bv.id
-           }).status == 404
+    for n <- ~w(9 x 1.5 0 -1 99999999999999999999) do
+      assert call(ctx.p["brewer1"], :put, "/api/batches/#{ctx.batch.id}/turns/#{n}/recipe", %{
+               recipe_version_id: ctx.bv.id
+             }).status == 404
+    end
   end
 
   test "Make a draft answers the new draft as a version", ctx do
