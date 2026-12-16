@@ -656,6 +656,10 @@ export interface OrderTotals {
 /** D67 §4: the old batch page's batch carries its recipe too. */
 export interface Batch extends Partial<import('./batchRecipe').BatchRecipeFields> {
   id: number
+  /** D66 Stop 4 (decision 23): a pitch on a turn with no matching record. */
+  yeast_source_needed?: boolean
+  /** D66 L4: approved to go on without a brew record. */
+  no_brew_record?: boolean
   brand_id: number
   brand: Brand | null
   /** Null for a planned batch and a split's part. */

@@ -33,13 +33,18 @@ import { brinkStateText, countText, emptyWeightText, lbText, shortDate, sourcesT
 import type { IngredientCategory, YeastBrink } from '../../lib/types'
 import { AdjustBrinkDialog, BrinkHistoryDialog, CleanBrinkDialog, CountBrinkDialog, DumpBrinkDialog, PitchBrinkDialog } from './BrinkDialogs'
 import YeastSettingsDialog from './YeastSettingsDialog'
+import AddYeastDialog, { type AddYeastLot, type AddYeastStrain } from './AddYeastDialog'
 
 interface BrinksReply {
   data: YeastBrink[]
   can_manage: boolean
+  /** D66 Stop 4: Add yeast by hand (a Brewery member, or the brewhouse device with a code). */
+  can_add?: boolean
+  strains?: AddYeastStrain[]
+  lots?: AddYeastLot[]
 }
 
-type Action = 'pitch' | 'count' | 'adjust' | 'dump' | 'clean' | 'history'
+type Action = 'pitch' | 'count' | 'adjust' | 'dump' | 'clean' | 'history' | 'add'
 
 /** D64 §6.3: Strains (the Yeast Strains library) and Brinks, side by side. */
 export function YeastTabs({ value, strainsHref }: { value: 'strains' | 'brinks'; strainsHref: string }) {
@@ -57,6 +62,8 @@ export function YeastTabs({ value, strainsHref }: { value: 'strains' | 'brinks';
  * the count in effect ("before the 11/20 harvest"), Recount due, the sources
  * and the harvest date. Actions: Pitch, Add count, Adjust weight, Dump brink,
  * Mark clean (a dirty brink), History. Cards at phone width, rows on desktop.
+ * D66 Stop 4: Add yeast (the toolbar, and a brink's menu; the brewhouse
+ * device too, with a staff code).
  */
 export default function BrinksPage() {
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'))
@@ -67,7 +74,9 @@ export default function BrinksPage() {
   })
   const [open, setOpen] = useState<{ action: Action; brink: YeastBrink } | null>(null)
   const [settings, setSettings] = useState(false)
+  const [adding, setAdding] = useState(false)
   const brinks = reply?.data ?? []
+  const canAdd = !!reply?.can_add
   const { data: categories = [] } = useApiList<IngredientCategory>(['ingredient_categories'], '/api/ingredient_categories')
   const yeast = categories.find((c) => c.key === 'yeast' && c.parent_id == null)
   const strainsHref = yeast ? `/ingredients?category=${yeast.id}` : '/ingredients'
@@ -98,8 +107,13 @@ export default function BrinksPage() {
           )
         }
       >
+        {canAdd && (
+          <Button variant="contained" size="small" onClick={() => setAdding(true)} data-testid="brinks-add-yeast">
+            Add yeast
+          </Button>
+        )}
         <Typography variant="body2" color="text.secondary">
-          Harvests are recorded from the Yeast harvest step.
+          Harvests are recorded from the Yeast harvest step; Add yeast is for yeast from anywhere else.
         </Typography>
       </PageToolbar>
 
@@ -117,7 +131,7 @@ export default function BrinksPage() {
                     </Typography>
                     <BrinkDetails brink={b} />
                   </Box>
-                  <Actions brink={b} onPick={(a) => act(a)(b)} />
+                  <Actions brink={b} canAdd={canAdd} onPick={(a) => act(a)(b)} />
                 </Box>
               </CardContent>
             </Card>
@@ -170,7 +184,7 @@ export default function BrinksPage() {
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{b.yeast ? shortDate(b.yeast.harvested_on) : '—'}</TableCell>
                   <TableCell>{b.yeast ? sourcesText(b.yeast) : ''}</TableCell>
                   <TableCell align="right">
-                    <Actions brink={b} onPick={(a) => act(a)(b)} />
+                    <Actions brink={b} canAdd={canAdd} onPick={(a) => act(a)(b)} />
                   </TableCell>
                 </TableRow>
               ))}
@@ -185,6 +199,18 @@ export default function BrinksPage() {
       {open?.action === 'dump' && <DumpBrinkDialog brink={open.brink} onClose={close} />}
       {open?.action === 'clean' && <CleanBrinkDialog brink={open.brink} onClose={close} />}
       {open?.action === 'history' && <BrinkHistoryDialog brink={open.brink} onClose={close} />}
+      {(adding || open?.action === 'add') && (
+        <AddYeastDialog
+          brinks={brinks}
+          strains={reply?.strains ?? []}
+          lots={reply?.lots ?? []}
+          brinkId={open?.action === 'add' ? open.brink.id : undefined}
+          onClose={() => {
+            setAdding(false)
+            close()
+          }}
+        />
+      )}
       <YeastSettingsDialog open={settings} onClose={() => setSettings(false)} />
     </>
   )
@@ -211,10 +237,10 @@ function BrinkDetails({ brink: b }: { brink: YeastBrink }) {
 }
 
 /** The brink's actions; those that don't apply to its state are disabled. */
-function Actions({ brink: b, onPick }: { brink: YeastBrink; onPick: (a: Action) => void }) {
+function Actions({ brink: b, canAdd, onPick }: { brink: YeastBrink; canAdd: boolean; onPick: (a: Action) => void }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const has = !!b.yeast
-  // D68 Stop 0b: the brewhouse device sees History only.
+  // D68 Stop 0b: the brewhouse device sees History only (D66 Stop 4: and Add yeast).
   const readOnly = useIsDevice()
   const all: { action: Action; label: string; enabled: boolean }[] = [
     { action: 'pitch', label: 'Pitch', enabled: has },
@@ -223,8 +249,10 @@ function Actions({ brink: b, onPick }: { brink: YeastBrink; onPick: (a: Action) 
     { action: 'dump', label: 'Dump brink', enabled: has },
     { action: 'clean', label: 'Mark clean', enabled: b.dirty },
     { action: 'history', label: 'History', enabled: true },
+    ...(canAdd ? [{ action: 'add' as Action, label: 'Add yeast', enabled: b.active }] : []),
   ]
-  const items = readOnly ? all.filter((i) => i.action === 'history') : all
+  // D66 Stop 4: and Add yeast, with a staff code.
+  const items = readOnly ? all.filter((i) => i.action === 'history' || i.action === 'add') : all
   return (
     <>
       <Button size="small" endIcon={<MoreVertIcon />} onClick={(e) => setAnchor(e.currentTarget)} aria-label={`${b.name} actions`} data-testid={`brink-actions-${b.id}`}>

@@ -32,9 +32,16 @@ defmodule RockcutApiWeb.YeastBrinkController do
 
   def index(conn, params) do
     with :ok <- allow(conn, :read, :ingredients) do
+      user = conn.assigns.current_user
+
       json(conn, %{
         data: Brinks.list(all: params["all"] in ["true", true]),
-        can_manage: Authz.can?(conn.assigns.current_user, :manage, :yeast_settings)
+        can_manage: Authz.can?(user, :manage, :yeast_settings),
+        # D66 Stop 4: Add yeast by hand (decision 24): who may, the strains
+        # and the purchased lots it can name.
+        can_add: Authz.can?(user, :add_yeast, :yeast_brinks),
+        strains: RockcutApi.Yeast.Harvests.yeast_products(),
+        lots: RockcutApi.Production.TurnPitches.stock_lots()
       })
     end
   end

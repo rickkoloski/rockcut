@@ -214,6 +214,16 @@ defmodule RockcutApi.Production.TurnPitches do
 
   # Purchased yeast lots with stock, each with what it would take.
   defp lots(need) do
+    for l <- stock_lots(),
+        do: Map.put(l, :quantity, l.pitch_bbl && Ledger.pitchables(need, l.pitch_bbl))
+  end
+
+  @doc """
+  Purchased yeast lots with stock, oldest first: `id`, `lot_number`,
+  `product_id`, `product`, `unit`, `on_hand`, `pitch_bbl` (a pitchable's
+  size; nil for bricks). The turn's Pitch section and Add yeast's lot list.
+  """
+  def stock_lots do
     yeast = Catalog.category_ids(["yeast"])
 
     Repo.all(
@@ -229,8 +239,6 @@ defmodule RockcutApi.Production.TurnPitches do
     |> Inventory.put_on_hand()
     |> Enum.filter(&Decimal.gt?(&1.on_hand || Decimal.new(0), 0))
     |> Enum.map(fn l ->
-      size = pitch_bbl(l)
-
       %{
         id: l.id,
         lot_number: BrewDay.lot_label(l),
@@ -238,8 +246,7 @@ defmodule RockcutApi.Production.TurnPitches do
         product: Products.display_name(l.product),
         unit: Products.unit_label(l.product),
         on_hand: l.on_hand,
-        pitch_bbl: size,
-        quantity: size && Ledger.pitchables(need, size)
+        pitch_bbl: pitch_bbl(l)
       }
     end)
   end

@@ -56,6 +56,9 @@ import {
 } from '../../../lib/production'
 import type { DropInfo, DragState } from './useTimelineDrag'
 
+/** D66 Stop 4: a pitch with no matching record (the batch page lists it by turn). */
+const YEAST_SOURCE_NEEDED = 'Yeast source needed: a pitch has no record. Link a source on the turn.'
+
 export const LEFT_W = 240
 // D52: 40% narrower than before (124); tanks show their abbreviation here.
 export const LEFT_W_COMPACT = 74
@@ -627,7 +630,9 @@ export default function GanttGrid(props: Props) {
     const cut = part.start < from
     // D49 §3.12b: a pencilled batch is drawn fainter and hatched, labeled Pencilled.
     const pencilled = part.planned && part.batch.pencilled
-    const label = `${cut ? '‹ ' : ''}${partLabel(part)}${pencilled ? ' · Pencilled' : ''}`
+    // D66 Stop 4 (decision 23, L3): the flag on the bar; no notification.
+    const yeastNeeded = !!part.batch.yeast_source_needed
+    const label = `${cut ? '‹ ' : ''}${partLabel(part)}${pencilled ? ' · Pencilled' : ''}${yeastNeeded ? ' · Yeast source needed' : ''}`
     const textColor = mode === 'dark' ? '#F1F4EE' : '#172014'
     const showI = showInitials(dayPx)
     return (
@@ -641,7 +646,7 @@ export default function GanttGrid(props: Props) {
               }${
                 // D67 §5.3: lines short (the flag itself is Stop 5).
                 needTooltip(part.batch.need) ? `\n${needTooltip(part.batch.need)}` : ''
-              }`,
+              }${yeastNeeded ? `\n${YEAST_SOURCE_NEEDED}` : ''}`,
             )}
             // D52: shown as low as a step's, under the dot row, so it doesn't cover the steps.
             slotProps={{ popper: { modifiers: [{ name: 'offset', options: { offset: [0, DOT_TOP + DOT - (BAR_TOP + BAR_H)] } }] } }}
@@ -654,10 +659,11 @@ export default function GanttGrid(props: Props) {
                 if (target && rowKey(target.tank) !== rowKey(row.tank)) props.onMoveBar?.(part, target.tank?.id ?? null)
                 else if (snap(d.dx)) props.onShiftBar?.(part, snap(d.dx))
               })}
-              aria-label={`${partLabel(part)}${pencilled ? ', pencilled in' : part.planned ? ', planned' : ''}`}
+              aria-label={`${partLabel(part)}${pencilled ? ', pencilled in' : part.planned ? ', planned' : ''}${yeastNeeded ? ', Yeast source needed' : ''}`}
               data-testid={`gantt-bar-${part.batch.id}-${part.vessel}`}
               data-planned={part.planned || undefined}
               data-pencilled={pencilled || undefined}
+              data-yeast-source-needed={yeastNeeded || undefined}
               sx={{
                 position: 'absolute',
                 top: BAR_TOP,

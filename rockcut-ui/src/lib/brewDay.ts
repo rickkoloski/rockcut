@@ -149,12 +149,105 @@ export interface TurnScreen {
   sugar: SugarOffer | null
   bittering_default: BitteringDefault | null
   batch_ibu: { ibu_average: number | null } | null
+  // Stop 4: the Pitch section and the turn's notes.
+  yeast?: TurnYeast
+  notes?: string | null
   // Write answers add these.
   added_line_id?: number
   check?: TurnCheck
   switched?: { lot_id: number; lot_number: string; amount: string }[]
   repeat?: boolean
   renumbered?: unknown[]
+  pitch?: TurnPitch
+}
+
+/** D66 Stop 4 (§7.1): a pitch on a turn, as the screen and the batch page show it. */
+export interface TurnPitch {
+  id: number
+  turn: number | null
+  source: 'brink' | 'lot' | 'none'
+  /** Decision 23: no matching record; nothing drawn. */
+  source_needed: boolean
+  product_id: number | null
+  strain: string | null
+  product: string | null
+  lb: string | null
+  quantity: string | null
+  unit: string | null
+  brink: string | null
+  brink_id: number | null
+  lot_id: number | null
+  lot_number: string | null
+  cells_billions: string | null
+  pitched_on: string
+  by: Person | null
+  device: string | null
+  note: string | null
+  lock_version: number
+}
+
+/** A brink with yeast in it, for the Pitch section: its count on or before the pitch day and the weight that would give what's left. */
+export interface PitchBrink {
+  id: number
+  name: string
+  record_id: number
+  lock_version: number
+  generation: number
+  coferment: boolean
+  product_ids: number[]
+  strains: string[]
+  on_hand_lb: string
+  count: { counted_on: string; viable_millions_per_ml: string } | null
+  /** Rounded to 0.5 lb; null with no count by the day, or nothing left to pitch. */
+  lb: number | null
+}
+
+/** A purchased yeast lot with stock; `quantity`: the pitchables that would give what's left (bricks: null). */
+export interface PitchLot {
+  id: number
+  lot_number: string
+  product_id: number
+  product: string | null
+  unit: string | null
+  on_hand: string
+  pitch_bbl: string | null
+  quantity: number | null
+}
+
+export interface TurnYeast {
+  day: string
+  /** The recipe's yeast line: preselected. */
+  strain_id: number | null
+  strains: { id: number; code: string; label: string | null }[]
+  density: string
+  /** Billions of cells for the batch: needed, pitched on any turn, left. */
+  need: { needed: number; pitched: number; left: number; volume_bbl: number } | null
+  brinks: PitchBrink[]
+  lots: PitchLot[]
+  /** Every pitch on the batch, all turns. */
+  pitches: TurnPitch[]
+}
+
+/** "YB2 · 1,410 M/mL · counted 12/12 · 38 lb on hand" (§7.1). */
+export function pitchBrinkText(b: PitchBrink): string {
+  const parts = [b.name]
+  if (b.count) parts.push(`${Number(b.count.viable_millions_per_ml).toLocaleString('en-US')} M/mL`, `counted ${shortDay(b.count.counted_on)}`)
+  else parts.push('no count yet')
+  parts.push(`${num(b.on_hand_lb)} lb on hand`)
+  return parts.join(' · ')
+}
+
+/** "30 lb US-05 from YB2", "2 pouches WLP001 from Y-3", "25 lb US-05 · Yeast source needed". */
+export function pitchText(p: TurnPitch): string {
+  const amount = p.source === 'lot' || (p.lb == null && p.quantity != null) ? `${num(p.quantity, 0)} ${p.unit ?? 'each'}` : `${num(p.lb)} lb`
+  const strain = p.strain ?? p.product ?? 'yeast'
+  const from = p.source === 'brink' ? ` from ${p.brink}` : p.source === 'lot' ? ` from ${p.lot_number}` : ''
+  return `${amount} ${strain}${from}`
+}
+
+const shortDay = (iso: string) => {
+  const [, m, d] = iso.split('-')
+  return `${Number(m)}/${Number(d)}`
 }
 
 export type ReadingKind = 'time' | 'gravity' | 'temp' | 'ph' | 'volume'
@@ -291,6 +384,12 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   /** L8, decision 18: a line added on brew day (this turn only). */
   addLine: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/lines`, send(body)),
   removeLine: (batchId: number, n: number, lineId: number) => api.delete<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, { data: send({}) }),
+  /** Stop 4 (§7.1): a pitch from a brink, a lot, or no record (Yeast source needed). */
+  pitch: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/pitches`, send(body)),
+  correctPitch: (pitchId: number, body: Record<string, unknown>) => api.patch<Answer>(`/api/production/turn_pitches/${pitchId}`, send(body)),
+  removePitch: (pitchId: number, lockVersion: number) => api.delete<Answer>(`/api/production/turn_pitches/${pitchId}`, { data: send({ lock_version: lockVersion }) }),
+  linkSource: (pitchId: number, body: Record<string, unknown>) => api.post<Answer>(`/api/production/turn_pitches/${pitchId}/link`, send(body)),
+  notes: (batchId: number, n: number, notes: string, previous: string) => api.post<Answer>(`${turnPath(batchId, n)}/notes`, send({ notes, previous })),
   }
 }
 
@@ -413,6 +512,14 @@ function readingWord(v: unknown, unit: unknown): string {
   return s
 }
 
+/** A pitch event's payload: "30 lb US-05 from YB2", "25 lb US-05 (Yeast source needed)". */
+function pitchEventText(p: Record<string, unknown> | undefined): string {
+  if (!p) return ''
+  const amount = p.quantity != null && p.lb == null ? `${num(p.quantity as string, 0)} ${p.unit ?? 'each'}` : `${num(p.lb as string)} lb`
+  const from = p.source === 'brink' ? ` from ${p.brink}` : p.source === 'lot' ? ` from ${p.lot}` : ' (Yeast source needed)'
+  return `${amount} ${p.strain ?? 'yeast'}${from}`
+}
+
 /** A History line in plain words. */
 export function eventText(e: TurnEvent): string {
   const p = e.payload as Record<string, unknown>
@@ -446,6 +553,16 @@ export function eventText(e: TurnEvent): string {
       return `Removed ${p.line}`
     case 'handed_over':
       return `Handed over${p.from ? ` from ${p.from}` : ''} to ${p.to}`
+    case 'pitched':
+      return `Pitched ${pitchEventText(p)}`
+    case 'pitch_removed':
+      return `Removed the pitch: ${pitchEventText(p)}`
+    case 'pitch_corrected':
+      return `Changed the pitch: ${pitchEventText(p.old as Record<string, unknown>)} → ${pitchEventText(p.new as Record<string, unknown>)}`
+    case 'source_linked':
+      return `Linked a source: ${pitchEventText(p)}`
+    case 'notes':
+      return p.new ? `Notes: ${p.new}` : 'Cleared the notes'
     default:
       return e.kind
   }

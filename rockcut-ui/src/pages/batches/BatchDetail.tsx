@@ -160,6 +160,13 @@ export default function BatchDetail() {
       />
 
       <Paper sx={{ p: 3, mb: 3 }}>
+        {/* D66 Stop 4 (decision 23, L3): the summary's flags; no notification. */}
+        {(batch.yeast_source_needed || batch.no_brew_record) && (
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 2 }} data-testid="batch-flags">
+            {batch.yeast_source_needed && <Chip size="small" color="warning" label="Yeast source needed" data-testid="batch-flag-yeast-source" />}
+            {batch.no_brew_record && <Chip size="small" label="No brew record" data-testid="batch-flag-no-record" />}
+          </Box>
+        )}
         <Typography variant="subtitle2" sx={{ mb: 1 }}>General</Typography>
         <Grid container spacing={2} sx={{ mb: 2 }}>
           <Field label="Brand" value={batch.brand?.name} />

@@ -117,6 +117,11 @@ export interface YeastBatchPage {
   )[]
   harvested: { entry_id: number; occurred_on: string; lb: string; brink: string; on_top: boolean; strains: string[]; generation: number | null; note: string | null }[]
   dumped: { done_on: string | null; note: string | null }[]
+  /** D66 Stop 4: the pitches on the batch's turns, by turn. */
+  turn_pitches?: import('./brewDay').TurnPitch[]
+  yeast_source_needed?: boolean
+  /** Billions of cells: needed for the batch, pitched, left (null with no recipe). */
+  need?: { needed: number; pitched: number; left: number } | null
 }
 
 const SINGULAR: Record<string, string> = { bricks: 'brick', pitchables: 'pitchable', tablets: 'tablet' }

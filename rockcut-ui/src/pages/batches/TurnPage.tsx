@@ -33,6 +33,7 @@ import parseApiError from '../../lib/parseApiError'
 import { firstName } from '../../lib/tasks'
 import { getBatchRecipe, type TurnOption } from '../../lib/recipes'
 import { AddLineDialog, BitteringPrompt, KettleFill, Readings, SugarPrompt, SwapPrompt, TargetsBar, type ReadingWrite } from './TurnReadings'
+import { NotesSection, PitchSection } from './TurnPitch'
 import {
   GROUPS,
   PART_WORDS,
@@ -58,6 +59,7 @@ import {
   type StartPreview,
   type TurnCheck,
   type TurnLine,
+  type TurnPitch,
   type TurnSalt,
   type TurnScreen,
 } from '../../lib/brewDay'
@@ -68,7 +70,8 @@ import {
 // screen holds its brewer's staff code (`useTurnHold`). Stop 3 (§5.4–5.7):
 // the readings in the sheet's order, each saved on its own; the targets bar;
 // the hop swap, the sugar offer and the bittering default; Add line on a
-// recipe-less turn (`TurnReadings.tsx`). Pitch comes in Stop 4.
+// recipe-less turn (`TurnReadings.tsx`). Stop 4 (§7): the Pitch section and
+// the turn's notes (`TurnPitch.tsx`).
 
 type Write = (code: string | undefined) => Promise<{ data: { data: TurnScreen; recorded_as?: string } }>
 type SaveState = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void }
@@ -286,6 +289,49 @@ export default function TurnPage() {
       refused(err)
     }
   }
+
+  // Stop 4 (§7.1): a pitch, saved like a check (one client id per pitch, kept by Retry).
+  const pitchNow = (body: Record<string, unknown>) => {
+    const clientId = newClientId()
+    save('pitch', (code) => api(code).pitch(batchId, n, { ...body, client_id: clientId }), () => {
+      void qc.invalidateQueries({ queryKey: ['production'] })
+      void qc.invalidateQueries({ queryKey: ['batch', batchId] })
+      void qc.invalidateQueries({ queryKey: ['yeast_brinks'] })
+    })
+  }
+
+  /** Change or Link a source: null when done, else the refusal (shown in the dialog). */
+  const pitchWrite = async (write: Write): Promise<string | null> => {
+    try {
+      const res = await run(write)
+      if (res) {
+        void qc.invalidateQueries({ queryKey: ['production'] })
+        void qc.invalidateQueries({ queryKey: ['batch', batchId] })
+        void qc.invalidateQueries({ queryKey: ['yeast_brinks'] })
+      }
+      return null
+    } catch (err) {
+      const e = apiError(err)
+      if (e.status === 409 || e.status === 404) void q.refetch()
+      return e.message
+    }
+  }
+
+  const removePitch = async (p: TurnPitch) => {
+    try {
+      const res = await run((code) => api(code).removePitch(p.id, p.lock_version))
+      if (res) {
+        setBanner({ severity: 'success', text: 'Pitch removed.' })
+        void qc.invalidateQueries({ queryKey: ['production'] })
+        void qc.invalidateQueries({ queryKey: ['batch', batchId] })
+        void qc.invalidateQueries({ queryKey: ['yeast_brinks'] })
+      }
+    } catch (err) {
+      refused(err)
+    }
+  }
+
+  const saveNotes = (text: string, previous: string) => save('notes', (code) => api(code).notes(batchId, n, text, previous))
 
   const makeBitteringDraft = async (lb: number) => {
     try {
@@ -549,8 +595,25 @@ export default function TurnPage() {
           <Section title="Knockout" testId="turn-section-knockout">
             {readings(['knockout']) ?? <Empty />}
           </Section>
-          <Placeholder title="Pitch" testId="turn-section-pitch" />
-          <Placeholder title="Notes" testId="turn-section-notes" />
+          <Section title="Pitch" testId="turn-section-pitch">
+            {screen.yeast ? (
+              <PitchSection
+                screen={screen}
+                canWrite={readingsOn}
+                saveLine={<SaveLine save={saves.pitch} />}
+                readings={readings(['pitch'])}
+                onPitch={pitchNow}
+                onRemove={removePitch}
+                onCorrect={(p, body) => pitchWrite((code) => api(code).correctPitch(p.id, body))}
+                onLink={(p, body) => pitchWrite((code) => api(code).linkSource(p.id, body))}
+              />
+            ) : (
+              (readings(['pitch']) ?? <Empty />)
+            )}
+          </Section>
+          <Section title="Notes" testId="turn-section-notes">
+            <NotesSection screen={screen} canWrite={readingsOn} saveLine={<SaveLine save={saves.notes} />} onSave={saveNotes} onHistory={() => setHistory(true)} />
+          </Section>
           {later.length > 0 && (
             <Section title="Later (D69)" testId="turn-section-later" muted>
               {later.map((l) => (
@@ -783,18 +846,6 @@ function Section({ title, testId, children, footer, muted }: { title: string; te
           {footer}
         </Typography>
       )}
-    </Paper>
-  )
-}
-
-/** Stop 4's sections (Pitch, Notes): the place they go, in Brew Log order. */
-function Placeholder({ title, testId }: { title: string; testId: string }) {
-  return (
-    <Paper variant="outlined" sx={{ p: 1.5, color: 'text.secondary' }} data-testid={testId}>
-      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-        {title}
-      </Typography>
-      <Typography variant="body2">Comes in the next update.</Typography>
     </Paper>
   )
 }
