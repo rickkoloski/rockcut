@@ -13,12 +13,12 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 
 ## Counts
 
-**687 items: 144 stand-in, 543 intentional, 0 unmarked.**
+**690 items: 144 stand-in, 546 intentional, 0 unmarked.**
 
 | kind | items |
 |---|---|
-| css | 467 |
-| first | 166 |
+| css | 469 |
+| first | 167 |
 | nth | 25 |
 | xpath | 12 |
 | last | 9 |
@@ -29,7 +29,7 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 | recipes | 179 |
 | chromium | 145 |
 | ingredients | 106 |
-| production | 85 |
+| production | 88 |
 | brewery-board | 69 |
 | idea-boards | 45 |
 | timeoff | 19 |
@@ -392,6 +392,9 @@ Stand-ins by the component that would carry the test id:
 | `6fc721a0` | regression/production/d66-unsaved.spec.ts:46 | production | css | `locator('input[data-testid$="-amount"]')` |  |  | intentional: an editor cell by test-id suffix inside a row found by name (the full id carries the line id); the first match is the cell button, the input has its own |  |
 | `25d5c969` | regression/production/d66-unsaved.spec.ts:52 | production | first | `page.getByRole('link', { name: link, exact: true }).first()` |  |  | intentional: the n-th item by design (the test checks order or position) | the breadcrumb's link (the nav may name the same page) |
 | `d8660da5` | regression/production/d66-unsaved.spec.ts:88 | production | first | `page.getByRole('link', { name: 'Recipes', exact: true }).first()` |  |  | intentional: the n-th item by design (the test checks order or position) | the breadcrumb's Recipes link (the nav names it too) |
+| `70320e0d` | regression/production/d66-yeast.spec.ts:212 | production | first | `page.locator(`[data-testid^="gantt-bar-${batchId}-"]`).first()` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the batch's bar (its vessel lane is not known before it's drawn; one batch, one bar) |
+| `3f23b2eb` | regression/production/d66-yeast.spec.ts:212 | production | css | `locator(`[data-testid^="gantt-bar-${batchId}-"]`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the batch's bar (its vessel lane is not known before it's drawn) |
+| `78adcff5` | regression/production/d66-yeast.spec.ts:232 | production | css | `locator('input')` |  |  | intentional: a native element the test checks as such (input type, checkbox, svg, meta) | the radio's checked state |
 | `c24a21ab` | regression/production/d67-batch-recipe.spec.ts:473 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"]`)` |  |  | intentional: a test-id'd row picked by its own data attribute (the line id) | a Need line by recipe line |
 | `807f5a17` | regression/production/d67-batch-recipe.spec.ts:474 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"][data-turn-day="2"]`)` |  |  | intentional: a test-id'd row picked by its own data attributes (line id, turn day) | day 2 of a two-day brew |
 | `ac53574a` | regression/production/d67-batch-recipe.spec.ts:483 | production | css | `locator(`[data-testid="batch-need-line"][data-line-id="${line}"][data-turn-day="${d}"]`)` |  |  | intentional: a test-id'd row picked by its own data attributes (line id, turn day) | each brew day of a two-day brew |
@@ -415,7 +418,7 @@ Stand-ins by the component that would carry the test id:
 | `16d068f7` | regression/production/helpers.ts:160 | brewery-board, chromium, ingredients, production | first | `page.locator(selector).first()` |  |  | intentional: the caller passes a test-id selector; reads the id from the first match |  |
 | `4724ce79` | regression/production/helpers.ts:160 | brewery-board, chromium, ingredients, production | css (dynamic) | `locator(selector)` |  |  | intentional: the caller passes a test-id selector; reads the id from the first match |  |
 | `d17546cb` | regression/production/lists.spec.ts:20 | production | css | `locator(`[data-testid^="${list}-name-"]`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | D71: the rows' ids, so a new row is checked after every earlier one (was `.last()`: other workers add rows); P11 and the phase test |
-| `76684a88` | regression/production/need.ts:102 | chromium, ingredients, production | css | `locator(`[data-turn-day="${turnDay}"]`)` |  |  | intentional: a test-id'd row picked by its own data attribute (turn day), with .and() | needLine() narrows a named Need line to one brew day |
+| `76684a88` | regression/production/need.ts:106 | chromium, ingredients, production | css | `locator(`[data-turn-day="${turnDay}"]`)` |  |  | intentional: a test-id'd row picked by its own data attribute (turn day), with .and() | needLine() narrows a named Need line to one brew day |
 | `3019698e` | regression/production/pre-brew.spec.ts:74 | production | first | `page.locator('[data-testid^="entry-name-"]').first()` |  |  | intentional: the n-th item by design (the test checks order or position) | a pre-brew step sorts first |
 | `2c4557e0` | regression/production/pre-brew.spec.ts:74 | production | css | `locator('[data-testid^="entry-name-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | a pre-brew step sorts first |
 | `18a35572` | regression/production/qa-fixes.spec.ts:76 | production | css | `locator('label')` |  |  | intentional: the field label text inside the test-id'd dialog (which label shows is under test) |  |
@@ -424,8 +427,8 @@ Stand-ins by the component that would carry the test id:
 | `a41cec07` | regression/production/qa-fixes.spec.ts:246 | production | css | `locator('.MuiChip-label')` |  |  | intentional: MUI's chip label inside a test-id'd chip |  |
 | `5375581a` | regression/production/qa-fixes.spec.ts:250 | production | css | `locator('.MuiChip-label')` |  |  | intentional: MUI's chip label inside a test-id'd chip |  |
 | `d9b15bf4` | regression/production/qa-fixes.spec.ts:255 | production | css | `locator('.MuiChip-label')` |  |  | intentional: MUI's chip label inside a test-id'd chip |  |
-| `3840d7fe` | regression/production/schedule.ts:326 | brewery-board, chromium, ingredients, production | css | `locator('.MuiTooltip-popper')` |  |  | intentional: any open MUI tooltip, whoever's (getByRole('tooltip') misses one a modal marks aria-hidden) | D71 `clearTooltips` |
-| `1e601814` | regression/production/schedule.ts:448 | brewery-board, chromium, ingredients, production | last | `page.getByTestId('gantt-snack-text').last()` |  |  | intentional: the newest of repeated elements (the latest snackbar, notice or row) | the latest Gantt snackbar |
+| `3840d7fe` | regression/production/schedule.ts:334 | brewery-board, chromium, ingredients, production | css | `locator('.MuiTooltip-popper')` |  |  | intentional: any open MUI tooltip, whoever's (getByRole('tooltip') misses one a modal marks aria-hidden) | D71 `clearTooltips` |
+| `1e601814` | regression/production/schedule.ts:456 | brewery-board, chromium, ingredients, production | last | `page.getByTestId('gantt-snack-text').last()` |  |  | intentional: the newest of repeated elements (the latest snackbar, notice or row) | the latest Gantt snackbar |
 | `836ce112` | regression/production/tanks.spec.ts:21 | production | css | `locator('[data-testid^="tank-name-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the rows in order |
 | `2b694f40` | regression/production/tanks.spec.ts:60 | production | xpath | `locator('..')` |  |  | intentional: the parent of a test-id'd element, whose wrapper carries the state under test | the row line around a test-id'd name |
 | `5b9723d3` | regression/production/tanks.spec.ts:160 | production | first | `names(page).first()` |  |  | intentional: the n-th item by design (the test checks order or position) | moved to the top |

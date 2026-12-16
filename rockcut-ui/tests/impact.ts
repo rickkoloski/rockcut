@@ -308,7 +308,7 @@ export const ENTRIES: Entry[] = [
         `${CTL}/yeast_*.ex`,
         `${UI}/pages/production/HarvestDialog.tsx`,
         `${UI}/pages/batches/BatchYeastSection.tsx`,
-        `${UI}/pages/ingredients/{BrinkDialogs,BrinkSettings,BrinksPage,PitchDialog,YeastSettingsDialog}.tsx`,
+        `${UI}/pages/ingredients/{AddYeastDialog,BrinkDialogs,BrinkSettings,BrinksPage,PitchDialog,YeastSettingsDialog}.tsx`,
       ],
     },
     run: {
@@ -479,6 +479,23 @@ export const ENTRIES: Entry[] = [
     },
     run: { specs: [`${T}/production/d66-brew-turn.spec.ts`, `${T}/production/d66-readings.spec.ts`] },
     why: "the turn screen (Stops 2 and 3): its writes and readings, the board's Brew turn N, and planned need, which stops counting a checked line",
+    source: 'D66',
+  },
+
+  {
+    id: 'brew-day-yeast',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/{TurnPitch,BatchYeastSection,BatchDetail}.tsx`,
+        `${UI}/pages/ingredients/{AddYeastDialog,BrinksPage}.tsx`,
+        `${API}/production/{turn_pitches,brew_turn_pitch}.ex`,
+        `${API}/yeast/**`,
+        `${CTL}/{brew_day,yeast_brink}_controller.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/d66-yeast.spec.ts`] },
+    why: 'the pitch on a turn (a brink, a lot or no record), Link a source, Add yeast with its backdating and draw-down questions, and the Yeast source needed flag on the batch page and the bar (Stop 4)',
     source: 'D66',
   },
 
