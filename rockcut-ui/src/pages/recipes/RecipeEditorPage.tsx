@@ -209,8 +209,16 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
     queue.push({
       key,
       send: call,
+      // D66 Stop 0 (6507): a save on the row also clears its other cells'
+      // refusals: the stored line has changed, so a refused cell shows the
+      // stored value again (never a stale choice with an old sentence).
       onSaved: () =>
-        setCells((c) => (c[key]?.text === text ? omit(c, key) : c)),
+        setCells((c) => {
+          const row = key.slice(0, key.lastIndexOf('-') + 1)
+          const next = c[key]?.text === text ? omit(c, key) : { ...c }
+          for (const k of Object.keys(next)) if (k !== key && k.startsWith(row) && next[k].status === 'refused') delete next[k]
+          return next
+        }),
       onRefused: (err) => {
         setCells((c) => ({ ...c, [key]: { text, status: 'refused', error: recipeError(err, parseApiError) } }))
         void settle(err, queue)

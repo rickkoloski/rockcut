@@ -577,6 +577,44 @@ defmodule RockcutApiWeb.RecipesApiTest do
       assert v["calc"]["bittering"]["line_id"] == second["id"]
     end
 
+    test "D66 Stop 0 (6507): the bittering hop's Use to Whirlpool clears the mark in the same write",
+         c do
+      id = c.b.published.id
+      {201, %{"data" => draft}} = req(c.p["brewer1"], :post, "/api/recipe_versions/#{id}/drafts")
+      id = draft["id"]
+      path = "/api/recipe_versions/#{id}/lines"
+      magnum = Repo.get_by!(Line, version_id: id, section: "hop_brew_day", use: "boil")
+      assert magnum.bittering
+
+      # The Use change alone: accepted, the new Use stored, the mark gone.
+      assert {200, %{"data" => v}} =
+               write(c.p["brewer1"], :patch, "#{path}/#{magnum.id}", id, %{"use" => "whirlpool"})
+
+      line = Enum.find(v["lines"], &(&1["id"] == magnum.id))
+      assert line["use"] == "whirlpool"
+      refute line["bittering"]
+      assert v["calc"]["bittering"] == nil
+      stored = Repo.get!(Line, magnum.id)
+      assert {stored.use, stored.bittering} == {"whirlpool", false}
+
+      # Back to Boil keeps it unmarked (nothing ticks it by itself) ...
+      assert {200, _} =
+               write(c.p["brewer1"], :patch, "#{path}/#{magnum.id}", id, %{"use" => "boil"})
+
+      refute Repo.get!(Line, magnum.id).bittering
+
+      # ... and a Hop stand Use with the mark asked for is still refused.
+      write(c.p["brewer1"], :patch, "#{path}/#{magnum.id}", id, %{"bittering" => true})
+
+      assert {422, %{"errors" => %{"bittering" => [_]}}} =
+               write(c.p["brewer1"], :patch, "#{path}/#{magnum.id}", id, %{
+                 "use" => "hop_stand",
+                 "bittering" => true
+               })
+
+      assert {"boil", true} == then(Repo.get!(Line, magnum.id), &{&1.use, &1.bittering})
+    end
+
     test "defaults: whirlpool and hop stand minutes from the version, brand, settings; auto process aids",
          c do
       id = a_draft(c)

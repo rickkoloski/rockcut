@@ -831,6 +831,7 @@ defmodule RockcutApi.Recipes do
     draft_write(id, attrs, user, fn v ->
       line = Repo.get_by(Line, id: line_id, version_id: v.id) || Repo.rollback(:not_found)
       move_bittering!(v, line, attrs)
+      attrs = drop_bittering_on_use(line, attrs)
 
       line
       |> line_changeset(
@@ -855,6 +856,19 @@ defmodule RockcutApi.Recipes do
   end
 
   defp truthy?(v), do: v in [true, "true"]
+
+  # D66 Stop 0 (6507): the bittering hop's Use changed to one that can't
+  # bitter (Whirlpool, Hop stand) clears the mark in the same write, so the
+  # editor's Use change is accepted and stored, never refused. An explicit
+  # `"bittering" => true` with such a Use is still refused.
+  defp drop_bittering_on_use(%Line{bittering: true}, %{"use" => use} = attrs)
+       when is_binary(use) do
+    if use in Line.bittering_uses() or truthy?(attrs["bittering"]),
+      do: attrs,
+      else: Map.put(attrs, "bittering", false)
+  end
+
+  defp drop_bittering_on_use(_line, attrs), do: attrs
 
   @doc "Remove a line; Stop 7c (gap 27): remembered for Undo (`RemovedLines`)."
   def delete_line(id, line_id, attrs, user) do
