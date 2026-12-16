@@ -567,7 +567,8 @@ defmodule RockcutApi.Production.Undo do
 
   defp done?(row), do: (row || %{})["done_on"] != nil
 
-  @done_columns ~w(done_on done_by_id done_on_device_id completed_at yeast_outcome yeast_note)
+  @done_columns ~w(done_on done_by_id done_on_device_id completed_at yeast_outcome yeast_note
+                    no_brew_record no_brew_record_by_id no_brew_record_at)
 
   defp keep_done(e, now),
     do: %{e | "before" => Map.merge(e["before"], Map.take(now, @done_columns))}
