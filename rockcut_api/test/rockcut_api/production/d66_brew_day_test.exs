@@ -744,4 +744,111 @@ defmodule RockcutApi.Production.D66BrewDayTest do
       assert BrewDay.step_turns(d2, two) == [3]
     end
   end
+
+  describe "Undo start (Matt, LEAD 4)" do
+    setup ctx do
+      device = AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
+      token = AccountsFixtures.device_token_fixture(device, "Brewhouse Tab")
+      Map.merge(ctx, %{token: token})
+    end
+
+    defp undo(batch, n, user, attrs \\ %{}), do: BrewDay.undo_start(batch, n, attrs, user)
+
+    test "the last started turn: Planned again, the number freed, the copy gone; then the batch deletes",
+         ctx do
+      batch = plan(ctx)
+      assert reload(batch).batch_number == nil
+      start!(batch, 1, ctx.user)
+      started = reload(batch)
+      assert started.status == "brewing" and started.batch_number != nil
+
+      assert Repo.exists?(
+               from(l in RockcutApi.Production.BatchRecipeLine, where: l.batch_id == ^batch.id)
+             )
+
+      assert {:ok, {turn, _renumbered}} = undo(batch, 1, ctx.user)
+      assert turn.status == "not_started" and turn.holder_id == nil and turn.brew_date == nil
+
+      batch = reload(batch)
+      assert batch.status == "planned" and batch.batch_number == nil
+
+      refute Repo.exists?(
+               from(l in RockcutApi.Production.BatchRecipeLine, where: l.batch_id == ^batch.id)
+             )
+
+      assert Enum.any?(BrewDay.events(turn.id), &(&1.kind == "start_undone"))
+
+      assert {:ok, _} = RockcutApi.Production.Batches.delete_planned(batch)
+    end
+
+    test "another turn still started: the batch stays Brewing with its number", ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      start!(batch, 2, ctx.user)
+      number = reload(batch).batch_number
+      assert {:ok, _} = undo(batch, 2, ctx.user)
+      batch = reload(batch)
+      assert batch.status == "brewing" and batch.batch_number == number
+      assert turn(batch, 2).status == "not_started"
+    end
+
+    test "refused once a line is checked, or a reading is in, with a plain sentence", ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      grain = line_id(batch, 1, "grist")
+      {:ok, r} = BrewDay.check(batch, 1, %{line_id: grain, amount: "10"}, ctx.user)
+
+      assert {:error, {:invalid, %{base: [msg]}}} = undo(batch, 1, ctx.user)
+
+      assert msg ==
+               "Turn 1 has lines checked off, so its start can't be undone. Un-check them first."
+
+      {:ok, _} = BrewDay.uncheck(r.check.id, %{}, ctx.user)
+      turn(batch, 1) |> Ecto.Changeset.change(actual_og: Decimal.new("12.5")) |> Repo.update!()
+
+      assert {:error,
+              {:invalid,
+               %{base: ["Turn 1 has readings, so its start can't be undone. Clear them first."]}}} =
+               undo(batch, 1, ctx.user)
+    end
+
+    test "its holder or a Brewery manager; another brewer is forbidden", ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      assert {:error, :forbidden} = undo(batch, 1, ctx.p["brewer2"])
+      assert {:ok, _} = undo(batch, 1, ctx.p["breweryMgr"])
+
+      start!(batch, 1, ctx.p["brewer2"])
+      assert {:ok, _} = undo(batch, 1, ctx.p["brewer2"])
+    end
+
+    test "a recipe-less batch: its turn row goes, Planned again", ctx do
+      batch = plan!(brand!("[TEST] Undo no recipe"), ctx.template, Tasks.today())
+      start!(batch, 1, ctx.user)
+      assert {:ok, _} = undo(batch, 1, ctx.user)
+      assert reload(batch).status == "planned"
+      assert Repo.all(from(t in BrewTurn, where: t.batch_id == ^batch.id)) == []
+    end
+
+    test "the route: the device needs a code, and the code's person must hold the turn or manage",
+         ctx do
+      batch = plan(ctx)
+      base = "/api/production/batches/#{batch.id}/turns/1"
+      call_device(ctx.token, :post, base <> "/start", %{staff_code: "1111"}) |> json_response(200)
+
+      assert %{"error" => "staff_code_required"} =
+               call_device(ctx.token, :post, base <> "/undo_start", %{}) |> json_response(422)
+
+      assert call_device(ctx.token, :post, base <> "/undo_start", %{staff_code: "2222"}).status ==
+               403
+
+      body =
+        call_device(ctx.token, :post, base <> "/undo_start", %{staff_code: "1111"})
+        |> json_response(200)
+
+      assert body["data"]["turn"]["status"] == "not_started"
+      assert body["data"]["batch"]["status"] == "planned"
+      assert body["recorded_as"] == ctx.user.name
+    end
+  end
 end

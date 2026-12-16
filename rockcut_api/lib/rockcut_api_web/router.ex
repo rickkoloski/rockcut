@@ -473,6 +473,7 @@ defmodule RockcutApiWeb.Router do
     post "/batches/:id/turns/:number/checks", BrewDayController, :check
     post "/batches/:id/turns/:number/finish", BrewDayController, :finish
     post "/batches/:id/turns/:number/hand_over", BrewDayController, :hand_over
+    post "/batches/:id/turns/:number/undo_start", BrewDayController, :undo_start
     patch "/batches/:id/turns/:number/lines/:line_id", BrewDayController, :change_line
     patch "/turn_checks/:id", BrewDayController, :correct
     delete "/turn_checks/:id", BrewDayController, :uncheck

@@ -537,6 +537,15 @@ defmodule RockcutApi.Authz do
   # each with a staff code (`Authz.Device`; `StaffCodeActing` decides for the
   # code's person with the same action). The batch's own rules (packaged,
   # a split's part) are `Production.BrewDay`'s.
+  # LEAD 4 (Matt): Undo start, by the turn's holder or a Brewery manager.
+  # `{:brew_turn, :any}` is the route's gate before the turn is read (any
+  # member); `BrewDay.undo_start/4` asks again with the turn.
+  def can?(%User{id: id} = user, :undo_start, {:brew_turn, %RockcutApi.Brewing.BrewTurn{} = t}),
+    do:
+      (member_of?(user, "brewery") and t.holder_id == id) or role_in(user, "brewery") == :manager
+
+  def can?(%User{} = user, :undo_start, {:brew_turn, :any}), do: member_of?(user, "brewery")
+
   def can?(%User{} = user, action, {:brew_turn, _})
       when action in [
              :read,

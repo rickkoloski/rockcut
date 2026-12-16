@@ -132,6 +132,24 @@ defmodule RockcutApiWeb.BrewDayController do
     |> errors(conn)
   end
 
+  @doc """
+  POST …/turns/:number/undo_start (LEAD 4): the turn is Not started again
+  (`BrewDay.undo_start/4`: its holder or a Brewery manager; refused once
+  anything is recorded on it). The answer is the turn screen as it is now,
+  with `renumbered`.
+  """
+  def undo_start(conn, %{"id" => id, "number" => number} = params) do
+    with :ok <- allow(conn, :undo_start),
+         {:ok, actor} <- actor(conn, :undo_start),
+         {:ok, batch} <- fetch(id),
+         {:ok, {_turn, renumbered}} <- BrewDay.undo_start(batch, number, params, actor),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- fetch_turn(batch, number) do
+      reply(conn, batch, turn, actor, %{renumbered: renumbered})
+    end
+    |> errors(conn)
+  end
+
   def hand_over(conn, %{"id" => id, "number" => number} = params) do
     with :ok <- allow(conn, :hand_over),
          {:ok, actor} <- actor(conn, :hand_over),

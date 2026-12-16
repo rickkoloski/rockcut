@@ -4,7 +4,8 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
   member, of any role, or an owner sees a turn, starts it, checks a line off,
   corrects and un-checks it (L6: not only who checked it), finishes it, hands
   it over, Changes a line from the turn screen and approves "No brew record";
-  everyone else is 403. The brewhouse device does each with a staff code
+  everyone else is 403. Undo start (LEAD 4): the turn's holder or a Brewery
+  manager. The brewhouse device does each with a staff code
   (`Authz.Device`); another device gets the `:brewery` plug's 403
   (`device_route_matrix_test`).
   """
@@ -117,5 +118,28 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
       assert Authz.can?(brewhouse, action, {:brew_turn, batch})
       refute Authz.can?(taproom, action, {:brew_turn, batch})
     end
+  end
+
+  # LEAD 4 (Matt): Undo start, by the turn's holder or a Brewery manager
+  # (owners pass above). `{:brew_turn, :any}`: the route's gate, any member.
+  test "undo_start: the holder, a Brewery manager or an owner; another member or anyone else no",
+       ctx do
+    holder = ctx.p["brewer1"]
+    turn = %RockcutApi.Brewing.BrewTurn{holder_id: holder.id}
+
+    for {who, ok} <- [
+          {"brewer1", true},
+          {"breweryMgr", true},
+          {"owner", true},
+          {"floater", false},
+          {"barMgr", false},
+          {"bartender1", false},
+          {"noDept", false}
+        ] do
+      assert Authz.can?(ctx.p[who], :undo_start, {:brew_turn, turn}) == ok, who
+    end
+
+    for {who, ok} <- [{"floater", true}, {"brewer1", true}, {"barMgr", false}, {"noDept", false}],
+        do: assert(Authz.can?(ctx.p[who], :undo_start, {:brew_turn, :any}) == ok, who)
   end
 end

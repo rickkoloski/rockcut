@@ -33,8 +33,9 @@ defmodule RockcutApi.Authz.Device do
       recipes (D66 Stop 1), view only;
     * if it's the brewhouse device, open a batch's turns and work them (D66
       Stop 2): start, check off, un-check, correct, finish, hand over, the
-      turn screen's Change and "No brew record", each write with a staff
-      code.
+      turn screen's Change, "No brew record" and Undo start, each write with
+      a staff code (Undo start: the code's person holds the turn or manages
+      the Brewery).
 
   When roles become data (RBAC roadmap Phases 2–6), this list becomes the
   system role for device accounts; `authz_device_test.exs` pins it.
@@ -142,7 +143,8 @@ defmodule RockcutApi.Authz.Device do
              :finish,
              :hand_over,
              :change_line,
-             :no_record
+             :no_record,
+             :undo_start
            ],
       do: home_key(device) == "brewery"
 

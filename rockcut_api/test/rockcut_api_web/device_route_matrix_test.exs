@@ -491,6 +491,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/production/batches/:id/turns/:number/checks"},
     {:post, "/api/production/batches/:id/turns/:number/finish"},
     {:post, "/api/production/batches/:id/turns/:number/hand_over"},
+    # LEAD 4: Undo start (the code's person holds the turn or manages the Brewery).
+    {:post, "/api/production/batches/:id/turns/:number/undo_start"},
     {:patch, "/api/production/batches/:id/turns/:number/lines/:line_id"},
     {:patch, "/api/production/turn_checks/:id"},
     {:delete, "/api/production/turn_checks/:id"}

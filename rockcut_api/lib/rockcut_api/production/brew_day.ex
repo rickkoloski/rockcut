@@ -207,6 +207,8 @@ defmodule RockcutApi.Production.BrewDay do
       fn ->
         batch = Repo.get(Batch, batch.id) || Repo.rollback(:not_found)
         open!(batch)
+        # LEAD 4: what the start makes, so Undo start takes back just that.
+        row_made? = is_nil(get_turn(batch, n))
         batch = ensure_recipe_less_turn!(batch, n, attrs["preview"] in [true, "true"])
         # L8: the preview of a recipe-less batch's turn 1 (its row comes with the start).
         turn = get_turn(batch, n) || unsaved_turn(batch, n) || Repo.rollback(:not_found)
@@ -247,7 +249,7 @@ defmodule RockcutApi.Production.BrewDay do
             |> Repo.update!()
 
           # L5: turn 1's start (any turn's, on another version) makes the copy.
-          if vid, do: BatchCopy.ensure_copy!(batch, vid)
+          copied = if vid, do: BatchCopy.ensure_copy!(batch, vid)
 
           {_, renumbered} =
             Batches.with_renumbering(fn ->
@@ -269,7 +271,12 @@ defmodule RockcutApi.Production.BrewDay do
 
           event!(turn, "started", actor, %{
             recipe: vid && BatchRecipe.label(Repo.get(Version, vid)),
-            brew_date: Date.to_iso8601(brew_date)
+            brew_date: Date.to_iso8601(brew_date),
+            # For Undo start (LEAD 4): the batch as it was, and what the start made.
+            numbered: numbering?,
+            previous_number: batch.batch_number,
+            copy_made: copied == :copied && vid,
+            row_made: row_made?
           })
 
           BatchHistory.add!(batch.id, ["Turn #{turn.turn_number} started"], actor)
@@ -1034,6 +1041,140 @@ defmodule RockcutApi.Production.BrewDay do
         on: t.id == s.step_type_id,
         where: s.batch_id == ^batch_id and t.behavior == "brew",
         order_by: s.id
+      )
+    )
+  end
+
+  ## Undo start (Matt, LEAD 4)
+
+  @doc """
+  Take back turn `n`'s start: the turn is Not started again. Refused with a
+  sentence once anything was recorded on it: a check-off, a reading (OG,
+  volume, efficiency, knockout volume, notes) or a yeast pitch into the batch.
+  Its holder or a Brewery manager (`Authz` `:undo_start` on the turn; the
+  device with that person's staff code). When no other turn of the batch has
+  started, the batch is Planned again and the batch number the start gave it
+  is taken back (`with_renumbering`), so the batch can be deleted as before.
+  The copy the start made goes when no other started turn brews that version;
+  a recipe-less batch's turn row made by the start goes too. History on the
+  turn and the batch. `lock_version`: the turn's. `{:ok, {turn, renumbered}}`.
+  """
+  def undo_start(%Batch{} = batch, n, attrs, %User{} = actor) do
+    attrs = stringify(attrs)
+
+    Repo.transaction(
+      fn ->
+        batch = Repo.get(Batch, batch.id) || Repo.rollback(:not_found)
+        open!(batch)
+        turn = get_turn(batch, n) || Repo.rollback(:not_found)
+        check_turn_lock!(turn, attrs["lock_version"])
+
+        unless RockcutApi.Authz.can?(actor, :undo_start, {:brew_turn, turn}),
+          do: Repo.rollback(:forbidden)
+
+        label = "Turn #{turn.turn_number}"
+
+        if turn.status == "not_started", do: invalid!("#{label} hasn't started.")
+
+        if Repo.exists?(from(c in BrewTurnCheck, where: c.brew_turn_id == ^turn.id)),
+          do:
+            invalid!(
+              "#{label} has lines checked off, so its start can't be undone. Un-check them first."
+            )
+
+        if readings?(turn),
+          do: invalid!("#{label} has readings, so its start can't be undone. Clear them first.")
+
+        if pitched?(batch.id),
+          do:
+            invalid!(
+              "Yeast was pitched into this batch, so #{String.downcase(label)}'s start can't be undone. Take the pitch back first."
+            )
+
+        started = started_event(turn.id)
+        payload = (started && started.payload) || %{}
+
+        others =
+          Repo.all(
+            from(t in BrewTurn,
+              where: t.batch_id == ^batch.id and t.id != ^turn.id and t.status != "not_started"
+            )
+          )
+
+        {_, renumbered} =
+          Batches.with_renumbering(fn ->
+            if others == [] and batch.status == "brewing" and payload["numbered"] != false do
+              batch
+              |> Ecto.Changeset.change(
+                status: "planned",
+                batch_number: payload["previous_number"]
+              )
+              |> Repo.update!()
+            end
+          end)
+
+        copy = payload["copy_made"]
+
+        if is_integer(copy) and
+             not Enum.any?(others, &((&1.recipe_version_id || batch.recipe_version_id) == copy)),
+           do: BatchCopy.drop_copies!(batch.id, [copy])
+
+        event!(turn, "start_undone", actor, %{
+          brew_date: turn.brew_date && Date.to_iso8601(turn.brew_date)
+        })
+
+        turn =
+          if payload["row_made"] == true and batch.recipe_version_id == nil do
+            Repo.delete_all(from(e in TurnEvent, where: e.brew_turn_id == ^turn.id))
+            Repo.delete!(turn)
+            %{turn | status: "not_started"}
+          else
+            turn
+            |> Ecto.Changeset.change(
+              status: "not_started",
+              brew_date: nil,
+              started_at: nil,
+              started_by_id: nil,
+              finished_at: nil,
+              finished_by_id: nil,
+              holder_id: nil,
+              lock_version: turn.lock_version + 1
+            )
+            |> Repo.update!()
+          end
+
+        BatchHistory.add!(batch.id, ["#{label}: start undone"], actor)
+        Batches.bump_versions!([batch.id])
+        {turn, renumbered}
+      end,
+      mode: :immediate
+    )
+  end
+
+  defp readings?(%BrewTurn{} = t) do
+    Enum.any?([t.actual_og, t.actual_volume, t.actual_efficiency, t.knockout_volume_bbl]) or
+      (is_binary(t.notes) and String.trim(t.notes) != "")
+  end
+
+  # A pitch: purchased yeast's `used` movement naming the batch (not a
+  # brew-day check's), or a brink's `pitched` entry.
+  defp pitched?(batch_id) do
+    Repo.exists?(
+      from(m in Movement, where: m.batch_id == ^batch_id and is_nil(m.brew_turn_check_id))
+    ) or
+      Repo.exists?(
+        # authz-boundary: data invariant
+        from(e in RockcutApi.Yeast.Entry, where: e.batch_id == ^batch_id and e.kind == "pitched")
+      )
+  end
+
+  defp started_event(turn_id) do
+    Repo.one(
+      from(e in TurnEvent,
+        # authz-boundary: data invariant
+        where: e.brew_turn_id == ^turn_id and e.kind == "started",
+        order_by: [desc: e.id],
+        limit: 1
       )
     )
   end
