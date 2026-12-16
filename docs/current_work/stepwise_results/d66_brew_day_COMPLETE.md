@@ -104,6 +104,16 @@ non-deterministic test.
 | 2026-12-16 13:21 | local | same | 4 | `ingredients`: lots, d64* (Yeast pages, History, RemovePitchDialog, scenarios), d67-planned-need, d63-stop-0 (coupled) | 54 | 1 | 0 | 0 | 2.2 | 1 | 0 | d64 :201 (strain types) failed on `apiRequestContext.get: read ECONNRESET` (a request dropped, not an assertion); passed alone at once. Not touched by Stop 4. |
 | 2026-12-16 13:23 | local | same | 4 | `brewery-board`: task-board-d64-harvest (coupled) | 4 | 0 | 0 | 0 | 0.2 | 0 | 0 | Once. |
 | 2026-12-16 13:24 | ExUnit | `032e8bd` | — | full `mix test`, alone | 3,732 | 0 | 0 | 0 (1 excluded) | 4.0 | 0 | — | After LEAD 2 and 3. |
+| 2026-12-16 ~14:5x | ExUnit | Stop 5 work tree | — | `d66_batch_page_test` (new) | 15 | 4 | 0 | 0 | — | 4 | — | First run: the 4-turn case (turns are 1–3; now 2 vs 3), a recipe-less brand that already had a recipe, the drift guard's Need entries (per batch with `turn_numbers`, now compared by section and lb), a turn's IBU `false` not `nil` (product fix). Then 15/15. |
+| 2026-12-16 ~15:0x | ExUnit | Stop 5 work tree | — | full `mix test`, alone (to find what the removals broke) | 3,708 | 39 | 0 | 0 (1 excluded) | 4.0 | 39 | — | The old `/recipe_versions/:id/brew_log` route (recipes, stop7, d67-additions, parity), the device route matrix, ranges (BrewTurn's old columns), missing-parent (`/api/brew_turns`), three D66 tests that wrote the dropped columns. All moved to the new routes or readings; none skipped. |
+| 2026-12-16 ~15:1x | ExUnit | same | — | those 12 files + `wrong_type_ids_sweep` + new `authz_parity/batch_page` | 269 | 0 | 0 | 0 | — | 0 | — | Green. |
+| 2026-12-16 ~15:4x | local | `6deeabb` + spec | 4 | `production`: d66-batch-page (new), first runs | 5 | 4, 2, 1 | 0 | 0 | 0.2 | 0 | 0 | Spec fixes (a yeast product needs a maker; checks answer 200; a field's text includes its label) and one product fix: the sections' shared hook read the page again on mount (two `/page` reads), fixed in `33d9f2d` (`refetchOnMount: false`). |
+| 2026-12-16 ~15:5x | local | `33d9f2d` + spec | 4 | `production`: d66-batch-page, two runs | 5, 5 | 0, 0 | 0 | 0 | 0.2, 0.2 | 0 | 0 | Green twice. |
+| 2026-12-16 ~15:5x | local | same | 4 | `production`: d66-batch-form, -brew-turn, -deleted-batch, -own-recipe, -unsaved, -readings, -yeast, d67-batch-recipe, -edit-batch, -planned-need, d48-fix-cycle-3 (read BatchDetail) | 58 | 0 | 0 | 0 | 2.6 | 0 | 0 | Once. |
+| 2026-12-16 ~16:0x | local | same | 4 | `ingredients` (the three below), **without `--no-deps`** | — | — | — | — | ~10 | — | — | My mistake: `--project=ingredients` ran its dependency `production` too (546 tests). Stopped at 279/546; no runner left. The interrupted tests' afterEach didn't run, so a few `[TEST-TEMP]` rows may be left on the local dev DB (setup's clean-up takes them). |
+| 2026-12-16 ~16:1x | local | same | 4 | `ingredients --no-deps`: d63-stop-0, d64-local-qa, d64-stop3 (open the batch page) | 29 | 0 | 0 | 0 | 1.3 | 0 | 0 | Once. |
+| 2026-12-16 ~16:2x | local | same | 1 | `recipes --no-deps`: brew-log, editor, stop7, versions, carry-ins, brands-settings, refusals | 59 | 1 | 0 | 0 | 7.2 | 1 | 0 | stop7 :305 (Scale) failed the old per-part `/salts` write; Scale is one `/scale` write now, so the spec fails that one. Then green twice (the changed test). |
+| 2026-12-16 ~16:3x | ExUnit | `b1814b2` | — | full `mix test`, alone | 3,757 | 0 | 0 | 0 (1 excluded) | 4.0 | 0 | — | After `--warnings-as-errors --force` clean. |
 
 ---
 
@@ -121,6 +131,7 @@ chunk is in `dist/sw.js`'s manifest; `maximumFileSizeToCacheInBytes` stays 3 MiB
 | End of Stop 2 | `4158f4b` | 833,969 (gzip 266 kB) | 122 | 139 entries, 2,488.21 KiB |
 | End of Stop 3 | Stop 3 work tree | 834,104 (gzip 266 kB) | 122 | 139 entries, 2,507.84 KiB |
 | End of Stop 4 | `fe08da3` | 834,194 (gzip 266 kB) | 123 | 140 entries, 2,529.95 KiB |
+| End of Stop 5 | `6deeabb` | 834,468 (gzip 266 kB) | 125 | 142 entries, 2,539.03 KiB (3 MiB cap) |
 
 Stop 1: +56,943 bytes in the main chunk are the data router (`createBrowserRouter`, for 6503's
 `useBlocker`): the same tree built with `BrowserRouter` gives 777,560 (gzip 248 kB). The recipe editor's
@@ -692,6 +703,76 @@ blocks every turn's Undo start. ExUnit covers both.
 - Specs that use recipes leave their `[TEST-TEMP]` products, parties and brands (inactive) for `setup`, as
   D67's and Stop 3's do: a product on a retired recipe can't be deleted. Stop 4 adds yeast products to that.
 - The `ingredients` project's one ECONNRESET (d64 :201) is worth watching if it repeats.
+
+---
+
+## Stop 5: the batch page, the Brew Log, old dialogs out
+
+**Commits:** `8191c2c` (API), `3c41cfc` (ExUnit), `6deeabb` (UI), `33d9f2d` (one-read fix), `b1814b2`
+(Playwright, impact). **Migration:** `20261216150001_d66_stop5_turns_and_log` (run on the dev DB by the
+lead, 15:09): drops `brew_turns.actual_og`, `actual_volume`, `actual_efficiency`, `knockout_volume_bbl`;
+adds `batch_log_entries.entered_by_id`, `device_id` and an index on `(batch_id, timestamp)`.
+
+**A. Batch page (§9, decision 25)**
+1. `BatchDetail.tsx` in sections from one read: Summary (number, brand, status, tanks, brew dates, recipe
+   or own recipe, turns brewed, blended OG and volume of the finished turns by `Recipes.Ledger.blend` (L13),
+   IBU volume-weighted over turns with a boil hop checked, FG, ABV, flags Source needed / Yeast source
+   needed / No brew record); Recipe (the summary and ⋮ Make a draft, then each line planned against used,
+   turn by turn on expand with lots, skipped and added marked); Turns (status, recipe pick, date, brewer,
+   OG, volume, IBU, Brew/Open, Show Brew Log); Yeast (D64's section with Stop 4's pitches, from the same
+   read); Log; Need (D67's list, read only). Edit Batch's OG and FG are `GravityField`s.
+2. `GET /api/production/batches/:id/page`; `RockcutApi.ReadMemo` (a per-request memo) plus grouped
+   prefetches (turn picks, checks, readings, drawn lots) keep it flat with turns.
+3. Log: notes and the turns' `turn_events` merged in time order; Add note (`POST …/log_entries`; the
+   brewhouse device with a staff code). 4986: the time is typed and shown as Denver wall clock and stored as
+   UTC. **No rows fixed:** prod and the local dev DB had 0 log entries (the old dialog was the only writer).
+4. The batch copy's mash steps are editable (`/api/batches/:id/recipe/steps`: add, change, order, remove;
+   the first write makes the copy, as lines do). **Read only, on purpose:** the version values that aren't
+   in the copy (targets, yield, losses, efficiency, boil and rest minutes); the editor says so.
+5. 360 px: no sideways scroll (spec); Add note is a `FormDialog phone`, so phone Back closes it (spec).
+
+**B. Brew Log (§10, 6712)**
+6. `GET /api/brew_log?version_id=&turn=` or `?batch_id=&turn=`: the sheet, the recipe (version) or the
+   batch (turns), the turn and the settings; the page makes one request. The old
+   `/api/recipe_versions/:id/brew_log` is gone.
+7. A batch turn's sheet (`Production.TurnBrewLog`, Layout B): Batch #, Date, Brewer; grist and hop lots
+   (hops with alpha), lb used (the plan beside when different), IBU per hop and the total, additions used,
+   times (Denver) and readings in their boxes, kettle fill readings, end-of-boil gravity / pH, knockout
+   volume, a Pitched row (strain, brink or lot, lb; "Yeast source needed"), the turn's notes. Unrecorded
+   boxes blank; a turn not started prints the blank sheet; `brewLogFit` decides 2 pages as before
+   (the spec's turn fits one).
+8. Scale is one write: `POST /api/recipe_versions/:id/scale {ratio, lock_version}`.
+
+**C. Old dialogs and routes out (§16)**
+9. `BrewTurnDialog.tsx`, `BatchLogEntryDialog.tsx`, the `BrewTurn`/`BatchLogEntry` UI types,
+   `resources "/brew_turns"` and `resources "/batch_log_entries"` with their controllers and `Brewing`
+   CRUD are removed. The timeline needs no old route (the page read lists it; Add note is new).
+10. `pnpm lint`: 0 errors, and no warnings in `src/` (4084 closes; the 655 left are the Playwright plugin's
+   warnings in `tests/`).
+11. Route suites: device matrix (page ok, Add note with a code, `/api/brew_log` ok, Scale and batch steps
+   denied), `authz_parity/batch_page_test.exs` (new), missing-parent, ranges, recipes parity.
+
+**D. Tests:** `d66_batch_page_test.exs` (15: page sections, flat query count 2 vs 3 turns, Source needed,
+who may read; timeline order and Denver times winter and summer, refusals, Add note on the device; Brew Log
+from a version and from a turn, recorded values and blanks; the drift guard, screen = Brew Log = Need per
+turn including a turn's own amount; Scale in one write; batch mash steps; removed routes 404);
+vitest `d66Stop5.test.ts` (9); Playwright `production/d66-batch-page.spec.ts` (5); `stop7` Scale updated.
+`impact.ts`: coupling `batch-page-and-brew-log`; removed controllers dropped from `area-brands-and-batches`.
+
+**Query counts.** Batch page, ExUnit (all turns brewed): **121** with 2 turns and **121** with 3; the four
+reads the old page made (batch, recipe, yeast, need; the log grid's fifth is gone) **123**. Most of it is
+Planning.need (whole-plant need, as the schedule's). Dev DB (read only, `mix run --no-start`, repo only):
+`BatchPage.build` **10** for a 3-turn batch, none started; `Schedule.load` **56**, `NeedInput.build`
+**18** (Stop 4: 56 and 18 with none Brewing).
+
+**Notes for Stop 6 (what QA should tap through):**
+- A batch through turn 1: the page's Recipe planned/used and expand, Turns' OG/volume/IBU, Summary's
+  blended OG after Finish, Show Brew Log, print preview (one page).
+- Add note at a past time and just after midnight Denver; it shows the typed time.
+- The brewhouse device: the batch page view only, Add note asks for a code, Show Brew Log.
+- The batch recipe editor: change, add, reorder and remove a mash step; the recipe's own steps unchanged.
+- Recipe Scale after a yield change: one save, Retry after a failure.
+- Edit Batch OG / FG in °P and SG.
 
 ---
 
