@@ -90,6 +90,11 @@ non-deterministic test.
 | 2026-12-16 10:4x | local | same | 4 | `production`: d66-readings, d66-brew-turn, two runs | 11, 11 | 0, 0 | 0 | 0 | 0.5, 0.5 | 0 | 0 | 1.059 typed in °P refused, switched to SG, saved. The spec puts brewer1's `gravity_unit` back to °P before and after each test (the switch saves it on the account); the device's reading is 14.7 °P. Vitest 719. |
 | 2026-12-16 | ExUnit | Matt: two decimals in °P (work tree) | — | `d66_readings_test`, `d66_brew_day_test` | 68 | 0 | 0 | 0 | — | 0 | — | 14.25 and 1.05 °P saved as their SG; 1.050 and 14.255 refused. |
 | 2026-12-16 | local | same | 4 | `production`: d66-readings, d66-brew-turn, two runs | 11, 11 | 0, 0 | 0 | 0 | 0.5, 0.5 | 0 | 0 | The phone test enters OG 14.25 °P (stored 1.0579 SG). Vitest 719. |
+| 2026-12-16 | ExUnit | Stop 4 work tree | — | `backdating_test` | 9 | 0 | 0 | 0 | — | 0 | — | The backdating rule, one test per branch, before any UI (committed `1646fe5`). |
+| 2026-12-16 ~11:0x | ExUnit | Stop 4 work tree | — | `d66_yeast_test` + the route suites (`authz_parity/brew_turn`, `device_route_matrix`, wrong-type, missing-parent, `param_ids`, `authz_boundary`) | 78 | 0 | 0 | 0 | — | 2 | — | First runs: the screen's strain read the turn's lines without the yeast line (it takes `BatchCopy`'s lines now); Change made a new pitch id (it updates the row now, `lock_version` + 1); the boundary scan flagged two `kind ==` filters (written as `in`). |
+| 2026-12-16 11:1x | ExUnit | `7af5455` (work tree) | — | full `mix test`, alone | 3,721 | 1 | 0 | 0 (1 excluded) | 4.0 | 1 | — | The one: `d64_local_qa` "every row that points at a batch" lists `yeast_harvests.source_batch_id` now (Add yeast "from a batch"); `batches_with_yeast/1` counts it so the delete refuses with D64's sentence, and the test names it. That file, `d66_yeast_test` and D64's five controller files pass after (201 + 33). |
+| 2026-12-16 11:3x | vitest | `683c6ff` | — | all | 722 | 0 | 0 | 0 | — | 0 | — | 719 + 3 (`d66StopFour.test.ts`: the brink line, pitch words, History lines). |
+| 2026-12-16 | local | — | — | `production/d66-yeast.spec.ts` | — | — | — | 6 | — | — | — | **Not run:** migration `20261216140001` isn't on the dev DB, so the dev API answers 503 (`PendingMigrationError`) for every request. Waiting on the lead. An accidental `pnpm e2e --help` started the setup stage; it stopped at the first token check (503), no spec ran. |
 
 ---
 
@@ -106,13 +111,17 @@ chunk is in `dist/sw.js`'s manifest; `maximumFileSizeToCacheInBytes` stays 3 MiB
 | End of Stop 1 | `4f74d07` (built from `cd60c7d` + that fix) | 833,521 (gzip 266 kB) | 119 | 136 entries, 2,453.73 KiB |
 | End of Stop 2 | `4158f4b` | 833,969 (gzip 266 kB) | 122 | 139 entries, 2,488.21 KiB |
 | End of Stop 3 | Stop 3 work tree | 834,104 (gzip 266 kB) | 122 | 139 entries, 2,507.84 KiB |
+| End of Stop 4 | `fe08da3` | 834,194 (gzip 266 kB) | 123 | 140 entries, 2,529.95 KiB |
 
 Stop 1: +56,943 bytes in the main chunk are the data router (`createBrowserRouter`, for 6503's
 `useBlocker`): the same tree built with `BrowserRouter` gives 777,560 (gzip 248 kB). The recipe editor's
 shared sections are a lazy chunk of their own (with `useUnsavedWarning`); `BatchRecipeEditorPage` is 3.5 kB. Stop 2: the turn screen is a
 lazy chunk (`TurnPage`, 29.3 kB, gzip 9.3 kB); the main chunk grew 448 bytes (the Gantt's No brew record
 question and `turnsForStep`). Stop 3: `TurnPage` 46.9 kB (the readings, targets and prompts are in its chunk,
-`TurnReadings.tsx`); the main chunk grew 135 bytes (`gravity_unit` in `brewingUnits.ts`).
+`TurnReadings.tsx`); the main chunk grew 135 bytes (`gravity_unit` in `brewingUnits.ts`). Stop 4: `TurnPage`
+58.6 kB (gzip 17.6 kB; the Pitch section, Link a source and Notes, `TurnPitch.tsx`); `AddYeastDialog` is a
+chunk of its own (7.3 kB), shared by Brinks and the turn screen; the main chunk grew 90 bytes (the Gantt
+bar's Yeast source needed words).
 
 Every route page but Home, sign-in, the forced reset and the not-found pages loads as its own chunk
 (`src/lib/lazyPage.ts`, one `Suspense` around the routes with a page spinner). The largest other chunks:
@@ -550,6 +559,98 @@ Measured read only (`mix run --no-start`, the repo alone, a telemetry count). **
   the turn screen and Finish read `brew_turn_readings`.
 - The swap only fills the hop's check field; nothing is saved until the brewer checks the line.
 - Gravity fields follow the toggle only (Matt's decision 1); a °P value takes up to two decimals.
+
+---
+
+## Stop 4: the pitch, Add yeast, Yeast source needed
+
+Commits: `1646fe5` (backdating, pure, a test per branch), `7af5455` (API), `683c6ff` (UI), `fe08da3`
+(Playwright spec, `impact.ts`, selector log), and this record.
+
+**Migration to run on the dev DB (lead): `20261216140001_d66_brew_turn_pitches`.** Until it runs the dev
+API answers 503 to everything (`Phoenix.Ecto.CheckRepoStatus`). Reversible (`down` drops the table and
+the columns).
+- `brew_turn_pitches`: `brew_turn_id` (cascade), `source` (`brink | lot | none`, a CHECK), `product_id`
+  (the strain), `lb`, `quantity` (whole bricks or pitchables), `yeast_brink_id`, `yeast_entry_id` (the
+  D64 `pitched` entry it wrote; nilify), `lot_id`, `cells_billions` (the cells it gave, for "what is still
+  needed"), `pitched_on` (not null), `pitched_by_id`, `device_id`, `note`, `client_id` (unique per turn when
+  set), `lock_version`, timestamps; an index on `source` for the flag.
+- `inventory_movements.brew_turn_pitch_id` (nilify): a lot pitch's `used` movements name the pitch (one
+  lot can draw from two locations, so the pitch holds no single movement id).
+- `yeast_harvests`: `source_kind` (`lab | brewery | starter | batch`; nil for a harvest step's record),
+  `source_batch_id`, `source_name`, `source_lot_id`, `source_note`, `replaced_by_id` (the record a
+  backdated one closed for).
+
+**What changed**
+1. **Pitch** (`TurnPitches`, `BrewDay.pitch/4`): one `BEGIN IMMEDIATE` write with the check rules (a
+   started turn, the holder/staff code/device, `client_id` answers the first, `lock_version` per pitch).
+   Brink: through `Harvests.pitch/3` (D64's on-hand, backdating and dirty refusals stand), the entry named
+   on the pitch, cells from the count in effect. Lot: through `Inventory.pitch/4` (whole numbers; the
+   movement carries `brew_turn_pitch_id`). None: strain and lb or count, **Yeast source needed**, nothing
+   drawn. No pitch day in the future. Events `pitched`, `pitch_corrected`, `pitch_removed`,
+   `source_linked`.
+2. **Pitch size** (`Ledger.pitch_needed/2`, pure): each turn's own recipe OG (`Calc`) × its knockout
+   volume reading, else the planned volume into the fermenter, at the recipe's pitch rate; less the cells
+   pitched on any turn; ÷ the brink's latest count on or before the pitch day × the slurry density setting;
+   rounded to 0.5 lb. No count by then: blank with "No count for YB2 yet". Editable; a later pitch offers
+   what is left.
+3. **Remove and Change** go through D64's `remove_entry` and `LotPitches` rules (a later count or pitch
+   refuses with D64's sentence); a `none` pitch is just deleted. Change keeps the pitch row (undraw, then
+   draw again in the same write). D64's History and the batch page's Remove refuse a turn's pitch ("This
+   pitch was recorded on the turn screen. Remove it there.").
+4. **Link a source**: a `none` pitch drawn from a brink or a lot dated the pitch day through the same
+   functions; D64's checks apply; the flag clears.
+5. **Undo start** refuses while the turn has any pitch (all three sources).
+6. **Backdating** (`Yeast.Backdating.place/2`, pure, 9 tests): `:new`, `{:replaced_by, next, closes_on}`,
+   `{:ask_replace, record}` or `{:refuse, record, event}` with its sentence.
+7. **Add yeast** (`Harvests.add/2`, POST `/api/production/yeast/add`): sources lab (with an optional lot),
+   another brewery (named), a starter, a batch; strains, generation and Mother default from the batch
+   (gen + 1), else 0 for lab yeast. Before a record: closed the day before it, "Replaced by the M/D
+   record" (that close can't be removed). Inside the open record with nothing after: asks "dumped and
+   replaced?" and the answer dumps it. A later count or pitch: refused with a sentence. A dirty brink asks
+   first (D64's question). Draw-down: Yes writes a `used` movement of the count typed, No none; no lot, no
+   question (L19). A batch named as a source can't be deleted (D64's sentence).
+8. **Authz:** `{:brew_turn, _}` `:pitch`, `:remove_pitch`, `:link_source`, `:notes` for any Brewery
+   member; `:add_yeast` on `:yeast_brinks` for any Brewery member; `Authz.Device` allows all five on a
+   Brewery-home device with a staff code. Parity rows in `authz_parity/brew_turn_test.exs`; the six routes
+   in `device_route_matrix_test.exs`; wrong-type, missing-parent and `ParamIds` pass unchanged.
+9. **Screens:** the Pitch section (strain preselected; brinks with that strain as "YB2 · 1,410 M/mL ·
+   counted 12/12 · 38 lb on hand", lots, No record; the weight editable; the batch's need line; pitches on
+   the other turns listed; Change, Remove, Link a source with Add yeast first; the pitch reading rows;
+   Saving / Saved / Not saved + Retry and the leave guard). Notes, saved on blur like a reading, History.
+   Yeast source needed on the batch page (summary chip; the Yeast section lists turn pitches by turn with a
+   link) and the Gantt bar (label, tooltip, `data-yeast-source-needed`; no notification, L3). Add yeast
+   from Yeast → Brinks (toolbar) and a brink's menu, the device with a code. Every new dialog is
+   `FormDialog phone` / `ConfirmDialog` (phone Back closes).
+10. **Brew Log rows:** HeatX, ferm and set temps moved from the knockout section to the pitch section.
+11. **`[TEST-TEMP]` clean-up** (`Seeds.Synthetic`): pitches naming a tagged brink, product or lot go;
+    Add yeast's `source_lot_id` and `source_batch_id` are cleared before their lot or batch goes.
+
+**Query counts** (ExUnit, `d66_yeast_test`, batches flagged Yeast source needed): `Planning.need`
+**17** with 2 and with 6 flagged batches (unchanged: NeedInput doesn't read pitches); `Schedule.batches`
+**12** with 2 and with 6 (one grouped query for the flag, `TurnPitches.source_needed_ids/1`, so +1 over
+Stop 3 and flat). The dev DB read isn't measured yet (the migration isn't there).
+
+**Checks:** full `mix test` 3,721 / 1 (fixed, above), `--warnings-as-errors` clean, `pnpm typecheck`,
+`vite build`, `pnpm lint` (the 2 known errors), vitest 722, `pnpm e2e --changed --dry-run` (the new
+`brew-day-yeast` coupling selects `d66-yeast`). **Playwright not run** (the migration).
+
+**Deviations (for the lead):**
+- A lot pitch's movements point at the pitch (`brew_turn_pitch_id`), not the pitch at one movement.
+- Extra columns: `cells_billions`, `source_note`, `replaced_by_id`.
+- Remove is open to any Brewery member (decision 15, L6), not D64's maker-or-manager rule, for a
+  turn's pitch.
+- Generation defaults: a brewery or starter source is 0 when left blank, as lab yeast.
+- Add yeast into a dirty brink asks D64's dirty question.
+- D64's "newer" checks go by id, so a backdated record can make Remove stricter than by date.
+- Add yeast's draw-down movement doesn't record the device.
+- The brinks route (`GET /api/yeast/brinks`) also returns `can_add`, `strains` and `lots` for Add yeast
+  (no new read route).
+
+**Notes for Stop 5:**
+- Run `d66-yeast` twice at 4 workers and the coupled specs once after the migration (Runs).
+- Measure `Schedule.load` and `NeedInput.build` on the dev DB with a flagged batch.
+- `BrewTurnDialog` still reads `brew_turns.actual_*`; the turn screen reads readings.
 
 ---
 
