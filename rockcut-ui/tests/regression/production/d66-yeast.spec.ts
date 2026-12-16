@@ -20,16 +20,17 @@ import { adoptParty, adoptProduct, cleanupIngredients, lotsOf, makeD65Ingredient
 // Worker-safe (D71): every strain, lot, brink, brand, recipe and batch is the
 // test's own [TEST-TEMP] one, so the Pitch section lists only the test's
 // brinks and lots. Clean-up by exact id: pitches removed as a Brewery
-// manager, starts undone, batches deleted (one named as a source by Add yeast
-// stays for `mix rockcut.synthetic.setup`, off the task list), then the
-// brinks as D64's specs leave them (`Yeast.cleanup`).
+// manager, starts undone, then the brinks' entries, counts and Add yeast
+// records (`Yeast.cleanup`, D64's Remove; LEAD 2), then the batches deleted
+// (a batch Add yeast named as its source can go once that record is gone).
+// Leaves nothing for `setup` but a lot with a draw-down movement (the API
+// won't delete a lot with movements; its product goes inactive, as D65's).
 
 const P = '/api/production'
 const ALE = '[SEED] Standard ale'
 const recipes = new NeedRecipes()
 const yeast = new Yeast({ lean: true })
 const batches: number[] = []
-const left: number[] = []
 
 interface Pitch {
   id: number
@@ -50,7 +51,7 @@ test.beforeEach(() => test.slow())
 test.afterEach(async () => {
   const api = await apiAs('brewer1')
   const mgr = await apiAs('breweryMgr')
-  for (const id of batches.splice(0)) {
+  for (const id of batches) {
     for (const n of [2, 1]) {
       const res = await api.get(`${P}/batches/${id}/turns/${n}`)
       if (res.status() !== 200) continue
@@ -64,17 +65,13 @@ test.afterEach(async () => {
       const undo = await mgr.post(`${P}/batches/${id}/turns/${n}/undo_start`, { data: { lock_version: again.lock_version } })
       expect(undo.status(), await undo.text()).toBe(200)
     }
-    if (left.includes(id)) {
-      // Named as a source by Add yeast: off the shared Brewery board, left for `setup`.
-      const b = (await (await api.get(`${P}/batches/${id}`)).json()).data as { steps?: { id: number; marker?: boolean; on_task_list?: boolean }[] }
-      for (const s of b.steps ?? []) if (!s.marker && s.on_task_list) await api.patch(`${P}/steps/${s.id}`, { data: { on_task_list: false } })
-      continue
-    }
+  }
+  // The Add yeast records first: one "from a batch" holds that batch.
+  await yeast.cleanup()
+  for (const id of batches.splice(0)) {
     const del = await api.delete(`${P}/batches/${id}`)
     expect(del.ok(), await del.text()).toBe(true)
   }
-  left.splice(0)
-  await yeast.cleanup()
   await recipes.cleanup()
   await cleanupIngredients()
 })
@@ -143,10 +140,13 @@ async function onHand(brinkId: number): Promise<number> {
   return Number(list.find((b) => b.id === brinkId)?.yeast?.on_hand_lb ?? 0)
 }
 
-async function startTurn(page: Page) {
+/** Start a turn. Turn 1 numbers the batch: the number is cleared so the API takes the next one. */
+async function startTurn(page: Page, numbering = true) {
   await page.getByTestId('turn-start').click()
-  await expect(page.getByTestId('turn-start-number')).not.toHaveValue('')
-  await page.getByTestId('turn-start-number').fill('')
+  if (numbering) {
+    await expect(page.getByTestId('turn-start-number')).not.toHaveValue('')
+    await page.getByTestId('turn-start-number').fill('')
+  }
   await page.getByTestId('turn-start-save').click()
   await expect(page.getByTestId('turn-status')).toHaveText('Brewing')
 }
@@ -184,7 +184,7 @@ test.describe('desktop (brewer1)', () => {
 
     // Turn 2 offers what is still needed.
     await page.goto(`/batches/${batchId}/turns/2`)
-    await startTurn(page)
+    await startTurn(page, false)
     await expect(page.getByTestId('turn-pitch-need')).toContainText('to go')
   })
 
@@ -212,7 +212,6 @@ test.describe('desktop (brewer1)', () => {
     await expect(page.locator(`[data-testid^="gantt-bar-${batchId}-"]`).first()).toHaveAttribute('data-yeast-source-needed', 'true')
 
     // Link a source → Add yeast first, from "A batch" (this one) → the new record is offered and linked.
-    left.push(batchId)
     await page.goto(`/batches/${batchId}/turns/1`)
     await page.getByTestId(`turn-pitch-link-${pitch.id}`).click()
     const link = page.getByTestId('turn-pitch-link-dialog')

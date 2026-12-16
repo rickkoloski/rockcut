@@ -30,6 +30,7 @@ export interface HistoryEntry {
   id: number
   kind: string
   quantity_lb: string
+  occurred_on: string
   device: string | null
   entered_by: { id: number; name: string } | null
   step_id?: number | null
@@ -145,15 +146,21 @@ export class Yeast {
           counts: { id: number; lock_version: number }[]
         }[]
         const live = records.filter((r) => r.status !== 'voided')
-        const last = live.flatMap((r) => r.entries).sort((a, b) => b.id - a.id)[0]
-        if (last && ['pitched', 'dumped', 'adjusted'].includes(last.kind)) {
-          const res = await mgr.delete(`/api/yeast/entries/${last.id}`)
-          if (res.ok()) continue
+        // D66 (LEAD 3): newest by date first (the same date by id); the API
+        // refuses any entry something later depends on, so the first it takes
+        // is the latest. D66 (LEAD 2): Add yeast's harvest (no step) removes
+        // its record; a harvest step's is un-checked.
+        const entries = live.flatMap((r) => r.entries).sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || b.id - a.id)
+        let removed = false
+        for (const e of entries) {
+          const res =
+            e.kind === 'harvested' && e.step_id ? await brewer.post(`${P}/steps/${e.step_id}/uncomplete`) : await mgr.delete(`/api/yeast/entries/${e.id}`)
+          if (res.ok()) {
+            removed = true
+            break
+          }
         }
-        if (last?.kind === 'harvested' && last.step_id) {
-          const res = await brewer.post(`${P}/steps/${last.step_id}/uncomplete`)
-          if (res.ok()) continue
-        }
+        if (removed) continue
         const count = live.flatMap((r) => r.counts)[0]
         if (count) {
           const res = await mgr.delete(`/api/yeast/counts/${count.id}?lock_version=${count.lock_version}`)
