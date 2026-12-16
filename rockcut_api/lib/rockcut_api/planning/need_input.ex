@@ -56,7 +56,7 @@ defmodule RockcutApi.Planning.NeedInput do
     batches = batches()
     by_id = Map.new(batches, &{&1.id, &1})
     roots = for b <- batches, is_nil(b.split_parent_id), do: b.id
-    brew_days = brew_days(roots)
+    {brew_days, no_record} = brew_days(roots)
     pnums = Keyword.get_lazy(opts, :p_numbers, fn -> Batches.p_numbers() end)
 
     # D66 §4.3: each turn's own recipe (a pick, a copy, its own values).
@@ -91,12 +91,20 @@ defmodule RockcutApi.Planning.NeedInput do
     subs_by_batch = substitution_maps(subs, lines, products)
     autos = Map.new(resolved, fn {id, {_lines, autos}} -> {id, autos} end)
     {turn_sets, copied} = turn_sets(batches, sets, products, autos)
+    # D66 §4.3: what a brewing batch's turns have used up (one query, only
+    # when a batch is brewing).
+    done =
+      turns_done(
+        for(b <- batches, is_nil(b.split_parent_id), b.status == "brewing", do: b.id),
+        sets
+      )
 
     input = %{
       today: today,
       batches:
         batch_maps(batches, by_id, brew_days, pnums, versions, subs_by_batch)
-        |> Enum.map(&put_turn_sets(&1, turn_sets)),
+        |> Enum.map(&put_turn_sets(&1, turn_sets))
+        |> Enum.map(&put_brewed(&1, no_record, done)),
       versions:
         resolved
         |> Map.new(fn {id, {lines, _}} -> {id, lines} end)
@@ -161,21 +169,96 @@ defmodule RockcutApi.Planning.NeedInput do
     going
   end
 
-  # %{batch_id => [day 1, day 2]}: the Brew day steps by id (D47: the first is
-  # "1 of 2" on a two-day brew).
-  defp brew_days([]), do: %{}
+  # {%{batch_id => [day 1, day 2]}, MapSet of batches with "No brew record"}:
+  # the Brew day steps by id (D47: the first is "1 of 2" on a two-day brew;
+  # D66 L4: an approved No brew record on any of them).
+  defp brew_days([]), do: {%{}, MapSet.new()}
 
   defp brew_days(ids) do
-    Repo.all(
-      from(s in Step,
-        join: t in StepType,
-        on: t.id == s.step_type_id,
-        where: s.batch_id in ^ids and t.behavior == "brew",
-        order_by: [s.batch_id, s.id],
-        select: {s.batch_id, s.due_on}
+    rows =
+      Repo.all(
+        from(s in Step,
+          join: t in StepType,
+          on: t.id == s.step_type_id,
+          where: s.batch_id in ^ids and t.behavior == "brew",
+          order_by: [s.batch_id, s.id],
+          select: {s.batch_id, s.due_on, s.no_brew_record}
+        )
       )
-    )
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+    {Enum.group_by(rows, &elem(&1, 0), &elem(&1, 1)),
+     for({b, _, true} <- rows, into: MapSet.new(), do: b)}
+  end
+
+  # D66 §4.3: `%{batch_id => %{turn => :all | MapSet of line keys}}` for the
+  # brewing batches: a finished turn has used everything (`:all`); a turn in
+  # progress the lines it checked (copy line ids) and the salts whose every
+  # part with an amount is checked (the salt's negative id, as its need line).
+  defp turns_done([], _sets), do: %{}
+
+  defp turns_done(ids, sets) do
+    rows =
+      Repo.all(
+        from(t in RockcutApi.Brewing.BrewTurn,
+          left_join: c in RockcutApi.Production.BrewTurnCheck,
+          on: c.brew_turn_id == t.id,
+          where: t.batch_id in ^ids and t.status != "not_started",
+          select:
+            {t.batch_id, t.turn_number, t.status, c.batch_recipe_line_id, c.batch_recipe_salt_id,
+             c.salt_part}
+        )
+      )
+
+    salts =
+      for {b, e} <- sets, {_vid, ss} <- e.salts, s <- ss, into: %{} do
+        parts =
+          for {part, oz} <- [
+                {"mash", s.mash_oz},
+                {"lauter", s.lauter_oz},
+                {"kettle", s.kettle_oz}
+              ],
+              oz && Decimal.gt?(oz, 0),
+              do: part
+
+        {{b, s.id}, MapSet.new(parts)}
+      end
+
+    rows
+    |> Enum.group_by(fn {b, n, _, _, _, _} -> {b, n} end)
+    |> Enum.reduce(%{}, fn {{b, n}, list}, acc ->
+      value =
+        if Enum.any?(list, fn {_, _, status, _, _, _} -> status == "finished" end) do
+          :all
+        else
+          lines = for {_, _, _, l, _, _} <- list, l, into: MapSet.new(), do: l
+
+          checked_parts =
+            Enum.group_by(
+              for({_, _, _, _, salt, part} <- list, salt, do: {salt, part}),
+              &elem(&1, 0),
+              &elem(&1, 1)
+            )
+
+          full =
+            for {salt, parts} <- checked_parts,
+                needed = Map.get(salts, {b, salt}, MapSet.new()),
+                MapSet.subset?(needed, MapSet.new(parts)),
+                into: MapSet.new(),
+                do: -salt
+
+          MapSet.union(lines, full)
+        end
+
+      Map.update(acc, b, %{n => value}, &Map.put(&1, n, value))
+    end)
+  end
+
+  defp put_brewed(batch, no_record, done) do
+    root = batch.parent_id || batch.id
+
+    batch
+    |> Map.put(:no_record, MapSet.member?(no_record, root))
+    |> Map.put(:done, Map.get(done, root, %{}))
   end
 
   defp batch_maps(batches, by_id, brew_days, pnums, versions, subs_by_batch) do

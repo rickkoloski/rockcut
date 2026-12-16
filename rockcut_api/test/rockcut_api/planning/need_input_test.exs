@@ -195,6 +195,35 @@ defmodule RockcutApi.Planning.NeedInputTest do
     assert twelve <= 19
   end
 
+  # D66 Stop 2: brewing batches with check-offs add one query (the turns and
+  # their checks, `NeedInput.turns_done/2`), never one per batch.
+  test "with brewing batches and check-offs, the query count still doesn't grow (2 vs 12)",
+       ctx do
+    brew = fn b ->
+      {:ok, _} = RockcutApi.Production.BrewDay.start_turn(b, 1, %{}, ctx.user)
+
+      line =
+        Repo.one!(
+          from(l in RockcutApi.Production.BatchRecipeLine,
+            where: l.batch_id == ^b.id and l.section == "grist",
+            limit: 1
+          )
+        )
+
+      {:ok, _} =
+        RockcutApi.Production.BrewDay.check(b, 1, %{line_id: line.id, amount: "10"}, ctx.user)
+    end
+
+    for i <- 0..1, do: brew.(plan(ctx, Date.add(@brew, i)))
+    two = count_queries(fn -> need() end)
+
+    for i <- 2..11, do: brew.(plan(ctx, Date.add(@brew, i)))
+    twelve = count_queries(fn -> need() end)
+
+    assert two == twelve
+    assert twelve <= 20
+  end
+
   test "amounts per turn × turns in the product's unit; yeast out, salts in; auto amounts are Calc's",
        ctx do
     batch = plan(ctx, @brew)

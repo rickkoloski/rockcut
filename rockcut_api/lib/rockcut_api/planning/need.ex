@@ -181,17 +181,23 @@ defmodule RockcutApi.Planning.Need do
     * pencilled (the batch or its parent): never (decision 3);
     * planned: always;
     * packaged (`completed`) or dumped: never;
-    * **L5 interim (D66 / D69):** a brewed batch's brew-day lines don't
-      count (they were used on brew day); its dry hop and fermenter lines
-      count until their day has passed. D66 replaces the brew-day half (a
-      line stops counting when its use is checked off and on hand drops by
-      what was recorded); D69 replaces the rest. Keep the rule here only.
+    * **D66 §4.3 (L4):** a batch with an approved "No brew record" counts
+      no brew-day lines; a `brewing` batch's brew-day lines count per turn
+      until the line is checked off on that turn or the turn is finished
+      (`batch.done`, see `batch_entries/4`): on hand has dropped by what
+      was recorded. Once brew day is checked off (fermenting and later) its
+      brew-day lines don't count;
+    * **L5 interim (D69):** a brewed batch's dry hop and fermenter lines
+      count until their day has passed. D69 replaces it. Keep the rule here
+      only.
   """
   def counts(batch, kind, use_day, today) do
     cond do
       batch.pencilled -> {false, "pencilled"}
+      kind == :brew_day and Map.get(batch, :no_record, false) -> {false, "no_record"}
       batch.status == "planned" -> {true, nil}
       batch.status in ["completed", "dumped"] -> {false, "packaged"}
+      kind == :brew_day and batch.status == "brewing" -> {true, nil}
       kind == :brew_day -> {false, "brewed"}
       Date.compare(use_day, today) == :lt -> {false, "used"}
       true -> {true, nil}
@@ -232,24 +238,31 @@ defmodule RockcutApi.Planning.Need do
       |> Enum.group_by(fn {key, _n} -> key end)
       |> Enum.sort_by(fn {_key, list} -> list |> hd() |> elem(1) end)
 
+    done = Map.get(batch, :done, %{})
+
     brew_day =
       Enum.flat_map(brew_groups, fn {{key, turn_day}, list} ->
         use_day = if turn_day == 1, do: day_one, else: day_two
+        numbers = Enum.map(list, &elem(&1, 1))
 
         for line <- Map.get(versions, key, []),
             kind(line) == :brew_day,
+            # D66 §4.3: the turns this line was checked off on (or that are
+            # finished) don't count; they show as "checked".
+            {pending, checked} = Enum.split_with(numbers, &(not done?(done, &1, line))),
+            {turns, checked?} <- [{pending, false}, {checked, true}],
             entry <-
               own(
                 batch,
                 line,
                 :brew_day,
-                [{turn_day, use_day, Enum.map(list, &elem(&1, 1))}],
+                [{turn_day, use_day, turns}],
                 share,
                 items,
                 today,
                 part?
               ),
-            do: entry
+            do: if(checked?, do: %{entry | counted: false, reason: "checked"}, else: entry)
       end)
 
     later =
@@ -371,6 +384,16 @@ defmodule RockcutApi.Planning.Need do
         short: @zero,
         short_raw: @zero
       }
+    end
+  end
+
+  # D66: `done` is `%{turn => :all | MapSet of line keys}` (a copy line's
+  # `batch_line_id`; a salt's negative id) for a brewing batch's turns.
+  defp done?(done, n, line) do
+    case Map.get(done, n) do
+      :all -> true
+      %MapSet{} = keys -> MapSet.member?(keys, Map.get(line, :batch_line_id) || line.id)
+      _ -> false
     end
   end
 
