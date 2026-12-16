@@ -82,7 +82,10 @@ non-deterministic test.
 | 2026-12-16 | ExUnit | Stop 3 work tree | — | `d66_readings_test` (new), first runs | 25; 30; 33 | 8; 3; 0 | 0 | 0 | — | 2 | — | Mostly my expectations (a float aim, the made-up recipe weaker than §15's so the pre-boil reading moved to 4 °P in ExUnit, the grain lot changed on the lot drawn, not the expected one). One real: Add line on a recipe-less turn failed the line changeset's `version_id` required check; the checks now run on a stand-in version id (never saved). |
 | 2026-12-16 | ExUnit | Stop 3 work tree | — | the D66 files, `planning/`, `recipes/`, the Brew Log, missing-parent, ParamIds, wrong-type and out-of-range sweeps | 388 | 0 | 0 | 0 (1 excluded) | 0.7 | 0 | — | |
 | 2026-12-16 09:57 | ExUnit | Stop 3 work tree | — | full `mix test` (alone) | 3,681 | 0 | 0 | 0 (1 excluded) | 4.0 | 0 | — | +33 (`d66_readings_test`). |
-| 2026-12-16 | local | Stop 3 work tree | — | `production`: d66-readings, d66-brew-turn | — | — | — | all | — | — | — | **Not run:** the dev DB doesn't have `20261216130001` and `20261216130002` (`mix ecto.migrations`, read only), so the turn screen can't load there. LEAD: run them, then I run the specs. |
+| 2026-12-16 10:04 | local | `04e588f` | 4 | `production`: d66-readings, d66-brew-turn (first run, after the lead's dev DB migrations at 10:03) | 10 | 1 | 0 | 0 | 0.5 | 0 | 0 | d66-readings :177 (turn 2 Aim for): the spec waited for the batch number field on turn 2's Start dialog, which only turn 1 has. Its `startTurn` takes `numbering`. |
+| 2026-12-16 10:05 | local | `04e588f` + spec fix | 4 | `production`: d66-readings, d66-brew-turn, three runs | 11, 11, 11 | 0, 0, 0 | 0 | 0 | 0.5 each | 0 | 0 | Stop 3's spec (5) and Stop 2's (6), green at 4 workers. |
+| 2026-12-16 10:06–10:37 | local | same | 4 | the `impact.ts` couplings of Stop 3's UI files: `production` (276), `production-solo` (1), `ingredients` (249), `ingredients-solo` (33), `recipes` (79), one project at a time | 636 | 2 | 0 | 0 | 31.2 | 1 | 0 | `TurnPage`/`TurnReadings` select brew-day-on-the-schedule and area-brands-and-batches (production, ingredients, recipes, with their solo projects); `lib/brewDay.ts`, `lib/brewingUnits.ts`, `lib/gravity.ts`, `GravityField` and `useGravityUnit` are SHARED (the full suite, not run; the whole production project covers the Gantt's use of `brewDay.ts`, and ingredients covers the account settings in `brewingUnits.ts`). Failed: ingredients d63-fix-1 :70 (360 px, Back after deleting a brand) and d64 :298 (360 px, no sideways scroll; it hit `ECONNRESET` in Stop 2 too); both pass alone at 1 worker. Neither page is touched by Stop 3. |
+| 2026-12-16 10:39 | local | same | 1 | `ingredients`: d63-fix-1 :70, d64 :298 (alone) | 11 | 0 | 0 | 0 | 0.8 | 0 | 0 | The two above (the line filters also picked up neighbouring tests). |
 
 ---
 
@@ -405,7 +408,7 @@ check after: 0 turn-spec batches; the Unassigned lane holds 4 batches (was 17).
 
 Tasks 4986, 4987, 5203 (and LEAD 5's Add line). Brief: `prompts/d66_builder_brief_stop3.md`.
 
-**Migrations to run (dev DB, then DEV and prod with the release):**
+**Migrations (run on the dev DB by the lead, 10:03; DEV and prod with the release):**
 - `20261216130001_d66_brew_turn_readings`: `brew_turn_readings`, one current row per turn and key
   (value or time, unit, who, device, client id, `lock_version`); unique (turn, key). The change history is
   the turn's events (`reading`, `reading_cleared`), as the check-offs'.
@@ -501,16 +504,22 @@ Tasks 4986, 4987, 5203 (and LEAD 5's Add line). Brief: `prompts/d66_builder_brie
     360 px; the device's reading with the held code). Its own `[TEST-TEMP]` products, lots, brands and
     batches; cleanup clears every reading, un-checks, undoes each start as `breweryMgr` and deletes by id.
     `impact.ts`: `brew-turn-screen` runs it, with `turn_calc.ex`, `brew_turn_reading.ex`, `ledger.ex` and
-    `hop_swap.ex`; `--changed --dry-run` self-check clean. **Not run yet** (the dev DB migrations, above).
+    `hop_swap.ex`; `--changed --dry-run` self-check clean. Three runs green at 4 workers with d66-brew-turn
+    after one spec fix (Runs); the coupled projects once.
 
 **Query counts:** ExUnit `NeedInput.build` **18** with no batch brewing, **19** with copies, **20** with
 brewing batches, check-offs and three readings each: unchanged from Stop 2 and flat from 2 to 12 batches
 (NeedInput doesn't read readings). The readings are read only by the turn screen (one query per turn).
-**Dev DB `Schedule.load`:** not measured; the dev DB doesn't have the migrations yet (`BatchCopy` now
-filters on `brew_turn_number`). After the lead runs them I measure it read only as in Stop 2 (57).
+**Dev DB** (2026-12-16 10:40, after the runs; 13 batches in the default range, none Brewing): `Schedule.load`
+**55**, `NeedInput.build` **18**, the same as Stop 2 with no batch Brewing (Stop 2's 57 and 20 had 13 Brewing).
+Measured read only (`mix run --no-start`, the repo alone, a telemetry count). **Left on the dev DB:** nothing
+(read only: 0 batches on a `D66` brand, 0 readings, 0 added lines).
 
 **Checks:** full `mix test` 3,681 (alone), `--warnings-as-errors` clean, `pnpm typecheck`, `vite build`,
 `pnpm lint` (the 2 known errors), vitest 717.
+
+**Lead answers:** the bittering draft stays people-only (spec §11: Make a draft is no-device). A °P field
+taking 0.95–1.2 as SG (so 1.0 °P can't be typed) stays for now (with Matt).
 
 **Notes for Stop 4:**
 - Pitch (`turn-section-pitch`) and Notes are placeholders; `reading_rows/3` already gives the pitch
