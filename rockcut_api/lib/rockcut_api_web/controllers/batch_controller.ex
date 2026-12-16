@@ -36,8 +36,11 @@ defmodule RockcutApiWeb.BatchController do
   def update(conn, %{"id" => id} = params) do
     b = Brewing.get_batch!(id)
 
-    with {:ok, b} <- Brewing.update_batch(b, params, actor: conn.assigns.current_user) do
-      json(conn, %{data: batch(b)})
+    case Brewing.update_batch(b, params, actor: conn.assigns.current_user) do
+      {:ok, b} -> json(conn, %{data: batch(b)})
+      # D66 §4.1: the Batches page's dialog asks, then resends with `replace_copy`.
+      {:error, :replace_own_recipe} = error -> ProductionErrors.handle(error, conn)
+      error -> error
     end
   end
 

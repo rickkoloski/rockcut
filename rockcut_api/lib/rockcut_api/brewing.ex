@@ -467,7 +467,9 @@ defmodule RockcutApi.Brewing do
                %{updated | status: batch.status},
                recipe_attrs,
                brand_changed: brand_changed,
-               actor: opts[:actor]
+               actor: opts[:actor],
+               # D66 §4.1: the answer to "Replace this batch's own recipe?".
+               replace_copy: attrs["replace_copy"] in [true, "true"]
              ) do
           {:ok, _} -> :ok
           {:error, reason} -> Repo.rollback(reason)
