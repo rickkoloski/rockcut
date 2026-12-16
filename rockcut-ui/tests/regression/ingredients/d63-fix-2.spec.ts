@@ -122,3 +122,17 @@ test('a missing supplier, maker, ingredient, category or product named in a save
     expect.soft(res.status(), `${path} ${JSON.stringify(data)}`).toBe(422)
   }
 })
+
+// D66 Stop 0 (6303): a yeast product's missing ingredient is said so, not as the
+// category's form rule ("form isn't set on this category's products").
+test('6303: saving a yeast product with an ingredient that does not exist says the ingredient does not exist', async () => {
+  const b = await bricks()
+  const api = await apiAs('breweryMgr')
+  const product = (await (await api.get(`/api/ingredient_products/${b.product.id}`)).json()).data as { lock_version: number }
+  const res = await api.put(`/api/ingredient_products/${b.product.id}`, { data: { lock_version: product.lock_version, ingredient_id: MISSING } })
+  expect(res.status()).toBe(422)
+  expect((await res.json()).errors).toEqual({ ingredient_id: ['does not exist'] })
+  const add = await api.post('/api/ingredient_products', { data: { ingredient_id: MISSING, manufacturer_party_id: b.lab.id, name: tempTag('6303'), form: 'Dry', unit: 'each' } })
+  expect(add.status()).toBe(422)
+  expect((await add.json()).errors).toEqual({ ingredient_id: ['does not exist'] })
+})
