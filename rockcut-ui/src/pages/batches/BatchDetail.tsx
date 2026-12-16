@@ -32,6 +32,7 @@ import { batchRecipeKey } from './batchRecipeSummary';
 import { useQueryClient } from '@tanstack/react-query';
 import ItemNotFound from '../../components/ItemNotFound';
 import { httpStatus, retryUnless404 } from '../../lib/notFound';
+import { wasDeleted } from '../../lib/deletedRows';
 import parseApiError from '../../lib/parseApiError';
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
@@ -95,7 +96,10 @@ export default function BatchDetail() {
   // D55 lead decisions 6 (gap 10): a batch that doesn't exist says so. D66 Stop 0 (D63
   // carry-in, 6302): one deleted here or on the Gantt says "This batch was deleted" from
   // Back or Forward, never the cached batch (a 404 wins over it).
-  if (!validId || httpStatus(error) === 404) {
+  // D66 Stop 1 (13a): one this tab deleted says so even while its row is still cached: a Back
+  // tapped before the list page has loaded (the old page stays up meanwhile) finds the row
+  // never dropped, and no refetch comes to 404 it.
+  if (!validId || httpStatus(error) === 404 || wasDeleted(['batch', Number(id)])) {
     return <ItemNotFound what="Batch" backTo="/batches" backLabel="Back to Batches" testId="batch-not-found" rowKey={['batch', Number(id)]} />;
   }
 
