@@ -2,7 +2,7 @@
 
 **Spec:** `docs/current_work/specs/d66_brew_day_spec.md`
 **Plan:** `docs/current_work/planning/d66_brew_day_plan.md`
-**Completed:** in progress (Stop 0 and Stop 1 done 2026-12-15)
+**Completed:** in progress (Stops 0–2 done 2026-12-15; Stop 2's Playwright waits on the dev DB migrations)
 
 **Fallback point:** tag `pre-d66-2026-12-15` → `e6c6afe` (`develop` before D66). DEV snapshot: taken at the DEV gate (later).
 
@@ -58,6 +58,8 @@ non-deterministic test.
 | 2026-12-15 22:4x | ExUnit | `d2b969c` | — | full `mix test` | 3,598 | 0 | 0 | 0 (1 excluded) | 11.0 | 0 | — | Slow: the `production` run above was in the browser beside it (dev DB, not the test DB). |
 | 2026-12-15 22:49 | local | `d2b969c` + 13b | 4 | `ingredients`: d64-scenarios, d64-local-qa, d64 | 30 | 1 | 0 | 0 | 1.0 | 0 | 0 | d64 :113: `ECONNRESET` on a GET: the dev API reloaded as `mix format` rewrote two of my files. Not the test. |
 | 2026-12-15 22:5x | local | `f48883a` (work tree) | 4 | `ingredients`: d64-scenarios, d64 | 18 | 0 | 0 | 0 | 0.6 | 0 | 0 | No new kept batch (dev DB checked read-only). |
+| 2026-12-15 ~23:2x | ExUnit | Stop 2 work tree | — | full `mix test` (alone) | 3,633 | 3 | 0 | 0 (1 excluded) | 4.0 | 1 | — | Stop 2, first full run. All three mine: the Authz boundary scan read the count rule in `brew_day.ex` as a role read (marked a data invariant), `Movement`'s two new belongs_to weren't in `validate_parents` (missing-parent sweep), and the board's linked-task JSON gained `brew_turns`. The D67/D68 brew-day check-offs passed: No brew record asks only batches with turn rows. |
+| 2026-12-15 ~23:5x | ExUnit | `cdf3b6f` | — | full `mix test` (alone) | 3,640 | 0 | 0 | 0 (1 excluded) | 4.0 | 0 | — | Clean. |
 
 ---
 
@@ -72,10 +74,13 @@ chunk is in `dist/sw.js`'s manifest; `maximumFileSizeToCacheInBytes` stays 3 MiB
 | Stop 0 (route-level `lazy`) | `55d659b` | 776,578 (gzip 248 kB) | 116 | 133 entries, 2,380.50 KiB |
 | End of Stop 0 | `af39fc4` | 776,578 (gzip 248 kB) | 116 | 133 entries, 2,380.69 KiB |
 | End of Stop 1 | `4f74d07` (built from `cd60c7d` + that fix) | 833,521 (gzip 266 kB) | 119 | 136 entries, 2,453.73 KiB |
+| End of Stop 2 | `cdf3b6f` | 833,969 (gzip 266 kB) | 122 | 139 entries, 2,487.94 KiB |
 
 Stop 1: +56,943 bytes in the main chunk are the data router (`createBrowserRouter`, for 6503's
 `useBlocker`): the same tree built with `BrowserRouter` gives 777,560 (gzip 248 kB). The recipe editor's
-shared sections are a lazy chunk of their own (with `useUnsavedWarning`); `BatchRecipeEditorPage` is 3.5 kB.
+shared sections are a lazy chunk of their own (with `useUnsavedWarning`); `BatchRecipeEditorPage` is 3.5 kB. Stop 2: the turn screen is a
+lazy chunk (`TurnPage`, 29.1 kB, gzip 9.3 kB); the main chunk grew 448 bytes (the Gantt's No brew record
+question and `turnsForStep`).
 
 Every route page but Home, sign-in, the forced reset and the not-found pages loads as its own chunk
 (`src/lib/lazyPage.ts`, one `Suspense` around the routes with a page spinner). The largest other chunks:
@@ -239,6 +244,109 @@ Commits `1f438c7`…`f48883a` on `d66-brew-day`. Migrations `20261215120001` (co
 - The old `/api/brew_turns` routes and `BrewTurnDialog` stay for now (Stop 5 removes them); the old
   POST still accepts a `recipe_version_id`.
 - For Stop 5: the batch editor's version values and mash steps are read only (lead answer 4).
+
+---
+
+## Stop 2
+
+Commits `4773fba`…`cdf3b6f` on `d66-brew-day`. Migrations `20261216120001` (`brew_turn_checks`;
+`inventory_movements.brew_turn_check_id` and `entered_on_device_id`), `20261216120002` (`turn_events`) and
+`20261216120003` (No brew record on `production_steps`) are **not yet run on the dev DB** (lead), so the
+Playwright spec hasn't run.
+
+1. **Tables (A1):** a check is one row per copy line, or per salt and part (mash, lauter, kettle; a column
+   check keeps exactly one), with amount, unit, Source needed, kettle salt timing, who, device, when, the
+   client id (unique per turn) and `lock_version`. A check always names a copy line: Start makes the copy,
+   so no version-line column. Movements name their check and the device they were entered on.
+2. **`Production.BrewDay` (A2):** `start_turn/4`, `check/4`, `uncheck/3`, `correct/4`, `finish_turn/4`,
+   `hand_over/4`, `no_record!/2`, all `BEGIN IMMEDIATE`. Start asks the turn's version (default the
+   previous turn's pick, turn 1 the batch's), and on turn 1 the brew date (today, Denver; future refused)
+   and the batch number (`with_renumbering` + `next_batch_number`); the batch is Brewing; the copy is made
+   (L5). A batch with no recipe starts turn 1 with no lines (L8; its turn row is made then, the batch keeps
+   `turns` null as `batches_turns` requires). A check draws through `Locations.draw_order`: the turn's own
+   lot, else the lot the previous turn ended on, else the line's; hops in use order and spill ("Switched to
+   lot H-14 for 0.6 lb"), grain oldest first; the brewer's `lot_id` (start here, then spill) or `lots`
+   (exact amounts, refused when a lot lacks it). Short: checked, Source needed, nothing drawn for that part.
+   Grain takes sacks + loose (pack size from the lot). Movements: `used`, the batch, location, check, who,
+   device, the turn's brew date. The same client id answers the first check (one set of movements).
+   Un-check and correct delete and rewrite the movements, refused when a count of the product came after
+   ("… was counted on 12/14/2026, after this check, so it can't be un-checked."). Every write adds a
+   `turn_events` row (old and new on corrections, L18). Finish lists unchecked lines and empty OG and
+   knockout volume and doesn't block; after the day's last turn the answer names the brew-day step.
+3. **The brew-day step (A3):** no renumbering when turn 1 numbered the batch (L15); checked with turns
+   brewing, the batch goes Fermenting. With no turn started it's 422 `needs_no_record_approval` ("No brew
+   record for this batch. Check off anyway?") unless `no_brew_record: true`, which stores who and when; the
+   screen shows "No brew record". Mark not done clears it, and a batch with started turns goes back to
+   Brewing ("… is brewing again."). Only batches with turn rows (a recipe) are asked: see LEAD question 1.
+4. **Planned need (A4):** a checked line stops counting ("checked off on brew day"); a finished turn's
+   lines all stop; a No brew record batch counts no brew-day lines ("not counted (No brew record)"). Salts
+   stop when every part with an amount is checked. One query (`NeedInput.turns_done/2`), only when a batch
+   is Brewing.
+5. **Make a draft (A5):** defaults to the last finished turn; checked lines take the used amount (in the
+   line's unit) and the first lot drawn.
+6. **Authz (A6):** `{:brew_turn, _}` for `:read`, `:start`, `:check`, `:uncheck`, `:correct`, `:finish`,
+   `:hand_over`, `:change_line`, `:no_record`: any Brewery member (L6); the Brewery-home device the same,
+   with a staff code (`StaffCodeActing` now checks the code's person against the write's own action).
+   Parity file `authz_parity/brew_turn_test.exs` (13); the device route matrix lists the GET as
+   `@brewery_device_ok` and the 7 writes as `@brewery_device_with_code`. The controller asks the staff
+   code before reading the batch, as the schedule's writes do. Body ids are parsed with `Ids.parse`
+   (garbage is a 404); `ParamIds` and `missing_parent_sweep` cover the movement's two new belongs_to.
+7. **Getting there (B7):** batch page → Turns: Brew (not started) or Open, and Brew turn 1 on a batch with
+   no recipe; the Gantt's Brew day step dialog: Brew turn N per turn of that day (two-day brews by
+   `turns_by_day`); the board's linked Brew day task menu (the API sends `brew_turns`, the device's board
+   too). Route `/batches/:id/turns/:n`, lazy, for people and the brewhouse device.
+8. **Layout (B8):** header (batch, brand, recipe and "Own recipe", turn N of M, brew date, Brewing: name,
+   Start / Join / Hand over / Finish turn / Edit, History and the other turns in ⋮); a targets placeholder;
+   Salts, Grist (total), Mash and lauter and Kettle fill placeholders in the first column; Boil (First Wort
+   first, then by minutes), Flame out, Whirlpool and hop stand, Knockout, Pitch and Notes placeholders,
+   then "Later (D69)" greyed in the second. One column below `md`, two from `md` up.
+9. **A line (B9):** planned amount and lot filled in (grain as sacks + loose with "= N lb"), the lot by
+   use order or picked, Split lots (an amount per lot), Check; then "✓ 2 lb · H-12 · 14:32 · Ana" (· on
+   the device, weighted % AA across lots, kettle salt timing), Source needed, Change and Un-check. Per line
+   Saving / Saved / Not saved + Retry (Retry sends the same client id); refusals show the sentence and
+   reload; `useUnsavedWarning` blocks leaving with a line waiting or failed; dialogs close on phone Back.
+10. **Change (B10):** amount, lot, minutes (boil and whirlpool), This turn / All remaining turns (not on
+    the last turn) through `change_line` `:turn` / `:remaining`; refused on a checked line ("This line is
+    checked off. Change the check instead.").
+11. **Start, Finish, check-off (B11):** Start turn (recipe and version, brew date, batch number on turn
+    1); Finish turn (missing lines and readings, Finish anyway); "Check off Brew day?" after the day's last
+    turn opens the schedule on the step. The Gantt's check-off asks No brew record: inside the batch-number
+    prompt when one opens (Check off keeps its test id), else "Check off anyway".
+12. **Holding on the device (B12):** Start, Join (a hand over to oneself) and Hand over ask a staff code;
+    "Brewing: Ana"; the code lives in memory (`useTurnHold`, per turn), sent with each write until Finish,
+    Hand over or 30 idle minutes (`acting.ts` sessions carry `idleMs`; the boards keep 5). "Not Ana? Enter
+    your code" asks once for the next write. People act as themselves.
+13. **Finished turns (B13):** Edit until packaged (check, un-check, correct); History with who, when and
+    device.
+14. **ExUnit (C14):** `d66_brew_day_test.exs` (28): each function, draw order and spill, continuing the
+    lot, a picked start lot, Source needed, explicit lots, idempotent client id, stale check, un-check
+    refused by a count, forced rollback, numbering, recipe-less start and preview,
+    `needs_no_record_approval`, Need after a check and after No brew record, Make a draft, `step_turns`,
+    the device with and without a code, the drift guard (the screen's lines are `lines_for_turn/2`'s).
+    NeedInput: a brewing-with-checks case, flat 2 → 12.
+15. **Playwright (C15):** `production/d66-brew-turn.spec.ts` (5 tests): desktop (batch page → Brew,
+    grain and hop spill, Change, Un-check, Finish anyway, History), double tap on a 1.5 s network = one
+    check, 360 px phone, the brewhouse device (Start code, held code, "Not Ana?", Hand over), 30 idle
+    minutes by a fast-forwarded clock. Worker-safe: its own products, lots, brands, recipes and batches; it
+    un-checks every check by id. A started batch is Brewing, which the API won't delete, so its
+    `[TEST-TEMP]` brand and batch stay for `mix rockcut.synthetic.setup` (LEAD question 3). `impact.ts`:
+    `brew-turn-screen`. **Not run yet** (dev DB migrations).
+16. **Checks:** full `mix test` 3,640 (Stop 1: 3,598), `--warnings-as-errors` clean, `pnpm typecheck`,
+    `vite build`, `pnpm lint` (the 2 known errors), vitest 698, `pnpm e2e --changed --dry-run` (self-check
+    clean).
+
+**Query counts:** `NeedInput.build` 18 with no batch brewing (unchanged), 19 with copies, 20 with brewing
+batches and check-offs (one query for the turns and their checks), flat from 2 to 12 batches. The dev
+schedule read (55 at Stop 1) is measured once the migrations are on the dev DB: expected 55, +1 while any
+batch is Brewing.
+
+**Notes for Stop 3:**
+- The readings (mash, kettle fill, boil, flame out, knockout, OG, knockout volume) go in the placeholders
+  (`turn-section-*`); `finish_turn` already reads `actual_og` and `knockout_volume_bbl` for its list.
+- The targets bar is a placeholder (`turn-targets`); IBU needs the checks' weighted alpha
+  (`weightedAlpha` in `lib/brewDay.ts` does it for one line).
+- Pitch is a placeholder; Add line on a recipe-less turn isn't built (LEAD question 4).
+- The old `/api/brew_turns` routes and `BrewTurnDialog` remain (Stop 5).
 
 ---
 
