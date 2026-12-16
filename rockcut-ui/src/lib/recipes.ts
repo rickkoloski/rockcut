@@ -114,6 +114,17 @@ export interface Line {
   /** Stop 7 gap 18: its product (or hop variety + form) is no longer active. */
   inactive?: boolean
   stats: LineStats
+  // D66 Stop 1: a batch's own recipe (`GET /api/production/batches/:id/recipe`).
+  /** Kept on the batch but not used (✕ on a line from the recipe). */
+  skipped?: boolean
+  /** The recipe's line it was copied from (null: added on the batch). */
+  source_line_id?: number | null
+  /** The batch's own line (null until the batch has its own copy). */
+  batch_line_id?: number | null
+  /** The recipe's amount, where the batch's differs. */
+  planned_amount?: string | null
+  overridden?: string[]
+  added_on_brew_day?: boolean
 }
 
 export interface Step {
@@ -331,6 +342,128 @@ export const draftCalls = {
   removeStep: (id: number, stepId: number) => write('delete', `${versionPath(id)}/steps/${stepId}`),
   orderSteps: (id: number, ids: number[]) => write('put', `${versionPath(id)}/steps/order`, { ids }),
   salts: (id: number, salts: Record<string, unknown>[]) => write('put', `${versionPath(id)}/salts`, { salts }),
+}
+
+/**
+ * D66 Stop 1: the writes of a recipe editor, bound to what it edits: a
+ * version (`versionCalls`) or a batch's own recipe (`batchCalls`). Each
+ * answers the version as the editor shows it.
+ */
+export interface RecipeCalls {
+  values: (attrs: Record<string, unknown>) => DraftCall
+  addLine: (attrs: Record<string, unknown>) => DraftCall
+  updateLine: (line: Line, attrs: Record<string, unknown>) => DraftCall
+  removeLine: (line: Line) => DraftCall
+  orderLines: (section: Section, ids: number[], lines: Line[]) => DraftCall
+  splitLine?: (line: Line, attrs: Record<string, unknown>) => DraftCall
+  addStep: (attrs: Record<string, unknown>) => DraftCall
+  updateStep: (step: Step, attrs: Record<string, unknown>) => DraftCall
+  removeStep: (step: Step) => DraftCall
+  orderSteps: (ids: number[]) => DraftCall
+  salts: (salts: Record<string, unknown>[]) => DraftCall
+}
+
+export const versionCalls = (id: number): RecipeCalls => ({
+  values: (attrs) => draftCalls.values(id, attrs),
+  addLine: (attrs) => draftCalls.addLine(id, attrs),
+  updateLine: (line, attrs) => draftCalls.updateLine(id, line.id, attrs),
+  removeLine: (line) => draftCalls.removeLine(id, line.id),
+  orderLines: (section, ids) => draftCalls.orderLines(id, section, ids),
+  addStep: (attrs) => draftCalls.addStep(id, attrs),
+  updateStep: (step, attrs) => draftCalls.updateStep(id, step.id, attrs),
+  removeStep: (step) => draftCalls.removeStep(id, step.id),
+  orderSteps: (ids) => draftCalls.orderSteps(id, ids),
+  salts: (salts) => draftCalls.salts(id, salts),
+})
+
+/** A turn of a batch, as its recipe body lists it. */
+export interface BatchTurnRow {
+  id: number
+  number: number
+  status: 'not_started' | 'in_progress' | 'finished'
+  recipe_version_id: number | null
+  version_id: number | null
+  label: string | null
+  own_pick: boolean
+  copied: boolean
+  fixed: boolean
+  lock_version: number
+}
+
+export interface TurnOption {
+  recipe_id: number
+  name: string
+  brand_id: number
+  brand: string
+  own_brand: boolean
+  versions: { id: number; label: string }[]
+}
+
+/** `GET /api/production/batches/:id/recipe` (and every write's answer). */
+export interface BatchRecipeBody {
+  /** The batch's recipe as a version (its own copy once it has one); null with `?view=summary` or no recipe. */
+  data: Version | null
+  copied: boolean | null
+  batch: {
+    id: number
+    label: string
+    number: string
+    status: string
+    recipe_version_id: number | null
+    recipe_label: string | null
+    own_recipe: boolean
+    own_recipe_label: string | null
+    mixed: boolean
+    turns: number | null
+    lock_version: number
+    editable: boolean
+    part: boolean
+  }
+  turns: BatchTurnRow[]
+  turn_options: TurnOption[]
+}
+
+const batchRecipePath = (batchId: number) => `/api/batches/${batchId}/recipe`
+
+export async function getBatchRecipe(batchId: number, summary = false): Promise<BatchRecipeBody> {
+  return (await api.get<BatchRecipeBody>(`/api/production/batches/${batchId}/recipe${summary ? '?view=summary' : ''}`)).data
+}
+
+const notHere = (): DraftCall => async () => {
+  throw new Error("A batch's recipe values and mash steps are changed on the recipe.")
+}
+
+/**
+ * A batch's own recipe: the whole batch (Stop 2 adds This turn / All
+ * remaining turns on the turn screen). A line not yet copied goes by the
+ * recipe's line id with `of: "version"`, and that first write makes the copy.
+ */
+export const batchCalls = (batchId: number): RecipeCalls => {
+  const of = (line: Line) => (line.batch_line_id == null ? { of: 'version' } : {})
+  return {
+    values: notHere,
+    addLine: (attrs) => write('post', `${batchRecipePath(batchId)}/lines`, attrs),
+    updateLine: (line, attrs) => write('patch', `${batchRecipePath(batchId)}/lines/${line.id}`, { ...attrs, ...of(line) }),
+    removeLine: (line) => write('delete', `${batchRecipePath(batchId)}/lines/${line.id}`, of(line)),
+    orderLines: (section, ids, lines) =>
+      write('put', `${batchRecipePath(batchId)}/lines/order`, { section, ids, ...(lines.some((l) => l.batch_line_id == null) ? { of: 'version' } : {}) }),
+    splitLine: (line, attrs) => write('post', `${batchRecipePath(batchId)}/lines/${line.id}/split`, { ...attrs, ...of(line) }),
+    addStep: notHere,
+    updateStep: notHere,
+    removeStep: notHere,
+    orderSteps: notHere,
+    salts: (salts) => write('put', `${batchRecipePath(batchId)}/salts`, { salts }),
+  }
+}
+
+/** A turn's own recipe (null: the batch's). Answers the body without the version. */
+export async function setTurnRecipe(batchId: number, number: number, versionId: number | null, lockVersion: number): Promise<BatchRecipeBody> {
+  return (await api.put<BatchRecipeBody>(`/api/batches/${batchId}/turns/${number}/recipe`, { recipe_version_id: versionId, lock_version: lockVersion })).data
+}
+
+/** Make a draft recipe from this batch: turn `turn`'s lines on its recipe. */
+export async function makeBatchDraft(batchId: number, turn: number, name?: string): Promise<Version> {
+  return (await api.post<{ data: Version }>(`/api/batches/${batchId}/recipe/draft`, { turn, name })).data.data
 }
 
 /** D67 §4.3: an unbrewed batch on an earlier version of the recipe just published. */

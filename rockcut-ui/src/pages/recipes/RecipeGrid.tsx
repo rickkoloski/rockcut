@@ -38,13 +38,15 @@ interface Props<R extends { id: number }> {
   emptyLine?: boolean
   /** Rows under a row (the bittering suggestion). */
   after?: (row: R) => ReactNode
+  /** D66: a row shown dimmed (a line skipped on a batch). */
+  muted?: (row: R) => boolean
 }
 
 const LIST = 'rows'
 const EDGE = '64px'
 const END = '36px'
 
-export default function RecipeGrid<R extends { id: number }>({ testId, rows, columns, readOnly, label, onReorder, onRemove, emptyLine = true, after }: Props<R>) {
+export default function RecipeGrid<R extends { id: number }>({ testId, rows, columns, readOnly, label, onReorder, onRemove, emptyLine = true, after, muted }: Props<R>) {
   const template = [readOnly ? null : EDGE, ...columns.map((c) => c.width), readOnly ? null : END].filter(Boolean).join(' ')
   const byKey = useMemo(() => new Map(rows.map((r) => [String(r.id), r])), [rows])
   const source = useMemo<ListContainer[]>(() => [{ id: LIST, itemIds: rows.map((r) => String(r.id)) }], [rows])
@@ -89,7 +91,12 @@ export default function RecipeGrid<R extends { id: number }>({ testId, rows, col
     }
     return (
       <Fragment key={key}>
-        <Box sx={{ ...rowSx, opacity: dragging ? 0.4 : 1, bgcolor: 'background.paper' }} data-testid={`${testId}-row-${r.id}`} data-label={name} onKeyDown={readOnly ? undefined : onKeyDown}>
+        <Box
+          sx={{ ...rowSx, opacity: dragging ? 0.4 : muted?.(r) ? 0.55 : 1, bgcolor: 'background.paper' }}
+          data-testid={`${testId}-row-${r.id}`}
+          data-label={name}
+          data-muted={muted?.(r) ? 'true' : undefined}
+          onKeyDown={readOnly ? undefined : onKeyDown}>
           {!readOnly && (
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
               <Box

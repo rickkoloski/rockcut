@@ -110,6 +110,8 @@ const TotalsPage = lazyPage(() => import('./pages/ingredients/TotalsPage'))
 const BrinksPage = lazyPage(() => import('./pages/ingredients/BrinksPage'))
 const BatchesList = lazyPage(() => import('./pages/batches/BatchesList'))
 const BatchDetail = lazyPage(() => import('./pages/batches/BatchDetail'))
+// D66 Stop 1: a batch's own recipe.
+const BatchRecipeEditorPage = lazyPage(() => import('./pages/batches/BatchRecipeEditorPage'))
 const SettingsPage = lazyPage(() => import('./pages/settings/SettingsPage'))
 const CategoryDetail = lazyPage(() => import('./pages/settings/CategoryDetail'))
 const BeerBoard = lazyPage(() => import('./pages/taproom/BeerBoard'))
@@ -324,6 +326,7 @@ function personRoutes({ hasBrewery, hasTaproom, canManageSchedule, canManageUser
           <Route path="/ingredients/:id" element={<IngredientDetail />} />
           <Route path="/batches" element={<BatchesList />} />
           <Route path="/batches/:id" element={<BatchDetail />} />
+          <Route path="/batches/:id/recipe" element={<BatchRecipeEditorPage />} />
           {/* Old Settings bookmarks. */}
           <Route path="/settings" element={<Navigate to="/ingredients/categories" replace />} />
           <Route path="/settings/categories" element={<Navigate to="/ingredients/categories" replace />} />
