@@ -7,5 +7,6 @@ import { batchPageKey, getBatchPage } from '../../lib/batchPage'
 export const batchRecipeKey = (batchId: number) => batchPageKey(batchId)
 
 export function useBatchRecipeSummary(batchId: number) {
-  return useQuery({ queryKey: batchPageKey(batchId), queryFn: () => getBatchPage(batchId), staleTime: 0, select: (d) => d.recipe })
+  // The page (BatchDetail) owns the read: a section mounting after it never reads again.
+  return useQuery({ queryKey: batchPageKey(batchId), queryFn: () => getBatchPage(batchId), refetchOnMount: false, select: (d) => d.recipe })
 }
