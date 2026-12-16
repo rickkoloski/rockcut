@@ -99,6 +99,7 @@ export default function TurnPage() {
   const [changing, setChanging] = useState<TurnLine | null>(null)
   const [correcting, setCorrecting] = useState<{ name: string; unit: string | null; check: TurnCheck; lots: ItemLot[] } | null>(null)
   const [history, setHistory] = useState(false)
+  const [undoing, setUndoing] = useState(false)
   const [switched, setSwitched] = useState<Record<string, string>>({})
 
   const unsaved = Object.values(saves).some((s) => s.state !== 'saved')
@@ -304,6 +305,20 @@ export default function TurnPage() {
     }
   }
 
+  // LEAD 4: Undo start. The server decides who may (holder or a manager) and refuses once anything is recorded.
+  const undoStart = async () => {
+    try {
+      const res = await run((code) => api(code).undoStart(batchId, n, turn.lock_version), { title: 'Undo start: whose code?' })
+      if (!res) return
+      holdApi.getState().forget(holdKey)
+      void qc.invalidateQueries({ queryKey: ['production'] })
+      void qc.invalidateQueries({ queryKey: ['batch', batchId] })
+      setBanner({ severity: 'success', text: res.batch.status === 'planned' ? `Turn ${n}'s start is undone. The batch is planned again.` : `Turn ${n}'s start is undone.` })
+    } catch (err) {
+      refused(err)
+    }
+  }
+
   const join = async () => {
     // Joining is a hand over to oneself (the same person keeps it as it was).
     await handOver()
@@ -350,6 +365,19 @@ export default function TurnPage() {
         onJoin={() => void join()}
         onEdit={() => setEditing((e) => !e)}
         onHistory={() => setHistory(true)}
+        onUndoStart={started && canWrite && !lines.some((l) => l.check) && !screen.salts.some((x) => x.check) ? () => setUndoing(true) : null}
+      />
+      <ConfirmDialog
+        open={undoing}
+        onClose={() => setUndoing(false)}
+        onConfirm={() => {
+          setUndoing(false)
+          void undoStart()
+        }}
+        title={`Undo turn ${n}'s start`}
+        message={`Turn ${n} goes back to Not started.${turn.number === 1 && batch.status === 'brewing' ? ' If no other turn has started, the batch is planned again and its batch number is freed.' : ''}`}
+        confirmLabel="Undo start"
+        testId="turn-undo-start-confirm"
       />
       {banner && (
         <Alert severity={banner.severity} sx={{ mb: 2 }} onClose={() => setBanner(null)} data-testid="turn-banner">
@@ -514,6 +542,7 @@ function TurnHeader(props: {
   onJoin: () => void
   onEdit: () => void
   onHistory: () => void
+  onUndoStart: (() => void) | null
 }) {
   const { screen, holderName, isDevice, canWrite, editing } = props
   const { batch, turn } = screen
@@ -574,6 +603,18 @@ function TurnHeader(props: {
                 >
                   History
                 </Button>
+                {props.onUndoStart && (
+                  <Button
+                    color="error"
+                    onClick={() => {
+                      setMenu(false)
+                      props.onUndoStart?.()
+                    }}
+                    data-testid="turn-undo-start"
+                  >
+                    Undo start
+                  </Button>
+                )}
                 {turnsLinks.map((t) => (
                   <Button key={t} component={RouterLink} to={`/batches/${batch.id}/turns/${t}`} disabled={t === turn.number} onClick={() => setMenu(false)} data-testid={`turn-go-${t}`}>
                     Turn {t}

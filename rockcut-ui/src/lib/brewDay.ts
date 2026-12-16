@@ -180,6 +180,8 @@ export const turnApi = (code: string | undefined) => ({
     api.delete<Answer>(`/api/production/turn_checks/${checkId}`, { data: withCode({ lock_version: lockVersion }, code) }),
   finishPreview: (batchId: number, n: number) => api.post<{ data: { preview: FinishPreview } }>(`${turnPath(batchId, n)}/finish`, { preview: true }),
   finish: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/finish`, withCode({ lock_version: lockVersion }, code)),
+  /** LEAD 4: take back the start (its holder or a manager; nothing recorded on the turn). */
+  undoStart: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/undo_start`, withCode({ lock_version: lockVersion }, code)),
   handOver: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/hand_over`, withCode({ lock_version: lockVersion }, code)),
   changeLine: (batchId: number, n: number, lineId: number, body: Record<string, unknown>) =>
     api.patch<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, withCode(body, code)),
@@ -296,6 +298,8 @@ export function eventText(e: TurnEvent): string {
       return `Changed a line (${p.scope === 'remaining' ? 'all remaining turns' : 'this turn'})`
     case 'finished':
       return 'Finished the turn'
+    case 'start_undone':
+      return 'Undid the start'
     case 'handed_over':
       return `Handed over${p.from ? ` from ${p.from}` : ''} to ${p.to}`
     default:
