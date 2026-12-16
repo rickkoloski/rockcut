@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazyPage } from './lib/lazyPage'
 import { Routes, Route, Navigate, useParams, createRoutesFromChildren, matchRoutes } from 'react-router-dom'
 import {
   Alert,
@@ -67,7 +68,7 @@ import { COLOR_MODES, type ColorMode } from './lib/colorMode'
 import { useNavigate, useLocation, Link as RouterLink } from 'react-router-dom'
 import Login from './pages/Login'
 import ForcePasswordReset from './pages/auth/ForcePasswordReset'
-import Profile from './pages/profile/Profile'
+const Profile = lazyPage(() => import('./pages/profile/Profile'))
 import useAuth from './hooks/useAuth'
 import useAuthStorageSync from './hooks/useAuthStorageSync'
 import useReconnect from './hooks/useReconnect'
@@ -80,43 +81,46 @@ import type { Channel, Department } from './lib/types'
 
 // Pages
 import Home from './pages/Home'
-import BreweryDashboard from './pages/brewery/BreweryDashboard'
-import BrewerySettingsPage from './pages/brewery/BrewerySettingsPage'
-import GanttPage from './pages/production/Gantt/GanttPage'
-import TanksPage from './pages/production/TanksPage'
-import ListsPage from './pages/production/ListsPage'
-import TemplatesPage from './pages/production/TemplatesPage'
-import TemplateEditor from './pages/production/TemplateEditor'
-import { OldTaskBoardRedirect, TaskBoardPage, TasksIndex } from './pages/tasks/TaskBoardRoutes'
-import { IdeaBoardPage, IdeasIndex } from './pages/ideas/IdeaBoardRoutes'
-import BrandsList from './pages/brands/BrandsList'
-import BrandDetail from './pages/brands/BrandDetail'
-import RecipesPage from './pages/recipes/RecipesPage'
-import RecipeEditorPage from './pages/recipes/RecipeEditorPage'
-import BrewLogPage from './pages/recipes/BrewLogPage'
-import IngredientsList from './pages/ingredients/IngredientsList'
-import IngredientDetail from './pages/ingredients/IngredientDetail'
-import ProductPage from './pages/ingredients/ProductPage'
-import CompaniesPage from './pages/ingredients/CompaniesPage'
-import OrdersPage from './pages/ingredients/OrdersPage'
-import OrderPage from './pages/ingredients/OrderPage'
-import ContractsPage from './pages/ingredients/ContractsPage'
-import ToOrderPage from './pages/ingredients/ToOrderPage'
-import TotalsPage from './pages/ingredients/TotalsPage'
-import BrinksPage from './pages/ingredients/BrinksPage'
-import BatchesList from './pages/batches/BatchesList'
-import BatchDetail from './pages/batches/BatchDetail'
-import SettingsPage from './pages/settings/SettingsPage'
-import CategoryDetail from './pages/settings/CategoryDetail'
-import BeerBoard from './pages/taproom/BeerBoard'
-import UserManagement from './pages/users/UserManagement'
-import OwnerActivity from './pages/activity/OwnerActivity'
-import ViewSchedule from './pages/schedule/ViewSchedule'
-import Scheduler from './pages/schedule/Scheduler'
-import TimeOff from './pages/timeoff/TimeOff'
-import Availability from './pages/availability/Availability'
-import Messages from './pages/messages/Messages'
-import SharedDevices from './pages/devices/SharedDevices'
+const BreweryDashboard = lazyPage(() => import('./pages/brewery/BreweryDashboard'))
+const BrewerySettingsPage = lazyPage(() => import('./pages/brewery/BrewerySettingsPage'))
+const GanttPage = lazyPage(() => import('./pages/production/Gantt/GanttPage'))
+const TanksPage = lazyPage(() => import('./pages/production/TanksPage'))
+const ListsPage = lazyPage(() => import('./pages/production/ListsPage'))
+const TemplatesPage = lazyPage(() => import('./pages/production/TemplatesPage'))
+const TemplateEditor = lazyPage(() => import('./pages/production/TemplateEditor'))
+const OldTaskBoardRedirect = lazyPage(() => import('./pages/tasks/TaskBoardRoutes').then((m) => ({ default: m.OldTaskBoardRedirect })))
+const TaskBoardPage = lazyPage(() => import('./pages/tasks/TaskBoardRoutes').then((m) => ({ default: m.TaskBoardPage })))
+const TasksIndex = lazyPage(() => import('./pages/tasks/TaskBoardRoutes').then((m) => ({ default: m.TasksIndex })))
+const IdeaBoardPage = lazyPage(() => import('./pages/ideas/IdeaBoardRoutes').then((m) => ({ default: m.IdeaBoardPage })))
+const IdeasIndex = lazyPage(() => import('./pages/ideas/IdeaBoardRoutes').then((m) => ({ default: m.IdeasIndex })))
+const BrandsList = lazyPage(() => import('./pages/brands/BrandsList'))
+const BrandDetail = lazyPage(() => import('./pages/brands/BrandDetail'))
+const RecipesPage = lazyPage(() => import('./pages/recipes/RecipesPage'))
+const RecipeEditorPage = lazyPage(() => import('./pages/recipes/RecipeEditorPage'))
+const BrewLogPage = lazyPage(() => import('./pages/recipes/BrewLogPage'))
+const IngredientsList = lazyPage(() => import('./pages/ingredients/IngredientsList'))
+const IngredientDetail = lazyPage(() => import('./pages/ingredients/IngredientDetail'))
+const ProductPage = lazyPage(() => import('./pages/ingredients/ProductPage'))
+const CompaniesPage = lazyPage(() => import('./pages/ingredients/CompaniesPage'))
+const OrdersPage = lazyPage(() => import('./pages/ingredients/OrdersPage'))
+const OrderPage = lazyPage(() => import('./pages/ingredients/OrderPage'))
+const ContractsPage = lazyPage(() => import('./pages/ingredients/ContractsPage'))
+const ToOrderPage = lazyPage(() => import('./pages/ingredients/ToOrderPage'))
+const TotalsPage = lazyPage(() => import('./pages/ingredients/TotalsPage'))
+const BrinksPage = lazyPage(() => import('./pages/ingredients/BrinksPage'))
+const BatchesList = lazyPage(() => import('./pages/batches/BatchesList'))
+const BatchDetail = lazyPage(() => import('./pages/batches/BatchDetail'))
+const SettingsPage = lazyPage(() => import('./pages/settings/SettingsPage'))
+const CategoryDetail = lazyPage(() => import('./pages/settings/CategoryDetail'))
+const BeerBoard = lazyPage(() => import('./pages/taproom/BeerBoard'))
+const UserManagement = lazyPage(() => import('./pages/users/UserManagement'))
+const OwnerActivity = lazyPage(() => import('./pages/activity/OwnerActivity'))
+const ViewSchedule = lazyPage(() => import('./pages/schedule/ViewSchedule'))
+const Scheduler = lazyPage(() => import('./pages/schedule/Scheduler'))
+const TimeOff = lazyPage(() => import('./pages/timeoff/TimeOff'))
+const Availability = lazyPage(() => import('./pages/availability/Availability'))
+const Messages = lazyPage(() => import('./pages/messages/Messages'))
+const SharedDevices = lazyPage(() => import('./pages/devices/SharedDevices'))
 import DeviceNotAvailable from './pages/devices/DeviceNotAvailable'
 import NotFound from './pages/NotFound'
 import SharedDeviceLoginRefused from './pages/devices/SharedDeviceLoginRefused'
@@ -205,6 +209,15 @@ function OldCategoryRedirect() {
  * and after 4 seconds adds "Still connecting…" with Retry (which starts the
  * 4 seconds again); a failure or timeout shows "Can't reach the server" as before.
  */
+/** D66 Stop 0: a page's chunk on its way (the pages' own loading look). */
+function PageLoading() {
+  return (
+    <Box sx={{ display: 'flex', justifyContent: 'center', mt: 6 }} data-testid="page-loading">
+      <CircularProgress aria-label="Loading" />
+    </Box>
+  )
+}
+
 function LoadingScreen({ unreachable, onRetry }: { unreachable?: boolean; onRetry?: () => void }) {
   const [attempt, setAttempt] = useState(0)
   // The attempt that has been slow; a Retry is a new attempt, not yet slow.
@@ -1002,64 +1015,67 @@ function App() {
               Can’t reach the server, retrying…
             </Alert>
           )}
-          {isDevice ? (
-            // D33: a shared tablet's routes. Any other real page shows the
-            // device-only "Not available" page (lead decision 1), an unknown URL
-            // "Page not found" (D55); people keep the redirect to Home.
-            <Routes>
-              {/* D40: the brewhouse tablet opens to its board; the Taproom's keeps Home. */}
-              <Route
-                path="/"
-                element={capabilities.home_department === 'brewery' ? <Navigate to="/tasks/brewery" replace /> : <Home />}
-              />
-              <Route path="/schedule" element={<ViewSchedule />} />
-              <Route path="/messages" element={<Messages />} />
-              <Route path="/messages/:key" element={<Messages />} />
-              {hasTaproom && <Route path="/taproom/beer-board" element={<BeerBoard />} />}
-              {/* D50: the brewhouse device works the schedule; its setup pages are read-only. */}
-              {capabilities.home_department === 'brewery' && (
-                <>
-                  <Route path="/brewery/production" element={<GanttPage />} />
-                  <Route path="/brewery/production/tanks" element={<TanksPage />} />
-                  <Route path="/brewery/production/lists" element={<ListsPage />} />
-                  <Route path="/brewery/production/templates" element={<TemplatesPage />} />
-                  <Route path="/brewery/production/templates/:id" element={<TemplateEditor />} />
-                  {/* D68 Stop 3: recipes and versions, view only. */}
-                  <Route path="/recipes" element={<RecipesPage />} />
-                  <Route path="/recipes/:id" element={<RecipeEditorPage />} />
-                  <Route path="/recipes/:id/versions/:vid" element={<RecipeEditorPage />} />
-                  <Route path="/recipes/:id/versions/:vid/brew-log" element={<BrewLogPage />} />
-                  {/* D63: the brewery's settings, view only. */}
-                  <Route path="/brewery/settings" element={<BrewerySettingsPage />} />
-                  {/* D68 Stop 0b: the Ingredient Library, view only (no categories or companies setup). */}
-                  <Route path="/ingredients" element={<IngredientsList />} />
-                  <Route path="/ingredients/products/:id" element={<ProductPage />} />
-                  <Route path="/ingredients/orders" element={<OrdersPage />} />
-                  <Route path="/ingredients/orders/:id" element={<OrderPage />} />
-                  <Route path="/ingredients/contracts" element={<ContractsPage />} />
-                  <Route path="/ingredients/to-order" element={<ToOrderPage />} />
-                  <Route path="/ingredients/totals" element={<TotalsPage />} />
-                  <Route path="/ingredients/brinks" element={<BrinksPage />} />
-                  {/* People's setup pages: "Not available", not an ingredient called "categories". */}
-                  <Route path="/ingredients/categories/*" element={<DeviceNotAvailable />} />
-                  <Route path="/ingredients/companies" element={<DeviceNotAvailable />} />
-                  <Route path="/ingredients/:id" element={<IngredientDetail />} />
-                </>
-              )}
-              {/* D40: its home board only (/api/me lists just that one; any other goes there). */}
-              <Route path="/tasks" element={<TasksIndex />} />
-              <Route path="/tasks/:dept" element={<TaskBoardPage />} />
-              {/* D53: its home department's board and Company, view only. */}
-              <Route path="/boards" element={<IdeasIndex />} />
-              <Route path="/boards/:board" element={<IdeaBoardPage />} />
-              <Route path="/boards/:board/cards/:cardId" element={<IdeaBoardPage />} />
-              {/* D54: no personal logins on a shared tablet. */}
-              <Route path="/login" element={<SharedDeviceLoginRefused />} />
-              <Route path="*" element={<TabletFallback brewery={capabilities.home_department === 'brewery'} />} />
-            </Routes>
-          ) : (
-          personRoutes({ hasBrewery, hasTaproom, canManageSchedule, canManageUsers, isOwner, sharedDevices })
-          )}
+          {/* D66 Stop 0: pages load as chunks; the page area spins until one is in. */}
+          <Suspense fallback={<PageLoading />}>
+            {isDevice ? (
+              // D33: a shared tablet's routes. Any other real page shows the
+              // device-only "Not available" page (lead decision 1), an unknown URL
+              // "Page not found" (D55); people keep the redirect to Home.
+              <Routes>
+                {/* D40: the brewhouse tablet opens to its board; the Taproom's keeps Home. */}
+                <Route
+                  path="/"
+                  element={capabilities.home_department === 'brewery' ? <Navigate to="/tasks/brewery" replace /> : <Home />}
+                />
+                <Route path="/schedule" element={<ViewSchedule />} />
+                <Route path="/messages" element={<Messages />} />
+                <Route path="/messages/:key" element={<Messages />} />
+                {hasTaproom && <Route path="/taproom/beer-board" element={<BeerBoard />} />}
+                {/* D50: the brewhouse device works the schedule; its setup pages are read-only. */}
+                {capabilities.home_department === 'brewery' && (
+                  <>
+                    <Route path="/brewery/production" element={<GanttPage />} />
+                    <Route path="/brewery/production/tanks" element={<TanksPage />} />
+                    <Route path="/brewery/production/lists" element={<ListsPage />} />
+                    <Route path="/brewery/production/templates" element={<TemplatesPage />} />
+                    <Route path="/brewery/production/templates/:id" element={<TemplateEditor />} />
+                    {/* D68 Stop 3: recipes and versions, view only. */}
+                    <Route path="/recipes" element={<RecipesPage />} />
+                    <Route path="/recipes/:id" element={<RecipeEditorPage />} />
+                    <Route path="/recipes/:id/versions/:vid" element={<RecipeEditorPage />} />
+                    <Route path="/recipes/:id/versions/:vid/brew-log" element={<BrewLogPage />} />
+                    {/* D63: the brewery's settings, view only. */}
+                    <Route path="/brewery/settings" element={<BrewerySettingsPage />} />
+                    {/* D68 Stop 0b: the Ingredient Library, view only (no categories or companies setup). */}
+                    <Route path="/ingredients" element={<IngredientsList />} />
+                    <Route path="/ingredients/products/:id" element={<ProductPage />} />
+                    <Route path="/ingredients/orders" element={<OrdersPage />} />
+                    <Route path="/ingredients/orders/:id" element={<OrderPage />} />
+                    <Route path="/ingredients/contracts" element={<ContractsPage />} />
+                    <Route path="/ingredients/to-order" element={<ToOrderPage />} />
+                    <Route path="/ingredients/totals" element={<TotalsPage />} />
+                    <Route path="/ingredients/brinks" element={<BrinksPage />} />
+                    {/* People's setup pages: "Not available", not an ingredient called "categories". */}
+                    <Route path="/ingredients/categories/*" element={<DeviceNotAvailable />} />
+                    <Route path="/ingredients/companies" element={<DeviceNotAvailable />} />
+                    <Route path="/ingredients/:id" element={<IngredientDetail />} />
+                  </>
+                )}
+                {/* D40: its home board only (/api/me lists just that one; any other goes there). */}
+                <Route path="/tasks" element={<TasksIndex />} />
+                <Route path="/tasks/:dept" element={<TaskBoardPage />} />
+                {/* D53: its home department's board and Company, view only. */}
+                <Route path="/boards" element={<IdeasIndex />} />
+                <Route path="/boards/:board" element={<IdeaBoardPage />} />
+                <Route path="/boards/:board/cards/:cardId" element={<IdeaBoardPage />} />
+                {/* D54: no personal logins on a shared tablet. */}
+                <Route path="/login" element={<SharedDeviceLoginRefused />} />
+                <Route path="*" element={<TabletFallback brewery={capabilities.home_department === 'brewery'} />} />
+              </Routes>
+            ) : (
+            personRoutes({ hasBrewery, hasTaproom, canManageSchedule, canManageUsers, isOwner, sharedDevices })
+            )}
+          </Suspense>
         </Box>
       </Box>
 
