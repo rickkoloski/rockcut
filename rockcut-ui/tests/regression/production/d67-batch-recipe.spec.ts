@@ -498,8 +498,8 @@ test('Need follows the turns by day (2 + 1, then 1 + 2, kept after reload) and a
   expect(split.status(), await split.text()).toBe(201)
   const parts = (await schedule()).batches.filter((x) => x.split_parent_id === parent.id)
   const whole = (await needOf(parent.id)).entries.filter((e) => e.section === 'grist')
-  // Brewed: the parent's brew-day lines were used (not counted, D66 replaces this).
-  expect(whole.every((e) => !e.counted && e.reason === 'brewed')).toBe(true)
+  // Brew day checked off with no turn brewed: a No brew record batch, its brew-day lines not counted (D66 Stop 2).
+  expect(whole.every((e) => !e.counted && e.reason === 'no_record')).toBe(true)
   for (const part of parts) {
     const mine = (await needOf(part.id)).entries.filter((e) => e.section === 'grist')
     expect(mine.map((e) => [e.line_id, Number(e.amount)])).toEqual(whole.map((e) => [e.line_id, Math.round((Number(e.amount) / 2) * 100) / 100]))

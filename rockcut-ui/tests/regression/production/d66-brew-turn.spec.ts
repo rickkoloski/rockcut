@@ -43,6 +43,12 @@ test.afterEach(async () => {
         expect(del.status(), await del.text()).toBe(200)
       }
     }
+    // Never started (a test that stopped early): the API deletes a planned batch.
+    const turn1 = await api.get(`${P}/batches/${id}/turns/1`)
+    if (turn1.status() === 200 && ((await turn1.json()).data as Screen).batch.status === 'planned') {
+      const del = await api.delete(`${P}/batches/${id}`)
+      expect(del.ok(), await del.text()).toBe(true)
+    }
   }
   await recipes.cleanup()
   await cleanupIngredients()
@@ -112,9 +118,15 @@ async function lineId(batchId: number, product: ApiProduct, n = 1) {
 
 const used = async (productId: number) => (await movementsOf(productId)).filter((m) => m.kind === 'used')
 
+/**
+ * Start turn 1. The suggested batch number is filled in; the spec clears it,
+ * so the API takes the next number inside its write: workers starting at the
+ * same moment would otherwise all send the same suggestion.
+ */
 async function startTurn(page: Page) {
   await page.getByTestId('turn-start').click()
   await expect(page.getByTestId('turn-start-number')).not.toHaveValue('')
+  await page.getByTestId('turn-start-number').fill('')
   await page.getByTestId('turn-start-save').click()
 }
 

@@ -239,9 +239,17 @@ export class Made {
     return b
   }
 
-  /** Check a step off through the API on its own day (a first Brew day takes `number`). */
+  /**
+   * Check a step off through the API on its own day (a first Brew day takes
+   * `number`). D66 Stop 2: a batch with a recipe and no turn brewed is
+   * approved as "No brew record" (the flag is ignored where it isn't asked).
+   */
   async checkOff(step: SStep, number?: string) {
-    return ok(await (await apiAs('brewer1')).post(`${P}/steps/${step.id}/complete`, { data: { done_on: step.due_on, batch_number: number, answer: 'move_only' } }))
+    return ok(
+      await (await apiAs('brewer1')).post(`${P}/steps/${step.id}/complete`, {
+        data: { done_on: step.due_on, batch_number: number, answer: 'move_only', no_brew_record: true },
+      }),
+    )
   }
 
   /**
