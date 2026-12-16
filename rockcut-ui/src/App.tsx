@@ -112,6 +112,8 @@ const BatchesList = lazyPage(() => import('./pages/batches/BatchesList'))
 const BatchDetail = lazyPage(() => import('./pages/batches/BatchDetail'))
 // D66 Stop 1: a batch's own recipe.
 const BatchRecipeEditorPage = lazyPage(() => import('./pages/batches/BatchRecipeEditorPage'))
+// D66 Stop 2: a batch's turn screen (brew day check-off).
+const TurnPage = lazyPage(() => import('./pages/batches/TurnPage'))
 const SettingsPage = lazyPage(() => import('./pages/settings/SettingsPage'))
 const CategoryDetail = lazyPage(() => import('./pages/settings/CategoryDetail'))
 const BeerBoard = lazyPage(() => import('./pages/taproom/BeerBoard'))
@@ -327,6 +329,7 @@ function personRoutes({ hasBrewery, hasTaproom, canManageSchedule, canManageUser
           <Route path="/batches" element={<BatchesList />} />
           <Route path="/batches/:id" element={<BatchDetail />} />
           <Route path="/batches/:id/recipe" element={<BatchRecipeEditorPage />} />
+          <Route path="/batches/:id/turns/:n" element={<TurnPage />} />
           {/* Old Settings bookmarks. */}
           <Route path="/settings" element={<Navigate to="/ingredients/categories" replace />} />
           <Route path="/settings/categories" element={<Navigate to="/ingredients/categories" replace />} />
@@ -1042,6 +1045,8 @@ function App() {
                     <Route path="/brewery/production/lists" element={<ListsPage />} />
                     <Route path="/brewery/production/templates" element={<TemplatesPage />} />
                     <Route path="/brewery/production/templates/:id" element={<TemplateEditor />} />
+                    {/* D66 Stop 2: the turn screen, worked with a staff code (no batch page here). */}
+                    <Route path="/batches/:id/turns/:n" element={<TurnPage />} />
                     {/* D68 Stop 3: recipes and versions, view only. */}
                     <Route path="/recipes" element={<RecipesPage />} />
                     <Route path="/recipes/:id" element={<RecipeEditorPage />} />

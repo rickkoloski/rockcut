@@ -1209,6 +1209,8 @@ export interface TaskProduction {
   retest_on?: string | null
   /** Its retest is done: Mark not done is refused until that's undone. */
   retest_done?: boolean
+  /** D66 §5.1: a Brew day's turns ("Brew turn 1" …); [] for any other step. */
+  brew_turns?: number[]
 }
 
 /** D39 `GET /api/boards/:dept/tasks/:id/series`: the rule and the open occurrences after this one. */

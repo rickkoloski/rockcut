@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  Alert,
   Box,
   Button,
   Chip,
@@ -84,6 +85,8 @@ interface CompletePreview extends ResultPreview {
   done_on: string
   needs_batch_number: boolean
   next_batch_number: string | null
+  /** D66 §5.4 (L4): a batch with a recipe and no turn started; the check-off says so first. */
+  needs_no_record?: boolean
   /** D64 §5: a Yeast harvest step; `yeast` is what the Harvest dialog shows. */
   needs_yeast?: boolean
   yeast?: HarvestPreview | null
@@ -135,7 +138,7 @@ const HINT = undoHint(
 type Prompt =
   | { kind: 'move'; preview: MovePreview; title: string; retestOn: string | null; resolve: (a: Answer | null) => void }
   | { kind: 'schedule'; label: string; resolve: (ok: boolean) => void }
-  | { kind: 'number'; label: string; value: string; error: string | null; suggestion: string; resolve: (n: string | null) => void }
+  | { kind: 'number'; label: string; value: string; error: string | null; suggestion: string; note?: string | null; resolve: (n: string | null) => void }
   | { kind: 'result'; name: string; question: ResultQuestion; failOnly: boolean; resolve: (o: Outcome | null) => void }
   | { kind: 'confirm'; title: string; message: string; confirmLabel: string; resolve: (ok: boolean) => void }
   | {
@@ -256,8 +259,8 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
 
   const askSchedule = (label: string) => new Promise<boolean>((resolve) => setPrompt({ kind: 'schedule', label, resolve }))
 
-  const askNumber = (label: string, value: string, suggestion: string, error: string | null = null) =>
-    new Promise<string | null>((resolve) => setPrompt({ kind: 'number', label, value, error, suggestion, resolve }))
+  const askNumber = (label: string, value: string, suggestion: string, error: string | null = null, note: string | null = null) =>
+    new Promise<string | null>((resolve) => setPrompt({ kind: 'number', label, value, error, suggestion, note, resolve }))
 
   const askResult = (name: string, question: ResultQuestion, failOnly = false) =>
     new Promise<Outcome | null>((resolve) => setPrompt({ kind: 'result', name, question, failOnly, resolve }))
@@ -349,11 +352,15 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
         }
       }
       let number: string | undefined
+      // D66 §5.4 (L4): no turn was brewed on the turn screen. The number
+      // prompt says so when it opens anyway; otherwise a question of its own.
+      const noRecord = pre.needs_no_record ? NO_RECORD_QUESTION : null
       if (pre.needs_batch_number) {
-        const n = await askNumber(`${step.name} for ${batchLabel ?? 'this batch'}`, pre.next_batch_number ?? '', pre.next_batch_number ?? '')
+        const n = await askNumber(`${step.name} for ${batchLabel ?? 'this batch'}`, pre.next_batch_number ?? '', pre.next_batch_number ?? '', null, noRecord)
         if (n == null) return null
         number = n
-      }
+      } else if (noRecord && !(await askConfirm('No brew record', noRecord, 'Check off anyway'))) return null
+      const recordBody = noRecord ? { no_brew_record: true } : {}
       let answer: Answer | undefined
       let move = pre.move
       if (needsMovePrompt(pre.move)) {
@@ -384,7 +391,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
         let last: Result | null = null
         const send = async (fields: Record<string, unknown>, form: HarvestForm): Promise<HarvestSendResult | null> => {
           const r = await write<Record<string, unknown>>(
-            (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome), ...fields }),
+            (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome), ...recordBody, ...fields }),
             () => `${harvestDoneText(step.name, form, yeast.brinks)}.`,
           )
           if (!r.ok && r.code === 'cancelled') return null
@@ -398,12 +405,12 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
       }
       for (;;) {
         const r = await write<Record<string, unknown>>(
-          (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome) }),
+          (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome), ...recordBody }),
           () => (number ? `${doneText()}. ${batchLabel?.replace(/ P\d+$/, '') ?? 'The batch'} is #${plainBatchNumber(number)}.` : `${doneText()}.`),
         )
         if (r.ok) return r
         if (number !== undefined && r.code?.startsWith('batch_number')) {
-          const n = await askNumber(`${step.name} for ${batchLabel ?? 'this batch'}`, number, pre.next_batch_number ?? '', r.error)
+          const n = await askNumber(`${step.name} for ${batchLabel ?? 'this batch'}`, number, pre.next_batch_number ?? '', r.error, noRecord)
           if (n == null) return null
           number = n
           continue
@@ -567,6 +574,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
           initial={prompt.value}
           suggestion={prompt.suggestion}
           error={prompt.error}
+          note={prompt.note ?? null}
           onCancel={() => close(null)}
           onSave={(n) => {
             prompt.resolve(n)
@@ -831,6 +839,7 @@ function NumberPrompt({
   initial,
   suggestion,
   error,
+  note,
   onCancel,
   onSave,
 }: {
@@ -838,6 +847,8 @@ function NumberPrompt({
   initial: string
   suggestion: string
   error: string | null
+  /** D66 L4: "No brew record for this batch. Check off anyway?" */
+  note?: string | null
   onCancel: () => void
   onSave: (n: string) => void
 }) {
@@ -861,6 +872,11 @@ function NumberPrompt({
       >
         <DialogTitle>{label}</DialogTitle>
         <DialogContent sx={{ pt: '8px !important' }}>
+          {note && (
+            <Alert severity="warning" sx={{ mb: 2 }} data-testid="number-no-record">
+              {note}
+            </Alert>
+          )}
           <TextField
             autoFocus
             fullWidth
@@ -887,6 +903,9 @@ function NumberPrompt({
     </Dialog>
   )
 }
+
+/** D66 §5.4 (L4): the server's own sentence for `needs_no_record_approval`. */
+export const NO_RECORD_QUESTION = 'No brew record for this batch. Check off anyway?'
 
 /**
  * D56 §3.2: Pass or Fail, and on a Fail, "Retest in [N] days" or "Continue

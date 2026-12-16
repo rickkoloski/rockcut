@@ -196,9 +196,17 @@ export function BatchTurnsSection({ batchId, oldTurns, onOpenTurn }: { batchId: 
       )}
       <Paper sx={{ border: '1px solid', borderColor: 'divider', mb: 3, overflowX: 'auto' }}>
         {turns.length === 0 ? (
-          <Typography variant="body2" color="text.secondary" sx={{ p: 2 }} data-testid="batch-page-turns-none">
-            {batch.part ? 'A split part brews with its parent batch.' : 'The batch gets its turns when it has a recipe.'}
-          </Typography>
+          <Box sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+            <Typography variant="body2" color="text.secondary" data-testid="batch-page-turns-none">
+              {batch.part ? 'A split part brews with its parent batch.' : 'The batch gets its turns when it has a recipe.'}
+            </Typography>
+            {/* D66 L8: a batch with no recipe still brews (readings, no lines). */}
+            {!batch.part && (
+              <Button size="small" variant="outlined" component={RouterLink} to={`/batches/${batchId}/turns/1`} data-testid="batch-page-turn-brew-1">
+                Brew turn 1
+              </Button>
+            )}
+          </Box>
         ) : (
           <Table size="small" data-testid="batch-page-turns">
             <TableHead>
@@ -209,6 +217,7 @@ export function BatchTurnsSection({ batchId, oldTurns, onOpenTurn }: { batchId: 
                 <TableCell>Brew date</TableCell>
                 <TableCell>OG</TableCell>
                 <TableCell>Volume</TableCell>
+                <TableCell />
               </TableRow>
             </TableHead>
             <TableBody>
@@ -239,6 +248,20 @@ export function BatchTurnsSection({ batchId, oldTurns, onOpenTurn }: { batchId: 
                     <TableCell>{old?.brew_date ?? '—'}</TableCell>
                     <TableCell>{old?.actual_og ?? '—'}</TableCell>
                     <TableCell>{old?.actual_volume ?? '—'}</TableCell>
+                    <TableCell>
+                      {/* D66 §5.1: the turn screen. Brew before it starts, Open after. */}
+                      {!batch.part && (
+                        <Button
+                          size="small"
+                          variant={t.status === 'not_started' ? 'contained' : 'outlined'}
+                          component={RouterLink}
+                          to={`/batches/${batchId}/turns/${t.number}`}
+                          data-testid={`batch-page-turn-brew-${t.number}`}
+                        >
+                          {t.status === 'not_started' ? 'Brew' : 'Open'}
+                        </Button>
+                      )}
+                    </TableCell>
                   </TableRow>
                 )
               })}

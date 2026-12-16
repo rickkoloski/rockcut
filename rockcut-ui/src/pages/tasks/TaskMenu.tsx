@@ -12,6 +12,7 @@ import {
   StopCircleOutlined,
   Update,
 } from '@mui/icons-material'
+import { useNavigate } from 'react-router-dom'
 import { FermentersIcon } from '../../components/NavIcons'
 import { useBackCloses } from '../../hooks/useBackCloses'
 import { cardPeople, formatTaskDay } from '../../lib/tasks'
@@ -56,6 +57,9 @@ export default function TaskMenu({ anchor, card, canMoveUp, canMoveDown, sheet, 
   useBackCloses(!!sheet, dismiss)
 
   const linked = !!card.production
+  const navigate = useNavigate()
+  // D66 §5.1: a Brew day's turns, each its turn screen.
+  const brewTurns = card.production?.batch_id != null ? (card.production.brew_turns ?? []) : []
   // D49: a finished step stays on its day, as a task finished elsewhere does.
   const fixed = card.locked || (linked && card.done)
   // An array, not a fragment: Menu and MenuList walk their children for focus.
@@ -121,6 +125,19 @@ export default function TaskMenu({ anchor, card, canMoveUp, canMoveDown, sheet, 
         <ListItemText>Open in schedule</ListItemText>
       </MenuItem>
     ),
+    ...brewTurns.map((n) => (
+      <MenuItem
+        key={`brew-turn-${n}`}
+        onClick={() => {
+          onClose()
+          navigate(`/batches/${card.production!.batch_id}/turns/${n}`)
+        }}
+        data-testid={`task-menu-brew-turn-${n}`}
+      >
+        <ListItemIcon><FermentersIcon fontSize="small" /></ListItemIcon>
+        <ListItemText>Brew turn {n}</ListItemText>
+      </MenuItem>
+    )),
     fixed && (
       <Typography key="locked" variant="caption" color="text.secondary" sx={{ px: 2, display: 'block' }} data-testid="task-menu-locked-hint">
         Mark not done first to move it
