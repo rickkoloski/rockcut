@@ -648,7 +648,9 @@ defmodule RockcutApi.Production.Batches do
     split = if batch.split_parent_id, do: Enum.find(tree, &(Steps.behavior(&1) == "split"))
     before? = &(Date.compare(&1, &2) == :lt)
 
-    for s <- open, s.id != (brew && brew.id) do
+    # D66 Stop 0 (5910): only unfinished steps can refuse; a finished one's
+    # planned day moves with the drag (decision 28 keeps its done day).
+    for s <- open, s.id != (brew && brew.id), is_nil(s.done_on) do
       to = Date.add(s.due_on, d)
 
       cond do

@@ -803,6 +803,53 @@ defmodule RockcutApi.Production.TestResultsTest do
       assert due(batch, "Brew day - 2 of 2") == @brew
     end
 
+    # D66 Stop 0 (5910): only unfinished steps can refuse a brewed bar's drag;
+    # a finished one's planned day moves along and its done day stays.
+    defp finish!(batch, name, on),
+      do: named(batch, name) |> Ecto.Changeset.change(done_on: on) |> Repo.update!()
+
+    test "5910: a finished Set temp doesn't refuse dragging earlier; an unfinished Package still does",
+         ctx do
+      batch = brewed_with_prep(ctx)
+      finish!(batch, "Set temp - 34°", ~D[2026-12-16])
+
+      # Set temp's planned day (Dec 16) to Nov 30, before brew day: allowed now.
+      assert {:ok, {:preview, %{planned_moved: 1}}} =
+               Batches.shift(reload(batch), -16, preview: true)
+
+      assert {:ok, _} = Batches.shift(reload(batch), -16)
+      assert %{due_on: ~D[2026-11-30], done_on: ~D[2026-12-16]} = named(batch, "Set temp - 34°")
+      assert %{due_on: @brew, done_on: @brew} = named(batch, "Brew day")
+
+      # Package (Dec 6 now) to Dec 1, before brew day: still refused.
+      assert {:error, {:not_before_brew, "Package"}} = Batches.shift(reload(batch), -5)
+    end
+
+    test "5910, a two-day brew: both brew days and Set temp finished; dragging earlier isn't refused",
+         ctx do
+      batch =
+        plan!(brand!("Galactic"), ctx.template, @brew, %{
+          "tank_ids" => [ctx.fv3.id],
+          "brew_two_days" => true
+        })
+
+      {:ok, _} =
+        Steps.complete(
+          named(batch, "Brew day - 1 of 2").id,
+          %{"batch_number" => "40"},
+          ctx.brewer, today: @brew)
+
+      finish!(batch, "Brew day - 2 of 2", ~D[2026-12-03])
+      finish!(batch, "Set temp - 34°", ~D[2026-12-17])
+      set_temp = named(batch, "Set temp - 34°").due_on
+
+      assert {:ok, _} = Batches.shift(reload(batch), -16)
+      assert named(batch, "Set temp - 34°").due_on == Date.add(set_temp, -16)
+
+      assert %{due_on: ~D[2026-12-03], done_on: ~D[2026-12-03]} =
+               named(batch, "Brew day - 2 of 2")
+    end
+
     test "gap 19 doesn't change a planned batch's drag: brew day goes with it", ctx do
       batch = plan!(brand!("Galactic"), ctx.template, @brew, %{"tank_ids" => [ctx.fv3.id]})
       before = layout(batch)
