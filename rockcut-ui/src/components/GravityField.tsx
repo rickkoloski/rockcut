@@ -1,0 +1,84 @@
+import { useState } from 'react'
+import { Box, Button, TextField, Typography } from '@mui/material'
+import { parseGravity, plato, platoText, sgText, typedAsSg, type GravityUnit } from '../lib/gravity'
+
+/**
+ * D66 §8 (4987): a gravity typed in °P or SG, with the other beside it. The
+ * unit button switches what the field is in (remembered per person, or per
+ * device: `useGravityUnit`); either is accepted whichever it shows (1.059
+ * typed while in °P is SG). `onCommit` gets the SG to store (4 places), or
+ * null when the field was emptied; it runs on Enter and on leaving the field
+ * when the text changed.
+ */
+export default function GravityField(props: {
+  /** The saved SG, or null. */
+  value: string | number | null
+  unit: GravityUnit
+  onUnitChange: (u: GravityUnit) => void
+  onCommit: (sg: number | null) => void
+  label: string
+  testId: string
+  disabled?: boolean
+}) {
+  const { value, unit, testId } = props
+  const saved = value == null || value === '' ? null : Number(value)
+  const shown = (u: GravityUnit) => (saved == null ? '' : u === 'sg' ? saved.toFixed(3) : plato(saved).toFixed(1))
+  const [text, setText] = useState(shown(unit))
+  const [fieldUnit, setFieldUnit] = useState(unit)
+  const [error, setError] = useState<string | null>(null)
+  const parsed = parseGravity(text, fieldUnit)
+  const preview = parsed && 'sg' in parsed ? (typedAsSg(text, fieldUnit) ? platoText(plato(parsed.sg)) : `${sgText(parsed.sg)} SG`) : ''
+
+  const commit = () => {
+    if (text === shown(fieldUnit)) return
+    if (parsed == null) {
+      setError(null)
+      props.onCommit(null)
+      return
+    }
+    if ('error' in parsed) {
+      setError(parsed.error)
+      return
+    }
+    setError(null)
+    props.onCommit(parsed.sg)
+  }
+
+  const switchUnit = () => {
+    const next: GravityUnit = fieldUnit === 'sg' ? 'plato' : 'sg'
+    // A typed value moves with it; a saved one is shown in the new unit.
+    const p = parseGravity(text, fieldUnit)
+    setText(p && 'sg' in p ? (next === 'sg' ? p.sg.toFixed(3) : plato(p.sg).toFixed(1)) : text)
+    setFieldUnit(next)
+    props.onUnitChange(next)
+  }
+
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
+      <TextField
+        size="small"
+        label={props.label}
+        value={text}
+        disabled={props.disabled}
+        error={!!error}
+        helperText={error ?? undefined}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            commit()
+          }
+        }}
+        sx={{ width: 110 }}
+        slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': testId } }}
+      />
+      <Button size="small" variant="outlined" onClick={switchUnit} disabled={props.disabled} sx={{ minWidth: 44, px: 1 }} aria-label={`Gravity in ${fieldUnit === 'sg' ? 'SG' : '°P'}; switch`} data-testid={`${testId}-unit`}>
+        {fieldUnit === 'sg' ? 'SG' : '°P'}
+      </Button>
+      <Typography variant="caption" color="text.secondary" data-testid={`${testId}-other`}>
+        {preview}
+      </Typography>
+    </Box>
+  )
+}

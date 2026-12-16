@@ -3,6 +3,7 @@
 // :id/turns/:n`); the writes go through `turnApi(code)` so the brewhouse
 // device sends its holder's staff code with each one (never the URL).
 
+import { gravityText } from './gravity'
 import api from './api'
 import { withCode } from './acting'
 
@@ -128,8 +129,8 @@ export interface TurnScreen {
     recipe_label: string | null
     own_recipe: boolean
     fixed: boolean
-    actual_og: string | null
-    knockout_volume_bbl: string | null
+    /** L8: no recipe on this turn; Add line is how lines get on it. */
+    recipe_less: boolean
   }
   editable: boolean
   lines: TurnLine[]
@@ -138,12 +139,107 @@ export interface TurnScreen {
   check_off: { step_id: number; name: string } | null
   history: TurnEvent[]
   viewer: { id: number; device: boolean }
+  // Stop 3: readings, the sheet's rows, the targets and the prompts.
+  readings: Record<string, TurnReading>
+  rows: ReadingRow[]
+  targets: TurnTargets | null
+  ledger: unknown
+  hops: Record<string, { ibu: number; alpha: number | null; per_lb: number; planned_ibu: number; checked: boolean }> | null
+  swap: HopSwap | null
+  sugar: SugarOffer | null
+  bittering_default: BitteringDefault | null
+  batch_ibu: { ibu_average: number | null } | null
   // Write answers add these.
+  added_line_id?: number
   check?: TurnCheck
   switched?: { lot_id: number; lot_number: string; amount: string }[]
   repeat?: boolean
   renumbered?: unknown[]
 }
+
+export type ReadingKind = 'time' | 'gravity' | 'temp' | 'ph' | 'volume'
+
+/** One reading as saved (gravity always SG; temperature °F; volume bbl). */
+export interface TurnReading {
+  key: string
+  value: string | null
+  at: string | null
+  /** "06:30", Denver. */
+  time: string | null
+  unit: string
+  entered_at: string
+  by: Person | null
+  device: string | null
+  lock_version: number
+}
+
+/** A row of the printed Brew Log the screen fills in (L11: one key list, `Recipes.BrewLog`). */
+export interface ReadingRow {
+  key: string
+  kind: ReadingKind
+  unit: string
+  label: string
+  section: 'mash' | 'kettle_fill' | 'boil' | 'flame_out' | 'whirlpool' | 'knockout' | 'pitch'
+  target: string | null
+  target_sg: number | null
+}
+
+export interface TurnTargets {
+  og: number
+  og_sg: number
+  expected_og: number
+  expected_og_sg: number
+  og_measured: boolean
+  ibu_target: number | null
+  ibu_recipe: number | null
+  ibu_turn: number
+  ibu_projected: number
+  ibu_batch: number | null
+  ibu_equation: string
+  ibu_tolerance: number | null
+  srm: number | null
+  srm_target: number | null
+  volume_target: number
+  volume_expected: number
+  volume_measured: boolean
+  fg: number | null
+  abv: number | null
+}
+
+export interface SwapSuggestion {
+  kind: 'bittering' | 'reduce_line' | 'current_addition'
+  line_id: number
+  name: string | null
+  from_lb: number
+  lb: number
+  choices?: { kind: 'skip' | 'keep' | 'portion'; lb: number }[]
+}
+
+export interface HopSwap {
+  status: 'no_target' | 'within' | 'over' | 'under'
+  total: number
+  aim_target: number | null
+  phase: 'before_bittering' | 'after_bittering'
+  suggestions: SwapSuggestion[]
+  aims: ('recipe' | 'batch_average')[]
+}
+
+export interface SugarOffer {
+  expected: number
+  target: number
+  options: { product_id: number; name: string; lb: number; extract_pct: number }[]
+}
+
+export interface BitteringDefault {
+  version_id: number
+  version_label: string
+  recipe: string
+  line_id: number
+  current_lb: number
+  suggested_lb: number
+}
+
+export type Aim = 'recipe' | 'batch_average'
 
 export interface StartPreview {
   turn: number
@@ -161,31 +257,46 @@ export interface FinishPreview {
 
 export const turnPath = (batchId: number, n: number) => `/api/production/batches/${batchId}/turns/${n}`
 
-export const turnKey = (batchId: number, n: number) => ['turn', batchId, n] as const
+export const turnKey = (batchId: number, n: number, aim: Aim = 'recipe') => ['turn', batchId, n, aim] as const
 
-export async function fetchTurn(batchId: number, n: number): Promise<TurnScreen> {
-  const res = await api.get<{ data: TurnScreen }>(turnPath(batchId, n))
+export async function fetchTurn(batchId: number, n: number, aim: Aim = 'recipe'): Promise<TurnScreen> {
+  const res = await api.get<{ data: TurnScreen }>(turnPath(batchId, n), { params: aim === 'recipe' ? undefined : { aim } })
   return res.data.data
 }
 
 type Answer = { data: TurnScreen; recorded_as?: string }
 
 /** The turn's writes, each with `code` (the brewhouse device's holder) in the JSON body. */
-export const turnApi = (code: string | undefined) => ({
-  start: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/start`, withCode(body, code)),
+export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
+  // The reply is the screen as this view reads it (turn 2's Aim for).
+  const send = (b: Record<string, unknown>) => withCode(aim === 'recipe' ? b : { ...b, aim }, code)
+  return {
+  start: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/start`, send(body)),
   startPreview: (batchId: number, n: number) => api.post<{ data: { preview: StartPreview } }>(`${turnPath(batchId, n)}/start`, { preview: true }),
-  check: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/checks`, withCode(body, code)),
-  correct: (checkId: number, body: Record<string, unknown>) => api.patch<Answer>(`/api/production/turn_checks/${checkId}`, withCode(body, code)),
+  check: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/checks`, send(body)),
+  correct: (checkId: number, body: Record<string, unknown>) => api.patch<Answer>(`/api/production/turn_checks/${checkId}`, send(body)),
   uncheck: (checkId: number, lockVersion: number) =>
-    api.delete<Answer>(`/api/production/turn_checks/${checkId}`, { data: withCode({ lock_version: lockVersion }, code) }),
+    api.delete<Answer>(`/api/production/turn_checks/${checkId}`, { data: send({ lock_version: lockVersion }) }),
   finishPreview: (batchId: number, n: number) => api.post<{ data: { preview: FinishPreview } }>(`${turnPath(batchId, n)}/finish`, { preview: true }),
-  finish: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/finish`, withCode({ lock_version: lockVersion }, code)),
+  finish: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/finish`, send({ lock_version: lockVersion })),
   /** LEAD 4: take back the start (its holder or a manager; nothing recorded on the turn). */
-  undoStart: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/undo_start`, withCode({ lock_version: lockVersion }, code)),
-  handOver: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/hand_over`, withCode({ lock_version: lockVersion }, code)),
+  undoStart: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/undo_start`, send({ lock_version: lockVersion })),
+  handOver: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/hand_over`, send({ lock_version: lockVersion })),
   changeLine: (batchId: number, n: number, lineId: number, body: Record<string, unknown>) =>
-    api.patch<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, withCode(body, code)),
-})
+    api.patch<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, send(body)),
+  /** §5.4: one reading (`value`, or `at`: "now" / "HH:MM"); `lock_version` as the screen had it. */
+  reading: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/readings`, send(body)),
+  clearReading: (batchId: number, n: number, key: string, lockVersion: number | undefined) =>
+    api.delete<Answer>(`${turnPath(batchId, n)}/readings/${encodeURIComponent(key)}`, { data: send(lockVersion == null ? {} : { lock_version: lockVersion }) }),
+  /** L8, decision 18: a line added on brew day (this turn only). */
+  addLine: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/lines`, send(body)),
+  removeLine: (batchId: number, n: number, lineId: number) => api.delete<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, { data: send({}) }),
+  }
+}
+
+/** Decision 20: the bittering default's Yes makes a new draft (people only; never the published version). */
+export const bitteringDraft = (batchId: number, n: number, lb: number) =>
+  api.post<{ data: { version_id: number; recipe_id: number } }>(`/api/batches/${batchId}/turns/${n}/bittering_draft`, { lb })
 
 // --- Pure helpers -----------------------------------------------------------
 
@@ -277,6 +388,31 @@ export function weightedAlpha(c: TurnCheck, lots: ItemLot[]): number | null {
   return total > 0 ? Math.round((sum / total) * 10) / 10 : null
 }
 
+/** Readings' names in the History (the rest show their row label on screen). */
+const READING_WORDS: Record<string, string> = {
+  og: 'OG',
+  knockout_volume: 'Knockout volume',
+  preboil_gravity: 'Pre-boil gravity',
+  preboil_volume: 'Pre-boil volume',
+  flame_out_gravity: 'End-of-boil gravity',
+  post_boil_ph: 'Post-boil pH',
+  first_gravity: 'First gravity',
+  last_gravity: 'Last gravity',
+  kettle_volume: 'Kettle volume',
+  mash_temp: 'Mash temp',
+  strike_temp: 'Strike temp',
+  knockout_ph: 'Knockout pH',
+}
+
+function readingWord(v: unknown, unit: unknown): string {
+  if (v == null || v === '') return '—'
+  const s = String(v)
+  if (unit === 'sg') return gravityText(s)
+  if (unit === 'f') return `${s} °F`
+  if (unit === 'bbl') return `${s} bbl`
+  return s
+}
+
 /** A History line in plain words. */
 export function eventText(e: TurnEvent): string {
   const p = e.payload as Record<string, unknown>
@@ -300,6 +436,14 @@ export function eventText(e: TurnEvent): string {
       return 'Finished the turn'
     case 'start_undone':
       return 'Undid the start'
+    case 'reading':
+      return `${READING_WORDS[p.key as string] ?? p.key}: ${p.old ? `${readingWord(p.old, p.unit)} → ` : ''}${readingWord(p.new, p.unit)}`
+    case 'reading_cleared':
+      return `Cleared ${READING_WORDS[p.key as string] ?? p.key} (was ${readingWord(p.old, p.unit)})`
+    case 'line_added':
+      return `Added ${p.line}: ${num(p.amount as string)} ${p.unit ?? ''}`
+    case 'line_removed':
+      return `Removed ${p.line}`
     case 'handed_over':
       return `Handed over${p.from ? ` from ${p.from}` : ''} to ${p.to}`
     default:

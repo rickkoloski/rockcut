@@ -32,9 +32,11 @@ import { recordedAs, staffCodeFailure } from '../../lib/acting'
 import parseApiError from '../../lib/parseApiError'
 import { firstName } from '../../lib/tasks'
 import { getBatchRecipe, type TurnOption } from '../../lib/recipes'
+import { AddLineDialog, BitteringPrompt, KettleFill, Readings, SugarPrompt, SwapPrompt, TargetsBar, type ReadingWrite } from './TurnReadings'
 import {
   GROUPS,
   PART_WORDS,
+  bitteringDraft,
   boilOrder,
   checkText,
   eventText,
@@ -49,7 +51,9 @@ import {
   turnKey,
   lineUseText,
   weightedAlpha,
+  type Aim,
   type FinishPreview,
+  type ReadingRow,
   type ItemLot,
   type StartPreview,
   type TurnCheck,
@@ -61,8 +65,10 @@ import {
 // D66 Stop 2 (spec §5, §6): the turn screen at /batches/:id/turns/:n. The
 // lines in Brew Log order, each checked off as it goes in (a `used` movement
 // per lot drawn); Start, Finish and Hand over; on the brewhouse device the
-// screen holds its brewer's staff code (`useTurnHold`). Readings, targets and
-// pitch come in Stop 3; their places are marked.
+// screen holds its brewer's staff code (`useTurnHold`). Stop 3 (§5.4–5.7):
+// the readings in the sheet's order, each saved on its own; the targets bar;
+// the hop swap, the sugar offer and the bittering default; Add line on a
+// recipe-less turn (`TurnReadings.tsx`). Pitch comes in Stop 4.
 
 type Write = (code: string | undefined) => Promise<{ data: { data: TurnScreen; recorded_as?: string } }>
 type SaveState = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void }
@@ -81,16 +87,17 @@ export default function TurnPage() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const isDevice = useAuth((s) => s.user?.kind === 'device')
-  const key = turnKey(batchId, n)
+  const [aim, setAim] = useState<Aim>('recipe')
+  const key = turnKey(batchId, n, aim)
   const holdKey = `${batchId}:${n}`
-  const q = useQuery({ queryKey: key, queryFn: () => fetchTurn(batchId, n), enabled: Number.isInteger(batchId) && Number.isInteger(n) })
+  const q = useQuery({ queryKey: key, queryFn: () => fetchTurn(batchId, n, aim), enabled: Number.isInteger(batchId) && Number.isInteger(n), placeholderData: (prev) => prev })
   const screen = q.data
 
   const hold = useTurnHold((s) => s.holds[holdKey] ?? null)
   const holdApi = useTurnHold
   const [asking, setAsking] = useState<Asking | null>(null)
   const [oneShot, setOneShot] = useState(false)
-  const [banner, setBanner] = useState<{ severity: 'error' | 'info' | 'success'; text: string } | null>(null)
+  const [banner, setBanner] = useState<{ severity: 'error' | 'info' | 'success'; text: string; link?: { to: string; text: string } } | null>(null)
   const [saves, setSaves] = useState<Record<string, SaveState>>({})
   const [editing, setEditing] = useState(false)
   const [starting, setStarting] = useState(false)
@@ -101,6 +108,8 @@ export default function TurnPage() {
   const [history, setHistory] = useState(false)
   const [undoing, setUndoing] = useState(false)
   const [switched, setSwitched] = useState<Record<string, string>>({})
+  const [suggested, setSuggested] = useState<Record<string, number>>({})
+  const [adding, setAdding] = useState(false)
 
   const unsaved = Object.values(saves).some((s) => s.state !== 'saved')
   const unsavedDialog = useUnsavedWarning(unsaved)
@@ -235,7 +244,65 @@ export default function TurnPage() {
     void attempt()
   }
 
-  const api = (code: string | undefined) => turnApi(code)
+  const api = (code: string | undefined) => turnApi(code, aim)
+
+  // §5.4: one reading, saved on its own (Saving / Saved / Not saved + Retry; the leave guard counts it).
+  const writeReading: ReadingWrite = (row, attrs) => {
+    const r = screen.readings[row.key]
+    const k = `reading:${row.key}`
+    if (attrs == null) {
+      if (!r) return
+      save(k, (code) => api(code).clearReading(batchId, n, row.key, r.lock_version))
+      return
+    }
+    const clientId = newClientId()
+    save(k, (code) => api(code).reading(batchId, n, { key: row.key, ...attrs, ...(r ? { lock_version: r.lock_version } : {}), client_id: clientId }))
+  }
+
+  /** L8, decision 18: a line added on brew day. Null when added, else the refusal. */
+  const addLine = async (body: Record<string, unknown>, done?: string): Promise<string | null> => {
+    try {
+      const res = await run((code) => api(code).addLine(batchId, n, body))
+      if (res) {
+        setAdding(false)
+        setBanner({ severity: 'success', text: done ?? 'Line added. Check it off when it goes in.' })
+      }
+      return null
+    } catch (err) {
+      const e = apiError(err)
+      if (e.status === 409) {
+        refused(err)
+        return null
+      }
+      return e.message
+    }
+  }
+
+  const removeAdded = async (line: TurnLine) => {
+    try {
+      const res = await run((code) => api(code).removeLine(batchId, n, line.id!))
+      if (res) setBanner({ severity: 'success', text: `${line.name} removed.` })
+    } catch (err) {
+      refused(err)
+    }
+  }
+
+  const makeBitteringDraft = async (lb: number) => {
+    try {
+      const res = await bitteringDraft(batchId, n, lb)
+      const d = res.data.data
+      setBanner({ severity: 'success', text: 'Draft made with the new bittering amount.', link: { to: `/recipes/${d.recipe_id}/versions/${d.version_id}`, text: 'Open the draft' } })
+    } catch (err) {
+      refused(err)
+    }
+  }
+
+  const rowsOf = (...sections: ReadingRow['section'][]) => (screen.rows ?? []).filter((r) => sections.includes(r.section))
+  const readingsOn = canWrite && (turn.status === 'in_progress' || (turn.status === 'finished' && editing))
+  const readings = (sections: ReadingRow['section'][]) => {
+    const rows = rowsOf(...sections)
+    return rows.length ? <Readings rows={rows} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} /> : null
+  }
 
   const checkLine = (line: TurnLine | TurnSalt, body: Record<string, unknown>) => {
     const clientId = newClientId()
@@ -335,11 +402,13 @@ export default function TurnPage() {
 
   const lineRow = (line: TurnLine) => (
     <LineRow
-      key={line.key}
+      key={`${line.key}:${suggested[String(line.id ?? line.version_line_id)] ?? ''}`}
       line={line}
       lots={line.item ? (screen.lots[line.item] ?? []) : []}
       canCheck={canCheck && line.id != null}
-      canChange={canWrite && !line.check && line.id != null && turn.status !== 'finished'}
+      canChange={canWrite && !line.check && line.id != null && turn.status !== 'finished' && !line.added_on_brew_day}
+      onRemove={canWrite && line.added_on_brew_day && !line.check && line.id != null && turn.status !== 'finished' ? () => void removeAdded(line) : undefined}
+      suggested={suggested[String(line.id ?? line.version_line_id)]}
       save={saves[line.key]}
       switched={switched[line.key] || null}
       onCheck={(body) => checkLine(line, body)}
@@ -380,7 +449,19 @@ export default function TurnPage() {
         testId="turn-undo-start-confirm"
       />
       {banner && (
-        <Alert severity={banner.severity} sx={{ mb: 2 }} onClose={() => setBanner(null)} data-testid="turn-banner">
+        <Alert
+          severity={banner.severity}
+          sx={{ mb: 2 }}
+          onClose={() => setBanner(null)}
+          data-testid="turn-banner"
+          action={
+            banner.link ? (
+              <Button size="small" component={RouterLink} to={banner.link.to} data-testid="turn-banner-link">
+                {banner.link.text}
+              </Button>
+            ) : undefined
+          }
+        >
           {banner.text}
         </Alert>
       )}
@@ -396,10 +477,33 @@ export default function TurnPage() {
           Turn {n} hasn&apos;t started. Start it to check lines off.
         </Alert>
       )}
-      {/* Stop 3: target and expected OG, IBU, SRM and volume. */}
-      <Paper variant="outlined" sx={{ p: 1.5, mb: 2, color: 'text.secondary' }} data-testid="turn-targets">
-        <Typography variant="body2">Targets and readings are added to this screen in the next update.</Typography>
-      </Paper>
+      <TargetsBar targets={screen.targets} recipeLess={turn.recipe_less} />
+      {started && (
+        <SwapPrompt
+          swap={screen.swap}
+          aim={aim}
+          onAim={setAim}
+          onSuggest={(lineId, lb) => {
+            setSuggested((m) => ({ ...m, [String(lineId)]: Math.round(lb * 100) / 100 }))
+            setBanner({ severity: 'info', text: `The hop's amount is set to ${num(lb, 2)} lb. Check it off when it goes in.` })
+          }}
+        />
+      )}
+      {started && (
+        <SugarPrompt
+          offer={screen.sugar}
+          canWrite={readingsOn}
+          onAdd={(o) => void addLine({ section: 'sugar', product_id: o.product_id, amount_text: `${o.lb} lb`, use: 'kettle', client_id: newClientId() }, `${o.name} added to the kettle lines. Check it off when it goes in.`)}
+        />
+      )}
+      {started && !isDevice && <BitteringPrompt offer={screen.bittering_default} onYes={(o) => void makeBitteringDraft(o.suggested_lb)} />}
+      {turn.recipe_less && started && canWrite && turn.status === 'in_progress' && (
+        <Box sx={{ mb: 2 }}>
+          <Button variant="outlined" onClick={() => setAdding(true)} data-testid="turn-add-line">
+            Add line
+          </Button>
+        </Box>
+      )}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2, alignItems: 'start' }}>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {screen.salts.length > 0 && (
@@ -421,20 +525,30 @@ export default function TurnPage() {
           <Section title="Grist" testId="turn-section-grist" footer={grist.length > 0 ? `Total grist ${num(gristTotal, 1)} lb` : null}>
             {grist.length ? grist.map(lineRow) : <Empty />}
           </Section>
-          <Placeholder title="Mash and lauter" testId="turn-section-mash" />
-          <Placeholder title="Kettle fill readings" testId="turn-section-kettle-fill" />
+          <Section title="Mash and lauter" testId="turn-section-mash">
+            {readings(['mash']) ?? <Empty />}
+          </Section>
+          {rowsOf('kettle_fill').length > 0 && (
+            <Section title="Kettle fill readings" testId="turn-section-kettle-fill">
+              <KettleFill rows={rowsOf('kettle_fill')} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} />
+            </Section>
+          )}
         </Box>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {GROUPS.filter((g) => g.key !== 'mash').map((g) => {
             const list = byGroup(g.key)
-            if (g.key !== 'boil' && list.length === 0) return null
+            const rows = readings([g.key as ReadingRow['section']])
+            if (g.key !== 'boil' && list.length === 0 && !rows) return null
             return (
               <Section key={g.key} title={g.title} testId={`turn-section-${g.key}`}>
-                {list.length ? list.map(lineRow) : <Empty />}
+                {list.length ? list.map(lineRow) : rows ? null : <Empty />}
+                {rows}
               </Section>
             )
           })}
-          <Placeholder title="Knockout" testId="turn-section-knockout" />
+          <Section title="Knockout" testId="turn-section-knockout">
+            {readings(['knockout']) ?? <Empty />}
+          </Section>
           <Placeholder title="Pitch" testId="turn-section-pitch" />
           <Placeholder title="Notes" testId="turn-section-notes" />
           {later.length > 0 && (
@@ -523,6 +637,7 @@ export default function TurnPage() {
         />
       )}
       {history && <HistoryDialog screen={screen} onClose={() => setHistory(false)} />}
+      {adding && <AddLineDialog onClose={() => setAdding(false)} onAdd={(body) => addLine({ ...body, client_id: newClientId() })} />}
     </Box>
   )
 }
@@ -672,14 +787,14 @@ function Section({ title, testId, children, footer, muted }: { title: string; te
   )
 }
 
-/** Stop 3's readings: the place they go, in Brew Log order. */
+/** Stop 4's sections (Pitch, Notes): the place they go, in Brew Log order. */
 function Placeholder({ title, testId }: { title: string; testId: string }) {
   return (
     <Paper variant="outlined" sx={{ p: 1.5, color: 'text.secondary' }} data-testid={testId}>
       <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
         {title}
       </Typography>
-      <Typography variant="body2">Readings come in the next update.</Typography>
+      <Typography variant="body2">Comes in the next update.</Typography>
     </Paper>
   )
 }
@@ -791,13 +906,18 @@ function LineRow(props: {
   onUncheck: (c: TurnCheck) => void
   onCorrect: (c: TurnCheck) => void
   onChange: () => void
+  /** L8: an unchecked line added on brew day can be taken off again. */
+  onRemove?: () => void
+  /** Decision 19: the hop swap's amount, set by its prompt. */
+  suggested?: number
 }) {
   const { line, lots, canCheck, canChange, save } = props
   const testId = `turn-line-${line.id ?? line.version_line_id}`
   const grain = line.unit === 'lb' && Number(line.pack_size) > 0
-  const planned = Number(line.planned ?? 0)
+  const planned = props.suggested ?? Number(line.planned ?? 0)
   const first = lbToSacks(planned, line.pack_size)
-  const [amount, setAmount] = useState(line.planned != null ? num(line.planned, 4) : '')
+  const [amount, setAmount] = useState(props.suggested != null ? num(props.suggested, 4) : line.planned != null ? num(line.planned, 4) : '')
+  const [removing, setRemoving] = useState(false)
   const [sacks, setSacks] = useState(String(first.sacks))
   const [loose, setLoose] = useState(num(first.loose, 2))
   const [lot, setLot] = useState(line.preferred_lot_id && lots.some((l) => l.id === line.preferred_lot_id) ? String(line.preferred_lot_id) : AUTO)
@@ -829,7 +949,13 @@ function LineRow(props: {
             .filter(Boolean)
             .join(' · ')}
         </Typography>
-        {line.added_on_brew_day && <Chip size="small" variant="outlined" label="Added" />}
+        {line.added_on_brew_day && <Chip size="small" variant="outlined" label="Added on brew day" data-testid={`${testId}-added`} />}
+        {props.suggested != null && !line.check && <Chip size="small" color="info" variant="outlined" label={`Swap: ${num(props.suggested, 2)} ${line.unit ?? ''}`} data-testid={`${testId}-suggested`} />}
+        {props.onRemove && (
+          <Button size="small" color="error" sx={{ ml: 'auto' }} onClick={() => setRemoving(true)} data-testid={`${testId}-remove`}>
+            Remove
+          </Button>
+        )}
         {line.overridden.length > 0 && <Chip size="small" variant="outlined" label="Changed this turn" data-testid={`${testId}-overridden`} />}
         {canChange && (
           <Button size="small" sx={{ ml: 'auto' }} onClick={props.onChange} data-testid={`${testId}-change`}>
@@ -895,6 +1021,18 @@ function LineRow(props: {
         </Typography>
       )}
       <SaveLine save={save} />
+      <ConfirmDialog
+        open={removing}
+        onClose={() => setRemoving(false)}
+        onConfirm={() => {
+          setRemoving(false)
+          props.onRemove?.()
+        }}
+        title="Remove line"
+        message={`Remove ${line.name} from this turn?`}
+        confirmLabel="Remove"
+        testId={`${testId}-remove-confirm`}
+      />
     </Box>
   )
 }
