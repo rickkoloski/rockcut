@@ -89,7 +89,7 @@ interface CompletePreview extends ResultPreview {
   yeast?: HarvestPreview | null
 }
 
-export type Failure = { ok: false; error: string; code?: string; body?: Record<string, unknown> }
+export type Failure = { ok: false; error: string; code?: string; body?: Record<string, unknown>; /** The HTTP status (D66 6896: a 409 resets a dialog's choice). */ status?: number }
 export type Result<T = Record<string, unknown>> = { ok: true; data: T } | Failure
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -112,7 +112,7 @@ const bodyOf = (err: unknown) => (err as { response?: { data?: Record<string, un
 function failure(err: unknown): Failure {
   if (isActingCancelled(err)) return { ok: false, error: '', code: 'cancelled' }
   const res = bodyOf(err)
-  return { ok: false, error: prodError(err), code: res?.data?.error as string | undefined, body: res?.data }
+  return { ok: false, error: prodError(err), code: res?.data?.error as string | undefined, body: res?.data, status: res?.status }
 }
 
 // The server keeps an Undo token for 2 minutes (Undo's @ttl_seconds).

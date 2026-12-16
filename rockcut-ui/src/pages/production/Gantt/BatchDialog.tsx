@@ -31,6 +31,7 @@ import { stepResultText } from '../../../lib/testResults'
 import { useFlows } from './flowsContext'
 import DateField from '../DateField'
 import { BatchHistory, BatchRecipeSection } from './BatchRecipeSection'
+import { useBatchSave, type BatchSave } from './batchSave'
 import { BatchNeedSection } from './BatchNeedSection'
 
 interface Props {
@@ -199,12 +200,11 @@ function StepLine({
  * D48: a planned batch's brand and template (a new template rebuilds the steps; added ones are kept).
  * Read-only on a split parent and its parts, like the tanks and volume (DEV QA Y3).
  */
-function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: boolean; run: (call: () => Promise<{ ok: boolean; error?: string }>) => Promise<boolean> }) {
-  const flows = useFlows()
+function BrandTemplate({ batch, locked, run, save }: { batch: SchedBatch; locked: boolean; run: (call: () => Promise<{ ok: boolean; error?: string }>) => Promise<boolean>; save: BatchSave }) {
   const brands = (useApiQuery<Brand[]>(['brands'], '/api/brands').data ?? []).filter((b) => b.status !== 'retired' || b.id === batch.brand_id).sort((a, b) => a.name.localeCompare(b.name))
   const templates = (useApiQuery<TemplateSummary[]>(TEMPLATES_KEY, prodPath('templates')).data ?? []).filter((t) => !t.retired_at || t.id === batch.template_id)
   const [template, setTemplate] = useState<TemplateSummary | null>(null)
-  type Changed = { batches?: SchedBatch[]; message?: string }
+  type Changed = { message?: string }
 
   return (
     <>
@@ -215,7 +215,7 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
         value={brands.some((b) => b.id === batch.brand_id) ? batch.brand_id : ''}
         onChange={(e) =>
           run(() =>
-            flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { brand_id: Number(e.target.value), lock_version: batch.lock_version }), (d) => brandChangedText(batch, d.batches?.[0])),
+            save<Changed>({ brand_id: Number(e.target.value) }, (d) => brandChangedText(batch, d.batches?.[0])),
           )
         }
         disabled={locked}
@@ -251,7 +251,7 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
         onConfirm={async () => {
           const t = template!
           setTemplate(null)
-          await run(() => flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { template_id: t.id, lock_version: batch.lock_version }), (d) => d.message ?? `Now ${t.name}.`))
+          await run(() => save<Changed>({ template_id: t.id }, (d) => d.message ?? `Now ${t.name}.`))
         }}
         title="Change template"
         message={`Rebuild ${batch.label}’s steps from ${template?.name ?? ''}, from the same brew day? Steps you added are kept; added transfers are dropped.`}
@@ -273,10 +273,13 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
  */
 export default function BatchDialog({ batch, tanks, flags, today, types, phases, brewers, parts: splitParts = [], batches = [], focusFlags, focus, onOpenStep, onClose }: Props) {
   const flows = useFlows()
+  const save = useBatchSave(batch)
   usePhoneBackCloses(true, onClose)
   const planned = batch.status === 'planned'
   const [number, setNumber] = useState(batch.batch_number ?? '')
-  const [volume, setVolume] = useState(batch.volume_bbl != null ? String(batch.volume_bbl) : '')
+  // D66 Stop 0 (6896): the typed volume, else the stored one (a refresh after another person's save shows theirs).
+  const [volumeEdit, setVolume] = useState<string | undefined>(undefined)
+  const volume = volumeEdit ?? (batch.volume_bbl != null ? String(batch.volume_bbl) : '')
   const [error, setError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [adding, setAdding] = useState<'step' | 'ramp' | 'transfer' | 'split' | null>(null)
@@ -344,7 +347,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
         <ErrorAlert error={error} onClose={() => setError(null)} testId="batch-dialog-error" />
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
           {planned ? (
-            <BrandTemplate batch={batch} locked={split} run={run} />
+            <BrandTemplate batch={batch} locked={split} run={run} save={save} />
           ) : (
             <Typography variant="body2" sx={{ gridColumn: '1 / -1' }}>
               Template: {batch.template_name ?? '—'} · Brand: {batch.brand_name ?? '—'}
@@ -376,7 +379,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
                 onClick={async () => {
                   const n = plainBatchNumber(number)
                   // Saved: the field shows the number as saved (trimmed, no #).
-                  if (await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { batch_number: n, lock_version: batch.lock_version }), `Batch number is now #${n}.`))) setNumber(n)
+                  if (await run(() => save({ batch_number: n }, `Batch number is now #${n}.`))) setNumber(n)
                 }}
                 data-testid="batch-number-save"
               >
@@ -397,7 +400,13 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             />
             <Button
               disabled={split || volume === '' || Number(volume) === batch.volume_bbl}
-              onClick={() => run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { volume_bbl: Number(volume), lock_version: batch.lock_version }), 'Volume saved.'))}
+              onClick={() =>
+                run(async () => {
+                  const r = await save({ volume_bbl: Number(volume) }, 'Volume saved.')
+                  if (r.ok || r.status === 409) setVolume(undefined)
+                  return r
+                })
+              }
               data-testid="batch-volume-save"
             >
               Save
@@ -426,7 +435,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
           ))}
         </Box>
         {/* D67 §4.2: the recipe it will brew; keyed by the saved values so a change from the server starts it afresh. */}
-        <BatchRecipeSection key={`${batch.brand_id}-${batch.recipe_version_id}-${batch.turns}-${batch.day_one_turns}`} batch={batch} run={run} />
+        <BatchRecipeSection key={`${batch.brand_id}-${batch.recipe_version_id}-${batch.turns}-${batch.day_one_turns}`} batch={batch} run={run} save={save} />
         {/* D67 §5.3: what it will use, the lots it would draw, and Short. */}
         <BatchNeedSection batch={batch} />
         {myFlags.length > 0 && (

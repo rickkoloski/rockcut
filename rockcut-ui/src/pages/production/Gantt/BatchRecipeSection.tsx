@@ -3,11 +3,12 @@ import { Box, Button, Collapse, Typography } from '@mui/material'
 import { ExpandLess, ExpandMore } from '@mui/icons-material'
 import { useApiQuery } from '../../../hooks/useApiQuery'
 import { prodPath, type SchedBatch } from '../../../lib/production'
+import type { Result } from './flows'
+import type { BatchSave } from './batchSave'
 import { formatDayHeading, formatTime } from '../../../lib/datetime'
 import RecipeFields, { RecipeReadOnly } from './RecipeFields'
 import { choiceOf, recipePayload, type RecipeChoice } from './recipeChoice'
 import { currentVersionOf } from '../../../lib/batchRecipe'
-import { useFlows } from './flowsContext'
 
 const same = (a: RecipeChoice, b: RecipeChoice) => a.versionId === b.versionId && a.turns === b.turns && a.dayOne === b.dayOne
 
@@ -18,10 +19,13 @@ const same = (a: RecipeChoice, b: RecipeChoice) => a.versionId === b.versionId &
  * is read-only. Keyed by the batch's saved values: a change from the
  * server (a brand change, Undo) starts it afresh.
  */
-export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (call: () => Promise<{ ok: boolean; error?: string }>) => Promise<boolean> }) {
-  const flows = useFlows()
+export function BatchRecipeSection({ batch, run, save }: { batch: SchedBatch; run: (call: () => Promise<Result>) => Promise<boolean>; save: BatchSave }) {
   const saved = choiceOf(batch)
-  const [choice, setChoice] = useState<RecipeChoice | null>(saved)
+  // The user's change; undefined = the saved values. D66 Stop 0 (6896): a
+  // stale save (409) drops it, so the picker shows what is stored now (the
+  // refresh's values) and a second tap can't overwrite the other person's.
+  const [edited, setEdited] = useState<RecipeChoice | null | undefined>(undefined)
+  const choice = edited === undefined ? saved : edited
   // QA gap 9: one PATCH on a double tap (slow network).
   const [saving, setSaving] = useState(false)
 
@@ -30,7 +34,7 @@ export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (ca
   const changed = choice != null && !same(choice, saved)
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid="batch-recipe-section">
-      <RecipeFields brandId={batch.brand_id} volume={batch.volume_bbl} twoDays={batch.brew_two_days} value={choice} onChange={setChoice} testId="batch" size="small" current={currentVersionOf(batch)} />
+      <RecipeFields brandId={batch.brand_id} volume={batch.volume_bbl} twoDays={batch.brew_two_days} value={choice} onChange={setEdited} testId="batch" size="small" current={currentVersionOf(batch)} />
       <Box sx={{ display: 'flex', gap: 1 }}>
         <Button
           size="small"
@@ -40,7 +44,11 @@ export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (ca
             if (saving) return
             setSaving(true)
             try {
-              await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { ...recipePayload(choice!, batch.brew_two_days), lock_version: batch.lock_version }), `${batch.label}: recipe saved.`))
+              await run(async () => {
+                const r = await save(recipePayload(choice!, batch.brew_two_days), `${batch.label}: recipe saved.`)
+                if (!r.ok && r.status === 409) setEdited(undefined)
+                return r
+              })
             } finally {
               setSaving(false)
             }
@@ -50,7 +58,7 @@ export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (ca
           Save recipe
         </Button>
         {changed && (
-          <Button size="small" onClick={() => setChoice(saved)} data-testid="batch-recipe-reset">
+          <Button size="small" onClick={() => setEdited(undefined)} data-testid="batch-recipe-reset">
             Undo changes
           </Button>
         )}
