@@ -580,6 +580,23 @@ defmodule RockcutApi.Production.D66BrewDayTest do
       assert body["data"]["turn"]["holder"]["name"] == ctx.user.name
     end
 
+    # Stop 2 Playwright: the turn screen sends a UUID `client_id`; `ParamIds`
+    # took it for a row's id ("client id: is invalid") until it was exempted.
+    test "a check through the route with the screen's UUID client id; a repeat is one check",
+         ctx do
+      batch = plan(ctx)
+      base = "/api/production/batches/#{batch.id}/turns/1"
+      call(ctx.user, :post, base <> "/start", %{}) |> json_response(200)
+      grain = line_id(batch, 1, "grist")
+      params = %{line_id: grain, sacks: "2", loose: "10", client_id: Ecto.UUID.generate()}
+
+      first = call(ctx.user, :post, base <> "/checks", params) |> json_response(200)
+      again = call(ctx.user, :post, base <> "/checks", params) |> json_response(200)
+      assert again["data"]["repeat"] == true
+      assert again["data"]["check"]["id"] == first["data"]["check"]["id"]
+      assert Repo.aggregate(BrewTurnCheck, :count) == 1
+    end
+
     test "the device starts and checks only with a code, as that person", ctx do
       batch = plan(ctx)
       base = "/api/production/batches/#{batch.id}/turns/1"

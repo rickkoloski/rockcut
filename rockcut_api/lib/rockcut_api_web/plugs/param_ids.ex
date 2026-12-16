@@ -19,12 +19,14 @@ defmodule RockcutApiWeb.Plugs.ParamIds do
 
   `nil`, `""` and any in-range integer (`0`, `-1`, a missing row) are left to
   the route (a changeset 422 "does not exist", a 404). `before_id` is left
-  alone: D38's rule puts an unknown one at the end of the list.
+  alone: D38's rule puts an unknown one at the end of the list. So is
+  `client_id` (D66 Stop 2): a check-off's own key from the client, a UUID,
+  not a row's id.
   """
   import Plug.Conn
 
   @max 9_223_372_036_854_775_807
-  @exempt ~w(before_id)
+  @exempt ~w(before_id client_id)
 
   def init(opts), do: opts
 
