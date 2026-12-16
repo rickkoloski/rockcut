@@ -16,7 +16,8 @@ import FormDialog from '../../components/FormDialog';
 import parseApiError from '../../lib/parseApiError';
 import RecipeFields, { RecipeReadOnly } from '../production/Gantt/RecipeFields';
 import { choiceOf, recipePayload, type RecipeChoice } from '../production/Gantt/recipeChoice';
-import { currentVersionOf } from '../../lib/batchRecipe';
+import { REPLACE_OWN_RECIPE, currentVersionOf, replaceOwnRecipe } from '../../lib/batchRecipe';
+import ConfirmDialog from '../../components/ConfirmDialog';
 
 interface BatchFormDialogProps {
   open: boolean;
@@ -93,8 +94,34 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
   const numberShown = !!batch && (isPart || (!batch.batch_number && status === 'planned'));
   const numberRequired = !isPart && status !== 'planned';
 
-  const handleSubmit = async () => {
+  // D66 Stop 1 (§4.1): a recipe change on a batch with its own recipe asks first.
+  const [replacing, setReplacing] = useState<Record<string, unknown> | null>(null);
+
+  const send = async (payload: Record<string, unknown>) => {
     try {
+      if (batch) {
+        await updateMutation.mutateAsync({ id: batch.id, ...payload } as Parameters<typeof updateMutation.mutateAsync>[0]);
+      } else {
+        await createMutation.mutateAsync(payload);
+      }
+      onClose();
+    } catch (err) {
+      if (replaceOwnRecipe(err)) {
+        setReplacing(payload);
+        return;
+      }
+      const sentence = parseApiError(err);
+      setError(sentence);
+      // D67 QA gap 8: someone changed it since: show the batch as it is now.
+      if ((err as { response?: { status?: number } })?.response?.status === 409 && batch) {
+        onStale(sentence);
+        await qc.invalidateQueries({ queryKey: ['batch', batch.id] });
+      }
+    }
+  };
+
+  const handleSubmit = async () => {
+    {
       const payload: Record<string, unknown> = {
         brand_id: brandId || null,
         ...(numberShown ? {} : { batch_number: batchNumber.trim() || null }),
@@ -116,24 +143,28 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
         ...(batch?.lock_version != null ? { lock_version: batch.lock_version } : {}),
       };
 
-      if (batch) {
-        await updateMutation.mutateAsync({ id: batch.id, ...payload });
-      } else {
-        await createMutation.mutateAsync(payload);
-      }
-      onClose();
-    } catch (err) {
-      const sentence = parseApiError(err);
-      setError(sentence);
-      // D67 QA gap 8: someone changed it since: show the batch as it is now.
-      if ((err as { response?: { status?: number } })?.response?.status === 409 && batch) {
-        onStale(sentence);
-        await qc.invalidateQueries({ queryKey: ['batch', batch.id] });
-      }
+      await send(payload);
     }
   };
 
   const close = onClose;
+
+  const replaceQuestion = (
+    <ConfirmDialog
+      open={!!replacing}
+      onClose={() => setReplacing(null)}
+      onConfirm={async () => {
+        const payload = replacing!;
+        setReplacing(null);
+        await send({ ...payload, replace_copy: true });
+      }}
+      title="Replace the batch's own recipe?"
+      message={REPLACE_OWN_RECIPE}
+      confirmLabel="Replace"
+      confirmColor="error"
+      testId="batch-replace-own-recipe"
+    />
+  );
 
   return (
     <FormDialog
@@ -359,6 +390,7 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
       />
+      {replaceQuestion}
     </FormDialog>
   );
 }

@@ -27,6 +27,9 @@ import BatchFormDialog from './BatchFormDialog';
 import BrewTurnDialog from './BrewTurnDialog';
 import BatchLogEntryDialog from './BatchLogEntryDialog';
 import BatchYeastSection from './BatchYeastSection';
+import { BatchRecipeSummary, BatchTurnsSection } from './BatchRecipeSection';
+import { batchRecipeKey } from './batchRecipeSummary';
+import { useQueryClient } from '@tanstack/react-query';
 import ItemNotFound from '../../components/ItemNotFound';
 import { httpStatus, retryUnless404 } from '../../lib/notFound';
 import parseApiError from '../../lib/parseApiError';
@@ -39,15 +42,6 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
     </Grid>
   );
 }
-
-// D68 Stop 1 (lead decisions 2): no Recipe column until a turn has a recipe version (D66).
-const turnColumns: GridColDef[] = [
-  { field: 'turn_number', headerName: 'Turn #', width: 90 },
-  { field: 'brew_date', headerName: 'Brew Date', flex: 1, minWidth: 120 },
-  { field: 'actual_og', headerName: 'OG', width: 90 },
-  { field: 'actual_volume', headerName: 'Volume', width: 100 },
-  { field: 'actual_efficiency', headerName: 'Efficiency', width: 110 },
-];
 
 const logColumns: GridColDef[] = [
   { field: 'timestamp', headerName: 'Timestamp', flex: 1 },
@@ -66,6 +60,7 @@ const logColumns: GridColDef[] = [
 export default function BatchDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const qc = useQueryClient();
 
   // D66 Stop 0 (4989): `/batches/new` (any id that isn't a number) is the not-found page, not a blank one.
   const validId = /^\d+$/.test(id ?? '');
@@ -181,34 +176,18 @@ export default function BatchDetail() {
 
       </Paper>
 
+      {/* D66 Stop 1: the batch's recipe (its own copy, Mixed recipes, Make a draft). */}
+      <BatchRecipeSummary batchId={batch.id} />
+
       {/* D64 §6.6: what was pitched into the batch and harvested from it. */}
       <BatchYeastSection batchId={batch.id} />
 
-      {/* Brew Turns */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-        <Typography variant="h5">Brew Turns</Typography>
-        <Button
-          variant="outlined"
-          size="small"
-          onClick={() => { setSelectedTurn(undefined); setTurnDialogOpen(true); }}
-        >
-          Add Turn
-        </Button>
-      </Box>
-      <Paper sx={{ border: '1px solid', borderColor: 'divider', mb: 3 }}>
-        <DataGridExtended
-          rows={batch.brew_turns ?? []}
-          columns={turnColumns}
-          columnVisibilityToggle={{ storageKey: 'rockcut:batch:turns' }}
-          autoHeight
-          disableRowSelectionOnClick
-          sx={{ cursor: 'pointer' }}
-          onRowClick={(params) => {
-            setSelectedTurn(params.row as BrewTurn);
-            setTurnDialogOpen(true);
-          }}
-        />
-      </Paper>
+      {/* D66 Stop 1: a row per turn (made with the batch's turns), each with its recipe. */}
+      <BatchTurnsSection
+        batchId={batch.id}
+        oldTurns={batch.brew_turns ?? []}
+        onOpenTurn={(t) => { setSelectedTurn(t); setTurnDialogOpen(true); }}
+      />
 
       {/* Log Entries */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
@@ -237,7 +216,15 @@ export default function BatchDetail() {
       </Paper>
 
       {/* Dialogs */}
-      <BatchFormDialog open={editOpen} onClose={() => setEditOpen(false)} batch={batch} />
+      <BatchFormDialog
+        open={editOpen}
+        onClose={() => {
+          setEditOpen(false);
+          // The batch's recipe or turns may have changed.
+          void qc.invalidateQueries({ queryKey: batchRecipeKey(batch.id) });
+        }}
+        batch={batch}
+      />
 
       <ConfirmDialog
         open={deleteOpen}
@@ -257,7 +244,10 @@ export default function BatchDetail() {
 
       <BrewTurnDialog
         open={turnDialogOpen}
-        onClose={() => setTurnDialogOpen(false)}
+        onClose={() => {
+          setTurnDialogOpen(false);
+          void qc.invalidateQueries({ queryKey: batchRecipeKey(batch.id) });
+        }}
         batchId={batch.id}
         turn={selectedTurn}
       />

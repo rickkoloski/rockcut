@@ -1,0 +1,331 @@
+import { useState } from 'react'
+import { Link as RouterLink, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { batchRecipeKey, useBatchRecipeSummary } from './batchRecipeSummary'
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  ListSubheader,
+  Menu,
+  MenuItem,
+  Paper,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material'
+import MoreVertIcon from '@mui/icons-material/MoreVert'
+import parseApiError from '../../lib/parseApiError'
+import { makeBatchDraft, recipeError, setTurnRecipe, type BatchRecipeBody, type BatchTurnRow, type TurnOption } from '../../lib/recipes'
+import type { BrewTurn } from '../../lib/types'
+
+// D66 Stop 1 (brief item 10, spec §4.1–4.2, decision 4): the batch page's
+// recipe parts, as sections the turn screen (Stop 2) can reuse:
+//   * BatchRecipeSummary: the batch's recipe, "Own recipe · from <recipe>
+//     <version>" once it has its own copy, "Mixed recipes" with each turn's,
+//     Recipe (opens the batch's recipe), and ⋮ → Make a draft recipe from
+//     this batch;
+//   * BatchTurnsSection: a row per turn with its status and a Recipe pick on
+//     each turn not yet started (the brand's recipes in use first, each with
+//     its versions, then Other recipes…).
+// The brewhouse device gets none of these this stop (no batch page there).
+
+
+export function BatchRecipeSummary({ batchId }: { batchId: number }) {
+  const q = useBatchRecipeSummary(batchId)
+  const navigate = useNavigate()
+  const [menu, setMenu] = useState<HTMLElement | null>(null)
+  const [drafting, setDrafting] = useState(false)
+  if (!q.data) return null
+  const { batch, turns } = q.data
+  return (
+    <Paper sx={{ p: 2, mb: 3 }} data-testid="batch-page-recipe-summary">
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+        <Typography variant="subtitle2" sx={{ mr: 1 }}>
+          Recipe
+        </Typography>
+        {batch.recipe_version_id == null ? (
+          <Typography variant="body2" color="text.secondary" data-testid="batch-page-recipe-none">
+            No recipe yet.
+          </Typography>
+        ) : (
+          <Chip size="small" color={batch.own_recipe ? 'warning' : 'default'} label={batch.own_recipe ? batch.own_recipe_label : batch.recipe_label} data-testid="batch-page-recipe-chip" />
+        )}
+        {batch.mixed && (
+          <Chip
+            size="small"
+            variant="outlined"
+            label={`Mixed recipes: ${turns.map((t) => `turn ${t.number} ${t.label ?? '—'}`).join(', ')}`}
+            data-testid="batch-page-recipe-mixed"
+          />
+        )}
+        <Box sx={{ ml: 'auto', display: 'flex', gap: 1 }}>
+          {batch.recipe_version_id != null && (
+            <Button size="small" variant="outlined" component={RouterLink} to={`/batches/${batchId}/recipe`} data-testid="batch-page-recipe-open">
+              Recipe
+            </Button>
+          )}
+          {batch.recipe_version_id != null && !batch.part && (
+            <>
+              <IconButton size="small" aria-label="Recipe menu" onClick={(e) => setMenu(e.currentTarget)} data-testid="batch-page-recipe-menu">
+                <MoreVertIcon fontSize="small" />
+              </IconButton>
+              <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
+                <MenuItem
+                  onClick={() => {
+                    setMenu(null)
+                    setDrafting(true)
+                  }}
+                  data-testid="batch-make-draft"
+                >
+                  Make a draft recipe from this batch
+                </MenuItem>
+              </Menu>
+            </>
+          )}
+        </Box>
+      </Box>
+      {drafting && (
+        <MakeDraftDialog
+          body={q.data}
+          onClose={() => setDrafting(false)}
+          onMade={(recipeId, versionId) => {
+            setDrafting(false)
+            navigate(`/recipes/${recipeId}/versions/${versionId}`)
+          }}
+        />
+      )}
+    </Paper>
+  )
+}
+
+/** Make a draft recipe from this batch: pick a turn (the last by default). */
+function MakeDraftDialog({ body, onClose, onMade }: { body: BatchRecipeBody; onClose: () => void; onMade: (recipeId: number, versionId: number) => void }) {
+  const last = body.turns.length ? body.turns[body.turns.length - 1].number : 1
+  const [turn, setTurn] = useState(last)
+  const [name, setName] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const make = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const v = await makeBatchDraft(body.batch.id, turn, name.trim() || undefined)
+      onMade(v.recipe.id, v.id)
+    } catch (err) {
+      setError(recipeError(err, parseApiError))
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs" data-testid="batch-make-draft-dialog">
+      <DialogTitle>Make a draft recipe from this batch</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" sx={{ mb: 2 }}>
+          A new draft on the turn&apos;s recipe, with that turn&apos;s lines (skipped lines left out), scaled to the recipe&apos;s yield.
+        </Typography>
+        {body.turns.length > 1 && (
+          <TextField select fullWidth size="small" label="Turn" value={turn} onChange={(e) => setTurn(Number(e.target.value))} sx={{ mb: 2 }} slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'batch-make-draft-turn' } as object } }}>
+            {body.turns.map((t) => (
+              <MenuItem key={t.number} value={t.number}>
+                Turn {t.number} · {t.label ?? 'no recipe'}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+        <TextField fullWidth size="small" label="Draft name (optional)" value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 60, 'data-testid': 'batch-make-draft-name' } }} />
+        {error && (
+          <Alert severity="error" sx={{ mt: 2 }} data-testid="batch-make-draft-error">
+            {error}
+          </Alert>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="contained" disabled={busy} onClick={() => void make()} data-testid="batch-make-draft-save">
+          Make draft
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+const statusText: Record<BatchTurnRow['status'], string> = { not_started: 'Not started', in_progress: 'Brewing', finished: 'Finished' }
+
+/** The turns, with a Recipe pick on each not yet started. Row click: the old turn dialog (actuals). */
+export function BatchTurnsSection({ batchId, oldTurns, onOpenTurn }: { batchId: number; oldTurns: BrewTurn[]; onOpenTurn: (t: BrewTurn) => void }) {
+  const q = useBatchRecipeSummary(batchId)
+  const qc = useQueryClient()
+  const [error, setError] = useState<string | null>(null)
+  const [other, setOther] = useState<BatchTurnRow | null>(null)
+  if (!q.data) return null
+  const { batch, turns, turn_options } = q.data
+  const pickable = (t: BatchTurnRow) => batch.editable && !t.fixed && t.status === 'not_started'
+  const pick = async (t: BatchTurnRow, versionId: number | null) => {
+    setError(null)
+    try {
+      const body = await setTurnRecipe(batchId, t.number, versionId, batch.lock_version)
+      qc.setQueryData(batchRecipeKey(batchId), body)
+      void qc.invalidateQueries({ queryKey: ['batch', batchId] })
+      void qc.invalidateQueries({ queryKey: ['production'] })
+    } catch (err) {
+      setError(recipeError(err, parseApiError))
+      void q.refetch()
+    }
+  }
+  const own = turn_options.filter((o) => o.own_brand)
+  return (
+    <>
+      <Typography variant="h5" sx={{ mb: 1 }}>
+        Turns
+      </Typography>
+      {error && (
+        <Alert severity="error" sx={{ mb: 1 }} onClose={() => setError(null)} data-testid="batch-page-turn-error">
+          {error}
+        </Alert>
+      )}
+      <Paper sx={{ border: '1px solid', borderColor: 'divider', mb: 3, overflowX: 'auto' }}>
+        {turns.length === 0 ? (
+          <Typography variant="body2" color="text.secondary" sx={{ p: 2 }} data-testid="batch-page-turns-none">
+            {batch.part ? 'A split part brews with its parent batch.' : 'The batch gets its turns when it has a recipe.'}
+          </Typography>
+        ) : (
+          <Table size="small" data-testid="batch-page-turns">
+            <TableHead>
+              <TableRow>
+                <TableCell>Turn</TableCell>
+                <TableCell>Status</TableCell>
+                <TableCell sx={{ minWidth: 220 }}>Recipe</TableCell>
+                <TableCell>Brew date</TableCell>
+                <TableCell>OG</TableCell>
+                <TableCell>Volume</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {turns.map((t) => {
+                const old = oldTurns.find((o) => o.turn_number === t.number)
+                return (
+                  <TableRow key={t.number} hover data-testid={`batch-page-turn-${t.number}`}>
+                    <TableCell>
+                      {old ? (
+                        <Button size="small" onClick={() => onOpenTurn(old)} data-testid={`batch-page-turn-open-${t.number}`}>
+                          Turn {t.number}
+                        </Button>
+                      ) : (
+                        `Turn ${t.number}`
+                      )}
+                    </TableCell>
+                    <TableCell>{statusText[t.status]}</TableCell>
+                    <TableCell>
+                      {pickable(t) ? (
+                        <TurnPick turn={t} batchLabel={batch.recipe_label} options={own} onPick={(v) => void pick(t, v)} onOther={() => setOther(t)} />
+                      ) : (
+                        <Typography variant="body2" data-testid={`batch-page-turn-recipe-${t.number}`}>
+                          {t.label ?? '—'}
+                          {t.copied ? ' (own copy)' : ''}
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell>{old?.brew_date ?? '—'}</TableCell>
+                    <TableCell>{old?.actual_og ?? '—'}</TableCell>
+                    <TableCell>{old?.actual_volume ?? '—'}</TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </Paper>
+      {other && (
+        <OtherRecipesDialog
+          options={turn_options.filter((o) => !o.own_brand)}
+          onClose={() => setOther(null)}
+          onPick={(v) => {
+            const t = other
+            setOther(null)
+            void pick(t, v)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+const OTHER = 'other'
+const BATCH = 'batch'
+
+function TurnPick({ turn, batchLabel, options, onPick, onOther }: { turn: BatchTurnRow; batchLabel: string | null; options: TurnOption[]; onPick: (versionId: number | null) => void; onOther: () => void }) {
+  const known = options.some((o) => o.versions.some((v) => v.id === turn.recipe_version_id))
+  const value = turn.own_pick ? String(turn.recipe_version_id) : BATCH
+  return (
+    <TextField
+      select
+      size="small"
+      fullWidth
+      value={value}
+      onChange={(e) => {
+        const v = e.target.value
+        if (v === OTHER) return onOther()
+        onPick(v === BATCH ? null : Number(v))
+      }}
+      slotProps={{ select: { SelectDisplayProps: { 'aria-label': `Turn ${turn.number} recipe`, 'data-testid': `batch-page-turn-pick-${turn.number}` } as object } }}
+    >
+      <MenuItem value={BATCH}>The batch&apos;s recipe{batchLabel ? ` (${batchLabel})` : ''}</MenuItem>
+      {turn.own_pick && !known && <MenuItem value={String(turn.recipe_version_id)}>{turn.label}</MenuItem>}
+      {options.flatMap((o) => [
+        <ListSubheader key={`h-${o.recipe_id}`}>{o.name}</ListSubheader>,
+        ...o.versions.map((v) => (
+          <MenuItem key={v.id} value={String(v.id)} sx={{ pl: 4 }}>
+            {o.name} {v.label}
+          </MenuItem>
+        )),
+      ])}
+      <MenuItem value={OTHER} data-testid="batch-page-turn-pick-other">
+        Other recipes…
+      </MenuItem>
+    </TextField>
+  )
+}
+
+function OtherRecipesDialog({ options, onClose, onPick }: { options: TurnOption[]; onClose: () => void; onPick: (versionId: number) => void }) {
+  const [value, setValue] = useState('')
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs" data-testid="batch-other-recipes">
+      <DialogTitle>Other recipes</DialogTitle>
+      <DialogContent>
+        {options.length === 0 ? (
+          <Typography variant="body2">No other recipe is in use.</Typography>
+        ) : (
+          <TextField select fullWidth size="small" label="Recipe and version" value={value} onChange={(e) => setValue(e.target.value)} sx={{ mt: 1 }} slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'batch-other-recipes-pick' } as object } }}>
+            {options.flatMap((o) => [
+              <ListSubheader key={`h-${o.recipe_id}`}>
+                {o.brand} · {o.name}
+              </ListSubheader>,
+              ...o.versions.map((v) => (
+                <MenuItem key={v.id} value={String(v.id)} sx={{ pl: 4 }}>
+                  {o.name} {v.label}
+                </MenuItem>
+              )),
+            ])}
+          </TextField>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="contained" disabled={!value} onClick={() => onPick(Number(value))} data-testid="batch-other-recipes-use">
+          Use
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}

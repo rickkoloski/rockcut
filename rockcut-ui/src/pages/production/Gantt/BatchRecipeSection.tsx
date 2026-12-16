@@ -8,7 +8,8 @@ import type { BatchSave } from './batchSave'
 import { formatDayHeading, formatTime } from '../../../lib/datetime'
 import RecipeFields, { RecipeReadOnly } from './RecipeFields'
 import { choiceOf, recipePayload, type RecipeChoice } from './recipeChoice'
-import { currentVersionOf } from '../../../lib/batchRecipe'
+import { REPLACE_OWN_RECIPE, currentVersionOf } from '../../../lib/batchRecipe'
+import ConfirmDialog from '../../../components/ConfirmDialog'
 
 const same = (a: RecipeChoice, b: RecipeChoice) => a.versionId === b.versionId && a.turns === b.turns && a.dayOne === b.dayOne
 
@@ -28,8 +29,26 @@ export function BatchRecipeSection({ batch, run, save }: { batch: SchedBatch; ru
   const choice = edited === undefined ? saved : edited
   // QA gap 9: one PATCH on a double tap (slow network).
   const [saving, setSaving] = useState(false)
+  const [replacing, setReplacing] = useState<Record<string, unknown> | null>(null)
 
   if (!batch.recipe_editable) return <RecipeReadOnly batch={batch} testId="batch" />
+
+  const replaceQuestion = (
+    <ConfirmDialog
+      open={!!replacing}
+      onClose={() => setReplacing(null)}
+      onConfirm={async () => {
+        const payload = replacing!
+        setReplacing(null)
+        await run(() => save({ ...payload, replace_copy: true }, `${batch.label}: recipe saved.`))
+      }}
+      title="Replace the batch's own recipe?"
+      message={REPLACE_OWN_RECIPE}
+      confirmLabel="Replace"
+      confirmColor="error"
+      testId="batch-replace-own-recipe"
+    />
+  )
 
   const changed = choice != null && !same(choice, saved)
   return (
@@ -45,8 +64,14 @@ export function BatchRecipeSection({ batch, run, save }: { batch: SchedBatch; ru
             setSaving(true)
             try {
               await run(async () => {
-                const r = await save(recipePayload(choice!, batch.brew_two_days), `${batch.label}: recipe saved.`)
+                const payload = recipePayload(choice!, batch.brew_two_days)
+                const r = await save(payload, `${batch.label}: recipe saved.`)
                 if (!r.ok && r.status === 409) setEdited(undefined)
+                // D66 Stop 1 (§4.1): the batch has its own recipe: ask first, nothing is wrong yet.
+                if (!r.ok && r.code === 'replace_own_recipe') {
+                  setReplacing(payload)
+                  return { ok: true as const, data: {} }
+                }
                 return r
               })
             } finally {
@@ -57,6 +82,7 @@ export function BatchRecipeSection({ batch, run, save }: { batch: SchedBatch; ru
         >
           Save recipe
         </Button>
+        {replaceQuestion}
         {changed && (
           <Button size="small" onClick={() => setEdited(undefined)} data-testid="batch-recipe-reset">
             Undo changes
