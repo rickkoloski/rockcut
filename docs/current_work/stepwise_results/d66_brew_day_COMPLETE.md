@@ -2,7 +2,7 @@
 
 **Spec:** `docs/current_work/specs/d66_brew_day_spec.md`
 **Plan:** `docs/current_work/planning/d66_brew_day_plan.md`
-**Completed:** in progress (Stop 0 done 2026-12-15)
+**Completed:** in progress (Stop 0 and Stop 1 done 2026-12-15)
 
 **Fallback point:** tag `pre-d66-2026-12-15` → `e6c6afe` (`develop` before D66). DEV snapshot: taken at the DEV gate (later).
 
@@ -10,8 +10,9 @@
 
 ## Summary
 
-In progress. Stop 0 (carry-ins, code splitting, 6711, `pickBrand`, setup cleanup, `impact.ts`) is done on
-`d66-brew-day`; Stops 1 onward follow the plan.
+In progress. Stop 0 (carry-ins, code splitting, 6711, `pickBrand`, setup cleanup, `impact.ts`) and Stop 1 (the
+batch's own recipe, a recipe per turn, the batch recipe editor, 6503) are done on `d66-brew-day`; Stops 2
+onward follow the plan.
 
 ---
 
@@ -43,6 +44,20 @@ non-deterministic test.
 | 2026-12-15 20:1x | local | `77a93d5` (work tree) | 4, `--repeat-each=2` | `production`: d48-fix-cycle-1 :164, d50-brewhouse-touch, flags-cips, d48-fix-cycle-4 | 20 | 2 | 0 | 0 | 1.0 | 0 | 0 | The three pass both times. d48-fix-cycle-4 X2 fails only when its two repeat copies run at once (each drags onto the other's same-named Q1SE lane); 3 of 3 alone at 1 worker. |
 | 2026-12-15 20:1x | local | `77a93d5` (work tree) | 4 | `production`: the four named tests (:164, :32, :49, X2 :29), two runs | 4, 4 | 0, 0 | 0 | 0 | 0.2, 0.2 | 0 | 0 | The lead's ask: the four, twice. |
 | 2026-12-15 20:2x | local | `77a93d5` | 4 | `production` `--no-deps` (all 259; the drag specs were asked for) | 257 | 2 | 0 | 0 | 10.0 | 1 | 0 | d49-pencilled P131 dropped its pencilled bar (dragged up from the tall Unassigned lane) on another worker's FV lane; d49-task-list's cleanup then couldn't retire that tank (the X1 batch was in it). Both files 8 of 8 on rerun. Worker overlap, made likelier by the long drag. |
+| 2026-12-15 ~20:4x | ExUnit | Stop 1 work tree | — | full `mix test` | 3,481 | 77 | 0 | 0 (1 excluded) | 3.8 | 1 | — | Stop 1, first full run. 74 were "Database busy": I ran my new test file against the test DB while it ran (my mistake, not code). Real: the out-of-range sweep had no value for the new `:number` path key (2) and NeedInput's query-count test (18 > 16: turn picks and copy lines; the overrides then joined into the copy-lines query, the limit set to 18 and a copies case added at ≤ 19). |
+| 2026-12-15 ~21:4x | ExUnit | `1f438c7` + turn-number guard | — | full `mix test` (alone) | 3,596 | 0 | 0 | 0 (1 excluded) | 3.8 | 0 | — | Clean. |
+| 2026-12-15 21:57 | local | `9c495a3` (work tree) | 1 (`recipes`) | `recipes`: d67-additions | 7 | 0 | 0 | 0 | 1.1 | 0 | 0 | Lead answer 5: the spec puts the version on the batch (its turn rows follow), no old brew turn. |
+| 2026-12-15 22:07 | local | `93af76a` (work tree) | 4 | `production`: d66-own-recipe (first run) | 3 | 2 | 0 | 0 | 0.3 | 0 | 0 | Two expectations of mine: a published version shows its name ("1.1 · More hop"), and weights read "2.0 lb". Spec fixed. |
+| 2026-12-15 22:0x | local | same | 4 | `production`: d66-own-recipe, two runs | 5, 5 | 0, 0 | 0 | 0 | 0.3, 0.3 | 0 | 0 | |
+| 2026-12-15 22:1x | local | same | 4 | `production`: d66-unsaved, two runs | 3, 3 | 0, 0 | 0 | 0 | 0.4, 0.4 | 0 | 0 | 6503. |
+| 2026-12-15 22:10 | local | same | 4 | `recipes` (all) + `production`: d66-batch-dialog, d66-batch-form, d67-batch-recipe, d67-edit-batch, d66-deleted-batch | 106 | 0 | 0 | 0 | 10.9 | 0 | 0 | The recipe editor now runs on the shared `useRecipeWrites`/`RecipeBody` and the data router: every recipes spec, and the batch dialogs. |
+| 2026-12-15 22:2x | local | `cd60c7d` (work tree) | 4 | `recipes`: editor, stop7, stop8, slow-network, two-people; `production`: d66-own-recipe, d66-unsaved | 50 | 0 | 0 | 0 | 6.2 | 0 | 0 | After the lint fixes (refs set in a layout effect). |
+| 2026-12-15 22:31 | local | `cd60c7d` + 13a fix | 4, `--repeat-each=5` | `production`: all six d66-* files | 76 | 0 | 0 | 0 | 2.4 | 0 | 0 | 13a: d66-deleted-batch 5 of 5 with the fix (below). |
+| 2026-12-15 22:34 | local | same | 4 | `production` (all 267) | 266 | 1 | 0 | 0 | 11.1 | 1 | 0 | templates :157 P15 (a ramp's phase label read "" at 5 s; the template editor isn't touched by Stop 1); 16 of 16 at `--repeat-each=3` next. d67-edit-batch and batches ran together here and passed (13). |
+| 2026-12-15 22:4x | local | same | 4 | `ingredients`: d64-scenarios, d64-local-qa | 24 | 0 | 0 | 0 | 0.8 | 0 | 0 | 13b: kept batches un-pitched and deleted. |
+| 2026-12-15 22:4x | ExUnit | `d2b969c` | — | full `mix test` | 3,598 | 0 | 0 | 0 (1 excluded) | 11.0 | 0 | — | Slow: the `production` run above was in the browser beside it (dev DB, not the test DB). |
+| 2026-12-15 22:49 | local | `d2b969c` + 13b | 4 | `ingredients`: d64-scenarios, d64-local-qa, d64 | 30 | 1 | 0 | 0 | 1.0 | 0 | 0 | d64 :113: `ECONNRESET` on a GET: the dev API reloaded as `mix format` rewrote two of my files. Not the test. |
+| 2026-12-15 22:5x | local | `f48883a` (work tree) | 4 | `ingredients`: d64-scenarios, d64 | 18 | 0 | 0 | 0 | 0.6 | 0 | 0 | No new kept batch (dev DB checked read-only). |
 
 ---
 
@@ -56,6 +71,11 @@ chunk is in `dist/sw.js`'s manifest; `maximumFileSizeToCacheInBytes` stays 3 MiB
 | Before Stop 0 | `e452d3f` | 2,143,594 (gzip 644 kB) | 2 | 19 entries, 2,325.54 KiB |
 | Stop 0 (route-level `lazy`) | `55d659b` | 776,578 (gzip 248 kB) | 116 | 133 entries, 2,380.50 KiB |
 | End of Stop 0 | `af39fc4` | 776,578 (gzip 248 kB) | 116 | 133 entries, 2,380.69 KiB |
+| End of Stop 1 | `4f74d07` (built from `cd60c7d` + that fix) | 833,521 (gzip 266 kB) | 119 | 136 entries, 2,453.73 KiB |
+
+Stop 1: +56,943 bytes in the main chunk are the data router (`createBrowserRouter`, for 6503's
+`useBlocker`): the same tree built with `BrowserRouter` gives 777,560 (gzip 248 kB). The recipe editor's
+shared sections are a lazy chunk of their own (with `useUnsavedWarning`); `BatchRecipeEditorPage` is 3.5 kB.
 
 Every route page but Home, sign-in, the forced reset and the not-found pages loads as its own chunk
 (`src/lib/lazyPage.ts`, one `Suspense` around the routes with a page spinner). The largest other chunks:
@@ -123,6 +143,102 @@ Commits `acb1cb8`…`af39fc4` on `d66-brew-day`.
 17. **`impact.ts`:** `brew-day-uses-stock`, `brew-day-pitches-yeast`, `brew-day-on-the-schedule`. D66's specs
     live in `tests/regression/production/d66-*.spec.ts`. Self-checks green.
 18. This document.
+
+---
+
+## Stop 1
+
+Commits `1f438c7`…`f48883a` on `d66-brew-day`. Migrations `20261215120001` (copy tables) and
+`20261215120002` (`brew_turns` rebuilt, rows made for existing batches) are run on the dev DB (lead).
+
+1. **Tables (A1):** `batch_recipe_lines`, `batch_recipe_salts`, `batch_recipe_steps` (one copy set per
+   batch and version) and `batch_turn_overrides` (a turn's own values for one line). `brew_turns` rebuilt:
+   status (not_started, in_progress, finished), started/finished at and by, holder, knockout volume, notes,
+   `lock_version`, the old dialog's actuals, and `recipe_version_id` (null = the batch's). The column stays
+   `turn_number` (lead: OK). A row per turn is made with the batch's turns and kept in step
+   (`Production.BrewTurns.sync!/1`); dropping a started turn is refused with "Turn N has started, so this
+   batch can't have fewer than N turns."
+2. **`Production.BatchCopy` (A2–A3):** `ensure_copy!/2` (idempotent; the batch's D67 substitutes go into
+   the copy, then their rows go), `lines_for_turn/2` the one reader (the pure `turn_lines/4` is shared
+   with planned need), `change_line/4` with scopes `:batch`, `:turn`, `:remaining` (the remaining
+   unstarted turns on the same version), skip, split, replace, add, remove (a recipe line is skipped, an
+   added one deleted), order and salts. Every write is `BEGIN IMMEDIATE` on the batch's `lock_version`
+   (409 with the batch as it is). The first line change makes the copy (turn 1's start is Stop 2). A
+   packaged batch and a split part are refused with a sentence; a batch with its own recipe refuses a D67
+   substitute ("replace the line there", lead: OK).
+3. **A recipe per turn (A4, L16):** `BrewTurns.set_recipe/5` sets or clears a turn's pick (a published
+   version of a recipe in use) until the turn has started; its History line names both versions.
+4. **The batch's recipe changed (A5):** with a copy, the API answers 422 `replace_own_recipe` ("Replace
+   this batch's own recipe? Its changes are lost.") unless `replace_copy: true`; then the copy goes, turns
+   not started without a pick follow, started ones keep the old version. The Gantt's batch dialog and Edit
+   Batch ask and resend.
+5. **Publish → Move batches (A6, §4.1a):** a batch is listed when it has no copy of its version and any
+   unstarted turn follows it; moving changes `batches.recipe_version_id` only; a batch with its own
+   recipe is refused by name.
+6. **Planned need per turn (A7):** each turn counts its own set (version, copy, or copy with its own
+   values) in D67's order and two-day split; copy lines get no substitute fix. Queries: the turn picks and
+   the copy lines with their turn values; the copies' salts only when a batch has a copy.
+   **Query counts (dev DB, seeded data, no copies yet):** a schedule read 53 → 55, `NeedInput.build`
+   16 → 18. ExUnit pins it flat from 2 to 12 batches: 18 without copies, ≤ 19 with them.
+7. **The batch recipe editor (B8):** batch page → Recipe opens `/batches/:id/recipe` in the recipe
+   editor's layout (`RecipeBody`, `source` version or batch; saves through the shared `useRecipeWrites`),
+   titled with the batch. Each change saves as you go to the copy only. ✕ on a recipe line skips it (kept,
+   dimmed, Put back); ✕ on an added line removes it with Undo; each line's ⋮ has Split line…; the product
+   cell replaces. The recipe's values and mash steps are read only here until Stop 5 (lead: OK).
+8. **6503 (B9):** a data router (`createBrowserRouter` with one splat route; App's `<Routes>` unchanged)
+   so `useUnsavedWarning` can block in-app navigation with "Not saved" (Stay / Leave anyway) while a save
+   is waiting or failed, plus `beforeunload` for reload and close. On the recipe editor and the batch
+   editor.
+9. **Batch page (B10):** a Recipe section (the recipe or "Own recipe · from <recipe> <version>",
+   "Mixed recipes: turn 1 …, turn 2 …", Recipe, ⋮ → Make a draft recipe from this batch) and a Turns list
+   (status, a Recipe pick on each unstarted turn: the batch's, the brand's recipes in use with their
+   versions, then Other recipes…; a turn's row opens the old turn dialog). "Add Turn" is gone (rows come
+   with the turns). Make a draft picks a turn (the last by default) and opens the draft. The device has no
+   batch page, so none of this.
+10. **12, [SEED] cleanup:** setup's recipe delete takes the seeded brands' recipes and the "[SEED] <brand>"
+    recipe on each seeded batch's brand by exact name; a real brand's "[SEED] … 1.0" copy stays (ExUnit,
+    both).
+11. **13, the unsettled run:** not seen. d67-edit-batch and batches passed together in the 22:34
+    `production` run and in the 22:10 run.
+12. **13a, d66-deleted-batch :66:** the trace shows the first Back 85 ms after the list's URL: the list
+    page was still loading, so the batch page stayed mounted, its row was never dropped and nothing
+    refetched to 404 it; the page showed the deleted batch. An app race: the batch page now trusts the
+    tab's deleted mark over its cache (`4f74d07`). 5 of 5 at 4 workers with the d66 specs, and in the full
+    `production` run.
+13. **13b, kept no-tank batches:** a purchased pitch can be taken back (`DELETE /api/yeast/pitches/:id`,
+    D64 gap 5). The yeast helper's `keep` batches and d64's pitch batch are now un-pitched and deleted in
+    clean-up. Only d64-local-qa "gap 5" keeps its batch (it counts the product after the pitch on
+    purpose, so the pitch can't be taken back): 1 per `ingredients` run, down from about 3. DEV gate:
+    reseed before the run.
+14. **Authz (D14):** `Authz` `:batch_recipe` (`:read`, `:write`, `:pick_turn_recipe`, `:make_draft`):
+    Brewery members and owners; `Authz.Device`: the brewhouse device reads, nothing else. The writes are
+    people-only routes. Parity (`authz_parity/batch_recipe_test.exs`), the device route matrix, the
+    wrong-type and out-of-range sweeps (the `:number` key; a turn number that isn't a whole number from
+    1 is 404) and the missing-parent sweep (built from the schemas: the new ones are in it).
+15. **ExUnit (D15):** `d66_batch_copy_test.exs` (turn rows, copy, scopes, skip/split/replace, per-turn
+    picks, planned need per turn and the drift guard, Publish, the replace refusal, Make a draft and its
+    scaling, stale writes), `d66_batch_recipe_api_test.exs`, the parity file, NeedInput's copies count,
+    the cleanup case.
+16. **Playwright (D16):** `d66-own-recipe.spec.ts` (§15's batch's own recipe: the hop change, Need,
+    Publish; the replace question on Edit Batch; skip, put back, split; turn 2 on 1.1 and Make a draft)
+    and `d66-unsaved.spec.ts` (6503 on a recipe draft and on a batch's own recipe; close's
+    `beforeunload`). `impact.ts`: recipes code runs both (the batch editor uses the recipe editor's
+    sections). The d67-additions spec puts its version on the batch (lead answer 5).
+17. **Checks:** full `mix test` 3,598 (Stop 0: 3,558), `--warnings-as-errors` clean, `pnpm typecheck`,
+    `vite build`, `pnpm lint` (2 known errors: `BatchLogEntryDialog.tsx:32`, `BrewTurnDialog.tsx:28`),
+    vitest 687.
+
+**Notes for Stop 2:**
+- The turn screen's Change dialog calls `BatchCopy.change_line/4` with `scope: :turn` or `:remaining`
+  (built and tested; the batch editor uses `:batch` only).
+- `BrewTurns.fixed?/1` and `BatchCopy.make_draft/4` have `# Stop 2:` notes: a turn's first check-off
+  fixes its recipe, and Make a draft takes used amounts where checked (planned lines now; the default turn
+  becomes the last finished).
+- Turn 1's start makes the copy (A3); Start turn's dialog offers the previous turn's pick.
+- A checked-off brew-day line stops counting in planned need (spec §4.3).
+- The old `/api/brew_turns` routes and `BrewTurnDialog` stay for now (Stop 5 removes them); the old
+  POST still accepts a `recipe_version_id`.
+- For Stop 5: the batch editor's version values and mash steps are read only (lead answer 4).
 
 ---
 
