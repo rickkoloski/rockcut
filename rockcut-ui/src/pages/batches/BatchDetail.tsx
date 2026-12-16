@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { afterBackCloses } from '../../hooks/useBackCloses';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -91,6 +91,17 @@ export default function BatchDetail() {
   const [turnDialogOpen, setTurnDialogOpen] = useState(false);
   const [selectedTurn, setSelectedTurn] = useState<BrewTurn | undefined>();
   const [logDialogOpen, setLogDialogOpen] = useState(false);
+  // D66 Stop 2 review (d63-fix-1, 6302): the page that deletes the batch keeps drawing it until it
+  // has left for the list, so "not found" never flashes on the way out. 'deleting' from the press;
+  // 'left' once the list is pushed; a Back (popstate) after that is the person's, and it shows
+  // "not found" even if this page never unmounted (13a). The confirm's own Back entry comes off
+  // with a popstate while still 'deleting', so that one is ignored.
+  const [leaving, setLeaving] = useState<'no' | 'deleting' | 'left'>('no');
+  useEffect(() => {
+    const onPop = () => setLeaving((l) => (l === 'left' ? 'no' : l));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [selectedEntry, setSelectedEntry] = useState<BatchLogEntry | undefined>();
 
   // D55 lead decisions 6 (gap 10): a batch that doesn't exist says so. D66 Stop 0 (D63
@@ -99,7 +110,7 @@ export default function BatchDetail() {
   // D66 Stop 1 (13a): one this tab deleted says so even while its row is still cached: a Back
   // tapped before the list page has loaded (the old page stays up meanwhile) finds the row
   // never dropped, and no refetch comes to 404 it.
-  if (!validId || httpStatus(error) === 404 || wasDeleted(['batch', Number(id)])) {
+  if (!validId || httpStatus(error) === 404 || (wasDeleted(['batch', Number(id)]) && leaving === 'no')) {
     return <ItemNotFound what="Batch" backTo="/batches" backLabel="Back to Batches" testId="batch-not-found" rowKey={['batch', Number(id)]} />;
   }
 
@@ -115,13 +126,18 @@ export default function BatchDetail() {
   const name = batch.batch_number || batch.label || batch.brand?.name || 'Batch';
 
   const handleDelete = async () => {
+    setLeaving('deleting');
     try {
       await deleteMutation.mutateAsync(batch.id);
       // D66 Stop 0 (6302): the confirm closes and its phone Back entry comes off before
       // the list opens, so Forward after Back goes to the list, not the deleted page.
       setDeleteOpen(false);
-      afterBackCloses(() => navigate('/batches'));
+      afterBackCloses(() => {
+        setLeaving('left');
+        navigate('/batches');
+      });
     } catch (err) {
+      setLeaving('no');
       setDeleteError(parseApiError(err));
     }
   };
