@@ -68,25 +68,22 @@ async function pickOther(page: Page, d: Locator, maker: { name: string }, typedN
     await expect(search).toBeFocused()
   }
   // Searching narrows the list to the matches, plus the value already chosen (None, Rahr, …).
+  // D66 Stop 0 (D70 carry-in): typed a key at a time, as a person does, the box keeps every key
+  // and its focus while the list narrows (it lost all but the first on Add).
   const before = await shown.textContent()
   const fragment = maker.name.slice(-10)
-  await search.fill(fragment)
+  await search.pressSequentially(fragment, { delay: 150 })
+  await expect(search).toHaveValue(fragment)
+  await expect(search).toBeFocused()
   await expect.poll(async () => (await page.getByRole('option').allTextContents()).filter((o) => !o.includes(fragment) && o !== before)).toEqual([])
-  await expect(page.getByRole('option', { name: maker.name })).toBeVisible()
-  if (phone) await page.getByRole('option', { name: maker.name }).click()
+  const option = page.getByRole('option', { name: maker.name })
+  await expect(option).toBeVisible()
+  if (phone) await option.click()
   else {
-    // By keyboard: the arrows go from the search box into the list (past None on D65), Enter picks.
-    // D66 Stop 0 carry-in (D70 DEV runs 1 and 2): on Add, the narrowed list's first option takes
-    // focus, and the menu's onEntered puts it back in the search box ~20 ms later; an Enter in
-    // between lands in the box and does nothing (and a person typing loses every key after the
-    // first). Until D66 fixes it, the arrows and Enter are tried again until the list closes, for
-    // up to 10 s. With the D66 fix, go back to one try.
-    const option = page.getByRole('option', { name: maker.name })
-    await expect(async () => {
-      for (let i = 0; i < 3 && !(await option.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('ArrowDown')
-      await page.keyboard.press('Enter')
-      await expect(page.getByRole('listbox')).toHaveCount(0, { timeout: 1_000 })
-    }).toPass({ intervals: [100], timeout: 10_000 })
+    // By keyboard: the arrows go from the search box into the list (past None on D65), one Enter picks.
+    for (let i = 0; i < 3 && !(await option.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('ArrowDown')
+    await expect(option).toBeFocused()
+    await page.keyboard.press('Enter')
   }
   await expect(page.getByRole('listbox')).toHaveCount(0)
   await expect(shown).toHaveText(maker.name)
