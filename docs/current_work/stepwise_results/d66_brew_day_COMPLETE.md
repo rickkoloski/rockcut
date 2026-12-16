@@ -86,6 +86,8 @@ non-deterministic test.
 | 2026-12-16 10:05 | local | `04e588f` + spec fix | 4 | `production`: d66-readings, d66-brew-turn, three runs | 11, 11, 11 | 0, 0, 0 | 0 | 0 | 0.5 each | 0 | 0 | Stop 3's spec (5) and Stop 2's (6), green at 4 workers. |
 | 2026-12-16 10:06–10:37 | local | same | 4 | the `impact.ts` couplings of Stop 3's UI files: `production` (276), `production-solo` (1), `ingredients` (249), `ingredients-solo` (33), `recipes` (79), one project at a time | 636 | 2 | 0 | 0 | 31.2 | 1 | 0 | `TurnPage`/`TurnReadings` select brew-day-on-the-schedule and area-brands-and-batches (production, ingredients, recipes, with their solo projects); `lib/brewDay.ts`, `lib/brewingUnits.ts`, `lib/gravity.ts`, `GravityField` and `useGravityUnit` are SHARED (the full suite, not run; the whole production project covers the Gantt's use of `brewDay.ts`, and ingredients covers the account settings in `brewingUnits.ts`). Failed: ingredients d63-fix-1 :70 (360 px, Back after deleting a brand) and d64 :298 (360 px, no sideways scroll; it hit `ECONNRESET` in Stop 2 too); both pass alone at 1 worker. Neither page is touched by Stop 3. |
 | 2026-12-16 10:39 | local | same | 1 | `ingredients`: d63-fix-1 :70, d64 :298 (alone) | 11 | 0 | 0 | 0 | 0.8 | 0 | 0 | The two above (the line filters also picked up neighbouring tests). |
+| 2026-12-16 10:4x | ExUnit | Matt's decision 1 (work tree) | — | `d66_readings_test`, `d66_brew_day_test` | 67; 68 | 1; 0 | 0 | 0 | — | 1 | — | The new 1.0 °P reading added a fourth event to the History test's list; it now reads the `og` events only. |
+| 2026-12-16 10:4x | local | same | 4 | `production`: d66-readings, d66-brew-turn, two runs | 11, 11 | 0, 0 | 0 | 0 | 0.5, 0.5 | 0 | 0 | 1.059 typed in °P refused, switched to SG, saved. The spec puts brewer1's `gravity_unit` back to °P before and after each test (the switch saves it on the account); the device's reading is 14.7 °P. Vitest 719. |
 
 ---
 
@@ -434,8 +436,9 @@ Tasks 4986, 4987, 5203 (and LEAD 5's Add line). Brief: `prompts/d66_builder_brie
    once; staleness per reading (LEAD 3): the screen sends the reading's `lock_version`, or none when it had
    none; someone else's value or a clear since is 409 `stale_reading` "Ana changed this reading at 06:41.
    It shows what it is now." A clear without a `lock_version` isn't checked. Time rows take "now" or the
-   Denver wall clock on the brew date ("06:30", L2). Values through the ranges: SG 0.950–1.200 (°P accepted
-   with `unit: "plato"`, stored as SG by `Calc.sg/1`, 4 places), 0–250 °F (1 dp), pH 0–14 (2 dp), 0–100 bbl
+   Denver wall clock on the brew date ("06:30", L2). Values through the ranges: SG 0.950–1.200, or with `unit:
+   "plato"` °P from −13.5 to 43.9 with one decimal (the same range; stored as SG by `Calc.sg/1`, 4 places;
+   the unit is what's sent, never guessed, Matt's decision 1 below), 0–250 °F (1 dp), pH 0–14 (2 dp), 0–100 bbl
    (2 dp). Routes: `POST …/turns/:number/readings`, `DELETE …/readings/:key`, `POST …/lines`,
    `DELETE …/lines/:line_id` (the device scope), `POST /api/batches/:id/turns/:number/bittering_draft`
    (people only). Parity (`brew_turn_test`: the new actions, the device refused the draft), the device
@@ -450,7 +453,7 @@ Tasks 4986, 4987, 5203 (and LEAD 5's Add line). Brief: `prompts/d66_builder_brie
 
 **B. The math (pure)**
 5. **`lib/gravity.ts`:** the workbook cubic (`plato`) and Newton for `sg`, as `Calc.plato/1` and `sg/1`;
-   `parseGravity` takes either unit. One table, `rockcut_api/test/fixtures/d66/gravity_table.json` (SG
+   `parseGravity` reads the text in the field's unit only (Matt's decision 1). One table, `rockcut_api/test/fixtures/d66/gravity_table.json` (SG
    1.000–1.120), read by ExUnit and vitest (1.059 SG = 14.5 °P).
 6. **`Recipes.Ledger`:** pre-boil, end of boil and knockout, each with volume, extract and °P; a
    measurement overrides from that point on (gravity sets the extract, a volume keeps it); the measured OG
@@ -477,7 +480,9 @@ Tasks 4986, 4987, 5203 (and LEAD 5's Add line). Brief: `prompts/d66_builder_brie
     Retry, in the same save map as the lines, so the leave guard and phone Back cover them. Pitch and Notes
     stay placeholders (Stop 4).
 12. **`GravityField`:** °P or SG with the other beside it, a unit button (`board_settings.ingredients.
-    gravity_unit`, default °P; the device keeps its own in local storage), stores SG.
+    gravity_unit`, default °P; the device keeps its own in local storage), stores SG. Every number is read in
+    the unit the button shows (Matt's decision 1); switching converts a value that reads, and keeps a refused
+    one as typed (1.059 refused in °P reads as SG after the switch).
 13. **Targets bar** (`turn-targets`): target and expected (or measured) OG in °P and SG, IBU target /
     this turn / batch, with every hop in, SRM, into fermenter, expected FG and ABV; recomputed in every
     reply.
@@ -497,10 +502,12 @@ Tasks 4986, 4987, 5203 (and LEAD 5's Add line). Brief: `prompts/d66_builder_brie
     recipe-less through check, un-check and remove; refusals; Undo start takes added lines; the
     bittering draft (published unchanged); the shared °P table; the screen's JSON and a 409.
     `d66_brew_day_test`: Undo start counts a reading, not the old column.
-17. **Vitest** 717 (Stop 2: 698): `gravity.test.ts` (the shared table, 14.5 °P, parsing) and
+17. **Vitest** 719 (Stop 2: 698): `gravity.test.ts` (the shared table, 14.5 °P, parsing in each unit:
+    1.0 °P accepted, 1.059 and 14.25 refused in °P, 14.5 refused in SG, both sentences) and
     `weightedAlpha` on the shared fixture.
 18. **Playwright:** `production/d66-readings.spec.ts` (5 tests: §15 pre-boil 13.2 °P at 8.3 bbl → sugar
-    offer → accept → check → expected OG up, 1.059 typed → 14.5 °P; turn 2 Aim for; Add line recipe-less;
+    offer → accept → check → expected OG up; 1.059 typed in °P refused with "switch to SG", then switched to SG → 14.5 °P beside it
+    and saved; turn 2 Aim for; Add line recipe-less;
     360 px; the device's reading with the held code). Its own `[TEST-TEMP]` products, lots, brands and
     batches; cleanup clears every reading, un-checks, undoes each start as `breweryMgr` and deletes by id.
     `impact.ts`: `brew-turn-screen` runs it, with `turn_calc.ex`, `brew_turn_reading.ex`, `ledger.ex` and
@@ -516,10 +523,21 @@ Measured read only (`mix run --no-start`, the repo alone, a telemetry count). **
 (read only: 0 batches on a `D66` brand, 0 readings, 0 added lines).
 
 **Checks:** full `mix test` 3,681 (alone), `--warnings-as-errors` clean, `pnpm typecheck`, `vite build`,
-`pnpm lint` (the 2 known errors), vitest 717.
+`pnpm lint` (the 2 known errors), vitest 717 (719 after Matt's decision 1).
 
-**Lead answers:** the bittering draft stays people-only (spec §11: Make a draft is no-device). A °P field
-taking 0.95–1.2 as SG (so 1.0 °P can't be typed) stays for now (with Matt).
+**Lead answers:** the bittering draft stays people-only (spec §11: Make a draft is no-device).
+
+**Matt's decisions (2026-12-16, through the lead):**
+1. **°P or SG: the toggle only.** In °P every number is °P, so 1.0 °P can be typed; one that isn't a °P
+   value is refused with a sentence that says to switch to SG ("Enter °P from −13.5 to 43.9 with one
+   decimal. For an SG like 1.059, switch to SG."). In SG every number is SG ("Enter SG from 0.950 to 1.200.
+   For °P like 14.5, switch to °P."). `lib/gravity.ts`, `GravityField` and the API's `unit: "plato"` parse
+   follow it; nothing guesses the unit. **How I read "out of the °P range":** 1.059 is inside −13.5 to 43.9
+   numerically, so a °P value also takes one decimal at most (as the Brew Log shows °P): 1.0 and 14.5 are
+   accepted, 1.059, 1.05 and 14.25 refused.
+2. **HopSwap, before the bittering, over target:** lower the bittering only as far as needed; reduce the
+   other line only when 0 bittering isn't enough (as built).
+3. **HopSwap, under target before the bittering:** keep "raise the bittering" (as built).
 
 **Notes for Stop 4:**
 - Pitch (`turn-section-pitch`) and Notes are placeholders; `reading_rows/3` already gives the pitch
@@ -527,8 +545,7 @@ taking 0.95–1.2 as SG (so 1.0 °P can't be typed) stays for now (with Matt).
 - `brew_turns.actual_*` and `knockout_volume_bbl` are still in the schema for `BrewTurnDialog` (Stop 5);
   the turn screen and Finish read `brew_turn_readings`.
 - The swap only fills the hop's check field; nothing is saved until the brewer checks the line.
-- A gravity field takes 0.95–1.2 as SG whichever unit it shows (§8); a °P reading of exactly 1.0 can't be
-  typed (it reads as SG 1.000).
+- Gravity fields follow the toggle only (Matt's decision 1); a °P value takes one decimal.
 
 ---
 
