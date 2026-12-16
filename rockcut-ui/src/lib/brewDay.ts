@@ -159,7 +159,7 @@ export interface FinishPreview {
   missing: string[]
 }
 
-export const turnPath = (batchId: number, n: number) => `/production/batches/${batchId}/turns/${n}`
+export const turnPath = (batchId: number, n: number) => `/api/production/batches/${batchId}/turns/${n}`
 
 export const turnKey = (batchId: number, n: number) => ['turn', batchId, n] as const
 
@@ -175,9 +175,9 @@ export const turnApi = (code: string | undefined) => ({
   start: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/start`, withCode(body, code)),
   startPreview: (batchId: number, n: number) => api.post<{ data: { preview: StartPreview } }>(`${turnPath(batchId, n)}/start`, { preview: true }),
   check: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/checks`, withCode(body, code)),
-  correct: (checkId: number, body: Record<string, unknown>) => api.patch<Answer>(`/production/turn_checks/${checkId}`, withCode(body, code)),
+  correct: (checkId: number, body: Record<string, unknown>) => api.patch<Answer>(`/api/production/turn_checks/${checkId}`, withCode(body, code)),
   uncheck: (checkId: number, lockVersion: number) =>
-    api.delete<Answer>(`/production/turn_checks/${checkId}`, { data: withCode({ lock_version: lockVersion }, code) }),
+    api.delete<Answer>(`/api/production/turn_checks/${checkId}`, { data: withCode({ lock_version: lockVersion }, code) }),
   finishPreview: (batchId: number, n: number) => api.post<{ data: { preview: FinishPreview } }>(`${turnPath(batchId, n)}/finish`, { preview: true }),
   finish: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/finish`, withCode({ lock_version: lockVersion }, code)),
   handOver: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/hand_over`, withCode({ lock_version: lockVersion }, code)),

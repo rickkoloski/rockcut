@@ -251,17 +251,22 @@ export default function TurnPage() {
 
   const uncheck = (lineKey: string, check: TurnCheck) => save(lineKey, (code) => api(code).uncheck(check.id, check.lock_version))
 
-  const startTurn = async (body: Record<string, unknown>) => {
+  /** Null when started (or the code dialog was cancelled: `cancelled`); else the refusal, shown in the dialog. */
+  const startTurn = async (body: Record<string, unknown>): Promise<string | null> => {
     try {
       const res = await run((code) => api(code).start(batchId, n, { ...body, lock_version: turn.lock_version }), { title: `Start turn ${n}: who's brewing?` })
-      if (!res) return false
+      if (!res) return 'cancelled'
       void qc.invalidateQueries({ queryKey: ['production'] })
       void qc.invalidateQueries({ queryKey: ['batch', batchId] })
       setBanner({ severity: 'success', text: `Turn ${n} started.` })
-      return true
+      return null
     } catch (err) {
-      refused(err)
-      return false
+      const e = apiError(err)
+      if (e.status === 409) {
+        refused(err)
+        return null
+      }
+      return e.message
     }
   }
 
@@ -426,7 +431,9 @@ export default function TurnPage() {
           n={n}
           onClose={() => setStarting(false)}
           onStart={async (body) => {
-            if (await startTurn(body)) setStarting(false)
+            const err = await startTurn(body)
+            if (err == null) setStarting(false)
+            return err === 'cancelled' ? null : err
           }}
         />
       )}
@@ -940,7 +947,7 @@ function CodeForm({ asking, onCancel, onSubmit }: { asking: Asking; onCancel: ()
 
 const BATCH_RECIPE = 'batch'
 
-function StartDialog({ batchId, n, onClose, onStart }: { batchId: number; n: number; onClose: () => void; onStart: (body: Record<string, unknown>) => Promise<void> }) {
+function StartDialog({ batchId, n, onClose, onStart }: { batchId: number; n: number; onClose: () => void; onStart: (body: Record<string, unknown>) => Promise<string | null> }) {
   const [preview, setPreview] = useState<StartPreview | null>(null)
   const [options, setOptions] = useState<TurnOption[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -981,13 +988,27 @@ function StartDialog({ batchId, n, onClose, onStart }: { batchId: number; n: num
           const body: Record<string, unknown> = { brew_date: brewDate }
           if (version !== BATCH_RECIPE) body.recipe_version_id = Number(version)
           if (preview.numbering) body.batch_number = number
-          await onStart(body)
+          const err = await onStart(body)
           setBusy(false)
+          if (err) {
+            setError(err)
+            // Someone may have taken the number meanwhile: suggest the next one again.
+            if (preview.numbering) {
+              turnApi(undefined)
+                .startPreview(batchId, n)
+                .then((p) => setPreview(p.data.data.preview))
+                .catch(() => null)
+            }
+          }
         }}
       >
         <DialogTitle>Start turn {n}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
-          {error && <Alert severity="error">{error}</Alert>}
+          {error && (
+            <Alert severity="error" data-testid="turn-start-error">
+              {error}
+            </Alert>
+          )}
           {!preview && !error && <CircularProgress aria-label="Loading" sx={{ alignSelf: 'center' }} />}
           {preview && (
             <>
@@ -1014,7 +1035,7 @@ function StartDialog({ batchId, n, onClose, onStart }: { batchId: number; n: num
                   label="Batch number"
                   value={number}
                   onChange={(e) => setNumber(e.target.value)}
-                  helperText={preview.next_batch_number ? `Suggested: ${preview.next_batch_number}` : undefined}
+                  helperText={preview.next_batch_number ? `Suggested: ${preview.next_batch_number}` : 'Blank takes the next number.'}
                   slotProps={{ htmlInput: { maxLength: 20, 'data-testid': 'turn-start-number' } }}
                 />
               )}
