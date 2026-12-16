@@ -32,6 +32,9 @@ import { useFlows } from './flowsContext'
 import DateField from '../DateField'
 import { BatchHistory, BatchRecipeSection } from './BatchRecipeSection'
 import { useBatchSave, type BatchSave } from './batchSave'
+import { useQueryClient } from '@tanstack/react-query'
+import { markDeleted } from '../../../lib/deletedRows'
+import { dropWhenLeft } from '../../../lib/dropWhenLeft'
 import { BatchNeedSection } from './BatchNeedSection'
 
 interface Props {
@@ -274,6 +277,7 @@ function BrandTemplate({ batch, locked, run, save }: { batch: SchedBatch; locked
 export default function BatchDialog({ batch, tanks, flags, today, types, phases, brewers, parts: splitParts = [], batches = [], focusFlags, focus, onOpenStep, onClose }: Props) {
   const flows = useFlows()
   const save = useBatchSave(batch)
+  const qc = useQueryClient()
   usePhoneBackCloses(true, onClose)
   const planned = batch.status === 'planned'
   const [number, setNumber] = useState(batch.batch_number ?? '')
@@ -536,7 +540,12 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
         onClose={() => setDeleting(false)}
         onConfirm={async () => {
           setDeleting(false)
-          if (await run(() => flows.write((a) => a.delete(prodPath('batches', batch.id)), `${batch.label} deleted.`))) onClose()
+          if (await run(() => flows.write((a) => a.delete(prodPath('batches', batch.id)), `${batch.label} deleted.`))) {
+            // D66 Stop 0 (D63 carry-in, 6302): its page, from Back or Forward, says "This batch was deleted".
+            markDeleted(['batch', batch.id])
+            dropWhenLeft(qc, ['batch', batch.id])
+            onClose()
+          }
         }}
         title="Delete planned batch"
         message={`Delete ${batch.label} and all its planned steps? Other planned batches may renumber.`}

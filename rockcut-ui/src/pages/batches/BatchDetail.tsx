@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { afterBackCloses } from '../../hooks/useBackCloses';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Paper,
@@ -93,9 +94,11 @@ export default function BatchDetail() {
   const [logDialogOpen, setLogDialogOpen] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<BatchLogEntry | undefined>();
 
-  // D55 lead decisions 6 (gap 10): a batch that doesn't exist says so.
-  if (!batch && httpStatus(error) === 404) {
-    return <ItemNotFound what="Batch" backTo="/batches" backLabel="Back to Batches" testId="batch-not-found" />;
+  // D55 lead decisions 6 (gap 10): a batch that doesn't exist says so. D66 Stop 0 (D63
+  // carry-in, 6302): one deleted here or on the Gantt says "This batch was deleted" from
+  // Back or Forward, never the cached batch (a 404 wins over it).
+  if (httpStatus(error) === 404) {
+    return <ItemNotFound what="Batch" backTo="/batches" backLabel="Back to Batches" testId="batch-not-found" rowKey={['batch', Number(id)]} />;
   }
 
   if (!batch && error) {
@@ -112,7 +115,10 @@ export default function BatchDetail() {
   const handleDelete = async () => {
     try {
       await deleteMutation.mutateAsync(batch.id);
-      navigate('/batches');
+      // D66 Stop 0 (6302): the confirm closes and its phone Back entry comes off before
+      // the list opens, so Forward after Back goes to the list, not the deleted page.
+      setDeleteOpen(false);
+      afterBackCloses(() => navigate('/batches'));
     } catch (err) {
       setDeleteError(parseApiError(err));
     }

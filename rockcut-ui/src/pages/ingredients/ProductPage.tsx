@@ -1,4 +1,5 @@
 import { Fragment, useState, type ReactNode } from 'react'
+import { afterBackCloses } from '../../hooks/useBackCloses'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom'
 import {
   Alert,
@@ -103,7 +104,7 @@ export default function ProductPage() {
   const batchLabel = new Map(batches.map((b) => [b.id, b.label]))
 
   if (!product && httpStatus(error) === 404) {
-    return <ItemNotFound what="Product" backTo={libraryHref()} backLabel="Back to Ingredients" testId="product-not-found" />
+    return <ItemNotFound what="Product" backTo={libraryHref()} backLabel="Back to Ingredients" testId="product-not-found" rowKey={['ingredient_product', productId]} />
   }
   if (!product && error) return <Alert severity="error">{parseApiError(error)}</Alert>
   if (!product) return <CircularProgress />
@@ -158,7 +159,9 @@ export default function ProductPage() {
   const handleDelete = async () => {
     try {
       await remove.mutateAsync(product.id)
-      navigate(libraryHref())
+      // D66 Stop 0 (6302): the confirm's phone Back entry off first.
+      setOpen(null)
+      afterBackCloses(() => navigate(libraryHref()))
     } catch (err) {
       setOpen(null)
       setDeleteError(parseApiError(err))
