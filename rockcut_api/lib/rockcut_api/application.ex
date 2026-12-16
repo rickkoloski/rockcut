@@ -10,6 +10,8 @@ defmodule RockcutApi.Application do
     children = [
       RockcutApiWeb.Telemetry,
       RockcutApi.Repo,
+      # D66 Stop 0 (3856): query times and SQLite health, logged; off in :test.
+      RockcutApi.Repo.Health,
       {Ecto.Migrator,
        repos: Application.fetch_env!(:rockcut_api, :ecto_repos), skip: skip_migrations?()},
       {DNSCluster, query: Application.get_env(:rockcut_api, :dns_cluster_query) || :ignore},
