@@ -68,6 +68,13 @@ non-deterministic test.
 | 2026-12-16 | local | same | 4 | `ingredients`: d64-stop3, d64-local-qa, d64-scenarios, d64, d64-stop2, d67-planned-need, lots | 42 | 1 | 0 | 0 | 1.9 | 1 | 0 | d64 :298 `ECONNRESET` on a GET: the dev API reloaded as I edited `param_ids.ex`. d64 7 of 7 on the rerun. |
 | 2026-12-16 | local | same | 4 | `production`: d48-batch-changes, d48-fix-cycle-2, d48-split-select, d49-task-list, flags-cips, batches, steps; `brewery-board`: task-board-linked | 65 | 1 | 0 | 0 | 2.8 | 1 | 0 | The rest of `Made.checkOff`'s callers. d48-batch-changes :211 (drag auto-scroll in a short window) failed once, then 16 of 16 at `--repeat-each=2`. Possibly the Unassigned lane: 13 Brewing turn-spec batches with no tank sit there (below). |
 | 2026-12-16 | ExUnit | `4158f4b` | — | `d66_brew_day_test`, `param_ids_test` | 34 | 0 | 0 | 0 | — | 0 | — | The route check with a UUID client id. |
+| 2026-12-16 | ExUnit | LEAD 2 work tree | — | full `mix test` (alone) | 3,417 | 224 | 0 | 0 (1 excluded) | 4.0 | 15 | — | LEAD 2: every batch with no turn started is asked, so every older test that checks off a brew day got 422 `needs_no_record_approval`. Each now sends `"no_brew_record" => true` (two passes over the calls). |
+| 2026-12-16 | ExUnit | LEAD 2 + LEAD 4 work tree | — | full `mix test` (alone) | 3,635 | 13 | 0 | 0 (1 excluded) | 10.0 | 10 | — | 12 check-offs the first pass missed (lambdas, an `attrs` variable, the board's task route) and the Authz boundary scan on Undo start's two event/entry reads (marked data invariants). Slow: Playwright ran beside it on the dev DB. |
+| 2026-12-16 | ExUnit | same + fixes | — | the 9 files above; then full `mix test` (alone) | 214; 3,648 | 3; 0 | 0 | 0 (1 excluded) | 9.5 | 0 | — | The last 3 built `attrs` in a variable; fixed, 80 of 80. Full run clean: 3,648 (6 Undo start tests, 1 parity test). |
+| 2026-12-16 | local | `4158f4b` + LEAD 4 (work tree) | 4 | `production`: d66-brew-turn (first run with Undo start) | 5 | 1 | 0 | 0 | 0.4 | 0 | 0 | The new Undo start test expected an empty batch number; a planned batch reads its P-number again. Expectation fixed. |
+| 2026-12-16 | local | same | 4 | `production`: d66-brew-turn, two runs | 6, 6 | 0, 0 | 0 | 0 | 0.4, 0.4 | 0 | 0 | Cleanup un-checks, undoes each start as `breweryMgr` and deletes each batch; nothing left (dev DB checked read only: 0 turn-spec batches). |
+| 2026-12-16 | local | same | 4 | `production` (all 271) | 268 | 3 | 0 | 0 | 11.2 | 0 | 0 | d48-fix-cycle-4 :29: a bar drag overlapped another worker's batch in the same tank; 6 of 6 alone. gantt :46 and :64: "58° change late" where the seed's Set temp is due today: the dev seed is a day old (not D66; fails alone too). LEAD: a reseed. |
+| 2026-12-16 | local | same | 4 | `brewery-board`, `brewery-solo` (`tasks/`, `brewery/`) and `ingredients`: d64-stop3, d63-stop-0, d64-local-qa, d64-scenarios | 282 | 3 | 0 | 0 | 10.9 | 0 | 0 | The other check-off users. d64-scenarios :231 (`page.goto` aborted) and :182, and brewery-solo unfinished-and-future :55 (a task another worker deleted: the solo project ran beside the others). All 13 pass alone at 1 worker. |
 
 ---
 
@@ -288,7 +295,8 @@ the first Playwright runs: `d5dbeaf` (the `/api` prefix; Start's refused number)
    brewing, the batch goes Fermenting. With no turn started it's 422 `needs_no_record_approval` ("No brew
    record for this batch. Check off anyway?") unless `no_brew_record: true`, which stores who and when; the
    screen shows "No brew record". Mark not done clears it, and a batch with started turns goes back to
-   Brewing ("… is brewing again."). Only batches with turn rows (a recipe) are asked: see LEAD question 1.
+   Brewing ("… is brewing again."). Every batch with no turn started is asked, recipe or not (Matt, LEAD
+   2; spec §6.1, L4); a split's part never is. Older tests send the approval, as `Made.checkOff` does.
 4. **Planned need (A4):** a checked line stops counting ("checked off on brew day"); a finished turn's
    lines all stop; a No brew record batch counts no brew-day lines ("not counted (No brew record)"). Salts
    stop when every part with an amount is checked, so need runs slightly high during the brew (lead: OK,
@@ -340,11 +348,10 @@ the first Playwright runs: `d5dbeaf` (the `/api` prefix; Start's refused number)
     grain and hop spill, Change, Un-check, Finish anyway, History), double tap on a 1.5 s network = one
     check, 360 px phone, the brewhouse device (Start code, held code, "Not Ana?", Hand over), 30 idle
     minutes by a fast-forwarded clock. Worker-safe: its own products, lots, brands, recipes and batches; it
-    un-checks every check by id. A started batch is Brewing, which the API won't delete, so its
-    `[TEST-TEMP]` brand and batch stay for `mix rockcut.synthetic.setup` (LEAD 4, with Matt); a batch that
-    never started is deleted by id. `impact.ts`: `brew-turn-screen`. Twice green at 4 workers (Runs).
+    un-checks every check by id, undoes each start as `breweryMgr` (LEAD 4) and deletes each batch by id.
+    A sixth test: the holder's Undo start from the menu, then refused once a line is checked. `impact.ts`: `brew-turn-screen`. Twice green at 4 workers (Runs).
     `Made.checkOff` approves No brew record; d67-batch-recipe's brewed parent reads `no_record`.
-16. **Checks:** full `mix test` 3,640 (Stop 1: 3,598), `--warnings-as-errors` clean, `pnpm typecheck`,
+16. **Checks:** full `mix test` 3,648 after LEAD 2 and 4 (Stop 1: 3,598), `--warnings-as-errors` clean, `pnpm typecheck`,
     `vite build`, `pnpm lint` (the 2 known errors), vitest 698, `pnpm e2e --changed --dry-run` (self-check
     clean). After the fixes: `d66_brew_day_test` 29, `param_ids_test`, build, lint and vitest the same.
 
@@ -355,17 +362,30 @@ the copies' salts query (Stop 1's, run only when a batch has its own copy; start
 turns-and-checks query (`turns_done/2`, only while a batch is Brewing). With no batch Brewing and no copy, it
 is 55 as before. Measured read only (`mix run --no-start`, the repo alone, a telemetry count).
 
-**Left on the dev DB:** 13 Brewing `[TEST-TEMP] D66 …` batches from the turn spec's runs (ids 25301–25302 and
-25305–25315), no tank, so in the Gantt's Unassigned lane; nothing checked (the spec un-checks by id). The API
-doesn't delete a Brewing batch; they go with the next `mix rockcut.synthetic.setup`, or by LEAD 4's answer.
-Each run of the spec adds 5.
+**Undo start (Matt, LEAD 4):** `BrewDay.undo_start/4`, POST `…/turns/:number/undo_start`. A started turn
+with nothing recorded (no check-offs; no OG, volume, efficiency, knockout volume or notes; no pitch into the
+batch, purchased or from a brink) goes back to Not started. Its holder or a Brewery manager (`Authz`
+`:undo_start` on the turn; owners above); the brewhouse device with that person's staff code. Undoing the
+batch's last started turn makes it Planned and puts back the number it had before the start (the start's
+event now records `numbered`, `previous_number`, `copy_made` and `row_made`), so it can be deleted; the copy
+the start made goes unless another started turn brews that version; a recipe-less batch's turn row made by
+the start is removed. Refusals: "Turn 1 has lines checked off, so its start can't be undone. Un-check them
+first.", "… has readings …", "Yeast was pitched into this batch …". History on the turn ("Undid the start")
+and the batch. The turn screen's ⋮ offers Undo start while nothing is checked, after a confirm. ExUnit: 6
+in `d66_brew_day_test` (35 now), 1 parity test (14), the device route matrix.
+
+**Left on the dev DB:** nothing. The 13 Brewing `[TEST-TEMP] D66 …` batches (ids 25301, 25302 and
+25305–25315) were each checked first (brand `[TEST-TEMP] D66 …`, no check on any turn), then their starts
+undone as `breweryMgr` and the batches deleted by exact id through a one-off spec, not committed. A read-only
+check after: 0 turn-spec batches; the Unassigned lane holds 4 batches (was 17).
 
 **Notes for Stop 3:**
 - The readings (mash, kettle fill, boil, flame out, knockout, OG, knockout volume) go in the placeholders
   (`turn-section-*`); `finish_turn` already reads `actual_og` and `knockout_volume_bbl` for its list.
 - The targets bar is a placeholder (`turn-targets`); IBU needs the checks' weighted alpha
   (`weightedAlpha` in `lib/brewDay.ts` does it for one line).
-- Pitch is a placeholder; Add line on a recipe-less turn isn't built (LEAD question 4).
+- Pitch is a placeholder; Add line on a recipe-less turn isn't built.
+- **Line moves** (moving a line to another section or turn): Stop 3 (Matt, LEAD 5).
 - The old `/api/brew_turns` routes and `BrewTurnDialog` remain (Stop 5).
 
 ---
