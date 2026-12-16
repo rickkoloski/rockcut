@@ -67,17 +67,20 @@ export default function BatchDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
+  // D66 Stop 0 (4989): `/batches/new` (any id that isn't a number) is the not-found page, not a blank one.
+  const validId = /^\d+$/.test(id ?? '');
   const { data: batch, isLoading, error } = useApiQuery<Batch>(
     ['batch', Number(id)],
     `/api/batches/${id}`,
     undefined,
-    { retry: retryUnless404 },
+    { retry: retryUnless404, enabled: validId },
   );
 
   const { data: logEntries = [] } = useApiQuery<BatchLogEntry[]>(
     ['batch_log_entries', { batch_id: id }],
     '/api/batch_log_entries',
     { batch_id: id! },
+    { enabled: validId },
   );
 
   const deleteMutation = useApiDelete(
@@ -97,7 +100,7 @@ export default function BatchDetail() {
   // D55 lead decisions 6 (gap 10): a batch that doesn't exist says so. D66 Stop 0 (D63
   // carry-in, 6302): one deleted here or on the Gantt says "This batch was deleted" from
   // Back or Forward, never the cached batch (a 404 wins over it).
-  if (httpStatus(error) === 404) {
+  if (!validId || httpStatus(error) === 404) {
     return <ItemNotFound what="Batch" backTo="/batches" backLabel="Back to Batches" testId="batch-not-found" rowKey={['batch', Number(id)]} />;
   }
 
