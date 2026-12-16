@@ -383,7 +383,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     # D66 Stop 1: a batch's own recipe and its turns' recipes, view only.
     {:get, "/api/production/batches/:id/recipe"},
     # D67 Stop 5: Move the batch's date (§6.2 item 4).
-    {:get, "/api/production/batches/:id/cover_day"}
+    {:get, "/api/production/batches/:id/cover_day"},
+    # D66 Stop 2: a batch's turn screen.
+    {:get, "/api/production/batches/:id/turns/:number"}
   ]
 
   # D68 Stop 0b (Matt): the Ingredient Library, view only, for the brewhouse
@@ -482,7 +484,16 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/recipe_versions/:id/move_batches"},
     # D67 Stop 5, L13: Use a substitute (and Remove).
     {:post, "/api/production/batches/:id/substitutions"},
-    {:delete, "/api/production/batches/:id/substitutions/:line_id"}
+    {:delete, "/api/production/batches/:id/substitutions/:line_id"},
+    # D66 Stop 2: a turn's writes (start, check off, finish, hand over, the
+    # turn screen's Change, a correction and an un-check).
+    {:post, "/api/production/batches/:id/turns/:number/start"},
+    {:post, "/api/production/batches/:id/turns/:number/checks"},
+    {:post, "/api/production/batches/:id/turns/:number/finish"},
+    {:post, "/api/production/batches/:id/turns/:number/hand_over"},
+    {:patch, "/api/production/batches/:id/turns/:number/lines/:line_id"},
+    {:patch, "/api/production/turn_checks/:id"},
+    {:delete, "/api/production/turn_checks/:id"}
   ]
 
   defp app_routes do
@@ -604,7 +615,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     } do
       results =
         for {verb, path} <- @brewery_device_ok do
-          conn = call_device(token, verb, String.replace(path, ":id", "#{template.id}"))
+          path = path |> String.replace(":id", "#{template.id}") |> String.replace(":number", "1")
+          conn = call_device(token, verb, path)
           {verb, path, conn.status, conn.resp_body}
         end
 
@@ -825,7 +837,7 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
 
     for {verb, path} <- @brewery_device_ok do
       id = if path =~ "/batches/", do: batch.id, else: template.id
-      path = String.replace(path, ":id", "#{id}")
+      path = path |> String.replace(":id", "#{id}") |> String.replace(":number", "1")
       assert call(p["brewer1"], verb, path).status in 200..299, "#{verb} #{path}"
       assert call(p["bartender1"], verb, path).status == 403, "#{verb} #{path}"
     end

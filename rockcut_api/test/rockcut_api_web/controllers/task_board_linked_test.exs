@@ -90,7 +90,9 @@ defmodule RockcutApiWeb.TaskBoardLinkedTest do
                "retest_on" => nil,
                "retest_done" => false,
                # D64: a Yeast harvest step's check-off.
-               "yeast_outcome" => nil
+               "yeast_outcome" => nil,
+               # D66 §5.1: a Brew day's turns; FDH has none.
+               "brew_turns" => []
              }
 
       assert Enum.find(cards, &(&1["id"] == own.id))["production"] == nil

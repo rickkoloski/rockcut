@@ -466,6 +466,16 @@ defmodule RockcutApiWeb.Router do
     # D66 Stop 1: a batch's own recipe and its turns' recipes (read only on
     # the brewhouse device).
     get "/batches/:id/recipe", BatchRecipeController, :show
+    # D66 Stop 2: a batch's turn screen (the brewhouse device works it with
+    # a staff code: `Authz` `{:brew_turn, _}`).
+    get "/batches/:id/turns/:number", BrewDayController, :show
+    post "/batches/:id/turns/:number/start", BrewDayController, :start
+    post "/batches/:id/turns/:number/checks", BrewDayController, :check
+    post "/batches/:id/turns/:number/finish", BrewDayController, :finish
+    post "/batches/:id/turns/:number/hand_over", BrewDayController, :hand_over
+    patch "/batches/:id/turns/:number/lines/:line_id", BrewDayController, :change_line
+    patch "/turn_checks/:id", BrewDayController, :correct
+    delete "/turn_checks/:id", BrewDayController, :uncheck
     # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
     post "/batches/:id/substitutions", ProductionScheduleController, :use_substitute
     delete "/batches/:id/substitutions/:line_id", ProductionScheduleController, :remove_substitute

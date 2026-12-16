@@ -1,0 +1,121 @@
+defmodule RockcutApi.AuthzParity.BrewTurnTest do
+  @moduledoc """
+  D31 parity for D66 §11 (Stop 2): `Authz` `{:brew_turn, _}`. Any Brewery
+  member, of any role, or an owner sees a turn, starts it, checks a line off,
+  corrects and un-checks it (L6: not only who checked it), finishes it, hands
+  it over, Changes a line from the turn screen and approves "No brew record";
+  everyone else is 403. The brewhouse device does each with a staff code
+  (`Authz.Device`); another device gets the `:brewery` plug's 403
+  (`device_route_matrix_test`).
+  """
+  use RockcutApiWeb.ConnCase, async: false
+
+  import RockcutApi.PersonaFixtures
+  import RockcutApi.ProductionFixtures, except: [reload: 1]
+
+  alias RockcutApi.{AccountsFixtures, Authz, IngredientFixtures, RecipeFixtures, Recipes, Repo}
+  alias RockcutApi.Production.BrewTurnCheck
+
+  @actions [
+    :read,
+    :start,
+    :check,
+    :uncheck,
+    :correct,
+    :finish,
+    :hand_over,
+    :change_line,
+    :no_record
+  ]
+
+  setup do
+    p = personas()
+    c = IngredientFixtures.grain_catalog!()
+    IngredientFixtures.stocked_lot!(c.product, ~D[2026-01-05], "5000", "G-1")
+    brand = brand!("[TEST] Parity turns")
+    recipe = RecipeFixtures.recipe!(brand)
+    v = RecipeFixtures.version!(recipe)
+
+    RecipeFixtures.line!(v, %{
+      section: "grist",
+      product_id: c.product.id,
+      amount: 55,
+      unit: "lb",
+      use: "mash"
+    })
+
+    {:ok, v} = Recipes.publish(v.id, "minor", p["owner"])
+    %{p: p, v: v, brand: brand}
+  end
+
+  defp batch!(ctx) do
+    plan!(ctx.brand, ale_template!(), RockcutApi.Tasks.today(), %{
+      "recipe_version_id" => ctx.v.id,
+      "turns" => "1",
+      "volume_bbl" => "14"
+    })
+  end
+
+  @members ~w(owner owner2 breweryMgr brewer1 floater splitRole)
+  @others ~w(barMgr dualMgr bartender1 office1 sales1 noDept)
+
+  for {who, code} <- Enum.map(@members, &{&1, 200}) ++ Enum.map(@others, &{&1, 403}) do
+    test "#{who} opens, starts, checks, corrects, un-checks, hands over, finishes a turn → #{code}",
+         ctx do
+      user = ctx.p[unquote(who)]
+      batch = batch!(ctx)
+      base = "/api/production/batches/#{batch.id}/turns/1"
+      assert status(user, :get, base) == unquote(code)
+      assert status(user, :post, base <> "/start", %{}) == unquote(code)
+
+      if unquote(code) == 403 do
+        # A turn someone else started, so every later write has a row to refuse.
+        call(ctx.p["brewer1"], :post, base <> "/start", %{}) |> json_response(200)
+      end
+
+      body = call(ctx.p["brewer1"], :get, base) |> json_response(200)
+      line = hd(body["data"]["lines"])["id"]
+
+      assert status(user, :patch, base <> "/lines/#{line}", %{scope: "turn", amount_text: "50"}) ==
+               unquote(code)
+
+      assert status(user, :post, base <> "/checks", %{line_id: line, amount: "10"}) ==
+               unquote(code)
+
+      if unquote(code) == 403 do
+        call(ctx.p["brewer1"], :post, base <> "/checks", %{line_id: line, amount: "10"})
+        |> json_response(200)
+      end
+
+      check = Repo.one!(BrewTurnCheck)
+
+      assert status(user, :patch, "/api/production/turn_checks/#{check.id}", %{amount: "9"}) ==
+               unquote(code)
+
+      assert status(user, :delete, "/api/production/turn_checks/#{check.id}", %{}) ==
+               unquote(code)
+
+      assert status(user, :post, base <> "/hand_over", %{}) == unquote(code)
+      assert status(user, :post, base <> "/finish", %{}) == unquote(code)
+
+      for action <- @actions,
+          do: assert(Authz.can?(user, action, {:brew_turn, batch}) == (unquote(code) == 200))
+    end
+  end
+
+  test "the brewhouse device may, with a code; a Taproom tablet may not", ctx do
+    brewhouse = AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
+    token = AccountsFixtures.device_token_fixture(brewhouse, "Brewhouse Tab")
+    {taproom, tap_token} = taproom_device()
+    batch = batch!(ctx)
+    base = "/api/production/batches/#{batch.id}/turns/1"
+
+    assert call_device(token, :get, base).status == 200
+    assert call_device(tap_token, :get, base).status == 403
+
+    for action <- @actions do
+      assert Authz.can?(brewhouse, action, {:brew_turn, batch})
+      refute Authz.can?(taproom, action, {:brew_turn, batch})
+    end
+  end
+end

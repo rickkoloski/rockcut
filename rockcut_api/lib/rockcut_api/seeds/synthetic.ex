@@ -1730,6 +1730,20 @@ defmodule RockcutApi.Seeds.Synthetic do
       from(e in RockcutApi.Yeast.Entry, where: e.batch_id in subquery(batches)),
       set: [batch_id: nil]
     )
+
+    # D66: a brewed turn's check-offs (their movements keep the stock and lose
+    # the check), so the copy lines they name can go with the batch.
+    Repo.delete_all(
+      from(c in RockcutApi.Production.BrewTurnCheck,
+        where:
+          c.brew_turn_id in subquery(
+            from(t in RockcutApi.Brewing.BrewTurn,
+              where: t.batch_id in subquery(batches),
+              select: t.id
+            )
+          )
+      )
+    )
   end
 
   # {ingredient, lab, supplier, code, form, pack, price, lot quantity}

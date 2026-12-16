@@ -30,7 +30,11 @@ defmodule RockcutApi.Authz.Device do
     * if it's the brewhouse device, read recipes, versions and the Brew Log
       (D68 §9), view only, and the brand categories (as the settings);
     * if it's the brewhouse device, read a batch's own recipe and its turns'
-      recipes (D66 Stop 1), view only.
+      recipes (D66 Stop 1), view only;
+    * if it's the brewhouse device, open a batch's turns and work them (D66
+      Stop 2): start, check off, un-check, correct, finish, hand over, the
+      turn screen's Change and "No brew record", each write with a staff
+      code.
 
   When roles become data (RBAC roadmap Phases 2–6), this list becomes the
   system role for device accounts; `authz_device_test.exs` pins it.
@@ -123,6 +127,24 @@ defmodule RockcutApi.Authz.Device do
   # turns' picks; `:write`, `:pick_turn_recipe` and `:make_draft` fall through
   # to the catch-all (Stop 2: the turn screen's Change with a staff code).
   def can?(%User{} = device, :read, :batch_recipe), do: home_key(device) == "brewery"
+
+  # D66 §11 (Stop 2): the brewhouse device opens a batch's turns and works
+  # them: start, check off, un-check, correct, finish, hand over, the turn
+  # screen's Change and "No brew record", each write with a person's staff
+  # code (`StaffCodeActing`). Any other device: the catch-all.
+  def can?(%User{} = device, action, {:brew_turn, _})
+      when action in [
+             :read,
+             :start,
+             :check,
+             :uncheck,
+             :correct,
+             :finish,
+             :hand_over,
+             :change_line,
+             :no_record
+           ],
+      do: home_key(device) == "brewery"
 
   def can?(_device, _action, _resource), do: false
 

@@ -456,7 +456,9 @@ defmodule RockcutApiWeb.JSONHelpers do
       # Mark not done is refused while the retest is done (`retest_done`).
       retest_done: retest_done(t.production_step),
       # D64 §4.8: a Yeast harvest step's check-off (`harvested` / `dumped`).
-      yeast_outcome: step_yeast_outcome(t.production_step)
+      yeast_outcome: step_yeast_outcome(t.production_step),
+      # D66 §5.1: a Brew day's turns ("Brew turn 1" …), [] for any other step.
+      brew_turns: RockcutApi.Production.BrewDay.step_turns(t.production_step, batch)
     }
   end
 

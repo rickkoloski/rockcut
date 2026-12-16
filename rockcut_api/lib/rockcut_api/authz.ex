@@ -529,6 +529,28 @@ defmodule RockcutApi.Authz do
       when action in [:read, :write, :pick_turn_recipe, :make_draft],
       do: member_of?(user, "brewery")
 
+  # D66 §11 (Stop 2): a batch's turns. See a turn; start it, check its lines
+  # off, un-check and correct them (L6: any member, not only who checked),
+  # finish it, hand the screen over, Change a line from the turn screen
+  # (`:change_line`) and approve "No brew record" on the brew-day step. Any
+  # Brewery member, of any role; owners pass above. The brewhouse device does
+  # each with a staff code (`Authz.Device`; `StaffCodeActing` decides for the
+  # code's person with the same action). The batch's own rules (packaged,
+  # a split's part) are `Production.BrewDay`'s.
+  def can?(%User{} = user, action, {:brew_turn, _})
+      when action in [
+             :read,
+             :start,
+             :check,
+             :uncheck,
+             :correct,
+             :finish,
+             :hand_over,
+             :change_line,
+             :no_record
+           ],
+      do: member_of?(user, "brewery")
+
   # D64 yeast settings (spec §6.5, A7, A13): the Strain Type list (and, from
   # Stop 2, the brinks). Any Brewery member reads it; owners (above) and
   # Brewery managers change it. No device (`Authz.Device` denies by default).

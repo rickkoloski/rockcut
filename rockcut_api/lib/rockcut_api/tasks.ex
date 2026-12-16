@@ -200,7 +200,7 @@ defmodule RockcutApi.Tasks do
           :assignees,
           :completed_by,
           :created_by,
-          production_step: [:batch, :retest]
+          production_step: [:batch, :retest, :step_type]
         ]
     )
   end
@@ -373,7 +373,13 @@ defmodule RockcutApi.Tasks do
     do:
       task
       |> Repo.preload(
-        [:assignee, :assignees, :completed_by, :created_by, production_step: [:batch, :retest]],
+        [
+          :assignee,
+          :assignees,
+          :completed_by,
+          :created_by,
+          production_step: [:batch, :retest, :step_type]
+        ],
         force: true
       )
       |> RockcutApi.Production.TaskLink.describe()

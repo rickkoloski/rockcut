@@ -1,0 +1,538 @@
+defmodule RockcutApiWeb.BrewDayController do
+  @moduledoc """
+  D66 Stop 2 (spec §5.1–5.3, §5.8, §6, §11): a batch's turn screen
+  (`Production.BrewDay`).
+
+  `GET /api/production/batches/:id/turns/:number`: the turn (status, brew
+  date, holder, recipe), its lines in Brew Log groups with their checks, the
+  water salts by part, the lots each line can draw from, the History and,
+  after a day's last turn, the brew-day step to check off.
+
+  Writes (Brewery members and owners; the brewhouse device with a person's
+  staff code, decided for that person with the same action,
+  `Authz` `{:brew_turn, batch}`):
+
+    * `POST …/turns/:number/start` `{recipe_version_id, brew_date,
+      batch_number, lock_version, preview}`;
+    * `POST …/turns/:number/checks` `{line_id | salt_id + salt_part, amount |
+      sacks + loose, lots, salt_timing, client_id}`;
+    * `PATCH /api/production/turn_checks/:id` `{amount | sacks + loose, lots,
+      salt_timing, lock_version}` (a correction) and `DELETE` (un-check,
+      `lock_version` in the body);
+    * `POST …/turns/:number/finish` `{lock_version, preview}`;
+    * `POST …/turns/:number/hand_over` `{lock_version}`;
+    * `PATCH …/turns/:number/lines/:line_id` `{scope: turn | remaining,
+      amount_text, preferred_lot_id, product_id, use, minutes, of}` (the turn
+      screen's Change, `BatchCopy.change_line/4`).
+
+  Each write answers with the screen (`show`'s body), plus `check`,
+  `switched` and `repeat` for a check, `check_off` for a finish. A line
+  someone else checked, or a check changed since, is 409 `stale_check` with
+  the sentence; a turn changed since is 409 `stale_turn`.
+  """
+  use RockcutApiWeb, :controller
+
+  import Ecto.Query
+
+  alias RockcutApi.{Authz, Repo}
+  alias RockcutApi.Brewing.{Batch, BrewTurn, IngredientLot}
+  alias RockcutApi.Ingredients.{Inventory, Products}
+  alias RockcutApi.Production.{BatchCopy, BatchRecipe, Batches, BrewDay, BrewTurnCheck, BrewTurns}
+  alias RockcutApi.Recipes.Version
+  alias RockcutApi.Scheduling.Recurrence
+  alias RockcutApiWeb.{ProductionErrors, StaffCodeActing}
+
+  action_fallback RockcutApiWeb.FallbackController
+
+  def show(conn, %{"id" => id, "number" => number}) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- fetch_turn(batch, number) do
+      json(conn, screen(batch, turn, conn.assigns.current_user))
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  def start(conn, %{"id" => id, "number" => number} = params) do
+    preview? = params["preview"] in [true, "true"]
+
+    with :ok <- allow(conn, :start),
+         {:ok, actor} <- actor(conn, :start, preview?),
+         {:ok, batch} <- fetch(id) do
+      case BrewDay.start_turn(batch, number, params, actor) do
+        {:ok, %{} = preview} when preview? ->
+          json(conn, %{data: %{preview: preview}})
+
+        {:ok, {turn, renumbered}} ->
+          reply(conn, batch, turn, actor, %{renumbered: renumbered})
+
+        other ->
+          other
+      end
+    end
+    |> errors(conn)
+  end
+
+  def check(conn, %{"id" => id, "number" => number} = params) do
+    with :ok <- allow(conn, :check),
+         {:ok, actor} <- actor(conn, :check),
+         {:ok, batch} <- fetch(id),
+         {:ok, result} <- BrewDay.check(batch, number, params, actor) do
+      turn = Repo.get!(BrewTurn, result.check.brew_turn_id)
+
+      reply(conn, batch, turn, actor, %{
+        check: check_json(result.check, nil),
+        switched: Enum.map(result.switched, &%{&1 | amount: fmt(&1.amount)}),
+        repeat: result.repeat
+      })
+    end
+    |> errors(conn)
+  end
+
+  def correct(conn, %{"id" => check_id} = params) do
+    with :ok <- allow(conn, :correct),
+         {:ok, actor} <- actor(conn, :correct),
+         {:ok, batch, turn} <- check_turn(check_id),
+         {:ok, result} <- BrewDay.correct(check_id, params, actor) do
+      reply(conn, batch, turn, actor, %{
+        check: check_json(result.check, nil),
+        switched: Enum.map(result.switched, &%{&1 | amount: fmt(&1.amount)})
+      })
+    end
+    |> errors(conn)
+  end
+
+  def uncheck(conn, %{"id" => check_id} = params) do
+    with :ok <- allow(conn, :uncheck),
+         {:ok, actor} <- actor(conn, :uncheck),
+         {:ok, batch, turn} <- check_turn(check_id),
+         {:ok, _} <- BrewDay.uncheck(check_id, params, actor) do
+      reply(conn, batch, turn, actor, %{})
+    end
+    |> errors(conn)
+  end
+
+  def finish(conn, %{"id" => id, "number" => number} = params) do
+    preview? = params["preview"] in [true, "true"]
+
+    with :ok <- allow(conn, :finish),
+         {:ok, actor} <- actor(conn, :finish, preview?),
+         {:ok, batch} <- fetch(id) do
+      case BrewDay.finish_turn(batch, number, params, actor) do
+        {:ok, %{missing_lines: _} = preview} ->
+          json(conn, %{data: %{preview: preview}})
+
+        {:ok, %{turn: turn, check_off: check_off}} ->
+          reply(conn, batch, turn, actor, %{check_off: check_off})
+
+        other ->
+          other
+      end
+    end
+    |> errors(conn)
+  end
+
+  def hand_over(conn, %{"id" => id, "number" => number} = params) do
+    with :ok <- allow(conn, :hand_over),
+         {:ok, actor} <- actor(conn, :hand_over),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- BrewDay.hand_over(batch, number, params, actor) do
+      reply(conn, batch, turn, actor, %{})
+    end
+    |> errors(conn)
+  end
+
+  @change_keys ~w(amount_text preferred_lot_id product_id ingredient_id form use minutes skipped)
+
+  def change_line(conn, %{"id" => id, "number" => number, "line_id" => line_id} = params) do
+    with :ok <- allow(conn, :change_line),
+         {:ok, actor} <- actor(conn, :change_line),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- fetch_turn(batch, number),
+         :ok <- not_checked(turn, line_id, params["of"]),
+         {:ok, _} <-
+           BatchCopy.change_line(batch, line_id, Map.take(params, @change_keys),
+             scope: scope(params["scope"]),
+             turn: turn.turn_number,
+             actor: actor,
+             of: params["of"]
+           ) do
+      if BrewTurn.started?(turn) do
+        BrewDay.event!(turn, "changed", actor, %{
+          line_id: line_id,
+          scope: params["scope"] || "turn",
+          changes: Map.take(params, @change_keys)
+        })
+      end
+
+      reply(conn, batch, Repo.get!(BrewTurn, turn.id), actor, %{})
+    end
+    |> errors(conn)
+  end
+
+  ## The screen
+
+  defp screen(%Batch{} = batch, %BrewTurn{} = turn, viewer) do
+    batch = Repo.get!(Batch, batch.id) |> Repo.preload(:brand)
+
+    turn =
+      if(turn.id, do: Repo.get!(BrewTurn, turn.id), else: turn)
+      |> Repo.preload([:holder, :started_by, :finished_by])
+
+    {read, lines, salts} = BrewDay.turn_lines(batch, turn)
+    pnums = Batches.p_numbers()
+    lots = item_lots(lines, salts)
+    continued = continued(batch, turn, lots)
+    version = read.version_id && Repo.get(Version, read.version_id)
+
+    %{
+      data: %{
+        batch: %{
+          id: batch.id,
+          label: Batches.label(batch, pnums),
+          number: Batches.number_label(batch, pnums),
+          brand: batch.brand && batch.brand.name,
+          status: batch.status,
+          turns: batch.turns,
+          packaged: batch.status in ["completed", "dumped"],
+          no_brew_record: BrewDay.no_record?(batch.id),
+          lock_version: batch.lock_version
+        },
+        turn: %{
+          id: turn.id,
+          number: turn.turn_number,
+          of: batch.turns,
+          day: BrewDay.turn_day(batch, turn.turn_number),
+          status: turn.status,
+          brew_date: turn.brew_date,
+          started_at: turn.started_at,
+          started_by: person(turn.started_by),
+          finished_at: turn.finished_at,
+          finished_by: person(turn.finished_by),
+          holder: person(turn.holder),
+          lock_version: turn.lock_version,
+          recipe_version_id: read.version_id,
+          recipe_label: version && BatchRecipe.label(version),
+          own_recipe: read.source == :copy,
+          fixed: BrewTurns.fixed?(turn),
+          actual_og: turn.actual_og,
+          knockout_volume_bbl: turn.knockout_volume_bbl
+        },
+        editable: batch.status not in ["completed", "dumped"],
+        lines: Enum.map(lines, &line_json(&1, lots, continued)),
+        salts: Enum.map(salts, &salt_json/1),
+        lots: lots |> Map.new(fn {key, ls} -> {item_key(key), Enum.map(ls, &lot_json/1)} end),
+        check_off: if(turn.status == "finished", do: BrewDay.check_off(batch, turn)),
+        history: if(turn.id, do: Enum.map(BrewDay.events(turn.id), &event_json/1), else: []),
+        viewer: %{id: viewer.id, device: Authz.device?(viewer)}
+      }
+    }
+  end
+
+  defp reply(conn, batch, turn, actor, extra) do
+    body = screen(batch, turn, conn.assigns.current_user)
+    body = %{body | data: Map.merge(body.data, extra)}
+
+    body =
+      if actor.on_device_id, do: Map.put(body, :recorded_as, actor.name), else: body
+
+    json(conn, body)
+  end
+
+  defp line_json(l, lots, continued) do
+    item_lots = Map.get(lots, l.item, [])
+
+    expected =
+      cond do
+        l.check -> nil
+        true -> expected_lot(l, item_lots, continued)
+      end
+
+    %{
+      key: if(l.batch_line_id, do: "line:#{l.batch_line_id}", else: "vline:#{l.id}"),
+      id: l.batch_line_id,
+      version_line_id: if(is_nil(l.batch_line_id), do: l.id),
+      group: l.group,
+      section: l.section,
+      use: l.use,
+      minutes: l.minutes,
+      day: l.day,
+      name: BrewDay.line_name(l),
+      item: l.item && item_key(l.item),
+      product_id: l.product_id,
+      ingredient_id: l.ingredient_id,
+      form: l.form,
+      unit: l.unit,
+      planned: l.planned,
+      line_amount: l.amount,
+      line_unit: l.unit && Map.get(l, :unit),
+      amount_text: l.amount_text,
+      skipped: l.skipped,
+      added_on_brew_day: l.added_on_brew_day,
+      overridden: Map.get(l, :overridden, []),
+      preferred_lot_id: l.preferred_lot_id,
+      expected_lot_id: expected && expected.id,
+      pack_size: pack_size(l, item_lots, expected),
+      pack_name: pack_name(item_lots, expected),
+      bittering: l.bittering,
+      check: l.check && check_json(l.check, l)
+    }
+  end
+
+  defp salt_json(s) do
+    %{
+      key: "salt:#{s.salt_id}:#{s.salt_part}",
+      salt_id: s.salt_id,
+      salt_part: s.salt_part,
+      name: s.name,
+      item: item_key(s.item),
+      unit: s.unit,
+      planned: s.planned,
+      check: s.check && check_json(s.check, s)
+    }
+  end
+
+  defp check_json(%BrewTurnCheck{} = c, _line) do
+    %{
+      id: c.id,
+      amount: c.amount,
+      unit: c.unit,
+      source_needed: c.source_needed,
+      salt_timing: c.salt_timing,
+      checked_at: c.checked_at,
+      time: clock(c.checked_at),
+      by: person(c.checked_by),
+      device: c.device && c.device.name,
+      lock_version: c.lock_version,
+      lots:
+        c.movements
+        |> Enum.sort_by(& &1.id)
+        |> Enum.map(fn m ->
+          %{
+            movement_id: m.id,
+            lot_id: m.lot_id,
+            lot_number: BrewDay.lot_label(m.lot),
+            location_id: m.location_id,
+            amount: Decimal.negate(m.quantity)
+          }
+        end)
+    }
+  end
+
+  defp event_json(e) do
+    %{
+      id: e.id,
+      kind: e.kind,
+      payload: e.payload,
+      at: e.at,
+      time: clock(e.at),
+      by: person(e.by),
+      device: e.device && e.device.name
+    }
+  end
+
+  defp lot_json(lot) do
+    %{
+      id: lot.id,
+      lot_number: BrewDay.lot_label(lot),
+      on_hand: lot.on_hand,
+      product_id: lot.product_id,
+      product: lot.product && Products.display_name(lot.product),
+      pack_size: lot.pack_size,
+      pack_name: lot.pack_name,
+      alpha: alpha(lot)
+    }
+  end
+
+  # Each item's lots (in draw order's age order), with on hand and alpha.
+  defp item_lots(lines, salts) do
+    items =
+      (Enum.map(lines, & &1.item) ++ Enum.map(salts, & &1.item))
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+
+    by_item = Map.new(items, &{&1, BrewDay.item_lots(&1)})
+    all = by_item |> Map.values() |> List.flatten() |> Enum.uniq_by(& &1.id)
+
+    loaded =
+      all
+      |> Enum.map(& &1.id)
+      |> then(fn ids ->
+        Repo.all(
+          from(l in IngredientLot,
+            where: l.id in ^ids,
+            preload: [product: [:ingredient, :manufacturer], feature_values: :feature_type]
+          )
+        )
+      end)
+      |> Inventory.put_on_hand()
+      |> Map.new(&{&1.id, &1})
+
+    Map.new(by_item, fn {item, ls} -> {item, Enum.map(ls, &loaded[&1.id])} end)
+  end
+
+  # The lot the previous turn ended on, per item (later turns continue it).
+  defp continued(batch, turn, lots) do
+    Map.new(lots, fn {item, ls} ->
+      {item, BrewDay.continued_lot(batch, turn, Enum.map(ls, & &1.id))}
+    end)
+  end
+
+  # The lot a check would start from (as `BrewDay.check/4` picks it), if it has stock.
+  defp expected_lot(l, item_lots, continued) do
+    stocked = Enum.filter(item_lots, &Decimal.gt?(&1.on_hand || Decimal.new(0), 0))
+    own = if :preferred_lot_id in Map.get(l, :overridden, []), do: l.preferred_lot_id
+
+    [own, Map.get(continued, l.item), l.preferred_lot_id]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.find_value(fn id -> Enum.find(stocked, &(&1.id == id)) end)
+    |> Kernel.||(List.first(stocked))
+  end
+
+  defp pack_size(%{item: {:product, _}} = l, item_lots, expected) do
+    (expected && expected.pack_size) ||
+      Enum.find_value(Enum.reverse(item_lots), & &1.pack_size) ||
+      BrewDay.pack_size(l)
+  end
+
+  defp pack_size(_l, _lots, _expected), do: nil
+
+  defp pack_name(item_lots, expected),
+    do: (expected && expected.pack_name) || Enum.find_value(item_lots, & &1.pack_name)
+
+  defp alpha(%IngredientLot{feature_values: values}) when is_list(values) do
+    Enum.find_value(values, fn v ->
+      v.feature_type && v.feature_type.key == "alpha_acid_pct" && v.value
+    end)
+  end
+
+  defp alpha(_), do: nil
+
+  defp item_key({:product, id}), do: "product:#{id}"
+  defp item_key({:hop, id, form}), do: "hop:#{id}:#{form}"
+  defp item_key({:salt, id}), do: "salt:#{id}"
+
+  defp person(nil), do: nil
+  defp person(%{id: id, name: name}), do: %{id: id, name: name}
+
+  defp clock(nil), do: nil
+
+  defp clock(%DateTime{} = at),
+    do: at |> DateTime.shift_zone!(Recurrence.zone()) |> Calendar.strftime("%H:%M")
+
+  defp fmt(%Decimal{} = d), do: d |> Decimal.normalize() |> Decimal.to_string(:normal)
+  defp fmt(other), do: other
+
+  ## Helpers
+
+  # `{:brew_turn, _}`: the rule is the same for every batch; the batch's own
+  # rules (packaged, a part) are `BrewDay`'s. Asked before the batch is read,
+  # as the schedule's writes ask for the staff code first.
+  defp allow(conn, action) do
+    if Authz.can?(conn.assigns.current_user, action, {:brew_turn, :any}),
+      do: :ok,
+      else: {:error, :forbidden}
+  end
+
+  # The person a write is for (on the device, the staff code's). A preview
+  # writes nothing, so it needs no code.
+  defp actor(conn, _action, true), do: {:ok, conn.assigns.current_user}
+  defp actor(conn, action, false), do: actor(conn, action)
+
+  defp actor(conn, action), do: StaffCodeActing.actor(conn, {:brew_turn, :any}, action)
+
+  defp fetch(id) do
+    case RockcutApi.Ids.parse(to_string(id)) do
+      nil ->
+        {:error, :not_found}
+
+      bid ->
+        case Repo.get(Batch, bid) do
+          %Batch{} = b -> {:ok, b}
+          nil -> {:error, :not_found}
+        end
+    end
+  end
+
+  # L8: a batch with no recipe shows turn 1 before it has a row.
+  defp fetch_turn(batch, number) do
+    case BrewDay.get_turn(batch, number) do
+      %BrewTurn{} = t ->
+        {:ok, t}
+
+      nil ->
+        if batch.turns == nil and batch.recipe_version_id == nil and number in ["1", 1] and
+             is_nil(batch.split_parent_id),
+           do: {:ok, %BrewTurn{batch_id: batch.id, turn_number: 1, status: "not_started"}},
+           else: {:error, :not_found}
+    end
+  end
+
+  defp check_turn(check_id) do
+    with id when is_integer(id) <- RockcutApi.Ids.parse(to_string(check_id)),
+         %BrewTurnCheck{} = c <- Repo.get(BrewTurnCheck, id) do
+      turn = Repo.get!(BrewTurn, c.brew_turn_id)
+      {:ok, Repo.get!(Batch, turn.batch_id), turn}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp not_checked(_turn, _line_id, "version"), do: :ok
+
+  defp not_checked(%BrewTurn{id: nil}, _line_id, _of), do: :ok
+
+  defp not_checked(turn, line_id, _of) do
+    case RockcutApi.Ids.parse(to_string(line_id)) do
+      nil ->
+        :ok
+
+      lid ->
+        if Repo.exists?(
+             from(c in BrewTurnCheck,
+               where: c.brew_turn_id == ^turn.id and c.batch_recipe_line_id == ^lid
+             )
+           ),
+           do:
+             {:error,
+              {:invalid, %{base: ["This line is checked off. Change the check instead."]}}},
+           else: :ok
+    end
+  end
+
+  defp scope("remaining"), do: :remaining
+  defp scope(_), do: :turn
+
+  defp errors(result, conn) do
+    case result do
+      {:error, {:stale_check, check}} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{error: "stale_check", message: stale_check_message(check)})
+
+      {:error, {:stale_turn, _turn}} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          error: "stale_turn",
+          message: "Someone changed this turn since you opened it. It shows what it is now."
+        })
+
+      {:error, {:stale, _batch_id}} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{error: "stale_turn", message: Batches.stale_message()})
+
+      other ->
+        ProductionErrors.handle(other, conn)
+    end
+  end
+
+  defp stale_check_message(nil),
+    do: "That line changed since you opened it. It shows what it is now."
+
+  defp stale_check_message(%BrewTurnCheck{} = c) do
+    who = (c.checked_by && c.checked_by.name) || "Someone"
+    "#{who} checked this line at #{clock(c.checked_at)}. It shows what it is now."
+  end
+end
