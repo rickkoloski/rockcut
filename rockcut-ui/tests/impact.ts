@@ -499,6 +499,33 @@ export const ENTRIES: Entry[] = [
     source: 'D66',
   },
 
+  {
+    id: 'batch-page-and-brew-log',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/{BatchDetail,BatchPageSections,BatchRecipeSection,BatchYeastSection}.tsx`,
+        `${UI}/pages/batches/batchRecipeSummary.ts`,
+        `${UI}/pages/recipes/BrewLogPage.tsx`,
+        `${API}/production/{batch_page,batch_log,turn_brew_log}.ex`,
+        `${API}/read_memo.ex`,
+        `${API}/recipes/brew_log.ex`,
+        `${CTL}/{batch_page,brew_log}_controller.ex`,
+      ],
+    },
+    run: {
+      specs: [
+        `${T}/production/d66-batch-page.spec.ts`,
+        `${T}/production/d66-deleted-batch.spec.ts`,
+        `${T}/production/d66-batch-form.spec.ts`,
+        `${T}/ingredients/{d63-stop-0,d64-local-qa,d64-stop3}.spec.ts`,
+        `${T}/recipes/brew-log.spec.ts`,
+      ],
+    },
+    why: "the batch page is one read (its Summary, Recipe, Turns, Yeast, Log with Add note, and Need), and a version's and a batch turn's Brew Log are one sheet, so a change to either runs the specs that open the batch page or print the Brew Log (Stop 5)",
+    source: 'D66 Stop 5',
+  },
+
   // ── Areas: app code → the specs that exercise it ────────────────────────
   {
     id: 'area-production',
@@ -556,7 +583,7 @@ export const ENTRIES: Entry[] = [
         `${API}/brewing.ex`,
         `${API}/brewing/{brand,brand_category,batch,batch_log_entry,brew_turn,ranges}.ex`,
         `${API}/formulas/**`,
-        `${CTL}/{brand_controller,brand_category_controller,batch_controller,batch_log_entry_controller,brew_turn_controller,formula_controller}.ex`,
+        `${CTL}/{brand_controller,brand_category_controller,batch_controller,formula_controller}.ex`,
         `${UI}/pages/brands/**`,
         `${UI}/pages/batches/**`,
       ],
