@@ -48,6 +48,26 @@ export function useReadyLocationIds(typeKey: string | null | undefined): number[
 }
 
 /**
+ * D66 Stop 0 (6899): what an outgoing movement's default location does, in
+ * words: `Locations.draw_order/5` (the API). One sentence, shared with the
+ * brew-day draw (D66 Stop 2).
+ */
+export const DRAW_ORDER_HELP = 'Takes from locations ready to use first, then the oldest lot, and within a lot the smaller share first.'
+
+/** The locations an outgoing movement draws from, in `draw_order/5`'s order, each once. */
+export function drawLocationIds(lots: Located[], readyIds: number[]): number[] {
+  const pieces: { group: number; rank: number; q: number; at: number; id: number }[] = []
+  lots.forEach((lot, rank) =>
+    (lot.on_hand_by_location ?? []).forEach((r, at) => {
+      const q = Number(r.on_hand)
+      if (q > 0) pieces.push({ group: readyIds.includes(r.location_id) ? 0 : 1, rank, q, at, id: r.location_id })
+    }),
+  )
+  pieces.sort((a, b) => a.group - b.group || a.rank - b.rank || a.q - b.q || a.at - b.at)
+  return [...new Set(pieces.map((p) => p.id))]
+}
+
+/**
  * D67 lead decisions 1 item 7 (the API's `Locations.draw_order/5`): where a
  * draw from `lots` (already in age order, hops in use order) starts. Every
  * piece (lot × location) in a location ready to use goes before any that
@@ -56,16 +76,7 @@ export function useReadyLocationIds(typeKey: string | null | undefined): number[
  * Null with no stock.
  */
 export function firstDrawLocationId(lots: Located[], readyIds: number[]): number | null {
-  let best: { group: number; rank: number; q: number; at: number; id: number } | null = null
-  lots.forEach((lot, rank) =>
-    (lot.on_hand_by_location ?? []).forEach((r, at) => {
-      const q = Number(r.on_hand)
-      if (!(q > 0)) return
-      const c = { group: readyIds.includes(r.location_id) ? 0 : 1, rank, q, at, id: r.location_id }
-      if (!best || c.group < best.group || (c.group === best.group && (c.rank < best.rank || (c.rank === best.rank && (c.q < best.q || (c.q === best.q && c.at < best.at)))))) best = c
-    }),
-  )
-  return best ? (best as { id: number }).id : null
+  return drawLocationIds(lots, readyIds)[0] ?? null
 }
 
 /** Decision 11, L11: grain and hops start in the Warehouse, everything else On-site (the API's rule, by name). */
