@@ -954,6 +954,30 @@ defmodule RockcutApi.Production.D66YeastTest do
       assert {:ok, _} = BrewDay.undo_start(reload(batch), 1, %{}, ctx.user)
     end
 
+    test "turn 2's start undoes with a pitch on turn 1; a pitch outside the turns still blocks",
+         ctx do
+      brink = filled_brink!(ctx, "[TEST] YB-U2", 40, 5)
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      start!(batch, 2, ctx.user)
+      pitch!(batch, 1, %{source: "brink", brink_id: brink.id, lb: "5"}, ctx.user)
+      assert {:ok, _} = BrewDay.undo_start(reload(batch), 2, %{}, ctx.user)
+
+      start!(batch, 2, ctx.user)
+
+      {:ok, _} =
+        Harvests.pitch(
+          brink.id,
+          %{"lb" => "2", "batch_id" => batch.id, "occurred_on" => Date.to_iso8601(ctx.today)},
+          ctx.user
+        )
+
+      assert {:error, {:invalid, %{base: [sentence]}}} =
+               BrewDay.undo_start(reload(batch), 2, %{}, ctx.user)
+
+      assert sentence =~ "Yeast was pitched into this batch"
+    end
+
     test "notes: saved, the same text again is no change, a stale save refused, History kept",
          ctx do
       batch = plan(ctx)

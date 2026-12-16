@@ -1210,13 +1210,30 @@ defmodule RockcutApi.Production.BrewDay do
 
   # A pitch: purchased yeast's `used` movement naming the batch (not a
   # brew-day check's), or a brink's `pitched` entry.
+  # Yeast pitched into the batch outside the turn screen (D64's pitch from a
+  # brink or a lot). A turn's own pitches count only for that turn (Stop 4,
+  # `TurnPitches.any?/1`), so turn 2 can be undone with turn 1's pitch.
   defp pitched?(batch_id) do
+    turn_entries =
+      from(p in RockcutApi.Production.BrewTurnPitch,
+        where: not is_nil(p.yeast_entry_id),
+        select: p.yeast_entry_id
+      )
+
     Repo.exists?(
-      from(m in Movement, where: m.batch_id == ^batch_id and is_nil(m.brew_turn_check_id))
+      from(m in Movement,
+        where:
+          m.batch_id == ^batch_id and is_nil(m.brew_turn_check_id) and
+            is_nil(m.brew_turn_pitch_id)
+      )
     ) or
       Repo.exists?(
-        # authz-boundary: data invariant
-        from(e in RockcutApi.Yeast.Entry, where: e.batch_id == ^batch_id and e.kind == "pitched")
+        from(e in RockcutApi.Yeast.Entry,
+          # authz-boundary: data invariant
+          where:
+            e.batch_id == ^batch_id and e.kind in ["pitched"] and
+              e.id not in subquery(turn_entries)
+        )
       )
   end
 
