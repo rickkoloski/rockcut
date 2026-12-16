@@ -7,15 +7,13 @@ defmodule RockcutApi.Brewing.BrewTurn do
   can change until the turn's first check-off. `status` is `not_started`
   until Stop 2 starts turns.
 
-  The old Brew Turn dialog's `actual_og`, `actual_volume` and
-  `actual_efficiency` stay until Stop 5 removes it; `changeset/2` is that
-  dialog's and casts only its fields and `recipe_version_id` (the old
-  route's tests set it); status, holder and the rest are written by D66's
-  own functions.
+  Stop 5 removed the old Brew Turn dialog, its route and its columns
+  (`actual_og`, `actual_volume`, `actual_efficiency`, `knockout_volume_bbl`):
+  a turn's OG and knockout volume are readings (`brew_turn_readings`). Every
+  field is written by D66's own functions (`Production.BrewTurns`,
+  `Production.BrewDay`).
   """
   use Ecto.Schema
-  import Ecto.Changeset
-  import RockcutApi.Brewing.Ranges
 
   @statuses ~w(not_started in_progress finished)
 
@@ -25,14 +23,7 @@ defmodule RockcutApi.Brewing.BrewTurn do
     field :brew_date, :date
     field :started_at, :utc_datetime
     field :finished_at, :utc_datetime
-    field :knockout_volume_bbl, :decimal
     field :lock_version, :integer, default: 1
-
-    # The old dialog's actuals (Stop 5 removes them).
-    field :actual_og, :decimal
-    field :actual_volume, :decimal
-    field :actual_efficiency, :decimal
-
     field :notes, :string
 
     belongs_to :batch, RockcutApi.Brewing.Batch
@@ -48,27 +39,4 @@ defmodule RockcutApi.Brewing.BrewTurn do
 
   @doc "Whether the turn has started (Stop 2 adds check-offs)."
   def started?(%__MODULE__{status: status}), do: status != "not_started"
-
-  def changeset(brew_turn, attrs) do
-    brew_turn
-    |> cast(attrs, [
-      :batch_id,
-      :recipe_version_id,
-      :turn_number,
-      :brew_date,
-      :actual_og,
-      :actual_volume,
-      :actual_efficiency,
-      :notes
-    ])
-    |> validate_required([:batch_id, :turn_number])
-    |> validate_number(:turn_number, greater_than: 0)
-    |> validate_gravity(:actual_og)
-    |> validate_range(:actual_volume, 0, 10_000)
-    |> validate_range(:actual_efficiency, 0, 100)
-    |> unique_constraint([:batch_id, :turn_number])
-    |> foreign_key_constraint(:batch_id)
-    |> foreign_key_constraint(:recipe_version_id)
-    |> RockcutApi.Changeset.validate_parents([:batch_id, :recipe_version_id])
-  end
 end

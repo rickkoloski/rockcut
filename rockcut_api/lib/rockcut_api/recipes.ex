@@ -289,10 +289,13 @@ defmodule RockcutApi.Recipes do
 
   @doc "A version with its recipe (and brand), lines, steps and salts; nil when missing."
   def get_version(id) do
-    case RockcutApi.Ids.parse(id) && Repo.get(Version, RockcutApi.Ids.parse(id)) do
-      nil -> nil
-      v -> preload_version(v)
-    end
+    # D66 Stop 5: once per batch page (`ReadMemo`; no-op elsewhere).
+    RockcutApi.ReadMemo.fetch({:version, RockcutApi.Ids.parse(id)}, fn ->
+      case RockcutApi.Ids.parse(id) && Repo.get(Version, RockcutApi.Ids.parse(id)) do
+        nil -> nil
+        v -> preload_version(v)
+      end
+    end)
   end
 
   defp preload_version(v) do
@@ -1389,6 +1392,72 @@ defmodule RockcutApi.Recipes do
         end
       end
     end)
+  end
+
+  @doc """
+  D66 Stop 5 (6712.2, D68 §6.5): Scale ingredients in one write. Every line
+  with an amount (not an automatic one, not yeast) and every salt part times
+  `ratio`, each to the places it's stored at (lines 4, salts 3), as the
+  editor's Scale bar did line by line. `attrs`: `ratio` (a number above 0, at
+  most 100) and the draft's `lock_version`. `{:ok, version}`.
+  """
+  def scale(id, attrs, user) do
+    with {:ok, ratio} <- scale_ratio(attrs["ratio"]) do
+      draft_write(id, attrs, user, fn v ->
+        lines =
+          Repo.all(
+            from(l in Line,
+              where:
+                l.version_id == ^v.id and not is_nil(l.amount) and l.auto == false and
+                  l.section != "yeast"
+            )
+          )
+
+        for line <- lines do
+          text = scaled_text(line.amount, ratio, 4)
+
+          line
+          |> line_changeset(%{"amount_text" => text}, v, :update)
+          |> update_or_rollback()
+        end
+
+        for salt <- Repo.all(from(s in Salt, where: s.version_id == ^v.id)) do
+          salt
+          |> Salt.changeset(%{
+            "mash_oz" => scaled_text(salt.mash_oz, ratio, 3),
+            "lauter_oz" => scaled_text(salt.lauter_oz, ratio, 3),
+            "kettle_oz" => scaled_text(salt.kettle_oz, ratio, 3)
+          })
+          |> update_or_rollback()
+        end
+
+        v
+      end)
+    end
+  end
+
+  defp scale_ratio(r) do
+    d =
+      case r do
+        n when is_integer(n) -> Decimal.new(n)
+        n when is_float(n) -> Decimal.from_float(n)
+        s when is_binary(s) -> Decimal.parse(s) |> then(&if(match?({_, ""}, &1), do: elem(&1, 0)))
+        _ -> nil
+      end
+
+    if d && Decimal.gt?(d, 0) && Decimal.lte?(d, 100),
+      do: {:ok, d},
+      else: {:error, {:invalid, %{ratio: ["must be a number above 0 and at most 100"]}}}
+  end
+
+  defp scaled_text(nil, _ratio, _places), do: nil
+
+  defp scaled_text(%Decimal{} = amount, ratio, places) do
+    amount
+    |> Decimal.mult(ratio)
+    |> Decimal.round(places)
+    |> Decimal.normalize()
+    |> Decimal.to_string(:normal)
   end
 
   defp check_salt(%Changeset{valid?: false} = cs), do: cs

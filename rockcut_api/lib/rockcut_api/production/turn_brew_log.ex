@@ -1,0 +1,315 @@
+defmodule RockcutApi.Production.TurnBrewLog do
+  @moduledoc """
+  D66 Stop 5 (spec decision 13, §10; task 6712): the Brew Log of a batch's
+  turn. The same one-page sheet as D68's (`Recipes.BrewLog.build/2`), built
+  from the turn's own lines (`BatchCopy.view/2`: its copy, its values, the
+  lines added on brew day), with what was recorded in the blanks:
+
+    * the header's Batch #, Date and Brewer, and the turn's actual IBU;
+    * grist and hops: the lots drawn (hops with their weighted alpha), the
+      lb used, each hop line's actual IBU and the turn's total;
+    * additions: the amount used;
+    * the brew steps: times (Denver) and readings in their boxes, the
+      kettle fill readings, end-of-boil gravity and post-boil pH at flame
+      out, the knockout volume, and the pitch (strain, brink or lot, lb).
+
+  Nothing recorded, nothing filled: before brewing it is the blank sheet.
+  Two rows are D66's own (end-of-boil gravity / pH, knockout volume) and a
+  "Pitched" row once there's a pitch. Every value is already worded.
+  """
+  alias RockcutApi.Repo
+  alias RockcutApi.Brewing.{Batch, BrewTurn}
+  alias RockcutApi.Planning.NeedInput
+
+  alias RockcutApi.Production.{
+    BatchCopy,
+    BatchRecipe,
+    Batches,
+    BrewDay,
+    TurnCalc,
+    TurnPitches
+  }
+
+  alias RockcutApi.Recipes.{BrewLog, Calc}
+  alias RockcutApi.Scheduling.Recurrence
+
+  @doc """
+  `{:ok, %{sheet, version_id, version_label, recipe_less}}` for turn `turn`
+  of `batch` (`sheet` nil for a turn with no recipe).
+  """
+  def build(%Batch{} = batch, %BrewTurn{} = turn) do
+    case BatchCopy.view(batch, turn: turn.turn_number) do
+      {nil, _} ->
+        %{sheet: nil, version_id: nil, version_label: nil, recipe_less: true}
+
+      {version, _extras} ->
+        sheet = BrewLog.build(version, turn.turn_number)
+
+        sheet =
+          if turn.id && BrewTurn.started?(turn),
+            do: fill(sheet, batch, turn),
+            else: add_rows(sheet, %{})
+
+        %{
+          sheet: sheet,
+          version_id: version.id,
+          version_label: BatchRecipe.label(version),
+          recipe_less: false
+        }
+    end
+  end
+
+  ## Filling in
+
+  defp fill(sheet, batch, turn) do
+    {_read, lines, _salts} = BrewDay.turn_lines(batch, turn)
+    readings = TurnCalc.readings(turn.id)
+    by_id = Map.new(lines, &{&1.id, &1})
+
+    calc =
+      if BrewTurn.started?(turn),
+        do: TurnCalc.build(batch, turn, lines, readings, summary: true),
+        else: %{hops: %{}, targets: nil}
+
+    hops = calc.hops || %{}
+    turn = Repo.preload(turn, [:started_by, :holder])
+    pitches = Enum.filter(TurnPitches.for_batch(batch.id), &(&1.brew_turn_id == turn.id))
+    values = Map.new(readings, fn {k, r} -> {k, value_text(k, r)} end)
+    any_hop? = Enum.any?(lines, &(&1.section == "hop_brew_day" and &1.check))
+
+    sheet
+    |> Map.update!(:header, fn h ->
+      Map.merge(h, %{
+        batch_number: Batches.number_label(batch, Batches.p_numbers()),
+        date: turn.brew_date && Calendar.strftime(turn.brew_date, "%-m/%-d/%Y"),
+        brewer: name(turn.started_by || turn.holder),
+        ibu_actual: if(any_hop? && calc.targets, do: fixed(calc.targets.ibu_turn, 1))
+      })
+    end)
+    |> Map.update!(:grist, fn rows -> Enum.map(rows, &fill_line(&1, by_id, nil)) end)
+    |> Map.update!(:hops, fn rows -> Enum.map(rows, &fill_line(&1, by_id, hops)) end)
+    |> Map.update!(:additions, fn rows -> Enum.map(rows, &fill_addition(&1, by_id)) end)
+    |> Map.put(:kettle_fill, fill_bbls(sheet.kettle_fill, readings))
+    |> Map.put(:kettle_fill_values, kettle_fill_values(sheet.kettle_fill, readings, values))
+    |> Map.put(:turn_notes, turn.notes)
+    |> Map.put(:recorded, true)
+    |> add_rows(values)
+    |> Map.update!(:steps, fn steps ->
+      steps
+      |> Enum.map(&fill_step(&1, values, by_id))
+      |> add_pitch(pitches)
+    end)
+  end
+
+  # A grist or hop row: the lots drawn and the lb used, a hop's actual IBU.
+  defp fill_line(%{line_id: id} = row, by_id, hops) do
+    case by_id[id] do
+      %{check: %{} = check} = line ->
+        used = used(check, line)
+        alpha = if hops, do: get_in(hops, [id, :alpha])
+
+        lot_text =
+          [lot_numbers(check), alpha && "#{fixed(alpha, 1)}% AA"]
+          |> Enum.reject(&(&1 in [nil, ""]))
+          |> Enum.join(" · ")
+
+        recorded =
+          %{
+            lot: lot_text,
+            lb: used && fixed(Decimal.to_float(used), 1),
+            source_needed:
+              Decimal.gt?(check.source_needed || Decimal.new(0), 0) &&
+                fixed(Decimal.to_float(check.source_needed), 1)
+          }
+          |> then(fn r ->
+            if hops, do: Map.put(r, :ibu, fixed(get_in(hops, [id, :ibu]), 1)), else: r
+          end)
+
+        Map.put(row, :recorded, recorded)
+
+      _ ->
+        Map.put(row, :recorded, nil)
+    end
+  end
+
+  defp fill_line(row, _by_id, _hops), do: Map.put(row, :recorded, nil)
+
+  defp fill_addition(%{line_id: id} = row, by_id) do
+    case by_id[id] do
+      %{check: %{} = check} = line ->
+        used = used(check, line)
+        Map.put(row, :recorded, %{amount: used && plain(Decimal.to_float(used), 4)})
+
+      _ ->
+        Map.put(row, :recorded, nil)
+    end
+  end
+
+  defp fill_addition(row, _by_id), do: Map.put(row, :recorded, nil)
+
+  # A steps row: each key's recorded value; an addition's row the amount used.
+  defp fill_step(%{keys: keys} = row, values, _by_id) when is_list(keys),
+    do: Map.put(row, :values, Enum.map(keys, &values[&1]))
+
+  defp fill_step(%{line_id: id} = row, _values, by_id) do
+    case by_id[id] do
+      %{check: %{} = check} = line ->
+        used = used(check, line)
+        unit = if line.section in ["hop_brew_day", "sugar"], do: "lb", else: line.unit
+
+        Map.put(row, :values, [used && "✓ #{plain(Decimal.to_float(used), 4)} #{unit}"])
+
+      _ ->
+        Map.put(row, :values, [nil])
+    end
+  end
+
+  defp fill_step(row, _values, _by_id), do: Map.put(row, :values, [nil])
+
+  # The check's amount in the line's unit (hops and sugar in lb).
+  defp used(check, line) do
+    unit = if line.section in ["hop_brew_day", "sugar"], do: "lb", else: line.unit
+    NeedInput.convert(check.amount, check.unit, unit) || check.amount
+  end
+
+  defp lot_numbers(check) do
+    check.movements
+    |> Enum.map(&(&1.lot && &1.lot.lot_number))
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+    |> Enum.join(", ")
+  end
+
+  ## D66's rows
+
+  # End-of-boil gravity / pH after the flame-out kettle volume, and the
+  # knockout volume after knockout end (blank or filled).
+  defp add_rows(sheet, values) do
+    Map.update!(sheet, :steps, fn steps ->
+      Enum.flat_map(steps, fn
+        %{keys: ["kettle_volume"]} = row ->
+          [
+            row,
+            step_row(
+              ["flame_out_gravity", "post_boil_ph"],
+              "End-of-boil gravity / pH",
+              true,
+              values
+            )
+          ]
+
+        %{keys: ["knockout_end"]} = row ->
+          [row, step_row(["knockout_volume"], "Knockout vol", false, values)]
+
+        row ->
+          [row]
+      end)
+    end)
+  end
+
+  defp step_row(keys, label, split, values) do
+    row = %{kind: "reading", label: label, target: nil, split: split, keys: keys}
+    if values == %{}, do: row, else: Map.put(row, :values, Enum.map(keys, &values[&1]))
+  end
+
+  defp add_pitch(steps, []), do: steps
+
+  defp add_pitch(steps, pitches) do
+    text = pitches |> Enum.map(&pitch_text/1) |> Enum.join("; ")
+
+    row = %{
+      kind: "reading",
+      label: "Pitched",
+      target: nil,
+      split: false,
+      keys: nil,
+      values: [text]
+    }
+
+    case Enum.find_index(steps, &(&1[:keys] == ["pitch"])) do
+      nil -> steps ++ [row]
+      i -> List.insert_at(steps, i + 1, row)
+    end
+  end
+
+  defp pitch_text(p) do
+    j = TurnPitches.pitch_json(p)
+
+    amount =
+      cond do
+        j.lb -> "#{plain(Decimal.to_float(j.lb), 1)} lb"
+        j.quantity -> "#{j.quantity} #{j.unit || "each"}"
+        true -> nil
+      end
+
+    from =
+      case j.source do
+        "brink" -> j.brink
+        "lot" -> j.lot_number && "lot #{j.lot_number}"
+        _ -> "Yeast source needed"
+      end
+
+    [amount, j.strain, from] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")
+  end
+
+  ## Kettle fill (L11)
+
+  defp fill_bbls(bbls, readings) do
+    recorded =
+      for key <- Map.keys(readings),
+          [_, n] <- [Regex.run(~r/\Afill_(\d+)_/, key) || [nil, nil]],
+          n,
+          do: String.to_integer(n)
+
+    preboil =
+      case readings["preboil_volume"] do
+        %{value: %Decimal{} = v} -> BrewLog.kettle_fill_bbls(Decimal.to_float(v))
+        _ -> []
+      end
+
+    (bbls ++ recorded ++ preboil) |> Enum.uniq() |> Enum.sort()
+  end
+
+  defp kettle_fill_values(bbls, readings, values) do
+    for b <- fill_bbls(bbls, readings), into: %{} do
+      {to_string(b),
+       Enum.map(
+         ~w(grant_ph grant_gravity kettle_ph kettle_gravity),
+         &values["fill_#{b}_#{&1}"]
+       )}
+    end
+  end
+
+  ## Values as the sheet prints them
+
+  defp value_text(key, reading) do
+    case BrewLog.reading_spec(key) do
+      {:ok, %{kind: :time}} ->
+        reading.at &&
+          reading.at |> DateTime.shift_zone!(Recurrence.zone()) |> Calendar.strftime("%H:%M")
+
+      {:ok, %{kind: kind}} ->
+        reading.value && number_text(kind, Decimal.to_float(reading.value), key)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp number_text(:gravity, sg, "fill_" <> _), do: fixed(Calc.plato(sg), 1)
+  defp number_text(:gravity, sg, _key), do: "#{fixed(Calc.plato(sg), 1)} °P"
+  defp number_text(:temp, v, _key), do: "#{plain(v, 1)} °F"
+  defp number_text(:ph, v, _key), do: fixed(v, 2)
+  defp number_text(:volume, v, _key), do: "#{fixed(v, 2)} bbl"
+
+  defp name(%{name: n}), do: n
+  defp name(_), do: nil
+
+  defp fixed(nil, _), do: nil
+  defp fixed(n, places), do: :erlang.float_to_binary(n * 1.0, decimals: places)
+
+  defp plain(n, places) do
+    t = :erlang.float_to_binary(Float.round(n * 1.0, places), decimals: places)
+    if t =~ ".", do: t |> String.trim_trailing("0") |> String.trim_trailing("."), else: t
+  end
+end

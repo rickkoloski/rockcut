@@ -39,6 +39,26 @@ defmodule RockcutApi.Production.TurnCalc do
   def readings(nil), do: %{}
 
   def readings(turn_id) do
+    RockcutApi.ReadMemo.fetch({:readings, turn_id}, fn -> read_readings(turn_id) end)
+  end
+
+  @doc "Several turns' readings at once (`%{turn_id => %{key => reading}}`)."
+  def readings_of([]), do: %{}
+
+  def readings_of(turn_ids) do
+    found =
+      Repo.all(
+        from(r in BrewTurnReading,
+          where: r.brew_turn_id in ^turn_ids,
+          preload: [:entered_by, :device]
+        )
+      )
+      |> Enum.group_by(& &1.brew_turn_id)
+
+    Map.new(turn_ids, fn id -> {id, Map.new(Map.get(found, id, []), &{&1.key, &1})} end)
+  end
+
+  defp read_readings(turn_id) do
     Repo.all(
       from(r in BrewTurnReading,
         where: r.brew_turn_id == ^turn_id,
@@ -146,9 +166,11 @@ defmodule RockcutApi.Production.TurnCalc do
         Map.new(hops, fn {id, h} ->
           {id, Map.take(h, [:ibu, :alpha, :per_lb, :planned_ibu, :checked])}
         end),
-      swap: swap(hops, lines, target_ibu, input, turn, others, opts),
-      sugar: sugar(ledger, r, c.gravity.og),
-      bittering_default: bittering_default(view.id, lines, lots, input),
+      # D66 Stop 5: the batch page's summary (`summary: true`) needs none of the prompts.
+      swap: unless(opts[:summary], do: swap(hops, lines, target_ibu, input, turn, others, opts)),
+      sugar: unless(opts[:summary], do: sugar(ledger, r, c.gravity.og)),
+      bittering_default:
+        unless(opts[:summary], do: bittering_default(view.id, lines, lots, input)),
       batch: %{ibu_average: batch_avg, turns: others}
     }
   end
@@ -160,14 +182,29 @@ defmodule RockcutApi.Production.TurnCalc do
     ids =
       for l <- lines, c = l.check, m <- c.movements, uniq: true, do: m.lot_id
 
-    if ids == [] do
-      %{}
-    else
-      Repo.all(
-        from(l in IngredientLot, where: l.id in ^ids, preload: [feature_values: :feature_type])
-      )
-      |> Map.new(&{&1.id, &1})
+    pool = RockcutApi.ReadMemo.get(:drawn_lots)
+
+    cond do
+      ids == [] ->
+        %{}
+
+      # D66 Stop 5: the batch page reads every turn's drawn lots at once.
+      is_map(pool) and Enum.all?(ids, &Map.has_key?(pool, &1)) ->
+        Map.take(pool, ids)
+
+      true ->
+        lots_by_id(ids)
     end
+  end
+
+  @doc "Lots by id with their features (the drawn lots' read)."
+  def lots_by_id([]), do: %{}
+
+  def lots_by_id(ids) do
+    Repo.all(
+      from(l in IngredientLot, where: l.id in ^ids, preload: [feature_values: :feature_type])
+    )
+    |> Map.new(&{&1.id, &1})
   end
 
   # A Calc input line as brewed: checked → the amount recorded (in the

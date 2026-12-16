@@ -99,12 +99,15 @@ defmodule RockcutApi.Production.BatchCopy do
   def turn_version(%Batch{} = batch, nil), do: batch.recipe_version_id
 
   def turn_version(%Batch{} = batch, n) do
-    Repo.one(
-      from(t in BrewTurn,
-        where: t.batch_id == ^batch.id and t.turn_number == ^n,
-        select: t.recipe_version_id
+    # D66 Stop 5: the batch page reads the turns' picks once (`ReadMemo`).
+    RockcutApi.ReadMemo.fetch({:turn_pick, batch.id, n}, fn ->
+      Repo.one(
+        from(t in BrewTurn,
+          where: t.batch_id == ^batch.id and t.turn_number == ^n,
+          select: t.recipe_version_id
+        )
       )
-    ) || batch.recipe_version_id
+    end) || batch.recipe_version_id
   end
 
   @doc """
@@ -202,6 +205,12 @@ defmodule RockcutApi.Production.BatchCopy do
   defp load_sets([], _vids, _opts), do: %{}
 
   defp load_sets(batch_ids, vids, opts) do
+    RockcutApi.ReadMemo.fetch({:copy_sets, batch_ids, vids, opts}, fn ->
+      read_sets(batch_ids, vids, opts)
+    end)
+  end
+
+  defp read_sets(batch_ids, vids, opts) do
     picks =
       Repo.all(
         from(t in BrewTurn,
@@ -358,6 +367,10 @@ defmodule RockcutApi.Production.BatchCopy do
 
   @doc "A version's lines as `lines_for_turn/2` gives them (section, position, id order)."
   def version_lines(vid) do
+    RockcutApi.ReadMemo.fetch({:version_lines, vid}, fn -> read_version_lines(vid) end)
+  end
+
+  defp read_version_lines(vid) do
     Repo.all(
       from(l in Line,
         left_join: i in assoc(l, :ingredient),
@@ -413,16 +426,12 @@ defmodule RockcutApi.Production.BatchCopy do
             do: Enum.map(read.lines, &virtual_line(&1, read.version_id)),
             else: version.lines
 
-        lines =
-          Repo.preload(lines, [
-            :ingredient,
-            product: [:manufacturer, feature_values: :feature_type, ingredient: :category]
-          ])
+        lines = preload_view_lines(lines)
 
         salts =
           if copied,
             do:
-              Repo.preload(
+              preload_view_salts(
                 Enum.map(read.salts, fn s ->
                   %Salt{
                     id: s.id,
@@ -432,8 +441,7 @@ defmodule RockcutApi.Production.BatchCopy do
                     lauter_oz: s.lauter_oz,
                     kettle_oz: s.kettle_oz
                   }
-                end),
-                :ingredient
+                end)
               ),
             else: version.salts
 
@@ -473,6 +481,60 @@ defmodule RockcutApi.Production.BatchCopy do
     end
   end
 
+  # D66 Stop 5: the view's lines with their products and ingredients, read
+  # once per batch page for the same products (`ReadMemo`); a plain preload
+  # elsewhere.
+  defp preload_view_lines(lines) do
+    preloads = [
+      :ingredient,
+      product: [:manufacturer, feature_values: :feature_type, ingredient: :category]
+    ]
+
+    if RockcutApi.ReadMemo.on?() do
+      pids = lines |> Enum.map(& &1.product_id) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+      iids = lines |> Enum.map(& &1.ingredient_id) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+      products =
+        RockcutApi.ReadMemo.fetch({:view_products, Enum.sort(pids)}, fn ->
+          Repo.all(from(p in RockcutApi.Ingredients.Product, where: p.id in ^pids))
+          |> Repo.preload(Keyword.fetch!(preloads, :product))
+          |> Map.new(&{&1.id, &1})
+        end)
+
+      ingredients =
+        RockcutApi.ReadMemo.fetch({:view_ingredients, Enum.sort(iids)}, fn ->
+          Repo.all(from(i in RockcutApi.Brewing.Ingredient, where: i.id in ^iids))
+          |> Map.new(&{&1.id, &1})
+        end)
+
+      Enum.map(lines, fn l ->
+        %{
+          l
+          | product: l.product_id && products[l.product_id],
+            ingredient: l.ingredient_id && ingredients[l.ingredient_id]
+        }
+      end)
+    else
+      Repo.preload(lines, preloads)
+    end
+  end
+
+  defp preload_view_salts(salts) do
+    if RockcutApi.ReadMemo.on?() do
+      iids = salts |> Enum.map(& &1.ingredient_id) |> Enum.uniq() |> Enum.sort()
+
+      ingredients =
+        RockcutApi.ReadMemo.fetch({:view_ingredients, iids}, fn ->
+          Repo.all(from(i in RockcutApi.Brewing.Ingredient, where: i.id in ^iids))
+          |> Map.new(&{&1.id, &1})
+        end)
+
+      Enum.map(salts, &%{&1 | ingredient: ingredients[&1.ingredient_id]})
+    else
+      Repo.preload(salts, :ingredient)
+    end
+  end
+
   # A copy line as a recipe line for Calc and the editor (skipped: 0).
   defp virtual_line(l, vid) do
     fields = Map.take(l, @line_fields)
@@ -492,8 +554,10 @@ defmodule RockcutApi.Production.BatchCopy do
     if ids == [],
       do: %{},
       else:
-        Repo.all(from(l in Line, where: l.id in ^ids, select: {l.id, l.amount}))
-        |> Map.new()
+        RockcutApi.ReadMemo.fetch({:planned_amounts, Enum.sort(ids)}, fn ->
+          Repo.all(from(l in Line, where: l.id in ^ids, select: {l.id, l.amount}))
+          |> Map.new()
+        end)
   end
 
   ## Making a copy
@@ -833,6 +897,201 @@ defmodule RockcutApi.Production.BatchCopy do
     end)
   end
 
+  ## Mash steps (Stop 5; Stop 1 lead answer 4)
+
+  @doc """
+  Add a mash step (infusion rest, mash step, vorlauf, lauter) at the end of
+  the batch's own mash, as `Recipes.create_step/3` does for a version: the
+  same checks, the settings' minutes by type. The first change makes the
+  copy. `{:ok, batch}`.
+  """
+  def add_step(%Batch{} = batch, attrs, opts \\ []) do
+    write(batch, opts, fn batch ->
+      vid = own_version!(batch)
+      ensure_copy!(batch, vid)
+      attrs = stringify(attrs)
+      type = attrs["type"]
+
+      unless type in Step.mash_types(),
+        do: Repo.rollback({:invalid, %{type: [kept_or_bad(type)]}})
+
+      position =
+        (Repo.one(
+           from(s in BatchRecipeStep,
+             where:
+               s.batch_id == ^batch.id and s.recipe_version_id == ^vid and
+                 s.type in ^Step.mash_types(),
+             select: max(s.position)
+           )
+         ) || -1) + 1
+
+      attrs =
+        if Map.has_key?(attrs, "minutes"),
+          do: attrs,
+          else: Map.put(attrs, "minutes", default_minutes(type))
+
+      fields = step_fields!(%Step{version_id: vid}, attrs)
+      now = DateTime.utc_now(:second)
+
+      Repo.insert!(
+        struct(
+          BatchRecipeStep,
+          Map.merge(fields, %{
+            batch_id: batch.id,
+            recipe_version_id: vid,
+            position: position,
+            inserted_at: now,
+            updated_at: now
+          })
+        )
+      )
+
+      history!(batch, opts, "Mash step added: #{step_word(type)}")
+      batch
+    end)
+  end
+
+  @doc "Change a mash step of the batch's own mash (`of: \"version\"`: by the recipe's step id)."
+  def change_step(%Batch{} = batch, step_ref, attrs, opts \\ []) do
+    write(batch, opts, fn batch ->
+      step = resolve_step!(batch, step_ref, opts)
+      attrs = stringify(attrs) |> Map.drop(["position", "version_id", "batch_id"])
+
+      if Map.has_key?(attrs, "type") and attrs["type"] not in Step.mash_types(),
+        do: Repo.rollback({:invalid, %{type: [kept_or_bad(attrs["type"])]}})
+
+      fields =
+        step_fields!(
+          %Step{
+            version_id: step.recipe_version_id,
+            type: step.type,
+            temp_f: step.temp_f,
+            minutes: step.minutes,
+            note: step.note
+          },
+          attrs
+        )
+
+      step
+      |> Ecto.Changeset.change(fields)
+      |> Repo.update!()
+
+      history!(batch, opts, "Mash step changed: #{step_word(fields[:type] || step.type)}")
+      batch
+    end)
+  end
+
+  @doc "Remove a mash step from the batch's own mash."
+  def remove_step(%Batch{} = batch, step_ref, opts \\ []) do
+    write(batch, opts, fn batch ->
+      step = resolve_step!(batch, step_ref, opts)
+      Repo.delete!(step)
+      history!(batch, opts, "Mash step removed: #{step_word(step.type)}")
+      batch
+    end)
+  end
+
+  @doc "The batch's own mash steps in a new order (`ids`: every mash step, each once)."
+  def order_steps(%Batch{} = batch, attrs, opts \\ []) do
+    write(batch, opts, fn batch ->
+      vid = own_version!(batch)
+      ensure_copy!(batch, vid)
+      ids = stringify(attrs)["ids"]
+      unless is_list(ids), do: Repo.rollback({:invalid, %{ids: ["must be a list"]}})
+
+      mash =
+        Repo.all(
+          from(s in BatchRecipeStep,
+            where:
+              s.batch_id == ^batch.id and s.recipe_version_id == ^vid and
+                s.type in ^Step.mash_types()
+          )
+        )
+
+      # The recipe's step ids (`of: "version"`) name their copies.
+      by_ref =
+        if opts[:of] == "version",
+          do: Map.new(mash, &{&1.source_step_id, &1}),
+          else: Map.new(mash, &{&1.id, &1})
+
+      ordered = Enum.map(ids, &by_ref[RockcutApi.Ids.parse(to_string(&1))])
+
+      if Enum.any?(ordered, &is_nil/1) or length(Enum.uniq(ordered)) != length(mash),
+        do: invalid!("List every mash step once.")
+
+      for {step, i} <- Enum.with_index(ordered) do
+        step |> Ecto.Changeset.change(position: i) |> Repo.update!()
+      end
+
+      history!(batch, opts, "Mash steps reordered")
+      batch
+    end)
+  end
+
+  defp own_version!(batch),
+    do: batch.recipe_version_id || invalid!("This batch has no recipe yet. Pick one first.")
+
+  # The copy step `ref` names (making the copy first for `of: "version"`).
+  defp resolve_step!(batch, ref, opts) do
+    vid = own_version!(batch)
+    ensure_copy!(batch, vid)
+    id = RockcutApi.Ids.parse(to_string(ref)) || Repo.rollback(:not_found)
+
+    query =
+      if opts[:of] == "version",
+        do:
+          from(s in BatchRecipeStep,
+            where:
+              s.batch_id == ^batch.id and s.recipe_version_id == ^vid and s.source_step_id == ^id
+          ),
+        else:
+          from(s in BatchRecipeStep,
+            where: s.batch_id == ^batch.id and s.recipe_version_id == ^vid and s.id == ^id
+          )
+
+    case Repo.one(query) do
+      nil ->
+        Repo.rollback(:not_found)
+
+      %{type: t} = s ->
+        if t in Step.mash_types(),
+          do: s,
+          else: Repo.rollback({:invalid, %{type: [kept_or_bad(t)]}})
+    end
+  end
+
+  # The recipe step's own checks (ranges, places, the note's length).
+  defp step_fields!(%Step{} = base, attrs) do
+    cs = Step.changeset(base, Map.drop(attrs, ["version_id", "position"]))
+
+    case Ecto.Changeset.apply_action(cs, :update) do
+      {:ok, s} -> Map.take(s, [:type, :temp_f, :minutes, :note])
+      {:error, cs} -> Repo.rollback(cs)
+    end
+  end
+
+  defp kept_or_bad(type) when type in ["boil", "whirlpool", "hop_stand"],
+    do: "Boil, whirlpool and hop stand follow the recipe's values"
+
+  defp kept_or_bad(_), do: "must be infusion_rest, mash_step, vorlauf or lauter"
+
+  defp default_minutes(type) do
+    s = RockcutApi.BrewerySettings.get()
+
+    case type do
+      "infusion_rest" -> s.mash_rest_min
+      "vorlauf" -> s.vorlauf_min
+      "lauter" -> s.lauter_min
+      _ -> nil
+    end
+  end
+
+  defp step_word("infusion_rest"), do: "Rest"
+  defp step_word("mash_step"), do: "Mash step"
+  defp step_word("vorlauf"), do: "Vorlauf"
+  defp step_word("lauter"), do: "Lauter"
+  defp step_word(other), do: to_string(other)
+
   @doc "The batch's own set's salts (`attrs[\"salts\"]`, as `Recipes.put_salts/3` takes them)."
   def put_salts(%Batch{} = batch, attrs, opts \\ []) do
     write(batch, opts, fn batch ->
@@ -1011,11 +1270,18 @@ defmodule RockcutApi.Production.BatchCopy do
     String.slice("From #{label} turn #{n}", 0, 60)
   end
 
-  defp scale_factor(%Version{target_yield_bbl: target}, %BrewTurn{
-         knockout_volume_bbl: %Decimal{} = ko
-       })
-       when not is_nil(target) do
-    if Decimal.gt?(ko, 0), do: Decimal.div(target, ko), else: Decimal.new(1)
+  # Stop 5: the turn's knockout volume is its reading (the old column is gone).
+  defp scale_factor(%Version{target_yield_bbl: target}, %BrewTurn{id: turn_id})
+       when not is_nil(target) and not is_nil(turn_id) do
+    ko =
+      Repo.one(
+        from(r in RockcutApi.Production.BrewTurnReading,
+          where: r.brew_turn_id == ^turn_id and r.key == "knockout_volume",
+          select: r.value
+        )
+      )
+
+    if ko && Decimal.gt?(ko, 0), do: Decimal.div(target, ko), else: Decimal.new(1)
   end
 
   defp scale_factor(_version, _turn), do: Decimal.new(1)

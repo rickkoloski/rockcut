@@ -145,6 +145,28 @@ defmodule RockcutApi.Production.BrewDay do
   def checks(nil), do: []
 
   def checks(turn_id) do
+    # D66 Stop 5: the batch page reads every turn's checks at once (`checks_of/1`).
+    RockcutApi.ReadMemo.fetch({:checks, turn_id}, fn -> read_checks(turn_id) end)
+  end
+
+  @doc "The checks of several turns at once (`%{turn_id => [check]}`), as `checks/1` reads them."
+  def checks_of([]), do: %{}
+
+  def checks_of(turn_ids) do
+    found =
+      Repo.all(
+        from(c in BrewTurnCheck,
+          where: c.brew_turn_id in ^turn_ids,
+          order_by: c.id,
+          preload: [:checked_by, :device, movements: [lot: :product]]
+        )
+      )
+      |> Enum.group_by(& &1.brew_turn_id)
+
+    Map.new(turn_ids, &{&1, Map.get(found, &1, [])})
+  end
+
+  defp read_checks(turn_id) do
     Repo.all(
       from(c in BrewTurnCheck,
         where: c.brew_turn_id == ^turn_id,
@@ -1844,8 +1866,10 @@ defmodule RockcutApi.Production.BrewDay do
     if ids == [],
       do: %{},
       else:
-        Repo.all(from(p in Product, where: p.id in ^ids, preload: [:ingredient, :manufacturer]))
-        |> Map.new(&{&1.id, &1})
+        RockcutApi.ReadMemo.fetch({:turn_products, Enum.sort(ids)}, fn ->
+          Repo.all(from(p in Product, where: p.id in ^ids, preload: [:ingredient, :manufacturer]))
+          |> Map.new(&{&1.id, &1})
+        end)
   end
 
   # The item a line draws from and its unit (D67 Need's items).
@@ -1864,6 +1888,12 @@ defmodule RockcutApi.Production.BrewDay do
   defp salt_units([]), do: %{}
 
   defp salt_units(ids) do
+    RockcutApi.ReadMemo.fetch({:salt_units, Enum.sort(Enum.uniq(ids))}, fn ->
+      read_salt_units(ids)
+    end)
+  end
+
+  defp read_salt_units(ids) do
     Repo.all(
       from(p in Product,
         where: p.ingredient_id in ^ids,

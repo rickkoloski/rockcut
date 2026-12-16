@@ -1557,7 +1557,6 @@ defmodule RockcutApiWeb.JSONHelpers do
       id: b.id,
       brand_id: b.brand_id,
       brand: maybe_render(b, :brand, &brand/1),
-      brew_turns: maybe_render(b, :brew_turns, &Enum.map(&1, fn t -> brew_turn(t) end)),
       batch_number: b.batch_number,
       # D67 QA gap 8: Edit Batch sends it back.
       lock_version: b.lock_version,
@@ -1583,38 +1582,6 @@ defmodule RockcutApiWeb.JSONHelpers do
       updated_at: b.updated_at
     }
     |> Map.merge(batch_recipe(b))
-  end
-
-  def brew_turn(t) do
-    %{
-      id: t.id,
-      batch_id: t.batch_id,
-      # D68 §4.1: the recipe version brewed (nil until D66).
-      recipe_version_id: t.recipe_version_id,
-      turn_number: t.turn_number,
-      brew_date: t.brew_date,
-      actual_og: t.actual_og,
-      actual_volume: t.actual_volume,
-      actual_efficiency: t.actual_efficiency,
-      notes: t.notes,
-      inserted_at: t.inserted_at,
-      updated_at: t.updated_at
-    }
-  end
-
-  def batch_log_entry(e) do
-    %{
-      id: e.id,
-      batch_id: e.batch_id,
-      timestamp: e.timestamp,
-      event_type: e.event_type,
-      gravity: e.gravity,
-      temperature: e.temperature,
-      ph: e.ph,
-      notes: e.notes,
-      inserted_at: e.inserted_at,
-      updated_at: e.updated_at
-    }
   end
 
   # Compact renderers for nested associations

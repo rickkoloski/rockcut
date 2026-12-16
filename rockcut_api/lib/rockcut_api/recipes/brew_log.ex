@@ -129,6 +129,7 @@ defmodule RockcutApi.Recipes.BrewLog do
   defp grist(lines) do
     for {l, input, out} <- lines, l.section == "grist" do
       %{
+        line_id: l.id,
         malt: product_name(l),
         lot: lots(input),
         lb: lb(out.lb, l.amount),
@@ -149,7 +150,13 @@ defmodule RockcutApi.Recipes.BrewLog do
           true -> nil
         end
 
-      %{item: product_name(l), unit: unit_word(l), amount: amount, when: addition_when(l)}
+      %{
+        line_id: l.id,
+        item: product_name(l),
+        unit: unit_word(l),
+        amount: amount,
+        when: addition_when(l)
+      }
     end
   end
 
@@ -174,6 +181,7 @@ defmodule RockcutApi.Recipes.BrewLog do
 
     for {l, input, out} <- first_wort ++ rest do
       %{
+        line_id: l.id,
         lot: hop_lot(input),
         hop: "#{l.ingredient && l.ingredient.name} #{l.form}",
         lb: lb(out.lb, l.amount),
@@ -537,7 +545,7 @@ defmodule RockcutApi.Recipes.BrewLog do
           do: "#{l.ingredient.name} #{l.form}",
           else: product_name(l)
 
-      reading(name, amount, false, nil)
+      name |> reading(amount, false, nil) |> Map.put(:line_id, l.id)
     end
   end
 

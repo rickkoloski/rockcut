@@ -258,9 +258,11 @@ defmodule RockcutApiWeb.ProductionScheduleController do
 
   # %{item => quantity on open orders} over the item's products (L7: shown
   # beside a shortage, never covering it).
-  defp on_order([], _info), do: %{}
+  @doc false
+  # D66 Stop 5: the batch page's Need uses it too (`BatchPageController`).
+  def on_order([], _info), do: %{}
 
-  defp on_order(items, info) do
+  def on_order(items, info) do
     ids = Enum.flat_map(items, &Map.get(info[&1] || %{}, :product_ids, []))
     open = RockcutApi.Ingredients.Reorder.on_order(ids)
 

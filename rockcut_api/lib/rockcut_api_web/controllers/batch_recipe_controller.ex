@@ -72,6 +72,19 @@ defmodule RockcutApiWeb.BatchRecipeController do
   def salts(conn, %{"id" => id} = params),
     do: write(conn, id, :write, &BatchCopy.put_salts(&1, Map.take(params, ["salts"]), &2))
 
+  # D66 Stop 5 (Stop 1 lead answer 4): the batch's own mash steps.
+  def create_step(conn, %{"id" => id} = params),
+    do: write(conn, id, :write, &BatchCopy.add_step(&1, step_attrs(params), &2))
+
+  def update_step(conn, %{"id" => id, "step_id" => step_id} = params),
+    do: write(conn, id, :write, &BatchCopy.change_step(&1, step_id, step_attrs(params), &2))
+
+  def delete_step(conn, %{"id" => id, "step_id" => step_id}),
+    do: write(conn, id, :write, &BatchCopy.remove_step(&1, step_id, &2))
+
+  def order_steps(conn, %{"id" => id} = params),
+    do: write(conn, id, :write, &BatchCopy.order_steps(&1, Map.take(params, ["ids"]), &2))
+
   @doc "`PUT /api/batches/:id/turns/:number/recipe` `{ recipe_version_id (nil: the batch's), lock_version }`."
   def turn_recipe(conn, %{"id" => id, "number" => number} = params) do
     with :ok <- allow(conn, :pick_turn_recipe),
@@ -109,6 +122,8 @@ defmodule RockcutApiWeb.BatchRecipeController do
     pitch_rate preferred_lot_id skipped move_bittering)
 
   defp line_attrs(params), do: Map.take(params, @line_keys)
+
+  defp step_attrs(params), do: Map.take(params, ~w(type temp_f minutes note))
 
   defp scoped(opts, params) do
     opts
@@ -171,7 +186,9 @@ defmodule RockcutApiWeb.BatchRecipeController do
   ## The body
 
   @doc false
-  def body(%Batch{} = batch, with_version?) do
+  # D66 Stop 5: `checked_turn_ids` (the batch page has read every turn's
+  # checks): a turn is fixed when finished or checked, with no query per turn.
+  def body(%Batch{} = batch, with_version?, opts \\ []) do
     batch = Repo.preload(batch, [:brand, :split_parent])
     pnums = if is_nil(batch.batch_number), do: Batches.p_numbers(), else: %{}
     number = Batches.number_label(batch, pnums)
@@ -205,7 +222,7 @@ defmodule RockcutApiWeb.BatchRecipeController do
           label: versions[effective],
           own_pick: not is_nil(t.recipe_version_id),
           copied: effective in copied,
-          fixed: BrewTurns.fixed?(t),
+          fixed: fixed?(t, opts[:checked_turn_ids]),
           lock_version: t.lock_version
         }
       end)
@@ -235,6 +252,9 @@ defmodule RockcutApiWeb.BatchRecipeController do
     }
   end
 
+  defp fixed?(t, nil), do: BrewTurns.fixed?(t)
+  defp fixed?(t, checked), do: t.status == "finished" or MapSet.member?(checked, t.id)
+
   defp version_json(v, extras, batch) do
     json = RecipeJSON.version(v)
 
@@ -260,7 +280,11 @@ defmodule RockcutApiWeb.BatchRecipeController do
         end
       end)
 
-    %{json | lines: lines, lock_version: batch.lock_version}
+    # Stop 5: a copy's steps are the batch's own (their ids are the copy's).
+    steps =
+      Enum.map(json.steps, &Map.put(&1, :batch_step_id, if(extras.copied, do: &1.id)))
+
+    %{json | lines: lines, steps: steps, lock_version: batch.lock_version}
   end
 
   defp labels(ids) do

@@ -295,6 +295,8 @@ defmodule RockcutApiWeb.Router do
     patch "/recipe_versions/:id/steps/:step_id", RecipeVersionController, :update_step
     delete "/recipe_versions/:id/steps/:step_id", RecipeVersionController, :delete_step
     put "/recipe_versions/:id/salts", RecipeVersionController, :salts
+    # D66 Stop 5 (6712.2): Scale ingredients in one write.
+    post "/recipe_versions/:id/scale", RecipeVersionController, :scale
     # D68 §4.5: a category's knockout default (`:brewery_settings` :manage).
     patch "/brand_categories/:id", BrandCategoryController, :update
 
@@ -306,6 +308,11 @@ defmodule RockcutApiWeb.Router do
     delete "/batches/:id/recipe/lines/:line_id", BatchRecipeController, :delete_line
     post "/batches/:id/recipe/lines/:line_id/split", BatchRecipeController, :split_line
     put "/batches/:id/recipe/salts", BatchRecipeController, :salts
+    # D66 Stop 5 (Stop 1 lead answer 4): the batch copy's mash steps.
+    post "/batches/:id/recipe/steps", BatchRecipeController, :create_step
+    put "/batches/:id/recipe/steps/order", BatchRecipeController, :order_steps
+    patch "/batches/:id/recipe/steps/:step_id", BatchRecipeController, :update_step
+    delete "/batches/:id/recipe/steps/:step_id", BatchRecipeController, :delete_step
     post "/batches/:id/recipe/draft", BatchRecipeController, :draft
     # D66 Stop 3 (decision 20): the bittering default's draft, people only.
     post "/batches/:id/turns/:number/bittering_draft", BrewDayController, :bittering_draft
@@ -313,8 +320,9 @@ defmodule RockcutApiWeb.Router do
 
     # Batch tracking
     resources "/batches", BatchController, except: [:new, :edit]
-    resources "/brew_turns", BrewTurnController, except: [:new, :edit]
-    resources "/batch_log_entries", BatchLogEntryController, except: [:new, :edit]
+    # D66 Stop 5: the old Brew Turn and Log Entry routes are gone (§16); a
+    # turn is the turn screen's, the log is the batch page's
+    # (`/api/production/batches/:id/page`, `…/log_entries`).
 
     # Formula execution
     get "/formulas/catalog", FormulaController, :catalog
@@ -465,6 +473,10 @@ defmodule RockcutApiWeb.Router do
     get "/batches/:id/history", ProductionScheduleController, :batch_history
     # D67 §5.3: a batch's Need tab.
     get "/batches/:id/need", ProductionScheduleController, :batch_need
+    # D66 Stop 5: the batch page in one read, and Add note to its log (the
+    # brewhouse device with a staff code; `Authz` `:batch_page`).
+    get "/batches/:id/page", BatchPageController, :show
+    post "/batches/:id/log_entries", BatchPageController, :add_note
     # D66 Stop 1: a batch's own recipe and its turns' recipes (read only on
     # the brewhouse device).
     get "/batches/:id/recipe", BatchRecipeController, :show
@@ -547,7 +559,9 @@ defmodule RockcutApiWeb.Router do
     get "/recipes", RecipeController, :index
     get "/recipes/:id", RecipeController, :show
     get "/recipe_versions/:id", RecipeVersionController, :show
-    get "/recipe_versions/:id/brew_log", RecipeVersionController, :brew_log
+    # D66 Stop 5 (6712.1): the Brew Log in one read, of a version or of a
+    # batch's turn (`?version_id=` or `?batch_id=&turn=`).
+    get "/brew_log", BrewLogController, :show
     # D67 §4.3: Publish → Move batches, a schedule write (the brewhouse
     # device with a staff code, `StaffCodeActing` on `:production`).
     post "/recipe_versions/:id/move_batches", RecipeVersionController, :move_batches

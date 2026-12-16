@@ -9,9 +9,7 @@ defmodule RockcutApi.Brewing do
     Ingredient,
     IngredientLot,
     Brand,
-    Batch,
-    BrewTurn,
-    BatchLogEntry
+    Batch
   }
 
   # D60: a lot's specs are feature values, rendered as a map by feature key;
@@ -402,7 +400,6 @@ defmodule RockcutApi.Brewing do
 
   @batch_preloads [
     :brand,
-    brew_turns: from(t in BrewTurn, order_by: t.turn_number),
     # D67 §4: the recipe it will brew (a part: its parent's).
     recipe_version: :recipe,
     split_parent: [recipe_version: :recipe]
@@ -509,58 +506,6 @@ defmodule RockcutApi.Brewing do
       mode: :immediate
     )
   end
-
-  # ── Brew Turns ─────────────────────────────────────────────────────
-
-  def list_brew_turns(batch_id) do
-    BrewTurn
-    |> where(batch_id: ^batch_id)
-    |> order_by(:turn_number)
-    |> Repo.all()
-  end
-
-  def get_brew_turn!(id) do
-    Repo.get!(BrewTurn, id)
-  end
-
-  def create_brew_turn(attrs) do
-    %BrewTurn{}
-    |> BrewTurn.changeset(attrs)
-    |> Repo.insert()
-  end
-
-  def update_brew_turn(%BrewTurn{} = turn, attrs) do
-    turn
-    |> BrewTurn.changeset(attrs)
-    |> Repo.update()
-  end
-
-  def delete_brew_turn(%BrewTurn{} = turn), do: Repo.delete(turn)
-
-  # ── Batch Log Entries ──────────────────────────────────────────────
-
-  def list_batch_log_entries(batch_id) do
-    BatchLogEntry
-    |> where(batch_id: ^batch_id)
-    |> order_by(:timestamp)
-    |> Repo.all()
-  end
-
-  def get_batch_log_entry!(id), do: Repo.get!(BatchLogEntry, id)
-
-  def create_batch_log_entry(attrs) do
-    %BatchLogEntry{}
-    |> BatchLogEntry.changeset(attrs)
-    |> Repo.insert()
-  end
-
-  def update_batch_log_entry(%BatchLogEntry{} = entry, attrs) do
-    entry
-    |> BatchLogEntry.changeset(attrs)
-    |> Repo.update()
-  end
-
-  def delete_batch_log_entry(%BatchLogEntry{} = entry), do: Repo.delete(entry)
 
   # ── Helpers ────────────────────────────────────────────────────────
 
