@@ -461,6 +461,22 @@ export const ENTRIES: Entry[] = [
     source: 'D66',
   },
 
+  {
+    id: 'brew-turn-screen',
+    kind: 'coupling',
+    when: {
+      paths: [
+        // lib/brewDay.ts and hooks/useTurnHold.ts stay shared (the Gantt imports brewDay.ts too).
+        `${UI}/pages/tasks/TaskMenu.tsx`,
+        `${CTL}/brew_day_controller.ex`,
+        `${API}/planning/**`,
+      ],
+    },
+    run: { specs: [`${T}/production/d66-brew-turn.spec.ts`] },
+    why: "the turn screen (Stop 2): its writes, the board's Brew turn N, and planned need, which stops counting a checked line",
+    source: 'D66',
+  },
+
   // ── Areas: app code → the specs that exercise it ────────────────────────
   {
     id: 'area-production',
