@@ -11,7 +11,7 @@ defmodule RockcutApi.Production.BrewTurns do
   **A recipe per turn** (`set_recipe/5`, decision 5a, L16): a turn may brew
   another version of the batch's recipe, or another recipe (any published
   version of a recipe in use). nil goes back to the batch's. A turn's recipe
-  is fixed from its first check-off (`fixed?/1`; Stop 2 adds check-offs) and
+  is fixed from its first check-off (`fixed?/1`) and
   once it's finished. One `BEGIN IMMEDIATE` write with the batch's
   `lock_version`, a History line, and the batch's version bumped.
   """
@@ -75,11 +75,14 @@ defmodule RockcutApi.Production.BrewTurns do
     do: "Turn #{n} has started, so this batch can't have fewer than #{n} turns."
 
   @doc """
-  Whether a turn's recipe is fixed: once it's finished, or (Stop 2) once it
-  has a check-off.
+  Whether a turn's recipe is fixed: once it's finished, or once it has a
+  check-off (D66 §4.1a, L16).
   """
-  # Stop 2: or the turn has a check-off (`brew_turn_checks`).
   def fixed?(%BrewTurn{status: "finished"}), do: true
+
+  def fixed?(%BrewTurn{id: id}) when is_integer(id),
+    do: Repo.exists?(from(c in RockcutApi.Production.BrewTurnCheck, where: c.brew_turn_id == ^id))
+
   def fixed?(%BrewTurn{}), do: false
 
   @doc """
@@ -126,6 +129,12 @@ defmodule RockcutApi.Production.BrewTurns do
               lock_version: turn.lock_version + 1
             )
             |> Repo.update!()
+
+          # A started turn brews from the batch's copy (L5): copy its new recipe too.
+          effective = new_id || batch.recipe_version_id
+
+          if BrewTurn.started?(turn) and effective,
+            do: RockcutApi.Production.BatchCopy.ensure_copy!(batch, effective)
 
           BatchHistory.add!(batch.id, ["Turn #{turn.turn_number}: #{before} → #{after_}"], actor)
           Batches.bump_versions!([batch.id])
