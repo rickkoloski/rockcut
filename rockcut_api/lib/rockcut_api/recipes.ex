@@ -394,6 +394,57 @@ defmodule RockcutApi.Recipes do
     )
   end
 
+  @doc """
+  D66 decision 20: a new draft of version `id` (as `new_draft/3`) with its
+  bittering hop at `lb` (in the line's unit). The source version doesn't
+  change. Refused with a sentence when the version has no bittering hop.
+  """
+  def bittering_draft(id, lb, %User{} = user) do
+    Repo.transaction(
+      fn ->
+        lb =
+          case lb do
+            n when is_number(n) and n >= 0 ->
+              n * 1.0
+
+            t when is_binary(t) ->
+              case Float.parse(String.trim(t)) do
+                {n, ""} when n >= 0 -> n
+                _ -> Repo.rollback({:invalid, %{lb: ["Enter the lb as a number."]}})
+              end
+
+            _ ->
+              Repo.rollback({:invalid, %{lb: ["Enter the lb as a number."]}})
+          end
+
+        draft =
+          case new_draft(id, %{}, user) do
+            {:ok, draft} -> draft
+            {:error, reason} -> Repo.rollback(reason)
+          end
+
+        line =
+          Repo.one(from(l in Line, where: l.version_id == ^draft.id and l.bittering == true)) ||
+            Repo.rollback({:invalid, %{base: ["This recipe has no bittering hop."]}})
+
+        amount =
+          (Calc.convert(lb, "lb", line.unit || "lb") || lb)
+          |> Decimal.from_float()
+          |> Decimal.round(2)
+
+        line
+        |> Changeset.change(
+          amount: amount,
+          amount_text: Decimal.to_string(Decimal.normalize(amount), :normal)
+        )
+        |> Repo.update!()
+
+        draft
+      end,
+      mode: :immediate
+    )
+  end
+
   @doc "The first \"Draft n\" (n from 1) no version of the recipe has (D67: names span published ones)."
   def next_draft_name(recipe_id) do
     names =

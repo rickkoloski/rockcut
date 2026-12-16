@@ -326,6 +326,28 @@ defmodule RockcutApi.Recipes.Calc do
   defp ratio(extract, lb, _fallback) when lb > 0, do: 100 * extract / lb
   defp ratio(_extract, _lb, fallback), do: fallback
 
+  @doc """
+  A line's extract (lb) as §5.2 counts it: grain lb × FGDB × (1 −
+  moisture) × `efficiency_pct`; sugar lb × extract %; fruit lb × Brix ÷ 100;
+  anything else 0. `line` has `section`, `lb` and the line's specs (`kind`,
+  `extract_fgdb`, `moisture_pct`, `extract_pct`, `brix`). D66's
+  `Recipes.Ledger` counts with it.
+  """
+  def extract_lb(%{section: "grist"} = line, efficiency_pct),
+    do: grain_extract(line, %{mash_efficiency_pct: num(efficiency_pct)})
+
+  def extract_lb(%{section: "sugar"} = line, _efficiency_pct) do
+    line
+    |> Map.merge(%{
+      lb: Map.get(line, :lb) && num(line.lb),
+      extract_pct: opt(Map.get(line, :extract_pct)),
+      brix: opt(Map.get(line, :brix))
+    })
+    |> extract()
+  end
+
+  def extract_lb(_line, _efficiency_pct), do: 0.0
+
   # §5.2: lb × FGDB × (1 − moisture) × mash efficiency.
   defp grain_extract(%{section: "grist", lb: lb} = l, v) when is_number(lb) do
     lb * (l.extract_fgdb || 0) / 100 * (1 - (l.moisture_pct || 0) / 100) *
@@ -427,6 +449,26 @@ defmodule RockcutApi.Recipes.Calc do
   def hop_line_ibu(line, grav, vol, settings, version, brand, hop_stand?) do
     timeline = timeline(version, brand, settings, hop_stand?)
     hop_ibu(line, line.lb, grav, vol, settings, version, timeline)
+  end
+
+  @doc """
+  D66 §5.6: one brew-day hop line's IBUs (`rc_2026`, `tinseth`,
+  `modified_tinseth`) for a line given as Calc's input takes it (`use`,
+  `minutes`, `alpha_pct`, `form`, `amount`, `unit`), with `input`'s
+  settings, version and brand (as `calculate/1` takes them) and its
+  `gravity` and `volumes` (as `calculate/1` gives them). The turn screen's
+  IBU at a check's lots.
+  """
+  def line_ibu(input, line, grav, vol) do
+    s = settings(input.settings)
+    v = version(input.version)
+    b = brand(input.brand)
+
+    hop_stand? =
+      Enum.any?(input.lines, &(&1.section == "hop_brew_day" and Map.get(&1, :use) == "hop_stand"))
+
+    l = line(Map.put_new(line, :section, "hop_brew_day"))
+    hop_line_ibu(l, grav, vol, s, v, b, hop_stand?)
   end
 
   # One brew-day hop line's IBUs in the three equations at `lb`.

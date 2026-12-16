@@ -1,0 +1,522 @@
+defmodule RockcutApi.Production.TurnCalc do
+  @moduledoc """
+  D66 §5.4–5.7 (decisions 8, 12, 18–21; L9, L11, L13): the numbers on a
+  turn screen, from the database. The math is pure elsewhere:
+  `Recipes.Calc` (the recipe's targets, IBU per line), `Recipes.Ledger`
+  (the running gravity and the sugar calculator) and `Recipes.HopSwap`
+  (the swap suggestions); this module only gathers their input.
+
+    * **Targets** come from the turn's recipe (its copy, with the turn's own
+      values, without the lines added on brew day): OG, IBU, SRM, the
+      volume into the fermenter.
+    * **Expected** values come from the turn's lines as brewed: a checked
+      line at what was drawn and its lots' extract, moisture and alpha
+      (weighted by what each lot gave), an unchecked line at its plan;
+      readings override them (`Ledger.turn/1`).
+    * **IBU per lot** (§5.6): each brew-day hop line through
+      `Calc.line_ibu/4` at its lots' weighted alpha, in the Brewery
+      setting's equation. The turn's total so far counts the checked lines;
+      the batch's average is the started turns' totals, by volume.
+    * **Swap** (decision 19), **sugar** (decision 18) and the **bittering
+      default** question (decision 20) are offered only when their rules
+      say so.
+
+  A turn with no recipe (L8) has readings only: no targets.
+  """
+  import Ecto.Query
+
+  alias RockcutApi.Repo
+  alias RockcutApi.Brewing.{Batch, BrewTurn, IngredientLot}
+  alias RockcutApi.Ingredients.{Catalog, Product}
+  alias RockcutApi.Production.{BatchCopy, BrewDay, BrewTurnReading}
+  alias RockcutApi.Recipes
+  alias RockcutApi.Recipes.{BrewLog, Calc, CalcInput, HopSwap, Ledger, Version}
+
+  @ledger_keys ~w(preboil_volume preboil_gravity kettle_volume flame_out_gravity og
+                  knockout_volume)
+
+  @doc "A turn's readings, by key."
+  def readings(nil), do: %{}
+
+  def readings(turn_id) do
+    Repo.all(
+      from(r in BrewTurnReading,
+        where: r.brew_turn_id == ^turn_id,
+        preload: [:entered_by, :device]
+      )
+    )
+    |> Map.new(&{&1.key, &1})
+  end
+
+  @doc """
+  Everything the turn screen shows beyond its lines: `rows` (the reading
+  rows, `BrewLog.reading_rows/2`), `targets`, `ledger`, `hops` (line id →
+  IBU at its lots), `swap`, `sugar`, `bittering_default` and `batch` (the
+  batch's average IBU and blended OG). `lines` are `BrewDay.turn_lines/2`'s;
+  `opts[:aim]` is the swap's aim on turn 2+ (`"recipe"` or
+  `"batch_average"`).
+  """
+  def build(%Batch{} = batch, %BrewTurn{} = turn, lines, readings, opts \\ []) do
+    case BatchCopy.view(batch, turn: turn.turn_number) do
+      {nil, _} -> recipe_less(readings)
+      {view, _extras} -> with_recipe(batch, turn, lines, readings, view, opts)
+    end
+  end
+
+  # L8: readings only, with the kettle fill rows to the measured volume.
+  defp recipe_less(readings) do
+    preboil = value(readings["preboil_volume"])
+
+    %{
+      rows: BrewLog.reading_rows(nil, preboil),
+      targets: nil,
+      ledger: nil,
+      hops: %{},
+      swap: nil,
+      sugar: nil,
+      bittering_default: nil,
+      batch: nil
+    }
+  end
+
+  defp with_recipe(batch, turn, lines, readings, view, opts) do
+    input = CalcInput.build(view)
+    added = for l <- lines, l.added_on_brew_day, l.batch_line_id, into: MapSet.new(), do: l.id
+
+    # The recipe's targets: the turn's lines without those added on brew day.
+    target_input = %{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))}
+    c = Calc.calculate(target_input)
+    c_all = Calc.calculate(input)
+
+    by_id = Map.new(lines, &{&1.id, &1})
+    lots = drawn_lots(lines)
+    brewed = Enum.map(input.lines, &brewed_line(&1, Map.get(by_id, &1.id), lots))
+    r = ledger_readings(readings)
+
+    ledger =
+      Ledger.turn(%{
+        lines: Enum.map(brewed, &ledger_line/1),
+        efficiency_pct: view.mash_efficiency_pct,
+        kettle_loss_bbl: view.kettle_loss_bbl,
+        water_to_fermenter_bbl: view.water_to_fermenter_bbl,
+        volumes: c_all.volumes,
+        attenuation_pct: c.attenuation_pct,
+        readings: r
+      })
+
+    hops = hop_ibus(input, brewed, c, by_id)
+    turn_total = hops |> Map.values() |> Enum.filter(& &1.checked) |> sum(& &1.ibu)
+    projected = hops |> Map.values() |> sum(& &1.ibu)
+    target_ibu = c.targets.ibu || c.ibu.default
+    others = other_turns(batch, turn, opts)
+    batch_avg = batch_average(others, turn_total, ledger.fermenter_volume, lines)
+
+    rows =
+      BrewLog.reading_rows(
+        view,
+        c,
+        max_volume(c.volumes.preboil, value(readings["preboil_volume"]))
+      )
+
+    %{
+      rows: rows,
+      targets: %{
+        og: c.gravity.og,
+        og_sg: c.gravity.og_sg,
+        expected_og: ledger.og,
+        expected_og_sg: Calc.sg(ledger.og),
+        og_measured: r[:og] != nil,
+        ibu_target: target_ibu,
+        ibu_recipe: c.ibu.default,
+        ibu_turn: turn_total,
+        ibu_projected: projected,
+        ibu_batch: batch_avg,
+        ibu_equation: c.ibu.equation,
+        ibu_tolerance: input.settings.ibu_tolerance && num(input.settings.ibu_tolerance),
+        srm: c_all.srm,
+        srm_target: c.targets.srm,
+        volume_target: c.volumes.wort_to_fermenter + c.volumes.water_to_fermenter,
+        volume_expected: ledger.fermenter_volume,
+        volume_measured: r[:knockout_volume] != nil,
+        fg: ledger.fg,
+        abv: ledger.abv
+      },
+      ledger: ledger_json(ledger),
+      hops:
+        Map.new(hops, fn {id, h} ->
+          {id, Map.take(h, [:ibu, :alpha, :per_lb, :planned_ibu, :checked])}
+        end),
+      swap: swap(hops, lines, target_ibu, input, turn, others, opts),
+      sugar: sugar(ledger, r, c.gravity.og),
+      bittering_default: bittering_default(view.id, lines, lots, input),
+      batch: %{ibu_average: batch_avg, turns: others}
+    }
+  end
+
+  ## Lines as brewed
+
+  # The lots the turn's checks drew, with their features (one query).
+  defp drawn_lots(lines) do
+    ids =
+      for l <- lines, c = l.check, m <- c.movements, uniq: true, do: m.lot_id
+
+    if ids == [] do
+      %{}
+    else
+      Repo.all(
+        from(l in IngredientLot, where: l.id in ^ids, preload: [feature_values: :feature_type])
+      )
+      |> Map.new(&{&1.id, &1})
+    end
+  end
+
+  # A Calc input line as brewed: checked → the amount recorded (in the
+  # product's unit) and the drawn lots' specs, weighted by what each gave.
+  defp brewed_line(input_line, nil, _lots), do: Map.put(input_line, :checked, false)
+  defp brewed_line(input_line, %{check: nil}, _lots), do: Map.put(input_line, :checked, false)
+
+  defp brewed_line(input_line, %{check: check} = line, lots) do
+    parts =
+      for m <- check.movements, lot = lots[m.lot_id], do: {lot, num(Decimal.negate(m.quantity))}
+
+    specs =
+      case input_line.section do
+        "grist" -> %{extract_fgdb: "extract_fgdb", moisture_pct: "moisture_pct"}
+        "sugar" -> %{extract_pct: "extract_fgdb", brix: "brix"}
+        s when s in ["hop_brew_day", "hop_dry"] -> %{alpha_pct: "alpha_acid_pct"}
+        _ -> %{}
+      end
+
+    drawn =
+      Map.new(specs, fn {field, key} ->
+        {field, weighted(parts, key) || Map.get(input_line, field)}
+      end)
+
+    input_line
+    |> Map.merge(drawn)
+    |> Map.merge(%{amount: check.amount, unit: line.unit || check.unit, checked: true})
+  end
+
+  defp weighted(parts, key) do
+    with_value = for {lot, amount} <- parts, v = feature(lot, key), do: {v, amount}
+    total = sum(with_value, &elem(&1, 1))
+
+    cond do
+      with_value == [] -> nil
+      total <= 0 -> elem(hd(with_value), 0)
+      true -> Enum.reduce(with_value, 0.0, fn {v, a}, acc -> acc + v * a end) / total
+    end
+  end
+
+  defp feature(%IngredientLot{feature_values: values}, key) when is_list(values) do
+    Enum.find_value(values, fn v ->
+      v.feature_type && v.feature_type.key == key && v.value && Decimal.to_float(v.value)
+    end)
+  end
+
+  defp feature(_lot, _key), do: nil
+
+  defp ledger_line(l) do
+    %{
+      section: l.section,
+      use: l[:use],
+      lb: Calc.to_lb(l[:amount], l[:unit] || "lb"),
+      extract_fgdb: opt(l[:extract_fgdb]),
+      moisture_pct: opt(l[:moisture_pct]),
+      extract_pct: opt(l[:extract_pct]),
+      kind: l[:kind],
+      brix: opt(l[:brix])
+    }
+  end
+
+  defp ledger_readings(readings) do
+    for key <- @ledger_keys, r = readings[key], r.value != nil, into: %{} do
+      {String.to_existing_atom(key), Decimal.to_float(r.value)}
+    end
+  end
+
+  ## IBU (§5.6)
+
+  # Each brew-day hop line (not skipped): its IBU now (checked: at what was
+  # drawn), the IBU of 1 lb of it, and its IBU in the recipe's plan.
+  defp hop_ibus(input, brewed, c, by_id) do
+    key = String.to_existing_atom(c.ibu.equation)
+    planned = Map.new(c.lines, &{&1.id, &1.ibu && &1.ibu[key]})
+
+    for l <- brewed,
+        l.section == "hop_brew_day",
+        line = by_id[l.id],
+        line && not line.skipped,
+        into: %{} do
+      ibu = Calc.line_ibu(input, l, c.gravity, c.volumes)[key]
+      per_lb = Calc.line_ibu(input, %{l | amount: 1, unit: "lb"}, c.gravity, c.volumes)[key]
+
+      {l.id,
+       %{
+         ibu: ibu,
+         per_lb: per_lb,
+         alpha: opt(l[:alpha_pct]),
+         planned_ibu: planned[l.id] || 0.0,
+         checked: l.checked,
+         lb: Calc.to_lb(l[:amount], l[:unit] || "lb") || 0.0,
+         bittering: line.bittering == true,
+         name: BrewDay.line_name(line),
+         use: line.use,
+         minutes: line.minutes
+       }}
+    end
+  end
+
+  # The batch's other started turns, each with its IBU so far and volume.
+  defp other_turns(_batch, _turn, opts) when is_list(opts) do
+    Keyword.get(opts, :others, [])
+  end
+
+  @doc """
+  The batch's other started turns' IBU so far and volume into the fermenter,
+  for the batch's average (`[%{number, ibu, volume}]`). Each is that turn's
+  own `build/5` without the others.
+  """
+  def turn_summaries(%Batch{} = batch, %BrewTurn{} = except) do
+    Repo.all(
+      from(t in BrewTurn,
+        where: t.batch_id == ^batch.id and t.id != ^except.id and t.status != "not_started",
+        order_by: t.turn_number
+      )
+    )
+    |> Enum.flat_map(fn t ->
+      {_read, lines, _salts} = BrewDay.turn_lines(batch, t)
+
+      case build(batch, t, lines, readings(t.id)) do
+        %{targets: %{ibu_turn: ibu, volume_expected: vol}, ledger: ledger} ->
+          [
+            %{
+              number: t.turn_number,
+              status: t.status,
+              ibu: ibu,
+              volume: vol,
+              extract: ledger.knockout_extract
+            }
+          ]
+
+        _ ->
+          []
+      end
+    end)
+  end
+
+  # By volume: this turn's IBU so far with the other turns' (only turns
+  # with a hop checked count). nil when nothing is in yet.
+  defp batch_average(others, turn_total, volume, lines) do
+    this =
+      if Enum.any?(lines, &(&1.section == "hop_brew_day" and &1.check)),
+        do: [%{ibu: turn_total, volume: volume}],
+        else: []
+
+    counted = Enum.filter(others, &(&1.ibu > 0)) ++ this
+    total = sum(counted, & &1.volume)
+
+    cond do
+      counted == [] -> nil
+      total > 0 -> Enum.reduce(counted, 0.0, &(&1.ibu * &1.volume + &2)) / total
+      true -> sum(counted, & &1.ibu) / length(counted)
+    end
+  end
+
+  defp swap(hops, lines, target, input, turn, others, opts) do
+    order = lines |> Enum.filter(&(&1.section == "hop_brew_day")) |> Enum.sort(&in_order/2)
+
+    swap_lines =
+      for l <- order, h = hops[l.id] do
+        %{
+          id: l.id,
+          name: h.name,
+          checked: h.checked,
+          bittering: h.bittering,
+          lb: h.lb,
+          ibu: h.ibu,
+          ibu_per_lb: h.per_lb,
+          planned_ibu: h.planned_ibu
+        }
+      end
+
+    if swap_lines == [] do
+      nil
+    else
+      before = Enum.filter(others, &(&1.number < turn.turn_number and &1.ibu > 0))
+      vol = sum(before, & &1.volume)
+
+      avg =
+        cond do
+          before == [] -> nil
+          vol > 0 -> Enum.reduce(before, 0.0, &(&1.ibu * &1.volume + &2)) / vol
+          true -> sum(before, & &1.ibu) / length(before)
+        end
+
+      HopSwap.suggest(%{
+        lines: swap_lines,
+        target: target,
+        tolerance: input.settings.ibu_tolerance,
+        turn: turn.turn_number,
+        aim: Keyword.get(opts, :aim, "recipe"),
+        batch: avg && %{turns: length(before), average: avg}
+      })
+      |> Map.put(:aims, if(turn.turn_number > 1, do: ["recipe", "batch_average"], else: []))
+    end
+  end
+
+  # The order hops go in: First Wort, then boil by minutes left, then flame
+  # out, whirlpool and hop stand.
+  defp in_order(a, b), do: order_key(a) <= order_key(b)
+
+  defp order_key(%{use: "first_wort"}), do: {0, 0}
+  defp order_key(%{use: "boil", minutes: m}), do: {1, -num(m || 0)}
+  defp order_key(%{use: "flame_out"}), do: {2, 0}
+  defp order_key(%{use: "whirlpool"}), do: {3, 0}
+  defp order_key(%{use: "hop_stand"}), do: {4, 0}
+  defp order_key(_), do: {5, 0}
+
+  ## Sugar (decision 18, L9)
+
+  # Offered after a pre-boil or end-of-boil gravity, until the OG is in.
+  defp sugar(ledger, r, target_og) do
+    if (r[:preboil_gravity] || r[:flame_out_gravity]) && is_nil(r[:og]) do
+      Ledger.sugar(ledger, target_og, sugars())
+    end
+  end
+
+  @doc "The Sugars with an extract value (`[%{product_id, name, extract_pct}]`)."
+  def sugars do
+    ids = Catalog.category_ids(["sugars"])
+
+    Repo.all(
+      from(p in Product,
+        join: i in assoc(p, :ingredient),
+        where: i.category_id in ^ids and p.active != false,
+        preload: [:ingredient, :manufacturer, feature_values: :feature_type]
+      )
+    )
+    |> Enum.flat_map(fn p ->
+      case Enum.find(
+             p.feature_values,
+             &(&1.feature_type && &1.feature_type.key == "extract_fgdb")
+           ) do
+        %{value: %Decimal{} = v} ->
+          [
+            %{
+              product_id: p.id,
+              name: RockcutApi.Ingredients.Products.display_name(p) || p.ingredient.name,
+              extract_pct: Decimal.to_float(v),
+              unit: p.unit
+            }
+          ]
+
+        _ ->
+          []
+      end
+    end)
+  end
+
+  ## The bittering default (decision 20)
+
+  # After a hop lot change on brew day (a checked hop drawn at another alpha
+  # than the recipe expects): the recipe's bittering weight at those lots'
+  # alpha that hits the brand's IBU.
+  defp bittering_default(version_id, lines, lots, input) do
+    expected = Map.new(input.lines, &{&1.id, opt(&1[:alpha_pct])})
+
+    changed =
+      for l <- lines,
+          l.section == "hop_brew_day",
+          l.check,
+          l.source_line_id,
+          alpha = check_alpha(l.check, lots),
+          e = expected[l.id],
+          abs(alpha - e) > 0.05,
+          into: %{},
+          do: {l.source_line_id, alpha}
+
+    if map_size(changed) > 0 do
+      version = Recipes.get_version(version_id)
+      vinput = CalcInput.build(version)
+
+      vinput = %{
+        vinput
+        | lines:
+            Enum.map(vinput.lines, fn vl ->
+              case changed[vl.id] do
+                nil -> vl
+                a -> Map.put(vl, :alpha_pct, a)
+              end
+            end)
+      }
+
+      case Calc.calculate(vinput).bittering do
+        %{status: status, suggested_lb: lb, current_lb: current, line_id: line_id}
+        when status in ["suggest", "still_over"] and is_number(lb) and is_number(current) ->
+          if abs(lb - current) >= 0.05,
+            do: %{
+              version_id: version.id,
+              version_label: Version.display_label(version),
+              recipe: version.recipe && version.recipe.name,
+              line_id: line_id,
+              current_lb: current,
+              suggested_lb: Float.round(lb * 20) / 20
+            }
+
+        _ ->
+          nil
+      end
+    end
+  end
+
+  defp check_alpha(check, lots) do
+    parts =
+      for m <- check.movements, lot = lots[m.lot_id], do: {lot, num(Decimal.negate(m.quantity))}
+
+    weighted(parts, "alpha_acid_pct")
+  end
+
+  ## JSON
+
+  defp ledger_json(l) do
+    point = fn p ->
+      %{
+        volume: p.volume,
+        plato: p.plato,
+        sg: Calc.sg(p.plato),
+        measured: Enum.map(p.measured, &to_string/1)
+      }
+    end
+
+    %{
+      preboil: point.(l.preboil),
+      end_of_boil: point.(l.end_of_boil),
+      knockout: point.(l.knockout),
+      knockout_extract: l.knockout.extract,
+      og: l.og,
+      fg: l.fg,
+      abv: l.abv,
+      fermenter_volume: l.fermenter_volume
+    }
+  end
+
+  ## Helpers
+
+  defp max_volume(planned, nil), do: planned
+  defp max_volume(planned, measured), do: max(planned, measured)
+
+  defp value(nil), do: nil
+  defp value(%BrewTurnReading{value: nil}), do: nil
+  defp value(%BrewTurnReading{value: v}), do: Decimal.to_float(v)
+
+  defp sum(list, fun), do: Enum.reduce(list, 0.0, &((fun.(&1) || 0.0) + &2))
+
+  defp opt(nil), do: nil
+  defp opt(v), do: num(v)
+
+  defp num(%Decimal{} = d), do: Decimal.to_float(d)
+  defp num(n) when is_integer(n), do: n * 1.0
+  defp num(n) when is_float(n), do: n
+  defp num(nil), do: 0.0
+end
