@@ -253,7 +253,7 @@ test.describe('desktop (brewer1)', () => {
 test.describe('360 px (brewer1)', () => {
   test.use({ storageState: authFile('brewer1'), viewport: { width: 360, height: 780 }, hasTouch: true })
 
-  test('no sideways scroll; phone Back closes Add note', async ({ page }) => {
+  test('no sideways scroll; phone Back closes Add note and Make a draft', async ({ page }) => {
     const s = await setup('D66 Phone')
     await brewTurnOne(s)
     await page.goto(`/batches/${s.batchId}`)
@@ -266,6 +266,16 @@ test.describe('360 px (brewer1)', () => {
     await page.goBack()
     await expectPhoneDialogClosed(page, dialog)
     await expect(page).toHaveURL(new RegExp(`/batches/${s.batchId}$`))
+
+    // Local QA gap 16: Back on "Make a draft recipe from this batch" closes it and stays.
+    await page.getByTestId('batch-page-recipe-menu').click()
+    await page.getByTestId('batch-make-draft').click()
+    const draft = page.getByTestId('batch-make-draft-dialog')
+    await expect(draft).toBeVisible()
+    await page.goBack()
+    await expectPhoneDialogClosed(page, draft)
+    await expect(page).toHaveURL(new RegExp(`/batches/${s.batchId}$`))
+    await expect(page.getByTestId('batch-page-summary')).toBeVisible()
   })
 })
 

@@ -26,6 +26,7 @@ import {
 } from '@mui/material'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import parseApiError from '../../lib/parseApiError'
+import { afterBackCloses, usePhoneBackCloses } from '../../hooks/useBackCloses'
 import { makeBatchDraft, recipeError, setTurnRecipe, type BatchRecipeBody, type BatchTurnRow, type TurnOption } from '../../lib/recipes'
 import { ibuText, ogText, volumeText, dayText, type PageTurn } from '../../lib/batchPage'
 
@@ -103,7 +104,8 @@ export function BatchRecipeSummary({ batchId, canDraft = true }: { batchId: numb
           onClose={() => setDrafting(false)}
           onMade={(recipeId, versionId) => {
             setDrafting(false)
-            navigate(`/recipes/${recipeId}/versions/${versionId}`)
+            // Back's entry for the dialog comes off first, so the editor isn't popped (gap 16).
+            afterBackCloses(() => navigate(`/recipes/${recipeId}/versions/${versionId}`))
           }}
         />
       )}
@@ -118,6 +120,8 @@ function MakeDraftDialog({ body, onClose, onMade }: { body: BatchRecipeBody; onC
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Local QA gap 16: phone Back closes the dialog and stays on the batch page.
+  usePhoneBackCloses(true, onClose)
   const make = async () => {
     setBusy(true)
     setError(null)
