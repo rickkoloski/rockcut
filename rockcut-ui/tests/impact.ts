@@ -528,6 +528,25 @@ export const ENTRIES: Entry[] = [
     source: 'D66 Stop 5',
   },
 
+  {
+    id: 'brew-entry-points',
+    kind: 'coupling',
+    when: {
+      paths: [
+        // App.tsx (the nav), hooks/useOpenBrew.ts and lib/brewDay.ts stay shared.
+        `${UI}/pages/brewery/{BrewCard,BreweryDashboard}.tsx`,
+        `${UI}/pages/tasks/TaskCard.tsx`,
+        `${UI}/pages/production/Gantt/BatchDialog.tsx`,
+        `${UI}/pages/batches/{BatchesList,TurnPage}.tsx`,
+        `${API}/production/brew_queue.ex`,
+        `${CTL}/{brew_day,batch}_controller.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/d66-brew-entry.spec.ts`, `${T}/production/d66-brew-turn.spec.ts`] },
+    why: "the ways into brew day added at the gate (spec §5.1): Brewery → Batches, the Brew buttons on the Gantt batch dialog and the board's brew-day card (± 1 day), the Dashboard's Brew card, the batch-page links, for people and the brewhouse device",
+    source: 'D66 Stop 6 (at the gate, Matt)',
+  },
+
   // ── Areas: app code → the specs that exercise it ────────────────────────
   {
     id: 'area-production',

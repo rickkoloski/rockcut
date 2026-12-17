@@ -198,6 +198,11 @@ test.describe('desktop (brewer1)', () => {
     await expect(rows.filter({ hasText: 'Started turn' })).toHaveCount(1)
     await expect(rows.filter({ hasText: 'Un-checked' })).toHaveCount(1)
     await expect(rows.filter({ hasText: 'Finished the turn' })).toHaveCount(1)
+
+    // §5.1 (at the gate): the header's batch number opens the batch page.
+    await page.keyboard.press('Escape')
+    await page.getByTestId('turn-batch-link').click()
+    await expect(page).toHaveURL(new RegExp(`/batches/${s.batchId}$`))
   })
 
   test('a double tap on a slow network writes one check and one set of movements', async ({ page }) => {
@@ -257,7 +262,8 @@ test.describe('Undo start (LEAD 4)', () => {
 test.describe('phone (360 px)', () => {
   test.use({ storageState: authFile('brewer1'), viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true })
 
-  test('one column, no sideways scroll, a line checked off', async ({ page }) => {
+  // D66 §5.1 (at the gate, LEAD 2): brew day's @smoke test.
+  test('one column, no sideways scroll, a line checked off', { tag: '@smoke' }, async ({ page }) => {
     const s = await setup('D66 Phone')
     await page.goto(`/batches/${s.batchId}/turns/1`)
     await startTurn(page)
@@ -318,6 +324,10 @@ test.describe('the brewhouse device, with staff codes', () => {
     const screen = await screenOf(s.batchId)
     expect(screen.turn.holder?.name).toBe(ben!.person.name)
     expect(screen.history.filter((e) => e.kind === 'handed_over').length).toBe(1)
+
+    // §5.1 (at the gate): on the device too, the batch number opens the batch page (view only).
+    await page.getByTestId('turn-batch-link').click()
+    await expect(page).toHaveURL(new RegExp(`/batches/${s.batchId}$`))
   })
 
   test('30 idle minutes: the next check asks for the code again', async ({ page }) => {

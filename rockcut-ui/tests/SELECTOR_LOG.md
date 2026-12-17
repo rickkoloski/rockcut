@@ -13,12 +13,12 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 
 ## Counts
 
-**690 items: 144 stand-in, 546 intentional, 0 unmarked.**
+**693 items: 146 stand-in, 547 intentional, 0 unmarked.**
 
 | kind | items |
 |---|---|
-| css | 469 |
-| first | 167 |
+| css | 471 |
+| first | 168 |
 | nth | 25 |
 | xpath | 12 |
 | last | 9 |
@@ -29,7 +29,7 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 | recipes | 179 |
 | chromium | 145 |
 | ingredients | 106 |
-| production | 88 |
+| production | 91 |
 | brewery-board | 69 |
 | idea-boards | 45 |
 | timeoff | 19 |
@@ -51,7 +51,7 @@ Stand-ins by the component that would carry the test id:
 
 | component | items |
 |---|---|
-| App.tsx | 71 |
+| App.tsx | 72 |
 | PageTitle.tsx | 12 |
 | pages/ingredients (yeast products table) | 6 |
 | pages/timeoff/TimeOff.tsx | 6 |
@@ -76,6 +76,7 @@ Stand-ins by the component that would carry the test id:
 | pages/ingredients (lot dialog) | 1 |
 | pages/ingredients (categories) | 1 |
 | pages/production/Gantt | 1 |
+| BrewLogPage.tsx | 1 |
 | Brewery dashboard | 1 |
 | Home page | 1 |
 | components/timeoff | 1 |
@@ -321,7 +322,7 @@ Stand-ins by the component that would carry the test id:
 | `9104de6c` | regression/ingredients/d68-stop-0.spec.ts:239 | ingredients | css | `locator('[data-testid^="contract-"][data-testid$="-edit"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none of these controls (count 0) |
 | `6fab4676` | regression/ingredients/d68-stop-0.spec.ts:249 | ingredients | css | `locator('[data-testid^="brink-actions-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | every brink's menu, each checked |
 | `fa35e2ef` | regression/ingredients/d68-stop-0.spec.ts:253 | ingredients | nth | `menus.nth(i)` |  |  | intentional: every test-id'd menu item, in order |  |
-| `fcc054bc` | regression/ingredients/d68-stop-0.spec.ts:259 | ingredients | first | `menus.first()` |  |  | intentional: any one of identical items; which one doesn't matter | any brink's History |
+| `fcc054bc` | regression/ingredients/d68-stop-0.spec.ts:260 | ingredients | first | `menus.first()` |  |  | intentional: any one of identical items; which one doesn't matter | any brink's History |
 | `3e02502f` | regression/ingredients/helpers.ts:345 | brewery-board, chromium, ingredients, production, recipes | css | `locator('thead')` |  |  | intentional: the rows/cells of a test-id'd table, counted or read in order | the header row of a test-id'd table |
 | `2883a665` | regression/ingredients/hops-edges.spec.ts:61 | ingredients | css | `locator('body')` |  |  | intentional: the whole page as the scope for a labelled combobox (pick() takes a scope) |  |
 | `e7ea8de7` | regression/ingredients/hops-edges.spec.ts:103 | ingredients | css | `locator('thead')` |  |  | intentional: the rows/cells of a test-id'd table, counted or read in order | the header of a test-id'd table |
@@ -372,6 +373,9 @@ Stand-ins by the component that would carry the test id:
 | `e34a9408` | regression/production/d56-gantt.spec.ts:50 | production | css | `locator('option')` |  |  | intentional: a native element the test checks as such (input type, checkbox, svg, meta) | the options of a native select, in order |
 | `0a9fc34e` | regression/production/d56-gantt.spec.ts:100 | production | xpath | `locator('xpath=ancestor::*[contains(@class,"MuiSnackbarContent-root")][1]')` |  |  | intentional: MUI's snackbar box around the test-id'd text, measured |  |
 | `92d830a4` | regression/production/d56-gantt.spec.ts:137 | production | css | `locator('.MuiPopover-paper')` | gantt-hint-popover | pages/production/Gantt | stand-in | hover Popover paper |
+| `643afe4e` | regression/production/d66-batch-page.spec.ts:132 | production | css | `locator('tr')` | brew-log-step-row | BrewLogPage.tsx | stand-in | a Brew Log step row by its label |
+| `671f66e4` | regression/production/d66-batch-page.spec.ts:171 | production | first | `page.getByTestId('batch-log-text').filter({ hasText: 'Turn 1:' }).first()` |  |  | intentional: because the log lists every turn event; any one naming turn 1 shows the merge |  |
+| `440c65a3` | regression/production/d66-brew-entry.spec.ts:35 | production | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
 | `563cda8e` | regression/production/d66-deleted-batch.spec.ts:27 | production | first | `page.getByRole('row').filter({ hasText: label }).first()` |  |  | intentional: the one row its own [TEST-TEMP] brand names (the grid may repeat a row while it redraws) |  |
 | `aa91d6da` | regression/production/d66-deleted-batch.spec.ts:41 | production | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
 | `5c620a21` | regression/production/d66-own-recipe.spec.ts:76 | production | css | `locator(`[data-testid^="grid-${section}-row-"]`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | a section's rows in order |
@@ -592,20 +596,20 @@ Stand-ins by the component that would carry the test id:
 | `a96975d0` | regression/recipes/stop7.spec.ts:279 | recipes | first | `page.locator(`input[data-testid^="${section}-"][data-testid$="-name"]:not([data-testid="${section}-new-name"])`).first()` |  |  | intentional: any one of identical items; which one doesn't matter |  |
 | `33a2bb0d` | regression/recipes/stop7.spec.ts:279 | recipes | css | `locator(`input[data-testid^="${section}-"][data-testid$="-name"]:not([data-testid="${section}-new-name"])`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the first existing line's name input in a section |
 | `1e6e5cab` | regression/recipes/stop7.spec.ts:285 | recipes | first | `page.getByTestId(`${(await input.getAttribute('data-testid'))!}-option`).first()` |  |  | intentional: the n-th item by design (the test checks order or position) | the first suggestion (ranking under test) |
-| `0698cdfa` | regression/recipes/stop7.spec.ts:475 | recipes | css | `locator('input[data-testid$="-amount"], [role="textbox"][data-testid$="-amount"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none (count 0): read-only view |
-| `702c12d8` | regression/recipes/stop7.spec.ts:486 | recipes | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `3d5c39de` | regression/recipes/stop7.spec.ts:490 | recipes | first | `page.getByText(name, { exact: true }).first()` | brand-row-<id> | Brands list page | stand-in | row; a brand name may also be in the nav or a filter |
-| `bc149547` | regression/recipes/stop7.spec.ts:529 | recipes | css | `locator('main input[data-testid$="-amount"], main [role="textbox"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none (count 0): read-only view |
-| `4b37841b` | regression/recipes/stop7.spec.ts:630 | recipes | css | `locator('input[data-testid^="grist-"][data-testid$="-name"]:not([data-testid="grist-new-name"])')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | in order, or counted |
-| `875426f7` | regression/recipes/stop7.spec.ts:631 | recipes | css | `locator('[data-testid^="grid-grist-row-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | in order, or counted |
-| `648f25dd` | regression/recipes/stop7.spec.ts:660 | recipes | css | `locator('[data-testid^="grist-"][data-testid$="-inactive"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | in order, or counted |
-| `c3ed13db` | regression/recipes/stop7.spec.ts:751 | recipes | css | `locator('.brewlog-sheet')` | brew-log-sheet-<n> | pages/recipes/BrewLogPage.tsx | stand-in | .brewlog-sheet, .col; print pages and their columns by class; n-th page by design once test-id'd |
-| `f126fccd` | regression/recipes/stop7.spec.ts:769 | recipes | nth | `sheets.nth(p)` |  |  | intentional: the n-th item by design (the test checks order or position) | each printed page in turn |
-| `1fdff4fc` | regression/recipes/stop7.spec.ts:785 | recipes | css | `locator('[data-testid="brew-log-steps"] tr td:first-child')` |  |  | intentional: the rows/cells of a test-id'd table, counted or read in order | the first column of the steps table |
-| `c7e6b4fc` | regression/recipes/stop7.spec.ts:810 | recipes | xpath | `locator('..')` |  |  | intentional: the sheets' container (the whole Brew Log), for one screenshot |  |
-| `c9c8f835` | regression/recipes/stop7.spec.ts:810 | recipes | first | `log.locator('.brewlog-sheet').first()` |  |  | intentional: the n-th item by design (the test checks order or position) | the first printed page |
-| `b405a016` | regression/recipes/stop7.spec.ts:810 | recipes | css | `locator('.brewlog-sheet')` | brew-log-sheet-<n> | pages/recipes/BrewLogPage.tsx | stand-in | .brewlog-sheet, .col; print pages and their columns by class; n-th page by design once test-id'd |
-| `54478d09` | regression/recipes/stop7.spec.ts:818 | recipes | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `0698cdfa` | regression/recipes/stop7.spec.ts:476 | recipes | css | `locator('input[data-testid$="-amount"], [role="textbox"][data-testid$="-amount"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none (count 0): read-only view |
+| `702c12d8` | regression/recipes/stop7.spec.ts:487 | recipes | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `3d5c39de` | regression/recipes/stop7.spec.ts:491 | recipes | first | `page.getByText(name, { exact: true }).first()` | brand-row-<id> | Brands list page | stand-in | row; a brand name may also be in the nav or a filter |
+| `bc149547` | regression/recipes/stop7.spec.ts:530 | recipes | css | `locator('main input[data-testid$="-amount"], main [role="textbox"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | none (count 0): read-only view |
+| `4b37841b` | regression/recipes/stop7.spec.ts:631 | recipes | css | `locator('input[data-testid^="grist-"][data-testid$="-name"]:not([data-testid="grist-new-name"])')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | in order, or counted |
+| `875426f7` | regression/recipes/stop7.spec.ts:632 | recipes | css | `locator('[data-testid^="grid-grist-row-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | in order, or counted |
+| `648f25dd` | regression/recipes/stop7.spec.ts:661 | recipes | css | `locator('[data-testid^="grist-"][data-testid$="-inactive"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | in order, or counted |
+| `c3ed13db` | regression/recipes/stop7.spec.ts:752 | recipes | css | `locator('.brewlog-sheet')` | brew-log-sheet-<n> | pages/recipes/BrewLogPage.tsx | stand-in | .brewlog-sheet, .col; print pages and their columns by class; n-th page by design once test-id'd |
+| `f126fccd` | regression/recipes/stop7.spec.ts:770 | recipes | nth | `sheets.nth(p)` |  |  | intentional: the n-th item by design (the test checks order or position) | each printed page in turn |
+| `1fdff4fc` | regression/recipes/stop7.spec.ts:786 | recipes | css | `locator('[data-testid="brew-log-steps"] tr td:first-child')` |  |  | intentional: the rows/cells of a test-id'd table, counted or read in order | the first column of the steps table |
+| `c7e6b4fc` | regression/recipes/stop7.spec.ts:811 | recipes | xpath | `locator('..')` |  |  | intentional: the sheets' container (the whole Brew Log), for one screenshot |  |
+| `c9c8f835` | regression/recipes/stop7.spec.ts:811 | recipes | first | `log.locator('.brewlog-sheet').first()` |  |  | intentional: the n-th item by design (the test checks order or position) | the first printed page |
+| `b405a016` | regression/recipes/stop7.spec.ts:811 | recipes | css | `locator('.brewlog-sheet')` | brew-log-sheet-<n> | pages/recipes/BrewLogPage.tsx | stand-in | .brewlog-sheet, .col; print pages and their columns by class; n-th page by design once test-id'd |
+| `54478d09` | regression/recipes/stop7.spec.ts:819 | recipes | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
 | `427688b8` | regression/recipes/stop8.spec.ts:43 | recipes | css | `locator('select[data-testid$="-use"]')` |  |  | intentional: an editor cell by test-id suffix inside a row found by name (the full id carries the line id); the first match is the cell button, the input has its own |  |
 | `2c1bdd94` | regression/recipes/stop8.spec.ts:82 | recipes | css | `locator('[data-testid$="-amount-error"]')` |  |  | intentional: an editor cell by test-id suffix inside a row found by name (the full id carries the line id); the first match is the cell button, the input has its own |  |
 | `ee7688cc` | regression/recipes/stop8.spec.ts:119 | recipes | css | `locator('[data-testid$="-amount-shown"]')` |  |  | intentional: an editor cell by test-id suffix inside a row found by name (the full id carries the line id); the first match is the cell button, the input has its own |  |

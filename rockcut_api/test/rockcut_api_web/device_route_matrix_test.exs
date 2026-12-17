@@ -276,7 +276,6 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:patch, "/api/brands/:id"},
     {:put, "/api/brands/:id"},
     {:delete, "/api/brands/:id"},
-    {:get, "/api/batches"},
     {:get, "/api/batches/:id"},
     {:post, "/api/batches"},
     {:patch, "/api/batches/:id"},
@@ -384,7 +383,12 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     # D66 Stop 2: a batch's turn screen.
     {:get, "/api/production/batches/:id/turns/:number"},
     # D66 Stop 5 (§9, §11): the batch page in one read.
-    {:get, "/api/production/batches/:id/page"}
+    {:get, "/api/production/batches/:id/page"},
+    # D66 §5.1 (at the gate, Matt): Brewery → Batches, the Brew buttons' turn
+    # and the Dashboard's Brew card, view only.
+    {:get, "/api/batches"},
+    {:get, "/api/production/batches/:id/next_turn"},
+    {:get, "/api/production/brew_queue"}
   ]
 
   # D68 Stop 0b (Matt): the Ingredient Library, view only, for the brewhouse
