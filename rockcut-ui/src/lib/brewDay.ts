@@ -592,3 +592,66 @@ export function turnsForStep(
   if (brewSteps.length < 2) return range(1, total)
   return day === 0 ? range(1, d1) : range(d1 + 1, d2)
 }
+
+/**
+ * D66 §5.1, "Added at the gate" (Matt, 2026-12-16): the Brew button is
+ * offered on the brew day and the day before or after (an early or late brew).
+ */
+export const BREW_WINDOW_DAYS = 1
+
+/** Whether `today` (YYYY-MM-DD, Denver) is within a brew day's window. */
+export function inBrewWindow(brewDay: string | null | undefined, today: string): boolean {
+  if (!brewDay) return false
+  const days = Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${brewDay}T12:00:00Z`)) / 86_400_000)
+  return Math.abs(days) <= BREW_WINDOW_DAYS
+}
+
+/**
+ * Whether a Brew day step offers Brew: not done, its batch planned or brewing
+ * (pencilled batches and a split's parts never: they have no turns of their
+ * own), and today within its window.
+ */
+export function brewOffered(step: { done: boolean; day: string | null | undefined }, batchStatus: string | null | undefined, today: string, opts: { pencilled?: boolean; part?: boolean } = {}): boolean {
+  if (step.done || opts.pencilled || opts.part) return false
+  if (batchStatus !== 'planned' && batchStatus !== 'brewing') return false
+  return inBrewWindow(step.day, today)
+}
+
+/** `GET /api/production/batches/:id/next_turn`: the turn a Brew button opens (null: every turn finished). */
+export interface NextTurn {
+  number: number
+  status: 'not_started' | 'in_progress'
+}
+
+export async function fetchNextTurn(batchId: number): Promise<NextTurn | null> {
+  return (await api.get<{ data: NextTurn | null }>(`/api/production/batches/${batchId}/next_turn`)).data.data
+}
+
+/** The Dashboard's Brew card (`GET /api/production/brew_queue`). */
+export interface BrewQueueRow {
+  batch_id: number
+  label: string
+  brand: string | null
+  status: string
+  brew_date: string | null
+  turns: number
+  next_turn: number
+  next_status: 'not_started' | 'in_progress'
+  in_window: boolean
+}
+
+export interface BrewQueue {
+  today: BrewQueueRow[]
+  others: BrewQueueRow[]
+}
+
+/** Router state that asks the turn screen to open Start at once (a turn not started). */
+export interface TurnLinkState {
+  start?: boolean
+}
+
+/** Where a Brew button goes: the next turn, Start open when it hasn't started; the batch page when none is left. */
+export function brewTarget(batchId: number, next: NextTurn | null): { to: string; state?: TurnLinkState } {
+  if (!next) return { to: `/batches/${batchId}` }
+  return { to: `/batches/${batchId}/turns/${next.number}`, state: next.status === 'not_started' ? { start: true } : undefined }
+}

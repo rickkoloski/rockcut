@@ -36,6 +36,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { markDeleted } from '../../../lib/deletedRows'
 import { dropWhenLeft } from '../../../lib/dropWhenLeft'
 import { BatchNeedSection } from './BatchNeedSection'
+import { Link as RouterLink } from 'react-router-dom'
+import { brewOffered } from '../../../lib/brewDay'
+import useOpenBrew from '../../../hooks/useOpenBrew'
 
 interface Props {
   batch: SchedBatch
@@ -294,6 +297,11 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
   const flagsRef = useRef<HTMLDivElement>(null)
   const parts = buildParts(batch)
   const brew = firstBrew(batch.steps)
+  // D66 §5.1 (at the gate): Brew on the brew day, and the day before or after.
+  const brewing = useOpenBrew()
+  const brewNow = batch.steps
+    .filter((s) => s.behavior === 'brew')
+    .some((s) => brewOffered({ done: s.done_on != null, day: s.due_on }, batch.status, today, { pencilled: batch.pencilled, part }))
   const myFlags = flags.filter((f) => f.batch_ids.includes(batch.id))
   const steps = [...batch.steps].sort((a, b) => a.due_on.localeCompare(b.due_on) || a.position - b.position || a.id - b.id)
   // Undo split merges back the part that stays, else part 1 (DEV QA X3).
@@ -348,7 +356,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
         </Typography>
       </DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <ErrorAlert error={error} onClose={() => setError(null)} testId="batch-dialog-error" />
+        <ErrorAlert error={error ?? brewing.error} onClose={() => setError(null)} testId="batch-dialog-error" />
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
           {planned ? (
             <BrandTemplate batch={batch} locked={split} run={run} save={save} />
@@ -529,6 +537,15 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             data-testid="batch-pencil"
           >
             Pencil in
+          </Button>
+        )}
+        {/* D66 §5.1 (at the gate): the batch page (4989), and Brew on its brew day. */}
+        <Button component={RouterLink} to={`/batches/${batch.id}`} data-testid="batch-dialog-open-page">
+          Open batch page
+        </Button>
+        {brewNow && (
+          <Button variant="contained" disabled={brewing.busy != null} onClick={() => void brewing.open(batch.id)} data-testid="batch-dialog-brew">
+            Brew
           </Button>
         )}
         <Button onClick={onClose} data-testid="batch-dialog-close">

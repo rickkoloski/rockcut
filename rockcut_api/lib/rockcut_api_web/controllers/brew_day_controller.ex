@@ -81,6 +81,30 @@ defmodule RockcutApiWeb.BrewDayController do
 
   action_fallback RockcutApiWeb.FallbackController
 
+  @doc """
+  §5.1 (at the gate): the Brewery Dashboard's Brew card,
+  `GET /api/production/brew_queue` (`Production.BrewQueue.list/1`).
+  """
+  def brew_queue(conn, _params) do
+    with :ok <- allow(conn, :read) do
+      json(conn, %{data: RockcutApi.Production.BrewQueue.list()})
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  @doc """
+  §5.1 (at the gate): the turn a Brew button opens,
+  `GET /api/production/batches/:id/next_turn`: `%{number, status}`, or
+  `null` when every turn is finished.
+  """
+  def next_turn(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch(id) do
+      json(conn, %{data: RockcutApi.Production.BrewQueue.next_turn(batch)})
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
   def show(conn, %{"id" => id, "number" => number}) do
     with :ok <- allow(conn, :read),
          {:ok, batch} <- fetch(id),

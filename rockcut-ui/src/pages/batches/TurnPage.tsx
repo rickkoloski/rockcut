@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom'
+import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
@@ -13,6 +13,7 @@ import {
   DialogTitle,
   FormControlLabel,
   IconButton,
+  Link,
   MenuItem,
   Paper,
   Radio,
@@ -62,6 +63,7 @@ import {
   type TurnPitch,
   type TurnSalt,
   type TurnScreen,
+  type TurnLinkState,
 } from '../../lib/brewDay'
 
 // D66 Stop 2 (spec §5, §6): the turn screen at /batches/:id/turns/:n. The
@@ -104,6 +106,9 @@ export default function TurnPage() {
   const [saves, setSaves] = useState<Record<string, SaveState>>({})
   const [editing, setEditing] = useState(false)
   const [starting, setStarting] = useState(false)
+  // §5.1 (at the gate): a Brew button opens a turn not started with Start open.
+  const location = useLocation()
+  const [autoStart, setAutoStart] = useState(() => !!(location.state as TurnLinkState | null)?.start)
   const [finishing, setFinishing] = useState<FinishPreview | null>(null)
   const [checkOff, setCheckOff] = useState<TurnScreen['check_off']>(null)
   const [changing, setChanging] = useState<TurnLine | null>(null)
@@ -210,6 +215,12 @@ export default function TurnPage() {
   const { batch, turn } = screen
   const started = turn.status !== 'not_started'
   const canWrite = screen.editable && !batch.packaged
+  // Once Start closes, a reload or Back doesn't open it again.
+  const endAutoStart = () => {
+    if (!autoStart) return
+    setAutoStart(false)
+    navigate(location.pathname + location.search, { replace: true, state: null })
+  }
   const canCheck = canWrite && (turn.status === 'in_progress' || (turn.status === 'finished' && editing))
   const holderName = isDevice ? (hold?.name ?? null) : null
 
@@ -630,14 +641,20 @@ export default function TurnPage() {
       </Box>
 
       <CodeDialog asking={asking} onCancel={() => { asking?.resolve(null); setAsking(null) }} onSubmit={(code) => asking?.resolve(code)} />
-      {starting && (
+      {(starting || (autoStart && canWrite && screen.turn.status === 'not_started')) && (
         <StartDialog
           batchId={batchId}
           n={n}
-          onClose={() => setStarting(false)}
+          onClose={() => {
+            setStarting(false)
+            endAutoStart()
+          }}
           onStart={async (body) => {
             const err = await startTurn(body)
-            if (err == null) setStarting(false)
+            if (err == null) {
+              setStarting(false)
+              endAutoStart()
+            }
             return err === 'cancelled' ? null : err
           }}
         />
@@ -735,7 +752,11 @@ function TurnHeader(props: {
           <ArrowBackIcon fontSize="small" />
         </IconButton>
         <Typography variant="h5" sx={{ mr: 1 }} data-testid="turn-title">
-          {batch.label} · Turn {turn.number}
+          {/* §5.1 (at the gate): the batch number opens the batch page (people and the device). */}
+          <Link component={RouterLink} to={`/batches/${batch.id}`} underline="hover" color="inherit" data-testid="turn-batch-link">
+            {batch.label}
+          </Link>{' '}
+          · Turn {turn.number}
           {turn.of ? ` of ${turn.of}` : ''}
         </Typography>
         <Chip size="small" label={statusText} color={turn.status === 'in_progress' ? 'warning' : turn.status === 'finished' ? 'success' : 'default'} data-testid="turn-status" />

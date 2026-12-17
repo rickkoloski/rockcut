@@ -9,6 +9,12 @@ defmodule RockcutApiWeb.BatchController do
   action_fallback RockcutApiWeb.FallbackController
 
   def index(conn, params) do
+    if RockcutApi.Authz.can?(conn.assigns.current_user, :read, :batches),
+      do: list(conn, params),
+      else: {:error, :forbidden}
+  end
+
+  defp list(conn, params) do
     batches = Brewing.list_batches(params)
     # D67 QA gap 2: "#40", "P3", "X1" or "#40.1", as the batch page shows it.
     pnums = Batches.p_numbers()

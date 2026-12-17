@@ -319,7 +319,8 @@ defmodule RockcutApiWeb.Router do
     put "/batches/:id/turns/:number/recipe", BatchRecipeController, :turn_recipe
 
     # Batch tracking
-    resources "/batches", BatchController, except: [:new, :edit]
+    # D66 §5.1 (at the gate): the list is in the device scope below.
+    resources "/batches", BatchController, except: [:new, :edit, :index]
     # D66 Stop 5: the old Brew Turn and Log Entry routes are gone (§16); a
     # turn is the turn screen's, the log is the batch page's
     # (`/api/production/batches/:id/page`, `…/log_entries`).
@@ -483,6 +484,9 @@ defmodule RockcutApiWeb.Router do
     # D66 Stop 2: a batch's turn screen (the brewhouse device works it with
     # a staff code: `Authz` `{:brew_turn, _}`).
     get "/batches/:id/turns/:number", BrewDayController, :show
+    # D66 §5.1 (at the gate): the Brew buttons' turn and the Dashboard's Brew card.
+    get "/batches/:id/next_turn", BrewDayController, :next_turn
+    get "/brew_queue", BrewDayController, :brew_queue
     post "/batches/:id/turns/:number/start", BrewDayController, :start
     post "/batches/:id/turns/:number/checks", BrewDayController, :check
     post "/batches/:id/turns/:number/finish", BrewDayController, :finish
@@ -550,6 +554,9 @@ defmodule RockcutApiWeb.Router do
     pipe_through [:api, :device_allowed, :brewery]
 
     get "/brands", BrandController, :index
+    # D66 §5.1 (at the gate, Matt): Brewery → Batches, view only on the
+    # brewhouse device (`Authz` `:batches` `:read`).
+    get "/batches", BatchController, :index
     # D63 §6.2: the brewery's settings, view only there (the PUT is people's).
     get "/brewery_settings", BrewerySettingsController, :show
 

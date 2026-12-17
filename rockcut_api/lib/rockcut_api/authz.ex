@@ -578,6 +578,11 @@ defmodule RockcutApi.Authz do
   def can?(%User{} = user, action, :batch_page) when action in [:read, :add_note],
     do: member_of?(user, "brewery")
 
+  # D66 §5.1 (at the gate, Matt): the Batches list (Brewery → Batches), any
+  # Brewery member, as the `:brewery` module plug had it; owners pass above.
+  # The brewhouse device reads it too (`Authz.Device`, view only).
+  def can?(%User{} = user, :read, :batches), do: member_of?(user, "brewery")
+
   # D66 §11 (Stop 4): Add yeast to a brink by hand (decision 24), any
   # Brewery member; owners pass above. The brewhouse device with a staff
   # code (`Authz.Device`). Pitch, Remove a pitch, Link a source and the turn's

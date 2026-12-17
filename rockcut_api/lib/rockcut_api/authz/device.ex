@@ -160,6 +160,10 @@ defmodule RockcutApi.Authz.Device do
   def can?(%User{} = device, action, :batch_page) when action in [:read, :add_note],
     do: home_key(device) == "brewery"
 
+  # D66 §5.1 (at the gate, Matt): Brewery → Batches on the brewhouse device,
+  # view only (the list's writes stay people-only).
+  def can?(%User{} = device, :read, :batches), do: home_key(device) == "brewery"
+
   # D66 §11 (Stop 4): Add yeast to a brink, with a person's staff code.
   def can?(%User{} = device, :add_yeast, :yeast_brinks), do: home_key(device) == "brewery"
 

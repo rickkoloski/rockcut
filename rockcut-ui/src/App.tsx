@@ -54,6 +54,7 @@ import BusinessIcon from '@mui/icons-material/BusinessOutlined'
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettingsOutlined'
 import ForumIcon from '@mui/icons-material/ForumOutlined'
 import TuneIcon from '@mui/icons-material/TuneOutlined'
+import BatchesIcon from '@mui/icons-material/ListAltOutlined'
 import TagIcon from '@mui/icons-material/TagOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import LogoutIcon from '@mui/icons-material/Logout'
@@ -172,6 +173,8 @@ interface NavSection {
 const BREWERY_PAGES: NavLeaf[] = [
   { label: 'Dashboard', path: '/brewery', icon: <DashboardIcon /> },
   { label: 'Production', path: '/brewery/production', icon: <FermentersIcon /> },
+  // D66 §5.1 (at the gate, Matt): Batches after Production (4989's last item).
+  { label: 'Batches', path: '/batches', icon: <BatchesIcon /> },
   // D68 Stop 3 (lead decisions 1): Recipes after Production; Brands keeps its page.
   { label: 'Recipes', path: '/recipes', icon: <RecipeIcon /> },
   { label: 'Brands', path: '/brands', icon: <ScienceIcon /> },
@@ -191,7 +194,8 @@ const TAPROOM_PAGES: NavLeaf[] = [
 // view only; D68 Stop 0b: and the Ingredient Library, view only); only a device
 // at home in the Brewery has the Brewery heading at all. D68 Stop 3: and
 // Recipes, view only.
-const DEVICE_PAGES = ['/taproom/beer-board', '/brewery/production', '/recipes', '/ingredients', '/brewery/settings']
+// D66 §5.1 (at the gate, Matt): the Dashboard (its Brew card) and Batches, view only.
+const DEVICE_PAGES = ['/taproom/beer-board', '/brewery', '/brewery/production', '/batches', '/recipes', '/ingredients', '/brewery/settings']
 
 // No `owners` entry on purpose (D59 §4.4): Owners has no nav heading; its board
 // and channel are reached through Tasks, Boards and Messages.
@@ -1051,6 +1055,10 @@ function App() {
                     <Route path="/batches/:id" element={<BatchDetail />} />
                     <Route path="/batches/:id/turns/:n" element={<TurnPage />} />
                     <Route path="/batches/:id/turns/:n/brew-log" element={<BrewLogPage />} />
+                    {/* D66 §5.1 (at the gate, Matt): the Dashboard with its Brew card, and
+                        Batches, view only. */}
+                    <Route path="/brewery" element={<BreweryDashboard />} />
+                    <Route path="/batches" element={<BatchesList />} />
                     {/* D68 Stop 3: recipes and versions, view only. */}
                     <Route path="/recipes" element={<RecipesPage />} />
                     <Route path="/recipes/:id" element={<RecipeEditorPage />} />
