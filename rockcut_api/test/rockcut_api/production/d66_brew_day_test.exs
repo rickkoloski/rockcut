@@ -128,6 +128,15 @@ defmodule RockcutApi.Production.D66BrewDayTest do
 
   defp turn(batch, n), do: Repo.get_by!(BrewTurn, batch_id: batch.id, turn_number: n)
 
+  defp lines_of(batch, n) do
+    t =
+      Repo.get_by(BrewTurn, batch_id: batch.id, turn_number: n) ||
+        %BrewTurn{batch_id: batch.id, turn_number: n}
+
+    {_read, lines, _salts} = BrewDay.turn_lines(reload(batch), t)
+    lines
+  end
+
   defp on_hand(lot) do
     Repo.one(from(m in Movement, where: m.lot_id == ^lot.id, select: sum(m.quantity)))
     |> Decimal.normalize()
@@ -698,6 +707,92 @@ defmodule RockcutApi.Production.D66BrewDayTest do
                |> json_response(422)
 
       assert msg =~ "checked off"
+    end
+
+    # D66 local QA gap 6 (6896): brewer1 changes the hop 2 → 1.5; brewer2,
+    # whose screen still shows 2, sends 1.0: refused with brewer1's name, 1.5 stays.
+    test "a stale Change… gets the stale sentence; the first change stays", ctx do
+      batch = plan(ctx)
+      base = "/api/production/batches/#{batch.id}/turns/1"
+      call(ctx.user, :post, base <> "/start", %{}) |> json_response(200)
+
+      shown =
+        call(ctx.p["brewer2"], :get, base)
+        |> json_response(200)
+        |> get_in(["data", "lines"])
+        |> Enum.find(&(&1["section"] == "hop_brew_day"))
+
+      previous =
+        Map.take(
+          shown,
+          ~w(amount_text preferred_lot_id minutes product_id ingredient_id form use)
+        )
+
+      hop = shown["id"]
+
+      call(ctx.user, :patch, base <> "/lines/#{hop}", %{
+        scope: "turn",
+        amount_text: "1.5",
+        previous: previous
+      })
+      |> json_response(200)
+
+      assert %{"error" => "stale_line", "message" => msg} =
+               call(ctx.p["brewer2"], :patch, base <> "/lines/#{hop}", %{
+                 scope: "turn",
+                 amount_text: "1.0",
+                 previous: previous
+               })
+               |> json_response(409)
+
+      assert msg =~ ctx.user.name and msg =~ "changed this line at"
+      line = Enum.find(lines_of(batch, 1), &(&1.id == hop))
+      assert Decimal.eq?(line.planned, "1.5")
+
+      # From the screen as it is now, brewer2's change goes through.
+      now =
+        call(ctx.p["brewer2"], :get, base)
+        |> json_response(200)
+        |> get_in(["data", "lines"])
+        |> Enum.find(&(&1["id"] == hop))
+        |> Map.take(~w(amount_text preferred_lot_id minutes product_id ingredient_id form use))
+
+      call(ctx.p["brewer2"], :patch, base <> "/lines/#{hop}", %{
+        scope: "turn",
+        amount_text: "1.0",
+        previous: now
+      })
+      |> json_response(200)
+
+      assert Decimal.eq?(Enum.find(lines_of(batch, 1), &(&1.id == hop)).planned, "1.0")
+    end
+
+    # D66 local QA gap 3 (spec §4.2): Change… swaps the Use (and the product).
+    test "Change… changes a hop's Use and a grain line's product for this turn", ctx do
+      batch = plan(ctx)
+      base = "/api/production/batches/#{batch.id}/turns/1"
+      call(ctx.user, :post, base <> "/start", %{}) |> json_response(200)
+      hop = line_id(batch, 1, "hop_brew_day")
+      grain = line_id(batch, 1, "grist")
+      other = IngredientFixtures.product!(ctx.c.two_row, ctx.c.rahr, [], "[TEST] Other 2-Row")
+
+      call(ctx.user, :patch, base <> "/lines/#{hop}", %{
+        scope: "turn",
+        use: "whirlpool",
+        minutes: "20"
+      })
+      |> json_response(200)
+
+      call(ctx.user, :patch, base <> "/lines/#{grain}", %{scope: "turn", product_id: other.id})
+      |> json_response(200)
+
+      lines = lines_of(batch, 1)
+      assert Enum.find(lines, &(&1.id == hop)).use == "whirlpool"
+      assert Enum.find(lines, &(&1.id == grain)).product_id == other.id
+      # Turn 2 keeps the recipe's.
+      lines2 = lines_of(batch, 2)
+      assert Enum.find(lines2, &(&1.id == hop)).use == "boil"
+      assert Enum.find(lines2, &(&1.id == grain)).product_id == ctx.c.product.id
     end
   end
 

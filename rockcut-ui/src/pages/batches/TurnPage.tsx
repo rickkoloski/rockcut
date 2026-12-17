@@ -3,6 +3,7 @@ import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-r
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Chip,
@@ -35,8 +36,10 @@ import { firstName } from '../../lib/tasks'
 import { getBatchRecipe, type TurnOption } from '../../lib/recipes'
 import { AddLineDialog, BitteringPrompt, KettleFill, Readings, SugarPrompt, SwapPrompt, TargetsBar, type ReadingWrite } from './TurnReadings'
 import { NotesSection, PitchSection } from './TurnPitch'
+import useRecipeCatalog from '../recipes/useRecipeCatalog'
 import {
   GROUPS,
+  LINE_SECTIONS,
   PART_WORDS,
   bitteringDraft,
   boilOrder,
@@ -44,6 +47,7 @@ import {
   eventText,
   fetchTurn,
   lbToSacks,
+  lineShown,
   newClientId,
   num,
   sacksToLb,
@@ -683,13 +687,20 @@ export default function TurnPage() {
           onClose={() => setChanging(null)}
           onSave={async (scope, changes) => {
             try {
-              const res = await run((code) => api(code).changeLine(batchId, n, changing.id!, { scope, ...changes }))
+              // Local QA gap 6: the line as this screen showed it; a change since is refused (409).
+              const res = await run((code) => api(code).changeLine(batchId, n, changing.id!, { scope, ...changes, previous: lineShown(changing) }))
               if (res) {
                 setChanging(null)
                 setBanner({ severity: 'success', text: scope === 'remaining' ? 'Changed for this turn and the turns after it.' : 'Changed for this turn.' })
               }
             } catch (err) {
-              return apiError(err).message
+              const e = apiError(err)
+              if (e.status === 409) {
+                setChanging(null)
+                refused(err)
+                return null
+              }
+              return e.message
             }
             return null
           }}
@@ -1377,7 +1388,17 @@ function ChangeDialog({
   const [scope, setScope] = useState<'turn' | 'remaining'>('turn')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const boil = line.group === 'boil' || line.group === 'whirlpool'
+  // Local QA gap 3 (spec §4.2): the product and the Use, too.
+  const catalog = useRecipeCatalog()
+  const section = LINE_SECTIONS.find((x) => x.key === line.section)
+  const options = section ? (catalog.options[section.key] ?? []) : []
+  const current = options.find((o) => (o.productId != null && o.productId === line.product_id) || (o.ingredientId != null && o.ingredientId === line.ingredient_id && o.form === line.form)) ?? null
+  const [pick, setPick] = useState<string | null>(null)
+  const chosen = pick == null ? current : (options.find((o) => o.key === pick) ?? null)
+  const productChanged = pick != null && chosen != null && chosen.key !== current?.key
+  const [use, setUse] = useState(line.use ?? '')
+  const hop = line.section === 'hop_brew_day'
+  const boil = hop ? use !== 'first_wort' : line.group === 'boil' || line.group === 'whirlpool'
   usePhoneBackCloses(true, onClose)
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth data-testid="turn-change-dialog">
@@ -1388,7 +1409,16 @@ function ChangeDialog({
           if (busy) return
           const changes: Record<string, unknown> = {}
           if (amount !== (line.amount_text ?? '')) changes.amount_text = amount
-          if (lot !== (line.preferred_lot_id ? String(line.preferred_lot_id) : AUTO)) changes.preferred_lot_id = lot === AUTO ? null : Number(lot)
+          if (productChanged && chosen) {
+            if (chosen.productId) changes.product_id = chosen.productId
+            if (chosen.ingredientId) {
+              changes.ingredient_id = chosen.ingredientId
+              changes.form = chosen.form
+            }
+            // Another product's lots: the lot goes back to the use order.
+            changes.preferred_lot_id = null
+          } else if (lot !== (line.preferred_lot_id ? String(line.preferred_lot_id) : AUTO)) changes.preferred_lot_id = lot === AUTO ? null : Number(lot)
+          if (section && use !== '' && use !== (line.use ?? '')) changes.use = use
           if (boil && minutes !== (line.minutes != null ? num(line.minutes) : '')) changes.minutes = minutes === '' ? null : minutes
           if (Object.keys(changes).length === 0) return onClose()
           setBusy(true)
@@ -1405,7 +1435,29 @@ function ChangeDialog({
             </Alert>
           )}
           <TextField label={`Amount (${line.unit ?? ''})`} value={amount} onChange={(e) => setAmount(e.target.value)} slotProps={{ htmlInput: { 'data-testid': 'turn-change-amount' } }} />
-          {lots.length > 0 && <LotSelect lots={lots} value={lot} onChange={setLot} testId="turn-change-lot" unit={line.unit} />}
+          {section && (
+            <Autocomplete
+              options={options}
+              value={chosen}
+              loading={catalog.loading}
+              disableClearable={chosen != null}
+              onChange={(_, o) => setPick(o?.key ?? null)}
+              getOptionLabel={(o) => o.label}
+              getOptionKey={(o) => o.key}
+              isOptionEqualToValue={(a, b) => a.key === b.key}
+              renderInput={(params) => <TextField {...params} size="small" label={hop ? 'Hop' : 'Product'} slotProps={{ htmlInput: { ...params.inputProps, 'data-testid': 'turn-change-product' } }} />}
+            />
+          )}
+          {lots.length > 0 && !productChanged && <LotSelect lots={lots} value={lot} onChange={setLot} testId="turn-change-lot" unit={line.unit} />}
+          {section && section.uses.length > 1 && (
+            <TextField select size="small" label="Use" value={use} onChange={(e) => setUse(e.target.value)} slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'turn-change-use' } as object } }}>
+              {section.uses.map((u) => (
+                <MenuItem key={u} value={u}>
+                  {lineUseText(u)}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
           {boil && <TextField label="Minutes" value={minutes} onChange={(e) => setMinutes(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': 'turn-change-minutes' } }} />}
           {!lastTurn && (
             <RadioGroup value={scope} onChange={(e) => setScope(e.target.value as 'turn' | 'remaining')}>

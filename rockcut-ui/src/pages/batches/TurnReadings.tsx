@@ -20,7 +20,7 @@ import useGravityUnit from '../../hooks/useGravityUnit'
 import { usePhoneBackCloses } from '../../hooks/useBackCloses'
 import useRecipeCatalog from '../recipes/useRecipeCatalog'
 import { platoText, sgText, sgToSend } from '../../lib/gravity'
-import { lineUseText, num, type Aim, type BitteringDefault, type HopSwap, type ReadingRow, type SugarOffer, type TurnReading, type TurnScreen, type TurnTargets } from '../../lib/brewDay'
+import { LINE_SECTIONS, lineUseText, num, type Aim, type BitteringDefault, type HopSwap, type ReadingRow, type SugarOffer, type TurnReading, type TurnScreen, type TurnTargets } from '../../lib/brewDay'
 
 // D66 Stop 3 (spec §5.4–5.7, §8; decisions 18–21; L2, L8, L9, L11–L13):
 // the turn screen's readings in Brew Log order with the sheet's targets at
@@ -372,13 +372,7 @@ export function BitteringPrompt({ offer, onYes }: { offer: BitteringDefault | nu
 
 // --- Add line (L8) --------------------------------------------------------------
 
-const SECTIONS: { key: 'grist' | 'sugar' | 'hop_brew_day' | 'process_aid' | 'spice'; label: string; uses: string[] }[] = [
-  { key: 'grist', label: 'Grist', uses: ['mash'] },
-  { key: 'sugar', label: 'Sugar', uses: ['kettle', 'flame_out', 'whirlpool'] },
-  { key: 'hop_brew_day', label: 'Hops', uses: ['first_wort', 'boil', 'whirlpool', 'hop_stand'] },
-  { key: 'process_aid', label: 'Process aid', uses: ['mash', 'kettle', 'whirlpool'] },
-  { key: 'spice', label: 'Spice', uses: ['mash', 'kettle', 'flame_out', 'whirlpool'] },
-]
+const SECTIONS = LINE_SECTIONS
 
 export function AddLineDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (body: Record<string, unknown>) => Promise<string | null> }) {
   usePhoneBackCloses(true, onClose)

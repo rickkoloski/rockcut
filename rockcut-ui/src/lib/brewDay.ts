@@ -520,6 +520,23 @@ function pitchEventText(p: Record<string, unknown> | undefined): string {
   return `${amount} ${p.strain ?? 'yeast'}${from}`
 }
 
+/**
+ * The brew-day sections a turn's Add line and Change… offer, with the Uses
+ * each takes (the recipe editor's, brew-day uses only).
+ */
+export const LINE_SECTIONS: { key: 'grist' | 'sugar' | 'hop_brew_day' | 'process_aid' | 'spice'; label: string; uses: string[] }[] = [
+  { key: 'grist', label: 'Grist', uses: ['mash'] },
+  { key: 'sugar', label: 'Sugar', uses: ['kettle', 'flame_out', 'whirlpool'] },
+  { key: 'hop_brew_day', label: 'Hops', uses: ['first_wort', 'boil', 'whirlpool', 'hop_stand'] },
+  { key: 'process_aid', label: 'Process aid', uses: ['mash', 'kettle', 'whirlpool'] },
+  { key: 'spice', label: 'Spice', uses: ['mash', 'kettle', 'flame_out', 'whirlpool'] },
+]
+
+/** What a turn screen showed for a line: sent with Change… so a stale change is refused (local QA gap 6). */
+export function lineShown(l: Pick<TurnLine, 'amount_text' | 'preferred_lot_id' | 'minutes' | 'product_id' | 'ingredient_id' | 'form' | 'use'>) {
+  return { amount_text: l.amount_text, preferred_lot_id: l.preferred_lot_id, minutes: l.minutes, product_id: l.product_id, ingredient_id: l.ingredient_id, form: l.form, use: l.use }
+}
+
 /** A History line in plain words. */
 export function eventText(e: TurnEvent): string {
   const p = e.payload as Record<string, unknown>

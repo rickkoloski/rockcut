@@ -371,7 +371,8 @@ defmodule RockcutApiWeb.BrewDayController do
              scope: scope(params["scope"]),
              turn: turn.turn_number,
              actor: actor,
-             of: params["of"]
+             of: params["of"],
+             previous: params["previous"]
            ) do
       if BrewTurn.started?(turn) do
         BrewDay.event!(turn, "changed", actor, %{
@@ -763,6 +764,11 @@ defmodule RockcutApiWeb.BrewDayController do
         |> put_status(:conflict)
         |> json(%{error: "stale_check", message: stale_check_message(check)})
 
+      {:error, {:stale_line, line_id}} ->
+        conn
+        |> put_status(409)
+        |> json(%{error: "stale_line", message: stale_line_message(line_id)})
+
       {:error, {:stale_reading, reading}} ->
         conn
         |> put_status(:conflict)
@@ -809,6 +815,36 @@ defmodule RockcutApiWeb.BrewDayController do
 
   defp stale_reading_message(_),
     do: "Someone cleared this reading since you opened it. It shows what it is now."
+
+  # Local QA gap 6: who changed the line last (its newest "changed" event on
+  # any of the batch's turns), as the reading and check sentences say it.
+  defp stale_line_message(line_id) do
+    line = Repo.get(RockcutApi.Production.BatchRecipeLine, line_id)
+
+    event =
+      line &&
+        Repo.one(
+          from(e in RockcutApi.Production.TurnEvent,
+            join: t in BrewTurn,
+            on: t.id == e.brew_turn_id,
+            where:
+              t.batch_id == ^line.batch_id and e.kind == "changed" and
+                (fragment("json_extract(?, '$.line_id') = ?", e.payload, ^to_string(line_id)) or
+                   fragment("json_extract(?, '$.line_id') = ?", e.payload, ^line_id)),
+            order_by: [desc: e.inserted_at, desc: e.id],
+            limit: 1,
+            preload: [:by]
+          )
+        )
+
+    case event do
+      %{by: %{name: name}} = e ->
+        "#{name} changed this line at #{clock(e.inserted_at)}. It shows what it is now."
+
+      _ ->
+        "Someone changed this line since you opened it. It shows what it is now."
+    end
+  end
 
   defp stale_check_message(nil),
     do: "That line changed since you opened it. It shows what it is now."

@@ -205,6 +205,73 @@ test.describe('desktop (brewer1)', () => {
     await expect(page).toHaveURL(new RegExp(`/batches/${s.batchId}$`))
   })
 
+  // Local QA gap 6 (6896, spec §5.3 and §15 "two people"): brewer1 and
+  // brewer2 on the same turn; brewer1 changes the hop 2 → 1.5; brewer2's
+  // page still shows 2 and sends 1.0: the stale sentence names brewer1, the
+  // dialog closes and the line reloads at 1.5.
+  test('two people change the same line: the second gets the stale sentence and the line reloads', async ({ page, browser }) => {
+    const s = await setup('D66 TwoChange')
+    await page.goto(`/batches/${s.batchId}/turns/1`)
+    await startTurn(page)
+    const hopLine = await lineId(s.batchId, s.hop)
+    await expect(page.getByTestId(hopLine)).toBeVisible()
+
+    const other = await browser.newContext({ storageState: authFile('brewer2'), viewport: { width: 1440, height: 1100 } })
+    try {
+      const page2 = await other.newPage()
+      await page2.goto(`/batches/${s.batchId}/turns/1`)
+      await expect(page2.getByTestId(`${hopLine}-change`)).toBeVisible()
+
+      await page.getByTestId(`${hopLine}-change`).click()
+      await page.getByTestId('turn-change-amount').fill('1.5')
+      await page.getByTestId('turn-change-save').click()
+      await expect(page.getByTestId('turn-change-dialog')).toBeHidden()
+
+      await page2.getByTestId(`${hopLine}-change`).click()
+      await expect(page2.getByTestId('turn-change-amount')).toHaveValue('2')
+      await page2.getByTestId('turn-change-amount').fill('1.0')
+      await page2.getByTestId('turn-change-save').click()
+      await expect(page2.getByTestId('turn-change-dialog')).toBeHidden()
+      await expect(page2.getByText(/changed this line at/)).toBeVisible()
+      await page2.getByTestId(`${hopLine}-change`).click()
+      await expect(page2.getByTestId('turn-change-amount')).toHaveValue('1.5')
+    } finally {
+      await other.close()
+    }
+    const hop = (await screenOf(s.batchId)).lines.find((l) => `turn-line-${l.id}` === hopLine)!
+    expect(Number((hop as unknown as { planned: string }).planned)).toBe(1.5)
+  })
+
+  // Local QA gap 3 (spec §4.2): Change… takes the Use and the product, this turn only.
+  test('Change… swaps a hop to Whirlpool and the grain to another product for this turn', async ({ page }) => {
+    const s = await setup('D66 ChangeUse')
+    const other = await makeProduct('D66 ChangeUse other malt')
+    await page.goto(`/batches/${s.batchId}/turns/1`)
+    await startTurn(page)
+    const hopLine = await lineId(s.batchId, s.hop)
+    await page.getByTestId(`${hopLine}-change`).click()
+    await page.getByTestId('turn-change-use').click()
+    await page.getByRole('option', { name: 'Whirlpool' }).click()
+    await page.getByTestId('turn-change-minutes').fill('20')
+    await page.getByTestId('turn-change-save').click()
+    await expect(page.getByTestId('turn-change-dialog')).toBeHidden()
+
+    const grainLine = await lineId(s.batchId, s.grain)
+    await page.getByTestId(`${grainLine}-change`).click()
+    await page.getByTestId('turn-change-product').fill('D66 ChangeUse other')
+    await page.getByRole('option', { name: /D66 ChangeUse other malt/ }).click()
+    await page.getByTestId('turn-change-save').click()
+    await expect(page.getByTestId('turn-change-dialog')).toBeHidden()
+
+    const t1 = await screenOf(s.batchId, 1)
+    const t2 = await screenOf(s.batchId, 2)
+    const use = (sc: Screen) => (sc.lines.find((l) => l.ingredient_id === s.hop.ingredient_id && l.product_id == null) as unknown as { use: string }).use
+    expect(use(t1)).toBe('whirlpool')
+    expect(use(t2)).toBe('boil')
+    expect(t1.lines.some((l) => l.product_id === other.id)).toBe(true)
+    expect(t2.lines.some((l) => l.product_id === other.id)).toBe(false)
+  })
+
   test('a double tap on a slow network writes one check and one set of movements', async ({ page }) => {
     const s = await setup('D66 Double')
     await page.goto(`/batches/${s.batchId}/turns/1`)

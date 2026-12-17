@@ -679,6 +679,7 @@ defmodule RockcutApi.Production.BatchCopy do
   def change_line(%Batch{} = batch, line_ref, attrs, opts \\ []) do
     write(batch, opts, fn batch ->
       line = resolve_line!(batch, line_ref, opts)
+      check_previous!(line, opts[:previous], opts[:turn])
       attrs = stringify(attrs)
 
       case scope!(opts) do
@@ -1502,6 +1503,43 @@ defmodule RockcutApi.Production.BatchCopy do
   end
 
   defp turn_value(line, n, field), do: Map.get(turn_line(line, n), field)
+
+  # D66 local QA gap 6 (spec §5.3, 6896): the turn screen's Change… sends the
+  # line's values as the screen showed them (`previous`); a value someone
+  # changed since is `{:stale_line, line_id}`, never a silent overwrite.
+  @previous_keys ~w(amount_text preferred_lot_id minutes product_id ingredient_id form use)
+
+  defp check_previous!(_line, previous, _n) when not is_map(previous), do: :ok
+
+  defp check_previous!(line, previous, n) do
+    current = if n, do: turn_line(line, n), else: line
+
+    stale? =
+      Enum.any?(previous, fn {key, seen} ->
+        key = to_string(key)
+
+        key in @previous_keys and
+          same_value(Map.get(current, String.to_existing_atom(key))) != same_value(seen)
+      end)
+
+    if stale?, do: Repo.rollback({:stale_line, line.id}), else: :ok
+  end
+
+  defp same_value(v) when v in [nil, ""], do: nil
+  defp same_value(%Decimal{} = d), do: d |> Decimal.normalize() |> Decimal.to_string(:normal)
+  defp same_value(v) when is_integer(v), do: Integer.to_string(v)
+  defp same_value(v) when is_float(v), do: same_value(Decimal.from_float(v))
+
+  defp same_value(v) when is_binary(v) do
+    t = String.trim(v)
+
+    case Decimal.parse(t) do
+      {d, ""} -> same_value(d)
+      _ -> if t == "", do: nil, else: t
+    end
+  end
+
+  defp same_value(v), do: to_string(v)
 
   defp put_override!(batch, line, n, fields) do
     fields = Map.take(fields, @override_fields)
