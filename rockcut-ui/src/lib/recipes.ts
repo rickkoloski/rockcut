@@ -643,8 +643,10 @@ export interface BrewLogRecorded {
  */
 export interface BrewLog {
   header: {
-    recipe: string
-    version: string
+    /** Null on a recipe-less turn's sheet (D66 Stop 5, LEAD 3). */
+    recipe: string | null
+    version: string | null
+    recipe_less?: boolean
     draft: boolean
     based_on: string | null
     /** Stop 7 gap 15: the base is a draft; then its nearest published version. */
@@ -654,8 +656,8 @@ export interface BrewLog {
     based_on_recipe?: string | null
     based_on_published_recipe?: string | null
     turn: number
-    yield: string
-    efficiency: string
+    yield: string | null
+    efficiency: string | null
     og: string | null
     eog: string | null
     ibu: string | null

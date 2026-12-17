@@ -265,8 +265,9 @@ export function BatchTurnsSection({ batchId, rows, canPick = true, canBrew = tru
                           {t.status === 'not_started' ? 'Brew' : 'Open'}
                         </Button>
                       )}
-                      {/* Stop 5 (§10): the turn's Brew Log, filled in from what was recorded. */}
-                      {!batch.part && t.label != null && (
+                      {/* Stop 5 (§10): the turn's Brew Log, filled in from what was recorded;
+                          a turn with no recipe has one too, its targets blank (Matt, LEAD 3). */}
+                      {!batch.part && (
                         <Button size="small" component={RouterLink} to={`/batches/${batchId}/turns/${t.number}/brew-log`} sx={{ ml: 0.5 }} data-testid={`batch-page-turn-brew-log-${t.number}`}>
                           Show Brew Log
                         </Button>

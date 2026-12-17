@@ -34,13 +34,23 @@ defmodule RockcutApi.Production.TurnBrewLog do
   alias RockcutApi.Scheduling.Recurrence
 
   @doc """
-  `{:ok, %{sheet, version_id, version_label, recipe_less}}` for turn `turn`
-  of `batch` (`sheet` nil for a turn with no recipe).
+  `%{sheet, version_id, version_label, recipe_less}` for turn `turn` of
+  `batch`. A turn with no recipe gets `BrewLog.recipe_less/1`'s sheet with
+  its added lines (Matt, LEAD 3).
   """
   def build(%Batch{} = batch, %BrewTurn{} = turn) do
     case BatchCopy.view(batch, turn: turn.turn_number) do
+      # Matt (LEAD 3): a turn with no recipe prints the same sheet, the
+      # recipe's targets blank, its added lines and record filled in.
       {nil, _} ->
-        %{sheet: nil, version_id: nil, version_label: nil, recipe_less: true}
+        sheet = BrewLog.recipe_less(turn.turn_number)
+
+        sheet =
+          if turn.id && BrewTurn.started?(turn),
+            do: sheet |> with_added_lines(batch, turn) |> fill(batch, turn),
+            else: add_rows(sheet, %{})
+
+        %{sheet: sheet, version_id: nil, version_label: nil, recipe_less: true}
 
       {version, _extras} ->
         sheet = BrewLog.build(version, turn.turn_number)
@@ -71,7 +81,7 @@ defmodule RockcutApi.Production.TurnBrewLog do
         do: TurnCalc.build(batch, turn, lines, readings, summary: true),
         else: %{hops: %{}, targets: nil}
 
-    hops = calc.hops || %{}
+    hops = Map.get(calc, :hops) || %{}
     turn = Repo.preload(turn, [:started_by, :holder])
     pitches = Enum.filter(TurnPitches.for_batch(batch.id), &(&1.brew_turn_id == turn.id))
     values = Map.new(readings, fn {k, r} -> {k, value_text(k, r)} end)
@@ -100,6 +110,67 @@ defmodule RockcutApi.Production.TurnBrewLog do
       |> add_pitch(pitches)
     end)
   end
+
+  # Matt (LEAD 3): a recipe-less turn's lines (all added on brew day) as the
+  # sheet's grist, hop and addition rows, planned amounts in the Lb/Amount
+  # cells; `fill/3` then puts in what was used.
+  defp with_added_lines(sheet, batch, turn) do
+    {_read, lines, _salts} = BrewDay.turn_lines(batch, turn)
+    amount = fn l -> l.planned && plain(Decimal.to_float(l.planned), 4) end
+    lb = fn l -> l.planned && fixed(Decimal.to_float(l.planned), 1) end
+
+    %{
+      sheet
+      | grist:
+          for(
+            l <- lines,
+            l.section == "grist",
+            do: %{line_id: l.id, malt: BrewDay.line_name(l), lot: nil, lb: lb.(l), extract: nil}
+          ),
+        hops:
+          for(
+            l <- lines,
+            l.section in ["hop_brew_day", "hop_dry"],
+            do: %{
+              line_id: l.id,
+              lot: nil,
+              hop: BrewDay.line_name(l),
+              lb: lb.(l),
+              when: use_word(l)
+            }
+          ),
+        additions:
+          for(
+            l <- lines,
+            l.section in ["sugar", "process_aid", "spice"],
+            do: %{
+              line_id: l.id,
+              item: BrewDay.line_name(l),
+              unit: l.unit,
+              amount: amount.(l),
+              when: use_word(l)
+            }
+          ),
+        total_grist:
+          lines
+          |> Enum.filter(&(&1.section == "grist" and &1.planned))
+          |> Enum.map(&Decimal.to_float(&1.planned))
+          |> then(fn
+            [] -> nil
+            lbs -> fixed(Enum.sum(lbs), 1)
+          end)
+    }
+  end
+
+  defp use_word(%{section: "hop_dry"}), do: "DH"
+
+  defp use_word(%{use: "boil", minutes: %Decimal{} = m}),
+    do: "#{plain(Decimal.to_float(m), 1)} min"
+
+  defp use_word(%{use: use}) when is_binary(use),
+    do: use |> String.replace("_", " ") |> String.capitalize()
+
+  defp use_word(_), do: nil
 
   # A grist or hop row: the lots drawn and the lb used, a hop's actual IBU.
   defp fill_line(%{line_id: id} = row, by_id, hops) do

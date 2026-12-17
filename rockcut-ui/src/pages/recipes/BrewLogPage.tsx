@@ -8,7 +8,7 @@ import PageHeader from '../../components/PageHeader'
 import ItemNotFound from '../../components/ItemNotFound'
 import { httpStatus, retryUnless404 } from '../../lib/notFound'
 import { basedOnText, getBrewLog, refBasedOn, type BrewLog } from '../../lib/recipes'
-import { fillValues, hopTotal, ibuText, lotText, notesText, stepValues, usedText } from '../../lib/brewLogFill'
+import { fillValues, hopTotal, ibuText, lotText, notesText, stepValues, usedText, yieldText } from '../../lib/brewLogFill'
 import { ROW_MIN, domSheet, fitAt, fitSheet, paginate, type FitResult, type Piece } from '../../lib/brewLogFit'
 
 // D68 §7, §2.34–2.37 (Stop 4): the Brew Log, one US Letter page per turn,
@@ -178,11 +178,6 @@ export default function BrewLogPage() {
       </Box>
       {q.error && <Alert severity="error">{parseApiError(q.error)}</Alert>}
       {!read && !q.error && <CircularProgress />}
-      {read && !read.data && (
-        <Alert severity="info" data-testid="brew-log-no-recipe">
-          This turn has no recipe, so there’s no Brew Log. Its readings are on the turn screen.
-        </Alert>
-      )}
       {read?.data && <Sheet log={read.data} />}
     </>
   )
@@ -337,7 +332,7 @@ function Sheet({ log }: { log: BrewLog }) {
   }, [run])
 
   const based = basedOnText(h.based_on, !!h.based_on_draft, h.based_on_published, { basedOn: h.based_on_recipe, published: h.based_on_published_recipe })
-  const title = h.draft ? `${h.version}${based ? ` · ${based}` : ''} · Turn ${h.turn}` : `Version ${h.version} · Turn ${h.turn}`
+  const title = h.recipe_less ? `No recipe · Turn ${h.turn}` : h.draft ? `${h.version}${based ? ` · ${based}` : ''} · Turn ${h.turn}` : `Version ${h.version} · Turn ${h.turn}`
 
   const left: Block[] = [
     {
@@ -365,7 +360,7 @@ function Sheet({ log }: { log: BrewLog }) {
           ))}
           <tr>
             <C>Batch yield &amp; Efficiency</C>
-            <C testId="brew-log-yield">{`${h.yield}  •  ${h.efficiency}`}</C>
+            <C testId="brew-log-yield">{yieldText(h)}</C>
           </tr>
           <tr>
             <C>Target OG &amp; Effective OG</C>

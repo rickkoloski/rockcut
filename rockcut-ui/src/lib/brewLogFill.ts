@@ -52,3 +52,8 @@ export function fillValues(log: BrewLog, bbl: number): string[] {
   const v = log.kettle_fill_values?.[String(bbl)] ?? []
   return [0, 1, 2, 3].map((i) => v[i] ?? '')
 }
+
+/** "7.00 bbl  •  75.0%"; blank on a recipe-less turn's sheet, which has no targets (Matt, LEAD 3). */
+export function yieldText(h: BrewLog['header']): string {
+  return h.yield == null && h.efficiency == null ? '' : `${h.yield ?? ''}  •  ${h.efficiency ?? ''}`
+}

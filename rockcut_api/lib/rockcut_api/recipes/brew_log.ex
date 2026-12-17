@@ -376,22 +376,9 @@ defmodule RockcutApi.Recipes.BrewLog do
 
   def kettle_fill_bbls(_), do: [3]
 
-  @doc """
-  The turn screen's reading rows for `version` (preloaded as `build/2`
-  takes it) with its `calc` (`Calc.calculate/1`), in Brew Log order:
-  `[%{key, kind, unit, label, section, target, target_sg}]`. `section`:
-  `"mash"` (mash and lauter), `"kettle_fill"`, `"boil"`, `"flame_out"`,
-  `"whirlpool"` (hop stand and whirlpool), `"knockout"` or `"pitch"` (the
-  pitch time, HeatX, ferm and set temps, Stop 4).
-  `target` is the sheet's text; `target_sg` a gravity row's target as SG.
-  The same keys as the sheet's rows, plus `flame_out_gravity`,
-  `post_boil_ph` at flame out, `knockout_volume` at knockout and the kettle
-  fill rows.
-  """
-  def reading_rows(v, c, fill_to_bbl \\ nil)
-
-  # L8: a turn with no recipe: the sheet's rows for one rest, no targets.
-  def reading_rows(nil, fill_to_bbl, _) do
+  # L8: what a turn with no recipe brews to: one rest, a vorlauf and a
+  # lauter, a hop stand, and no values (so no targets).
+  defp recipe_less_stand_in do
     v = %Version{
       steps: [
         %RockcutApi.Recipes.Step{type: "infusion_rest"},
@@ -409,6 +396,83 @@ defmodule RockcutApi.Recipes.BrewLog do
       yeast: %{slurry_lb: nil},
       knockout_temp_f: nil
     }
+
+    {v, c}
+  end
+
+  @doc """
+  D66 Stop 5 (Matt, LEAD 3): the Brew Log of a turn with no recipe. The same
+  one-page sheet, with the recipe's targets blank: the header names no
+  recipe (`recipe_less: true`), no salts, the water's ions blank, no grist,
+  additions or hops (the turn's own added lines go in when it's filled,
+  `Production.TurnBrewLog`), the kettle fill rows to 9 bbl, and the steps of
+  `reading_rows(nil, …)` (one rest, a vorlauf, a lauter, a hop stand) with no
+  targets.
+  """
+  def recipe_less(turn) do
+    {v, c} = recipe_less_stand_in()
+    s = BrewerySettings.get()
+
+    blank = %{
+      s
+      | hop_stand_cooling_min: nil,
+        hop_stand_temp_f: nil,
+        hop_stand_whirl_min: nil,
+        whirlpool_whirl_min: nil
+    }
+
+    %{
+      header: %{
+        recipe: nil,
+        version: nil,
+        draft: false,
+        recipe_less: true,
+        based_on: nil,
+        based_on_draft: false,
+        based_on_published: nil,
+        based_on_recipe: nil,
+        based_on_published_recipe: nil,
+        turn: turn,
+        yield: nil,
+        efficiency: nil,
+        og: nil,
+        eog: nil,
+        ibu: nil,
+        ibu_target: nil,
+        ibu_equation: Map.get(@equations, s.ibu_equation, s.ibu_equation),
+        srm: nil,
+        srm_target: nil,
+        abv: nil,
+        notes: nil
+      },
+      salts: [],
+      water: for({_key, label} <- @ions, do: %{ion: label, ppm: nil}),
+      grist: [],
+      total_grist: nil,
+      additions: [],
+      hops: [],
+      kettle_fill: kettle_fill_bbls(@recipe_less_fill_bbl),
+      steps: steps(v, c, [], blank) |> Enum.map(&%{&1 | target: nil})
+    }
+  end
+
+  @doc """
+  The turn screen's reading rows for `version` (preloaded as `build/2`
+  takes it) with its `calc` (`Calc.calculate/1`), in Brew Log order:
+  `[%{key, kind, unit, label, section, target, target_sg}]`. `section`:
+  `"mash"` (mash and lauter), `"kettle_fill"`, `"boil"`, `"flame_out"`,
+  `"whirlpool"` (hop stand and whirlpool), `"knockout"` or `"pitch"` (the
+  pitch time, HeatX, ferm and set temps, Stop 4).
+  `target` is the sheet's text; `target_sg` a gravity row's target as SG.
+  The same keys as the sheet's rows, plus `flame_out_gravity`,
+  `post_boil_ph` at flame out, `knockout_volume` at knockout and the kettle
+  fill rows.
+  """
+  def reading_rows(v, c, fill_to_bbl \\ nil)
+
+  # L8: a turn with no recipe: the sheet's rows for one rest, no targets.
+  def reading_rows(nil, fill_to_bbl, _) do
+    {v, c} = recipe_less_stand_in()
 
     reading_rows(v, c, fill_to_bbl || @recipe_less_fill_bbl)
     |> Enum.map(&%{&1 | target: nil, target_sg: nil})
