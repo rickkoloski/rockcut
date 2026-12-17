@@ -202,6 +202,27 @@ defmodule RockcutApi.Production.D66ReadingsTest do
   end
 
   describe "readings (§5.4, L2, L18)" do
+    # D66 local QA gap 4: 14.22 and 14.23 °P both stored 1.0578 (SG to 4
+    # places) and came back 14.2 / 14.3; SG to 6 places brings back what was typed.
+    test "°P typed to two decimals comes back the same after a save and a reread", ctx do
+      batch = plan(ctx)
+      t = start!(batch, 1, ctx.user)
+
+      stored =
+        for typed <- ~w(14.21 14.22 14.23 14.24 14.25 1.05 -13.5 43.9) do
+          key = "og"
+          existing = Repo.get_by(BrewTurnReading, brew_turn_id: t.id, key: key)
+          lock = existing && existing.lock_version
+          set!(batch, 1, %{key: key, value: typed, unit: "plato", lock_version: lock}, ctx.user)
+          sg = Repo.get_by!(BrewTurnReading, brew_turn_id: t.id, key: key).value
+          back = sg |> Decimal.to_float() |> Calc.plato() |> Float.round(2)
+          assert back == String.to_float(typed), "#{typed} °P came back #{back} (SG #{sg})"
+          sg
+        end
+
+      assert length(Enum.uniq_by(stored, &Decimal.to_string/1)) == length(stored)
+    end
+
     test "set as SG or °P, change (History keeps the old value), clear", ctx do
       batch = plan(ctx)
       t = start!(batch, 1, ctx.user)

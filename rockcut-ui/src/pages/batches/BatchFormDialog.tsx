@@ -19,6 +19,7 @@ import { choiceOf, recipePayload, type RecipeChoice } from '../production/Gantt/
 import { REPLACE_OWN_RECIPE, currentVersionOf, replaceOwnRecipe } from '../../lib/batchRecipe';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import GravityField from '../../components/GravityField';
+import { sgToSend } from '../../lib/gravity';
 import useGravityUnit from '../../hooks/useGravityUnit';
 
 interface BatchFormDialogProps {
@@ -271,7 +272,7 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
           value={actualOg || null}
           unit={gravity.unit}
           onUnitChange={gravity.setUnit}
-          onCommit={(sg) => setActualOg(sg == null ? '' : sg.toFixed(4))}
+          onCommit={(sg) => setActualOg(sg == null ? '' : sgToSend(sg))}
           label="Actual OG"
           testId="batch-form-actual-og"
         />
@@ -279,7 +280,7 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
           value={actualFg || null}
           unit={gravity.unit}
           onUnitChange={gravity.setUnit}
-          onCommit={(sg) => setActualFg(sg == null ? '' : sg.toFixed(4))}
+          onCommit={(sg) => setActualFg(sg == null ? '' : sgToSend(sg))}
           label="Actual FG"
           testId="batch-form-actual-fg"
         />

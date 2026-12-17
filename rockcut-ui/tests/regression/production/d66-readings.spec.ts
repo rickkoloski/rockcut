@@ -3,6 +3,7 @@ import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
 import { today, templateId } from './schedule'
 import { NeedRecipes } from './need'
+import { plato } from '../../../src/lib/gravity'
 import { retireCoded, staffWithCode, type Coded } from './device'
 import { cleanupIngredients, makeD65Ingredient, makeD65Lot, makeD65Product, makeHopLot, makeHopProduct, makeLot, makeProduct, movementsOf } from '../ingredients/helpers'
 
@@ -254,10 +255,14 @@ test.describe('phone (360 px)', () => {
     await startTurn(page)
     await expect(page.getByTestId('turn-section-knockout')).toBeVisible()
     await page.getByTestId('reading-og').scrollIntoViewIfNeeded()
-    // Matt: °P takes up to two decimals.
-    await enterReading(page, 'og', '14.25')
+    // Matt: °P takes up to two decimals. Local QA gap 4: 14.22 comes back
+    // 14.22 after a reload (it was stored as SG to 4 places and shown 14.2).
+    await enterReading(page, 'og', '14.22')
     const og = (await screenOf(s.batchId)).readings.og
-    expect([Number(og.value), og.unit]).toEqual([1.0579, 'sg'])
+    expect(og.unit).toBe('sg')
+    expect(Math.round(plato(Number(og.value)) * 100) / 100).toBe(14.22)
+    await page.reload()
+    await expect(page.getByTestId('reading-og')).toHaveValue('14.22')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.getByTestId('reading-mash_in-now').tap()
     await expect(page.getByTestId('reading-mash_in-saved')).toBeVisible()

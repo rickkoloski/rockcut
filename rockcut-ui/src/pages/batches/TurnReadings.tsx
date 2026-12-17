@@ -19,7 +19,7 @@ import GravityField from '../../components/GravityField'
 import useGravityUnit from '../../hooks/useGravityUnit'
 import { usePhoneBackCloses } from '../../hooks/useBackCloses'
 import useRecipeCatalog from '../recipes/useRecipeCatalog'
-import { platoText, sgText } from '../../lib/gravity'
+import { platoText, sgText, sgToSend } from '../../lib/gravity'
 import { lineUseText, num, type Aim, type BitteringDefault, type HopSwap, type ReadingRow, type SugarOffer, type TurnReading, type TurnScreen, type TurnTargets } from '../../lib/brewDay'
 
 // D66 Stop 3 (spec §5.4–5.7, §8; decisions 18–21; L2, L8, L9, L11–L13):
@@ -114,7 +114,7 @@ function ReadingLine({ row, reading, canWrite, save, onWrite, label }: { row: Re
         value={reading?.value ?? null}
         unit={gravity.unit}
         onUnitChange={gravity.setUnit}
-        onCommit={(sg) => onWrite(row, sg == null ? null : { value: sg.toFixed(4) })}
+        onCommit={(sg) => onWrite(row, sg == null ? null : { value: sgToSend(sg) })}
         label="Gravity"
         testId={testId}
         disabled={!canWrite}

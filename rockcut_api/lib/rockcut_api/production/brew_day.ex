@@ -1458,7 +1458,7 @@ defmodule RockcutApi.Production.BrewDay do
              raw.exp < -2,
            do: invalid!(@plato_refusal),
            else:
-             raw |> Decimal.to_float() |> Calc.sg() |> Decimal.from_float() |> Decimal.round(4)
+             raw |> Decimal.to_float() |> Calc.sg() |> Decimal.from_float() |> Decimal.round(6)
       else
         raw
       end
@@ -1467,11 +1467,13 @@ defmodule RockcutApi.Production.BrewDay do
   end
 
   # `Brewing.Ranges`' limits: SG 0.950–1.200; temperatures, pH and volumes
-  # in their plain ranges.
+  # in their plain ranges. D66 local QA gap 4: SG kept to 6 places, so a °P
+  # typed to 2 decimals comes back the same (`Calc.plato/1` of it rounds to
+  # what was typed); 4 places stored 14.22 and 14.23 °P alike.
   defp check_range!(:gravity, v) do
     if Decimal.lt?(v, @gravity_min) or Decimal.gt?(v, @gravity_max),
       do: invalid!(@sg_refusal),
-      else: Decimal.round(v, 4)
+      else: Decimal.round(v, 6)
   end
 
   defp check_range!(:temp, v), do: between!(v, 0, 250, "a temperature from 0 to 250 °F", 1)

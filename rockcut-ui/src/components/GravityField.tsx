@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Box, Button, TextField, Typography } from '@mui/material'
-import { parseGravity, plato, platoText, sgText, type GravityUnit } from '../lib/gravity'
+import { parseGravity, plato, platoEntry, platoText, sgEntry, sgText, type GravityUnit } from '../lib/gravity'
 
 /**
  * D66 §8 (4987): a gravity typed in °P or SG, with the other beside it. The
  * unit button switches what the field is in (remembered per person, or per
  * device: `useGravityUnit`), and every number is read in that unit (Matt:
  * 1.059 typed in °P is refused with "switch to SG"; switching keeps what was
- * typed, so it then reads as SG). `onCommit` gets the SG to store (4 places), or
+ * typed, so it then reads as SG). `onCommit` gets the SG to store (6 places:
+ * `SG_PLACES`, so °P typed to 2 decimals comes back the same), or
  * null when the field was emptied; it runs on Enter and on leaving the field
  * when the text changed.
  */
@@ -23,7 +24,7 @@ export default function GravityField(props: {
 }) {
   const { value, unit, testId } = props
   const saved = value == null || value === '' ? null : Number(value)
-  const shown = (u: GravityUnit) => (saved == null ? '' : u === 'sg' ? saved.toFixed(3) : plato(saved).toFixed(1))
+  const shown = (u: GravityUnit) => (saved == null ? '' : u === 'sg' ? sgEntry(saved) : platoEntry(plato(saved)))
   const [text, setText] = useState(shown(unit))
   const [fieldUnit, setFieldUnit] = useState(unit)
   const [error, setError] = useState<string | null>(null)
@@ -50,7 +51,7 @@ export default function GravityField(props: {
     // A value that reads in the old unit is converted; one it refused (1.059
     // typed in °P) stays as typed, to be read in the new unit.
     const p = parseGravity(text, fieldUnit)
-    setText(p && 'sg' in p ? (next === 'sg' ? p.sg.toFixed(3) : plato(p.sg).toFixed(1)) : text)
+    setText(p && 'sg' in p ? (next === 'sg' ? sgEntry(p.sg) : platoEntry(plato(p.sg))) : text)
     setFieldUnit(next)
     setError(null)
     props.onUnitChange(next)

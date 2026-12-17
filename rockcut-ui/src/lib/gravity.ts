@@ -26,6 +26,24 @@ export type GravityUnit = 'plato' | 'sg'
 /** "14.5 °P" (1 decimal). */
 export const platoText = (p: number | null | undefined) => (p == null || !Number.isFinite(p) ? '' : `${p.toFixed(1)} °P`)
 
+/**
+ * D66 local QA gap 4: a gravity as a field shows it, so what was typed comes
+ * back: °P to at most 2 decimals ("14.22", "14.2"), SG to at most 4 and at
+ * least 3 ("1.059", "1.0578"). Stored SG has 6 places, enough for both.
+ */
+export const platoEntry = (p: number) => String(Math.round(p * 100) / 100)
+export function sgEntry(s: number): string {
+  const t = String(Math.round(s * 10000) / 10000)
+  const decimals = t.includes('.') ? t.length - t.indexOf('.') - 1 : 0
+  return decimals >= 3 ? t : s.toFixed(3)
+}
+
+/** Stored SG: 6 places (°P to 2 decimals round-trips). */
+export const SG_PLACES = 6
+const roundSg = (s: number) => Math.round(s * 1e6) / 1e6
+/** The SG as a gravity field's callers send it. */
+export const sgToSend = (s: number) => s.toFixed(SG_PLACES)
+
 /** "1.059" (3 decimals). */
 export const sgText = (s: number | null | undefined) => (s == null || !Number.isFinite(s) ? '' : s.toFixed(3))
 
@@ -52,7 +70,7 @@ export const PLATO_REFUSAL = 'Enter °P from −13.5 to 43.9 with up to two deci
 export const SG_REFUSAL = 'Enter SG from 0.950 to 1.200. For °P like 14.5, switch to °P.'
 
 /**
- * What a gravity field's text means: `{sg}` to store (4 places), an error
+ * What a gravity field's text means: `{sg}` to store (6 places), an error
  * sentence, or null when empty. Matt (D66 Stop 3): the unit is the field's
  * toggle, never a guess. In °P every number is °P (−13.5 to 43.9, up to
  * two decimals as typed, so 1.0, 1.05 and 14.25 are °P and 1.059 or 1.050
@@ -66,8 +84,8 @@ export function parseGravity(text: string, unit: GravityUnit): { sg: number } | 
   if (unit === 'plato') {
     const decimals = t.includes('.') ? t.length - t.indexOf('.') - 1 : 0
     if (n < PLATO_MIN || n > PLATO_MAX || decimals > 2) return { error: PLATO_REFUSAL }
-    return { sg: Math.round(sg(n) * 10000) / 10000 }
+    return { sg: roundSg(sg(n)) }
   }
   if (!(n >= 0.95 && n <= 1.2)) return { error: SG_REFUSAL }
-  return { sg: Math.round(n * 10000) / 10000 }
+  return { sg: roundSg(n) }
 }
