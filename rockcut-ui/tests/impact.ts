@@ -494,7 +494,8 @@ export const ENTRIES: Entry[] = [
         `${CTL}/{brew_day,yeast_brink}_controller.ex`,
       ],
     },
-    run: { specs: [`${T}/production/d66-yeast.spec.ts`] },
+    // d68-stop-0: the brewhouse device's brink menu (History and Add yeast).
+    run: { specs: [`${T}/production/d66-yeast.spec.ts`, `${T}/ingredients/d68-stop-0.spec.ts`] },
     why: 'the pitch on a turn (a brink, a lot or no record), Link a source, Add yeast with its backdating and draw-down questions, and the Yeast source needed flag on the batch page and the bar (Stop 4)',
     source: 'D66',
   },
@@ -518,7 +519,8 @@ export const ENTRIES: Entry[] = [
         `${T}/production/d66-batch-page.spec.ts`,
         `${T}/production/d66-deleted-batch.spec.ts`,
         `${T}/production/d66-batch-form.spec.ts`,
-        `${T}/ingredients/{d63-stop-0,d64-local-qa,d64-stop3}.spec.ts`,
+        // d63-fix-1: Back after deleting a batch counts the page's one read.
+        `${T}/ingredients/{d63-stop-0,d63-fix-1,d64-local-qa,d64-stop3}.spec.ts`,
         `${T}/recipes/brew-log.spec.ts`,
       ],
     },
