@@ -233,6 +233,8 @@ test.describe('desktop (brewer1)', () => {
       await page2.getByTestId('turn-change-save').click()
       await expect(page2.getByTestId('turn-change-dialog')).toBeHidden()
       await expect(page2.getByText(/changed this line at/)).toBeVisible()
+      // The reload lands after the sentence; Change… opens with what the line holds then.
+      await expect(page2.getByTestId(hopLine)).toContainText('1.5 lb')
       await page2.getByTestId(`${hopLine}-change`).click()
       await expect(page2.getByTestId('turn-change-amount')).toHaveValue('1.5')
     } finally {
