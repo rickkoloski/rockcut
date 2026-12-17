@@ -709,6 +709,22 @@ defmodule RockcutApi.Production.D66BrewDayTest do
       assert msg =~ "checked off"
     end
 
+    # D66 local QA gap 10: History showed the UTC date beside the Denver
+    # time ("2026-12-17 · 22:04" for Dec 16 at 22:04).
+    test "History: the Denver date beside the Denver time", ctx do
+      batch = plan(ctx)
+      base = "/api/production/batches/#{batch.id}/turns/1"
+      call(ctx.user, :post, base <> "/start", %{}) |> json_response(200)
+      t = Repo.get_by!(BrewTurn, batch_id: batch.id, turn_number: 1)
+
+      Repo.update_all(from(e in TurnEvent, where: e.brew_turn_id == ^t.id),
+        set: [at: ~U[2026-12-17 05:04:00Z]]
+      )
+
+      [e | _] = call(ctx.user, :get, base) |> json_response(200) |> get_in(["data", "history"])
+      assert {e["date"], e["time"]} == {"2026-12-16", "22:04"}
+    end
+
     # D66 local QA gap 6 (6896): brewer1 changes the hop 2 → 1.5; brewer2,
     # whose screen still shows 2, sends 1.0: refused with brewer1's name, 1.5 stays.
     test "a stale Change… gets the stale sentence; the first change stays", ctx do

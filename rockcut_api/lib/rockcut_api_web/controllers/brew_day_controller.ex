@@ -579,6 +579,8 @@ defmodule RockcutApiWeb.BrewDayController do
       kind: e.kind,
       payload: e.payload,
       at: e.at,
+      # Local QA gap 10: the Denver date beside the Denver time (`at` is UTC).
+      date: e.at && e.at |> DateTime.shift_zone!(Recurrence.zone()) |> DateTime.to_date(),
       time: clock(e.at),
       by: person(e.by),
       device: e.device && e.device.name

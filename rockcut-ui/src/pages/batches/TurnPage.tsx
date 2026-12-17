@@ -34,6 +34,7 @@ import { recordedAs, staffCodeFailure } from '../../lib/acting'
 import parseApiError from '../../lib/parseApiError'
 import { firstName } from '../../lib/tasks'
 import { getBatchRecipe, type TurnOption } from '../../lib/recipes'
+import { dayText } from '../../lib/batchPage'
 import { AddLineDialog, BitteringPrompt, KettleFill, Readings, SugarPrompt, SwapPrompt, TargetsBar, type ReadingWrite } from './TurnReadings'
 import { NotesSection, PitchSection } from './TurnPitch'
 import useRecipeCatalog from '../recipes/useRecipeCatalog'
@@ -843,7 +844,7 @@ function TurnHeader(props: {
         </Typography>
         {turn.brew_date && (
           <Typography variant="body2" data-testid="turn-brew-date">
-            Brewed {turn.brew_date}
+            Brewed {dayText(turn.brew_date)}
           </Typography>
         )}
         {turn.status === 'in_progress' && (
@@ -1543,7 +1544,7 @@ function HistoryDialog({ screen, onClose }: { screen: TurnScreen; onClose: () =>
             <Box key={e.id} sx={{ py: 0.75, borderTop: '1px solid', borderColor: 'divider' }} data-testid="turn-history-row">
               <Typography variant="body2">{eventText(e)}</Typography>
               <Typography variant="caption" color="text.secondary">
-                {[e.at.slice(0, 10), e.time, e.by?.name, e.device ? `on ${e.device}` : null].filter(Boolean).join(' · ')}
+                {[dayText(e.date), e.time, e.by?.name, e.device ? `on ${e.device}` : null].filter(Boolean).join(' · ')}
               </Typography>
             </Box>
           ))
