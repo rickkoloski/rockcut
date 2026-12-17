@@ -95,6 +95,19 @@ describe('D66 Stop 2: the turn screen', () => {
     expect(eventText(e('started', { recipe: 'Recipe A 1.0' }))).toBe('Started turn on Recipe A 1.0')
   })
 
+  // Local QA gap 14: reading keys and line changes in words, never "strike_ph" or "a line".
+  it('names every reading key and the changed line', () => {
+    const e = (kind: string, payload: Record<string, unknown>) => ({ id: 1, kind, payload, at: '2026-12-15T21:32:00Z', time: '14:32', by: null, device: null })
+    expect(eventText(e('reading', { key: 'strike_ph', old: null, new: '5.4', unit: null }))).toBe('Strike pH: 5.4')
+    expect(eventText(e('reading', { key: 'preboil_ph', old: null, new: '5.2', unit: null }))).toBe('Pre-boil pH: 5.2')
+    expect(eventText(e('reading', { key: 'rest_1', old: null, new: '09:15', unit: null }))).toBe('Rest 1: 09:15')
+    expect(eventText(e('reading', { key: 'rest_2_temp', old: null, new: '152', unit: 'f' }))).toBe('Rest 2 temp: 152 °F')
+    expect(eventText(e('reading_cleared', { key: 'fill_6_grant_ph', old: '5.3', unit: null }))).toBe('Cleared 6 bbl · Grant pH (was 5.3)')
+    expect(eventText(e('reading', { key: 'fill_6_grant_gravity', old: null, new: '1.058', unit: 'sg' }))).toMatch(/^6 bbl · Grant gravity: /)
+    expect(eventText(e('changed', { line_id: 3, scope: 'turn', line: 'Cascade T90', text: '2 → 3 lb, Whirlpool' }))).toBe('Changed Cascade T90: 2 → 3 lb, Whirlpool (this turn)')
+    expect(eventText(e('changed', { line_id: 3, scope: 'remaining' }))).toBe('Changed a line (all remaining turns)')
+  })
+
   it('shows numbers without trailing zeros', () => {
     expect(num('315.0000')).toBe('315')
     expect(num('0.6000')).toBe('0.6')

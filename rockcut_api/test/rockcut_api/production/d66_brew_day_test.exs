@@ -831,6 +831,22 @@ defmodule RockcutApi.Production.D66BrewDayTest do
       lines2 = lines_of(batch, 2)
       assert Enum.find(lines2, &(&1.id == hop)).use == "boil"
       assert Enum.find(lines2, &(&1.id == grain)).product_id == ctx.c.product.id
+
+      # D66 local QA gap 14: the History names the line and says what changed.
+      t = turn(batch, 1)
+
+      [hop_event, grain_event] =
+        Repo.all(
+          from(e in TurnEvent,
+            where: e.brew_turn_id == ^t.id and e.kind == "changed",
+            order_by: e.id
+          )
+        )
+
+      assert %{"line" => hop_name, "text" => "Whirlpool, 60 → 20 min"} = hop_event.payload
+      assert is_binary(hop_name) and hop_name != "A line"
+      assert %{"line" => grain_name, "text" => "now " <> other_name} = grain_event.payload
+      assert grain_name =~ "2-Row" and other_name =~ "Other 2-Row"
     end
   end
 

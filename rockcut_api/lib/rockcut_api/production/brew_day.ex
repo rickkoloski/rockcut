@@ -1952,6 +1952,87 @@ defmodule RockcutApi.Production.BrewDay do
     |> Map.new()
   end
 
+  @doc """
+  D66 local QA gap 14: what Change… did to `line` (as the turn showed it),
+  in words for the History: "2 → 3 lb", "now Cascade T90", "Whirlpool",
+  "60 → 30 min", "skipped" or "back in", joined with commas.
+  """
+  def change_text(line, changes) do
+    [
+      skip_word(changes["skipped"]),
+      product_word(line, changes),
+      amount_word(line, changes["amount_text"]),
+      use_word(line, changes["use"]),
+      minutes_word(line, changes["minutes"])
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> case do
+      [] -> nil
+      words -> Enum.join(words, ", ")
+    end
+  end
+
+  # The turn screen's words for a Use (`lineUseText` in brewDay.ts).
+  @use_words %{
+    "first_wort" => "First Wort",
+    "boil" => "Boil",
+    "kettle" => "Kettle",
+    "flame_out" => "Flame out",
+    "whirlpool" => "Whirlpool",
+    "hop_stand" => "Hop stand",
+    "mash" => "Mash",
+    "fermenter" => "Fermenter"
+  }
+
+  defp skip_word(v) when v in [true, "true"], do: "skipped"
+  defp skip_word(v) when v in [false, "false"], do: "back in"
+  defp skip_word(_), do: nil
+
+  defp product_word(line, %{"product_id" => pid}) when pid not in [nil, ""] do
+    case RockcutApi.Ids.parse(to_string(pid)) do
+      id when is_integer(id) and id != line.product_id ->
+        p = Repo.get(Product, id) |> Repo.preload([:manufacturer, ingredient: :category])
+        p && "now #{Products.display_name(p) || p.name}"
+
+      _ ->
+        nil
+    end
+  end
+
+  defp product_word(line, %{"ingredient_id" => iid, "form" => form})
+       when iid not in [nil, ""] do
+    with id when is_integer(id) <- RockcutApi.Ids.parse(to_string(iid)),
+         true <- id != line.ingredient_id or form != line.form,
+         name when is_binary(name) <-
+           Repo.one(from(i in RockcutApi.Brewing.Ingredient, where: i.id == ^id, select: i.name)) do
+      "now #{Enum.join(Enum.reject([name, form], &is_nil/1), " ")}"
+    else
+      _ -> nil
+    end
+  end
+
+  defp product_word(_line, _changes), do: nil
+
+  defp amount_word(_line, nil), do: nil
+
+  defp amount_word(line, text) do
+    was = line.amount_text || (line.planned && fmt(line.planned))
+    if to_string(text) != to_string(was), do: "#{was || "—"} → #{text} #{line.unit}"
+  end
+
+  defp use_word(line, use) when is_binary(use) and use != "" do
+    if use != line.use, do: Map.get(@use_words, use, use)
+  end
+
+  defp use_word(_line, _use), do: nil
+
+  defp minutes_word(line, m) when m not in [nil, ""] do
+    if to_string(m) != to_string(line.minutes),
+      do: "#{line.minutes || "—"} → #{m} min"
+  end
+
+  defp minutes_word(_line, _m), do: nil
+
   @doc "A line's name on the screen and in History."
   def line_name(%{salt_part: part, name: name}),
     do: "#{name} (#{part_word(part)})"

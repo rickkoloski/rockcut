@@ -489,20 +489,58 @@ export function weightedAlpha(c: TurnCheck, lots: ItemLot[]): number | null {
   return total > 0 ? Math.round((sum / total) * 10) / 10 : null
 }
 
-/** Readings' names in the History (the rest show their row label on screen). */
+/**
+ * Readings' names in the History and the batch Log, as the turn screen's rows
+ * say them (`BrewLog.reading_rows/3`). Local QA gap 14: every key has one
+ * (the Log showed "strike_ph", "rest_1" and "fill_6_grant_gravity").
+ */
 const READING_WORDS: Record<string, string> = {
-  og: 'OG',
-  knockout_volume: 'Knockout volume',
-  preboil_gravity: 'Pre-boil gravity',
+  mash_in: 'Mash-in',
+  strike_temp: 'Strike temp',
+  strike_ph: 'Strike pH',
+  vorlauf: 'Vorlauf',
+  lauter_start: 'Lauter start',
+  mash_temp: 'Mash temp',
+  first_gravity: 'First gravity',
+  first_ph: 'First pH',
+  lauter_end: 'Lauter end',
+  max_temp: 'Max temp',
+  last_gravity: 'Last gravity',
+  last_ph: 'Last pH',
+  kettle_temp: 'Kettle temp',
+  boil: 'Boil',
   preboil_volume: 'Pre-boil volume',
+  preboil_gravity: 'Pre-boil gravity',
+  preboil_ph: 'Pre-boil pH',
+  flame_out: 'Flame out',
+  kettle_volume: 'Kettle volume',
   flame_out_gravity: 'End-of-boil gravity',
   post_boil_ph: 'Post-boil pH',
-  first_gravity: 'First gravity',
-  last_gravity: 'Last gravity',
-  kettle_volume: 'Kettle volume',
-  mash_temp: 'Mash temp',
-  strike_temp: 'Strike temp',
+  hop_stand: 'Hop stand',
+  hop_stand_temp: 'Hop stand temp',
+  whirlpool: 'Whirlpool',
+  whirl_rest: 'Whirl rest',
+  knockout_start: 'Knockout start',
+  og: 'OG',
   knockout_ph: 'Knockout pH',
+  knockout_end: 'Knockout end',
+  knockout_volume: 'Knockout volume',
+  pitch: 'Pitch',
+  heatx_temp: 'HeatX temp',
+  ferm_temp: 'Ferm temp',
+  set_temp: 'Set temp',
+}
+
+const FILL_PART_WORDS: Record<string, string> = { grant_ph: 'Grant pH', grant_gravity: 'Grant gravity', kettle_ph: 'Kettle pH', kettle_gravity: 'Kettle gravity' }
+
+/** A reading key in words: "Strike pH", "Rest 2 temp", "6 bbl · Grant gravity". */
+export function readingName(key: string): string {
+  if (READING_WORDS[key]) return READING_WORDS[key]
+  const rest = /^rest_(\d+)(_temp|_ph)?$/.exec(key)
+  if (rest) return `Rest ${rest[1]}${rest[2] === '_temp' ? ' temp' : rest[2] === '_ph' ? ' pH' : ''}`
+  const fill = /^fill_(\d+)_(.+)$/.exec(key)
+  if (fill && FILL_PART_WORDS[fill[2]]) return `${fill[1]} bbl · ${FILL_PART_WORDS[fill[2]]}`
+  return key.replace(/_/g, ' ')
 }
 
 function readingWord(v: unknown, unit: unknown): string {
@@ -556,16 +594,19 @@ export function eventText(e: TurnEvent): string {
       const n = p.new as Record<string, unknown> | undefined
       return `Changed ${p.line}: ${num(o?.amount as string)} → ${num(n?.amount as string)} ${n?.unit ?? ''}`
     }
-    case 'changed':
-      return `Changed a line (${p.scope === 'remaining' ? 'all remaining turns' : 'this turn'})`
+    case 'changed': {
+      // Local QA gap 14: the line and what changed (events before it have neither).
+      const scope = p.scope === 'remaining' ? 'all remaining turns' : 'this turn'
+      return p.line ? `Changed ${p.line}${p.text ? `: ${p.text}` : ''} (${scope})` : `Changed a line (${scope})`
+    }
     case 'finished':
       return 'Finished the turn'
     case 'start_undone':
       return 'Undid the start'
     case 'reading':
-      return `${READING_WORDS[p.key as string] ?? p.key}: ${p.old ? `${readingWord(p.old, p.unit)} → ` : ''}${readingWord(p.new, p.unit)}`
+      return `${readingName(p.key as string)}: ${p.old ? `${readingWord(p.old, p.unit)} → ` : ''}${readingWord(p.new, p.unit)}`
     case 'reading_cleared':
-      return `Cleared ${READING_WORDS[p.key as string] ?? p.key} (was ${readingWord(p.old, p.unit)})`
+      return `Cleared ${readingName(p.key as string)} (was ${readingWord(p.old, p.unit)})`
     case 'line_added':
       return `Added ${p.line}: ${num(p.amount as string)} ${p.unit ?? ''}`
     case 'line_removed':

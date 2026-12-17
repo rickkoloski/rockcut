@@ -366,6 +366,7 @@ defmodule RockcutApiWeb.BrewDayController do
          {:ok, batch} <- fetch(id),
          {:ok, turn} <- fetch_turn(batch, number),
          :ok <- not_checked(turn, line_id, params["of"]),
+         shown = BrewTurn.started?(turn) && shown_line(batch, turn, line_id, params["of"]),
          {:ok, _} <-
            BatchCopy.change_line(batch, line_id, Map.take(params, @change_keys),
              scope: scope(params["scope"]),
@@ -375,10 +376,16 @@ defmodule RockcutApiWeb.BrewDayController do
              previous: params["previous"]
            ) do
       if BrewTurn.started?(turn) do
+        changes = Map.take(params, @change_keys)
+
+        # D66 local QA gap 14: the History and the batch Log name the line and
+        # say what changed ("Cascade T90: 2 → 3 lb, Whirlpool").
         BrewDay.event!(turn, "changed", actor, %{
           line_id: line_id,
           scope: params["scope"] || "turn",
-          changes: Map.take(params, @change_keys)
+          changes: changes,
+          line: shown && BrewDay.line_name(shown),
+          text: shown && BrewDay.change_text(shown, changes)
         })
       end
 
@@ -732,6 +739,16 @@ defmodule RockcutApiWeb.BrewDayController do
     else
       _ -> {:error, :not_found}
     end
+  end
+
+  # The line as this turn shows it before a change (gap 14's History words).
+  defp shown_line(batch, turn, line_id, of) do
+    lid = RockcutApi.Ids.parse(to_string(line_id))
+    {_read, lines, _salts} = BrewDay.turn_lines(batch, turn)
+
+    if of == "version",
+      do: Enum.find(lines, &(&1.id == lid and is_nil(&1.batch_line_id))),
+      else: Enum.find(lines, &(&1.batch_line_id == lid))
   end
 
   defp not_checked(_turn, _line_id, "version"), do: :ok
