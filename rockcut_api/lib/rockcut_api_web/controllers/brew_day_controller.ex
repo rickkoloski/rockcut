@@ -847,7 +847,7 @@ defmodule RockcutApiWeb.BrewDayController do
             join: t in BrewTurn,
             on: t.id == e.brew_turn_id,
             where:
-              t.batch_id == ^line.batch_id and e.kind == "changed" and
+              t.batch_id == ^line.batch_id and e.kind in ["changed"] and
                 (fragment("json_extract(?, '$.line_id') = ?", e.payload, ^to_string(line_id)) or
                    fragment("json_extract(?, '$.line_id') = ?", e.payload, ^line_id)),
             order_by: [desc: e.inserted_at, desc: e.id],

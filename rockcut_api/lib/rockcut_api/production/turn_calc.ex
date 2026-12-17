@@ -192,7 +192,7 @@ defmodule RockcutApi.Production.TurnCalc do
     found =
       Repo.all(
         from(e in RockcutApi.Production.TurnEvent,
-          where: e.brew_turn_id in ^turn_ids and e.kind == "finished",
+          where: e.brew_turn_id in ^turn_ids and e.kind in ["finished"],
           order_by: [asc: e.id],
           select: {e.brew_turn_id, e.payload}
         )
@@ -216,7 +216,7 @@ defmodule RockcutApi.Production.TurnCalc do
     RockcutApi.ReadMemo.fetch({:finished_specs, turn_id}, fn ->
       Repo.one(
         from(e in RockcutApi.Production.TurnEvent,
-          where: e.brew_turn_id == ^turn_id and e.kind == "finished",
+          where: e.brew_turn_id == ^turn_id and e.kind in ["finished"],
           order_by: [desc: e.id],
           limit: 1,
           select: e.payload
