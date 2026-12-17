@@ -2,7 +2,9 @@
 
 **Spec:** `docs/current_work/specs/d66_brew_day_spec.md`
 **Plan:** `docs/current_work/planning/d66_brew_day_plan.md`
-**Completed:** in progress (Stops 0–2 done 2026-12-16)
+**Completed:** in progress (Stops 0–5 done 2026-12-16; Stop 6 part 1, the docs, done; the gate next)
+
+**Commit → ready:** _(lead, at the gate: the SHA the local gate passed on → the SHA ready for DEV, with the run folder)_
 
 **Fallback point:** tag `pre-d66-2026-12-15` → `e6c6afe` (`develop` before D66). DEV snapshot: taken at the DEV gate (later).
 
@@ -10,9 +12,14 @@
 
 ## Summary
 
-In progress. Stop 0 (carry-ins, code splitting, 6711, `pickBrand`, setup cleanup, `impact.ts`) and Stop 1 (the
-batch's own recipe, a recipe per turn, the batch recipe editor, 6503) are done on `d66-brew-day`; Stops 2
-onward follow the plan.
+Brew day on `d66-brew-day`, Stops 0–5 done; the gate (Stop 6) is next. Stop 0: the carry-ins (§3), code
+splitting, 6711, `pickBrand`, setup cleanup, `impact.ts`. Stop 1: the batch's own recipe, a recipe per turn,
+the batch recipe editor, 6503. Stop 2: the turn screen, check-off and un-check movements, corrections,
+holding the turn on the brewhouse device, No brew record, Undo start. Stop 3: readings, °P / SG (4987), the
+gravity ledger, IBU per lot, the hop swap, the sugar calculator, Add line. Stop 4: the pitch, Yeast source
+needed, Link a source, Add yeast with backdating. Stop 5: the batch page from one read, the log timeline in
+Denver time (4986), the filled-in Brew Log (6712), the old brew-turn and log-entry dialogs and routes
+removed, lint 0 errors (4084).
 
 ---
 
@@ -801,13 +808,37 @@ menu (title updated); both joined couplings (above). Lint: 0 errors, no warnings
 
 ## Implementation Details
 
-Stops 1 onward.
+Per stop, in the stop sections above (each lists its migrations, modules, routes, screens, Authz rows and
+query counts): Stop 0 (carry-ins, Bundle, 6711), Stop 1 (`Production.BatchCopy`, `BrewTurns`), Stop 2
+(`Production.BrewDay`, the turn screen `TurnPage`), Stop 3 (`BrewDay.set_reading/4`, `Recipes.Ledger`,
+`Production.TurnCalc`, `Recipes.HopSwap`, `GravityField`), Stop 4 (`TurnPitches`, `Yeast.Backdating`,
+`Harvests.add/2`), Stop 5 (`GET /api/production/batches/:id/page`, `RockcutApi.ReadMemo`,
+`Production.TurnBrewLog`, `GET /api/brew_log`).
+
+**Migrations (in order, all run on the local dev DB by the lead; DEV and prod with the release):**
+`20261215120001`, `20261215120002` (Stop 1), `20261216120001`–`20261216120003` (Stop 2), `20261216130001`,
+`20261216130002` (Stop 3), `20261216140001` (Stop 4), `20261216150001` (Stop 5). Prod has 0 brew turns and
+0 log entries, so none needs a data step (spec §13).
+
+**Stop 6 part 1 (docs):** `rockcut-ui/tests/COVERAGE.md` "D66: Brew day" (every §15 scenario and §3
+carry-in with its spec and test, and the GAPs for QA); `rockcut-ui/tests/RUNNING.md` (D66's times, the
+index rule and worker copies with `ingredients`, `--no-deps`, "Brew-day specs (D66)": cleanup through Undo
+start and Add yeast's Remove, per-test brinks, the gravity unit reset, the device's own coded people, the
+dev DB migrations); this record. `docs/process/three_environment_workflow.md` unchanged: no gate step
+changed in D66.
 
 ---
 
 ## Testing
 
-Per stop, in the Runs table.
+Every run is in the Runs table; each stop section has its ExUnit, vitest and Playwright list. At the end of
+Stop 5: full `mix test` 3,757 (alone, `--warnings-as-errors` clean), vitest (Stop 5's `d66Stop5.test.ts` 9
+on top of Stop 4's 722), `pnpm typecheck`, `vite build`, `pnpm lint` 0 errors; the lead's full local run
+2026-12-16 16:11 (`e2e-results/20261216-161147/`): 1,265 passed, 3 failed (stale expectations, fixed in
+`5f150c2c`). New Playwright specs: `production/d66-{own-recipe,unsaved,batch-dialog,batches-list,
+deleted-batch,batch-form,brew-turn,readings,yeast,batch-page}`, `recipes/d66-carry-ins`, `app/d66-lazy-chunk`,
+`devices/d66-taproom-brewery-urls`. Scenario coverage and the GAPs: `rockcut-ui/tests/COVERAGE.md` "D66:
+Brew day".
 
 ---
 
@@ -821,7 +852,106 @@ Per stop, in the Runs table.
 
 ## Follow-Up Items
 
-- [ ] Setup deletes any recipe named `[SEED]…` on any brand (D67 Stop 2). A recipe copied from a `[SEED]`
-  recipe keeps the default name "[SEED] … 1.0", so a real brand's copy would go at the next reseed (DEV
-  and local only). Lead's call.
-- [ ] The local API needs a restart for `RockcutApi.Repo.Health` to run (a new supervised child).
+- [ ] **D69 (fermentation):** dry hop and fermenter additions, their check-off and drawdown (until then
+  they are drawn with Record movement, D67 L5 / L1 here; the turn screen shows them as "Later (D69)");
+  fermentation readings; the old log entry gravity / temperature / pH fields (kept on `batch_log_entries`,
+  Stop 5 lead answer 2: D69 decides); retroactive OG; FG checks.
+- [ ] **Playwright selector warnings:** 657 `eslint-plugin-playwright` warnings in `tests/` (the stand-ins in
+  `tests/SELECTOR_LOG.md`): spec §12's test sweep after D66, with 5911's real fixes. `src/` has none.
+- [ ] **Watch: `ingredients` d64 :201 and :298 `ECONNRESET`** (a GET dropped while the dev API reloaded on an
+  edit; Stops 2 and 4). Not in `KNOWN_FLAKES`: each was a reload under a builder's edit. If one fails on a
+  run with no edits (the gate, DEV), record it there or as a 5911 line.
+- [ ] **Watch on DEV: the batch page's read** is 121 queries (ExUnit, flat with turns; most of it is the
+  whole plant's planned need, as the schedule's). Check its time on DEV; if it is slow, scope the Need
+  section to the batch.
+- [ ] **Watch:** d48-fix-cycle-4 X2 fails only when `--repeat-each` runs its two copies at once (the same
+  Q1SE lane name); d48-batch-changes :211 (drag auto-scroll) failed once (Runs, 2026-12-16). Neither in a
+  full run since.
+- [ ] **Test gaps the QA agent checks by hand** (COVERAGE "D66: Brew day", GAPs): Other recipes… on Start
+  turn 2, the day's last Finish → "Check off Brew day?", a turn screen Not saved line on phone Back and
+  offline, two people on one turn, a manager's correction on a finished turn, No brew record from the
+  Gantt, a Taproom device typing a turn URL. Any QA confirms that should stay checked goes to a spec in the
+  sweep.
+- [ ] **No `@smoke` test for brew day** (RUNNING.md: every area keeps one). Lead's call whether to tag one
+  (`d66-brew-turn` "one column, no sideways scroll, a line checked off" is the shortest).
+- [x] ~~Setup deletes any recipe named `[SEED]…` on any brand~~: done in Stop 1 (item 10): only the seeded
+  brands' recipes and the "[SEED] <brand>" recipe on a seeded batch's brand, by exact name; a real brand's
+  "[SEED] … 1.0" copy stays (`seeds/d66_cleanup_test`).
+- [ ] `RockcutApi.Repo.Health` (3856) is a new supervised child: the local API has restarted since Stop 0
+  (11:37 and 15:09 for migrations). Check its log line on DEV after the deploy (`REPO_HEALTH_INTERVAL_MS`).
+- [ ] Specs that use recipes leave `[TEST-TEMP]` products, parties, brands and yeast products inactive for
+  `setup` (a product on a retired recipe can't be deleted), as D67's do. DEV gate: reseed before the run.
+
+---
+
+## Tasks to close at merge
+
+| Task | What D66 did | Where |
+|---|---|---|
+| 3856 | Repo telemetry and SQLite health: `RockcutApi.Repo.Health` (query percentiles, busy counts, DB and WAL size, `busy_timeout`, passive checkpoint), logged every `REPO_HEALTH_INTERVAL_MS`, off in test | Stop 0 item 11 |
+| 4084 | Lint: `pnpm lint` 0 errors and no warnings in `src/` (the last two errors went with `BatchLogEntryDialog` and `BrewTurnDialog`). The 657 warnings left are the Playwright plugin's in `tests/` (the sweep) | Stop 0 item 12, Stop 5 item 10 |
+| 4986 | Log time: typed and shown as Denver wall clock, stored UTC; no rows to fix (0 log entries on prod and the dev DB) | Stop 5 item 3 |
+| 4987 | °Plato: `GravityField` (°P or SG by its unit button, per person; the device its own), the API's `unit: "plato"`, one shared table | Stop 3 items 5, 12; Matt's decision 1 |
+| 4989 | See below | |
+| 5203 | See below | |
+| 5910 | A finished step's planned day doesn't refuse a brewed batch's drag (API and `gantt.ts`) | Stop 0 item 9 |
+| 6302 | Phone Forward after Back from a delete: "This batch was deleted" | Stop 0 item 8 |
+| 6303 | A product naming a missing ingredient: 422 "does not exist" | Stop 0 item 7 |
+| 6503 | "Not saved" when leaving with a save waiting or failed (data router + `useUnsavedWarning`) | Stop 1 item 8 |
+| 6507 | The bittering hop's Use and its mark in one write | Stop 0 item 1 |
+| 6711 | `ingredients` at 4 workers; `ingredients-solo` | "`ingredients` at 4 workers" |
+| 6712 | The batch turn's Brew Log filled in; a recipe-less turn's too | Stop 5 item 7 |
+| 6895 | The batch dialog's saves queue on one `lock_version` | Stop 0 item 2 (QA rechecks on the device, slow network) |
+| 6896 | A stale recipe save shows the stored recipe | Stop 0 item 2 (QA rechecks with two people) |
+| 6897 | Batches list at 360 px | Stop 0 item 3 |
+| 6898 | A non-Brewery shared device's typed Brewery URLs go Home | Stop 0 item 4 |
+| 6899 | Record movement's Location help says the draw order | Stop 0 item 5 |
+
+**4989 (form checks).** D66 did the batch half: `/batches/new` (any non-number id) is the not-found page,
+the batch form's error alert renders once, Rating refuses 0 and 2.5 in the browser, range sentences instead
+of "is invalid" (Stop 0 item 10). Already gone before D66: the batch form's "more than 0" fields and "Edit
+Batch number" (D67, 6285). The recipe half went with D68's rebuilt recipe pages (D68 spec §10: the Water
+tab check, `min=0` fields, unstarred mash fields, "is invalid", `vv1.0`), and the brew-turn dialog's items
+went with `BrewTurnDialog` (Stop 5). **Outside the batch screens, nothing left that these docs list;** the
+lead checks the task's own list in PortableMind before closing it.
+
+**5203 (labelled selects).** The nine selects D55 listed (`prompts/d55_builder_status.md`): D66 labelled
+`BatchFormDialog`'s Brand, Status and Package Type and `BatchesList`'s Status Filter (Stop 0);
+`BatchLogEntryDialog`'s Event Type and `BrewTurnDialog`'s Recipe are gone (Stop 5); the three ingredient
+ones (`IngredientLotDialog` Status, `IngredientsList` Category, `IngredientFormDialog` Category) carry
+`labelId` today (D60's plan took them). **Nothing of the nine remains.** Selects outside that list weren't
+audited here.
+
+---
+
+## QA tap-through list (local QA, then DEV QA)
+
+Every screen D66 added or changed, reached by tapping from Home. Personas: `brewer1`, `brewer2`,
+`breweryMgr` (people), `breweryDevice` (the brewhouse device, staff codes of `[TEST-TEMP]` people the QA
+brief gives), `taproomDevice`. Destructive steps only on the QA agent's own `[TEST-TEMP]` rows, by exact id.
+The GAPs in `rockcut-ui/tests/COVERAGE.md` "D66: Brew day" come first.
+
+| Screen | How to reach it (taps from Home) | Who | Check |
+|---|---|---|---|
+| Batches list (6897) | Home → Brewery card → Dashboard → Active Batches (or Completed) card | brewer1, 360 px | no sideways scroll; Status Filter labelled (5203) |
+| Batch page (§9) | Batches list → a row; or the turn screen's Back | brewer1, 1366 and 360 px | Summary, Recipe planned / used (expand), Turns, Yeast, Log, Need; flags (Source needed, Yeast source needed, No brew record) |
+| Edit Batch (4989, 5203, 6895, 6896) | Batch page → Edit Batch | brewer1, brewer2 together; slow network | OG / FG as °P or SG; Rating 0 refused; two saves; stale recipe save; "Replace this batch's own recipe?" |
+| Batch recipe editor (§4.2, 6503) | Batch page → Recipe section → Recipe | brewer1 | change / skip / split / replace a line; mash steps add, change, reorder, remove (the recipe's own unchanged); Not saved on Back; ⋮ Make a draft recipe from this batch |
+| Turns list recipe pick (§4.1a) | Batch page → Turns → a not-started turn's Recipe pick | brewer1 | "Mixed recipes"; Other recipes… |
+| Turn screen (§5, §6) | Batch page → Turns → Brew / Open; or Brewery → Production → a batch's Brew day step → Brew turn N; or Tasks → Brewery board → a linked Brew day task's menu → Brew turn N | brewer1 (desktop), brewer2 (phone) | Start (number, date, version), check / Split lots / Change / Un-check / correct, Source needed, Finish (and "Check off Brew day?" after the day's last turn), History, ⋮ Undo start, Not saved / Retry offline, phone Back with a Not saved line |
+| Readings, targets, prompts (§5.4–5.7) | Turn screen sections | brewer1 | °P / SG unit button (1.059 in °P refused); the targets bar; the sugar offer; the swap prompt and "Aim for" on turn 2; Add line on a recipe-less batch |
+| Pitch section (§7.1) | Turn screen → Pitch | brewer1 | a brink (weight from its count), a lot, No record → Yeast source needed; Change, Remove, Link a source |
+| Add yeast (§7.2) | Brewery → Ingredient Library → Yeast → Brinks tab → Add yeast (toolbar) or a brink's ⋮; or the turn screen's Link a source | brewer1; breweryDevice with a code | sources, backdating ("replaced by", refused inside a counted record), draw-down Yes / No, phone Back |
+| Gantt bar and step (§6.1, §7.1) | Brewery → Production | brewer1 | Yeast source needed on the bar; check off a no-turn batch's Brew day → "No brew record… Check off anyway?"; then Brew turn 1 from the batch page |
+| Brew Log (§10, 6712) | Batch page → Turns → Show Brew Log | brewer1 | recorded lots, lb, IBU, readings, pitch; a recipe-less turn's sheet; print preview one page |
+| Log and Add note (4986) | Batch page → Log → Add note | brewer1; breweryDevice with a code | a past time and just after midnight Denver show as typed |
+| Deleted batch (D63, 6302) | Production → a batch → delete, then Back (and Forward on a phone); batch page → Delete Batch | brewer1, 360 px | "This batch was deleted" with the list |
+| Recipe Scale and Publish (§4.1a) | Brewery → Recipes → a recipe → draft → Scale; Publish → Move batches | brewer1 | one save, Retry after a failure; a batch with its own recipe not listed |
+| Brewhouse device on the turn screen (§6.2) | Brewery → Production → a batch's Brew day step → Brew turn N | breweryDevice | Start asks a code, "Brewing: …", "Not …? Enter your code", Hand over, 30 idle minutes |
+| Record movement help (6899) | Brewery → Ingredient Library → a hop or grain product → Record movement | brewer1 | the help names the draw order |
+| Add product maker search (D70) | Brewery → Ingredient Library → Grains → Add → "Other maltster…" | breweryMgr | every typed key kept |
+| Taproom device URLs (6898) | typed on purpose: `/brewery/production`, `/ingredients`, `/batches/<id>/turns/1` | taproomDevice | Home, no block page (the turn URL is a COVERAGE GAP) |
+
+**Not reachable by tapping:** the brewhouse device has no link to the batch page (its turn screen's Back
+is the browser's Back; there is no Batches page in its nav, and the Gantt has no batch-page link). The
+batch page's device view (spec §9, Stop 5) can only be opened by URL. See the report's LEAD question.

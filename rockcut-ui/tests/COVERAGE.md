@@ -2090,3 +2090,87 @@ Spec `docs/current_work/specs/d67_planned_need_spec.md` §15; plan `docs/current
 | Stop 3 item 0: the recipe editor asks for the product list once per open (was 8; 634 in one DEV run) | `recipes/d67-product-fetches` (`@smoke`) |
 | Stop 4: one planned-need answer in the schedule, product, Use order, To order and Totals | ExUnit `d67_planned_need_test` "one answer everywhere"; `planning/need_input_test` (query ceiling 14) |
 | Stop 5: `tsc -b` clean | `pnpm typecheck` (`tests/RUNNING.md`) |
+
+## D66: Brew day
+
+Spec `docs/current_work/specs/d66_brew_day_spec.md` §15 and §3; plan `docs/current_work/planning/d66_brew_day_plan.md`; record `docs/current_work/stepwise_results/d66_brew_day_COMPLETE.md`. Playwright paths are under `regression/`; ExUnit under `rockcut_api/test/rockcut_api/` (`production/` unless named). The `production` and `ingredients` specs run at 4 workers (D71 copies; `ingredients` since 6711), `recipes` at one. Every D66 spec makes its own `[TEST-TEMP]` products, lots, brinks, brands, recipes and batches: §15's names (#P, YB2, H-14, Ana) are the test's own rows, not the seed's. **GAP** = no automated test of the screen step: the QA agent starts with these.
+
+| §15 scenario | Playwright | ExUnit |
+|---|---|---|
+| **The batch's own recipe** | | |
+| Batch page → Recipe → boil hop 2.0 → 2.5 lb: "Own recipe · from A 1.0"; Need 5.0 lb; Publish 1.1: Move batches doesn't list it | `production/d66-own-recipe` "a hop changed on the batch…" | `d66_batch_copy_test` "batch scope: the first change copies…", "lists a following batch; not one with its own copy…" |
+| The batch's recipe changed to B: "Replace this batch's own recipe?"; No keeps it | `d66-own-recipe` "Edit Batch to another recipe asks first…" (Edit Batch; the Gantt's batch dialog asks the same through the API's 422 and has no test of its own) | `d66_batch_copy_test` "asks first when the batch has its own copy…", "a batch without a copy changes without asking"; `controllers/d66_batch_recipe_api_test` |
+| Skip Whirlfloc, split the base malt, replace a hop with another variety: Need follows; planned against used shows each | `d66-own-recipe` "skip, put back, and split a line…" (skip, Put back, split); `d66-batch-page` "the sections from one read…" (planned 600 lb against used 300 lb). **Replace a hop: ExUnit only** (no spec drives the batch editor's product cell) | `d66_batch_copy_test` "skip: kept and marked…", "split: two lines from one, both in Need; replace: another variety" |
+| Turn 2 on A 1.1 on the Turns list: Need per turn, "Mixed recipes" | `d66-own-recipe` "turn 2 on 1.1 from the Turns list…" | `d66_batch_copy_test` "set, clear, refused for a draft and once the turn is finished; Need per turn; Mixed recipes" |
+| Start turn 2 offers A 1.1; Other recipes… → B: targets and Brew Log are B's | **GAP (Playwright):** no test picks Other recipes… in Start turn | `d66_brew_day_test` "turn 2 offers turn 1's own pick…"; `d66_batch_copy_test` "a turn on another recipe gets its own copy…"; `d66_batch_page_test` "for a started turn and one not started" (the turn's own sheet) |
+| After turn 2's first check-off its recipe can't change; the batch to C: only turns not started without a pick follow | **GAP (Playwright)** | `d66_brew_day_test` "the first check fixes the turn's recipe"; `d66_batch_copy_test` "asks first… turns with a pick keep it" |
+| **Brewing a turn** | | |
+| Start turn 1: batch number, Brewing; grain 6 sacks + 15 lb; on hand drops | `production/d66-brew-turn` "Brew from the batch page: start, grain and hop spill…" | `d66_brew_day_test` "turn 1 numbers the batch, sets Brewing, makes the copy…", "grain by sacks + loose…" |
+| The mash salts checked | **ExUnit only:** the spec's recipes have no salts; Stop 2 checks a salt per part the same way as a line | `d66_brew_day_test` (salt parts through `turn_lines`, "Need: …"); `d66_batch_page_test` "every line with an amount and every salt…" |
+| Need stops counting turn 1's grain; turn 2's still counts | **ExUnit only** (the spec's Need reads are D67's, unchanged) | `d66_brew_day_test` "Need: a turn's checked line stops counting; the other turn's still counts" |
+| Hop spill: "Switched to lot H-14 for 0.6 lb", weighted alpha, IBU | `d66-brew-turn` "Brew from the batch page…" (spill sentence); IBU on `d66-batch-page` (Turns' IBU, the Brew Log's per hop) | `d66_brew_day_test` "a hop spills into the next lot…"; `d66_readings_test` "a spill's weighted alpha, the turn's total so far, and the batch average" |
+| 0.5 lb in all lots for 2.0 lb: checked, **Source needed** 1.5 lb | **GAP (Playwright):** the screen's Source needed line isn't asserted | `d66_brew_day_test` "not enough in all lots: checked, Source needed…"; `d66_batch_page_test` "Source needed shows when a check couldn't be covered" |
+| Un-check: stock back; after a count, refused with the count's date | `d66-brew-turn` "Brew from the batch page…" (Un-check). **The count refusal: ExUnit only** | `d66_brew_day_test` "un-check puts the stock back; after a count it's refused with the count's date" |
+| Pre-boil 13.2 °P at 8.3 bbl → sugar offer → 20 lb → check → expected OG up; 1.059 SG = 14.5 °P | `production/d66-readings` "pre-boil 13.2 °P at 8.3 bbl → sugar offer…" | `d66_readings_test` "§15: pre-boil 13.2 °P…", "Calc.plato/1 and sg/1 against the table vitest reads too"; vitest `gravity.test.ts` |
+| Finish turn 1 with OG blank: asked, Finish anyway | `d66-brew-turn` "Brew from the batch page…" | `d66_brew_day_test` "finish lists what's missing…"; `d66_readings_test` "Finish lists OG and knockout volume from the readings table" |
+| Turn 2: lots continue from turn 1; Aim for | `d66-readings` "turn 2: Aim for…". **Lots continue: ExUnit only** | `d66_brew_day_test` "later turns continue the lot the previous turn ended on"; `d66_readings_test` "turn 2: aim for…" |
+| Finish turn 2: "Check off Brew day?" Yes: Fermenting; the Gantt's step done | **GAP (Playwright):** the specs finish turn 1 of 2 only | `d66_brew_day_test` "finish lists what's missing; the step is offered after the day's last turn" |
+| 360 px: no sideways scroll | `d66-brew-turn` "one column, no sideways scroll…"; `d66-readings` "readings in one column…" | |
+| Phone Back from the turn screen with a Not saved line asks | **GAP (Playwright):** `d66-unsaved` covers the guard on the recipe editor and the batch's own recipe, not the turn screen | |
+| **Brewhouse device** | | |
+| Brew turn 1 → code → "Brewing: …"; no new question for 30 min; after 30 idle minutes, asked | `d66-brew-turn` "Start asks a code; checks send it…", "30 idle minutes…" (fast-forwarded clock). The spec opens the turn by URL, not the step dialog | `d66_brew_day_test` "the device starts and checks only with a code, as that person"; `authz_parity/brew_turn_test` |
+| "Not … ? Enter your code" → another code: the line shows them | `d66-brew-turn` "Start asks a code…" | |
+| Hand over: header changes; History shows both | `d66-brew-turn` "Start asks a code…" (`handed_over` once) | `d66_brew_day_test` "hand over: the holder changes and History shows both" |
+| A Taproom device can't open `/batches/:id/turns/1` | **ExUnit only (API):** `devices/d66-taproom-brewery-urls` covers Brewery and ingredients URLs, not `/batches/…` | `device_route_matrix_test` (every route × `taproomDevice`); `d66_batch_page_test` "… a taproom device can't" |
+| **Slow network and two people** | | |
+| Three quick checks on a slow network: Saving → Saved in order | `d66-brew-turn` "a double tap on a slow network writes one check…" (one line, two taps) | `d66_brew_day_test` "the same client id twice writes one check…", "a check through the route with the screen's UUID client id…" |
+| Network dropped: Not saved and Retry; Retry saves once; leaving asks (6895 recheck) | **GAP (Playwright):** QA on the device, devtools offline | the client id test above |
+| Two people on one turn: different lines, both see both; the same line: stale sentence and reload | **GAP (Playwright)** | `d66_brew_day_test` "a line someone checked already is a stale check naming them", "… a stale check is 409 with the sentence"; `d66_readings_test` "per-reading staleness…" |
+| **Corrections** | | |
+| `breweryMgr` on a finished turn: 315 → 300 lb; lot +15; History; packaged: Edit gone | `d66-brew-turn` "Brew from the batch page…" (a correction by `brewer1` on a turn in progress). **A finished turn and a packaged batch: ExUnit only** | `d66_brew_day_test` "correct 345 → 330 lb: the lot goes up 15, History keeps old and new", "a packaged batch's turns can't change" |
+| **No brew record** | | |
+| Check off a batch with no turns: "No brew record… Check off anyway?" → Yes; nothing left stock; Need stops; then Brew turn 1 is allowed | **GAP (Playwright):** the Gantt question isn't clicked by any spec (`Made.checkOff` in `production/schedule.ts` sends the approval through the API) | `d66_brew_day_test` "no turn started: needs_no_record_approval; approved, Need stops counting brew-day lines" |
+| **Yeast** | | |
+| Pitch from a brink: weight from its count, changed to 30, saved; on hand drops; the batch page shows it under turn 1 | `production/d66-yeast` "pitch from a brink…" | `d66_yeast_test` "from a brink: D64's pitch with the batch…", "the screen: a brink's weight from its count…", "pure: both turns…" |
+| No record → Yeast source needed on the batch page and bar → Add yeast from "A batch" → Link a source: flag clears, drawn on the pitch day | `d66-yeast` "No record → flagged on the batch page and the bar → Link a source…" | `d66_yeast_test` "no record: …", "a brink: the draw dated the pitch day, the flag clears", "from a batch: strains and generation default…" |
+| Add yeast before a record ("replaced by"); inside one with a later count: refused | `d66-yeast` "Add yeast from a brink: dated before its record…" | `d66_yeast_test` "dated before an existing record…", "inside a record with a later count…"; `yeast/backdating_test` (each branch) |
+| Purchased bricks: "Draw down lot … by 2?" Yes / No | `d66-yeast` "a purchased lot…" | `d66_yeast_test` "lab yeast: generation 0…; draw down yes, no, and no lot" |
+| (also) the device pitches with the held code; 360 px and phone Back | `d66-yeast` "a pitch with the held code…", "the Pitch section and Add yeast: no sideways scroll…" | `d66_yeast_test` "the brewhouse device pitches and adds yeast only with a staff code" |
+| **Batch page and Brew Log** | | |
+| The page's sections; Show Brew Log for turn 1; print preview one page | `production/d66-batch-page` "the sections from one read, then Show Brew Log…" | `d66_batch_page_test` "summary, recipe planned against used…", "a turn before brewing is the blank sheet…" |
+| Deleted on the Gantt, Back: "This batch was deleted" (D63); phone Forward: the same (6302) | `production/d66-deleted-batch` (both tests) | |
+| (also) Add note in Denver time (4986); recipe-less Brew Log (6712); 360 px; the device view only with Add note by code | `d66-batch-page` "Add note in Denver time…", "a recipe-less turn…", "no sideways scroll…", "view only; Add note asks for the code…" | `d66_batch_page_test` "notes and the turns' events in time order, in Denver time", "a recipe-less turn: the same sheet…", "Add note on the brewhouse device…" |
+
+**§3 carry-ins (Stop 0) and the stop items**
+
+| Task / item | Coverage |
+|---|---|
+| 6507 bittering hop Use | `recipes/d66-carry-ins` (2) |
+| 6895 two saves in one batch dialog | `production/d66-batch-dialog` "6895…"; QA rechecks on the device on a slow network |
+| 6896 stale recipe save | `d66-batch-dialog` "6896…" (two people) |
+| 6897 Batches list at 360 px | `production/d66-batches-list` (per status) |
+| 6898 Taproom device typed Brewery URLs | `devices/d66-taproom-brewery-urls` |
+| 6899 Record movement's Location help | vitest `src/lib/d66StopZero.test.ts` (`drawOrderHelp`, each lot order); `ingredients/d63-stop-2` "Record movement: In use order by default…" (the hop case it caught) |
+| D70's 3 `react-hooks` lint errors; 4084 | `pnpm lint`: 0 errors, none in `src/` (Stop 5) |
+| Maker search loses typing | `ingredients/d65-fix-3` (the D70 carry-in test; the retry removed) |
+| 4986 log time in Denver | `d66-batch-page` "Add note in Denver time…"; `d66_batch_page_test` (winter and summer) |
+| 5203 labelled selects | `production/d66-batch-form` "5203…" |
+| 4989 batch form checks | `d66-batch-form` "4989: /batches/new…", "4989: Rating refuses 0 and 2.5…" |
+| D63 carry-in, 6302 deleted batch | `production/d66-deleted-batch` |
+| 6303 missing ingredient on a yeast product | `ingredients/d63-fix-2` "6303…"; `rockcut_api_web/controllers/d66_stop0_test` |
+| 5910 a finished step doesn't block the drag | **ExUnit only:** `production/test_results_test` "5910: …" (2). The drag is D47's, unchanged in the UI; the hint reads the same rule (`gantt.ts`) |
+| 3856 repo telemetry | **ExUnit only:** `repo_health_test` (a log line, no UI) |
+| Code splitting | `app/d66-lazy-chunk` (2); bundle sizes in the record |
+| 6711 `ingredients` at 4 workers | the full runs (record: Runs, "`ingredients` at 4 workers") |
+| `pickBrand`, `[TEST-TEMP]` brands with recipes | the five specs that use it; `seeds/d66_cleanup_test` |
+| `impact.ts` couplings | `pnpm e2e --changed --dry-run` self-check |
+| 6503 Not saved on leaving | `production/d66-unsaved` (2) |
+| 6712 recipe-less Brew Log | `d66-batch-page` "a recipe-less turn…"; `d66_batch_page_test` |
+| 4987 °Plato | `d66-readings` (°P and SG); `d66_readings_test`; vitest `gravity.test.ts` |
+| Add line on a recipe-less turn (L8) | `d66-readings` "Add line on a recipe-less turn…"; `d66_readings_test` |
+| Undo start (LEAD 4) | `d66-brew-turn` "the holder undoes a start from the menu…"; `d66_brew_day_test` "Undo start" (6) |
+| Batch mash steps editable (Stop 5) | **ExUnit only:** `d66_batch_page_test` "add, change, reorder and remove…"; QA taps it |
+| Recipe Scale in one write | `recipes/stop7` "S7 gap 7: Scale ingredients…"; `d66_batch_page_test` "every line with an amount and every salt, one lock_version step" |
+| Bittering default draft | **ExUnit only:** `d66_readings_test` "after a hop lot change: offered at those lots' alpha; Yes makes a draft" |
+
+**GAPs for the QA agent first:** Start turn 2 → Other recipes…; a turn's recipe locked after its first check; Source needed on the turn screen; Finish the day's last turn → "Check off Brew day?" → Fermenting and the step done on the Gantt; phone Back from the turn screen with a Not saved line; the network dropped (Not saved, Retry once); two people on one turn; a finished turn's correction by `breweryMgr` and Edit gone once packaged; No brew record from the Gantt, then Brew turn 1; a Taproom device typing `/batches/<id>/turns/1`; the batch copy's mash steps.
