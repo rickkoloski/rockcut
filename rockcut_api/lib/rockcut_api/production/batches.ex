@@ -531,18 +531,43 @@ defmodule RockcutApi.Production.Batches do
     held = RockcutApi.Yeast.Generations.batches_with_yeast(batch_ids)
 
     case Enum.find(batch_ids, &MapSet.member?(held, &1)) do
-      nil ->
-        nil
-
-      id ->
-        batch = Repo.get!(Batch, id) |> Repo.preload([:brand, :split_parent])
-        {:batch_has_yeast, String.trim(label(batch, p_numbers()))}
+      nil -> stock_used(batch_ids)
+      id -> {:batch_has_yeast, batch_label(id)}
     end
+  end
+
+  # D66 local QA gap 19: other stock movements naming a batch (brew-day
+  # check-offs, or anything else used for it) hold it too, and the refusal
+  # says so instead of naming yeast.
+  defp stock_used(batch_ids) do
+    Repo.all(
+      from m in RockcutApi.Ingredients.Movement,
+        where: m.batch_id in ^batch_ids,
+        group_by: m.batch_id,
+        select: {m.batch_id, max(m.brew_turn_check_id)}
+    )
+    |> Enum.sort_by(fn {id, _} -> Enum.find_index(batch_ids, &(&1 == id)) end)
+    |> case do
+      [] -> nil
+      [{id, nil} | _] -> {:batch_has_stock, batch_label(id)}
+      [{id, _check} | _] -> {:batch_has_checks, batch_label(id)}
+    end
+  end
+
+  defp batch_label(id) do
+    batch = Repo.get!(Batch, id) |> Repo.preload([:brand, :split_parent])
+    String.trim(label(batch, p_numbers()))
   end
 
   @doc "The refusal's sentence."
   def yeast_message({:batch_has_yeast, label}),
     do: "#{label} has yeast pitched into it or harvested from it. Remove those first."
+
+  def yeast_message({:batch_has_checks, label}),
+    do: "#{label} has ingredients checked off on brew day. Un-check them on its turns first."
+
+  def yeast_message({:batch_has_stock, label}),
+    do: "#{label} has stock used from inventory for it. Remove those movements first."
 
   def yeast_message({:batch_yeast_source, label, brink, on}),
     do:

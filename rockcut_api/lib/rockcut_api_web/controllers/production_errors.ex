@@ -184,7 +184,9 @@ defmodule RockcutApiWeb.ProductionErrors do
   def handle({:error, {:batch_yeast_source, _, _, _} = reason}, conn),
     do: handle_yeast_block(reason, conn)
 
-  def handle({:error, {:batch_has_yeast, _} = reason}, conn), do: handle_yeast_block(reason, conn)
+  def handle({:error, {kind, _} = reason}, conn)
+      when kind in [:batch_has_yeast, :batch_has_checks, :batch_has_stock],
+      do: handle_yeast_block(reason, conn)
 
   # D64 §5.4 (decision 12): un-check and Undo of a harvest something followed.
   def handle({:error, {:yeast_locked, brink}}, conn) do
@@ -431,5 +433,4 @@ defmodule RockcutApiWeb.ProductionErrors do
       message: RockcutApi.Production.Batches.yeast_message(reason)
     })
   end
-
 end

@@ -33,10 +33,19 @@ defmodule RockcutApi.Yeast.Generations do
   def batches_with_yeast([]), do: MapSet.new()
 
   def batches_with_yeast(batch_ids) do
+    # D66 local QA gap 19: a yeast lot's movements only; brew-day check-offs
+    # of other lines name the batch too, and get their own sentence
+    # (`Batches.yeast_blocked/1`).
+    yeast = Catalog.category_ids(["yeast"])
+
     movements =
       Repo.all(
         from m in Movement,
-          where: m.batch_id in ^batch_ids,
+          join: l in assoc(m, :lot),
+          join: p in Product,
+          on: p.id == l.product_id,
+          join: i in assoc(p, :ingredient),
+          where: m.batch_id in ^batch_ids and i.category_id in ^yeast,
           distinct: true,
           select: m.batch_id
       )

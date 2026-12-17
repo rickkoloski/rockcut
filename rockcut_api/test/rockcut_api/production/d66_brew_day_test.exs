@@ -417,6 +417,28 @@ defmodule RockcutApi.Production.D66BrewDayTest do
       assert msg =~ "can't be changed"
     end
 
+    # D66 local QA gap 19: a delete refused for checked lines said yeast.
+    test "a batch with a checked line: the delete says so, not yeast; un-checked, it goes", ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      grain = line_id(batch, 1, "grist")
+      {:ok, r} = BrewDay.check(batch, 1, %{line_id: grain, amount: "100"}, ctx.user)
+
+      assert {:batch_has_checks, label} = RockcutApi.Production.Batches.yeast_blocked([batch.id])
+
+      assert {:error, {:invalid, %{base: [msg]}}} =
+               RockcutApi.Brewing.delete_batch(reload(batch))
+
+      assert msg ==
+               "#{label} has ingredients checked off on brew day. Un-check them on its turns first."
+
+      refute msg =~ "yeast"
+
+      {:ok, _} = BrewDay.uncheck(r.check.id, %{}, ctx.user)
+      assert RockcutApi.Production.Batches.yeast_blocked([batch.id]) == nil
+      assert {:ok, _} = RockcutApi.Brewing.delete_batch(reload(batch))
+    end
+
     test "correct 345 → 330 lb: the lot goes up 15, History keeps old and new", ctx do
       batch = plan(ctx)
       start!(batch, 1, ctx.user)
