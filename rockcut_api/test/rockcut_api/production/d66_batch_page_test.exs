@@ -558,6 +558,77 @@ defmodule RockcutApi.Production.D66BatchPageTest do
     end
   end
 
+  describe "auto process aids (local QA gap 1)" do
+    test "the batch page plans what the Brew Log and Need use, before and after the copy", ctx do
+      d = IngredientFixtures.d65_catalog!()
+      whirlfloc = IngredientFixtures.none_product!(d.whirlfloc, "Tablet", "each", "[TEST] Tabs")
+      draft = RecipeFixtures.version!(ctx.recipe)
+
+      RecipeFixtures.line!(draft, %{
+        section: "grist",
+        product_id: ctx.c.product.id,
+        amount: 315,
+        amount_text: "315",
+        unit: "lb",
+        use: "mash"
+      })
+
+      RecipeFixtures.line!(draft, %{
+        section: "process_aid",
+        product_id: whirlfloc.id,
+        unit: "each",
+        use: "kettle",
+        auto: true
+      })
+
+      {:ok, v} = Recipes.publish(draft.id, "minor", ctx.p["owner"])
+
+      batch =
+        plan!(ctx.brand, ctx.template, Tasks.today(), %{
+          "recipe_version_id" => v.id,
+          "turns" => "2",
+          "volume_bbl" => "14"
+        })
+
+      aid_row = fn ->
+        %{"data" => %{"recipe" => %{"lines" => rows}}} = page(ctx.user, batch)
+        Enum.find(rows, &(&1["section"] == "process_aid"))
+      end
+
+      log_amount = fn n ->
+        %{sheet: sheet} = TurnBrewLog.build(reload(batch), turn_or_new(batch, n))
+        [row] = Enum.filter(sheet.additions, &(&1.unit in ["tablets", "each"]))
+        row.amount |> Decimal.new() |> Decimal.to_float()
+      end
+
+      need = fn ->
+        Planning.need()
+        |> Planning.for_batch(batch.id)
+        |> Enum.filter(&(&1.section == "process_aid"))
+        |> Enum.map(&num(&1.amount))
+        |> Enum.sum()
+      end
+
+      # Planned, nothing copied yet; then turn 1 started (the batch's own copy).
+      for step <- [:planned, :copied] do
+        if step == :copied, do: start!(batch, 1, ctx.user)
+        row = aid_row.()
+        planned = num(Decimal.new(to_string(row["planned"])))
+        per_turn = log_amount.(1)
+        assert per_turn > 0, "#{step}: the Brew Log's tablets"
+        assert planned == per_turn * 2, "#{step}: page #{planned}, Brew Log #{per_turn} a turn"
+        assert planned == need.(), "#{step}: page #{planned}, need #{need.()}"
+        [t1 | _] = row["turns"]
+        assert num(Decimal.new(to_string(t1["planned"]))) == per_turn
+      end
+    end
+  end
+
+  defp turn_or_new(batch, n) do
+    Repo.get_by(BrewTurn, batch_id: batch.id, turn_number: n) ||
+      %BrewTurn{batch_id: batch.id, turn_number: n}
+  end
+
   describe "Scale in one write (6712.2)" do
     test "every line with an amount and every salt, one lock_version step", ctx do
       draft = RecipeFixtures.version!(ctx.recipe)

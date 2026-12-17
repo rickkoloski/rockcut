@@ -194,17 +194,19 @@ defmodule RockcutApi.Production.BrewDay do
       )
 
     products = products_of(read.lines)
+    autos = auto_amounts(batch, turn.turn_number, read.lines)
 
     lines =
       read.lines
       |> Enum.reject(&(&1.section == "yeast"))
       |> Enum.map(fn l ->
         {item, unit} = item_unit(l, products)
+        amount = if l.auto, do: Map.get(autos, l.id, l.amount), else: l.amount
 
         planned =
           if l.skipped,
             do: @zero,
-            else: l.amount && NeedInput.convert(l.amount, l.unit || unit, unit)
+            else: amount && NeedInput.convert(amount, l.unit || unit, unit)
 
         l
         |> Map.merge(%{
@@ -238,6 +240,36 @@ defmodule RockcutApi.Production.BrewDay do
       end
 
     {read, lines, salts}
+  end
+
+  @doc """
+  D66 local QA gap 1: the calculated amount of each auto process aid on turn
+  `n` (`%{line_id => Decimal}` in the line's unit), from `Recipes.Calc` on
+  the turn's recipe (`BatchCopy.view/2` through `CalcInput`) without the
+  lines added on brew day: the same calculation and input the Brew Log's
+  additions and planned need use (`Calc`'s `auto_amount`). Empty when the
+  turn has no auto line.
+  """
+  def auto_amounts(%Batch{} = batch, n, lines) do
+    if Enum.any?(lines, &(&1.auto && not &1.skipped)) do
+      RockcutApi.ReadMemo.fetch({:turn_autos, batch.id, n}, fn ->
+        case BatchCopy.view(batch, turn: n) do
+          {nil, _} ->
+            %{}
+
+          {view, _} ->
+            added = for l <- lines, l.added_on_brew_day, into: MapSet.new(), do: l.id
+            input = RockcutApi.Recipes.CalcInput.build(view)
+            input = %{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))}
+
+            for cl <- Calc.calculate(input).lines, is_number(cl.auto_amount), into: %{} do
+              {cl.id, Decimal.from_float(cl.auto_amount * 1.0) |> Decimal.round(4)}
+            end
+        end
+      end)
+    else
+      %{}
+    end
   end
 
   ## Start (decision 14, §6.1)
