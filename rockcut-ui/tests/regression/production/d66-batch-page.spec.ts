@@ -32,7 +32,7 @@ interface Check {
 }
 interface Screen {
   turn: { status: string; lock_version: number }
-  lines: { id: number | null; section: string; planned: string | null; check: Check | null }[]
+  lines: { id: number | null; section: string; planned: string | null; check: Check | null; added_on_brew_day?: boolean }[]
   salts: { check: Check | null }[]
   readings: Record<string, { lock_version: number }>
   yeast: { pitches: { id: number; turn: number; lock_version: number }[] }
@@ -58,6 +58,10 @@ test.afterEach(async () => {
       for (const l of [...screen.lines, ...screen.salts]) {
         if (!l.check) continue
         const del = await api.delete(`${P}/turn_checks/${l.check.id}`, { data: { lock_version: l.check.lock_version } })
+        expect(del.status(), await del.text()).toBe(200)
+      }
+      for (const l of screen.lines.filter((x) => x.added_on_brew_day && x.id != null)) {
+        const del = await api.delete(`${P}/batches/${id}/turns/${n}/lines/${l.id}`)
         expect(del.status(), await del.text()).toBe(200)
       }
       if (screen.turn.status === 'not_started') continue
@@ -172,7 +176,7 @@ test.describe('desktop (brewer1)', () => {
     await page.getByTestId('batch-page-turn-brew-log-1').click()
     await expect(page).toHaveURL(new RegExp(`/batches/${s.batchId}/turns/1/brew-log$`))
     await expect(page.getByTestId('brew-log-recorded-note')).toContainText('Filled in')
-    await expect(page.getByTestId('brew-log-grist-0-lot')).toHaveText(s.grainLot.lot_number)
+    await expect(page.getByTestId('brew-log-grist-0-lot')).toHaveText(String(s.grainLot.lot_number))
     await expect(page.getByTestId('brew-log-grist-0-lb')).toHaveText('300.0')
     await expect(page.getByTestId('brew-log-hop-0-lot')).toHaveText(`${s.hopLot.lot_number} · 12.0% AA`)
     await expect(page.getByTestId('brew-log-hop-0-lb')).toHaveText('2.0')
@@ -211,6 +215,38 @@ test.describe('desktop (brewer1)', () => {
 
     const log = ((await ok(await (await apiAs('brewer1')).get(`${P}/batches/${s.batchId}/page`))).data as { log: { text: string | null; at: string }[] }).log
     expect(log.find((e) => e.text?.includes('Hot side clean'))?.at).toBe('2026-01-10T21:30:00Z')
+  })
+
+  // Matt (LEAD 3): a turn with no recipe prints the same one-page sheet, its
+  // added lines, readings and times filled in, the recipe's targets blank, and
+  // no "no Brew Log" message.
+  test('a recipe-less turn: Show Brew Log prints the same sheet with its record, targets blank', async ({ page }) => {
+    const api = await apiAs('brewer1')
+    const grain = await makeProduct('D66 NoRec malt')
+    const brand = await recipes.brand('D66 NoRec')
+    const made = await ok(await api.post(`${P}/batches`, { data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: today(), volume_bbl: 7, tank_ids: [] } }), 201)
+    const batchId = ((made.data as { batches: { id: number }[] }).batches[0]).id
+    batches.push(batchId)
+    const base = `${P}/batches/${batchId}/turns/1`
+    await ok(await api.post(`${base}/start`, { data: {} }))
+    expect([200, 201]).toContain((await api.post(`${base}/lines`, { data: { section: 'grist', product_id: grain.id, amount_text: '250', use: 'mash' } })).status())
+    for (const r of [
+      { key: 'mash_in', at: '07:15' },
+      { key: 'og', value: '1.052' },
+    ])
+      expect([200, 201]).toContain((await api.post(`${base}/readings`, { data: r })).status())
+
+    await page.goto(`/batches/${batchId}`)
+    await page.getByTestId('batch-page-turn-brew-log-1').click()
+    await expect(page).toHaveURL(new RegExp(`/batches/${batchId}/turns/1/brew-log$`))
+    await expect(page.getByTestId('brew-log-sheet')).toBeVisible()
+    await expect(page.getByTestId('brew-log-no-recipe')).toHaveCount(0)
+    await expect(page.getByTestId('brew-log-title')).toHaveText('No recipe · Turn 1')
+    await expect(page.getByTestId('brew-log-yield')).toHaveText('')
+    await expect(page.getByTestId('brew-log-grist-0-lb')).toHaveText('250.0')
+    await expect(stepRow(page, 'Mash-in')).toContainText('07:15')
+    await expect(stepRow(page, 'OG / Knockout pH')).toContainText('12.9 °P')
+    await expect(page.getByTestId('brew-log-sheet')).toHaveAttribute('data-fits', 'true')
   })
 })
 

@@ -432,6 +432,58 @@ defmodule RockcutApi.Production.D66BatchPageTest do
       assert s["kettle_fill_values"]["3"] == [nil, nil, nil, "10.0"]
     end
 
+    # Matt (LEAD 3): a recipe-less turn prints the same sheet, its added lines,
+    # readings and times filled in, the recipe's targets blank, no message.
+    test "a recipe-less turn: the same sheet, targets blank, its record filled in", ctx do
+      batch =
+        plan!(brand!("[TEST] No recipe log brand"), ctx.template, Tasks.today(), %{
+          "volume_bbl" => "7"
+        })
+
+      get = fn ->
+        call(ctx.user, :get, "/api/brew_log", %{batch_id: batch.id, turn: 1})
+        |> json_response(200)
+      end
+
+      blank = get.()
+      assert blank["turn"]["recipe_less"] and blank["version"] == nil
+      s = blank["data"]
+      assert s["header"]["recipe"] == nil and s["header"]["og"] == nil
+      assert s["grist"] == [] and s["hops"] == [] and s["kettle_fill"] == [3, 4, 5, 6, 7, 8, 9]
+      labels = Enum.map(s["steps"], & &1["label"])
+      assert "Mash-in" in labels and "OG / Knockout pH" in labels and "Knockout vol" in labels
+      assert Enum.all?(s["steps"], &(&1["target"] == nil))
+      refute blank["turn"]["recorded"]
+
+      {:ok, _} = BrewDay.start_turn(reload(batch), 1, %{}, ctx.user)
+
+      {:ok, _} =
+        BrewDay.add_line(
+          reload(batch),
+          1,
+          %{section: "grist", product_id: ctx.c.product.id, amount_text: "300", use: "mash"},
+          ctx.user
+        )
+
+      reading!(batch, 1, %{"key" => "og", "value" => "1.052"}, ctx.user)
+      reading!(batch, 1, %{"key" => "mash_in", "at" => "07:15"}, ctx.user)
+
+      r = get.()
+      s = r["data"]
+      assert r["turn"]["recipe_less"] and r["turn"]["recorded"]
+      assert s["header"]["brewer"] == ctx.user.name and s["header"]["og"] == nil
+      [grain] = s["grist"]
+
+      # The product's name as the turn screen says it.
+      assert grain["malt"] =~ "2-Row" and grain["lb"] == "300.0"
+
+      step = fn label -> Enum.find(s["steps"], &(&1["label"] == label)) end
+      assert step.("Mash-in")["values"] == ["07:15"]
+      assert step.("OG / Knockout pH")["values"] == ["12.9 °P", nil]
+      assert step.("OG / Knockout pH")["target"] == nil
+      assert step.("Lauter start")["values"] == [nil]
+    end
+
     test "Brewery members and the brewhouse device; a taproom device can't", ctx do
       batch = plan(ctx)
       device = AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})

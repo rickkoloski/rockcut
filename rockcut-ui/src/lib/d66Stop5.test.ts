@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { amountText, dayText, denverNow, lineTurnText, logMeta, logText, ogText, plain, volumeText, type LogEntry, type PageLineTurn } from './batchPage'
-import { fillValues, hopTotal, ibuText, lotText, notesText, stepValues, usedText } from './brewLogFill'
+import { fillValues, hopTotal, ibuText, lotText, notesText, stepValues, usedText, yieldText } from './brewLogFill'
 import type { BrewLog } from './recipes'
 
 // D66 Stop 5 (spec §9, §10; tasks 4986, 6712): the batch page's and the
@@ -87,6 +87,12 @@ const sheet = (over: Partial<BrewLog> = {}): BrewLog =>
   }) as unknown as BrewLog
 
 describe('the filled Brew Log (6712)', () => {
+  it('Yield and efficiency: blank on a recipe-less turn (Matt, LEAD 3)', () => {
+    const h = { yield: '7.00 bbl', efficiency: '75.0%' } as BrewLog['header']
+    expect(yieldText(h)).toBe('7.00 bbl  •  75.0%')
+    expect(yieldText({ ...h, yield: null, efficiency: null })).toBe('')
+  })
+
   it('Lb and Amount: the plan until checked, then used (with the plan when they differ)', () => {
     expect(usedText('315.0', null)).toBe('315.0')
     expect(usedText('315.0', { lb: '315.0' })).toBe('315.0')
