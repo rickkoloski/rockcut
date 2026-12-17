@@ -431,6 +431,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
   # Everything cleanup_temp/0 removes but the throwaway people.
   defp cleanup_temp_rows do
+    delete_temp_brew_days()
     delete_tagged(@temp_tag)
     Repo.delete_all(from(p in Position, where: like(p.name, ^"#{@temp_tag}%")))
     # D33: devices and tablet tokens agents created (tokens, codes and channel
@@ -540,6 +541,64 @@ defmodule RockcutApi.Seeds.Synthetic do
     # may have changed P-numbers.
     TaskLink.sync!()
     :ok
+  end
+
+  # D66 local QA gap 20: a [TEST-TEMP] batch's brew day (by brand or notes,
+  # and its split parts) goes before anything it names: the movements its
+  # check-offs and pitches made (test stock, so the lots get it back), then
+  # its turns (checks, readings, pitches and turn events cascade). Checks
+  # restrict the copy lines and salts they name, and pitches restrict their
+  # product, lot and brink, so neither may outlive this step.
+  defp delete_temp_brew_days do
+    tag = "#{@temp_tag}%"
+
+    tagged =
+      from(b in Batch,
+        left_join: br in Brand,
+        on: br.id == b.brand_id,
+        where: like(br.name, ^tag) or like(b.notes, ^tag),
+        select: b.id
+      )
+
+    batch_ids =
+      from(b in Batch,
+        where: b.id in subquery(tagged) or b.split_parent_id in subquery(tagged),
+        select: b.id
+      )
+
+    turn_ids = from(t in BrewTurn, where: t.batch_id in subquery(batch_ids), select: t.id)
+
+    delete_checks(
+      from(c in RockcutApi.Production.BrewTurnCheck,
+        where: c.brew_turn_id in subquery(turn_ids),
+        select: c.id
+      )
+    )
+
+    Repo.delete_all(
+      from(m in Movement,
+        where:
+          m.brew_turn_pitch_id in subquery(
+            from(p in RockcutApi.Production.BrewTurnPitch,
+              where: p.brew_turn_id in subquery(turn_ids),
+              select: p.id
+            )
+          )
+      )
+    )
+
+    Repo.delete_all(from(t in BrewTurn, where: t.id in subquery(turn_ids)))
+    :ok
+  end
+
+  # D66: check-offs and the movements they made (`brew_turn_check_id` would
+  # only nilify, leaving the draw on the lot).
+  defp delete_checks(check_ids) do
+    Repo.delete_all(from(m in Movement, where: m.brew_turn_check_id in subquery(check_ids)))
+
+    Repo.delete_all(
+      from(c in RockcutApi.Production.BrewTurnCheck, where: c.id in subquery(check_ids))
+    )
   end
 
   # D34: throwaway people a spec created to change or reset a password
@@ -1174,6 +1233,26 @@ defmodule RockcutApi.Seeds.Synthetic do
     # D66: and a batch's own copy lines, salts and turn values that name them
     # (lot preferences are cleared by the database).
     alias RockcutApi.Production.{BatchRecipeLine, BatchRecipeSalt, BatchTurnOverride}
+
+    # D66 local QA gap 20: a check on such a line or salt (any batch) goes
+    # first, with its movements; checks restrict the lines and salts.
+    temp_lines =
+      from(l in BatchRecipeLine,
+        where: l.product_id in ^product_ids or l.ingredient_id in subquery(grain_ids),
+        select: l.id
+      )
+
+    temp_salts =
+      from(s in BatchRecipeSalt, where: s.ingredient_id in subquery(grain_ids), select: s.id)
+
+    delete_checks(
+      from(c in RockcutApi.Production.BrewTurnCheck,
+        where:
+          c.batch_recipe_line_id in subquery(temp_lines) or
+            c.batch_recipe_salt_id in subquery(temp_salts),
+        select: c.id
+      )
+    )
 
     Repo.delete_all(
       from(o in BatchTurnOverride,
@@ -2039,6 +2118,26 @@ defmodule RockcutApi.Seeds.Synthetic do
   # the batch's.
   defp clear_batch_recipes(version_ids) do
     alias RockcutApi.Production.{BatchRecipeLine, BatchRecipeSalt, BatchRecipeStep}
+
+    # D66 local QA gap 20: checks restrict the copy lines and salts they name.
+    delete_checks(
+      from(c in RockcutApi.Production.BrewTurnCheck,
+        where:
+          c.batch_recipe_line_id in subquery(
+            from(l in BatchRecipeLine,
+              where: l.recipe_version_id in subquery(version_ids),
+              select: l.id
+            )
+          ) or
+            c.batch_recipe_salt_id in subquery(
+              from(s in BatchRecipeSalt,
+                where: s.recipe_version_id in subquery(version_ids),
+                select: s.id
+              )
+            ),
+        select: c.id
+      )
+    )
 
     for schema <- [BatchRecipeLine, BatchRecipeSalt, BatchRecipeStep] do
       Repo.delete_all(from(x in schema, where: x.recipe_version_id in subquery(version_ids)))

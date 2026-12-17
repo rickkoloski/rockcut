@@ -137,6 +137,9 @@ non-deterministic test.
 | 2026-12-16 ~19:5x | local | `2fe5368` + tanks fix | 4 | `production`: access, d48-batch-changes :67, tanks :202, two runs | 7, 7 | 0, 0 | 0 | 0 | 0.3, 0.3 | 0 | 0 | The six above. |
 | 2026-12-16 ~19:2x | ExUnit | same | — | full `mix test` (beside Playwright) | 3,777 | 1 | 0 | 0 (1 excluded) | 13.2 | 1 | — | Under load; passed alone with `--failed` (name not kept: my `tail`). |
 | 2026-12-16 ~20:0x | ExUnit | same | — | full `mix test`, alone | 3,778 | 0 | 0 | 0 (1 excluded) | 4.1 | 0 | — | Clean (+21: `d66_brew_queue_test` 20, the matrix). `--warnings-as-errors --force` clean. |
+| 2026-12-16 19:51 | local (lead) | `28d02f9` (gate run 2), reseeded | 4 | **full** Playwright (`pnpm e2e`), the local gate | 1,274 | 2 | 0 | 0 | 51.7 | 0 | 0 | Log `e2e-d66-gate2.log`. `ingredients` d63-fix-1 :70 (brand, 360 px) and d64-local-qa :323, both of which failed in gate run 1 as well; they pass alone (next row). The local gate is green. |
+| 2026-12-16 ~20:4x | local (lead) | same | 1 | gate run 2's 2 failures alone, `--repeat-each=2` | 22 | 0 | 0 | 0 | — | 1 | 0 | Load, not regressions. |
+| 2026-12-16 23:2x | ExUnit | gap 20 work tree | — | `d66_cleanup_test` (the gap 20 test, first run); then `test/rockcut_api/seeds/` | 2; 101 | 1; 0 | 0 | 0 | —; 0.8 | 0 | — | Before the fix, the new test failed at setup with QA's `FOREIGN KEY constraint failed` on `DELETE FROM batch_recipe_lines`. A dry run of `cleanup_temp/0` on the local dev DB, rolled back: 4 `[TEST-TEMP]` batches → 0, no foreign key error. |
 
 ---
 
@@ -862,6 +865,18 @@ migration.
 
 **Deviation:** the Brew card's top section takes the whole ± 1 day window, not only batches due today, so
 the card and the Brew buttons agree (spec: "the batch scheduled today").
+
+---
+
+## Local QA fixes
+
+From `d66_local_qa_report.md` (fail: 7 must-fix, 9 should-fix, 3 minor) and the lead's gap 20. One line per gap:
+gap, cause, fix, test, commit.
+
+| Gap | Cause | Fix | Test | Commit |
+|---|---|---|---|---|
+| 20 (lead: the reseed fails) | Setup's cleanup deleted `[TEST-TEMP]` products' batch copy lines (`delete_tagged/1`) before anything else, but `brew_turn_checks.batch_recipe_line_id` / `batch_recipe_salt_id` are `ON DELETE RESTRICT`. The D66 tables with a RESTRICT foreign key are checks (copy line, copy salt), pitches (product, brink, lot), `yeast_harvests` (source batch, source lot), copy lines/salts/turn values (product, ingredient, recipe version) and `brew_turns.recipe_version_id`. The pitch, harvest and copy-row ones were already handled. | Cleanup starts with `delete_temp_brew_days/0`: for every `[TEST-TEMP]` batch (by brand or notes, and its split parts) it deletes the movements its checks and pitches made (test stock; the lots get it back), then its turns (checks, readings, pitches and turn events cascade). `delete_tagged/1` deletes any check (with its movements) on a `[TEST-TEMP]` product's or ingredient's copy line or salt before the lines go, and `clear_batch_recipes/1` does the same for a removed recipe version's copy lines and salts. | `d66_cleanup_test` "a [TEST-TEMP] batch's brew day and a check on a [TEST-TEMP] product's line go with setup; the stock comes back": a `[TEST-TEMP]` batch with 2 checks, a reading, a pitch and turn events, plus a real batch with a check on a `[TEST-TEMP]` product's line. It failed with QA's error before the fix. | (this commit) |
+| 2 (P-numbers renumber) | Not a gap: by design, D46 spec line 229 ("computed, never stored"). | No change. | — | — |
 
 ---
 
