@@ -69,6 +69,24 @@ defmodule RockcutApi.Production.TurnCalc do
   end
 
   @doc """
+  D66 local QA gaps 5 and 15: the ids of a turn's lines added on brew day,
+  from `BatchCopy.view/2`'s extras. They are brewed and listed, but never
+  part of the turn's targets (the recipe's OG, IBU, the pitch): the sugar
+  calculator's sugar makes up a shortfall, it doesn't move the target.
+  """
+  def added_ids(%{lines: lines}),
+    do: for({id, e} <- lines, e.added_on_brew_day, into: MapSet.new(), do: id)
+
+  def added_ids(_extras), do: MapSet.new()
+
+  @doc "The turn's targets as `Recipes.Calc` input: its view without the lines added on brew day."
+  def target_input(view, extras) do
+    input = CalcInput.build(view)
+    added = added_ids(extras)
+    %{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))}
+  end
+
+  @doc """
   Everything the turn screen shows beyond its lines: `rows` (the reading
   rows, `BrewLog.reading_rows/2`), `targets`, `ledger`, `hops` (line id →
   IBU at its lots), `swap`, `sugar`, `bittering_default` and `batch` (the

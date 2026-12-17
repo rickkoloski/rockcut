@@ -765,6 +765,62 @@ defmodule RockcutApi.Production.D66ReadingsTest do
     end
   end
 
+  # D66 local QA gaps 5 and 15: the accepted sugar makes up a shortfall; the
+  # pitch cells, the Brew Log's Target OG and its pitch weight stay on the
+  # recipe's target (QA: A 18,599 → 20,316 billion; Brew Log 12.8 °P against
+  # the screen's 10.8).
+  describe "an accepted brew-day sugar doesn't raise the target (local QA gaps 5, 15)" do
+    test "the pitch need, the Brew Log's Target OG and pitch agree with the screen, before and after",
+         ctx do
+      alias RockcutApi.Production.{TurnBrewLog, TurnPitches}
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      set!(batch, 1, %{key: "preboil_volume", value: "8.3"}, ctx.user)
+      set!(batch, 1, %{key: "preboil_gravity", value: "4.0", unit: "plato"}, ctx.user)
+      out = calc(batch, 1)
+      %{lb: lb} = hd(out.sugar.options)
+
+      seen = fn ->
+        b = reload(batch)
+        %{sheet: sheet} = TurnBrewLog.build(b, turn(batch, 1))
+        pitch = Enum.find(sheet.steps, &(is_map(&1) and &1[:keys] == ["pitch"]))
+        {TurnPitches.need(b).needed, sheet.header.og, pitch, calc(batch, 1).targets.og}
+      end
+
+      {cells, log_og, pitch, screen_og} = seen.()
+      assert cells > 0
+      assert pitch, "the Brew Log's pitch row"
+      assert log_og =~ :erlang.float_to_binary(screen_og * 1.0, decimals: 1)
+
+      {:ok, _} =
+        BrewDay.add_line(
+          reload(batch),
+          1,
+          %{
+            section: "sugar",
+            product_id: ctx.s.dextrose.id,
+            amount_text: to_string(lb),
+            use: "kettle"
+          },
+          ctx.user
+        )
+
+      {cells2, log_og2, pitch2, screen_og2} = seen.()
+      assert_in_delta screen_og2, screen_og, 1.0e-9
+
+      assert_in_delta cells2,
+                      cells,
+                      1.0e-6,
+                      "pitch cells #{cells} → #{cells2} after accepting the sugar"
+
+      assert pitch2 == pitch, "Brew Log pitch #{inspect(pitch)} → #{inspect(pitch2)}"
+      assert log_og2 == log_og, "Brew Log Target OG #{log_og} → #{log_og2}"
+      # The Brew Log still lists the sugar.
+      %{sheet: sheet} = TurnBrewLog.build(reload(batch), turn(batch, 1))
+      assert Enum.any?(sheet.additions, &(&1.item =~ "Dextrose"))
+    end
+  end
+
   describe "Add line on a recipe-less turn (L8, LEAD 5)" do
     test "added, checked off and drawn like any other line; shown on its turn", ctx do
       batch = plan!(brand!("[TEST] No recipe readings"), ctx.template, Tasks.today())

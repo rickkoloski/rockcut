@@ -34,7 +34,7 @@ defmodule RockcutApi.Production.TurnPitches do
   alias RockcutApi.Brewing.{Batch, BrewTurn, IngredientLot}
   alias RockcutApi.Ingredients.{Catalog, Inventory, Movement, Product, Products}
   alias RockcutApi.Production.{BatchCopy, BrewDay, BrewTurnPitch, TurnCalc}
-  alias RockcutApi.Recipes.{Calc, CalcInput, Ledger}
+  alias RockcutApi.Recipes.{Calc, Ledger}
   alias RockcutApi.Yeast.{Brink, Count, Counts, Entry, Harvest, Harvests, LotPitches}
 
   @max_lb Decimal.new(10_000)
@@ -112,7 +112,8 @@ defmodule RockcutApi.Production.TurnPitches do
 
   @doc """
   The batch's need (`Ledger.pitch_needed/2` without a brink): each turn's own
-  recipe target OG × its knockout volume (recorded) or planned volume into
+  recipe target OG (`TurnCalc.target_input/2`: no line added on brew day,
+  such as an accepted sugar) × its knockout volume (recorded) or planned volume into
   the fermenter, at the recipe's pitch rate; less the cells pitched on any
   turn.
   """
@@ -132,8 +133,9 @@ defmodule RockcutApi.Production.TurnPitches do
       {nil, _} ->
         []
 
-      {view, _} ->
-        c = view |> CalcInput.build() |> Calc.calculate()
+      # Local QA gap 5: the recipe's target, without lines added on brew day.
+      {view, extras} ->
+        c = view |> TurnCalc.target_input(extras) |> Calc.calculate()
         recorded = TurnCalc.readings(turn.id)["knockout_volume"]
 
         volume =

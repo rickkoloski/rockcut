@@ -52,10 +52,28 @@ defmodule RockcutApi.Recipes.BrewLog do
     {"cl", "Cl"}
   ]
 
-  @doc "The Brew Log for `version` (preloaded as `Recipes.get_version/1` does) and `turn`."
-  def build(%Version{} = v, turn) do
+  @doc """
+  The Brew Log for `version` (preloaded as `Recipes.get_version/1` does) and
+  `turn`. `opts[:target_exclude]`: line ids left out of the targets (the
+  header's OG, IBU, SRM and ABV, the water, the kettle fill and the steps'
+  targets and pitch) but listed with their amounts: a turn's lines added on
+  brew day (D66 local QA gap 15: an accepted sugar makes up a shortfall, it
+  doesn't raise the target).
+  """
+  def build(%Version{} = v, turn, opts \\ []) do
     input = CalcInput.build(v)
     c = Calc.calculate(input)
+    exclude = opts[:target_exclude] || MapSet.new()
+
+    target =
+      if Enum.empty?(exclude),
+        do: c,
+        else:
+          Calc.calculate(%{
+            input
+            | lines: Enum.reject(input.lines, &MapSet.member?(exclude, &1.id))
+          })
+
     inputs = Map.new(input.lines, &{&1.id, &1})
 
     # §2.13: the editor's section order, then each section's own.
@@ -70,7 +88,7 @@ defmodule RockcutApi.Recipes.BrewLog do
     brand = v.recipe.brand
 
     %{
-      header: header(v, c, brand, turn),
+      header: header(v, target, brand, turn),
       salts:
         for salt <- v.salts do
           %{
@@ -80,14 +98,14 @@ defmodule RockcutApi.Recipes.BrewLog do
             kettle: oz(salt.kettle_oz)
           }
         end,
-      water: for({key, label} <- @ions, do: %{ion: label, ppm: fixed(c.ions[key], 0)}),
+      water: for({key, label} <- @ions, do: %{ion: label, ppm: fixed(target.ions[key], 0)}),
       grist: grist(lines),
       total_grist:
         lb(Enum.sum(for {l, _, out} <- lines, l.section == "grist", do: out.lb || 0.0)),
       additions: additions(lines),
       hops: hops(lines),
-      kettle_fill: Enum.to_list(3..max(3, ceil(c.volumes.preboil))),
-      steps: steps(v, c, lines, s)
+      kettle_fill: Enum.to_list(3..max(3, ceil(target.volumes.preboil))),
+      steps: steps(v, target, lines, s)
     }
   end
 
