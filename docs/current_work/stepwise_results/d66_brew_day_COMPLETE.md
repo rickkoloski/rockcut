@@ -114,6 +114,11 @@ non-deterministic test.
 | 2026-12-16 ~16:1x | local | same | 4 | `ingredients --no-deps`: d63-stop-0, d64-local-qa, d64-stop3 (open the batch page) | 29 | 0 | 0 | 0 | 1.3 | 0 | 0 | Once. |
 | 2026-12-16 ~16:2x | local | same | 1 | `recipes --no-deps`: brew-log, editor, stop7, versions, carry-ins, brands-settings, refusals | 59 | 1 | 0 | 0 | 7.2 | 1 | 0 | stop7 :305 (Scale) failed the old per-part `/salts` write; Scale is one `/scale` write now, so the spec fails that one. Then green twice (the changed test). |
 | 2026-12-16 ~16:3x | ExUnit | `b1814b2` | — | full `mix test`, alone | 3,757 | 0 | 0 | 0 (1 excluded) | 4.0 | 0 | — | After `--warnings-as-errors --force` clean. |
+| 2026-12-16 16:11 | local (lead) | `be30d53`, reseeded | 4 | **full** Playwright (`pnpm e2e`) | 1,265 | 3 | 0 | 0 | 50.7 | 0 | 2 | `e2e-results/20261216-161147/`. All 3 are stale test expectations, not app bugs: `ingredients` d63-fix-1 :70 "Back after deleting (batch)" at 1366 and 360 px (it counted `/api/batches/:id` reads; the page reads `/api/production/batches/:id/page` now) and d68-stop-0 :242 (the device's brink menu has Add yeast since Stop 4, §11). **Misses 2:** neither spec was in a coupling that Stops 4 and 5 changed; added (`batch-page-and-brew-log` takes d63-fix-1, `brew-day-yeast` d68-stop-0). |
+| 2026-12-16 ~17:xx | ExUnit | Stop 5 fixes work tree | — | `d66_batch_page_test` with the recipe-less Brew Log test | 16 | 2, 1 | 0 | 0 | — | 0 | — | First runs: `recipe_less` is on the answer's `turn`; a fixture product's `name` is nil (the screen names it by maker). Then 16/16. |
+| 2026-12-16 ~17:xx | local | same | 4 | `production`: d66-batch-page (with the recipe-less test), first run | 5 | 1 | 0 | 0 | 1.5 | 0 | 0 | The batch page hid Show Brew Log for a turn with no recipe; shown now (product fix). |
+| 2026-12-16 ~17:xx | local | same | 4 | `production` + `ingredients --no-deps`: d66-batch-page, d63-fix-1, d68-stop-0, two runs | 29, 29 | 0, 0 | 0 | 0 | 0.7, 0.7 | 0 | 0 | Green twice; d63-fix-1's Back still makes exactly one page read. |
+| 2026-12-16 ~17:xx | ExUnit | same | — | the Brew Log and route files: d66 batch page, readings, brew day, yeast; recipes API, stop7, d67 additions; parity recipes and batch page; device matrix; synthetic seeds | 327 | 0 | 0 | 0 | 0.6 | 0 | — | After `--warnings-as-errors` clean. Not a full run (the lead's ask). |
 
 ---
 
@@ -741,6 +746,11 @@ adds `batch_log_entries.entered_by_id`, `device_id` and an index on `(batch_id, 
    volume, a Pitched row (strain, brink or lot, lb; "Yeast source needed"), the turn's notes. Unrecorded
    boxes blank; a turn not started prints the blank sheet; `brewLogFit` decides 2 pages as before
    (the spec's turn fits one).
+   **A turn with no recipe** (Matt, LEAD 3): the same one-page sheet (`BrewLog.recipe_less/1`: one
+   rest, a vorlauf, a lauter, a hop stand, kettle fill to 9 bbl, the stand-in the turn screen's readings
+   already use), titled "No recipe · Turn N", every target blank; its added lines are the grist, hop
+   and addition rows and its readings, times and pitch fill in as for any turn. No message. The batch
+   page's Show Brew Log is on every turn.
 8. Scale is one write: `POST /api/recipe_versions/:id/scale {ratio, lock_version}`.
 
 **C. Old dialogs and routes out (§16)**
@@ -765,7 +775,20 @@ Planning.need (whole-plant need, as the schedule's). Dev DB (read only, `mix run
 `BatchPage.build` **10** for a 3-turn batch, none started; `Schedule.load` **56**, `NeedInput.build`
 **18** (Stop 4: 56 and 18 with none Brewing).
 
+**After the lead's full run (2026-12-16 16:11):** d63-fix-1 now counts the page read
+(`/api/production/batches/:id/page`), d68-stop-0 expects History and Add yeast on the device's brink
+menu (title updated); both joined couplings (above). Lint: 0 errors, no warnings in `src/` (657 in
+`tests/`, +2 from the new test).
+
+**Lead answers (2026-12-16):**
+1. Removing `/api/batch_log_entries` entirely: OK.
+2. Log entries keep their gravity, temperature and pH fields; D69 puts fermentation readings on the
+   log and decides.
+3. (Matt) A recipe-less turn's Show Brew Log prints the same one-page sheet, filled in, targets blank,
+   no message. Done (item 7).
+
 **Notes for Stop 6 (what QA should tap through):**
+- A recipe-less batch: Brew turn 1, add a grain and a hop, record times, Show Brew Log, print.
 - A batch through turn 1: the page's Recipe planned/used and expand, Turns' OG/volume/IBU, Summary's
   blended OG after Finish, Show Brew Log, print preview (one page).
 - Add note at a past time and just after midnight Denver; it shows the typed time.
