@@ -96,7 +96,7 @@ export interface TurnEvent {
   payload: Record<string, unknown>
   at: string
   /** The Denver date ("2026-12-16"), beside `time` (local QA gap 10: `at` is UTC). */
-  date: string | null
+  date?: string | null
   time: string | null
   by: Person | null
   device: string | null
