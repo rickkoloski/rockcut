@@ -56,7 +56,25 @@ defmodule RockcutApiWeb.BatchController do
       {:ok, b} -> json(conn, %{data: batch(b)})
       # D66 §4.1: the Batches page's dialog asks, then resends with `replace_copy`.
       {:error, :replace_own_recipe} = error -> ProductionErrors.handle(error, conn)
+      {:error, %Ecto.Changeset{} = cs} -> {:error, number_taken(cs) || cs}
       error -> error
+    end
+  end
+
+  # D66 local QA gap 17 (4989): a batch number already in use is a sentence,
+  # not "batch number: has already been taken".
+  defp number_taken(%Ecto.Changeset{errors: errors} = cs) do
+    case errors[:batch_number] do
+      {_msg, opts} ->
+        if opts[:constraint] == :unique do
+          n = Ecto.Changeset.get_field(cs, :batch_number)
+
+          {:invalid,
+           %{base: ["Batch ##{n} is already another batch's number. Pick another number."]}}
+        end
+
+      _ ->
+        nil
     end
   end
 

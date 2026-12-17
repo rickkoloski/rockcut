@@ -536,9 +536,13 @@ defmodule RockcutApi.Ingredients.Products do
         :ok
 
       id ->
+        # D66 local QA gap 18 (6303): a sentence, not "ingredient_id: does not exist".
         if Repo.get(Ingredient, id),
           do: :ok,
-          else: {:error, {:invalid, %{ingredient_id: ["does not exist"]}}}
+          else:
+            {:error,
+             {:invalid,
+              %{base: ["That ingredient doesn't exist any more. Pick the ingredient again."]}}}
     end
   end
 

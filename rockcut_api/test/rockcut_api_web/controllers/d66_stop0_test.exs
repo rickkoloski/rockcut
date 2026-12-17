@@ -16,6 +16,8 @@ defmodule RockcutApiWeb.D66Stop0Test do
     {conn.status, if(conn.resp_body == "", do: nil, else: Jason.decode!(conn.resp_body))}
   end
 
+  @missing "That ingredient doesn't exist any more. Pick the ingredient again."
+
   describe "6303: a yeast product naming an ingredient that doesn't exist" do
     setup c do
       {201, %{"data" => p}} =
@@ -30,8 +32,9 @@ defmodule RockcutApiWeb.D66Stop0Test do
       %{product: p}
     end
 
+    # D66 local QA gap 18: a sentence, not `ingredient_id: does not exist`.
     test "Add: the 422 says the ingredient doesn't exist", c do
-      assert {422, %{"errors" => %{"ingredient_id" => ["does not exist"]} = errors}} =
+      assert {422, %{"errors" => %{"base" => [@missing]} = errors}} =
                req(c.brewer, :post, "/api/ingredient_products", %{
                  "ingredient_id" => 99_999_999,
                  "manufacturer_party_id" => c.fermentis.id,
@@ -41,10 +44,11 @@ defmodule RockcutApiWeb.D66Stop0Test do
                })
 
       refute Map.has_key?(errors, "form")
+      refute Map.has_key?(errors, "ingredient_id")
     end
 
     test "Edit: the same, and the product is unchanged", c do
-      assert {422, %{"errors" => %{"ingredient_id" => ["does not exist"]}}} =
+      assert {422, %{"errors" => %{"base" => [@missing]}}} =
                req(c.mgr, :put, "/api/ingredient_products/#{c.product["id"]}", %{
                  "ingredient_id" => "99999999",
                  "lock_version" => c.product["lock_version"]
@@ -86,6 +90,33 @@ defmodule RockcutApiWeb.D66Stop0Test do
 
       assert {200, %{"data" => %{"rating" => 4}}} =
                req(c.brewer, :put, "/api/batches/#{b["id"]}", %{"rating" => 4})
+    end
+  end
+
+  # D66 local QA gap 17 (4989): "batch number: has already been taken".
+  describe "a batch number already in use is a sentence" do
+    test "Edit Batch with another batch's number: refused with the number; a free one saves", c do
+      {:ok, brand} = RockcutApi.Brewing.create_brand(%{"name" => "[TEST-TEMP] D66 gap 17"})
+
+      {201, %{"data" => a}} =
+        req(c.brewer, :post, "/api/batches", %{
+          "brand_id" => brand.id,
+          "status" => "planned",
+          "batch_number" => "9917001"
+        })
+
+      {201, %{"data" => b}} =
+        req(c.brewer, :post, "/api/batches", %{"brand_id" => brand.id, "status" => "planned"})
+
+      assert {422, %{"errors" => %{"base" => [msg]} = errors}} =
+               req(c.brewer, :put, "/api/batches/#{b["id"]}", %{"batch_number" => "9917001"})
+
+      assert msg == "Batch #9917001 is already another batch's number. Pick another number."
+      refute Map.has_key?(errors, "batch_number")
+      assert a["batch_number"] == "9917001"
+
+      assert {200, %{"data" => %{"batch_number" => "9917002"}}} =
+               req(c.brewer, :put, "/api/batches/#{b["id"]}", %{"batch_number" => "9917002"})
     end
   end
 end
