@@ -635,51 +635,60 @@ defmodule RockcutApi.Production.TurnCalc do
   # After a hop lot change on brew day (a checked hop drawn at another alpha
   # than the recipe expects): the recipe's bittering weight at those lots'
   # alpha that hits the brand's IBU.
-  defp bittering_default(version_id, lines, lots, input) do
-    expected = Map.new(input.lines, &{&1.id, opt(&1[:alpha_pct])})
+  # D66 local QA gap 8: a brew-day hop drawn at another alpha than the
+  # recipe's expected lot (a spill, the brewer's own lots, or the lot picked
+  # with Change…) asks about the recipe's bittering default. The comparison
+  # is with the version's expected lots (`CalcInput.build/1` of the
+  # version), not the turn's: a lot picked with Change… is the turn's
+  # expected lot, so comparing with the turn's never asked.
+  defp bittering_default(version_id, lines, lots, _input) do
+    checked =
+      for l <- lines, l.section == "hop_brew_day", l.check, l.source_line_id, do: l
 
-    changed =
-      for l <- lines,
-          l.section == "hop_brew_day",
-          l.check,
-          l.source_line_id,
-          alpha = check_alpha(l.check, lots),
-          e = expected[l.id],
-          abs(alpha - e) > 0.05,
-          into: %{},
-          do: {l.source_line_id, alpha}
-
-    if map_size(changed) > 0 do
+    if checked != [] do
       version = Recipes.get_version(version_id)
       vinput = CalcInput.build(version)
+      expected = Map.new(vinput.lines, &{&1.id, opt(&1[:alpha_pct])})
 
-      vinput = %{
-        vinput
-        | lines:
-            Enum.map(vinput.lines, fn vl ->
-              case changed[vl.id] do
-                nil -> vl
-                a -> Map.put(vl, :alpha_pct, a)
-              end
-            end)
-      }
+      changed =
+        for l <- checked,
+            alpha = check_alpha(l.check, lots),
+            e = expected[l.source_line_id],
+            abs(alpha - e) > 0.05,
+            into: %{},
+            do: {l.source_line_id, alpha}
 
-      case Calc.calculate(vinput).bittering do
-        %{status: status, suggested_lb: lb, current_lb: current, line_id: line_id}
-        when status in ["suggest", "still_over"] and is_number(lb) and is_number(current) ->
-          if abs(lb - current) >= 0.05,
-            do: %{
-              version_id: version.id,
-              version_label: Version.display_label(version),
-              recipe: version.recipe && version.recipe.name,
-              line_id: line_id,
-              current_lb: current,
-              suggested_lb: Float.round(lb * 20) / 20
-            }
+      if map_size(changed) > 0, do: bittering_offer(version, vinput, changed)
+    end
+  end
 
-        _ ->
-          nil
-      end
+  defp bittering_offer(version, vinput, changed) do
+    vinput = %{
+      vinput
+      | lines:
+          Enum.map(vinput.lines, fn vl ->
+            case changed[vl.id] do
+              nil -> vl
+              a -> Map.put(vl, :alpha_pct, a)
+            end
+          end)
+    }
+
+    case Calc.calculate(vinput).bittering do
+      %{status: status, suggested_lb: lb, current_lb: current, line_id: line_id}
+      when status in ["suggest", "still_over"] and is_number(lb) and is_number(current) ->
+        if abs(lb - current) >= 0.05,
+          do: %{
+            version_id: version.id,
+            version_label: Version.display_label(version),
+            recipe: version.recipe && version.recipe.name,
+            line_id: line_id,
+            current_lb: current,
+            suggested_lb: Float.round(lb * 20) / 20
+          }
+
+      _ ->
+        nil
     end
   end
 

@@ -1020,6 +1020,35 @@ defmodule RockcutApi.Production.D66ReadingsTest do
       published = Repo.one!(from(l in Line, where: l.version_id == ^ctx.v.id and l.bittering))
       assert Decimal.eq?(published.amount, d(2))
     end
+
+    # D66 local QA gap 8: the lot picked with Change… (the line's own lot)
+    # was the turn's expected lot, so its alpha never differed and the
+    # question never came. It is compared with the recipe's expected lot now.
+    test "after Change… to another hop lot and a check: the question comes", ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      bitter = line(batch, 1, &(&1.section == "hop_brew_day" and &1.use == "boil"))
+
+      {:ok, _} =
+        RockcutApi.Production.BatchCopy.change_line(
+          reload(batch),
+          bitter.batch_line_id,
+          %{"preferred_lot_id" => ctx.h2.id},
+          scope: :turn,
+          turn: 1,
+          actor: ctx.user
+        )
+
+      bitter = line(batch, 1, &(&1.batch_line_id == bitter.batch_line_id))
+      {:ok, r} = BrewDay.check(reload(batch), 1, %{line_id: bitter.id, amount: "2"}, ctx.user)
+      assert Enum.all?(r.check.movements, &(&1.lot_id == ctx.h2.id))
+
+      offer = calc(batch, 1).bittering_default
+      assert offer, "no bittering-default question after the lot change"
+      assert offer.version_id == ctx.v.id
+      # 14 % instead of 12 %: less hop hits the brand IBU.
+      assert offer.suggested_lb < offer.current_lb
+    end
   end
 
   describe "°P and SG (§8, 4987): one cubic, one shared table" do
