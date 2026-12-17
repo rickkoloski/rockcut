@@ -301,8 +301,7 @@ defmodule RockcutApi.Yeast.Harvests do
          {:ok, on} <- date(attrs["occurred_on"]),
          {:ok, source} <- source(kind, attrs),
          defaults = source[:batch_id] && Generations.defaults(source.batch_id),
-         {:ok, ids} <-
-           strains(blank_list(attrs["product_ids"]) || (defaults && defaults.product_ids)),
+         {:ok, ids} <- add_strains(blank_list(attrs["product_ids"]), source, defaults),
          {:ok, generation} <- add_generation(attrs["generation"], kind, defaults),
          {:ok, draw} <- draw_down(attrs, source) do
       write(fn ->
@@ -598,7 +597,17 @@ defmodule RockcutApi.Yeast.Harvests do
     end
   end
 
+  # D66 local QA gap 13: a blank Strain arrives as `[]` (or `[""]`) from the
+  # dialog; blank means the source batch's strains.
   defp blank_list(v) when v in [nil, ""], do: nil
+
+  defp blank_list(v) when is_list(v) do
+    case Enum.reject(v, &(&1 in [nil, ""])) do
+      [] -> nil
+      ids -> ids
+    end
+  end
+
   defp blank_list(v), do: v
 
   ## Stock actions
@@ -1403,6 +1412,19 @@ defmodule RockcutApi.Yeast.Harvests do
   end
 
   defp strains(_), do: {:error, invalid(:product_ids, "Pick the strain")}
+
+  # Add yeast: the strains picked, else the source batch's (blank Strain, as
+  # the dialog's help says); a batch with nothing recorded as pitched says so.
+  defp add_strains(nil, %{batch_id: _}, nil),
+    do:
+      {:error,
+       invalid(
+         :base,
+         "No yeast is recorded as pitched into that batch, so pick the strain."
+       )}
+
+  defp add_strains(nil, _source, %{product_ids: ids}), do: strains(ids)
+  defp add_strains(ids, _source, _defaults), do: strains(ids)
 
   defp generation(v) do
     case Integer.parse(to_string(v || "")) do

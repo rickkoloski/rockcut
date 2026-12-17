@@ -524,6 +524,53 @@ defmodule RockcutApi.Production.D66YeastTest do
       assert record.status == "in_brink"
     end
 
+    # D66 local QA gap 13: the dialog sends a blank Strain as `product_ids: []`,
+    # which was refused ("Pick the strain"); blank means the batch's strains.
+    test "from a batch with Strain blank ([] or [\"\"]): the batch's strains", ctx do
+      brink = filled_brink!(ctx, "[TEST] YB-K2", 40, 10)
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      pitch!(batch, 1, %{source: "brink", brink_id: brink.id, lb: "20"}, ctx.user)
+
+      for {blank, name} <- [{[], "[TEST] YB-L2"}, {[""], "[TEST] YB-L3"}, {"", "[TEST] YB-L4"}] do
+        empty = IngredientFixtures.brink!(name)
+
+        {:ok, record} =
+          Harvests.add(
+            %{
+              brink_id: empty.id,
+              occurred_on: Date.to_iso8601(ctx.today),
+              lb: "18",
+              source_kind: "batch",
+              source_batch_id: batch.id,
+              product_ids: blank
+            },
+            ctx.user
+          )
+
+        assert Harvests.product_ids(record.id) == [ctx.us05.id], inspect(blank)
+      end
+
+      # A batch with nothing recorded as pitched: the sentence says so.
+      bare = plan(ctx)
+      empty = IngredientFixtures.brink!("[TEST] YB-L5")
+
+      assert {:error, {:invalid, %{base: [msg]}}} =
+               Harvests.add(
+                 %{
+                   brink_id: empty.id,
+                   occurred_on: Date.to_iso8601(ctx.today),
+                   lb: "18",
+                   source_kind: "batch",
+                   source_batch_id: bare.id,
+                   product_ids: []
+                 },
+                 ctx.user
+               )
+
+      assert msg =~ "No yeast is recorded as pitched into that batch"
+    end
+
     test "lab yeast: generation 0 (the Mother); draw down yes, no, and no lot (24c, L19)", ctx do
       lot = pitchable_lot!(ctx.other, 6, "10", "Y-6")
 
