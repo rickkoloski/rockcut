@@ -355,8 +355,13 @@ defmodule RockcutApi.Production.D66BatchPageTest do
       e = Repo.get!(BatchLogEntry, r["data"]["id"])
       assert e.entered_by_id == ctx.p["brewer2"].id and e.device_id == device.id
 
+      # Yesterday (Denver) at 08:15: never in the future, whenever the suite runs
+      # ("08:15" alone is today's, refused between midnight and 08:15).
+      yesterday = RockcutApi.Tasks.today() |> Date.add(-1) |> Date.to_iso8601()
+
       r =
-        call(ctx.user, :post, path, %{notes: "From the desk", at: "08:15"}) |> json_response(201)
+        call(ctx.user, :post, path, %{notes: "From the desk", at: "#{yesterday}T08:15"})
+        |> json_response(201)
 
       assert r["data"]["time"] == "08:15" and r["data"]["device"] == nil
 
