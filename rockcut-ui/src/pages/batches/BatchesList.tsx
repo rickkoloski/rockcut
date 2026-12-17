@@ -16,6 +16,7 @@ import type { GridColDef } from '@mui/x-data-grid';
 import { DataGridExtended } from 'datagrid-extended';
 import type { Batch } from '../../lib/types';
 import { useApiQuery } from '../../hooks/useApiQuery';
+import useAuth from '../../hooks/useAuth';
 import PageHeader from '../../components/PageHeader';
 import StatusChip from '../../components/StatusChip';
 import BatchFormDialog from './BatchFormDialog';
@@ -58,6 +59,8 @@ export default function BatchesList() {
       { replace: true },
     );
   const [formOpen, setFormOpen] = useState(false);
+  // D66 local QA gap 9: the brewhouse device views batches; it can't add one (the API answers 403).
+  const isDevice = useAuth((s) => s.user?.kind === 'device');
   const [search, setSearch] = useState('');
 
   // Every batch, filtered here (the Dashboard's counts use the same rule).
@@ -82,7 +85,7 @@ export default function BatchesList() {
       <PageHeader
         breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Batches' }]}
         title="Batches"
-        action={{ label: 'Add Batch', onClick: () => setFormOpen(true), testId: 'batches-add-button' }}
+        action={isDevice ? undefined : { label: 'Add Batch', onClick: () => setFormOpen(true), testId: 'batches-add-button' }}
       />
 
       {/* D66 Stop 0 (6897): wraps on a phone, so nothing is off-screen at 360 px. */}
@@ -131,7 +134,7 @@ export default function BatchesList() {
         />
       </Paper>
 
-      <BatchFormDialog open={formOpen} onClose={() => setFormOpen(false)} />
+      {!isDevice && <BatchFormDialog open={formOpen} onClose={() => setFormOpen(false)} />}
     </>
   );
 }

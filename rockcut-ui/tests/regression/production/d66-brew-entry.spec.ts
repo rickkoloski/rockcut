@@ -155,6 +155,8 @@ test.describe('the brewhouse device', () => {
     await nav(page).getByRole('button', { name: 'Batches', exact: true }).click()
     await expect(page).toHaveURL(/\/batches$/)
     await expect(page.getByRole('grid')).toBeVisible()
+    // Local QA gap 9: view only, so no Add Batch (POST /api/batches is 403 on a device).
+    await expect(page.getByTestId('batches-add-button')).toHaveCount(0)
   })
 })
 
