@@ -149,3 +149,43 @@ test('6896: two people; brewer2 saves the volume, brewer1’s Recipe change is s
   await expect(snack(page)).toHaveText(said`${b}: recipe saved.`)
   await expect.poll(async () => (await fresh(b.id)).recipe_version_id).toBe(other.v10)
 })
+
+// D66 Stop 1 LEAD 3 (deferred to the local QA fixes): the Gantt batch dialog
+// asks before a recipe change drops the batch's own recipe, as Edit Batch
+// does (d66-own-recipe). Cancel keeps it; Replace saves the other recipe.
+test("the Gantt batch dialog: Save recipe on a batch with its own recipe asks first; Cancel keeps it, Replace saves", async ({ page }) => {
+  const b1 = await brand('D66 GanttReplace')
+  const r1 = await recipeOn(b1.id, 'D66 GanttReplace A')
+  const r2 = await recipeOn(b1.id, 'D66 GanttReplace B')
+  const tank = await made.tank('FV66G')
+  const b = await made.plan({ brand_id: b1.id, template: ALE, brew_on: addDays(today(), 19), volume: 14, tank_ids: [tank.id] })
+  const stored = (await fresh(b.id)).recipe_version_id
+  const other = stored === r1.v10 ? r2 : r1
+  const mine = stored === r1.v10 ? r1 : r2
+
+  // The batch's own recipe: one grain line changed on the batch.
+  const api = await apiAs('brewer1')
+  const view = (await (await api.get(`/api/production/batches/${b.id}/recipe`)).json()) as { data: { lines: { id: number; section: string }[] }; batch: { lock_version: number } }
+  const grain = view.data.lines.find((l) => l.section === 'grist')!
+  const res = await api.patch(`/api/batches/${b.id}/recipe/lines/${grain.id}`, { data: { of: 'version', amount_text: '45', lock_version: view.batch.lock_version } })
+  expect(res.status(), await res.text()).toBe(200)
+
+  await openGantt(page)
+  await openBatch(page, b.id)
+  await pick(page, 'batch-recipe', `batch-recipe-${other.v10}`)
+  await page.getByTestId('batch-recipe-save').click()
+  const ask = page.getByTestId('batch-replace-own-recipe')
+  await expect(ask).toBeVisible()
+  await expect(ask).toContainText("Replace this batch's own recipe? Its changes are lost.")
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toBeHidden()
+  expect((await fresh(b.id)).recipe_version_id).toBe(stored)
+  await expect(page.getByTestId('batch-dialog-error')).toHaveCount(0)
+
+  await page.getByTestId('batch-recipe-save').click()
+  await expect(ask).toBeVisible()
+  await ask.getByRole('button', { name: 'Replace' }).click()
+  await expect(snack(page)).toHaveText(said`${b}: recipe saved.`)
+  await expect.poll(async () => (await fresh(b.id)).recipe_version_id).toBe(other.v10)
+  expect(mine.v10).not.toBe(other.v10)
+})

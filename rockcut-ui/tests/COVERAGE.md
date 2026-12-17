@@ -2121,7 +2121,7 @@ Spec `docs/current_work/specs/d66_brew_day_spec.md` §15 and §3; plan `docs/cur
 | Brew turn 1 → code → "Brewing: …"; no new question for 30 min; after 30 idle minutes, asked | `d66-brew-turn` "Start asks a code; checks send it…", "30 idle minutes…" (fast-forwarded clock). The spec opens the turn by URL, not the step dialog | `d66_brew_day_test` "the device starts and checks only with a code, as that person"; `authz_parity/brew_turn_test` |
 | "Not … ? Enter your code" → another code: the line shows them | `d66-brew-turn` "Start asks a code…" | |
 | Hand over: header changes; History shows both | `d66-brew-turn` "Start asks a code…" (`handed_over` once) | `d66_brew_day_test` "hand over: the holder changes and History shows both" |
-| A Taproom device can't open `/batches/:id/turns/1` | **ExUnit only (API):** `devices/d66-taproom-brewery-urls` covers Brewery and ingredients URLs, not `/batches/…` | `device_route_matrix_test` (every route × `taproomDevice`); `d66_batch_page_test` "… a taproom device can't" |
+| A Taproom device can't open `/batches/:id/turns/1` | `devices/d66-taproom-brewery-urls` (local QA gap 11: `/batches`, a batch, its turn and Brew Log go Home) | `device_route_matrix_test` (every route × `taproomDevice`); `d66_batch_page_test` "… a taproom device can't" |
 | **Slow network and two people** | | |
 | Three quick checks on a slow network: Saving → Saved in order | `d66-brew-turn` "a double tap on a slow network writes one check…" (one line, two taps) | `d66_brew_day_test` "the same client id twice writes one check…", "a check through the route with the screen's UUID client id…" |
 | Network dropped: Not saved and Retry; Retry saves once; leaving asks (6895 recheck) | **GAP (Playwright):** QA on the device, devtools offline | the client id test above |
@@ -2172,6 +2172,30 @@ Spec `docs/current_work/specs/d66_brew_day_spec.md` §15 and §3; plan `docs/cur
 | Batch mash steps editable (Stop 5) | **ExUnit only:** `d66_batch_page_test` "add, change, reorder and remove…"; QA taps it |
 | Recipe Scale in one write | `recipes/stop7` "S7 gap 7: Scale ingredients…"; `d66_batch_page_test` "every line with an amount and every salt, one lock_version step" |
 | Bittering default draft | **ExUnit only:** `d66_readings_test` "after a hop lot change: offered at those lots' alpha; Yes makes a draft" |
+
+**Local QA fixes** (`stepwise_results/d66_local_qa_report.md`; each in the record's "Local QA fixes")
+
+| Gap | Coverage |
+|---|---|
+| 20 reseed with brewed `[TEST-TEMP]` batches | **ExUnit only:** `seeds/d66_cleanup_test` "a [TEST-TEMP] batch's brew day and a check on a [TEST-TEMP] product's line go with setup…" |
+| 1 auto lines' planned amount | **ExUnit only:** `d66_batch_page_test` (gap 1) |
+| 4 °P kept to two decimals | `d66-readings` "readings in one column…" (14.22 after a reload); `d66_readings_test` (gap 4); vitest `gravity.test.ts` (round trip) |
+| 5, 15 expected OG and Need's target | **ExUnit only:** `d66_readings_test` (gaps 5 and 15) |
+| 6 two people change the same line | `d66-brew-turn` "two people change the same line…"; `d66_brew_day_test` (gap 6) |
+| 3 Change… swaps product and Use | `d66-brew-turn` "Change… swaps a hop to Whirlpool and the grain…"; `d66_brew_day_test` "Change… changes a hop's Use and a grain line's product…" |
+| 9 no Add Batch on the device | `d66-brew-entry` (the device has no `batches-add-button`) |
+| 12 a finished turn keeps its specs | **ExUnit only:** `d66_readings_test` (gap 12) |
+| 8 the bittering default offer | **ExUnit only:** `d66_readings_test` (gap 8) |
+| 10 History's Denver date | **ExUnit only:** `d66_brew_day_test` "History: the Denver date beside the Denver time" |
+| 13 Add yeast from a batch, Strain blank | **ExUnit only:** `d66_yeast_test` "from a batch with Strain blank…" |
+| 16 phone Back on Make a draft | `d66-batch-page` "no sideways scroll; phone Back closes Add note and Make a draft" |
+| 17 a taken batch number | **ExUnit only:** `d66_stop0_test` "Edit Batch with another batch's number…" |
+| 18 (6303) a missing ingredient | **ExUnit only:** `d66_stop0_test` 6303 "Add", "Edit" (the sentence) |
+| 19 a delete held by checked lines | **ExUnit only:** `d66_brew_day_test` "a batch with a checked line: the delete says so…" |
+| 7 the Add line amount hint | `d66-readings` "Add line on a recipe-less turn…" (the hint, a refusal as a sentence, `55 x 2`) |
+| 11 (6898) the Taproom device's batch URLs | `devices/d66-taproom-brewery-urls` (four `/batches…` URLs) |
+| 14 the Log's reading names; the changed line | vitest `d66StopTwo.test.ts` "names every reading key and the changed line"; `d66_brew_day_test` gap 3 test (the payload) |
+| LEAD 3 the Gantt batch dialog's "Replace this batch's own recipe?" | `d66-batch-dialog` "the Gantt batch dialog: Save recipe on a batch with its own recipe asks first…" |
 
 **Added at the gate (spec §5.1, Matt, 2026-12-16)**
 
