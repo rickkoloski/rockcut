@@ -7,7 +7,10 @@ import { authFile } from '../../config/test-env'
 
 test.use({ storageState: authFile('taproomDevice') })
 
-for (const url of ['/brewery/production', '/brewery', '/brewery/settings', '/ingredients', '/ingredients/to-order', '/ingredients/products/1']) {
+// D66 local QA gap 11: Batches, a batch, its turn and Brew Log too.
+const BATCH_URLS = ['/batches', '/batches/1', '/batches/1/turns/1', '/batches/1/turns/1/brew-log']
+
+for (const url of ['/brewery/production', '/brewery', '/brewery/settings', '/ingredients', '/ingredients/to-order', '/ingredients/products/1', ...BATCH_URLS]) {
   test(`6898: ${url} goes Home`, async ({ page }) => {
     await page.goto(url)
     await expect(page).toHaveURL(/\/$/)

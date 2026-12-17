@@ -381,8 +381,12 @@ const PERSON_PAGES = createRoutesFromChildren(
 /** D55 gap 2: ask GET /api/me again while the server is down (stable, for useReconnect). */
 const recheckNow = () => void recheckServer()
 
-/** The Brewery's pages (6898): the Dashboard, production, settings and the Ingredient Library. */
-const BREWERY_AREA = /^\/(brewery|ingredients)(\/|$)/
+/**
+ * The Brewery's pages (6898): the Dashboard, production, settings and the
+ * Ingredient Library. D66 local QA gap 11: and Batches (a batch, its turns
+ * and Brew Logs).
+ */
+const BREWERY_AREA = /^\/(brewery|ingredients|batches)(\/|$)/
 
 /** A shared tablet's catch-all: a real page it can't use, or no page at all. */
 function TabletFallback({ brewery }: { brewery: boolean }) {
