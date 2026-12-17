@@ -215,6 +215,19 @@ is a Work Effort of the batch with its readings as **Work Effort** fixed-asset m
 - The **brew-day step** on the Gantt, the Brewery board and the brewhouse device: its menu gets **Brew
   turn N** for each turn of that day (two-day brews use D67's `day_one_turns`).
 - URL `/batches/:id/turns/:n`; phone Back leaves it (asks first when something is Not saved).
+- **Added at the gate (Matt, 2026-12-16):**
+  - **Brew button:** a visible **Brew** button on the brew-day task card (Brewery board) and in the Gantt's
+    batch dialog, offered **on the brew day only** (and the day before or after, for an early or late
+    brew). It opens the batch's next unfinished turn; on a turn not started, the **Start** dialog opens at
+    once. Tapping the card or the bar still does what it did. The ⋮ menu's and the step dialog's **Brew turn
+    N** stay.
+  - **Brewery → Dashboard Brew card:** **Brew** defaults to the batch scheduled today (the next unfinished
+    turn, Start open as above); beneath it, a list of every other planned or brewing batch with turns left,
+    each opening its next turn. The **brewhouse device** gets the Dashboard (view only) with this card; Start
+    still asks for a staff code.
+  - **Batches in the Brewery nav** after Production (people and the brewhouse device, view only for the
+    device); the turn screen's batch number and the Gantt batch dialog link to the batch page (closes
+    4989's last item).
 
 ### 5.2 Layout
 In Brew Log order, one column on a phone, two on a tablet in landscape and wider:
