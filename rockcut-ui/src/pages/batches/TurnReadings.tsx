@@ -460,7 +460,7 @@ export function AddLineDialog({ onClose, onAdd }: { onClose: () => void; onAdd: 
             renderInput={(params) => <TextField {...params} size="small" label={hop ? 'Hop' : 'Product'} slotProps={{ htmlInput: { ...params.inputProps, 'data-testid': 'turn-add-line-product' } }} />}
           />
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <TextField size="small" label="Amount" helperText="As in the recipe: 2 sacks, 12 lb, 8 oz" value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ flex: '1 1 140px' }} slotProps={{ htmlInput: { 'data-testid': 'turn-add-line-amount' } }} />
+            <TextField size="small" label="Amount" helperText="In the line’s unit, as in the recipe: 55, 55 x 1.5, or 8 oz" value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ flex: '1 1 140px' }} slotProps={{ htmlInput: { 'data-testid': 'turn-add-line-amount' } }} />
             {s.uses.length > 1 && (
               <TextField select size="small" label="Use" value={use} onChange={(e) => setUse(e.target.value)} sx={{ flex: '1 1 120px' }} slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'turn-add-line-use' } as object } }}>
                 {s.uses.map((u) => (

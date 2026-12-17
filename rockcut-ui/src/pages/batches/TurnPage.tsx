@@ -33,7 +33,7 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import { recordedAs, staffCodeFailure } from '../../lib/acting'
 import parseApiError from '../../lib/parseApiError'
 import { firstName } from '../../lib/tasks'
-import { getBatchRecipe, type TurnOption } from '../../lib/recipes'
+import { getBatchRecipe, recipeError, type TurnOption } from '../../lib/recipes'
 import { dayText } from '../../lib/batchPage'
 import { AddLineDialog, BitteringPrompt, KettleFill, Readings, SugarPrompt, SwapPrompt, TargetsBar, type ReadingWrite } from './TurnReadings'
 import { NotesSection, PitchSection } from './TurnPitch'
@@ -87,7 +87,8 @@ type Asking = { title: string; helper: string; error: string | null; attempt: nu
 /** The answer's `code` and `message`, for the turn's own refusals. */
 function apiError(err: unknown): { status?: number; code?: string; message: string } {
   const res = (err as { response?: { status?: number; data?: { error?: string; message?: string } } })?.response
-  return { status: res?.status, code: res?.data?.error, message: res?.data?.message ?? parseApiError(err) }
+  // Local QA gap 7: a field's refusal as the recipe screens word it ("Use numbers with …"), never "amount text: …".
+  return { status: res?.status, code: res?.data?.error, message: res?.data?.message ?? recipeError(err, parseApiError) }
 }
 
 export default function TurnPage() {

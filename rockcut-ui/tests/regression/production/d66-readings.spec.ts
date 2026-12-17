@@ -232,7 +232,12 @@ test.describe('desktop (brewer1)', () => {
     const dialog = page.getByTestId('turn-add-line-dialog')
     await dialog.getByTestId('turn-add-line-product').fill('D66 NoRecipe malt')
     await page.getByRole('option', { name: /D66 NoRecipe malt/ }).click()
-    await dialog.getByTestId('turn-add-line-amount').fill('110')
+    // Local QA gap 7: the hint shows amounts the parser takes; a refusal is a sentence.
+    await expect(dialog).toContainText('55, 55 x 1.5, or 8 oz')
+    await dialog.getByTestId('turn-add-line-amount').fill('2 sacks, 12 lb')
+    await dialog.getByTestId('turn-add-line-save').click()
+    await expect(dialog.getByTestId('turn-add-line-error')).toHaveText('Use numbers with + − x / ( ), such as 55 x 1.5')
+    await dialog.getByTestId('turn-add-line-amount').fill('55 x 2')
     await dialog.getByTestId('turn-add-line-save').click()
     await expect(dialog).toHaveCount(0)
 
