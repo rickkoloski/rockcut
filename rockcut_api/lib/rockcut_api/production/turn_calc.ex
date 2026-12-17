@@ -79,11 +79,169 @@ defmodule RockcutApi.Production.TurnCalc do
 
   def added_ids(_extras), do: MapSet.new()
 
-  @doc "The turn's targets as `Recipes.Calc` input: its view without the lines added on brew day."
-  def target_input(view, extras) do
-    input = CalcInput.build(view)
+  @doc """
+  The turn's targets as `Recipes.Calc` input: its view without the lines
+  added on brew day, with the lot specs as recorded (`with_recorded/2`) when
+  `turn` is given.
+  """
+  def target_input(view, extras, turn \\ nil) do
+    input = view |> CalcInput.build() |> with_recorded(turn)
     added = added_ids(extras)
     %{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))}
+  end
+
+  ## Lot specs as recorded (local QA gap 12)
+
+  # The lot features each section's targets read, by input field.
+  @spec_fields %{
+    "grist" => [
+      extract_fgdb: "extract_fgdb",
+      moisture_pct: "moisture_pct",
+      color_lovibond: "color_lovibond"
+    ],
+    "sugar" => [extract_pct: "extract_fgdb", brix: "brix", color_lovibond: "color_lovibond"],
+    "hop_brew_day" => [alpha_pct: "alpha_acid_pct"],
+    "hop_dry" => [alpha_pct: "alpha_acid_pct"]
+  }
+
+  @doc """
+  D66 local QA gap 12: a finished turn's Calc input with each line's lot
+  specs as recorded, not as today's lot order and stock would give them: a
+  checked line takes its drawn lots' (weighted by what each gave), and an
+  unchecked line the specs it had when the turn was finished (kept on the
+  `finished` event, `finish_specs/1`). A turn still brewing (decision 8),
+  or a line with nothing recorded, keeps `CalcInput`'s expected lot.
+  Amounts are never changed: the targets stay the recipe's.
+  """
+  def with_recorded(input, nil), do: input
+  def with_recorded(input, %BrewTurn{id: nil}), do: input
+
+  def with_recorded(input, %BrewTurn{} = turn) do
+    # Only once finished: while brewing, decision 8 holds (a check from
+    # another lot moves the expected OG, never the target).
+    if turn.status == "finished" do
+      checks = BrewDay.checks(turn.id)
+      lots = drawn_lots_of(checks)
+
+      drawn =
+        for c <- checks, c.batch_recipe_line_id, into: %{} do
+          parts =
+            for m <- c.movements, lot = lots[m.lot_id], do: {lot, num(Decimal.negate(m.quantity))}
+
+          {c.batch_recipe_line_id, parts}
+        end
+
+      frozen = finished_specs(turn.id)
+      %{input | lines: Enum.map(input.lines, &recorded_line(&1, drawn, frozen))}
+    else
+      input
+    end
+  end
+
+  defp recorded_line(l, drawn, frozen) do
+    fields = Map.get(@spec_fields, l.section, [])
+
+    case {Map.get(drawn, l.id), Map.get(frozen, to_string(l.id))} do
+      {parts, _} when is_list(parts) and parts != [] ->
+        Enum.reduce(fields, l, fn {field, key}, acc ->
+          case weighted(parts, key) do
+            nil -> acc
+            v -> Map.put(acc, field, v)
+          end
+        end)
+
+      {_, %{} = kept} ->
+        Enum.reduce(fields, l, fn {field, _key}, acc ->
+          case kept_number(Map.get(kept, to_string(field))) do
+            nil -> acc
+            v -> Map.put(acc, field, v)
+          end
+        end)
+
+      _ ->
+        l
+    end
+  end
+
+  defp kept_number(v) when is_number(v), do: v * 1.0
+
+  defp kept_number(v) when is_binary(v) do
+    case Float.parse(v) do
+      {f, _} -> f
+      :error -> nil
+    end
+  end
+
+  defp kept_number(_), do: nil
+
+  defp drawn_lots_of(checks) do
+    ids = for c <- checks, m <- c.movements, uniq: true, do: m.lot_id
+    pool = RockcutApi.ReadMemo.get(:drawn_lots)
+
+    cond do
+      ids == [] -> %{}
+      is_map(pool) and Enum.all?(ids, &Map.has_key?(pool, &1)) -> Map.take(pool, ids)
+      true -> lots_by_id(ids)
+    end
+  end
+
+  @doc "Several turns' kept specs at once (the batch page's one read): put in the memo."
+  def put_finished_specs([]), do: :ok
+
+  def put_finished_specs(turn_ids) do
+    found =
+      Repo.all(
+        from(e in RockcutApi.Production.TurnEvent,
+          where: e.brew_turn_id in ^turn_ids and e.kind == "finished",
+          order_by: [asc: e.id],
+          select: {e.brew_turn_id, e.payload}
+        )
+      )
+      |> Map.new()
+
+    for id <- turn_ids do
+      specs =
+        case Map.get(found, id) do
+          %{"specs" => %{} = specs} -> specs
+          _ -> %{}
+        end
+
+      RockcutApi.ReadMemo.put({:finished_specs, id}, specs)
+    end
+
+    :ok
+  end
+
+  defp finished_specs(turn_id) do
+    RockcutApi.ReadMemo.fetch({:finished_specs, turn_id}, fn ->
+      Repo.one(
+        from(e in RockcutApi.Production.TurnEvent,
+          where: e.brew_turn_id == ^turn_id and e.kind == "finished",
+          order_by: [desc: e.id],
+          limit: 1,
+          select: e.payload
+        )
+      )
+      |> case do
+        %{"specs" => %{} = specs} -> specs
+        _ -> %{}
+      end
+    end)
+  end
+
+  @doc """
+  The lot specs of `input`'s lines as they stand (`%{"<line id>" =>
+  %{"extract_fgdb" => …}}`), kept on the turn's `finished` event so its
+  unchecked lines' targets don't follow later lot changes.
+  """
+  def finish_specs(input) do
+    for l <- input.lines,
+        fields = Map.get(@spec_fields, l.section, []),
+        fields != [],
+        kept = for({f, _} <- fields, v = Map.get(l, f), into: %{}, do: {to_string(f), v}),
+        kept != %{},
+        into: %{},
+        do: {to_string(l.id), kept}
   end
 
   @doc """
@@ -118,7 +276,7 @@ defmodule RockcutApi.Production.TurnCalc do
   end
 
   defp with_recipe(batch, turn, lines, readings, view, opts) do
-    input = CalcInput.build(view)
+    input = view |> CalcInput.build() |> with_recorded(turn)
     added = for l <- lines, l.added_on_brew_day, l.batch_line_id, into: MapSet.new(), do: l.id
 
     # The recipe's targets: the turn's lines without those added on brew day.

@@ -58,10 +58,12 @@ defmodule RockcutApi.Recipes.BrewLog do
   header's OG, IBU, SRM and ABV, the water, the kettle fill and the steps'
   targets and pitch) but listed with their amounts: a turn's lines added on
   brew day (D66 local QA gap 15: an accepted sugar makes up a shortfall, it
-  doesn't raise the target).
+  doesn't raise the target). `opts[:input]`: a function over the Calc input.
   """
   def build(%Version{} = v, turn, opts \\ []) do
-    input = CalcInput.build(v)
+    # D66 local QA gap 12: `opts[:input]` adjusts the Calc input (a turn's
+    # lot specs as recorded, `Production.TurnCalc.with_recorded/2`).
+    input = CalcInput.build(v) |> then(opts[:input] || (& &1))
     c = Calc.calculate(input)
     exclude = opts[:target_exclude] || MapSet.new()
 

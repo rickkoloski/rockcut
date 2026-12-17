@@ -135,7 +135,7 @@ defmodule RockcutApi.Production.TurnPitches do
 
       # Local QA gap 5: the recipe's target, without lines added on brew day.
       {view, extras} ->
-        c = view |> TurnCalc.target_input(extras) |> Calc.calculate()
+        c = view |> TurnCalc.target_input(extras, turn) |> Calc.calculate()
         recorded = TurnCalc.readings(turn.id)["knockout_volume"]
 
         volume =

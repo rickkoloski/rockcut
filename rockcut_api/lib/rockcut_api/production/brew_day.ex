@@ -1056,7 +1056,20 @@ defmodule RockcutApi.Production.BrewDay do
             )
             |> Repo.update!()
 
-          event!(turn, "finished", actor, %{unchecked: missing_lines})
+          # Local QA gap 12: the lot specs the turn's lines have now, so an
+          # unchecked line's targets don't follow later lot changes.
+          specs =
+            case BatchCopy.view(batch, turn: turn.turn_number) do
+              {nil, _} ->
+                %{}
+
+              {view, _} ->
+                view
+                |> RockcutApi.Recipes.CalcInput.build()
+                |> RockcutApi.Production.TurnCalc.finish_specs()
+            end
+
+          event!(turn, "finished", actor, %{unchecked: missing_lines, specs: specs})
           BatchHistory.add!(batch.id, ["Turn #{turn.turn_number} finished"], actor)
           Batches.bump_versions!([batch.id])
           %{turn: turn, check_off: check_off(batch, turn)}

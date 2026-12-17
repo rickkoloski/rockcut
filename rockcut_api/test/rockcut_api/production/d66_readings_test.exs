@@ -765,6 +765,79 @@ defmodule RockcutApi.Production.D66ReadingsTest do
     end
   end
 
+  # D66 local QA gap 12: a finished turn's targets came from today's lot
+  # order (A: 10.8 → 10.6 °P when its lot ran out; D, nothing checked, the
+  # same). They now come from the lots recorded: a checked line's drawn lots,
+  # an unchecked line's lot as it was at Finish.
+  describe "a finished turn's targets don't follow later lot changes (local QA gap 12)" do
+    test "finish turn 1 (checked) and turn 2 (nothing checked), empty the lot: the figures stay",
+         ctx do
+      alias RockcutApi.Ingredients.Movement
+      alias RockcutApi.Production.{BatchPage, TurnBrewLog, TurnPitches}
+      IngredientFixtures.lot_features!(ctx.g1, extract_fgdb: "80")
+      IngredientFixtures.lot_features!(ctx.g2, extract_fgdb: "70")
+      batch = plan(ctx)
+
+      start!(batch, 1, ctx.user)
+
+      for l <- lines(batch, 1), BrewDay.brew_day?(l) do
+        {:ok, _} =
+          BrewDay.check(
+            reload(batch),
+            1,
+            %{line_id: l.id, amount: Decimal.to_string(l.planned)},
+            ctx.user
+          )
+      end
+
+      finish = fn n ->
+        t = turn(batch, n)
+
+        {:ok, _} =
+          BrewDay.finish_turn(reload(batch), n, %{"lock_version" => t.lock_version}, ctx.user)
+      end
+
+      finish.(1)
+      # Turn 2: started and finished with nothing checked (QA's D).
+      start!(reload(batch), 2, ctx.user)
+      finish.(2)
+
+      figures = fn ->
+        b = reload(batch)
+
+        turns =
+          for n <- [1, 2] do
+            t = calc(batch, n).targets
+            %{sheet: sheet} = TurnBrewLog.build(b, turn(batch, n))
+
+            {Float.round(t.og, 4), Float.round(t.ibu_turn * 1.0, 4),
+             Float.round(t.ibu_projected * 1.0, 4), sheet.header.og}
+          end
+
+        page = BatchPage.build(b)
+        {turns, page.summary.ibu, Float.round(TurnPitches.need(b).needed, 2)}
+      end
+
+      before = figures.()
+
+      # Turn 1 drew all 315 lb from G-1 (80 %); turn 2 expected G-1 too.
+      on_hand =
+        Repo.one(from(m in Movement, where: m.lot_id == ^ctx.g1.id, select: sum(m.quantity)))
+
+      assert Decimal.gt?(on_hand, 0)
+
+      Repo.insert!(%Movement{
+        lot_id: ctx.g1.id,
+        location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(ctx.g1.id),
+        kind: "used",
+        quantity: Decimal.negate(on_hand),
+        occurred_on: Tasks.today()
+      })
+
+      assert figures.() == before
+    end
+  end
+
   # D66 local QA gaps 5 and 15: the accepted sugar makes up a shortfall; the
   # pitch cells, the Brew Log's Target OG and its pitch weight stay on the
   # recipe's target (QA: A 18,599 → 20,316 billion; Brew Log 12.8 °P against

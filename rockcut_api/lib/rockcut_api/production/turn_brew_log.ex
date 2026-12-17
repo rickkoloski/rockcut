@@ -55,7 +55,11 @@ defmodule RockcutApi.Production.TurnBrewLog do
       # Local QA gap 15: the targets and pitch without the lines added on brew day.
       {version, extras} ->
         sheet =
-          BrewLog.build(version, turn.turn_number, target_exclude: TurnCalc.added_ids(extras))
+          BrewLog.build(version, turn.turn_number,
+            target_exclude: TurnCalc.added_ids(extras),
+            # Local QA gap 12: the lots as recorded.
+            input: &TurnCalc.with_recorded(&1, turn)
+          )
 
         sheet =
           if turn.id && BrewTurn.started?(turn),

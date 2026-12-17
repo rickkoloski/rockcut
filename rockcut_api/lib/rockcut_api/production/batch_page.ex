@@ -45,6 +45,8 @@ defmodule RockcutApi.Production.BatchPage do
     checks = BrewDay.checks_of(ids)
     for {id, cs} <- checks, do: ReadMemo.put({:checks, id}, cs)
     readings = TurnCalc.readings_of(ids)
+    # Local QA gap 12: the finished turns' kept lot specs, in the same read.
+    TurnCalc.put_finished_specs(ids)
     for {id, rs} <- readings, do: ReadMemo.put({:readings, id}, rs)
 
     lot_ids =
