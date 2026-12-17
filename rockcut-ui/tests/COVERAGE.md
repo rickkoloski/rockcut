@@ -2173,4 +2173,21 @@ Spec `docs/current_work/specs/d66_brew_day_spec.md` §15 and §3; plan `docs/cur
 | Recipe Scale in one write | `recipes/stop7` "S7 gap 7: Scale ingredients…"; `d66_batch_page_test` "every line with an amount and every salt, one lock_version step" |
 | Bittering default draft | **ExUnit only:** `d66_readings_test` "after a hop lot change: offered at those lots' alpha; Yes makes a draft" |
 
-**GAPs for the QA agent first:** Start turn 2 → Other recipes…; a turn's recipe locked after its first check; Source needed on the turn screen; Finish the day's last turn → "Check off Brew day?" → Fermenting and the step done on the Gantt; phone Back from the turn screen with a Not saved line; the network dropped (Not saved, Retry once); two people on one turn; a finished turn's correction by `breweryMgr` and Edit gone once packaged; No brew record from the Gantt, then Brew turn 1; a Taproom device typing `/batches/<id>/turns/1`; the batch copy's mash steps.
+**Added at the gate (spec §5.1, Matt, 2026-12-16)**
+
+| Scenario | Playwright | ExUnit / vitest |
+|---|---|---|
+| Brewery → Batches after Production opens the list (brewer1) | `production/d66-brew-entry` "Brewery → Batches after Production opens the list" | `production/d66_brew_queue_test` "… the Batches list → 200 / 403" (every persona) |
+| The brewhouse device: Dashboard and Batches in its nav, the list view only | `d66-brew-entry` "Dashboard and Batches in its nav; the Brew card opens Start…" | `d66_brew_queue_test` "the brewhouse device reads all three; a Taproom tablet doesn't"; `device_route_matrix_test` (`GET /api/batches`, `…/next_turn`, `…/brew_queue` in `@brewery_device_ok`) |
+| The Taproom tablet: no Batches or Dashboard | `d66-brew-entry` "no Brewery heading, so no Batches or Dashboard" | the same two (403) |
+| The turn screen's batch number opens the batch page (people, device) | `d66-brew-entry` (brewer1 from the Gantt, the device from the Brew card); `d66-brew-turn` "Brew from the batch page…", "Start asks a code…" | |
+| The Gantt batch dialog's "Open batch page" | `d66-brew-entry` "the Gantt batch dialog: Brew on the brew day…" | |
+| Brew on the Gantt batch dialog: turn 1 with Start open | `d66-brew-entry` "the Gantt batch dialog: Brew on the brew day…" | vitest `src/lib/d66Gate.test.ts` (`brewTarget`) |
+| ± 1 day: Brew the day before and after, not two days off | `d66-brew-entry` "± 1 day…" (the Gantt dialog) | vitest `d66Gate.test.ts` (`inBrewWindow`, `brewOffered`); `d66_brew_queue_test` "in_window?…" |
+| Brew on the board's brew-day card; tapping the card still opens its menu | `d66-brew-entry` "the board's brew-day card…" | |
+| The next unfinished turn; none left | **ExUnit only** for turn 2 and none left (the spec's batches have one turn) | `d66_brew_queue_test` "next_of…", "the answers: … null once every turn is finished" |
+| Dashboard's Brew card: today's batch, the rest by brew day, each opens its next turn | `d66-brew-entry` "Brewery → Dashboard's Brew card…" | `d66_brew_queue_test` "today's window and the rest, by brew day…", "never a pencilled batch, a No brew record batch…", "a batch with no recipe: turn 1", query count 2 vs 6 |
+| The device's Brew card; Start still asks a code | `d66-brew-entry` (the card opens Start; saving it with a code is `d66-brew-turn`'s device test) | |
+| Brew on the board on the brewhouse device | **GAP (Playwright):** the same `TaskCard` as people's; QA taps it | |
+
+**GAPs for the QA agent first:** Start turn 2 → Other recipes…; a turn's recipe locked after its first check; Source needed on the turn screen; Finish the day's last turn → "Check off Brew day?" → Fermenting and the step done on the Gantt; phone Back from the turn screen with a Not saved line; the network dropped (Not saved, Retry once); two people on one turn; a finished turn's correction by `breweryMgr` and Edit gone once packaged; No brew record from the Gantt, then Brew turn 1; a Taproom device typing `/batches/<id>/turns/1`; the batch copy's mash steps; Brew on the board's card on the brewhouse device.

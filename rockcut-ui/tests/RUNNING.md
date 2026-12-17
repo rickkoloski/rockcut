@@ -213,9 +213,9 @@ first, `<entry>: <glob> matches no file`), so remove or fix entries for files th
 
 ### Smoke: `@smoke` (D70)
 
-45 tests tagged `@smoke` (D70's 44, and D67's `recipes/d67-product-fetches`) (Playwright's `tag` option, not the title): the fastest stable
+46 tests tagged `@smoke` (D70's 44, D67's `recipes/d67-product-fetches` and D66's `production/d66-brew-turn` phone test) (Playwright's `tag` option, not the title): the fastest stable
 happy path of each area (sign-in and roles, Scheduler, time off, the beer board, tablet pairing and a
-staff code, the Brewery board, the production Gantt, ingredients, recipes and the Brew Log, messaging,
+staff code, the Brewery board, the production Gantt, brew day, ingredients, recipes and the Brew Log, messaging,
 Idea Boards, Owners, View Schedule's 7-day default). The list, with why each was picked, is in
 `docs/current_work/stepwise_results/d70_qa_gate_COMPLETE.md` (Stop 6).
 
@@ -474,9 +474,13 @@ put on the board while a Replace runs is deleted.
 - **The brewhouse device:** the device tests give staff codes to their own `[TEST-TEMP]` people
   (`staffWithCode`, `production/device.ts`) and never type a wrong code, and the turn's held code lives in
   the page (`useTurnHold`), so they take no `BREWERY_DEVICE` lock.
+- **`d66-brew-entry`** (the ways in added at the gate: Batches in the nav, the Brew buttons, the
+  Dashboard's Brew card) plans recipe-less batches on its own brands and tanks and cancels every Start
+  dialog it opens, so no turn starts and `Made.cleanup` deletes them. The Dashboard's Brew card lists
+  every worker's batches: a test finds its own by id, never counts the list.
 - **No `SHARED_STATE` rows:** no D66 spec changes shared state; couplings are in `tests/impact.ts`
   (`brew-day-uses-stock`, `brew-day-pitches-yeast`, `brew-day-on-the-schedule`, `brew-turn-screen`,
-  `brew-day-yeast`, `batch-page-and-brew-log`).
+  `brew-day-yeast`, `batch-page-and-brew-log`, `brew-entry-points`).
 - **New migrations:** until a migration runs on the dev DB, the dev API answers 503
   (`PendingMigrationError`) to every request, so every spec fails at setup. While the lead's gate run uses
   the dev DB and dev servers, the lead runs migrations and restarts; a builder asks.

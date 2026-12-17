@@ -2,7 +2,7 @@
 
 **Spec:** `docs/current_work/specs/d66_brew_day_spec.md`
 **Plan:** `docs/current_work/planning/d66_brew_day_plan.md`
-**Completed:** in progress (Stops 0–5 done 2026-12-16; Stop 6 part 1, the docs, done; the gate next)
+**Completed:** in progress (Stops 0–5 done 2026-12-16; Stop 6: the docs, the local gate run, then the entry points added at the gate)
 
 **Commit → ready:** _(lead, at the gate: the SHA the local gate passed on → the SHA ready for DEV, with the run folder)_
 
@@ -126,6 +126,17 @@ non-deterministic test.
 | 2026-12-16 ~17:xx | local | same | 4 | `production`: d66-batch-page (with the recipe-less test), first run | 5 | 1 | 0 | 0 | 1.5 | 0 | 0 | The batch page hid Show Brew Log for a turn with no recipe; shown now (product fix). |
 | 2026-12-16 ~17:xx | local | same | 4 | `production` + `ingredients --no-deps`: d66-batch-page, d63-fix-1, d68-stop-0, two runs | 29, 29 | 0, 0 | 0 | 0 | 0.7, 0.7 | 0 | 0 | Green twice; d63-fix-1's Back still makes exactly one page read. |
 | 2026-12-16 ~17:xx | ExUnit | same | — | the Brew Log and route files: d66 batch page, readings, brew day, yeast; recipes API, stop7, d67 additions; parity recipes and batch page; device matrix; synthetic seeds | 327 | 0 | 0 | 0 | 0.6 | 0 | — | After `--warnings-as-errors` clean. Not a full run (the lead's ask). |
+| 2026-12-16 18:06 | local (lead) | `b25933c` (`5f150c2` + docs), reseeded | 4 | **full** Playwright (`pnpm e2e`), the local gate | 1,261 | 8 | 0 | 0 (3 skipped) | 51.6 | 0 | 0 | `e2e-results/20261216-180603/`, log `e2e-d66-gate.log`. production d48-fix-cycle-4 :106 X5; ingredients d63-fix-1 :70 (360 px), d63-fix-2 :58 (1366 and 360 px), :68, :76 (known flake: DEV load), d64-local-qa :323, d64-scenarios :231. `ingredients` took 11.2 min (9.2 at 16:11): load. All 8 pass alone (next row). |
+| 2026-12-16 ~19:0x | local (lead) | same | 1 | the 8 failures alone (`e2e-d66-gate-rerun1.log`) | 21 | 0 | 0 | 0 | — | 1 | 0 | d48-fix-cycle-4 X5 1/1; d63-fix-1 :70, d63-fix-2 (whole file), d64-local-qa :323, d64-scenarios :231: 20/20. Load, not regressions. |
+| 2026-12-16 ~19:05 | ExUnit | Stop 6 gate work tree | — | `d66_brew_queue_test` (new), `device_route_matrix_test`, `authz_boundary_test` | 19; 40 | 1; 0 | 0 | 0 | — | 1 | — | The recipe-less case planned on a brand with a recipe in use (D67 picks it); its own brand now. |
+| 2026-12-16 ~19:05 | vitest | same | — | `d66Gate.test.ts`; then all | 4; 736 | 0 | 0 | 0 | — | 0 | — | |
+| 2026-12-16 ~19:07 | local | same | 4 | `production`: d66-brew-entry (new) + d66-brew-turn, first run | 12 | 1 | 0 | 0 | 1.5 | 0 | 0 | Batches nav: my helper clicked the Brewery heading shut on `/brewery` before the drawer had drawn. It now reads the nav from the Gantt (the heading open). |
+| 2026-12-16 ~19:09 | local | same + spec fix | 4 | `production`: d66-brew-entry + d66-brew-turn, two runs | 13, 13 | 0, 0 | 0 | 0 | 0.5, 0.5 | 0 | 0 | Green twice. |
+| 2026-12-16 19:11 | local | same | 4 | coupled, once: `production` (all) | 288 | 6 | 0 | 0 | 13.2 | 1 | 0 | tanks :202 (stale: "no Batches entry", D47's rule, which Matt reversed; now expects Batches). access :15 (×2) and :35 (×2) and d48-batch-changes P67: my `mix compile --force` rebuilt the dev API mid-run (~19:20); all pass alone (below). |
+| 2026-12-16 19:24–19:45 | local | same | 4 / 1 | coupled, once: `brewery-board` (all, TaskCard); `chromium` smoke, app, devices, ui, brewery (the nav); `timeoff` dev-fixes, negatives; `ingredients` d64-scenarios, d68-stop-0, refusals; `ingredients-solo` d63-stop-3; `recipes` brands-settings, brew-log, carry-ins, list, refusals, stop7 | 230 + 140 + 9 + 24 + 19 + 47 | 0 | 0 | 0 (3 skipped) | 9.0 + 3.1 + 0.5 + 1.0 + 0.9 + 5.6 | 0 | 0 | The specs that read the nav, the Dashboard, the board card or the batch dialog. |
+| 2026-12-16 ~19:5x | local | `2fe5368` + tanks fix | 4 | `production`: access, d48-batch-changes :67, tanks :202, two runs | 7, 7 | 0, 0 | 0 | 0 | 0.3, 0.3 | 0 | 0 | The six above. |
+| 2026-12-16 ~19:2x | ExUnit | same | — | full `mix test` (beside Playwright) | 3,777 | 1 | 0 | 0 (1 excluded) | 13.2 | 1 | — | Under load; passed alone with `--failed` (name not kept: my `tail`). |
+| 2026-12-16 ~20:0x | ExUnit | same | — | full `mix test`, alone | 3,778 | 0 | 0 | 0 (1 excluded) | 4.1 | 0 | — | Clean (+21: `d66_brew_queue_test` 20, the matrix). `--warnings-as-errors --force` clean. |
 
 ---
 
@@ -806,6 +817,54 @@ menu (title updated); both joined couplings (above). Lint: 0 errors, no warnings
 
 ---
 
+## Stop 6: added at the gate (spec §5.1, Matt, 2026-12-16)
+
+The lead's go after the 18:06 local gate (LEAD 1–3 answers, then spec §5.1 "Added at the gate"). No
+migration.
+
+1. **`Production.BrewQueue`:** `next_turn/1` (the lowest turn not finished; a recipe-less batch has one;
+   nil when all are finished), `in_window?/2` (a brew-day step's day ± 1, `window_days/0`; a two-day brew
+   from the day before day 1 to the day after day 2) and `list/1`, the Dashboard's Brew card: `today`
+   (in the window) and `others` (every other planned or brewing batch with a turn left, by brew day);
+   never pencilled, a split's part, No brew record, or every brew-day step done. Four queries whatever the
+   number of batches (the batches, their brew-day steps, their turns, the P-numbers).
+2. **Routes** (production scope, device allowed; `Authz` `{:brew_turn, :any}` `:read`):
+   `GET /api/production/brew_queue`, `GET /api/production/batches/:id/next_turn`. **`GET /api/batches`**
+   moved from the people-only scope to the device scope with `Authz` `:batches` `:read` (any Brewery
+   member, as the `:brewery` plug had it; owners above; `Authz.Device`: the Brewery-home device). Its
+   writes and `GET /api/batches/:id` stay people-only.
+3. **Nav:** Brewery → **Batches** after Production (`BREWERY_PAGES`); `DEVICE_PAGES` gains `/brewery` and
+   `/batches`, with their device routes (`BreweryDashboard`, `BatchesList`). The device's Dashboard leaves
+   out the Brands count (no Brands page there).
+4. **Links:** the turn screen's batch number (`turn-batch-link`) and the Gantt batch dialog's **Open batch
+   page** (`batch-dialog-open-page`) go to the batch page, for people and the device. 4989's last item.
+5. **Brew buttons:** the Gantt batch dialog (`batch-dialog-brew`) and the board's brew-day card
+   (`task-brew-<key>`, a press that doesn't drag or open the menu) when `brewOffered` (`lib/brewDay.ts`:
+   the brew-day step not done, the batch planned or brewing, not pencilled or a part, Denver today within a
+   day of the step's day). Tapping asks `next_turn` (`hooks/useOpenBrew.ts`) and opens it; a turn not
+   started opens with **Start** open (router state `start`, cleared when Start closes so Back or a reload
+   don't reopen it); none left: the batch page. The ⋮ menu's and the step dialog's Brew turn N stay.
+6. **Dashboard Brew card** (`pages/brewery/BrewCard.tsx`): a **Brew** button per batch in today's window
+   (more than one when more brew), "Nothing scheduled to brew today." otherwise; beneath, "Other batches
+   with turns left", each opening its next turn the same way. On the device too (Start asks a code when
+   saved).
+7. **`@smoke`** (LEAD 2): `d66-brew-turn` phone test; RUNNING.md and the D70 record's list say 46.
+8. **Tests:** ExUnit `d66_brew_queue_test.exs` (20: the pure rules, the list's filters and order, a
+   recipe-less batch, the query count 2 vs 6, every persona on the three reads, the answers, the device
+   and the Taproom tablet); `device_route_matrix_test` (the three GETs in `@brewery_device_ok`); vitest
+   `d66Gate.test.ts` (4); Playwright `production/d66-brew-entry.spec.ts` (7: Batches nav, the Gantt dialog
+   Brew and both links, ± 1 day, the board card, the Dashboard card, the device, the Taproom tablet) and
+   the batch-number link in `d66-brew-turn`'s desktop and device tests. `impact.ts`: `brew-entry-points`.
+   `SELECTOR_LOG.md`: the new drawer locator and Stop 5's two unmarked rows marked.
+9. **Checks:** `mix compile --warnings-as-errors --force` clean, `pnpm typecheck`, vitest 736, `pnpm lint`
+   0 errors (658 warnings, `tests/`), `selector-log --check` up to date, `pnpm e2e --changed --dry-run`
+   self-check clean. Runs: the Runs table.
+
+**Deviation:** the Brew card's top section takes the whole ± 1 day window, not only batches due today, so
+the card and the Brew buttons agree (spec: "the batch scheduled today").
+
+---
+
 ## Implementation Details
 
 Per stop, in the stop sections above (each lists its migrations, modules, routes, screens, Authz rows and
@@ -872,8 +931,7 @@ Brew day".
   offline, two people on one turn, a manager's correction on a finished turn, No brew record from the
   Gantt, a Taproom device typing a turn URL. Any QA confirms that should stay checked goes to a spec in the
   sweep.
-- [ ] **No `@smoke` test for brew day** (RUNNING.md: every area keeps one). Lead's call whether to tag one
-  (`d66-brew-turn` "one column, no sideways scroll, a line checked off" is the shortest).
+- [x] ~~No `@smoke` test for brew day~~: `d66-brew-turn`'s phone test is tagged (LEAD 2, Stop 6).
 - [x] ~~Setup deletes any recipe named `[SEED]…` on any brand~~: done in Stop 1 (item 10): only the seeded
   brands' recipes and the "[SEED] <brand>" recipe on a seeded batch's brand, by exact name; a real brand's
   "[SEED] … 1.0" copy stays (`seeds/d66_cleanup_test`).
@@ -913,7 +971,8 @@ of "is invalid" (Stop 0 item 10). Already gone before D66: the batch form's "mor
 Batch number" (D67, 6285). The recipe half went with D68's rebuilt recipe pages (D68 spec §10: the Water
 tab check, `min=0` fields, unstarred mash fields, "is invalid", `vv1.0`), and the brew-turn dialog's items
 went with `BrewTurnDialog` (Stop 5). **Outside the batch screens, nothing left that these docs list;** the
-lead checks the task's own list in PortableMind before closing it.
+lead checks the task's own list in PortableMind before closing it. **Its last item, "`/batches` isn't in
+the nav", is done at the gate** (Stop 6: Brewery → Batches, and the batch-page links).
 
 **5203 (labelled selects).** The nine selects D55 listed (`prompts/d55_builder_status.md`): D66 labelled
 `BatchFormDialog`'s Brand, Status and Package Type and `BatchesList`'s Status Filter (Stop 0);
@@ -933,8 +992,10 @@ The GAPs in `rockcut-ui/tests/COVERAGE.md` "D66: Brew day" come first.
 
 | Screen | How to reach it (taps from Home) | Who | Check |
 |---|---|---|---|
-| Batches list (6897) | Home → Brewery card → Dashboard → Active Batches (or Completed) card | brewer1, 360 px | no sideways scroll; Status Filter labelled (5203) |
-| Batch page (§9) | Batches list → a row; or the turn screen's Back | brewer1, 1366 and 360 px | Summary, Recipe planned / used (expand), Turns, Yeast, Log, Need; flags (Source needed, Yeast source needed, No brew record) |
+| Batches list (6897) | Brewery → Batches (nav); or Brewery → Dashboard → Active Batches (or Completed) card | brewer1, 360 px; breweryDevice (view only) | no sideways scroll; Status Filter labelled (5203) |
+| Dashboard Brew card (§5.1, gate) | Brewery → Dashboard | brewer1; breweryDevice | today's Brew (Start opens at once), the list of other batches each opening its next turn, "Nothing scheduled to brew today." |
+| Brew buttons (§5.1, gate) | Brewery → Production → a batch's bar → Brew; Tasks → Brewery board → the brew-day card's Brew | brewer1; breweryDevice | on the brew day and the day before or after only; the next unfinished turn, Start open when not started; tapping the card or bar unchanged |
+| Batch page (§9) | Batches list → a row; the turn screen's batch number (or Back); the Gantt batch dialog's Open batch page | brewer1, 1366 and 360 px; breweryDevice (view only, Add note with a code) | Summary, Recipe planned / used (expand), Turns, Yeast, Log, Need; flags (Source needed, Yeast source needed, No brew record) |
 | Edit Batch (4989, 5203, 6895, 6896) | Batch page → Edit Batch | brewer1, brewer2 together; slow network | OG / FG as °P or SG; Rating 0 refused; two saves; stale recipe save; "Replace this batch's own recipe?" |
 | Batch recipe editor (§4.2, 6503) | Batch page → Recipe section → Recipe | brewer1 | change / skip / split / replace a line; mash steps add, change, reorder, remove (the recipe's own unchanged); Not saved on Back; ⋮ Make a draft recipe from this batch |
 | Turns list recipe pick (§4.1a) | Batch page → Turns → a not-started turn's Recipe pick | brewer1 | "Mixed recipes"; Other recipes… |
@@ -952,6 +1013,5 @@ The GAPs in `rockcut-ui/tests/COVERAGE.md` "D66: Brew day" come first.
 | Add product maker search (D70) | Brewery → Ingredient Library → Grains → Add → "Other maltster…" | breweryMgr | every typed key kept |
 | Taproom device URLs (6898) | typed on purpose: `/brewery/production`, `/ingredients`, `/batches/<id>/turns/1` | taproomDevice | Home, no block page (the turn URL is a COVERAGE GAP) |
 
-**Not reachable by tapping:** the brewhouse device has no link to the batch page (its turn screen's Back
-is the browser's Back; there is no Batches page in its nav, and the Gantt has no batch-page link). The
-batch page's device view (spec §9, Stop 5) can only be opened by URL. See the report's LEAD question.
+Every screen above is reachable by tapping since Stop 6 (the device reaches the batch page from Batches,
+the turn screen's batch number and the Gantt batch dialog).

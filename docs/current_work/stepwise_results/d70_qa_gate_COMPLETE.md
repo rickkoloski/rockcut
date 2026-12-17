@@ -601,6 +601,10 @@ Brewery board 3, Idea Boards 3, Owners 2, the update prompt's non-PWA part 2, me
 | update prompt (D45 non-PWA) | `regression/scheduler/view_schedule_default.spec.ts:49` | brewer1 › S179: opens on today through today + 6; only those days listed | 2.6 | View Schedule opens on today + 6 |
 | update prompt (D45 non-PWA) | `regression/scheduler/view_schedule_default.spec.ts:80` | S182: taproomDevice › same 7-day default | 2.5 | The same on a shared tablet |
 
+**Added after D70** (`tests/RUNNING.md` keeps the count): D67's `regression/recipes/d67-product-fetches.spec.ts`
+(the recipe editor's one product read), and D66's `regression/production/d66-brew-turn.spec.ts:266`, phone
+(360 px) › one column, no sideways scroll, a line checked off (brew day, LEAD 2 at the D66 gate; ~4 s). 46 in all.
+
 **Selection (step 6):** `SMOKE_TAG = '@smoke'` in `scripts/e2e-select.mjs`. `--changed` reads the smoke
 tests from its `--list` (the JSON's `spec.tags`) and adds each as `file:line` unless its file is already
 selected whole; a full-suite selection adds none. `--dry-run` prints `Smoke: 44 @smoke tests: <n> in the
