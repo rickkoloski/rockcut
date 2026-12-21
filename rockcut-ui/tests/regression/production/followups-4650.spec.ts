@@ -293,7 +293,12 @@ async function handleTest(page: Page) {
   for (const ids of [moved.sent, moved.saved]) expect(ids.indexOf(above) - ids.indexOf(tank.id)).toBe(1)
   await page.reload()
   await expect(row).toBeVisible()
-  const rows = await page.locator('[data-testid^="tanks-list-row-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))
-  expect(rows.indexOf(`tanks-list-row-${above}`) - rows.indexOf(`tanks-list-row-${tank.id}`)).toBe(1)
+  const rows = await page.locator('[data-testid^="tanks-list-row-"]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-testid')!.replace('tanks-list-row-', ''))))
+  // D66 DEV gate: another worker can retire `above` between the save and the reload
+  // (it did: indexOf -1 gave -14). The saved order still holds for the tanks left.
+  expect(rows).toContain(tank.id)
+  const kept = moved.saved.filter((id) => rows.includes(id))
+  expect(rows.filter((id) => kept.includes(id))).toEqual(kept)
+  if (rows.includes(above)) expect(rows.indexOf(above) - rows.indexOf(tank.id)).toBe(1)
   await retireTanks([madeTanks.splice(madeTanks.indexOf(tank.id), 1)[0]])
 }
