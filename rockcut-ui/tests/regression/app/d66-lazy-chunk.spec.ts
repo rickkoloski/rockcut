@@ -5,11 +5,12 @@ import { authFile } from '../../config/test-env'
 // tab after a deploy: its build's chunks are gone) reloads the page once, onto
 // the build being served, instead of a blank page. A second failure within
 // 30 s goes to the error boundary. Here the chunk is the dev server's module
-// for the Brands page; the same lazy wrapper serves the built chunks.
+// for the Brands page locally, and the built chunk on DEV
+// (/assets/BrandsList-<hash>.js); the same lazy wrapper serves both.
 
 test.use({ storageState: authFile('brewer1') })
 
-const BRANDS_MODULE = /\/src\/pages\/brands\/BrandsList\.tsx/
+const BRANDS_MODULE = /\/(src\/pages\/brands\/BrandsList\.tsx|assets\/BrandsList-[\w-]+\.js)(\?|$)/
 
 test('a failed page chunk reloads once and the page shows', async ({ page }) => {
   await page.goto('/')
