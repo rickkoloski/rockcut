@@ -566,6 +566,10 @@ export const ENTRIES: Entry[] = [
         `${UI}/components/stageChip.ts`,
         // Stop 2: the line row (only turn/ imports it; D69's fermentation lines will too).
         `${UI}/components/LineRow.tsx`,
+        // Stop 3: the timers, the alarm, the bell and the wake lock (D69's fermentation screen reuses them).
+        `${UI}/lib/{timers,alarmBell}.ts`,
+        `${UI}/hooks/{useTurnTimers,useAlarm}.ts`,
+        `${UI}/components/{AlarmBell,AlarmBanner}.tsx`,
       ],
     },
     run: {
@@ -573,7 +577,7 @@ export const ENTRIES: Entry[] = [
         `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers}.spec.ts`,
       ],
     },
-    why: 'the turn screen split into turn/ with three layouts, the stages, the targets table and the live refresh; every D66 turn spec opens it',
+    why: 'the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it',
     source: 'D72',
   },
   {
@@ -582,21 +586,6 @@ export const ENTRIES: Entry[] = [
     when: { paths: [`${API}/production/{turn_calc,brew_day,brew_turn_check}.ex`] },
     run: { specs: [`${T}/production/{d72-lines,d72-timers,d66-brew-turn,d66-readings,d66-batch-page}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
     why: "a check's Added at sets a boil hop's minutes, so its IBU on the turn's lines and targets, the batch page and the Brew Log",
-    source: 'D72',
-  },
-  {
-    id: 'turn-timers-and-alarm',
-    kind: 'coupling',
-    when: {
-      paths: [
-        // Stop 3: shared blocks D69's fermentation screen reuses (only turn/ imports them today).
-        `${UI}/lib/{timers,alarmBell}.ts`,
-        `${UI}/hooks/{useTurnTimers,useAlarm}.ts`,
-        `${UI}/components/{AlarmBell,AlarmBanner}.tsx`,
-      ],
-    },
-    run: { specs: [`${T}/production/{d72-timers,d72-shell,d66-brew-turn}.spec.ts`] },
-    why: "the turn screen's step timer and NEXT, the alarm's banner and tone, the bell and the wake lock",
     source: 'D72',
   },
   {
