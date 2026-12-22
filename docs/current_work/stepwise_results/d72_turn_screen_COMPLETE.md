@@ -1,9 +1,9 @@
-# D72: Brew turn screen redesign — Complete (in progress: Stop 3)
+# D72: Brew turn screen redesign — Complete (in progress: Stop 4)
 
 **Fallback point:** tag `pre-d72-2026-12-22` → `b2c3edca` (before any D72 code).
 **Spec:** `d72_turn_screen_spec.md`
 **Branch:** `d72-turn-screen` (from `develop`)
-**Completed:** — (Stops 0, 1, 2 and 3 done 2026-12-22; Stops 4+ to come)
+**Completed:** — (Stops 0, 1, 2 and 3 done 2026-12-22; Stop 4 code done 2026-12-22, its Playwright gate waits on the lead running two migrations on the dev DB; Stop 5 to come)
 
 ---
 
@@ -30,6 +30,15 @@ banner with Dismiss, once per event per tab, "Tap to turn on alarms"), the wake 
 saved through PATCH `/api/me`; the brewhouse device's own setting needs no staff code). Two Stop 2 carry-ins also
 landed: Join writes a turn event, and Add line gets a Salt section (Lauter's "+ Add addition" adds a kettle-fill salt).
 The planned pitch and Edit come in Stops 4 and 5.
+
+Stop 4 built the planned pitch source and the flow. A batch names one brink or yeast lot to pitch from
+(`batches.planned_yeast_brink_id` / `planned_yeast_lot_id`). It is picked in one picker on the batch page, Edit
+Batch, the Gantt batch dialog and the Post Boil line (the brewhouse device needs a staff code there). It gives the one
+pitch weight (`Ledger.pitch_for_planned/2`) on the targets, Post Boil, the batch page, the Brew Log and the Pitch
+form's prefill. Link a source keeps the pitcher and adds "linked by". **Check off now** after the day's last turn runs
+the Gantt's own check-off through one hook (`hooks/useCheckOff.ts`). Not now leaves "Brew day not checked off · Check
+off" on the header and the batch page. Starting a turn clears a No brew record approval's marks. Carry-ins: removing
+a brew-day salt, and the NEXT box's fixed width.
 
 ---
 
@@ -84,6 +93,10 @@ non-deterministic test.
 | 2026-12-22 11:1x | ExUnit | `864ff67a` | — | full `mix test`, seed 208332 | 3,849 | 0 | 0 | 0 (1 excluded) | 6.5 | 0 | — | 3,835 + 14: `d72_add_salt_test` 4, `d72_turn_alarm_test` (controller) 5, the migration test 1, `d72_added_at_test` Join 1 + clock 2, the route-matrix device tests 1 (net). |
 | 2026-12-22 11:22 | local | `864ff67a` | 4 | every `d66-*` and `d72-*` spec (15 files), run 1 | 72 | 0 | 0 | 0 | 4.3 | 0 | 0 | Stop 3 gate run. |
 | 2026-12-22 11:26 | local | `864ff67a` | 4 | the same, run 2 | 72 | 0 | 0 | 0 | 4.5 | 0 | 0 | Stop 3 gate run. |
+| 2026-12-22 12:2x | ExUnit | work tree on `5a36751d` | — | `test/rockcut_api/production` + `test/rockcut_api_web/controllers` | 1,815 | 0 | 0 | 0 | 1.4 | 0 | — | Stop 4 API (`d72_flow_test.exs` 5, `d72_carry_ins_test.exs` linked by 3, `d72_pitch_weight_test.exs`, `d72_add_salt_test.exs` remove 3). |
+| 2026-12-22 12:35 | vitest | work tree on `5a36751d` | — | `vitest run` | 823 | 0 | 0 | 0 | 0.1 | 0 | — | No new vitest files; the UI is covered by `d72-pitch-flow`. |
+| 2026-12-22 12:4x | ExUnit | `2d5eeeee` | — | full `mix test`, alone | 3,868 | 0 | 0 | 0 (1 excluded) | 4.4 | 0 | — | 3,849 + 19. |
+| — | local | `eaf83999` | 4 | `d72-pitch-flow`, every `d66-*` and `d72-*`, the Gantt check-off specs | — | — | — | all | — | — | — | **Not run yet:** the local dev API answers 503 `Phoenix.Ecto.PendingMigrationError` until the lead runs `20261222160001` and `20261222160002` on the dev DB and restarts it. |
 
 ---
 
@@ -125,6 +138,15 @@ Both reversible.
   `off`); every existing device set to `alarm_wake` (new devices get it in `device_create_changeset`). Down drops it.
 
 The lead ran both Stop 3 migrations on the local dev DB (2026-12-22).
+
+- `20261222160001_d72_batch_planned_pitch_source.exs` (Stop 4): `batches.planned_yeast_brink_id` (→ `yeast_brinks`)
+  and `planned_yeast_lot_id` (→ `ingredient_lots`), both `ON DELETE SET NULL`, with the check
+  `batches_one_planned_source` (at most one set; on the lot column's `ADD COLUMN`, as D67's checks) and an index
+  each. Down drops both columns.
+- `20261222160002_d72_brew_turn_pitch_linked_by.exs` (Stop 4): `brew_turn_pitches.linked_by_id`,
+  `linked_by_device_id` (→ `users`, nilify) and `linked_at`. Down drops them.
+
+Both ran, rolled back, and ran again on the test DB. **Not yet run on the local dev DB** (LEAD).
 
 The repair dry run on the local dev DB (lead, 2026-12-22): "Dry run: would change 0 History line(s)." (`[]`). The real run wasn't needed.
 
@@ -358,3 +380,96 @@ turn_alarm API needs no entry.
 3. **Brew-day salts in oz only are OK.** Remove for a brew-day salt added by mistake (unchecked only, written to the Turn log) is a Stop 4 carry-in.
 4. **Hop stand stays untimed** (L5); NEXT reading "Start whirlpool" after a step is fine.
 5. **For Stop 4:** clamp the NEXT box's width on desktop (long names end in "…" inside a fixed width). Rerun a spec that fails on Vite's first reload before debugging it. Never run full `mix test` alongside a Playwright gate.
+
+---
+
+## Stop 4: the pitch and the flow
+
+### What changed
+
+- **A1 Remove a brew-day salt.** The ⋮ menu's Remove on an unchecked brew-day salt (confirm) deletes that turn's
+  `batch_recipe_salts` row, writes `salt_removed` ("Removed Calcium Sulfate (Gypsum) (0.5 oz, kettle fill)") and a
+  batch History line. A checked salt is refused ("That salt is checked off. Un-check it first."). A recipe salt or
+  another turn's is 404. Route `DELETE …/turns/:number/salts/:salt_id` (`:add_line`; the device with a code).
+- **A2 NEXT box.** Desktop's timer boxes are a fixed 260 px. A long name ends in "…", with the whole name in a
+  tooltip (none on the phone).
+- **B3–B4 Planned source.** The migration above. `Batch.planned_source_changeset/2`: both set → "Pick a brink or a
+  lot as the planned pitch source, not both."; a lot that isn't yeast → "Pick a yeast lot (bricks or pitchables) as the
+  planned pitch source."; a missing parent → 422. Edit Batch (`PUT /api/batches/:id`) and the Gantt's batch update
+  (`PATCH /api/production/batches/:id`, `lock_version`) take `planned_pitch_source` ("brink:ID", "lot:ID", "" for
+  none). The device is refused on the Gantt route (403). Each change writes batch History ("Ana changed the planned
+  pitch source: none → YB2").
+- **B5 One picker** (`components/PlannedSourcePicker.tsx`, L9): the recipe's strain first, the rest under "Other
+  strains…". Each brink names its latest count ("YB4 · 1,500 M/mL counted 12/20" / "· no count yet"); each lot says
+  what's left ("WLP001 lot Y-7 · 4 pitchables left"). None clears it. Options come from `GET
+  /api/production/batches/:id/pitch_sources` when the picker opens. It is used on the batch page's Yeast section
+  ("Planned source: YB2 · Change" / "none · Pick", with the §7.2 detail under it), in Edit Batch, in the Gantt batch
+  dialog (not on a split's part) and on the Post Boil line. A dumped brink or used-up lot stays named: "YB2 is empty
+  · Change".
+- **B6 From the turn screen:** `PUT …/turns/:number/planned_pitch_source` (`Authz` `{:brew_turn, _}` `:planned_source`;
+  the brewhouse device with a staff code, others 403). It writes a turn event and batch History through
+  `TurnSentences`.
+- **C7–C8 One pitch weight.** `TurnPitches.planned/2` reads the planned source only (`PlannedPitch.source/2`): a
+  brink's count on the pitch day, a lot's pitch size. The same answer shows on the header's targets ("To pitch: 36.5
+  lb from YB2", `turn-targets-pitch`), Post Boil ("To pitch: …" plus the source line), the batch page, the Brew Log
+  (one page) and the Pitch form, which opens with the planned brink or lot chosen and its weight or count filled in.
+  After a pitch, Post Boil adds "Pitched 24.5 lb from YB2 · 12.5 lb more needed" (`pitched_text`). The grep found no
+  `calc.yeast.slurry_lb` in any pitch figure (Ledger's `slurry_lb/3` is the count-based one).
+- **C9** The recipe editor's Yeast column is "Est. slurry lb", with the tooltip "At 1.0 billion cells/mL (Brewery
+  settings)" (`calc.yeast.slurry_billion_cells_per_ml`).
+- **D10 Linked by.** Link a source by someone other than the pitcher stores `linked_by_id`, `linked_by_device_id` and
+  `linked_at`. The pitch row (turn screen and batch page) adds "linked by Staff 2 · 12/22 14:05 · on Brewhouse". History
+  says "Staff 2 linked the source: YB4 (49 lb)". The same person linking adds nothing new.
+- **E11 Check off now.** `FlowsProvider` (Gantt `flows.tsx`) takes an optional `run` (the request runner; default
+  `actingRun`), and `hooks/useCheckOff.ts` (`checkOff`, `checkOffNow`) wraps its `checkOff`. The Gantt's
+  `StepDialog` calls `useCheckOff().checkOff`, and its behavior is unchanged: the same flow (the early or late
+  question, the number prompt, No brew record, the move prompt, Undo). The turn screen wraps itself in a
+  `FlowsProvider` given its own runner (the hold's code, else a code asked once and kept 2 minutes for the preview,
+  the write and Undo). The finish answer's "Check off Brew day?" now offers **Check off now** (today) / **Not now**.
+  The turn payload has `brew_day_step: {id, name, checked, day_finished}`. While a day is finished and its step isn't
+  checked, the header shows "Brew day not checked off · Check off". The batch page shows the same line
+  (`brew_day_unchecked`, `can.check_off`; the page's Summary sits in a `FlowsProvider`, and the device goes through
+  the app's staff-code dialog). Check off uses the existing `POST /api/production/steps/:id/complete`, which already
+  lets the brewhouse device check off with a code. No new route or `Authz.Device` entry was needed.
+- **E12** `BrewDay.start_turn` clears every No brew record mark on the batch's steps in Start's transaction. It writes
+  `no_record_cleared` on the turn and batch History ("No brew record approved by Ana on 12/20/2026, later brewed turn
+  1"). Undo start doesn't bring the marks back.
+
+### Tests
+
+ExUnit 3,868 (Stop 3: 3,849; +19): `d72_flow_test.exs` (the L15 line over two turns; Check off now today plus Undo; a
+late brew's `answer_required` then `move_all`; the device's 422 `staff_code_required` and its code; the No brew record
+clear, History, the Log, and Undo start not restoring it), `d72_carry_ins_test.exs` (linked by: another person, the
+same person, the device with a code), `d72_pitch_weight_test.exs` (the planned source: a brink everywhere, Count
+needed, a pitchables lot, none, refusals, a dumped brink, the picker, the turn-screen change with and without a code,
+Edit Batch), and `d72_add_salt_test.exs` (remove). There are also new rows in `device_route_matrix_test` and
+`authz_parity/brew_turn_test`. vitest 823. `mix compile --warnings-as-errors`, `pnpm typecheck`, `pnpm exec vite
+build` are clean, and `pnpm lint` has 0 errors.
+
+Playwright `d72-pitch-flow.spec.ts` (10 tests: desktop 7, the device 1, tablet 1, phone 1) is written and type-checks.
+**It hasn't run yet** (the dev DB's pending migrations). `recipes/carry-ins.spec.ts` now expects "Est. slurry lb".
+
+Impact: `brew-day-check-off` (the hook, `flows`, `flowsContext`, `StepDialog`, `BatchPageSections`, `TurnScreen` and
+`TurnHeader`, which select `d72-pitch-flow`, `steps`, `batches`, `d49-undo-retry`, `d50-brewhouse-device`, `pre-brew`,
+`d66-brew-turn`, `d66-batch-page` and `tasks/task-board-linked`) and `planned-pitch-source` (the picker, its five
+importers and `planned_pitch.ex`). `d72-pitch-flow` is also under `pitch-weight` and `turn-screen-shell`. The
+self-checks are green. A change to `hooks/useCheckOff.ts` selects those 9 specs and no full run.
+
+### Open for the lead
+
+- LEAD: run `20261222160001` and `20261222160002` on the local dev DB and restart the API; then the Playwright gate.
+- LEAD: "3 bricks" can't be shown. In D64 only a Liquid product has a pitch size, so a bricks lot answers "Pitch size
+  needed". The spec uses a Liquid lot of pitchables.
+- LEAD: Stop 0 lead decision 3's fallback (the last pitched source when none is planned) is gone. None planned is
+  "Selection needed" on the targets and the Brew Log, even after a pitch; Post Boil shows what was pitched.
+- Undo start doesn't restore a cleared No brew record (as the brief allows).
+
+### Commits
+
+- `9d938388` feat: D72 Stop 4 carry-ins: remove a brew-day salt; NEXT box keeps its width on desktop
+- `11191d38` feat: D72 Stop 4 planned pitch source (migration, Batch changeset, PlannedPitch, turn-screen endpoint, picker options) and one pitch weight on it
+- `5a36751d` feat: D72 Stop 4 linked-by on Link a source, brew_day_step and the L15 line, No brew record cleared at Start
+- `3b017fa7` feat: D72 Stop 4 planned source picker (batch page, Gantt dialog, Edit Batch, Post Boil line), the one pitch weight in the targets, linked by, Est. slurry lb
+- `2d5eeeee` feat: D72 Stop 4 Check off now: one check-off hook for the Gantt and the turn screen, Brew day not checked off on the turn header and batch page
+- `22ad1fc1` test: D72 Stop 4 d72-pitch-flow spec and impact couplings (brew-day-check-off, planned-pitch-source)
+- `eaf83999` test: D72 Stop 4 planned-pitch-source lists the Gantt batch dialog (impact self-check)
