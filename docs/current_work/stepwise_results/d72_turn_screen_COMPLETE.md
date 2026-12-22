@@ -521,6 +521,15 @@ self-checks are green. A change to `hooks/useCheckOff.ts` selects those 9 specs 
    the brewer's finger. The fix is in the app, not the spec: `d47-qa-fixes:32` passes unchanged. The same check for the
    batch page's and Edit Batch's picker line.
 
+**Lead notes (Stop 5)**
+
+1. **Overlapping turns (Matt, 2026-12-22): no change, not backlogged.** Turn 2 can start while turn 1 runs (the
+   records stay right; the device holds a code per turn). The timers, NEXT and the alarm follow only the turn on
+   screen, so turn 1's boil alarms don't ring from turn 2's screen. Matt will judge it from operations after the
+   release. Stop 6 QA: expected behavior, not a finding.
+2. **Stop 6 QA looks at the pressed Edit button:** it is `contained` (filled green). `finished-desktop-edit.png`
+   shows it pale, most likely mid-transition. QA confirms it reads as on, not disabled.
+
 ### Commits
 
 - `9d938388` feat: D72 Stop 4 carry-ins: remove a brew-day salt; NEXT box keeps its width on desktop
