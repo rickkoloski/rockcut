@@ -7,6 +7,9 @@ import { AUTO, LotSelect } from './TurnLines'
 export default function CorrectDialog({ name, unit, check, lots, onClose, onSave }: { name: string; unit: string | null; check: TurnCheck; lots: ItemLot[]; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<string | null> }) {
   const [amount, setAmount] = useState(num(check.amount, 4))
   const [lot, setLot] = useState(AUTO)
+  // D72 §5.1: when it went in ("09:50"); sent only when changed.
+  const shownAdded = check.added_time ?? check.time ?? ''
+  const [addedAt, setAddedAt] = useState(shownAdded)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const valid = amount.trim() !== '' && Number.isFinite(Number(amount)) && Number(amount) >= 0
@@ -21,6 +24,7 @@ export default function CorrectDialog({ name, unit, check, lots, onClose, onSave
           setBusy(true)
           const body: Record<string, unknown> = { amount }
           if (lot !== AUTO) body.lots = [{ lot_id: Number(lot), amount }]
+          if (addedAt.trim() !== '' && addedAt.trim() !== shownAdded) body.added_at = addedAt.trim()
           const err = await onSave(body)
           setBusy(false)
           setError(err)
@@ -38,6 +42,7 @@ export default function CorrectDialog({ name, unit, check, lots, onClose, onSave
           )}
           <TextField label={`Amount (${unit ?? ''})`} value={amount} onChange={(e) => setAmount(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': 'turn-correct-amount' } }} />
           {lots.length > 0 && <LotSelect lots={lots} value={lot} onChange={setLot} testId="turn-correct-lot" unit={unit} />}
+          <TextField label="Added at" helperText="HH:MM, when it went in" value={addedAt} onChange={(e) => setAddedAt(e.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'turn-correct-added-at' } }} />
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose} data-testid="turn-correct-cancel">

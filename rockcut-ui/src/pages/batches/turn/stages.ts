@@ -195,3 +195,16 @@ export function openNow(defaults: StageId[], overrides: Partial<Record<StageId, 
 
 /** L2: kept for the browser session, per person or device and turn (never the server). */
 export const stagesStorageKey = (viewer: { id: number; device: boolean }, batchId: number, n: number) => `rockcut:turn-stages:${viewer.device ? 'device' : 'user'}:${viewer.id}:${batchId}:${n}`
+
+/**
+ * D72 Stop 2 (decision 11): "+ Add addition" at the bottom of a stage's lines
+ * opens D66's Add line with the stage's section and use, the closest D66 has:
+ * Mash grain in the mash; Lauter a process aid in the kettle (salts aren't
+ * lines D66 can add); Boil a boil hop; Post Boil a whirlpool hop.
+ */
+export const ADD_PRESETS: Partial<Record<StageId, { section: 'grist' | 'sugar' | 'hop_brew_day' | 'process_aid' | 'spice'; use: string; block: string }>> = {
+  mash: { section: 'grist', use: 'mash', block: 'mash' },
+  lauter: { section: 'process_aid', use: 'kettle', block: 'lauter' },
+  boil: { section: 'hop_brew_day', use: 'boil', block: 'boil' },
+  post_boil: { section: 'hop_brew_day', use: 'whirlpool', block: 'whirlpool' },
+}

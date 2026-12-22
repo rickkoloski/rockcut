@@ -15,14 +15,14 @@ import { firstName } from '../../../lib/tasks'
 import { KettleFill, Readings, type ReadingWrite } from './Readings'
 import TargetsTable from './TargetsTable'
 import TurnLog from './TurnLog'
-import { buildStages, defaultOpen, openNow, stagesStorageKey, type StageBlock, type StageId } from './stages'
+import { ADD_PRESETS, buildStages, defaultOpen, openNow, stagesStorageKey, type StageBlock, type StageId } from './stages'
 import { SugarPrompt, SwapPrompt } from './Prompts'
 import BitteringPrompt from './BitteringPrompt'
-import AddLineDialog from './AddLineDialog'
+import AddLineDialog, { type AddLinePreset } from './AddLineDialog'
 import { NotesSection, PitchSection } from './TurnPitch'
 import { SaveLine, type SaveState, type Write } from './common'
 import { apiError } from './turnText'
-import { LineRow, SaltRow } from './TurnLines'
+import { TurnLineRow, TurnSaltRow } from './TurnLines'
 import TurnHeader from './TurnHeader'
 import CodeDialog, { type Asking } from './CodeDialog'
 import StartDialog from './StartDialog'
@@ -112,6 +112,7 @@ export default function TurnScreen() {
   const [switched, setSwitched] = useState<Record<string, string>>({})
   const [suggested, setSuggested] = useState<Record<string, number>>({})
   const [adding, setAdding] = useState(false)
+  const [addPreset, setAddPreset] = useState<AddLinePreset | null>(null)
 
   const unsaved = Object.values(saves).some((s) => s.state !== 'saved')
   const unsavedDialog = useUnsavedWarning(unsaved)
@@ -220,6 +221,9 @@ export default function TurnScreen() {
     navigate(location.pathname + location.search, { replace: true, state: null })
   }
   const canCheck = canWrite && (turn.status === 'in_progress' || (turn.status === 'finished' && editing))
+  // D72 Stop 2 (decisions 11, 12, 15): the ⋮ menus and "+ Add addition" before Start and while brewing; on a finished
+  // turn only under Edit (Stop 5's hook: `editing`). Lines change before Start on a turn that has its row.
+  const linesEditable = canWrite && (turn.status !== 'finished' || editing) && (started || turn.id != null)
   const holderName = isDevice ? (hold?.name ?? null) : null
 
   const save = (lineKey: string, write: Write, after?: (s: TurnScreenData) => void) => {
@@ -277,6 +281,7 @@ export default function TurnScreen() {
       const res = await run((code) => api(code).addLine(batchId, n, body))
       if (res) {
         setAdding(false)
+        setAddPreset(null)
         setBanner({ severity: 'success', text: done ?? 'Line added. Check it off when it goes in.' })
       }
       return null
@@ -446,30 +451,48 @@ export default function TurnScreen() {
   const gristOf = (b: StageBlock) => b.lines.filter((l) => l.unit === 'lb')
   const gristTotal = (b: StageBlock) => gristOf(b).reduce((t, l) => t + Number(l.check?.amount ?? l.planned ?? 0), 0)
 
+  // Decision 25: the bittering prompt sits under its hop's line (the first bittering line in the Boil).
+  const bitteringLine = screen.lines.find((l) => l.bittering && l.group === 'boil' && !l.skipped)
+  const bitteringPrompt = started && !isDevice && (
+    <BitteringPrompt
+      offer={screen.bittering_default}
+      drafts={screen.bittering_drafts ?? []}
+      onYes={(o) => answerBittering(() => bitteringDraft(batchId, n, o.suggested_lb))}
+      onNo={() => answerBittering(() => bitteringNo(batchId, n))}
+    />
+  )
+
   const lineRow = (line: TurnLine) => (
-    <LineRow
+    <TurnLineRow
       key={`${line.key}:${suggested[String(line.id ?? line.version_line_id)] ?? ''}`}
       line={line}
       lots={line.item ? (screen.lots[line.item] ?? []) : []}
+      hop={line.id != null ? screen.hops?.[String(line.id)] : undefined}
+      started={started}
       canCheck={canCheck && line.id != null}
-      canChange={canWrite && !line.check && line.id != null && turn.status !== 'finished' && !line.added_on_brew_day}
-      onRemove={canWrite && line.added_on_brew_day && !line.check && line.id != null && turn.status !== 'finished' ? () => void removeAdded(line) : undefined}
+      menuOn={linesEditable}
+      isDevice={isDevice}
+      onChange={linesEditable && !line.check && !line.added_on_brew_day && (line.id != null || line.version_line_id != null) ? () => setChanging(line) : null}
+      onRemove={linesEditable && line.added_on_brew_day && !line.check && line.id != null ? () => void removeAdded(line) : null}
       suggested={suggested[String(line.id ?? line.version_line_id)]}
       save={saves[line.key]}
       switched={switched[line.key] || null}
       onCheck={(body) => checkLine(line, body)}
       onUncheck={(c) => uncheck(line.key, c)}
       onCorrect={(c) => setCorrecting({ name: line.name, unit: line.unit, check: c, lots: line.item ? (screen.lots[line.item] ?? []) : [] })}
-      onChange={() => setChanging(line)}
+      extra={bitteringLine && line.key === bitteringLine.key ? bitteringPrompt : null}
     />
   )
 
   const saltRow = (salt: TurnSalt) => (
-    <SaltRow
+    <TurnSaltRow
       key={salt.key}
       salt={salt}
       lots={screen.lots[salt.item] ?? []}
+      started={started}
       canCheck={canCheck}
+      menuOn={linesEditable}
+      isDevice={isDevice}
       save={saves[salt.key]}
       onCheck={(body) => checkLine(salt, body)}
       onUncheck={(c) => uncheck(salt.key, c)}
@@ -501,16 +524,30 @@ export default function TurnScreen() {
           setBanner({ severity: 'info', text: `The hop's amount is set to ${num(lb, 2)} lb. Check it off when it goes in.` })
         }}
       />
-      {!isDevice && (
-        <BitteringPrompt
-          offer={screen.bittering_default}
-          drafts={screen.bittering_drafts ?? []}
-          onYes={(o) => answerBittering(() => bitteringDraft(batchId, n, o.suggested_lb))}
-          onNo={() => answerBittering(() => bitteringNo(batchId, n))}
-        />
-      )}
+      {!bitteringLine && bitteringPrompt}
     </>
   )
+
+  // Decision 11: "+ Add addition" at the bottom of a stage's lines, with the stage's use (ADD_PRESETS).
+  const addButton = (b: StageBlock) => {
+    const entry = Object.entries(ADD_PRESETS).find(([, p]) => p.block === b.key)
+    if (!entry || !linesEditable) return null
+    const [stage, preset] = entry
+    return (
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={() => {
+          setAddPreset({ section: preset.section, use: preset.use })
+          setAdding(true)
+        }}
+        sx={{ alignSelf: 'flex-start', borderStyle: 'dashed', minHeight: phone ? 44 : layout === 'tablet' ? 48 : 32, mt: 0.5 }}
+        data-testid={`turn-add-addition-${stage}`}
+      >
+        + Add addition
+      </Button>
+    )
+  }
 
   const blockBody = (b: StageBlock) => {
     const id = BLOCK_IDS[b.key] ?? b.key
@@ -520,6 +557,7 @@ export default function TurnScreen() {
         {b.title && subheading(b.title)}
         {b.lines.map(lineRow)}
         {b.salts.map(saltRow)}
+        {addButton(b)}
         {grist.length > 0 && (
           <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid={`turn-section-${id}-total`}>
             Total grist {num(gristTotal(b), 1)} lb
@@ -547,7 +585,7 @@ export default function TurnScreen() {
             onAdd={(o) => void addLine({ section: 'sugar', product_id: o.product_id, amount_text: `${o.lb} lb`, use: 'kettle', client_id: newClientId() }, `${o.name} added to the kettle lines. Check it off when it goes in.`)}
           />
         )}
-        {b.lines.length === 0 && b.salts.length === 0 && b.readings.length === 0 && !(b.key === 'pitch' && screen.yeast) && (
+        {b.lines.length === 0 && b.salts.length === 0 && b.readings.length === 0 && !(b.key === 'pitch' && screen.yeast) && !(linesEditable && Object.values(ADD_PRESETS).some((p) => p.block === b.key)) && (
           <Typography variant="body2" color="text.secondary">
             Nothing on this turn.
           </Typography>
@@ -750,7 +788,10 @@ export default function TurnScreen() {
           onSave={async (scope, changes) => {
             try {
               // Local QA gap 6: the line as this screen showed it; a change since is refused (409).
-              const res = await run((code) => api(code).changeLine(batchId, n, changing.id!, { scope, ...changes, previous: lineShown(changing) }))
+              // D72 Stop 2: before Start a line may still be the version's (no copy yet): `of: 'version'`.
+              const ref = changing.id ?? changing.version_line_id!
+              const of = changing.id == null ? { of: 'version' } : {}
+              const res = await run((code) => api(code).changeLine(batchId, n, ref, { scope, ...changes, ...of, previous: lineShown(changing) }))
               if (res) {
                 setChanging(null)
                 setBanner({ severity: 'success', text: scope === 'remaining' ? 'Changed for this turn and the turns after it.' : 'Changed for this turn.' })
@@ -790,7 +831,16 @@ export default function TurnScreen() {
         />
       )}
       {history && <HistoryDialog screen={screen} onClose={() => setHistory(false)} />}
-      {adding && <AddLineDialog onClose={() => setAdding(false)} onAdd={(body) => addLine({ ...body, client_id: newClientId() })} />}
+      {adding && (
+        <AddLineDialog
+          preset={addPreset}
+          onClose={() => {
+            setAdding(false)
+            setAddPreset(null)
+          }}
+          onAdd={(body) => addLine({ ...body, client_id: newClientId() })}
+        />
+      )}
     </Box>
   )
 }

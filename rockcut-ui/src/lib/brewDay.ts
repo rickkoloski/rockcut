@@ -31,6 +31,9 @@ export interface TurnCheck {
   checked_at: string
   /** Denver wall clock, "14:32". */
   time: string | null
+  /** D72 §5.1: when it went in (default: when it was checked); "09:50" in Denver. */
+  added_at?: string | null
+  added_time?: string | null
   by: Person | null
   device: string | null
   lock_version: number
@@ -127,6 +130,8 @@ export interface TurnScreen {
     finished_at: string | null
     finished_by: Person | null
     holder: Person | null
+    /** D72 Stop 2 (decision 6): the device the holder holds the turn on ("Brewing: Ana on Brewhouse"). */
+    holder_device?: { id: number; name: string } | null
     lock_version: number
     recipe_version_id: number | null
     recipe_label: string | null
@@ -149,7 +154,8 @@ export interface TurnScreen {
   rows: ReadingRow[]
   targets: TurnTargets | null
   ledger: unknown
-  hops: Record<string, { ibu: number; alpha: number | null; per_lb: number; planned_ibu: number; checked: boolean }> | null
+  /** D72 §5.2: `minutes_actual` from Added at and the boil's clock (null: the recipe's minutes); `flame_out` recorded. */
+  hops: Record<string, { ibu: number; alpha: number | null; per_lb: number; planned_ibu: number; checked: boolean; minutes_actual?: number | null; flame_out?: boolean }> | null
   swap: HopSwap | null
   sugar: SugarOffer | null
   bittering_default: BitteringDefault | null

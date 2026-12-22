@@ -8,13 +8,19 @@ import { LINE_SECTIONS, lineUseText } from '../../../lib/brewDay'
 
 const SECTIONS = LINE_SECTIONS
 
-export default function AddLineDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (body: Record<string, unknown>) => Promise<string | null> }) {
+/** D72 Stop 2 (decision 11): "+ Add addition" opens with its stage's section and use. */
+export interface AddLinePreset {
+  section: (typeof SECTIONS)[number]['key']
+  use: string
+}
+
+export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () => void; onAdd: (body: Record<string, unknown>) => Promise<string | null>; preset?: AddLinePreset | null }) {
   usePhoneBackCloses(true, onClose)
   const catalog = useRecipeCatalog()
-  const [section, setSection] = useState<(typeof SECTIONS)[number]['key']>('grist')
+  const [section, setSection] = useState<(typeof SECTIONS)[number]['key']>(preset?.section ?? 'grist')
   const [pick, setPick] = useState<string | null>(null)
   const [amount, setAmount] = useState('')
-  const [use, setUse] = useState('mash')
+  const [use, setUse] = useState(preset?.use ?? 'mash')
   const [minutes, setMinutes] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

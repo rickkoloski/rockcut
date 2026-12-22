@@ -1,49 +1,19 @@
-import { useState, type FormEvent } from 'react'
-import { Box, Button, Chip, CircularProgress, FormControlLabel, MenuItem, Radio, RadioGroup, TextField, Typography } from '@mui/material'
+import { useState, type ReactNode } from 'react'
+import { Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Radio, RadioGroup, TextField, Typography } from '@mui/material'
 import ConfirmDialog from '../../../components/ConfirmDialog'
-import { PART_WORDS, checkText, lbToSacks, lineUseText, num, sacksToLb, sourceNeededText, weightedAlpha, type ItemLot, type TurnCheck, type TurnLine, type TurnSalt } from '../../../lib/brewDay'
+import LineRow, { type LineRowMenuItem } from '../../../components/LineRow'
+import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
+import { PART_WORDS, lbToSacks, num, sacksToLb, sourceNeededText, weightedAlpha, type ItemLot, type TurnCheck, type TurnLine, type TurnSalt, type TurnScreen } from '../../../lib/brewDay'
 import { SaveLine, type SaveState } from './common'
+import { checkedText, hopDetail, lineWhen } from './lineText'
 
-// D72 Stop 1: the line and salt rows, moved from TurnPage.tsx as they were (Stop 2 redesigns them).
-
-function CheckedLine({ check, lots, unit, canEdit, onUncheck, onCorrect, testId }: { check: TurnCheck; lots: ItemLot[]; unit: string | null; canEdit: boolean; onUncheck: () => void; onCorrect: () => void; testId: string }) {
-  const short = sourceNeededText(check)
-  const alpha = weightedAlpha(check, lots)
-  const [asking, setAsking] = useState(false)
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-      <Typography variant="body2" color="success.main" data-testid={`${testId}-checked`}>
-        {checkText(check)}
-        {check.device ? ` · on ${check.device}` : ''}
-        {alpha != null && check.lots.length > 1 ? ` · ${alpha}% AA` : ''}
-        {check.salt_timing ? ` · ${check.salt_timing === 'kettle_fill' ? 'at kettle fill' : 'at flame out'}` : ''}
-      </Typography>
-      {short && <Chip size="small" color="warning" label={short} data-testid={`${testId}-source-needed`} />}
-      {canEdit && (
-        <Box sx={{ ml: 'auto', display: 'flex', gap: 0.5 }}>
-          <Button size="small" onClick={onCorrect} data-testid={`${testId}-correct`}>
-            Change
-          </Button>
-          <Button size="small" color="error" onClick={() => setAsking(true)} data-testid={`${testId}-uncheck`}>
-            Un-check
-          </Button>
-        </Box>
-      )}
-      <ConfirmDialog
-        open={asking}
-        onClose={() => setAsking(false)}
-        onConfirm={() => {
-          setAsking(false)
-          onUncheck()
-        }}
-        title="Un-check"
-        message={`Un-check ${num(check.amount)} ${unit ?? ''}? What it took goes back into stock.`}
-        confirmLabel="Un-check"
-        testId={`${testId}-uncheck-confirm`}
-      />
-    </Box>
-  )
-}
+// D72 Stop 2 (spec §4.4, decisions 10–12): the turn's lines and salts on the
+// shared `LineRow`. This file holds what is brew-day specific: the amount
+// inputs (sacks and loose lb for grain), the lot picker (D66's lot choice and
+// Split lots, moved into a dialog the lot link opens), Added at, and the ⋮
+// items, each opening D66's existing dialog (Change…, Correct, Un-check,
+// Remove). Before Start the unchecked items work and Check waits (decision
+// 12). `menuOn` is Stop 5's hook for Edit on a finished turn.
 
 export const AUTO = ''
 
@@ -70,132 +40,224 @@ export function LotSelect({ lots, value, onChange, testId, unit }: { lots: ItemL
   )
 }
 
-export function LineRow(props: {
+/** The check's lot choice: one lot (or the use order), or a split with an amount per lot. */
+interface LotPick {
+  lot: string
+  split: boolean
+  parts: Record<number, string>
+}
+
+/** D72 decision 11: "Change lot or split lots…" (D66's lot choice and Split lots, in a dialog). */
+function LotPickerDialog({ name, lots, unit, pick, onClose, onSave, testId }: { name: string; lots: ItemLot[]; unit: string | null; pick: LotPick; onClose: () => void; onSave: (p: LotPick) => void; testId: string }) {
+  const [lot, setLot] = useState(pick.lot)
+  const [split, setSplit] = useState(pick.split)
+  const [parts, setParts] = useState<Record<number, string>>(pick.parts)
+  usePhoneBackCloses(true, onClose)
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth data-testid="turn-lot-dialog">
+      <DialogTitle>Lot for {name}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: '8px !important' }}>
+        {!split && <LotSelect lots={lots} value={lot} onChange={setLot} testId={`${testId}-lot`} unit={unit} />}
+        {lots.length > 1 && (
+          <Button size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => setSplit((s) => !s)} data-testid={`${testId}-split`}>
+            {split ? 'One lot' : 'Split lots'}
+          </Button>
+        )}
+        {split && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid={`${testId}-split-lots`}>
+            {lots.map((l) => (
+              <TextField
+                key={l.id}
+                size="small"
+                label={`${l.lot_number} (${num(l.on_hand)} on hand)`}
+                value={parts[l.id] ?? ''}
+                onChange={(e) => setParts((p) => ({ ...p, [l.id]: e.target.value }))}
+                slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-split-${l.id}` } }}
+              />
+            ))}
+          </Box>
+        )}
+        <Typography variant="caption" color="text.secondary">
+          Used when you check the line off.
+        </Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} data-testid="turn-lot-cancel">
+          Cancel
+        </Button>
+        <Button variant="contained" onClick={() => onSave({ lot, split, parts })} data-testid="turn-lot-save">
+          Done
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+function lotLabel(l: ItemLot, unit: string | null): string {
+  return l.alpha != null ? `${l.lot_number} · ${num(l.alpha, 1)}% AA` : l.on_hand != null ? `${l.lot_number} · ${num(l.on_hand)} ${unit ?? ''} on hand`.trim() : l.lot_number
+}
+
+/** The lot link's text for an unchecked line: the pick, else the line's lot, else the use order's first. */
+function pickText(pick: LotPick, lots: ItemLot[], fallbackId: number | null, unit: string | null): string {
+  if (pick.split) {
+    const parts = lots.filter((l) => Number(pick.parts[l.id]) > 0).map((l) => `${l.lot_number} ${num(pick.parts[l.id])}`)
+    return parts.length ? `Split: ${parts.join(' + ')}` : 'Split lots'
+  }
+  const chosen = lots.find((l) => String(l.id) === pick.lot) ?? lots.find((l) => l.id === fallbackId) ?? lots[0]
+  return chosen ? lotLabel(chosen, unit) : 'Use order'
+}
+
+/** A checked line's lots ("H-12 + H-14 · 12.6% AA"). */
+function checkedLots(check: TurnCheck, lots: ItemLot[]): string | null {
+  const numbers = [...new Set(check.lots.map((l) => l.lot_number))]
+  if (numbers.length === 0) return null
+  const alpha = weightedAlpha(check, lots)
+  const one = numbers.length === 1 ? lots.find((l) => l.lot_number === numbers[0]) : null
+  const aa = numbers.length > 1 ? (alpha != null ? ` · ${alpha}% AA` : '') : one?.alpha != null ? ` · ${num(one.alpha, 1)}% AA` : ''
+  return `${numbers.join(' + ')}${aa}`
+}
+
+export interface TurnLineRowProps {
   line: TurnLine
   lots: ItemLot[]
+  hop?: NonNullable<TurnScreen['hops']>[string]
+  /** The turn has started (Check waits until then, decision 12). */
+  started: boolean
+  /** Check and the checked line's items are on (in progress, or a finished turn under Edit). */
   canCheck: boolean
-  canChange: boolean
+  /** The ⋮ menu shows (Stop 5 turns it on for a finished turn under Edit). */
+  menuOn: boolean
+  isDevice: boolean
   save?: SaveState
   switched: string | null
   onCheck: (body: Record<string, unknown>) => void
   onUncheck: (c: TurnCheck) => void
   onCorrect: (c: TurnCheck) => void
-  onChange: () => void
+  /** Change amount or time… (null: not offered). */
+  onChange?: (() => void) | null
   /** L8: an unchecked line added on brew day can be taken off again. */
-  onRemove?: () => void
+  onRemove?: (() => void) | null
   /** Decision 19: the hop swap's amount, set by its prompt. */
   suggested?: number
-}) {
-  const { line, lots, canCheck, canChange, save } = props
+  /** Under the line (the bittering prompt, decision 25). */
+  extra?: ReactNode
+}
+
+const STAFF_NOTE = 'Asks for a staff code'
+
+export function TurnLineRow(props: TurnLineRowProps) {
+  const { line, lots, save, started, canCheck } = props
   const testId = `turn-line-${line.id ?? line.version_line_id}`
   const grain = line.unit === 'lb' && Number(line.pack_size) > 0
   const planned = props.suggested ?? Number(line.planned ?? 0)
   const first = lbToSacks(planned, line.pack_size)
   const [amount, setAmount] = useState(props.suggested != null ? num(props.suggested, 4) : line.planned != null ? num(line.planned, 4) : '')
-  const [removing, setRemoving] = useState(false)
   const [sacks, setSacks] = useState(String(first.sacks))
   const [loose, setLoose] = useState(num(first.loose, 2))
-  const [lot, setLot] = useState(line.preferred_lot_id && lots.some((l) => l.id === line.preferred_lot_id) ? String(line.preferred_lot_id) : AUTO)
-  const [split, setSplit] = useState(false)
-  const [parts, setParts] = useState<Record<number, string>>({})
+  const [pick, setPick] = useState<LotPick>({ lot: line.preferred_lot_id && lots.some((l) => l.id === line.preferred_lot_id) ? String(line.preferred_lot_id) : AUTO, split: false, parts: {} })
+  const [addedAt, setAddedAt] = useState('')
+  const [picking, setPicking] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const [unchecking, setUnchecking] = useState(false)
   const busy = save?.state === 'saving'
   const total = grain ? sacksToLb(sacks, loose, line.pack_size) : amount.trim() === '' ? null : Number(amount)
   const valid = total != null && Number.isFinite(total) && total >= 0
+  const unit = line.unit ?? ''
+  const check = line.check
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (!valid || busy) return
     const body: Record<string, unknown> = grain ? { sacks: sacks || '0', loose: loose || '0' } : { amount: String(total) }
-    if (split) {
-      const chosen = Object.entries(parts).filter(([, v]) => v.trim() !== '' && Number(v) > 0)
+    if (pick.split) {
+      const chosen = Object.entries(pick.parts).filter(([, v]) => v.trim() !== '' && Number(v) > 0)
       body.lots = chosen.map(([id, v]) => ({ lot_id: Number(id), amount: v }))
-    } else if (lot !== AUTO) body.lot_id = Number(lot)
+    } else if (pick.lot !== AUTO) body.lot_id = Number(pick.lot)
+    if (addedAt.trim() !== '') body.added_at = addedAt.trim()
     props.onCheck(body)
   }
 
+  const menu: LineRowMenuItem[] = []
+  if (props.menuOn && !check) {
+    if (props.onChange) menu.push({ label: 'Change amount or time…', onClick: props.onChange, testId: `${testId}-change` })
+    if (lots.length > 0) menu.push({ label: 'Change lot or split lots…', onClick: () => setPicking(true), testId: `${testId}-lot-pick` })
+    if (props.onRemove) menu.push({ label: 'Remove', onClick: () => setRemoving(true), danger: true, testId: `${testId}-remove` })
+  }
+  if (props.menuOn && check && canCheck) {
+    menu.push({ label: 'Correct amount, lot, or time added…', onClick: () => props.onCorrect(check), testId: `${testId}-correct` })
+    menu.push({ label: 'Un-check', onClick: () => setUnchecking(true), danger: true, testId: `${testId}-uncheck` })
+  }
+
+  const inputs = canCheck && !check && line.id != null
+  const amountCell = check ? (
+    <span data-testid={`${testId}-amount-text`}>
+      {num(check.amount)} {check.unit}
+    </span>
+  ) : inputs && grain ? (
+    <>
+      <TextField size="small" label={line.pack_name ?? 'Sacks'} value={sacks} onChange={(e) => setSacks(e.target.value)} sx={{ width: 76 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-sacks` } }} />
+      <TextField size="small" label="Loose lb" value={loose} onChange={(e) => setLoose(e.target.value)} sx={{ width: 84 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-loose` } }} />
+      <Typography variant="caption" color="text.secondary" data-testid={`${testId}-lb`}>
+        {valid ? `= ${num(total)} lb` : ''}
+      </Typography>
+    </>
+  ) : inputs ? (
+    <TextField size="small" label={unit || 'Amount'} value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ width: 90 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-amount` } }} />
+  ) : (
+    <span data-testid={`${testId}-amount-text`}>{line.planned != null ? `${num(props.suggested ?? line.planned)} ${unit}` : '—'}</span>
+  )
+
+  const lotText = check ? checkedLots(check, lots) : lots.length > 0 ? pickText(pick, lots, line.preferred_lot_id ?? line.expected_lot_id, line.unit) : null
+  const lotClick = check ? (props.menuOn && canCheck ? () => props.onCorrect(check) : null) : props.menuOn && lots.length > 0 ? () => setPicking(true) : null
+
+  // Before Start, Check shows (disabled, with its reason) on every line, a version's line too.
+  const checkable = !check && (started ? canCheck && line.id != null : props.menuOn)
+  const short = check ? sourceNeededText(check) : null
+
   return (
-    <Box sx={{ py: 1, borderTop: '1px solid', borderColor: 'divider' }} data-testid={testId}>
-      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
-        <Typography variant="body2" sx={{ fontWeight: 600 }} data-testid={`${testId}-name`}>
-          {line.name}
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          {[line.use && line.group !== 'mash' ? lineUseText(line.use) : null, line.minutes != null ? `${num(line.minutes)} min` : null, line.planned != null ? `planned ${num(line.planned)} ${line.unit ?? ''}` : null]
-            .filter(Boolean)
-            .join(' · ')}
-        </Typography>
-        {line.added_on_brew_day && <Chip size="small" variant="outlined" label="Added on brew day" data-testid={`${testId}-added`} />}
-        {props.suggested != null && !line.check && <Chip size="small" color="info" variant="outlined" label={`Swap: ${num(props.suggested, 2)} ${line.unit ?? ''}`} data-testid={`${testId}-suggested`} />}
-        {props.onRemove && (
-          <Button size="small" color="error" sx={{ ml: 'auto' }} onClick={() => setRemoving(true)} data-testid={`${testId}-remove`}>
-            Remove
-          </Button>
-        )}
-        {line.overridden.length > 0 && <Chip size="small" variant="outlined" label="Changed this turn" data-testid={`${testId}-overridden`} />}
-        {canChange && (
-          <Button size="small" sx={{ ml: 'auto' }} onClick={props.onChange} data-testid={`${testId}-change`}>
-            Change…
-          </Button>
-        )}
-      </Box>
-      {line.check ? (
-        <CheckedLine
-          check={line.check}
+    <>
+      <LineRow
+        testId={testId}
+        when={lineWhen(line)}
+        name={line.name}
+        detail={hopDetail(line, props.hop)}
+        lot={lotText ? { text: lotText, onClick: lotClick } : null}
+        amount={amountCell}
+        done={check ? checkedText(check) : null}
+        check={checkable ? { addedAt, onAddedAt: setAddedAt, onCheck: submit, disabledReason: started ? null : 'Start the turn to check lines off.', invalid: !valid, busy } : null}
+        menu={menu}
+        menuNote={props.isDevice && menu.length > 0 ? STAFF_NOTE : null}
+        below={
+          <>
+            <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', '&:empty': { display: 'none' } }}>
+              {line.added_on_brew_day && <Chip size="small" variant="outlined" label="Added on brew day" data-testid={`${testId}-added`} />}
+              {props.suggested != null && !check && <Chip size="small" color="info" variant="outlined" label={`Swap: ${num(props.suggested, 2)} ${unit}`} data-testid={`${testId}-suggested`} />}
+              {line.overridden.length > 0 && <Chip size="small" variant="outlined" label="Changed this turn" data-testid={`${testId}-overridden`} />}
+              {short && <Chip size="small" color="warning" label={short} data-testid={`${testId}-source-needed`} />}
+            </Box>
+            {props.switched && (
+              <Typography variant="caption" color="info.main" component="div" data-testid={`${testId}-switched`}>
+                {props.switched}
+              </Typography>
+            )}
+            <SaveLine save={save} />
+            {props.extra}
+          </>
+        }
+      />
+      {picking && (
+        <LotPickerDialog
+          name={line.name}
           lots={lots}
           unit={line.unit}
-          canEdit={canCheck}
-          onUncheck={() => props.onUncheck(line.check!)}
-          onCorrect={() => props.onCorrect(line.check!)}
+          pick={pick}
           testId={testId}
+          onClose={() => setPicking(false)}
+          onSave={(p) => {
+            setPick(p)
+            setPicking(false)
+          }}
         />
-      ) : canCheck ? (
-        <Box component="form" onSubmit={submit} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 0.5 }} noValidate>
-          {grain ? (
-            <>
-              <TextField size="small" label={line.pack_name ?? 'Sacks'} value={sacks} onChange={(e) => setSacks(e.target.value)} sx={{ width: 90 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-sacks` } }} />
-              <TextField size="small" label="Loose lb" value={loose} onChange={(e) => setLoose(e.target.value)} sx={{ width: 100 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-loose` } }} />
-              <Typography variant="caption" color="text.secondary" data-testid={`${testId}-lb`}>
-                {valid ? `= ${num(total)} lb` : ''}
-              </Typography>
-            </>
-          ) : (
-            <TextField size="small" label={line.unit ?? 'Amount'} value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ width: 110 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-amount` } }} />
-          )}
-          {lots.length > 0 && !split && <LotSelect lots={lots} value={lot} onChange={setLot} testId={`${testId}-lot`} unit={line.unit} />}
-          {lots.length > 1 && (
-            <Button size="small" onClick={() => setSplit((s) => !s)} data-testid={`${testId}-split`}>
-              {split ? 'One lot' : 'Split lots'}
-            </Button>
-          )}
-          <Button type="submit" variant="contained" size="small" disabled={!valid || busy} data-testid={`${testId}-check`}>
-            {busy ? <CircularProgress size={18} /> : 'Check'}
-          </Button>
-          {split && (
-            <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 1 }} data-testid={`${testId}-split-lots`}>
-              {lots.map((l) => (
-                <TextField
-                  key={l.id}
-                  size="small"
-                  label={`${l.lot_number} (${num(l.on_hand)} on hand)`}
-                  value={parts[l.id] ?? ''}
-                  onChange={(e) => setParts((p) => ({ ...p, [l.id]: e.target.value }))}
-                  slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-split-${l.id}` } }}
-                />
-              ))}
-            </Box>
-          )}
-        </Box>
-      ) : (
-        <Typography variant="body2" color="text.secondary">
-          {line.planned != null ? `${num(line.planned)} ${line.unit ?? ''}` : '—'}
-        </Typography>
       )}
-      {props.switched && (
-        <Typography variant="caption" color="info.main" component="div" data-testid={`${testId}-switched`}>
-          {props.switched}
-        </Typography>
-      )}
-      <SaveLine save={save} />
       <ConfirmDialog
         open={removing}
         onClose={() => setRemoving(false)}
@@ -208,51 +270,124 @@ export function LineRow(props: {
         confirmLabel="Remove"
         testId={`${testId}-remove-confirm`}
       />
-    </Box>
+      {check && (
+        <ConfirmDialog
+          open={unchecking}
+          onClose={() => setUnchecking(false)}
+          onConfirm={() => {
+            setUnchecking(false)
+            props.onUncheck(check)
+          }}
+          title="Un-check"
+          message={`Un-check ${num(check.amount)} ${unit}? What it took goes back into stock.`}
+          confirmLabel="Un-check"
+          testId={`${testId}-uncheck-confirm`}
+        />
+      )}
+    </>
   )
 }
 
-export function SaltRow(props: { salt: TurnSalt; lots: ItemLot[]; canCheck: boolean; save?: SaveState; onCheck: (body: Record<string, unknown>) => void; onUncheck: (c: TurnCheck) => void; onCorrect: (c: TurnCheck) => void }) {
-  const { salt, canCheck, save } = props
+export interface TurnSaltRowProps {
+  salt: TurnSalt
+  lots: ItemLot[]
+  started: boolean
+  canCheck: boolean
+  menuOn: boolean
+  isDevice: boolean
+  save?: SaveState
+  onCheck: (body: Record<string, unknown>) => void
+  onUncheck: (c: TurnCheck) => void
+  onCorrect: (c: TurnCheck) => void
+}
+
+export function TurnSaltRow(props: TurnSaltRowProps) {
+  const { salt, canCheck, save, started } = props
   const testId = `turn-salt-${salt.salt_id}-${salt.salt_part}`
   const [amount, setAmount] = useState(salt.planned != null ? num(salt.planned, 4) : '')
   const [timing, setTiming] = useState<'kettle_fill' | 'flame_out'>('kettle_fill')
+  const [addedAt, setAddedAt] = useState('')
+  const [unchecking, setUnchecking] = useState(false)
   const busy = save?.state === 'saving'
   const valid = amount.trim() !== '' && Number.isFinite(Number(amount)) && Number(amount) >= 0
+  const check = salt.check
+
+  const menu: LineRowMenuItem[] =
+    props.menuOn && check && canCheck
+      ? [
+          { label: 'Correct amount, lot, or time added…', onClick: () => props.onCorrect(check), testId: `${testId}-correct` },
+          { label: 'Un-check', onClick: () => setUnchecking(true), danger: true, testId: `${testId}-uncheck` },
+        ]
+      : []
+
+  const inputs = canCheck && !check
+  const checkable = !check && (canCheck || (!started && props.menuOn))
+
   return (
-    <Box sx={{ py: 1, borderTop: '1px solid', borderColor: 'divider' }} data-testid={testId}>
-      <Typography variant="body2" sx={{ fontWeight: 600 }}>
-        {salt.name} · {PART_WORDS[salt.salt_part]}
-        <Typography component="span" variant="caption" color="text.secondary">
-          {salt.planned != null ? ` · planned ${num(salt.planned)} ${salt.unit}` : ''}
-        </Typography>
-      </Typography>
-      {salt.check ? (
-        <CheckedLine check={salt.check} lots={props.lots} unit={salt.unit} canEdit={canCheck} onUncheck={() => props.onUncheck(salt.check!)} onCorrect={() => props.onCorrect(salt.check!)} testId={testId} />
-      ) : canCheck ? (
-        <Box
-          component="form"
-          noValidate
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault()
-            if (!valid || busy) return
-            props.onCheck({ amount, ...(salt.salt_part === 'kettle' ? { salt_timing: timing } : {}) })
+    <>
+      <LineRow
+        testId={testId}
+        when="Salt"
+        name={`${salt.name} · ${PART_WORDS[salt.salt_part]}`}
+        detail={[salt.planned != null ? `planned ${num(salt.planned)} ${salt.unit}` : null, check?.salt_timing ? (check.salt_timing === 'kettle_fill' ? 'at kettle fill' : 'at flame out') : null].filter(Boolean).join(' · ') || null}
+        lot={check ? (checkedLots(check, props.lots) ? { text: checkedLots(check, props.lots)!, onClick: menu.length ? () => props.onCorrect(check) : null } : null) : null}
+        amount={
+          check ? (
+            <span data-testid={`${testId}-amount-text`}>
+              {num(check.amount)} {check.unit}
+            </span>
+          ) : inputs ? (
+            <TextField size="small" label={salt.unit} value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ width: 90 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-amount` } }} />
+          ) : (
+            <span data-testid={`${testId}-amount-text`}>{salt.planned != null ? `${num(salt.planned)} ${salt.unit}` : '—'}</span>
+          )
+        }
+        done={check ? checkedText(check) : null}
+        check={
+          checkable
+            ? {
+                addedAt,
+                onAddedAt: setAddedAt,
+                onCheck: () => {
+                  if (!valid || busy) return
+                  props.onCheck({ amount, ...(salt.salt_part === 'kettle' ? { salt_timing: timing } : {}), ...(addedAt.trim() !== '' ? { added_at: addedAt.trim() } : {}) })
+                },
+                disabledReason: started ? null : 'Start the turn to check lines off.',
+                invalid: !valid,
+                busy,
+              }
+            : null
+        }
+        menu={menu}
+        menuNote={props.isDevice && menu.length > 0 ? STAFF_NOTE : null}
+        below={
+          <>
+            {inputs && salt.salt_part === 'kettle' && (
+              <RadioGroup row value={timing} onChange={(e) => setTiming(e.target.value as 'kettle_fill' | 'flame_out')}>
+                <FormControlLabel value="kettle_fill" control={<Radio size="small" />} label="Kettle fill" />
+                <FormControlLabel value="flame_out" control={<Radio size="small" />} label="Flame out" />
+              </RadioGroup>
+            )}
+            {check && sourceNeededText(check) && <Chip size="small" color="warning" label={sourceNeededText(check)} data-testid={`${testId}-source-needed`} />}
+            <SaveLine save={save} />
+          </>
+        }
+      />
+      {check && (
+        <ConfirmDialog
+          open={unchecking}
+          onClose={() => setUnchecking(false)}
+          onConfirm={() => {
+            setUnchecking(false)
+            props.onUncheck(check)
           }}
-          sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mt: 0.5 }}
-        >
-          <TextField size="small" label={salt.unit} value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ width: 110 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-amount` } }} />
-          {salt.salt_part === 'kettle' && (
-            <RadioGroup row value={timing} onChange={(e) => setTiming(e.target.value as 'kettle_fill' | 'flame_out')}>
-              <FormControlLabel value="kettle_fill" control={<Radio size="small" />} label="Kettle fill" />
-              <FormControlLabel value="flame_out" control={<Radio size="small" />} label="Flame out" />
-            </RadioGroup>
-          )}
-          <Button type="submit" variant="contained" size="small" disabled={!valid || busy} data-testid={`${testId}-check`}>
-            {busy ? <CircularProgress size={18} /> : 'Check'}
-          </Button>
-        </Box>
-      ) : null}
-      <SaveLine save={save} />
-    </Box>
+          title="Un-check"
+          message={`Un-check ${num(check.amount)} ${salt.unit}? What it took goes back into stock.`}
+          confirmLabel="Un-check"
+          testId={`${testId}-uncheck-confirm`}
+        />
+      )}
+    </>
   )
 }
+
