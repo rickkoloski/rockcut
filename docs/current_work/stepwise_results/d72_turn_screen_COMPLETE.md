@@ -1,0 +1,58 @@
+# D72: Brew turn screen redesign — Complete (in progress: Stop 0)
+
+**Fallback point:** tag `pre-d72-2026-12-22` → `b2c3edca` (before any D72 code).
+**Spec:** `d72_turn_screen_spec.md`
+**Branch:** `d72-turn-screen` (from `develop`)
+**Completed:** — (Stop 0 done 2026-12-22; Stops 1+ to come)
+
+---
+
+## Summary
+
+Stop 0 fixed D66's DEV QA carry-ins: tasks 7092 and 7093 (must-fix, block the release) and 7094–7101, plus the
+Gantt's numbering sentence and "Show Brew Log" clipped at 1366 px. Every turn event's sentence now comes from one
+writer (`Production.TurnSentences`). The redesign itself (layout, stages, timers, alarms) starts at Stop 1.
+
+---
+
+## Runs
+
+Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
+fix loop's `--changed` didn't select. **Notes:** what the run was for, every failure, and every flaky or possibly
+non-deterministic test.
+
+| When (Denver) | Where | SHA | Workers | Projects | Passed | Failed | Flaky | Not run | Min | Reruns | Misses | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-22 00:3x | ExUnit | `1fe40ee5` | — | full `mix test` | 3,814 | 0 | 0 | 0 (1 excluded, `:workbook`) | 4.2 | 0 | — | D66's last count 3,757; 57 more. |
+| 2026-12-22 00:3x | vitest | `1fe40ee5` | — | `vitest run` | 735 | 0 | 0 | 0 | 0.1 | 0 | — | `eventText`'s sentence cases moved to ExUnit (`d72_turn_sentences_test.exs`). |
+| — | local | — | 4 | `production`: `d72-carry-ins`, `d48-fix-cycle-1` (`--no-deps`, twice) | | | | | | | | Waiting on the lead: the two D72 migrations on the dev DB and an API restart. |
+
+---
+
+## Carry-ins
+
+| Task | What changed | Tests | Commit |
+|---|---|---|---|
+| 7092 (must-fix) | A hop swapped on a turn kept the old hop's name. Cause: `BatchTurnOverride` changes `ingredient_id` per turn, but the copy line kept the base line's joined `ingredient_name`; planned need built its names from a map keyed by line id (stale) and one item→name map across every batch (the last one won, which leaked into other batches' Need and Gantt flags); the batch page grouped by line id. Now everything is named by id: the override sets the line's name, `NeedInput.copy_need_lines` and `items/3` name by ingredient/product id, and the batch page keys a row by line + item. The only stored stale names are in turn event payloads: `Release.repair_line_names/1` (dry run by default) rewrites them. | `d72_line_names_test.exs` (QA's repro end to end; the repair dry, real and a second time); Playwright `d72-carry-ins` 7092 | `539d426a` |
+| 7093 (must-fix) | One pitch weight, `Ledger.pitch_for_planned/2`, for the turn screen's target row, the Pitch section and the Brew Log (no more `slurry_lb: nil` stand-in). | `d72_pitch_weight_test.exs` (the four results, and the three places agree) | `5445b3df` |
+| 7094 | The bittering default is answered once per turn and line (`brew_turn_bittering_answers`, unique), in an immediate transaction; a repeat returns the first answer; a "bittering" event; the turn screen shows "Draft … made · Open". | `d72_carry_ins_test.exs` (two at once make one draft; No; the device 403) | `8e418bb7` |
+| 7095 | Make a draft copies the used amounts unscaled; `each` stays whole. | `d72_carry_ins_test.exs` (380 lb, 15 each); `d66_batch_copy_test.exs` updated | `43ffc1d1` |
+| 7096 | Link a source asks how many were pitched (no default) and keeps the recorded cells unless "Count the cells from this source instead" is ticked (L13). | `d72_carry_ins_test.exs` ×2; `d66_yeast_test.exs` updated; Playwright `d72-carry-ins` 7096 | `6c9e0eb4` |
+| 7097 | A correction names only what changed (lot, amount, or both); a turn screen Change… keeps each field's before and after; a save that changes nothing writes no event. Old events keep their sentence. | `d72_turn_sentences_test.exs` | `de708638` |
+| 7098 | `brew_turn_readings.decimals` (nil = as stored); °P shows as typed (14.22, 14.2) in History, the batch Log and the Brew Log. | `d72_turn_sentences_test.exs` | `de708638` |
+| 7101 | The stale 409 names the line's newest event of any kind and its time ("Jake Brewer changed this line at 22:00. It shows what it is now."); check events now carry their line or salt. | `d72_turn_sentences_test.exs` (after a change, a check, a correction) | `de708638` |
+| 7099 | No Recipe button on the brewhouse device's batch page. | Playwright `d72-carry-ins` (`breweryDevice`) | `3af17d54` |
+| 7100 | Back closes Edit Batch and stays on the batch page (FormDialog's Back handling). | Playwright `d72-carry-ins` (desktop, 360 px) | `607c388a` |
+| Gantt sentence | "the real number is set when turn 1 starts"; a part "gets the parent's number when the parent's turn 1 starts" (D66 numbers at turn 1's start). | `d48-fix-cycle-1` updated | `6d440ae9` |
+| Show Brew Log | The Turns table's buttons wrap instead of widening the table. | Playwright `d72-carry-ins` (1366, 360) | `3af17d54` |
+
+`tests/impact.ts` (`1fe40ee5`): `turn-sentences`, `pitch-weight`, `batch-copy-names` (`source: 'D72'`).
+
+---
+
+## Migrations
+
+- `20261222100001_d72_brew_turn_bittering_answers.exs` (7094)
+- `20261222100002_d72_brew_turn_reading_decimals.exs` (7098)
+
+Both reversible.
