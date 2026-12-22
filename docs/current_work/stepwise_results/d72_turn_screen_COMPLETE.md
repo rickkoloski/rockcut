@@ -1,9 +1,9 @@
-# D72: Brew turn screen redesign — Complete (in progress: Stop 0)
+# D72: Brew turn screen redesign — Complete (in progress: Stop 1)
 
 **Fallback point:** tag `pre-d72-2026-12-22` → `b2c3edca` (before any D72 code).
 **Spec:** `d72_turn_screen_spec.md`
 **Branch:** `d72-turn-screen` (from `develop`)
-**Completed:** — (Stop 0 done 2026-12-22; Stops 1+ to come)
+**Completed:** — (Stop 0 and Stop 1 done 2026-12-22; Stops 2+ to come)
 
 ---
 
@@ -11,7 +11,13 @@
 
 Stop 0 fixed D66's DEV QA carry-ins: tasks 7092 and 7093 (must-fix, block the release) and 7094–7101, plus the
 Gantt's numbering sentence and "Show Brew Log" clipped at 1366 px. Every turn event's sentence now comes from one
-writer (`Production.TurnSentences`). The redesign itself (layout, stages, timers, alarms) starts at Stop 1.
+writer (`Production.TurnSentences`).
+
+Stop 1 built the shell of the redesigned turn screen: the turn page split into `pages/batches/turn/`, the layout by
+width (`useLayout`; phone < 600, desktop ≥ `DESKTOP_MIN` = 1300), three headers with timer placeholders, the targets
+table (wide and sideways, open or closed per person for the session), the stages (Turn log, Mash, Lauter with the
+kettle fill, Boil, Post Boil, Notes, Later) with chips, summaries and open rules, the Turn log, the 12 s live refresh
+with its edit guard, and "also here". Line rows, timers, the planned pitch and Edit come in Stops 2–5.
 
 ---
 
@@ -34,6 +40,19 @@ non-deterministic test.
 | 2026-12-22 00:54 | local (lead) | `b578e575` | 4 | all stages | 1,284 | 4 | 0 | 0 | 51.7 | 0 | 1 | Results `rockcut-ui/e2e-results/20261222-005430/`. Mine: recipes `brew-log.spec.ts:54` expected a version's Brew Log pitch row as a weight; it is "Selection needed" now (7093, lead decision 1). The runner labelled it "known flake: DEV load" on a local run (fixed: a 'DEV load' entry only matches on a DEV run). The miss: my Stop 0 runs named their spec files directly and never ran `--changed`, which picks brew-log.spec.ts (`pitch-weight`, `batch-page-and-brew-log`). The other 3 (gantt P49–P51 and P46 "change late" after midnight; d48-fix-cycle-6 Z1 `batch_number_taken`): the lead is rerunning them after a reseed. |
 | 2026-12-22 01:48, 01:49 | local | work tree on `b578e575` | 4 | `recipes`: `brew-log.spec.ts` (`--no-deps`), twice | 4 + 4 | 0 | 0 | 0 | 0.4 + 0.4 | 0 | 0 | The pitch row expects "Selection needed". |
 | 2026-12-22 01:47 | local | `b578e575` (after a reseed) | 4 | `production`: `gantt.spec.ts`, `d48-fix-cycle-6.spec.ts` (lead) | 12 | 0 | 0 | 0 | 0.4 | 1 | 0 | The full run's other 3 failures: P49–P51 and P46 were the seed read after midnight ("change late"; 5911's date rollover); Z1 was a one-off `batch_number_taken` collision with a leftover `[TEST-TEMP]` batch. All green on a fresh seed; not D72 code. |
+| 2026-12-22 07:42 | local | `ee2b4472` | 4 | `production` (`--no-deps`): `d66-brew-turn`, `d66-readings`, `d66-yeast`, `d66-brew-entry`, `d66-batch-page`, `d66-unsaved`, `d72-carry-ins`, run 1 | 39 | 0 | 0 | 0 | 1.8 | 0 | 0 | Stop 1 A: the pure split, before any redesign. `--project=setup` re-minted the sign-ins first. |
+| 2026-12-22 07:43 | local | `ee2b4472` | 4 | the same, run 2 | 39 | 0 | 0 | 0 | 1.8 | 0 | 0 | |
+| 2026-12-22 08:0x (approx.) | local | work tree on `ef0c9897` | 4 | the same | — | 7+ | 0 | 0 | ~2 | 0 | 0 | The first redesign run. Expected: lines and readings now sit in closed stages (d66-brew-turn 139, 212, 248, 277, 297, 335, 367; d66-readings 257, 286). Added `tests/regression/production/turn.ts` (`openTurnStages`) after each turn `goto` in the D66 specs and d72-carry-ins. |
+| 2026-12-22 08:1x (approx.) | local | work tree on `ef0c9897` | 4 | the same | 34 | 5 | 0 | 0 | 2.6 | 0 | 0 | A real bug: the edit guard also held back the screen's own writes while a field had focus (the sugar offer, a reading's "by", the pitch link dialog's choice didn't show). Fixed: only the background refetch is held; `setQueryData` and asked-for re-reads always apply. 7092's check: the Turn log's "Changed …" names hop B (new, correct); the check now reads the line rows. d66-readings 262 (phone): see the next row. |
+| 2026-12-22 08:1x (approx.) | local | work tree on `ef0c9897` | 4 | the same | 38 | 1 | 0 | 0 | 2.6 | 0 | 0 | d66-readings 262 (phone): after the reload, OG (a Post Boil reading) makes Post Boil Now and Mash closes, so `reading-mash_in-now` wasn't there; the spec opens the stages after the reload. Also fixed `useSessionState` (functional updates; read again when the key changes). Alone: 1 passed. |
+| 2026-12-22 08:1x (approx.) | local | work tree | 4 | `d72-shell` (first runs) | 7, then 7 | 1, then 1 | 0 | 0 | 0.5 | 0 | 0 | Phone: the batch link runs past 360 px inside the "…" title (the check now reads the title's box and the link's start). Tablet: the title wrapped, so the header wasn't one row; the title and recipe line now end in "…" and the timers are narrower at tablet width. |
+| 2026-12-22 08:1x | local | work tree | 4 | `d72-shell` | 8 | 0 | 0 | 0 | 0.5 | 0 | 0 | Screenshots at three sizes (below). |
+| 2026-12-22 08:21 | local | `41e79637` | 4 | `production` (`--no-deps`): the 7 D66/D72 turn specs above + `d72-shell`, run 1 | 47 | 0 | 0 | 0 | 2.5 | 0 | 0 | Stop 1 gate run. |
+| 2026-12-22 08:23 | local | `41e79637` | 4 | the same, run 2 | 47 | 0 | 0 | 0 | 2.5 | 0 | 0 | |
+| 2026-12-22 08:2x | ExUnit | work tree on `41e79637` | — | full `mix test` | 3,818 | 1 | 0 | 0 (1 excluded) | 4.2 | 0 | — | `AuthzBoundaryTest`: `TurnPresence`'s `kind/1` reads `kind: "device"`, a label, not an access decision; marked `# authz-boundary: data invariant`. |
+| 2026-12-22 08:3x | ExUnit | work tree on `41e79637` | — | full `mix test` | 3,818 | 1 | 0 | 0 (1 excluded) | 4.2 | 0 | — | `D72TurnPresenceTest` "the turn GET": earlier tests' reads of "turn 1 of batch N" were still in the table (batch ids come back after a sandbox rollback). The test clears the table first. |
+| 2026-12-22 08:4x | ExUnit | work tree = `f646b11f` | — | full `mix test` | 3,819 | 0 | 0 | 0 (1 excluded) | 4.2 | 0 | — | 3,814 + 5 (`d72_turn_presence_test.exs`). |
+| 2026-12-22 08:4x | vitest | `41e79637` | — | `vitest run` | 769 | 0 | 0 | 0 | 0.1 | 0 | — | 735 + 34: `useLayout` 3, `stages` 20, `Stage` 5, `useLiveRefresh` 6. |
 
 ---
 
@@ -75,3 +94,57 @@ The repair dry run on the local dev DB (lead, 2026-12-22): "Dry run: would chang
 2. The recipe editor's "Slurry lb" figure is unchanged: it's out of D72 scope (decision 22 covers the turn screen, Post Boil and the Brew Log), and it was raised to Matt.
 3. The turn screen's target row follows the yeast already pitched; the planned source comes in Stop 4.
 4. In the bittering sentence, a draft is named "Draft 2", not a version number.
+
+---
+
+## Stop 1: the shell
+
+### What changed
+
+- **A. The split** (`ee2b4472`, a pure move): `TurnPage.tsx`, `TurnReadings.tsx` and `TurnPitch.tsx` → `pages/batches/turn/`
+  (16 files). Not a pure move: `apiError` and `lb` went to `turnText.ts` (the fast-refresh lint wants non-components out
+  of `.tsx`); `App.tsx`'s lazy import and `tests/impact.ts`'s paths follow the new names. D66's turn specs, twice green
+  before the redesign.
+- **B. Layout and header**: `hooks/useLayout.ts` (`PHONE_MAX` 600, `DESKTOP_MIN` 1300, exported); the `?w=1` width
+  readout (`components/WidthReadout.tsx`, mounted once in `main.tsx`; Stop 5 removes it). `TurnHeader.tsx` in three
+  layouts (spec §4.2): desktop (title block, two timer placeholders, status chip over Start / Finish / Edit, ⋮),
+  tablet (one row, 48 px controls), phone (back · title · ⋮, the Brewing line, the two timers side by side, Targets
+  with one-line projections beside the chip over Finish). The step timer shows the time since Start ("SINCE START");
+  NEXT is empty until Stop 3. Hand over and Join on the brewhouse device only (decision 14). "Brewing: … · also here:
+  …". The Check off Brew day? flow is as it was. `TargetsTable.tsx` (replaces `TargetsBar.tsx`): wide (Brand target,
+  Recipe expected, Current turn) and sideways on a phone (rows OG, ABV, IBU, SRM, Into FV); closed, one line of
+  projections; open or closed per person and layout in sessionStorage (L2), open by default on desktop. The API adds
+  the brand's ABV, IBU and SRM targets and the recipe's ABV and SRM to the turn's `targets` (from `Recipes.Calc`, no
+  new math).
+- **C. Stages**: `components/Stage.tsx` (shared; nothing turn-specific; caret, name, summary, chip Done / Now with a
+  green border / Up next) and `stageChip.ts`. `turn/stages.ts` (pure): the order, the Lauter readings (Kettle fill grid
+  last, sideways on a phone), kettle salts in Lauter or Post Boil by timing (L3), Boil with the sugar offer, Post Boil
+  with Flame out, Whirlpool and hop stand, Knockout, and Pitch, Notes, Later (not checkable); summaries; chips; the open
+  rules (in progress → Now; not started → Mash; finished → none) and the person's picks for the session.
+  `turn/TurnLog.tsx`: newest first, time and who, the API's sentences. Lauter's `kettle_temp` reads "Ending kettle
+  temp (°F)".
+- **D. Live refresh and also here**: `hooks/useLiveRefresh.ts`: 12 s while the turn is in progress and the page is
+  visible; the edit guard holds back the background refetch while a field or a dialog has focus, a dialog is open, or a
+  line is Saving / Not saved, and applies the newest data when released; the screen's own writes always apply. `live`
+  is the hook point for Stop 5's Edit. `hooks/useSessionState.ts`. API: `Production.TurnPresence` (a supervised
+  GenServer owning an ETS table; no migration): each turn GET records the reader for 60 s and answers `also_here`
+  (others, name and kind, never the reader, that turn only).
+- **E. Playwright**: `tests/regression/production/d72-shell.spec.ts` (8 tests at 1440 × 900, 1280 × 800 and 360 × 780)
+  and `turn.ts` (`openTurnStages`, `stage`, `stageOrder`). D66's turn specs open the stages where they read the whole
+  turn; 7092's check reads the line rows. `tests/impact.ts`: `turn-screen-shell` and `turn-also-here` (`source: 'D72'`).
+
+### Tests
+
+ExUnit 3,819 (Stop 0: 3,814; +5). vitest 769 (Stop 0: 735; +34). Playwright: the 7 D66/D72 turn specs + `d72-shell`,
+47 passed, twice, at `--workers=4`. `mix compile --warnings-as-errors`, `pnpm typecheck`, `pnpm exec vite build` clean;
+`pnpm lint` 0 errors.
+
+### Commits
+
+- `ee2b4472` refactor: D72 split TurnPage into pages/batches/turn/
+- `199464c2` feat: D72 also here on the turn screen; brand and recipe targets in the turn payload
+- `ef0c9897` feat: D72 useLayout (phone, tablet, desktop by width) and the ?w=1 width readout
+- `51de8ac4` feat: D72 turn screen shell: three headers, targets table, stages, Turn log, live refresh
+- `a0360316` test: D72 Stop 1 shell spec at three sizes; D66 turn specs open the stages; impact couplings
+- `41e79637` fix: D72 impact.ts: restore brew-entry-points' header; useLayout stays SHARED
+- `f646b11f` fix: D72 also here: the reader's kind is a label (authz boundary); the test clears the table first
