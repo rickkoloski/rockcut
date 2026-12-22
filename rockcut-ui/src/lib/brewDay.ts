@@ -142,6 +142,8 @@ export interface TurnScreen {
   check_off: { step_id: number; name: string } | null
   history: TurnEvent[]
   viewer: { id: number; device: boolean }
+  /** D72 Stop 1 (L12): the others who read this turn in the last 60 s (never the reader). */
+  also_here?: { id: number; name: string; kind: 'person' | 'device' }[]
   // Stop 3: readings, the sheet's rows, the targets and the prompts.
   readings: Record<string, TurnReading>
   rows: ReadingRow[]
@@ -331,6 +333,10 @@ export interface TurnTargets {
   volume_measured: boolean
   fg: number | null
   abv: number | null
+  /** D72 Stop 1: the brand's targets (the targets table's Brand target row). */
+  brand?: { abv: number | null; ibu: number | null; srm: number | null }
+  /** D72 Stop 1: the recipe's ABV and SRM, without the lines added on brew day (Recipe expected). */
+  recipe?: { abv: number | null; srm: number | null }
 }
 
 export interface SwapSuggestion {

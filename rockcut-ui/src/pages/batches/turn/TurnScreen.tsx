@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material'
+import useLayout from '../../../hooks/useLayout'
+import useSessionState from '../../../hooks/useSessionState'
+import { countHeld, holdsGuard, useEditGuard, useLiveInterval } from '../../../hooks/useLiveRefresh'
+import Stage from '../../../components/Stage'
 import useAuth from '../../../hooks/useAuth'
 import useTurnHold from '../../../hooks/useTurnHold'
 import useUnsavedWarning from '../../../hooks/useUnsavedWarning'
@@ -9,12 +13,14 @@ import ConfirmDialog from '../../../components/ConfirmDialog'
 import { recordedAs, staffCodeFailure } from '../../../lib/acting'
 import { firstName } from '../../../lib/tasks'
 import { KettleFill, Readings, type ReadingWrite } from './Readings'
-import { TargetsBar } from './TargetsBar'
+import TargetsTable from './TargetsTable'
+import TurnLog from './TurnLog'
+import { buildStages, defaultOpen, openNow, stagesStorageKey, type StageBlock, type StageId } from './stages'
 import { SugarPrompt, SwapPrompt } from './Prompts'
 import BitteringPrompt from './BitteringPrompt'
 import AddLineDialog from './AddLineDialog'
 import { NotesSection, PitchSection } from './TurnPitch'
-import { Empty, SaveLine, Section, type SaveState, type Write } from './common'
+import { SaveLine, type SaveState, type Write } from './common'
 import { apiError } from './turnText'
 import { LineRow, SaltRow } from './TurnLines'
 import TurnHeader from './TurnHeader'
@@ -25,11 +31,9 @@ import ChangeDialog from './ChangeDialog'
 import CorrectDialog from './CorrectDialog'
 import HistoryDialog from './HistoryDialog'
 import {
-  GROUPS,
   PART_WORDS,
   bitteringDraft,
   bitteringNo,
-  boilOrder,
   fetchTurn,
   lineShown,
   newClientId,
@@ -57,6 +61,15 @@ import {
 // the hop swap, the sugar offer and the bittering default; Add line on a
 // recipe-less turn (`TurnReadings.tsx`). Stop 4 (§7): the Pitch section and
 // the turn's notes (`TurnPitch.tsx`).
+//
+// D72 Stop 1 (spec §4, §9): the layout by width (`useLayout`), the header in
+// three layouts with the targets table, the stages (`stages.ts`, `Stage`)
+// with the Turn log, and the live refresh: every 12 s while the turn is in
+// progress and the page is visible, never over a field being typed in, an
+// open dialog, or a Saving / Not saved line (`useEditGuard`).
+
+/** D72 §9: re-read while the turn is in progress (Stop 5 adds Edit on a finished turn). */
+const isLive = (d: TurnScreenData | undefined) => d?.turn.status === 'in_progress'
 
 export default function TurnScreen() {
   const params = useParams()
@@ -68,8 +81,16 @@ export default function TurnScreen() {
   const [aim, setAim] = useState<Aim>('recipe')
   const key = turnKey(batchId, n, aim)
   const holdKey = `${batchId}:${n}`
-  const q = useQuery({ queryKey: key, queryFn: () => fetchTurn(batchId, n, aim), enabled: Number.isInteger(batchId) && Number.isInteger(n), placeholderData: (prev) => prev })
-  const screen = q.data
+  const refetchInterval = useLiveInterval<TurnScreenData>(isLive)
+  const q = useQuery({ queryKey: key, queryFn: () => fetchTurn(batchId, n, aim), enabled: Number.isInteger(batchId) && Number.isInteger(n), placeholderData: (prev) => prev, refetchInterval })
+  const userId = useAuth((s) => s.user?.id ?? 0)
+  const layout = useLayout()
+  const viewer = { id: userId, device: isDevice }
+  // L2: Targets open or closed per person (and layout), and the stages per turn, for the browser session.
+  const [targetsPick, setTargetsPick] = useSessionState<boolean | null>(`rockcut:turn-targets:${isDevice ? 'device' : 'user'}:${userId}:${layout}`, null)
+  const targetsOpen = targetsPick ?? layout === 'desktop'
+  const [stagePicks, setStagePicks] = useSessionState<Partial<Record<StageId, boolean>>>(stagesStorageKey(viewer, batchId, n), {})
+  const [focusHeld, setFocusHeld] = useState(false)
 
   const hold = useTurnHold((s) => s.holds[holdKey] ?? null)
   const holdApi = useTurnHold
@@ -94,6 +115,10 @@ export default function TurnScreen() {
 
   const unsaved = Object.values(saves).some((s) => s.state !== 'saved')
   const unsavedDialog = useUnsavedWarning(unsaved)
+
+  // The edit guard (L11): a focused field or dialog, an open dialog, or a Saving / Not saved line holds a refetch back.
+  const held = countHeld(focusHeld, unsaved, !!asking, starting, autoStart, !!finishing, !!checkOff, !!changing, !!correcting, history, adding, undoing)
+  const screen = useEditGuard(q.data, held, key).data
 
   // The hold's idle clock (decision 16): a tick forgets it once it's idle too long.
   useEffect(() => {
@@ -327,12 +352,8 @@ export default function TurnScreen() {
     }
   }
 
-  const rowsOf = (...sections: ReadingRow['section'][]) => (screen.rows ?? []).filter((r) => sections.includes(r.section))
   const readingsOn = canWrite && (turn.status === 'in_progress' || (turn.status === 'finished' && editing))
-  const readings = (sections: ReadingRow['section'][]) => {
-    const rows = rowsOf(...sections)
-    return rows.length ? <Readings rows={rows} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} /> : null
-  }
+  const readings = (rows: ReadingRow[]) => (rows.length ? <Readings rows={rows} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} /> : null)
 
   const checkLine = (line: TurnLine | TurnSalt, body: Record<string, unknown>) => {
     const clientId = newClientId()
@@ -421,14 +442,9 @@ export default function TurnScreen() {
     await handOver()
   }
 
-  const lines = screen.lines
-  const byGroup = (g: TurnLine['group']) => {
-    const list = lines.filter((l) => l.group === g && !l.skipped)
-    return g === 'boil' ? [...list].sort(boilOrder) : list
-  }
-  const later = lines.filter((l) => l.group === 'later' && !l.skipped)
-  const grist = byGroup('mash')
-  const gristTotal = grist.filter((l) => l.unit === 'lb').reduce((t, l) => t + Number(l.check?.amount ?? l.planned ?? 0), 0)
+  const later = screen.lines.filter((l) => l.group === 'later' && !l.skipped)
+  const gristOf = (b: StageBlock) => b.lines.filter((l) => l.unit === 'lb')
+  const gristTotal = (b: StageBlock) => gristOf(b).reduce((t, l) => t + Number(l.check?.amount ?? l.planned ?? 0), 0)
 
   const lineRow = (line: TurnLine) => (
     <LineRow
@@ -448,15 +464,173 @@ export default function TurnScreen() {
     />
   )
 
+  const saltRow = (salt: TurnSalt) => (
+    <SaltRow
+      key={salt.key}
+      salt={salt}
+      lots={screen.lots[salt.item] ?? []}
+      canCheck={canCheck}
+      save={saves[salt.key]}
+      onCheck={(body) => checkLine(salt, body)}
+      onUncheck={(c) => uncheck(salt.key, c)}
+      onCorrect={(c) => setCorrecting({ name: `${salt.name} (${PART_WORDS[salt.salt_part]})`, unit: salt.unit, check: c, lots: screen.lots[salt.item] ?? [] })}
+    />
+  )
+
+  const phone = layout === 'phone'
+  const stages = buildStages(screen)
+  const open = openNow(defaultOpen(screen, stages), stagePicks)
+  const toggleStage = (id: StageId, isOpen: boolean) => setStagePicks((picks) => ({ ...picks, [id]: isOpen }))
+
+  // D66's section test ids stay on the blocks: Mash's lines are the grist.
+  const BLOCK_IDS: Record<string, string> = { mash: 'grist' }
+  const subheading = (title: string) => (
+    <Typography component="h3" sx={{ fontSize: 13, fontWeight: 700, letterSpacing: '.02em', color: 'success.dark', pt: 1, borderTop: '1px solid', borderColor: 'divider' }}>
+      {title.toUpperCase()}
+    </Typography>
+  )
+
+  const prompts = started && (
+    <>
+      <SwapPrompt
+        swap={screen.swap}
+        aim={aim}
+        onAim={setAim}
+        onSuggest={(lineId, lb) => {
+          setSuggested((m) => ({ ...m, [String(lineId)]: Math.round(lb * 100) / 100 }))
+          setBanner({ severity: 'info', text: `The hop's amount is set to ${num(lb, 2)} lb. Check it off when it goes in.` })
+        }}
+      />
+      {!isDevice && (
+        <BitteringPrompt
+          offer={screen.bittering_default}
+          drafts={screen.bittering_drafts ?? []}
+          onYes={(o) => answerBittering(() => bitteringDraft(batchId, n, o.suggested_lb))}
+          onNo={() => answerBittering(() => bitteringNo(batchId, n))}
+        />
+      )}
+    </>
+  )
+
+  const blockBody = (b: StageBlock) => {
+    const id = BLOCK_IDS[b.key] ?? b.key
+    const grist = b.key === 'mash' ? gristOf(b) : []
+    return (
+      <Box key={b.key} data-testid={`turn-section-${id}`} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+        {b.title && subheading(b.title)}
+        {b.lines.map(lineRow)}
+        {b.salts.map(saltRow)}
+        {grist.length > 0 && (
+          <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }} data-testid={`turn-section-${id}-total`}>
+            Total grist {num(gristTotal(b), 1)} lb
+          </Typography>
+        )}
+        {b.key === 'boil' && prompts}
+        {b.key === 'pitch' && screen.yeast ? (
+          <PitchSection
+            screen={screen}
+            canWrite={readingsOn}
+            saveLine={<SaveLine save={saves.pitch} />}
+            readings={readings(b.readings)}
+            onPitch={pitchNow}
+            onRemove={removePitch}
+            onCorrect={(p, body) => pitchWrite((code) => api(code).correctPitch(p.id, body))}
+            onLink={(p, body) => pitchWrite((code) => api(code).linkSource(p.id, body))}
+          />
+        ) : (
+          readings(b.readings)
+        )}
+        {b.key === 'boil' && started && (
+          <SugarPrompt
+            offer={screen.sugar}
+            canWrite={readingsOn}
+            onAdd={(o) => void addLine({ section: 'sugar', product_id: o.product_id, amount_text: `${o.lb} lb`, use: 'kettle', client_id: newClientId() }, `${o.name} added to the kettle lines. Check it off when it goes in.`)}
+          />
+        )}
+        {b.lines.length === 0 && b.salts.length === 0 && b.readings.length === 0 && !(b.key === 'pitch' && screen.yeast) && (
+          <Typography variant="body2" color="text.secondary">
+            Nothing on this turn.
+          </Typography>
+        )}
+      </Box>
+    )
+  }
+
+  const stageBody = (s: (typeof stages)[number]) => {
+    switch (s.id) {
+      case 'log':
+        return <TurnLog events={s.events} brewDate={turn.brew_date} />
+      case 'notes':
+        return (
+          <Box data-testid="turn-section-notes">
+            <NotesSection screen={screen} canWrite={readingsOn} saveLine={<SaveLine save={saves.notes} />} onSave={saveNotes} onHistory={() => setHistory(true)} />
+          </Box>
+        )
+      case 'later':
+        return (
+          <Box data-testid="turn-section-later">
+            {later.map((l) => (
+              <Box key={l.key} sx={{ py: 0.75, color: 'text.disabled' }} data-testid={`turn-later-${l.key}`}>
+                <Typography variant="body2">
+                  {l.name} · {num(l.planned)} {l.unit}
+                  {l.day != null ? ` · day ${l.day}` : ''}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
+        )
+      default:
+        return (
+          <>
+            {s.blocks.map(blockBody)}
+            {s.fill.length > 0 && (
+              <Box data-testid="turn-section-kettle-fill">
+                {subheading('Kettle fill')}
+                {/* §4.3: a sideways-scrolling grid on a phone; wrapping columns wider. */}
+                <Box
+                  data-testid="turn-kettle-fill-grid"
+                  sx={phone ? { display: 'flex', gap: 1.5, overflowX: 'auto', pb: 1, '& > *': { flex: '0 0 250px' } } : { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', columnGap: 2 }}
+                >
+                  <KettleFill rows={s.fill} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} />
+                </Box>
+              </Box>
+            )}
+          </>
+        )
+    }
+  }
+
   return (
-    <Box sx={{ maxWidth: 1280, mx: 'auto' }} data-testid="turn-page">
+    <Box
+      sx={{ maxWidth: 1280, mx: 'auto' }}
+      data-testid="turn-page"
+      data-layout={layout}
+      // L11: a focused field or dialog holds the live refresh (dialogs are portals; React's focus events still bubble here).
+      onFocusCapture={(e) => setFocusHeld(holdsGuard(e.target))}
+      onBlurCapture={(e) => setFocusHeld(holdsGuard(e.relatedTarget))}
+    >
       {unsavedDialog}
       <TurnHeader
         screen={screen}
+        layout={layout}
         holderName={holderName}
         isDevice={isDevice}
         canWrite={canWrite}
         editing={editing}
+        targets={
+          <TargetsTable
+            targets={screen.targets}
+            recipeLess={turn.recipe_less}
+            open={targetsOpen}
+            onToggle={() => setTargetsPick(!targetsOpen)}
+            form={phone ? 'sideways' : 'wide'}
+            brand={batch.brand}
+            recipe={turn.recipe_label}
+            bare={phone}
+          />
+        }
+        targetsOpen={targetsOpen}
+        onTargets={() => setTargetsPick(!targetsOpen)}
         onBack={() => (isDevice ? navigate(-1) : navigate(`/batches/${batchId}`))}
         onStart={() => setStarting(true)}
         onFinish={() => void askFinish()}
@@ -464,7 +638,7 @@ export default function TurnScreen() {
         onJoin={() => void join()}
         onEdit={() => setEditing((e) => !e)}
         onHistory={() => setHistory(true)}
-        onUndoStart={started && canWrite && !lines.some((l) => l.check) && !screen.salts.some((x) => x.check) ? () => setUndoing(true) : null}
+        onUndoStart={started && canWrite && !screen.lines.some((l) => l.check) && !screen.salts.some((x) => x.check) ? () => setUndoing(true) : null}
       />
       <ConfirmDialog
         open={undoing}
@@ -507,33 +681,6 @@ export default function TurnScreen() {
           Turn {n} hasn&apos;t started. Start it to check lines off.
         </Alert>
       )}
-      <TargetsBar targets={screen.targets} recipeLess={turn.recipe_less} />
-      {started && (
-        <SwapPrompt
-          swap={screen.swap}
-          aim={aim}
-          onAim={setAim}
-          onSuggest={(lineId, lb) => {
-            setSuggested((m) => ({ ...m, [String(lineId)]: Math.round(lb * 100) / 100 }))
-            setBanner({ severity: 'info', text: `The hop's amount is set to ${num(lb, 2)} lb. Check it off when it goes in.` })
-          }}
-        />
-      )}
-      {started && (
-        <SugarPrompt
-          offer={screen.sugar}
-          canWrite={readingsOn}
-          onAdd={(o) => void addLine({ section: 'sugar', product_id: o.product_id, amount_text: `${o.lb} lb`, use: 'kettle', client_id: newClientId() }, `${o.name} added to the kettle lines. Check it off when it goes in.`)}
-        />
-      )}
-      {started && !isDevice && (
-        <BitteringPrompt
-          offer={screen.bittering_default}
-          drafts={screen.bittering_drafts ?? []}
-          onYes={(o) => answerBittering(() => bitteringDraft(batchId, n, o.suggested_lb))}
-          onNo={() => answerBittering(() => bitteringNo(batchId, n))}
-        />
-      )}
       {turn.recipe_less && started && canWrite && turn.status === 'in_progress' && (
         <Box sx={{ mb: 2 }}>
           <Button variant="outlined" onClick={() => setAdding(true)} data-testid="turn-add-line">
@@ -541,83 +688,22 @@ export default function TurnScreen() {
           </Button>
         </Box>
       )}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2, alignItems: 'start' }}>
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {screen.salts.length > 0 && (
-            <Section title="Salts" testId="turn-section-salts">
-              {screen.salts.map((salt) => (
-                <SaltRow
-                  key={salt.key}
-                  salt={salt}
-                  lots={screen.lots[salt.item] ?? []}
-                  canCheck={canCheck}
-                  save={saves[salt.key]}
-                  onCheck={(body) => checkLine(salt, body)}
-                  onUncheck={(c) => uncheck(salt.key, c)}
-                  onCorrect={(c) => setCorrecting({ name: `${salt.name} (${PART_WORDS[salt.salt_part]})`, unit: salt.unit, check: c, lots: screen.lots[salt.item] ?? [] })}
-                />
-              ))}
-            </Section>
-          )}
-          <Section title="Grist" testId="turn-section-grist" footer={grist.length > 0 ? `Total grist ${num(gristTotal, 1)} lb` : null}>
-            {grist.length ? grist.map(lineRow) : <Empty />}
-          </Section>
-          <Section title="Mash and lauter" testId="turn-section-mash">
-            {readings(['mash']) ?? <Empty />}
-          </Section>
-          {rowsOf('kettle_fill').length > 0 && (
-            <Section title="Kettle fill readings" testId="turn-section-kettle-fill">
-              <KettleFill rows={rowsOf('kettle_fill')} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} />
-            </Section>
-          )}
-        </Box>
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {GROUPS.filter((g) => g.key !== 'mash').map((g) => {
-            const list = byGroup(g.key)
-            const rows = readings([g.key as ReadingRow['section']])
-            if (g.key !== 'boil' && list.length === 0 && !rows) return null
-            return (
-              <Section key={g.key} title={g.title} testId={`turn-section-${g.key}`}>
-                {list.length ? list.map(lineRow) : rows ? null : <Empty />}
-                {rows}
-              </Section>
-            )
-          })}
-          <Section title="Knockout" testId="turn-section-knockout">
-            {readings(['knockout']) ?? <Empty />}
-          </Section>
-          <Section title="Pitch" testId="turn-section-pitch">
-            {screen.yeast ? (
-              <PitchSection
-                screen={screen}
-                canWrite={readingsOn}
-                saveLine={<SaveLine save={saves.pitch} />}
-                readings={readings(['pitch'])}
-                onPitch={pitchNow}
-                onRemove={removePitch}
-                onCorrect={(p, body) => pitchWrite((code) => api(code).correctPitch(p.id, body))}
-                onLink={(p, body) => pitchWrite((code) => api(code).linkSource(p.id, body))}
-              />
-            ) : (
-              (readings(['pitch']) ?? <Empty />)
-            )}
-          </Section>
-          <Section title="Notes" testId="turn-section-notes">
-            <NotesSection screen={screen} canWrite={readingsOn} saveLine={<SaveLine save={saves.notes} />} onSave={saveNotes} onHistory={() => setHistory(true)} />
-          </Section>
-          {later.length > 0 && (
-            <Section title="Later (D69)" testId="turn-section-later" muted>
-              {later.map((l) => (
-                <Box key={l.key} sx={{ py: 0.75, color: 'text.disabled' }} data-testid={`turn-later-${l.key}`}>
-                  <Typography variant="body2">
-                    {l.name} · {num(l.planned)} {l.unit}
-                    {l.day != null ? ` · day ${l.day}` : ''}
-                  </Typography>
-                </Box>
-              ))}
-            </Section>
-          )}
-        </Box>
+      <Box component="main" sx={{ display: 'flex', flexDirection: 'column', gap: phone ? 1 : 1.25 }} data-testid="turn-stages">
+        {stages.map((s) => (
+          <Stage
+            key={s.id}
+            name={s.name}
+            summary={s.summary}
+            chip={s.chip}
+            open={open.has(s.id)}
+            onToggle={(isOpen) => toggleStage(s.id, isOpen)}
+            stacked={phone}
+            muted={s.id === 'later'}
+            testId={`turn-stage-${s.id}`}
+          >
+            {stageBody(s)}
+          </Stage>
+        ))}
       </Box>
 
       <CodeDialog asking={asking} onCancel={() => { asking?.resolve(null); setAsking(null) }} onSubmit={(code) => asking?.resolve(code)} />

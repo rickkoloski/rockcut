@@ -1,17 +1,38 @@
-import { useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Box, Button, Chip, Dialog, DialogContent, IconButton, Link, Paper, Typography } from '@mui/material'
+import { Box, Button, ButtonBase, Chip, Dialog, DialogContent, IconButton, Link, Paper, Typography } from '@mui/material'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
+import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import { dayText } from '../../../lib/batchPage'
 import type { TurnScreen } from '../../../lib/brewDay'
+import type { Layout } from '../../../hooks/useLayout'
+import { projectionsText } from './targetsText'
 
-export default function TurnHeader(props: {
+// D72 Stop 1 (spec §4.2, decisions 6–9, 16–17): the turn screen's sticky
+// header in three layouts, picked by width (`useLayout`):
+// - desktop: title block, the two timers, Hand over (device only), the
+//   status chip over the primary button, ⋮; the Targets row under it;
+// - tablet: one row of the same at 48 px touch size; Targets under it;
+// - phone: back · title · ⋮; the "Brewing: …" line; the two timers side by
+//   side; a Targets button with one line of projections beside the chip over
+//   the primary button; the sideways table under it when open.
+// The timers are placeholders until Stop 3: the step box shows the time
+// since the turn started, NEXT is empty. Everything D66's header did (Start,
+// Undo start, Finish, Hand over, Join, Edit, History, the turn links, No brew
+// record) works in all three.
+
+export interface TurnHeaderProps {
   screen: TurnScreen
+  layout: Layout
   holderName: string | null
   isDevice: boolean
   canWrite: boolean
   editing: boolean
+  /** The Targets row (desktop, tablet) or the sideways table (phone), from TargetsTable. */
+  targets: ReactNode
+  targetsOpen: boolean
+  onTargets: () => void
   onBack: () => void
   onStart: () => void
   onFinish: () => void
@@ -20,117 +41,290 @@ export default function TurnHeader(props: {
   onEdit: () => void
   onHistory: () => void
   onUndoStart: (() => void) | null
-}) {
-  const { screen, holderName, isDevice, canWrite, editing } = props
-  const { batch, turn } = screen
+}
+
+/** One line, ending in "…" when it doesn't fit (the header stays one row on the tablet, short on a phone). */
+const CLIP = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 } as const
+
+const STATUS_TEXT = { not_started: 'Not started', in_progress: 'Brewing', finished: 'Finished' } as const
+
+/** "1:07" since the turn started; ticks every 15 s. */
+function useElapsed(startedAt: string | null, running: boolean): string | null {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!running) return
+    const t = setInterval(() => setNow(Date.now()), 15_000)
+    return () => clearInterval(t)
+  }, [running])
+  if (!running || !startedAt) return null
+  const mins = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 60_000))
+  return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`
+}
+
+/** Stop 3 fills these: the step timer (with its bell) and NEXT. Same size, black. */
+function TimerBox({ label, value, sub, phone, narrow, testId }: { label: string; value: string | null; sub?: string | null; phone: boolean; narrow?: boolean; testId: string }) {
+  return (
+    <Box
+      data-testid={testId}
+      sx={{
+        bgcolor: '#172014',
+        color: '#FFFFFF',
+        borderRadius: 2,
+        px: phone ? 1 : 1.75,
+        py: 0.75,
+        minWidth: phone ? 0 : narrow ? 170 : 200,
+        minHeight: phone ? 64 : 52,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Typography component="span" sx={{ fontSize: phone ? 10 : 11, letterSpacing: '.04em', color: '#C8D2C0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+        {label}
+      </Typography>
+      <Typography component="span" sx={{ fontSize: phone ? 17 : 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#DDB75A', minHeight: '1.2em' }} data-testid={`${testId}-value`}>
+        {value ?? ''}
+      </Typography>
+      {phone && (
+        <Typography component="span" sx={{ fontSize: 11, color: '#C8D2C0', minHeight: '1.2em' }}>
+          {sub ?? ''}
+        </Typography>
+      )}
+    </Box>
+  )
+}
+
+function TurnMenu({ screen, onHistory, onUndoStart, size }: { screen: TurnScreen; onHistory: () => void; onUndoStart: (() => void) | null; size: number }) {
   const [menu, setMenu] = useState(false)
-  const statusText = { not_started: 'Not started', in_progress: 'Brewing', finished: 'Finished' }[turn.status]
-  const brewer = turn.holder?.name ?? null
+  const { batch, turn } = screen
   const turnsLinks = turn.of && turn.of > 1 ? Array.from({ length: turn.of }, (_, i) => i + 1) : []
   return (
-    <Paper sx={{ p: 2, mb: 2 }} data-testid="turn-header">
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-        <IconButton size="small" aria-label="Back to the batch" onClick={props.onBack} data-testid="turn-back">
-          <ArrowBackIcon fontSize="small" />
-        </IconButton>
-        <Typography variant="h5" sx={{ mr: 1 }} data-testid="turn-title">
-          {/* §5.1 (at the gate): the batch number opens the batch page (people and the device). */}
-          <Link component={RouterLink} to={`/batches/${batch.id}`} underline="hover" color="inherit" data-testid="turn-batch-link">
-            {batch.label}
-          </Link>{' '}
-          · Turn {turn.number}
-          {turn.of ? ` of ${turn.of}` : ''}
-        </Typography>
-        <Chip size="small" label={statusText} color={turn.status === 'in_progress' ? 'warning' : turn.status === 'finished' ? 'success' : 'default'} data-testid="turn-status" />
-        {batch.packaged && <Chip size="small" variant="outlined" label="Packaged" />}
-        <Box sx={{ ml: 'auto', display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          {canWrite && turn.status === 'not_started' && (
-            <Button variant="contained" onClick={props.onStart} data-testid="turn-start">
-              Start turn {turn.number}
+    <>
+      <IconButton aria-label="Turn menu" onClick={() => setMenu(true)} data-testid="turn-menu" sx={{ width: size, height: size }}>
+        <MoreVertIcon fontSize="small" />
+      </IconButton>
+      {menu && (
+        <Dialog open onClose={() => setMenu(false)} maxWidth="xs" fullWidth>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <Button
+              onClick={() => {
+                setMenu(false)
+                onHistory()
+              }}
+              data-testid="turn-history-open"
+            >
+              History
             </Button>
-          )}
-          {canWrite && turn.status === 'in_progress' && isDevice && !holderName && (
-            <Button variant="contained" onClick={props.onJoin} data-testid="turn-join">
-              Join
-            </Button>
-          )}
-          {canWrite && turn.status === 'in_progress' && (
-            <Button variant="outlined" onClick={props.onHandOver} data-testid="turn-hand-over">
-              Hand over
-            </Button>
-          )}
-          {canWrite && turn.status === 'in_progress' && (
-            <Button variant="contained" onClick={props.onFinish} data-testid="turn-finish">
-              Finish turn
-            </Button>
-          )}
-          {canWrite && turn.status === 'finished' && (
-            <Button variant={editing ? 'contained' : 'outlined'} onClick={props.onEdit} data-testid="turn-edit">
-              {editing ? 'Done editing' : 'Edit'}
-            </Button>
-          )}
-          <IconButton size="small" aria-label="Turn menu" onClick={() => setMenu(true)} data-testid="turn-menu">
-            <MoreVertIcon fontSize="small" />
-          </IconButton>
-          {menu && (
-            <Dialog open onClose={() => setMenu(false)} maxWidth="xs" fullWidth>
-              <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                <Button
-                  onClick={() => {
-                    setMenu(false)
-                    props.onHistory()
-                  }}
-                  data-testid="turn-history-open"
-                >
-                  History
-                </Button>
-                {props.onUndoStart && (
-                  <Button
-                    color="error"
-                    onClick={() => {
-                      setMenu(false)
-                      props.onUndoStart?.()
-                    }}
-                    data-testid="turn-undo-start"
-                  >
-                    Undo start
-                  </Button>
-                )}
-                {turnsLinks.map((t) => (
-                  <Button key={t} component={RouterLink} to={`/batches/${batch.id}/turns/${t}`} disabled={t === turn.number} onClick={() => setMenu(false)} data-testid={`turn-go-${t}`}>
-                    Turn {t}
-                  </Button>
-                ))}
-              </DialogContent>
-            </Dialog>
-          )}
-        </Box>
-      </Box>
-      <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mt: 1 }}>
-        <Typography variant="body2" data-testid="turn-recipe">
+            {onUndoStart && (
+              <Button
+                color="error"
+                onClick={() => {
+                  setMenu(false)
+                  onUndoStart()
+                }}
+                data-testid="turn-undo-start"
+              >
+                Undo start
+              </Button>
+            )}
+            {turnsLinks.map((t) => (
+              <Button key={t} component={RouterLink} to={`/batches/${batch.id}/turns/${t}`} disabled={t === turn.number} onClick={() => setMenu(false)} data-testid={`turn-go-${t}`}>
+                Turn {t}
+              </Button>
+            ))}
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  )
+}
+
+export default function TurnHeader(props: TurnHeaderProps) {
+  const { screen, layout, holderName, isDevice, canWrite, editing } = props
+  const { batch, turn } = screen
+  const phone = layout === 'phone'
+  const tablet = layout === 'tablet'
+  // Decision 8: 32 px on desktop; 48 px touch size on the tablet; 44 px on a phone.
+  const size = tablet ? 48 : phone ? 44 : 32
+  const btn = { minHeight: size, height: size, px: phone ? 1.25 : 1.5, fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' as const }
+  const running = turn.status === 'in_progress'
+  const finished = turn.status === 'finished'
+  const elapsed = useElapsed(turn.started_at, running)
+  const others = screen.also_here ?? []
+
+  const back = (
+    <IconButton aria-label="Back to the batch" onClick={props.onBack} data-testid="turn-back" sx={{ width: phone ? 44 : 40, height: phone ? 44 : 40, flexShrink: 0 }}>
+      <ArrowBackIcon fontSize="small" />
+    </IconButton>
+  )
+
+  const title = (
+    <Typography
+      variant="h5"
+      sx={{ fontSize: phone ? 17 : tablet ? 20 : 22, fontWeight: 700, ...CLIP }}
+      data-testid="turn-title"
+    >
+      {/* §5.1 (at the gate): the batch number opens the batch page (people and the device). */}
+      <Link component={RouterLink} to={`/batches/${batch.id}`} underline="hover" data-testid="turn-batch-link">
+        {batch.label}
+      </Link>{' '}
+      · Turn {turn.number}
+      {turn.of ? ` of ${turn.of}` : ''}
+    </Typography>
+  )
+
+  const recipeLine = (
+    <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', color: 'text.secondary', fontSize: phone ? 12 : 13, minWidth: 0 }}>
+      <Typography component="span" variant="inherit" sx={{ ...CLIP, flex: '0 1 auto' }}>
+        <span data-testid="turn-recipe">
           {batch.brand ? `${batch.brand} · ` : ''}
           {turn.recipe_label ?? 'No recipe'}
           {turn.own_recipe ? ' · Own recipe' : ''}
-        </Typography>
-        {turn.brew_date && (
-          <Typography variant="body2" data-testid="turn-brew-date">
-            Brewed {dayText(turn.brew_date)}
+        </span>
+        {turn.brew_date && <span data-testid="turn-brew-date"> · Brewed {dayText(turn.brew_date)}</span>}
+      </Typography>
+      {batch.packaged && <Chip size="small" variant="outlined" label="Packaged" sx={{ flexShrink: 0 }} />}
+      {batch.no_brew_record && <Chip size="small" variant="outlined" color="warning" label="No brew record" data-testid="turn-no-brew-record" sx={{ flexShrink: 0 }} />}
+    </Box>
+  )
+
+  // Decision 6: "Brewing: Ana · also here: Ben (phone)". `turn-brewer` keeps D66's exact text.
+  const brewerLine =
+    running || others.length > 0 || (finished && turn.finished_by) ? (
+      <Box sx={{ ...CLIP, fontSize: phone ? 12 : 13, color: 'text.secondary', px: phone ? 0.5 : 0 }} data-testid="turn-people">
+        {running && (
+          <Typography component="span" variant="inherit" sx={{ fontWeight: 600, color: 'text.primary' }} data-testid="turn-brewer">
+            Brewing: {(isDevice ? holderName : null) ?? turn.holder?.name ?? '—'}
           </Typography>
         )}
-        {turn.status === 'in_progress' && (
-          <Typography variant="body2" sx={{ fontWeight: 600 }} data-testid="turn-brewer">
-            Brewing: {(isDevice ? holderName : null) ?? brewer ?? '—'}
-          </Typography>
-        )}
-        {turn.status === 'finished' && turn.finished_by && (
-          <Typography variant="body2" color="text.secondary" data-testid="turn-finished-by">
+        {finished && turn.finished_by && (
+          <Typography component="span" variant="inherit" data-testid="turn-finished-by">
             Finished by {turn.finished_by.name}
           </Typography>
         )}
-        {batch.no_brew_record && (
-          <Chip size="small" variant="outlined" color="warning" label="No brew record" data-testid="turn-no-brew-record" />
+        {others.length > 0 && (
+          <Typography component="span" variant="inherit" data-testid="turn-also-here">
+            {running || (finished && turn.finished_by) ? ' · ' : ''}also here:{' '}
+            {others.map((o, i) => (
+              <span key={`${o.kind}:${o.id}`}>
+                {i > 0 ? ', ' : ''}
+                <b>{o.name}</b>
+                {o.kind === 'device' ? ' (device)' : ''}
+              </span>
+            ))}
+          </Typography>
         )}
       </Box>
+    ) : null
+
+  const timers = finished ? null : (
+    <Box sx={phone ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 0.75 } : { display: 'flex', gap: 1.25 }} data-testid="turn-timers">
+      <TimerBox label={elapsed ? 'SINCE START' : 'STEP'} value={elapsed} sub={null} phone={phone} narrow={tablet} testId="turn-timer-step" />
+      <TimerBox label="NEXT" value={null} phone={phone} narrow={tablet} testId="turn-timer-next" />
+    </Box>
+  )
+
+  const primary =
+    canWrite && turn.status === 'not_started' ? (
+      <Button variant="contained" onClick={props.onStart} data-testid="turn-start" sx={btn}>
+        Start turn {turn.number}
+      </Button>
+    ) : canWrite && running ? (
+      <Button variant="contained" onClick={props.onFinish} data-testid="turn-finish" sx={btn}>
+        Finish turn
+      </Button>
+    ) : canWrite && finished ? (
+      <Button variant={editing ? 'contained' : 'outlined'} onClick={props.onEdit} data-testid="turn-edit" sx={btn}>
+        {editing ? 'Done editing' : 'Edit'}
+      </Button>
+    ) : null
+
+  // Decision 8: the status chip sits directly above the primary button.
+  const chipOverPrimary = (
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5 }}>
+      <Chip size="small" label={STATUS_TEXT[turn.status]} color={running ? 'warning' : finished ? 'success' : 'default'} data-testid="turn-status" sx={{ fontWeight: 600 }} />
+      {primary}
+    </Box>
+  )
+
+  // Decision 14: Hand over and Join are the brewhouse device's.
+  const deviceButtons =
+    canWrite && running && isDevice ? (
+      <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'flex-end', alignSelf: 'flex-end' }}>
+        {!holderName && (
+          <Button variant="contained" onClick={props.onJoin} data-testid="turn-join" sx={btn}>
+            Join
+          </Button>
+        )}
+        <Button variant="outlined" onClick={props.onHandOver} data-testid="turn-hand-over" sx={btn}>
+          Hand over
+        </Button>
+      </Box>
+    ) : null
+
+  const menu = <TurnMenu screen={screen} onHistory={props.onHistory} onUndoStart={props.onUndoStart} size={size} />
+
+  if (phone) {
+    const t = screen.targets
+    return (
+      <Paper square elevation={2} sx={{ position: 'sticky', top: 0, zIndex: 3, mb: 1.5, px: 1, pt: 0.5, pb: 1, display: 'flex', flexDirection: 'column', gap: 0.75 }} data-testid="turn-header" data-layout="phone">
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0 }}>
+          {back}
+          <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+            {title}
+            {recipeLine}
+          </Box>
+          {menu}
+        </Box>
+        {brewerLine}
+        {timers}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          {t ? (
+            <ButtonBase
+              onClick={props.onTargets}
+              aria-expanded={props.targetsOpen}
+              data-testid="turn-targets-toggle"
+              sx={{ flex: 1, minWidth: 0, minHeight: 44, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'action.hover', justifyContent: 'flex-start', gap: 0.75, px: 1, py: 0.5, textAlign: 'left' }}
+            >
+              <ChevronRightIcon aria-hidden fontSize="small" sx={{ color: 'text.secondary', transform: props.targetsOpen ? 'rotate(90deg)' : 'none' }} />
+              <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                <Typography component="span" sx={{ fontSize: 12, fontWeight: 700 }}>
+                  Targets
+                </Typography>
+                <Typography component="span" sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.3 }} data-testid="turn-targets-line">
+                  {projectionsText(t, true)}
+                </Typography>
+              </Box>
+            </ButtonBase>
+          ) : (
+            <Box sx={{ flex: 1 }} />
+          )}
+          {deviceButtons}
+          {chipOverPrimary}
+        </Box>
+        {t ? props.targets : <Box sx={{ mt: 0.5 }}>{props.targets}</Box>}
+      </Paper>
+    )
+  }
+
+  return (
+    <Paper square elevation={2} sx={{ position: 'sticky', top: 0, zIndex: 3, mb: 2 }} data-testid="turn-header" data-layout={layout}>
+      <Box sx={{ px: tablet ? 1.5 : 3, py: tablet ? 1 : 1.75, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: tablet ? 1.25 : 1.75 }}>
+        {back}
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: '1 1 240px' }}>
+          {title}
+          {recipeLine}
+          {brewerLine}
+        </Box>
+        <Box sx={{ ml: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25 }}>
+          {timers}
+          {deviceButtons}
+          {chipOverPrimary}
+          {menu}
+        </Box>
+      </Box>
+      <Box sx={{ borderTop: '1px solid', borderColor: 'divider', px: tablet ? 1.5 : 3, py: 0.75 }}>{props.targets}</Box>
     </Paper>
   )
 }
