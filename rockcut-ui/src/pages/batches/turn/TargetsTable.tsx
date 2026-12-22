@@ -162,6 +162,7 @@ export default function TargetsTable({
   brand,
   recipe,
   bare = false,
+  pitch = null,
 }: {
   targets: TurnTargets | null
   recipeLess: boolean
@@ -172,6 +173,8 @@ export default function TargetsTable({
   recipe: string | null
   /** The phone header's own Targets button already shows the caret and the line: only the table. */
   bare?: boolean
+  /** D72 Stop 4 (§7.2): the one pitch weight ("To pitch: 36.5 lb from YB2"), under the table. */
+  pitch?: string | null
 }) {
   if (!targets) {
     return (
@@ -180,7 +183,16 @@ export default function TargetsTable({
       </Paper>
     )
   }
-  const table = form === 'wide' ? <Wide t={targets} brand={brand} recipe={recipe} /> : <Sideways t={targets} />
+  const table = (
+    <>
+      {form === 'wide' ? <Wide t={targets} brand={brand} recipe={recipe} /> : <Sideways t={targets} />}
+      {pitch && (
+        <Typography variant="body2" sx={{ mt: 0.5, px: form === 'wide' ? 2 : 0.75, fontSize: form === 'wide' ? undefined : 12, overflowWrap: 'anywhere' }} data-testid="turn-targets-pitch">
+          {pitch}
+        </Typography>
+      )}
+    </>
+  )
   if (bare) return open ? <Box data-testid="turn-targets">{table}</Box> : null
   return (
     <Box data-testid="turn-targets" data-open={open ? 'true' : 'false'}>

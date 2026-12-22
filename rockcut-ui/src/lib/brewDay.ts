@@ -149,6 +149,8 @@ export interface TurnScreen {
   salts: TurnSalt[]
   lots: Record<string, ItemLot[]>
   check_off: { step_id: number; name: string } | null
+  /** D72 Stop 4 (§10, L15): the day's Brew day step; `day_finished`: every turn of that day is finished. */
+  brew_day_step?: { id: number; name: string; checked: boolean; day_finished: boolean } | null
   history: TurnEvent[]
   viewer: { id: number; device: boolean }
   /** D72 Stop 1 (L12): the others who read this turn in the last 60 s (never the reader). */
@@ -205,6 +207,10 @@ export interface TurnPitch {
   pitched_on: string
   by: Person | null
   device: string | null
+  /** D72 Stop 4 (decision 36): who linked the source, when someone other than the pitcher did. */
+  linked_by?: Person | null
+  linked_device?: string | null
+  linked_at?: string | null
   note: string | null
   lock_version: number
 }
@@ -251,6 +257,49 @@ export interface TurnYeast {
   pitches: TurnPitch[]
   /** D72 7093: the weight (or count) to pitch, as the target row and the Brew Log say it. */
   planned?: PlannedPitch
+  /** D72 Stop 4 (§7.1): the batch's planned source and its §7.2 sentence. */
+  planned_source?: PlannedSource
+  /** D72 Stop 4 (§7.2, D66 L10): "Pitched 24.5 lb from YB2 · 12.5 lb more needed"; null before any pitch. */
+  pitched_text?: string | null
+}
+
+/**
+ * D72 Stop 4 (§7.1): a batch's planned pitch source and what it gives
+ * (§7.2): `key` "brink:3" / "lot:7" (null: none planned); `empty`: a dumped
+ * brink or a used-up lot, still named; `detail`: "36.5 lb from YB2 · 1,410
+ * M/mL counted 12/12", "Count needed: …", "Selection needed: …".
+ */
+export type PlannedSource = PlannedPitch & {
+  kind: 'brink' | 'lot' | null
+  id: number | null
+  name: string | null
+  key: string | null
+  empty: boolean
+  detail: string
+}
+
+/** The one picker's options (L9): the recipe's strain first, the rest under "Other strains…". */
+export interface PitchSourceOption {
+  key: string
+  kind: 'brink' | 'lot'
+  id: number
+  label: string
+  strains: (string | null)[]
+}
+
+export interface PitchSources {
+  planned: PlannedSource
+  options: { strain_id: number | null; strain: string | null; matching: PitchSourceOption[]; others: PitchSourceOption[] }
+}
+
+/** The picker's query key (`GET /api/production/batches/:id/pitch_sources`). */
+export const pitchSourcesKey = (batchId: number) => ['pitch_sources', batchId] as const
+export const getPitchSources = async (batchId: number) => (await api.get<{ data: PitchSources }>(`/api/production/batches/${batchId}/pitch_sources`)).data.data
+
+/** "Planned source: YB2", "Planned source: none", "YB2 is empty". */
+export function plannedSourceText(p: Pick<PlannedSource, 'name' | 'empty'> | null | undefined): string {
+  if (!p?.name) return 'Planned source: none'
+  return p.empty ? `${p.name} is empty` : `Planned source: ${p.name}`
 }
 
 /**
@@ -442,6 +491,9 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   addLine: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/lines`, send(body)),
   removeLine: (batchId: number, n: number, lineId: number) => api.delete<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, { data: send({}) }),
   /** D72 Stop 4: a water salt added on brew day, taken back while unchecked. */
+  /** D72 Stop 4 (§7.1): the planned pitch source from the turn screen ("brink:3", "lot:7", "" for none). */
+  plannedSource: (batchId: number, n: number, key: string, lockVersion: number) =>
+    api.put<Answer>(`${turnPath(batchId, n)}/planned_pitch_source`, send({ planned_pitch_source: key, lock_version: lockVersion })),
   removeSalt: (batchId: number, n: number, saltId: number) => api.delete<Answer>(`${turnPath(batchId, n)}/salts/${saltId}`, { data: send({}) }),
   /** Stop 4 (§7.1): a pitch from a brink, a lot, or no record (Yeast source needed). */
   pitch: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/pitches`, send(body)),

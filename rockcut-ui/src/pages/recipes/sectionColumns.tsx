@@ -301,7 +301,11 @@ export function sectionColumns(c: SectionCtx): GridColumn<Line>[] {
         // settings' default, greyed); the product's fermentation range,
         // else the recipe's fermentation temp, greyed.
         textColumn(c, 'pitch_rate', 'M cells/mL/°P', '120px', 'right', () => (c.calc.yeast.pitch_rate == null ? undefined : `${fmtPlain(c.calc.yeast.pitch_rate)} · settings`)),
-        stat(c, 'slurry', 'Slurry lb', '90px', () => fmtOne(c.calc.yeast.slurry_lb)),
+        // D72 Stop 4 (C9, §7.2): an estimate from the settings' cell count; the turn's pitch weight comes from the planned source's count.
+        {
+          ...stat(c, 'slurry', 'Est. slurry lb', '100px', () => fmtOne(c.calc.yeast.slurry_lb)),
+          headerTip: `At ${fmtPlain(c.calc.yeast.slurry_billion_cells_per_ml ?? 1)} billion cells/mL (Brewery settings)`,
+        },
         {
           key: 'ferm',
           header: 'Ferm temp',

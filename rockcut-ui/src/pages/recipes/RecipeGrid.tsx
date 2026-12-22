@@ -17,6 +17,8 @@ import { HeaderCell } from './cells'
 export interface GridColumn<R> {
   key: string
   header: string
+  /** D72 Stop 4 (C9): a tooltip on the header. */
+  headerTip?: string
   /** A CSS grid track ("minmax(180px, 2fr)", "90px"). */
   width: string
   align?: 'left' | 'right' | 'center'
@@ -72,7 +74,13 @@ export default function RecipeGrid<R extends { id: number }>({ testId, rows, col
       {!readOnly && <span />}
       {columns.map((c) => (
         <HeaderCell key={c.key} align={c.align}>
-          {c.header}
+          {c.headerTip ? (
+            <Tooltip title={c.headerTip}>
+              <span data-testid={`${testId}-header-${c.key}`}>{c.header}</span>
+            </Tooltip>
+          ) : (
+            c.header
+          )}
         </HeaderCell>
       ))}
       {!readOnly && <span />}

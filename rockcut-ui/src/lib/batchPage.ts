@@ -3,7 +3,7 @@
 // its sections share. Everything is computed on the API; these only word it.
 
 import api from './api'
-import { eventText } from './brewDay'
+import { eventText, type PlannedSource } from './brewDay'
 import { platoText, sgText } from './gravity'
 import { withCode } from './acting'
 import type { Batch } from './types'
@@ -105,6 +105,10 @@ export interface BatchPage {
     source_needed: boolean
     packaged: boolean
     part: boolean
+    /** D72 Stop 4 (§10, L15): Brew day steps whose turns are all finished, not checked off. */
+    brew_day_unchecked?: { step_id: number; name: string }[]
+    /** D72 Stop 4 (§7.1): the Yeast section's planned source (null on a split's part). */
+    planned_pitch_source?: PlannedSource | null
   }
   summary: PageSummary
   recipe: BatchRecipeBody & { lines: PageLine[] }
@@ -120,6 +124,10 @@ export interface BatchPage {
     pick_turn_recipe: boolean
     add_note: boolean
     brew: boolean
+    /** D72 Stop 4 (§11): set the planned pitch source here (people). */
+    planned_source?: boolean
+    /** D72 Stop 4 (L15): check off a Brew day step from the page. */
+    check_off?: boolean
     device: boolean
   }
 }

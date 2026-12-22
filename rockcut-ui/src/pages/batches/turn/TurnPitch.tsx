@@ -24,6 +24,7 @@ import { readLb } from '../../../lib/yeast'
 import { linkRecordsText, num, pitchBrinkText, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../../lib/brewDay'
 import type { YeastBrink } from '../../../lib/types'
 import AddYeastDialog, { type AddYeastLot, type AddYeastStrain } from '../../ingredients/AddYeastDialog'
+import PlannedSourcePicker, { PlannedSourceLine } from '../../../components/PlannedSourcePicker'
 
 // D66 Stop 4 (spec §7.1, decisions 22, 23; L10): the turn's Pitch section.
 // The strain comes preselected from the recipe's yeast line; the source is a
@@ -60,6 +61,8 @@ export function PitchSection(props: {
   onRemove: (p: TurnPitch) => Promise<void>
   onCorrect: (p: TurnPitch, body: Record<string, unknown>) => Promise<string | null>
   onLink: (p: TurnPitch, body: Record<string, unknown>) => Promise<string | null>
+  /** D72 Stop 4 (§7.1): change the planned source from the Post Boil pitch line; null: no link. */
+  onPlannedSource?: ((key: string) => Promise<string | null>) | null
 }) {
   const { screen, canWrite } = props
   const yeast = screen.yeast
@@ -67,8 +70,13 @@ export function PitchSection(props: {
   // The recipe's strain until one is picked.
   const [strainPick, setStrainId] = useState<number | '' | null>(null)
   const strainId: number | '' = strainPick ?? yeast?.strain_id ?? ''
-  const [source, setSource] = useState<Source | null>(null)
-  const [amount, setAmount] = useState('')
+  // D72 Stop 4 (§7.2): the form opens with the planned source chosen and its weight or count filled in.
+  const prefill = plannedPrefill(yeast, strainId)
+  const [sourcePick, setSource] = useState<Source | null | undefined>(undefined)
+  const source: Source | null = sourcePick === undefined ? (prefill?.source ?? null) : sourcePick
+  const [amountTyped, setAmount] = useState<string | undefined>(undefined)
+  const amount = amountTyped ?? (sourcePick === undefined ? (prefill?.amount ?? '') : '')
+  const [pickingPlanned, setPickingPlanned] = useState(false)
   const [note, setNote] = useState('')
   const [removing, setRemoving] = useState<TurnPitch | null>(null)
   const [correcting, setCorrecting] = useState<TurnPitch | null>(null)
@@ -88,6 +96,7 @@ export function PitchSection(props: {
   const choose = (k: string) => {
     const s = parseSource(k)
     setSource(s)
+    setAmount(undefined)
     setError(null)
     if (s?.kind === 'brink') {
       const b = brinks.find((x) => x.id === s.id)
@@ -114,7 +123,7 @@ export function PitchSection(props: {
           : { ...base, source: 'none', product_id: strainId, lb: lb.lb }
     props.onPitch(body)
     setSource(null)
-    setAmount('')
+    setAmount(undefined)
     setNote('')
   }
 
@@ -125,9 +134,15 @@ export function PitchSection(props: {
           {other ? `Turn ${p.turn}: ` : ''}
           {pitchText(p)}
         </Typography>
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="caption" color="text.secondary" component="div">
           {[shortDate(p.pitched_on), p.by?.name, p.device ? `on ${p.device}` : null, p.note].filter(Boolean).join(' · ')}
         </Typography>
+        {/* D72 Stop 4 (decision 36): someone else linked the source. */}
+        {p.linked_by && (
+          <Typography variant="caption" color="text.secondary" component="div" data-testid={`turn-pitch-linked-by-${p.id}`}>
+            {linkedByText(p)}
+          </Typography>
+        )}
       </Box>
       {p.source_needed && <Chip size="small" color="warning" label="Yeast source needed" data-testid={`turn-pitch-needed-${p.id}`} />}
       {canWrite && !other && (
@@ -149,12 +164,30 @@ export function PitchSection(props: {
   )
 
   const need = needText(yeast.need)
+  const planned = yeast.planned_source
   return (
     <>
-      {yeast.planned && (
-        <Typography variant="body2" sx={{ mb: 0.5 }} data-testid="turn-pitch-planned">
-          {plannedPitchText(yeast.planned)}
-        </Typography>
+      {planned ? (
+        <Box sx={{ mb: 0.5 }} data-testid="turn-pitch-planned-line">
+          <Typography variant="body2" sx={{ overflowWrap: 'anywhere', fontWeight: 600 }} data-testid="turn-pitch-planned" data-state={planned.state}>
+            {`To pitch: ${planned.detail}`}
+          </Typography>
+          <PlannedSourceLine planned={planned} onChange={props.onPlannedSource ? () => setPickingPlanned(true) : null} testId="turn-pitch-planned-source" />
+          {yeast.pitched_text && (
+            <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }} data-testid="turn-pitch-pitched">
+              {yeast.pitched_text}
+            </Typography>
+          )}
+        </Box>
+      ) : (
+        yeast.planned && (
+          <Typography variant="body2" sx={{ mb: 0.5 }} data-testid="turn-pitch-planned">
+            {plannedPitchText(yeast.planned)}
+          </Typography>
+        )
+      )}
+      {pickingPlanned && props.onPlannedSource && (
+        <PlannedSourcePicker batchId={screen.batch.id} current={planned?.key ?? null} onClose={() => setPickingPlanned(false)} onPick={props.onPlannedSource} />
       )}
       {need && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }} data-testid="turn-pitch-need">
@@ -259,6 +292,29 @@ export function PitchSection(props: {
       {linking && <LinkSourceDialog screen={screen} pitch={linking} onClose={() => setLinking(null)} onLink={(body) => props.onLink(linking, body)} />}
     </>
   )
+}
+
+/** "linked by Staff 2 · 12/22 14:05 · on Brewhouse" (decision 36). */
+function linkedByText(p: TurnPitch): string {
+  const at = p.linked_at ? new Date(p.linked_at) : null
+  const when = at ? at.toLocaleString('en-US', { timeZone: 'America/Denver', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '') : null
+  return [`linked by ${p.linked_by?.name ?? 'someone'}`, when, p.linked_device ? `on ${p.linked_device}` : null].filter(Boolean).join(' · ')
+}
+
+/**
+ * D72 Stop 4 (§7.2): the Pitch form's prefill from the planned source, when
+ * it holds the strain picked: the brink and its weight, or the lot and its
+ * count. Null otherwise (nothing chosen, as before).
+ */
+function plannedPrefill(yeast: TurnScreen['yeast'], strainId: number | ''): { source: Source; amount: string } | null {
+  const p = yeast?.planned_source
+  if (!yeast || !p?.kind || p.id == null) return null
+  if (p.kind === 'brink') {
+    const b = yeast.brinks.find((x) => x.id === p.id && (strainId === '' || x.product_ids.includes(strainId)))
+    return b ? { source: { kind: 'brink', id: b.id }, amount: b.lb != null ? String(b.lb) : '' } : null
+  }
+  const l = yeast.lots.find((x) => x.id === p.id && (strainId === '' || x.product_id === strainId))
+  return l ? { source: { kind: 'lot', id: l.id }, amount: l.quantity != null ? String(l.quantity) : '1' } : null
 }
 
 const shortDate = (iso: string) => {

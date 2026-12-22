@@ -58,7 +58,7 @@ defmodule RockcutApi.Recipes.Calc do
     * `srm`; `mcu`.
     * `ions` (ppm): `"ca"`, `"mg"`, `"na"`, `"co3"`, `"hco3"`, `"so4"`, `"cl"`.
     * `yeast`: `pitch_rate` (M cells/mL/°P), `cells`, `slurry_ml`,
-      `slurry_gal`, `slurry_lb`.
+      `slurry_gal`, `slurry_lb`, `slurry_billion_cells_per_ml` (the setting).
     * `knockout_temp_f`, `whirlpool_rest_min`, `hop_stand_rest_min`,
       `hop_stand` (true when a line is a hop stand).
     * `inherited`: for `knockout_temp_f`, `whirlpool_min` and
@@ -676,7 +676,9 @@ defmodule RockcutApi.Recipes.Calc do
       cells: cells,
       slurry_ml: slurry_ml,
       slurry_gal: slurry_gal,
-      slurry_lb: slurry_gal * s.slurry_density_lb_per_gal
+      slurry_lb: slurry_gal * s.slurry_density_lb_per_gal,
+      # D72 Stop 4 (C9): the cell count behind it, for the editor's tooltip.
+      slurry_billion_cells_per_ml: s.slurry_billion_cells_per_ml
     }
   end
 

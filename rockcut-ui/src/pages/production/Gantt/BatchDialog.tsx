@@ -32,12 +32,14 @@ import { useFlows } from './flowsContext'
 import DateField from '../DateField'
 import { BatchHistory, BatchRecipeSection } from './BatchRecipeSection'
 import { useBatchSave, type BatchSave } from './batchSave'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import useIsDevice from '../../../hooks/useIsDevice'
+import PlannedSourcePicker, { PlannedSourceLine } from '../../../components/PlannedSourcePicker'
 import { markDeleted } from '../../../lib/deletedRows'
 import { dropWhenLeft } from '../../../lib/dropWhenLeft'
 import { BatchNeedSection } from './BatchNeedSection'
 import { Link as RouterLink } from 'react-router-dom'
-import { brewOffered } from '../../../lib/brewDay'
+import { brewOffered, getPitchSources, pitchSourcesKey } from '../../../lib/brewDay'
 import useOpenBrew from '../../../hooks/useOpenBrew'
 
 interface Props {
@@ -277,6 +279,54 @@ function BrandTemplate({ batch, locked, run, save }: { batch: SchedBatch; locked
  * pencilled one; Pencil in on a scheduled planned one while nothing in its
  * split is done.
  */
+/**
+ * D72 Stop 4 (§7.1, §11): "Planned pitch source" in the batch dialog, through
+ * the one picker; saved with the batch dialog's write (its `lock_version`).
+ * The brewhouse device sees it and changes it on the turn screen only.
+ */
+function PlannedSourceField({ batch, run, save }: { batch: SchedBatch; run: (call: () => Promise<{ ok: boolean; error?: string }>) => Promise<boolean>; save: BatchSave }) {
+  const isDevice = useIsDevice()
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: pitchSourcesKey(batch.id), queryFn: () => getPitchSources(batch.id) })
+  const [picking, setPicking] = useState(false)
+  return (
+    <Box sx={{ gridColumn: '1 / -1', minWidth: 0 }} data-testid="batch-planned-source">
+      <Typography variant="caption" color="text.secondary" component="div">
+        Planned pitch source
+      </Typography>
+      {q.data ? (
+        <>
+          <PlannedSourceLine planned={q.data.planned} onChange={isDevice ? null : () => setPicking(true)} testId="batch-dialog-planned-source" />
+          <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }} data-testid="batch-dialog-planned-detail">
+            {q.data.planned.detail}
+          </Typography>
+        </>
+      ) : (
+        <Typography variant="body2" color="text.secondary">
+          …
+        </Typography>
+      )}
+      {picking && (
+        <PlannedSourcePicker
+          batchId={batch.id}
+          current={q.data?.planned.key ?? null}
+          onClose={() => setPicking(false)}
+          onPick={async (key) => {
+            let refusal: string | null = null
+            await run(async () => {
+              const r = await save({ planned_pitch_source: key }, 'Planned pitch source saved.')
+              if (!r.ok) refusal = r.error || 'Not saved.'
+              return r
+            })
+            await qc.invalidateQueries({ queryKey: pitchSourcesKey(batch.id) })
+            return refusal
+          }}
+        />
+      )}
+    </Box>
+  )
+}
+
 export default function BatchDialog({ batch, tanks, flags, today, types, phases, brewers, parts: splitParts = [], batches = [], focusFlags, focus, onOpenStep, onClose }: Props) {
   const flows = useFlows()
   const save = useBatchSave(batch)
@@ -425,6 +475,8 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
               Save
             </Button>
           </Box>
+          {/* D72 Stop 4 (§7.1): the batch's planned pitch source (a split's part brews with its parent). */}
+          {!part && <PlannedSourceField batch={batch} run={run} save={save} />}
           {parts.map((p) => (
             <TankSelect
               key={p.key}

@@ -183,7 +183,7 @@ export interface Calc {
   ibu: Ibus & { equation: Equation; default: number }
   srm: number
   ions: Record<string, number>
-  yeast: { pitch_rate: number; slurry_lb: number }
+  yeast: { pitch_rate: number; slurry_lb: number; slurry_billion_cells_per_ml?: number }
   knockout_temp_f: number | null
   whirlpool_rest_min: number
   hop_stand_rest_min: number
