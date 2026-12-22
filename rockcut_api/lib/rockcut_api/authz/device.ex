@@ -36,6 +36,8 @@ defmodule RockcutApi.Authz.Device do
       turn screen's Change, "No brew record" and Undo start, each write with
       a staff code (Undo start: the code's person holds the turn or manages
       the Brewery).
+    * if it's the brewhouse device, set its own turn alarm (D72 §6.4, L8),
+      with no staff code.
 
   When roles become data (RBAC roadmap Phases 2–6), this list becomes the
   system role for device accounts; `authz_device_test.exs` pins it.
@@ -89,6 +91,13 @@ defmodule RockcutApi.Authz.Device do
   # "Label by"), as it reads the schedule.
   def can?(%User{} = device, :save, {:board_settings, :production}),
     do: can?(device, :read, :production)
+
+  # D72 §6.4 (L8): the brewhouse device sets its own turn alarm from the bell,
+  # with no staff code (a screen setting, not a turn write). Another account's
+  # falls through to the catch-all; so does the Taproom tablet's own, as its
+  # theme (no turn screen there; a manager sets a tablet's theme).
+  def can?(%User{id: id} = device, :set_turn_alarm, %User{id: id}),
+    do: home_key(device) == "brewery"
 
   # D53 Part 2 §4.2: a tablet reads its home department's Idea Board and the
   # Company board, view only. Every write, Watch, History and every other

@@ -438,6 +438,10 @@ defmodule RockcutApi.Authz do
   # D41 §3.6: the All departments view is owners' only (they pass above).
   def can?(%User{}, :read, {:tasks, :all}), do: false
 
+  # D72 §6.4 (decision 21): a person's own turn alarm, whoever they are.
+  # A device's own is `Authz.Device`'s.
+  def can?(%User{id: id}, :set_turn_alarm, %User{id: id}), do: true
+
   # D58 §3.1: a person saves their own settings for any board they can read
   # (All departments: owners, who pass above). A device's are `Authz.Device`'s.
   # D56 decision 18: the production Gantt's view, for anyone who reads the

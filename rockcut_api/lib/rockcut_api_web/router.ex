@@ -72,6 +72,9 @@ defmodule RockcutApiWeb.Router do
     get "/session", SessionController, :show
     delete "/session", SessionController, :delete
     get "/me", MeController, :show
+    # D72 §6.4 (L8): the account's own turn alarm. A device: its own, no
+    # staff code, the brewhouse device only (`Authz.Device` `:set_turn_alarm`).
+    patch "/me", MeController, :update
     # D58: the account's own board settings (a device: its home board only).
     put "/me/board_settings/:board", MeController, :update_board_settings
     get "/departments", DepartmentController, :index

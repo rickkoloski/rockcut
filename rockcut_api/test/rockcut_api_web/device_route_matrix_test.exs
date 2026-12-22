@@ -51,6 +51,13 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/idea_boards/:board/cards/:id"}
   ]
 
+  # D72 §6.4 (L8): the account's own turn alarm. Device-allowed by the router;
+  # `Authz.Device` allows the brewhouse device its own (no staff code) and
+  # refuses the Taproom tablet (403, as its theme). d72_turn_alarm_test.
+  @device_own_setting [
+    {:patch, "/api/me"}
+  ]
+
   # D37: device-allowed writes that need a person's staff code. Without one
   # they answer 422 `staff_code_required` (with one: beer_board_controller_test).
   @device_with_code [
@@ -530,6 +537,7 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     classified =
       @public ++
         @device_ok ++
+        @device_own_setting ++
         @device_with_code ++
         @brewery_device_ok ++
         @brewery_device_ingredient_reads ++
@@ -592,6 +600,14 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
         end
 
       assert failures == []
+    end
+
+    test "its own turn alarm is Authz's 403, not the router gate's (D72)", %{token: token} do
+      for {verb, path} <- @device_own_setting do
+        conn = call_device(token, verb, path, %{turn_alarm: "off"})
+        assert conn.status == 403
+        assert Jason.decode!(conn.resp_body)["error"] == "Forbidden"
+      end
     end
 
     test "every allowlisted route answers 2xx", %{device: device, shift: shift, task: task} do
@@ -694,6 +710,11 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
         end
 
       assert failures == []
+    end
+
+    test "its own turn alarm, with no staff code (D72 L8)", %{token: token} do
+      for {verb, path} <- @device_own_setting,
+          do: assert(call_device(token, verb, path, %{turn_alarm: "alarm"}).status == 200)
     end
 
     test "every schedule write without a code is 422 staff_code_required", %{token: token} do
