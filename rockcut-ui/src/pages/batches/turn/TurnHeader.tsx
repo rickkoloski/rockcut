@@ -13,7 +13,10 @@ import { projectionsText } from './targetsText'
 // header in three layouts, picked by width (`useLayout`):
 // - desktop: title block, the two timers, Hand over (device only), the
 //   status chip over the primary button, ⋮; the Targets row under it;
-// - tablet: one row of the same at 48 px touch size; Targets under it;
+// - tablet (D72 decision 37, mock frames A and B2: portrait 800 × 1154 and
+//   landscape 1154 × 800): two rows at 48 px touch size: back · title and
+//   the "Brewing: …" line · Hand over · ⋮; then the two timers, wide, and the
+//   chip over the primary button; the Targets line under them, collapsed;
 // - phone: back · title · ⋮; the "Brewing: …" line; the two timers side by
 //   side; a Targets button with one line of projections beside the chip over
 //   the primary button; the sideways table under it when open.
@@ -61,8 +64,33 @@ function useElapsed(startedAt: string | null, running: boolean): string | null {
   return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`
 }
 
-/** Stop 3 fills these: the step timer (with its bell) and NEXT. Same size, black. */
-function TimerBox({ label, value, sub, phone, narrow, testId }: { label: string; value: string | null; sub?: string | null; phone: boolean; narrow?: boolean; testId: string }) {
+/**
+ * Stop 3 fills these: the step timer (with its bell) and NEXT. Same size, black.
+ * `wide` (the tablet, decision 37): each takes half the row: the label, the
+ * countdown big in gold, "ends 10:48" / "at 10:33" under it, and room for the
+ * bell at the step timer's upper left.
+ */
+function TimerBox({ label, value, sub, phone, wide, bellRoom, testId }: { label: string; value: string | null; sub?: string | null; phone: boolean; wide?: boolean; bellRoom?: boolean; testId: string }) {
+  if (wide) {
+    return (
+      <Box
+        data-testid={testId}
+        sx={{ flex: '1 1 0', minWidth: 0, bgcolor: '#172014', color: '#FFFFFF', borderRadius: 2, px: 1.5, py: 1, position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 84 }}
+      >
+        {/* Stop 3: the bell button sits here (44 px, upper left). */}
+        {bellRoom && <Box data-testid={`${testId}-bell-slot`} sx={{ position: 'absolute', top: 4, left: 4, width: 44, height: 44 }} />}
+        <Typography component="span" sx={{ fontSize: 12, letterSpacing: '.04em', color: '#C8D2C0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: bellRoom ? 'calc(100% - 88px)' : '100%' }}>
+          {label}
+        </Typography>
+        <Typography component="span" sx={{ fontSize: 28, lineHeight: 1.15, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#DDB75A', minHeight: '1.15em' }} data-testid={`${testId}-value`}>
+          {value ?? ''}
+        </Typography>
+        <Typography component="span" sx={{ fontSize: 13, color: '#C8D2C0', minHeight: '1.3em' }} data-testid={`${testId}-sub`}>
+          {sub ?? ''}
+        </Typography>
+      </Box>
+    )
+  }
   return (
     <Box
       data-testid={testId}
@@ -72,7 +100,7 @@ function TimerBox({ label, value, sub, phone, narrow, testId }: { label: string;
         borderRadius: 2,
         px: phone ? 1 : 1.75,
         py: 0.75,
-        minWidth: phone ? 0 : narrow ? 170 : 200,
+        minWidth: phone ? 0 : 200,
         minHeight: phone ? 64 : 52,
         display: 'flex',
         flexDirection: 'column',
@@ -189,13 +217,16 @@ export default function TurnHeader(props: TurnHeaderProps) {
     </Box>
   )
 
-  // Decision 6: "Brewing: Ana · also here: Ben (phone)". `turn-brewer` keeps D66's exact text.
+  // Decision 6: "Brewing: Ana on Brewhouse · also here: Ben (phone)". Nobody holding it: no "Brewing:" part.
+  const brewer = (isDevice ? holderName : null) ?? turn.holder?.name ?? null
+  const brewing = running && brewer
   const brewerLine =
-    running || others.length > 0 || (finished && turn.finished_by) ? (
+    brewing || others.length > 0 || (finished && turn.finished_by) ? (
       <Box sx={{ ...CLIP, fontSize: phone ? 12 : 13, color: 'text.secondary', px: phone ? 0.5 : 0 }} data-testid="turn-people">
-        {running && (
+        {brewing && (
           <Typography component="span" variant="inherit" sx={{ fontWeight: 600, color: 'text.primary' }} data-testid="turn-brewer">
-            Brewing: {(isDevice ? holderName : null) ?? turn.holder?.name ?? '—'}
+            Brewing: {brewer}
+            {turn.holder_device ? ` on ${turn.holder_device.name}` : ''}
           </Typography>
         )}
         {finished && turn.finished_by && (
@@ -205,7 +236,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
         )}
         {others.length > 0 && (
           <Typography component="span" variant="inherit" data-testid="turn-also-here">
-            {running || (finished && turn.finished_by) ? ' · ' : ''}also here:{' '}
+            {brewing || (finished && turn.finished_by) ? ' · ' : ''}also here:{' '}
             {others.map((o, i) => (
               <span key={`${o.kind}:${o.id}`}>
                 {i > 0 ? ', ' : ''}
@@ -219,9 +250,9 @@ export default function TurnHeader(props: TurnHeaderProps) {
     ) : null
 
   const timers = finished ? null : (
-    <Box sx={phone ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 0.75 } : { display: 'flex', gap: 1.25 }} data-testid="turn-timers">
-      <TimerBox label={elapsed ? 'SINCE START' : 'STEP'} value={elapsed} sub={null} phone={phone} narrow={tablet} testId="turn-timer-step" />
-      <TimerBox label="NEXT" value={null} phone={phone} narrow={tablet} testId="turn-timer-next" />
+    <Box sx={phone ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 0.75 } : tablet ? { display: 'flex', gap: 1.25, flex: 1, minWidth: 0 } : { display: 'flex', gap: 1.25 }} data-testid="turn-timers">
+      <TimerBox label={elapsed ? 'SINCE START' : 'STEP'} value={elapsed} sub={null} phone={phone} wide={tablet} bellRoom testId="turn-timer-step" />
+      <TimerBox label="NEXT" value={null} phone={phone} wide={tablet} testId="turn-timer-next" />
     </Box>
   )
 
@@ -308,9 +339,34 @@ export default function TurnHeader(props: TurnHeaderProps) {
     )
   }
 
+  if (tablet) {
+    // Decision 37: two rows, the same either way up (frames A and B2).
+    return (
+      <Paper square elevation={2} sx={{ position: 'sticky', top: 0, zIndex: 3, mb: 2 }} data-testid="turn-header" data-layout="tablet">
+        <Box sx={{ px: 2, pt: 1, pb: 0.5, display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }} data-testid="turn-header-row-1">
+          {back}
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: 1 }}>
+            {title}
+            {recipeLine}
+            {brewerLine}
+          </Box>
+          {deviceButtons}
+          {menu}
+        </Box>
+        {(timers || primary) && (
+          <Box sx={{ px: 2, pt: 0.5, pb: 1.25, display: 'flex', alignItems: 'stretch', gap: 1.25, minWidth: 0 }} data-testid="turn-header-row-2">
+            {timers ?? <Box sx={{ flex: 1 }} />}
+            <Box sx={{ display: 'flex', alignItems: 'center' }}>{chipOverPrimary}</Box>
+          </Box>
+        )}
+        <Box sx={{ borderTop: '1px solid', borderColor: 'divider', px: 2, py: 0.5 }}>{props.targets}</Box>
+      </Paper>
+    )
+  }
+
   return (
     <Paper square elevation={2} sx={{ position: 'sticky', top: 0, zIndex: 3, mb: 2 }} data-testid="turn-header" data-layout={layout}>
-      <Box sx={{ px: tablet ? 1.5 : 3, py: tablet ? 1 : 1.75, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: tablet ? 1.25 : 1.75 }}>
+      <Box sx={{ px: 3, py: 1.75, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.75 }}>
         {back}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: '1 1 240px' }}>
           {title}
@@ -324,7 +380,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
           {menu}
         </Box>
       </Box>
-      <Box sx={{ borderTop: '1px solid', borderColor: 'divider', px: tablet ? 1.5 : 3, py: 0.75 }}>{props.targets}</Box>
+      <Box sx={{ borderTop: '1px solid', borderColor: 'divider', px: 3, py: 0.75 }}>{props.targets}</Box>
     </Paper>
   )
 }
