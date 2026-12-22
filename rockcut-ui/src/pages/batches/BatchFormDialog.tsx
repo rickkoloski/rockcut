@@ -179,6 +179,8 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
       loading={loading}
       error={error}
       testId="batch-form"
+      // D72 7100: phone and browser Back close Edit Batch and stay on the batch page, as Add note does.
+      phone={!!batch}
     >
       <Typography variant="subtitle2" sx={{ mt: 1, mb: 1 }}>General</Typography>
       <FormControl fullWidth margin="dense">
