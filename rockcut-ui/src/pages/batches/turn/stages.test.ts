@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReadingRow, TurnCheck, TurnLine, TurnReading, TurnSalt, TurnScreen } from '../../../lib/brewDay'
-import { KETTLE_TEMP_LABEL, buildStages, defaultOpen, openNow, stagesStorageKey, type StageId } from './stages'
+import { ADD_PRESETS, KETTLE_TEMP_LABEL, buildStages, defaultOpen, openNow, stagesStorageKey, type StageId } from './stages'
 
 // D72 Stop 1 (spec §4.3, L2, L3): which lines and readings go in which stage,
 // the chips, the summaries and the open rules. Made-up data only.
@@ -177,6 +177,19 @@ describe('buildStages: order and content', () => {
     const st = byId(s)
     expect(st.lauter.blocks[0].salts.map((x) => x.name)).toEqual(['Salt open', 'Salt fill'])
     expect(st.post_boil.blocks[0].salts.map((x) => x.name)).toEqual(['Salt flame'])
+  })
+
+  it('Stop 3: a salt added on brew day goes by its planned timing until checked; the check wins', () => {
+    const added = (name: string, t: 'kettle_fill' | 'flame_out', c: TurnCheck | null = null): TurnSalt => ({ ...salt('kettle', name, c), added_on_brew_day: true, kettle_timing: t })
+    const st = byId(screen({ salts: [added('Fill', 'kettle_fill'), added('Flame', 'flame_out'), added('Moved', 'flame_out', check({ salt_timing: 'kettle_fill' }))] }))
+    expect(st.lauter.blocks[0].salts.map((x) => x.name)).toEqual(['Fill', 'Moved'])
+    expect(st.post_boil.blocks[0].salts.map((x) => x.name)).toEqual(['Flame'])
+  })
+
+  it('Stop 3: Lauter adds a salt at kettle fill; Mash grist (Salt at mash); Post Boil hops (Salt at flame out)', () => {
+    expect(ADD_PRESETS.lauter).toMatchObject({ section: 'salt', saltTiming: 'kettle_fill', block: 'lauter' })
+    expect(ADD_PRESETS.mash).toMatchObject({ section: 'grist', saltTiming: 'mash' })
+    expect(ADD_PRESETS.post_boil).toMatchObject({ section: 'hop_brew_day', saltTiming: 'flame_out' })
   })
 
   it('Later lists dry hop and fermenter lines with their day', () => {

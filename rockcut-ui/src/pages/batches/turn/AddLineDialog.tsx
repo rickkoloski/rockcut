@@ -1,23 +1,35 @@
 import { useState, type FormEvent } from 'react'
 import { Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField, Typography } from '@mui/material'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
-import useRecipeCatalog from '../../recipes/useRecipeCatalog'
+import useRecipeCatalog, { type CatalogOption } from '../../recipes/useRecipeCatalog'
 import { LINE_SECTIONS, lineUseText } from '../../../lib/brewDay'
+import type { SaltTiming } from './stages'
 
 // --- Add line (L8) --------------------------------------------------------------
 
-const SECTIONS = LINE_SECTIONS
+// D72 Stop 3 (lead decision 4): Salt is a section of its own (water salts, D66's salt parts and kettle timings).
+const SECTIONS = [...LINE_SECTIONS, { key: 'salt' as const, label: 'Salt', uses: [] as string[] }]
+type SectionKey = (typeof SECTIONS)[number]['key']
 
-/** D72 Stop 2 (decision 11): "+ Add addition" opens with its stage's section and use. */
+const SALT_TIMINGS: { key: SaltTiming; label: string }[] = [
+  { key: 'mash', label: 'Mash' },
+  { key: 'lauter', label: 'Lauter' },
+  { key: 'kettle_fill', label: 'Kettle fill' },
+  { key: 'flame_out', label: 'Flame out' },
+]
+
+/** D72 Stop 2 (decision 11): "+ Add addition" opens with its stage's section and use; Stop 3: and Salt's timing. */
 export interface AddLinePreset {
-  section: (typeof SECTIONS)[number]['key']
+  section: SectionKey
   use: string
+  saltTiming?: SaltTiming
 }
 
 export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () => void; onAdd: (body: Record<string, unknown>) => Promise<string | null>; preset?: AddLinePreset | null }) {
   usePhoneBackCloses(true, onClose)
   const catalog = useRecipeCatalog()
-  const [section, setSection] = useState<(typeof SECTIONS)[number]['key']>(preset?.section ?? 'grist')
+  const [section, setSection] = useState<SectionKey>(preset?.section ?? 'grist')
+  const [timing, setTiming] = useState<SaltTiming>(preset?.saltTiming ?? 'mash')
   const [pick, setPick] = useState<string | null>(null)
   const [amount, setAmount] = useState('')
   const [use, setUse] = useState(preset?.use ?? 'mash')
@@ -25,7 +37,10 @@ export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () 
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const s = SECTIONS.find((x) => x.key === section)!
-  const options = catalog.options[section] ?? []
+  const salt = section === 'salt'
+  const options: CatalogOption[] = salt
+    ? catalog.salts.map((x) => ({ key: `salt:${x.id}`, label: x.name, ingredientId: x.id }))
+    : (catalog.options[section] ?? [])
   const chosen = options.find((o) => o.key === pick) ?? null
   const hop = section === 'hop_brew_day'
   const needsMinutes = hop && use !== 'first_wort'
@@ -36,6 +51,12 @@ export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () 
     if (!chosen) return setError('Pick what to add.')
     if (amount.trim() === '') return setError('Enter the amount.')
     setBusy(true)
+    if (salt) {
+      const err = await onAdd({ section, ingredient_id: chosen.ingredientId, amount_text: amount.trim(), timing })
+      setBusy(false)
+      if (err) setError(err)
+      return
+    }
     const body: Record<string, unknown> = { section, amount_text: amount.trim(), use }
     if (chosen.productId) body.product_id = chosen.productId
     if (chosen.ingredientId) {
@@ -66,7 +87,7 @@ export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () 
             onChange={(e) => {
               const next = SECTIONS.find((x) => x.key === e.target.value)!
               setSection(next.key)
-              setUse(next.uses[0])
+              setUse(next.uses[0] ?? '')
               setPick(null)
             }}
             slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'turn-add-line-section' } as object } }}
@@ -97,10 +118,19 @@ export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () 
                 </Box>
               </li>
             )}
-            renderInput={(params) => <TextField {...params} size="small" label={hop ? 'Hop' : 'Product'} slotProps={{ htmlInput: { ...params.inputProps, 'data-testid': 'turn-add-line-product' } }} />}
+            renderInput={(params) => <TextField {...params} size="small" label={hop ? 'Hop' : salt ? 'Water salt' : 'Product'} slotProps={{ htmlInput: { ...params.inputProps, 'data-testid': 'turn-add-line-product' } }} />}
           />
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <TextField size="small" label="Amount" helperText="In the line’s unit, as in the recipe: 55, 55 x 1.5, or 8 oz" value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ flex: '1 1 140px' }} slotProps={{ htmlInput: { 'data-testid': 'turn-add-line-amount' } }} />
+            <TextField size="small" label={salt ? 'Amount (oz)' : 'Amount'} helperText={salt ? 'In oz, as in the recipe' : 'In the line’s unit, as in the recipe: 55, 55 x 1.5, or 8 oz'} value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ flex: '1 1 140px' }} slotProps={{ htmlInput: { 'data-testid': 'turn-add-line-amount' } }} />
+            {salt && (
+              <TextField select size="small" label="When" value={timing} onChange={(e) => setTiming(e.target.value as SaltTiming)} sx={{ flex: '1 1 120px' }} slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'turn-add-line-timing' } as object } }}>
+                {SALT_TIMINGS.map((t) => (
+                  <MenuItem key={t.key} value={t.key}>
+                    {t.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
             {s.uses.length > 1 && (
               <TextField select size="small" label="Use" value={use} onChange={(e) => setUse(e.target.value)} sx={{ flex: '1 1 120px' }} slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'turn-add-line-use' } as object } }}>
                 {s.uses.map((u) => (

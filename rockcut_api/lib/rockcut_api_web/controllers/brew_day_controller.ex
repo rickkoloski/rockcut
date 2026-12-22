@@ -317,7 +317,13 @@ defmodule RockcutApiWeb.BrewDayController do
          {:ok, batch} <- fetch(id),
          {:ok, line} <- BrewDay.add_line(batch, number, params, actor),
          {:ok, turn} <- fetch_turn(batch, number) do
-      reply(conn, batch, turn, actor, %{added_line_id: line.id})
+      added =
+        case line do
+          %RockcutApi.Production.BatchRecipeSalt{id: id} -> %{added_salt_id: id}
+          %{id: id} -> %{added_line_id: id}
+        end
+
+      reply(conn, batch, turn, actor, added)
     end
     |> errors(conn)
   end
@@ -567,6 +573,9 @@ defmodule RockcutApiWeb.BrewDayController do
       item: item_key(s.item),
       unit: s.unit,
       planned: s.planned,
+      # D72 Stop 3: added on this turn; a kettle salt's planned timing (L3).
+      added_on_brew_day: Map.get(s, :added_on_brew_day, false),
+      kettle_timing: Map.get(s, :kettle_timing),
       check: s.check && check_json(s.check, s)
     }
   end

@@ -538,7 +538,7 @@ export default function TurnScreen() {
         variant="outlined"
         size="small"
         onClick={() => {
-          setAddPreset({ section: preset.section, use: preset.use })
+          setAddPreset({ section: preset.section, use: preset.use, saltTiming: preset.saltTiming })
           setAdding(true)
         }}
         sx={{ alignSelf: 'flex-start', borderStyle: 'dashed', minHeight: phone ? 44 : layout === 'tablet' ? 48 : 32, mt: 0.5 }}

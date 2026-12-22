@@ -57,8 +57,11 @@ const WORK: StageId[] = ['mash', 'lauter', 'boil', 'post_boil']
 
 const relabel = (r: ReadingRow): ReadingRow => (r.key === 'kettle_temp' ? { ...r, label: KETTLE_TEMP_LABEL } : r)
 
-/** L3: a kettle salt checked "at flame out" sits in Post Boil; otherwise (at kettle fill, or not checked yet) in Lauter. */
-export const kettleSaltStage = (s: TurnSalt): 'lauter' | 'post_boil' => (s.check?.salt_timing === 'flame_out' ? 'post_boil' : 'lauter')
+/**
+ * L3: a kettle salt checked "at flame out" sits in Post Boil; otherwise (at kettle fill, or not checked yet) in
+ * Lauter. D72 Stop 3: before its check, a salt added on brew day goes by its planned timing.
+ */
+export const kettleSaltStage = (s: TurnSalt): 'lauter' | 'post_boil' => ((s.check?.salt_timing ?? s.kettle_timing) === 'flame_out' ? 'post_boil' : 'lauter')
 
 const block = (key: string, title: string | null, lines: TurnLine[] = [], salts: TurnSalt[] = [], readings: ReadingRow[] = []): StageBlock => ({ key, title, lines, salts, readings })
 
@@ -196,15 +199,18 @@ export function openNow(defaults: StageId[], overrides: Partial<Record<StageId, 
 /** L2: kept for the browser session, per person or device and turn (never the server). */
 export const stagesStorageKey = (viewer: { id: number; device: boolean }, batchId: number, n: number) => `rockcut:turn-stages:${viewer.device ? 'device' : 'user'}:${viewer.id}:${batchId}:${n}`
 
+export type SaltTiming = 'mash' | 'lauter' | 'kettle_fill' | 'flame_out'
+
 /**
  * D72 Stop 2 (decision 11): "+ Add addition" at the bottom of a stage's lines
- * opens D66's Add line with the stage's section and use, the closest D66 has:
- * Mash grain in the mash; Lauter a process aid in the kettle (salts aren't
- * lines D66 can add); Boil a boil hop; Post Boil a whirlpool hop.
+ * opens Add line with the stage's section and use: Mash grain in the mash;
+ * Lauter a salt (Stop 3, lead decision 4); Boil a boil hop; Post Boil a
+ * whirlpool hop. `saltTiming` is the timing Salt starts on in that stage
+ * (Mash → mash, Lauter → kettle fill, Post Boil → flame out; L3 places it).
  */
-export const ADD_PRESETS: Partial<Record<StageId, { section: 'grist' | 'sugar' | 'hop_brew_day' | 'process_aid' | 'spice'; use: string; block: string }>> = {
-  mash: { section: 'grist', use: 'mash', block: 'mash' },
-  lauter: { section: 'process_aid', use: 'kettle', block: 'lauter' },
-  boil: { section: 'hop_brew_day', use: 'boil', block: 'boil' },
-  post_boil: { section: 'hop_brew_day', use: 'whirlpool', block: 'whirlpool' },
+export const ADD_PRESETS: Partial<Record<StageId, { section: 'grist' | 'sugar' | 'hop_brew_day' | 'process_aid' | 'spice' | 'salt'; use: string; block: string; saltTiming: SaltTiming }>> = {
+  mash: { section: 'grist', use: 'mash', block: 'mash', saltTiming: 'mash' },
+  lauter: { section: 'salt', use: '', block: 'lauter', saltTiming: 'kettle_fill' },
+  boil: { section: 'hop_brew_day', use: 'boil', block: 'boil', saltTiming: 'kettle_fill' },
+  post_boil: { section: 'hop_brew_day', use: 'whirlpool', block: 'whirlpool', saltTiming: 'flame_out' },
 }

@@ -305,7 +305,7 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
   const { salt, canCheck, save, started } = props
   const testId = `turn-salt-${salt.salt_id}-${salt.salt_part}`
   const [amount, setAmount] = useState(salt.planned != null ? num(salt.planned, 4) : '')
-  const [timing, setTiming] = useState<'kettle_fill' | 'flame_out'>('kettle_fill')
+  const [timing, setTiming] = useState<'kettle_fill' | 'flame_out'>(salt.kettle_timing ?? 'kettle_fill')
   const [addedAt, setAddedAt] = useState('')
   const [unchecking, setUnchecking] = useState(false)
   const busy = save?.state === 'saving'
@@ -329,7 +329,7 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
         testId={testId}
         when="Salt"
         name={`${salt.name} · ${PART_WORDS[salt.salt_part]}`}
-        detail={[salt.planned != null ? `planned ${num(salt.planned)} ${salt.unit}` : null, check?.salt_timing ? (check.salt_timing === 'kettle_fill' ? 'at kettle fill' : 'at flame out') : null].filter(Boolean).join(' · ') || null}
+        detail={[salt.planned != null ? `planned ${num(salt.planned)} ${salt.unit}` : null, (check?.salt_timing ?? salt.kettle_timing) ? ((check?.salt_timing ?? salt.kettle_timing) === 'kettle_fill' ? 'at kettle fill' : 'at flame out') : null, salt.added_on_brew_day ? 'added on brew day' : null].filter(Boolean).join(' · ') || null}
         lot={check ? (checkedLots(check, props.lots) ? { text: checkedLots(check, props.lots)!, onClick: menu.length ? () => props.onCorrect(check) : null } : null) : null}
         amount={
           check ? (

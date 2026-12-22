@@ -162,7 +162,8 @@ defmodule RockcutApi.Production.BatchCopy do
             lines
             |> of_turn(n)
             |> Enum.map(&apply_override(&1, Map.get(overrides, &1.id))),
-          salts: Map.get(entry.salts, vid, []),
+          # D72 Stop 3: a salt added on brew day shows on its own turn only.
+          salts: entry.salts |> Map.get(vid, []) |> of_turn(n),
           steps: Map.get(entry.steps, vid, [])
         }
 
@@ -371,7 +372,9 @@ defmodule RockcutApi.Production.BatchCopy do
       ingredient_name: ingredient_name,
       mash_oz: s.mash_oz,
       lauter_oz: s.lauter_oz,
-      kettle_oz: s.kettle_oz
+      kettle_oz: s.kettle_oz,
+      brew_turn_number: s.brew_turn_number,
+      kettle_timing: s.kettle_timing
     }
   end
 
@@ -1154,8 +1157,13 @@ defmodule RockcutApi.Production.BatchCopy do
       if length(Enum.uniq_by(entries, & &1.ingredient_id)) != length(entries),
         do: invalid!("A salt is listed twice.")
 
+      # D72 Stop 3: the salts added on brew day stay (they're the turn's).
       Repo.delete_all(
-        from(s in BatchRecipeSalt, where: s.batch_id == ^batch.id and s.recipe_version_id == ^vid)
+        from(s in BatchRecipeSalt,
+          where:
+            s.batch_id == ^batch.id and s.recipe_version_id == ^vid and
+              is_nil(s.brew_turn_number)
+        )
       )
 
       if entries != [], do: Repo.insert_all(BatchRecipeSalt, entries)
@@ -1197,7 +1205,7 @@ defmodule RockcutApi.Production.BatchCopy do
         {salts, steps} =
           case read.source do
             :copy ->
-              {Enum.map(read.salts, &draft_salt/1),
+              {read.salts |> Enum.map(&draft_salt/1) |> merge_salts(),
                Enum.map(read.steps, &Map.take(&1, [:position, :type, :temp_f, :minutes, :note]))}
 
             _ ->
@@ -1286,6 +1294,17 @@ defmodule RockcutApi.Production.BatchCopy do
 
   defp draft_salt(s),
     do: Map.take(s, [:ingredient_id, :mash_oz, :lauter_oz, :kettle_oz])
+
+  # D72 Stop 3: a salt added on brew day joins the version's salt of the same
+  # ingredient (a recipe lists each salt once).
+  defp merge_salts(salts) do
+    salts
+    |> Enum.group_by(& &1.ingredient_id)
+    |> Enum.map(fn {_iid, [first | _] = same} ->
+      sum = fn k -> Enum.reduce(same, Decimal.new(0), &Decimal.add(&2, Map.get(&1, k) || 0)) end
+      %{first | mash_oz: sum.(:mash_oz), lauter_oz: sum.(:lauter_oz), kettle_oz: sum.(:kettle_oz)}
+    end)
+  end
 
   ## Write helpers
 

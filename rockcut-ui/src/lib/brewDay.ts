@@ -78,6 +78,10 @@ export interface TurnSalt {
   item: string
   unit: string
   planned: string | null
+  /** D72 Stop 3: added on this turn (Add line → Salt). */
+  added_on_brew_day?: boolean
+  /** D72 Stop 3 (L3): a kettle salt's planned timing; the check's `salt_timing` wins once checked. */
+  kettle_timing?: 'kettle_fill' | 'flame_out' | null
   check: TurnCheck | null
 }
 

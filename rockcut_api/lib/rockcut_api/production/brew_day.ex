@@ -97,6 +97,7 @@ defmodule RockcutApi.Production.BrewDay do
     BatchRecipe,
     Batches,
     BatchRecipeLine,
+    BatchRecipeSalt,
     BrewTurnCheck,
     BrewTurnReading,
     BrewTurns,
@@ -238,7 +239,10 @@ defmodule RockcutApi.Production.BrewDay do
           item: {:salt, s.ingredient_id},
           unit: unit,
           planned: NeedInput.convert(oz, "oz", unit),
-          check: by_salt[{s.id, to_string(part)}]
+          check: by_salt[{s.id, to_string(part)}],
+          # D72 Stop 3: a salt added on this turn, and a kettle salt's planned timing.
+          added_on_brew_day: Map.get(s, :brew_turn_number) != nil,
+          kettle_timing: Map.get(s, :kettle_timing)
         }
       end
 
@@ -499,7 +503,10 @@ defmodule RockcutApi.Production.BrewDay do
               do: Repo.rollback({:stale_check, load_check(line.check.id)})
 
             amount = amount!(line, attrs)
-            timing = salt_timing!(line, attrs["salt_timing"])
+
+            timing =
+              salt_timing!(line, attrs["salt_timing"] || Map.get(line, :kettle_timing))
+
             checked_at = now()
             added_at = added_at!(attrs["added_at"], turn, checked_at)
 
@@ -1762,6 +1769,101 @@ defmodule RockcutApi.Production.BrewDay do
   def add_line(%Batch{} = batch, n, attrs, %User{} = actor) do
     attrs = stringify(attrs)
 
+    if attrs["section"] == "salt",
+      do: add_salt(batch, n, attrs, actor),
+      else: add_recipe_line(batch, n, attrs, actor)
+  end
+
+  # D72 Stop 3 (lead decision 4): "+ Add addition" → Salt. The brewer picks
+  # the timing; D66's salt parts and kettle timings: `mash` (Mash), `lauter`
+  # (Lauter), `kettle_fill` (a kettle salt in Lauter) or `flame_out` (a
+  # kettle salt in Post Boil, L3). The salt is a row of the turn's copy set
+  # (`batch_recipe_salts`) on this turn only; `amount_text` in oz, as the
+  # recipe keeps salts.
+  @salt_timings %{
+    "mash" => {:mash_oz, nil},
+    "lauter" => {:lauter_oz, nil},
+    "kettle_fill" => {:kettle_oz, "kettle_fill"},
+    "flame_out" => {:kettle_oz, "flame_out"}
+  }
+
+  defp add_salt(batch, n, attrs, actor) do
+    Repo.transaction(
+      fn ->
+        {batch, turn} = changeable_turn!(batch, n)
+        vid = BatchCopy.turn_version(batch, turn.turn_number)
+
+        unless vid,
+          do: invalid!("A turn with no recipe has no water salts. Add it as a process aid.")
+
+        {field, timing} =
+          Map.get(@salt_timings, to_string(attrs["timing"] || "")) ||
+            invalid!("Pick when the salt goes in: mash, lauter, kettle fill or flame out.")
+
+        iid = RockcutApi.Ids.parse(to_string(attrs["ingredient_id"] || ""))
+        salt = iid && water_salt(iid)
+        unless salt, do: invalid!("Pick a water salt.")
+
+        # In oz, as the recipe keeps salts (the turn shows the salt's unit).
+        amount =
+          case Decimal.parse(String.trim(to_string(attrs["amount_text"] || ""))) do
+            {d, ""} -> d
+            _ -> invalid!("Enter the amount as a number.")
+          end
+
+        unless Decimal.gt?(amount, 0), do: invalid!("Enter an amount over 0.")
+        oz = amount
+
+        if Decimal.gt?(oz, RockcutApi.Recipes.Salt.max_oz()),
+          do: invalid!(RockcutApi.Recipes.Salt.max_message())
+
+        BatchCopy.ensure_copy!(batch, vid)
+
+        row =
+          Repo.insert!(
+            struct(
+              %BatchRecipeSalt{
+                batch_id: batch.id,
+                recipe_version_id: vid,
+                ingredient_id: iid,
+                brew_turn_number: turn.turn_number,
+                kettle_timing: timing
+              },
+              [{field, Decimal.round(oz, 3)}]
+            )
+          )
+
+        part = field |> to_string() |> String.replace_suffix("_oz", "")
+        name = line_name(%{salt_part: part, name: salt.name})
+        event!(turn, "line_added", actor, %{line: name, amount: fmt(amount), unit: "oz"})
+
+        BatchHistory.add!(
+          batch.id,
+          ["Turn #{turn.turn_number}: added #{name} on brew day"],
+          actor
+        )
+
+        Batches.bump_versions!([batch.id])
+        row
+      end,
+      mode: :immediate
+    )
+  end
+
+  defp water_salt(iid) do
+    Repo.one(
+      from(i in RockcutApi.Brewing.Ingredient,
+        where: i.id == ^iid,
+        preload: [category: :parent]
+      )
+    )
+    |> case do
+      %{category: category} = i -> if Catalog.water_salts?(category), do: i
+      _ -> nil
+    end
+  end
+
+  defp add_recipe_line(batch, n, attrs, actor) do
     Repo.transaction(
       fn ->
         {batch, turn} = changeable_turn!(batch, n)
