@@ -1,9 +1,9 @@
-# D72: Brew turn screen redesign — Complete (in progress: Stop 2)
+# D72: Brew turn screen redesign — Complete (in progress: Stop 3)
 
 **Fallback point:** tag `pre-d72-2026-12-22` → `b2c3edca` (before any D72 code).
 **Spec:** `d72_turn_screen_spec.md`
 **Branch:** `d72-turn-screen` (from `develop`)
-**Completed:** — (Stops 0, 1 and 2 done 2026-12-22; Stops 3+ to come)
+**Completed:** — (Stops 0, 1, 2 and 3 done 2026-12-22; Stops 4+ to come)
 
 ---
 
@@ -22,8 +22,14 @@ with its edit guard, and "also here".
 Stop 2 built the lines: one shared line row (`components/LineRow.tsx`) in three forms (desktop row, tablet row with
 the lot under the name, phone card), the ⋮ menu in place of the inline buttons, the lot link to the lot picker,
 "+ Add addition" per stage, changes before Start, Added at on a check and in Correct (`brew_turn_checks.added_at`),
-boil hop IBU by the actual minutes, the two-row tablet header (decision 37), and "Brewing: Ana on <device>". Timers,
-the planned pitch and Edit come in Stops 3–5.
+boil hop IBU by the actual minutes, the two-row tablet header (decision 37), and "Brewing: Ana on <device>".
+
+Stop 3 built the timers and the alarm: the step timer and NEXT in all three headers (over time in amber, "No step
+running", "NEXT · —"; SINCE START gone), the lines' countdowns, the alarm (a Web Audio tone every 2 s, vibration, a
+banner with Dismiss, once per event per tab, "Tap to turn on alarms"), the wake lock, and the bell (`users.turn_alarm`,
+saved through PATCH `/api/me`; the brewhouse device's own setting needs no staff code). Two Stop 2 carry-ins also
+landed: Join writes a turn event, and Add line gets a Salt section (Lauter's "+ Add addition" adds a kettle-fill salt).
+The planned pitch and Edit come in Stops 4 and 5.
 
 ---
 
@@ -70,6 +76,14 @@ non-deterministic test.
 | 2026-12-22 10:29 | local | `6220b265` | 4 | the same, run 2 | 67 | 0 | 0 | 0 | 3.3 | 0 | 0 | Stop 2 gate run. |
 | 2026-12-22 10:33 | local | `6220b265` | 4 | the same, run 3 | 67 | 0 | 0 | 0 | 3.5 | 0 | 0 | Stop 2 gate run. |
 | 2026-12-22 10:4x | ExUnit | `6220b265` | — | full `mix test` | 3,835 | 0 | 0 | 0 (1 excluded) | 4.2 | 0 | — | 3,819 + 16 (`d72_added_at_test.exs` 15, `d72_grist_group_test.exs` 1). |
+| 2026-12-22 11:0x | vitest | `999514c9` | — | `vitest run` | 823 | 0 | 0 | 0 | 0.1 | 0 | — | 782 + 41: `timers` 22, `useAlarm` 7, `turnTimers` 10, `stages` 2. `lineText`'s Lauter preset now Salt. |
+| 2026-12-22 11:09 | local | `864ff67a` | 4 | `production` (`--no-deps`): `d72-timers` (first run) | 2 | 3 | 0 | 0 | 0.4 | 0 | 0 | Pages stuck on "Loading" or caught mid-reload: Vite re-optimized the new MUI icon imports on the first load and reloaded the open pages. Not the code: the next run was green. |
+| 2026-12-22 11:11 | local | `864ff67a` | 4 | `d72-timers` | 5 | 0 | 0 | 0 | 0.4 | 0 | 0 | |
+| 2026-12-22 11:09 | ExUnit | `864ff67a` | — | full `mix test` (alongside the Playwright runs) | 3,848 | 1 | 0 | 0 (1 excluded) | 6.3 | 0 | — | One failure. My `tail` cut its name and `mix test --failed` (1 passed) overwrote the manifest, so I can't name it. Run again: next row. |
+| 2026-12-22 11:13 | local | `864ff67a` | 4 | every `d66-*` and `d72-*` spec (15 files) | 69 | 3 | 0 | 0 | 5.5 | 0 | 0 | Not counted: full `mix test` ran alongside it (one test took 1.7 min). `d66-brew-turn:254` (`turn-line-null-menu` never came), `d66-yeast:160` and `:194` ("Not found" / still "Not started" after Start). All green in the next two quiet runs. |
+| 2026-12-22 11:1x | ExUnit | `864ff67a` | — | full `mix test`, seed 208332 | 3,849 | 0 | 0 | 0 (1 excluded) | 6.5 | 0 | — | 3,835 + 14: `d72_add_salt_test` 4, `d72_turn_alarm_test` (controller) 5, the migration test 1, `d72_added_at_test` Join 1 + clock 2, the route-matrix device tests 1 (net). |
+| 2026-12-22 11:22 | local | `864ff67a` | 4 | every `d66-*` and `d72-*` spec (15 files), run 1 | 72 | 0 | 0 | 0 | 4.3 | 0 | 0 | Stop 3 gate run. |
+| 2026-12-22 11:26 | local | `864ff67a` | 4 | the same, run 2 | 72 | 0 | 0 | 0 | 4.5 | 0 | 0 | Stop 3 gate run. |
 
 ---
 
@@ -103,6 +117,14 @@ Both reversible.
 
 - `20261222120001_d72_brew_turn_check_added_at.exs` (Stop 2): `brew_turn_checks.added_at`, filled from `checked_at`;
   reversible (down drops the column). The lead ran it on the local dev DB (2026-12-22).
+
+- `20261222140001_d72_batch_recipe_salt_brew_day.exs` (Stop 3): `batch_recipe_salts.brew_turn_number` and
+  `kettle_timing`; the unique index on (batch, version, salt) is now partial (`WHERE brew_turn_number IS NULL`), so a
+  brew-day salt can repeat a recipe salt. Down refuses while brew-day salts exist, then restores the full index.
+- `20261222140002_d72_users_turn_alarm.exs` (Stop 3): `users.turn_alarm` (`off` | `alarm` | `alarm_wake`, default
+  `off`); every existing device set to `alarm_wake` (new devices get it in `device_create_changeset`). Down drops it.
+
+The lead ran both Stop 3 migrations on the local dev DB (2026-12-22).
 
 The repair dry run on the local dev DB (lead, 2026-12-22): "Dry run: would change 0 History line(s)." (`[]`). The real run wasn't needed.
 
@@ -260,3 +282,71 @@ passed, twice, at `--workers=4`. `mix compile --warnings-as-errors`, `pnpm typec
 4. **Lauter's "+ Add addition" must add a salt that shows in Lauter**, not a kettle process aid grouped under Boil. Add line gets a **Salt** section (water salt products; timing preset by stage: Mash → mash, Lauter → kettle fill, Post Boil → flame out; L3 places it). Stop 3 carry-in. Mash's preset stays grist; Mash's menu also offers Salt.
 5. **Changes before Start show in the Turn log**, as any other change does.
 6. Run 1's two failures (`d66-batch-dialog:105`, `d66-batch-form:32`) during a forced recompile are accepted as not D72's; the full local run at Stop 4 confirms.
+
+---
+
+## Stop 3: timers and the alarm
+
+### What changed
+
+- **A1 Join writes a turn event.** `BrewDay.hand_over/4` with `join: true` writes `joined` ("Joined on Brewhouse" /
+  "Took over from Ana on Brewhouse"), and `holder_device` reads it. A Join by the holder on the same device writes
+  nothing.
+- **A2 Salt in Add line.** Water salts (`Catalog.water_salts?`) in **oz**, timing Mash / Lauter / Kettle fill / Flame
+  out (presets: Mash → mash, Lauter → kettle fill, Post Boil → flame out). Each is a `batch_recipe_salts` row with
+  `brew_turn_number` (that turn only, through `BatchCopy`'s `of_turn`) and `kettle_timing` (the check's
+  `salt_timing` default). It reuses D66's `salt_timing!` check path, the salt line shape (`mash_oz` / `lauter_oz` /
+  `kettle_oz`, the `turn-salt-<id>-<part>` rows), `Recipes.Salt.max_oz`, and the Turn log's `line_added`. Make a
+  draft folds brew-day salts into the draft by ingredient. Brew-day salts have no Remove yet (Un-check works).
+- **B3 `lib/timers.ts`** (pure): the running step (latest started and not ended; mash, vorlauf, lauter, boil,
+  whirlpool, whirl rest) with its minutes from the turn's new `clock` (the recipe's, else Brewery settings;
+  `TurnCalc.clock/3`, boil end = flame out, else start + boil min). Also NEXT: the earliest unchecked timed addition, else
+  "Start <next step>", plus the alarm events with stable ids (`step:<kind>:end`, `line:<id>:due-60s`). Hop stand isn't timed.
+- **B4 `hooks/useTurnTimers.ts`**: a 1 s tick while the page is visible and the turn is brewing.
+- **B5 Headers.** Desktop "BOIL · 60 MIN" over "12:30 · 42:10 left". Tablet and phone: "42:10 left" big, with
+  "ends 12:30" under it. NEXT is "NEXT · ADD … 1 LB" over "12:15 · in 27:10" (desktop) or "in 27:10" with "at 12:15".
+  Over time is "2:10 over" in amber (`data-over`). Unchecked timed lines count down ("in 27:10", then "due 12:15")
+  through `LineRow`'s `countdown`. A finished turn shows no timers.
+- **C6 `hooks/useAlarm.ts`**: a Web Audio square tone (3 beeps) every 2 s and `navigator.vibrate` until Dismiss. The
+  banner reads "Boil done 12:30" or "Add … at 12:15". The sessionStorage ledger is keyed per batch and turn (a reload
+  doesn't ring again). "Tap to turn on alarms" (`AlarmBanner`, Turn on) shows until Start, Join, any Check, or the bell.
+- **C7 `useWakeLock`** while the turn is brewing with the filled bell; asks again when the page shows again; the
+  tooltip says the screen may sleep where it's missing or refused.
+- **D8–D9** `users.turn_alarm`; GET `/api/me` returns it; PATCH `/api/me` takes `turn_alarm` only (422 "Only the alarm
+  setting can be changed here." / "Pick an alarm setting: off, alarm, or alarm and keep the screen on."). It is open to every
+  person. On a device, the brewhouse device (Brewery home) has its own `:set_turn_alarm`, needs no staff code, and isn't
+  logged. **The Taproom tablet is refused (403)**, as with `color_mode`. Route matrix: `@device_own_setting`.
+- **D10 `AlarmBell`** (44 px, upper left of the step timer in all three layouts): outline (alarm) → filled (alarm,
+  screen on) → slashed and dimmed (off), saved at once (optimistic, reverted on error), and it unlocks sound. Its aria
+  label names the state, with a tooltip on desktop. The ⋮ menu has "Filled bell: alarm, and the screen stays on."
+
+### Tests
+
+ExUnit 3,849 (Stop 2: 3,835; +14). vitest 823 (Stop 2: 782; +41). Playwright `d72-timers` (5 tests: desktop boil
+with a fake clock, the alarm, Dismiss, reload, Boil done, 2:10 over; the bell cycle and reload; the Lauter salt; the
+brewhouse device's tap line, Join and filled bell at 800 × 1154; the phone at 360 × 780). Every `d66-*` and `d72-*`
+spec: 72 passed, twice, at `--workers=4`. `mix compile --warnings-as-errors`, `pnpm typecheck`, `pnpm exec vite
+build` clean; `pnpm lint` 0 errors (670 warnings). The tone is a stubbed `AudioContext`, so real sound isn't
+asserted.
+
+Impact (`tests/impact.ts`): the Stop 3 blocks (`lib/{timers,alarmBell}.ts`, `hooks/{useTurnTimers,useAlarm}.ts`,
+`components/{AlarmBell,AlarmBanner}.tsx`) are under `turn-screen-shell` (the self-check wants them with their only
+importer, `turn/`); `d72-timers` added there and to `added-at-and-ibu-by-minutes` (`turn_calc.ex`). A `timers.ts`
+change selects the 9 D66/D72 turn specs. `me_controller.ex` and `authz/**` are SHARED (a full run), so the
+turn_alarm API needs no entry.
+
+### Open for the lead
+
+- The salt migration (`20261222140001`) wasn't in the brief: brew-day salts needed a turn and a timing.
+- The Taproom tablet's own `turn_alarm` is refused (403), matching `color_mode`; spec §11 shows "Other devices ✓".
+- Brew-day salts: oz only, no Remove.
+- Hop stand isn't timed; NEXT after a step reads "Start whirlpool" etc.
+
+### Commits
+
+- `6a0cdcae` feat: D72 Join writes a turn event (holder_device, Turn log sentence)
+- `cac1eb53` feat: D72 Add line's Salt section; Lauter's + Add addition adds a kettle-fill salt
+- `75eb2fa7` feat: D72 users.turn_alarm, GET/PATCH /api/me, the brewhouse device's own change
+- `999514c9` feat: D72 timers, the alarm, the bell and the wake lock on the turn screen
+- `6689c7a5` test: D72 d72-timers spec (fake clock, three sizes), the Lauter salt; impact couplings
+- `864ff67a` test: D72 Stop 3's timer and alarm blocks under turn-screen-shell (impact self-check)
