@@ -125,7 +125,7 @@ export default function BatchDetail() {
 
         <Typography variant="h5" sx={{ mb: 1 }}>Recipe</Typography>
         {/* D66 Stop 1: the batch's recipe (its own copy, Mixed recipes, Make a draft). */}
-        <BatchRecipeSummary batchId={batch.id} canDraft={can.make_draft} />
+        <BatchRecipeSummary batchId={batch.id} canDraft={can.make_draft} canOpen={!can.device} />
         <RecipeLinesSection lines={page.recipe.lines} />
 
         {/* D66 Stop 1, Stop 5: a row per turn: status, date, brewer, OG, volume, IBU. */}
