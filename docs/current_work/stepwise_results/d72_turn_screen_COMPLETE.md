@@ -107,6 +107,8 @@ non-deterministic test.
 | 2026-12-22 14:2x | local | work tree = `3236a173` | 4 | `production`: `d72-timers` (with the new NEXT box test at 1440 and 1300 px) + `d72-pitch-flow`, twice | 16 + 16 | 0 | 0 | 0 | 0.9 + 0.9 | 0 | 0 | |
 | 2026-12-22 14:3x | ExUnit | `3236a173` | — | full `mix test`, alone | 3,869 | 0 | 0 | 0 (1 excluded) | 4.3 | 0 | — | 3,849 + 20 (the bricks detail case is the 20th; the fallback case replaced Stop 0's). |
 | 2026-12-22 14:3x | vitest | `3236a173` | — | `vitest run` | 823 | 0 | 0 | 0 | 0.1 | 0 | — | |
+| 2026-12-22 13:28 | local (lead) | `a28d6a44` | 4 | all stages | 1,317 | 2 | 0 | 0 (3 skipped) | 56.4 | 1 | 0 | Results `rockcut-ui/e2e-results/20261222-132852/`. `d48-fix-cycle-4:29` (X2, "known flake: timing") passed twice on the rerun. `d47-qa-fixes:32` (M1) is a real D72 regression: the Gantt batch dialog's new "Planned pitch source" field shows "…" (one line) and then the source and its detail (two lines), so everything below it, the step dates included, moves down 22 px when it loads (a probe measured the FDH date at y 789, then 811). The test's second click lands on the old spot and types nothing. It passed in Stop 0's full run with the same dates. Lead decision 4. |
+| 2026-12-22 14:25 | local (lead) | `a28d6a44` | 2 | `production`: `d47-qa-fixes:32` + `d48-fix-cycle-4:29`, `--repeat-each=2` | 2 (d48) | 2 (d47) | 0 | 0 | 0.3 | — | — | The d47 failure is the same every time. A probe (the spec measured the date field again before its second click, not committed) passed twice. |
 
 ---
 
@@ -492,6 +494,10 @@ self-checks are green. A change to `hooks/useCheckOff.ts` selects those 9 specs 
    Start cleared a No brew record approval's marks, Undo start puts them back (and the batch returns to the state the
    approval left it in). The stuck path (start, un-check Brew day, Undo start → "brewing", can't be deleted) then can't
    happen. ExUnit for that path.
+4. **The Gantt batch dialog doesn't move when the planned source loads (Stop 5 carry-in):** the "Planned pitch source"
+   field takes the same height while loading as once loaded (or loads with the batch), so nothing below it moves under
+   the brewer's finger. The fix is in the app, not the spec: `d47-qa-fixes:32` passes unchanged. The same check for the
+   batch page's and Edit Batch's picker line.
 
 ### Commits
 
