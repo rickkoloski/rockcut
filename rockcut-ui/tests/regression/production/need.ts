@@ -15,7 +15,7 @@ const SAMPLE = '[SEED] Sample Trail Pale'
 
 export type NeedLine =
   | { section: 'grist'; product_id: number; amount: number }
-  | { section: 'hop_brew_day'; ingredient_id: number; form: string; amount: number; use?: 'boil' | 'first_wort' | 'whirlpool' }
+  | { section: 'hop_brew_day'; ingredient_id: number; form: string; amount: number; use?: 'boil' | 'first_wort' | 'whirlpool'; minutes?: number }
   | { section: 'hop_dry'; ingredient_id: number; form: string; amount: number; day: number }
   | { section: 'sugar'; product_id: number; amount: number }
   /** D66 Stop 4: the recipe's yeast (its strain is the Pitch section's default; the rate in million cells/mL/°P). */
@@ -56,7 +56,7 @@ export class NeedRecipes {
           : l.section === 'yeast'
             ? { section: 'yeast', product_id: l.product_id, use: 'pitch', pitch_rate: l.pitch_rate ?? 0.75 }
             : l.section === 'hop_brew_day'
-              ? { section: 'hop_brew_day', ingredient_id: l.ingredient_id, form: l.form, use: l.use ?? 'boil', amount_text: String(l.amount), minutes: 60 }
+              ? { section: 'hop_brew_day', ingredient_id: l.ingredient_id, form: l.form, use: l.use ?? 'boil', amount_text: String(l.amount), minutes: l.minutes ?? 60 }
               : { section: 'hop_dry', ingredient_id: l.ingredient_id, form: l.form, amount_text: String(l.amount), day: l.day }
       await write('post', '/lines', body)
     }

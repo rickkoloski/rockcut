@@ -208,7 +208,7 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
       ['boil', 'Hops', 'Boil'],
       ['post_boil', 'Hops', 'Whirlpool'],
       ['mash', 'Grist', null],
-      ['lauter', 'Process aid', 'Kettle'],
+      ['lauter', 'Salt', null], // D72 Stop 3 (lead decision 4): a water salt at kettle fill (d72-timers)
     ]
     for (const [id, section, use] of presets) {
       await openStage(page, id)
