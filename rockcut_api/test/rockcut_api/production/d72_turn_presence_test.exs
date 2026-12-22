@@ -64,6 +64,9 @@ defmodule RockcutApi.Production.D72TurnPresenceTest do
 
   describe "the turn GET" do
     setup do
+      # The table is the app's own: batch ids come back after a sandbox rollback,
+      # so an earlier test's reads of "turn 1 of batch N" could still be there.
+      :ets.delete_all_objects(TurnPresence)
       p = personas(~w(brewer1 brewer2))
       batch = plan!(brand!("[TEST] Presence brand"), ale_template!(), Tasks.today())
       %{p: p, batch: batch}

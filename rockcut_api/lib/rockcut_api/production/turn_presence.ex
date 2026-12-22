@@ -44,6 +44,7 @@ defmodule RockcutApi.Production.TurnPresence do
     ArgumentError -> []
   end
 
+  # authz-boundary: data invariant (a label for "also here", not an access decision)
   defp kind(%{kind: "device"}), do: "device"
   defp kind(_), do: "person"
 
