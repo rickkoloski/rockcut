@@ -1,9 +1,9 @@
-# D72: Brew turn screen redesign — Complete (in progress: Stop 1)
+# D72: Brew turn screen redesign — Complete (in progress: Stop 2)
 
 **Fallback point:** tag `pre-d72-2026-12-22` → `b2c3edca` (before any D72 code).
 **Spec:** `d72_turn_screen_spec.md`
 **Branch:** `d72-turn-screen` (from `develop`)
-**Completed:** — (Stop 0 and Stop 1 done 2026-12-22; Stops 2+ to come)
+**Completed:** — (Stops 0, 1 and 2 done 2026-12-22; Stops 3+ to come)
 
 ---
 
@@ -17,7 +17,13 @@ Stop 1 built the shell of the redesigned turn screen: the turn page split into `
 width (`useLayout`; phone < 600, desktop ≥ `DESKTOP_MIN` = 1300), three headers with timer placeholders, the targets
 table (wide and sideways, open or closed per person for the session), the stages (Turn log, Mash, Lauter with the
 kettle fill, Boil, Post Boil, Notes, Later) with chips, summaries and open rules, the Turn log, the 12 s live refresh
-with its edit guard, and "also here". Line rows, timers, the planned pitch and Edit come in Stops 2–5.
+with its edit guard, and "also here".
+
+Stop 2 built the lines: one shared line row (`components/LineRow.tsx`) in three forms (desktop row, tablet row with
+the lot under the name, phone card), the ⋮ menu in place of the inline buttons, the lot link to the lot picker,
+"+ Add addition" per stage, changes before Start, Added at on a check and in Correct (`brew_turn_checks.added_at`),
+boil hop IBU by the actual minutes, the two-row tablet header (decision 37), and "Brewing: Ana on <device>". Timers,
+the planned pitch and Edit come in Stops 3–5.
 
 ---
 
@@ -53,6 +59,17 @@ non-deterministic test.
 | 2026-12-22 08:3x | ExUnit | work tree on `41e79637` | — | full `mix test` | 3,818 | 1 | 0 | 0 (1 excluded) | 4.2 | 0 | — | `D72TurnPresenceTest` "the turn GET": earlier tests' reads of "turn 1 of batch N" were still in the table (batch ids come back after a sandbox rollback). The test clears the table first. |
 | 2026-12-22 08:4x | ExUnit | work tree = `f646b11f` | — | full `mix test` | 3,819 | 0 | 0 | 0 (1 excluded) | 4.2 | 0 | — | 3,814 + 5 (`d72_turn_presence_test.exs`). |
 | 2026-12-22 08:4x | vitest | `41e79637` | — | `vitest run` | 769 | 0 | 0 | 0 | 0.1 | 0 | — | 735 + 34: `useLayout` 3, `stages` 20, `Stage` 5, `useLiveRefresh` 6. |
+| 2026-12-22 10:0x | ExUnit | work tree on `7894a10c` | — | `test/rockcut_api/production` + `test/rockcut_api_web/controllers` | 1,784 | 0 | 0 | 0 | 1.3 | 0 | — | Stop 2 API (`d72_added_at_test.exs`, 15). |
+| 2026-12-22 10:1x | local | work tree on `ccaf3a29` | 4 | `production` (`--no-deps`): `d72-shell` | 9 | 0 | 0 | 0 | 0.5 | 0 | 0 | The tablet describe at 800 × 1154 and 1154 × 800 (two header rows). |
+| 2026-12-22 10:1x | local | work tree on `ccaf3a29` | 4 | `production`: `d66-brew-turn`, `d66-readings`, `d66-yeast`, `d66-brew-entry`, `d66-batch-page`, `d66-unsaved`, `d72-carry-ins` | 39 | 0 | 0 | 0 | 2.1 | 0 | 0 | The D66 specs through the ⋮ menu (`lineAction` in `turn.ts`), the amount and lot in their own cells, "Brewing: … on Brewhouse tablet". |
+| 2026-12-22 10:2x | local | work tree on `ccaf3a29` | 4 | `production`: `d72-lines` (first run) | 3 | 2 | 0 | 0 | 0.4 | 0 | 0 | Both the spec's: Added at 8 minutes back was before the turn's start (the L4 refusal, correct; Start can't be backdated, so the hop now goes at the first whole minute after Start); "on Brewhouse tablet" expected on a turn brewer1 started from a phone (no device holds it; the D66 device test covers the device). |
+| 2026-12-22 10:2x | local | work tree on `ccaf3a29` | 4 | `production`: `d72-lines` | 5 | 0 | 0 | 0 | 0.3 | 0 | 0 | The screenshots showed a real bug: a recipe's grist line (no `use`) sat in Boil. `BrewDay.group/1` now puts grist in Mash (`1f90ae03`). |
+| 2026-12-22 10:2x | ExUnit | work tree on `ccaf3a29` | — | production + controllers | 1,785 | 0 | 0 | 0 | 1.3 | 0 | — | + `d72_grist_group_test.exs`. |
+| 2026-12-22 10:2x | vitest | work tree on `ccaf3a29` | — | `vitest run` | 782 | 0 | 0 | 0 | 0.1 | 0 | — | 769 + 13: `LineRow` 7, `lineText` 6. |
+| 2026-12-22 10:25 | local | `6220b265` | 4 | `production` (`--no-deps`): every `d66-*` and `d72-*` spec (14 files), run 1 | 65 | 2 | 0 | 0 | 3.2 | 0 | 0 | Not counted: my `mix compile --force` (333 files) ran during it, and the dev server reloads on the next request. `d66-batch-dialog:105` (the stale error never showed) and `d66-batch-form:32` (the not-found heading never showed): neither touches the turn screen; both passed alone twice right after (6 + 6). |
+| 2026-12-22 10:29 | local | `6220b265` | 4 | the same, run 2 | 67 | 0 | 0 | 0 | 3.3 | 0 | 0 | Stop 2 gate run. |
+| 2026-12-22 10:33 | local | `6220b265` | 4 | the same, run 3 | 67 | 0 | 0 | 0 | 3.5 | 0 | 0 | Stop 2 gate run. |
+| 2026-12-22 10:4x | ExUnit | `6220b265` | — | full `mix test` | 3,835 | 0 | 0 | 0 (1 excluded) | 4.2 | 0 | — | 3,819 + 16 (`d72_added_at_test.exs` 15, `d72_grist_group_test.exs` 1). |
 
 ---
 
@@ -83,6 +100,9 @@ non-deterministic test.
 - `20261222100002_d72_brew_turn_reading_decimals.exs` (7098)
 
 Both reversible.
+
+- `20261222120001_d72_brew_turn_check_added_at.exs` (Stop 2): `brew_turn_checks.added_at`, filled from `checked_at`;
+  reversible (down drops the column). The lead ran it on the local dev DB (2026-12-22).
 
 The repair dry run on the local dev DB (lead, 2026-12-22): "Dry run: would change 0 History line(s)." (`[]`). The real run wasn't needed.
 
@@ -148,3 +168,86 @@ ExUnit 3,819 (Stop 0: 3,814; +5). vitest 769 (Stop 0: 735; +34). Playwright: the
 - `a0360316` test: D72 Stop 1 shell spec at three sizes; D66 turn specs open the stages; impact couplings
 - `41e79637` fix: D72 impact.ts: restore brew-entry-points' header; useLayout stays SHARED
 - `f646b11f` fix: D72 also here: the reader's kind is a label (authz boundary); the test clears the table first
+
+---
+
+## Stop 2: the lines
+
+### What changed
+
+- **A. Tablet header (decision 37)**: `TurnHeader.tsx`'s tablet branch has two rows in portrait and landscape. Row 1:
+  back · title, recipe line and "Brewing: … · also here: …" · Hand over (device only) · ⋮. Row 2: two wide timer
+  boxes (flex 1, label, big gold value, a line under it for "ends 10:48" / "at 10:33", a slot at the step timer's upper
+  left for Stop 3's bell, `turn-timer-step-bell-slot`), then the chip over Finish turn (48 px). Targets after, closed.
+  Desktop and phone unchanged; `DESKTOP_MIN` stays 1300.
+- **B. The holder's device**: the turn payload's `holder_device` (`BrewDay.holder_device/1`: the latest Started or
+  Handed over event by the holder that has a device; no migration). The header reads "Brewing: Ana on Brewhouse
+  tablet · also here: Ben (phone)"; "Brewing: Ana" with no device; no "Brewing:" with no holder.
+- **C. Line rows**: `components/LineRow.tsx` (generic, nothing turn-specific) replaces `LineRow`, `CheckedLine` and
+  `SaltRow`: `data-form="row"` on desktop (when · name and detail · lot · amount · Added at and Check · ⋮),
+  `row-lot-under` on tablet (the lot link under the name, 48 px controls), `card` on a phone (a full-width Check,
+  44 px). A static `when` with a `countdown` prop for Stop 3. `turn/TurnLines.tsx` maps a turn line or salt onto it;
+  `turn/lineText.ts` writes the when, the hop detail and "✓ Added 09:50 · Ana · on Brewhouse tablet". The ⋮: unchecked
+  = Change amount or time…, Change lot or split lots…, Remove (brew-day lines only); checked = Correct amount, lot, or
+  time added…, Un-check (red); on the device a first line "Asks for a staff code". The lot text is a link to the lot
+  picker (`turn-lot-dialog`: one lot or Split lots). The inline Change… buttons are gone; phone Back closes the menu,
+  then the dialog. "+ Add addition" at the end of Mash, Lauter, Boil and Post Boil opens Add line with the stage's
+  preset (`turn/stages.ts` `ADD_PRESETS`):
+
+  | Stage | Section | Use |
+  |---|---|---|
+  | Mash | Grist | mash |
+  | Lauter | Process aid | kettle |
+  | Boil | Hops | boil |
+  | Post Boil | Hops | whirlpool |
+
+  Before Start: Change, the lot picker, Add and Remove work (people; the device with a code), and every change is
+  logged (`brew_day_controller` logs once a turn row exists); Check is disabled, "Start the turn to check lines off."
+  in a tooltip. `linesEditable` in `TurnScreen.tsx` is the hook Stop 5 turns on for a finished turn's Edit. Grist lines
+  with no `use` now go in Mash, not Boil (`BrewDay.group/1`).
+- **D. Added at**: migration `brew_turn_checks.added_at` (from `checked_at`). Check and Correct take `added_at`
+  (HH:MM on the brew date in Denver, or ISO; empty or "now" = now), with L4 bounds and sentence refusals: not in the
+  future (2 minutes' grace), not before the turn's start, not more than 24 hours after it. A Correct that changes only
+  Added at keeps the movements and logs "Changed Columbus added at: 09:50 → 09:55"; a no-op logs nothing.
+  `TurnCalc.hop_ibus/4`: a checked boil hop's minutes = the boil's end (flame out, else boil start + planned minutes)
+  − Added at, capped at the boil's length; First Wort = the boil's length × the factor; whirlpool and hop stand
+  unchanged (L5); each hop carries `minutes_actual`. The line detail reads "Added 09:50 · 58 min to flame out · 17.8
+  IBU (plan 18.2)". UI: an Added at field by Check (placeholder "Now") and in the Correct dialog.
+
+  IBU callers checked: the turn's targets (`ibu_turn` / `ibu_projected` from the hops), the hop swap (`HopSwap` reads
+  the hops' IBU and per-lb), the batch average (`turn_summaries`), the batch page (`batch_page.ex` `ibu_turn`), the
+  Brew Log (`turn_brew_log.ex` reads `calc.targets.ibu_turn` and the hops' IBU). The bittering default uses the
+  version's own calc (no timing), unchanged.
+- **E. Playwright**: `tests/regression/production/d72-lines.spec.ts` (5 tests at 1440 × 900, 800 × 1154 as
+  breweryDevice, and 360 × 780); `d72-shell`'s tablet describe at 800 × 1154 and 1154 × 800; the D66 turn specs go
+  through the ⋮ (`lineAction` in `turn.ts`) and read the amount and lot cells. `tests/impact.ts`: `LineRow.tsx` and
+  `d72-lines` under `turn-screen-shell`; new `added-at-and-ibu-by-minutes` (`turn_calc`, `brew_day`,
+  `brew_turn_check` → `d72-lines`, `d66-brew-turn`, `d66-readings`, `d66-batch-page`, recipes `brew-log`). Self-check:
+  0 problems. A change in `turn_calc.ex` selects the entries `brew-turn-screen` and `added-at-and-ibu-by-minutes`, plus
+  the whole `production` area, its couplings and recipes `brew-log` / `d67-additions` (19 specs by name plus 7
+  projects).
+
+### Tests
+
+ExUnit 3,835 (Stop 1: 3,819; +16). vitest 782 (Stop 1: 769; +13). Playwright: every `d66-*` and `d72-*` spec, 67
+passed, twice, at `--workers=4`. `mix compile --warnings-as-errors`, `pnpm typecheck`, `pnpm exec vite build` clean;
+`pnpm lint` 0 errors (670 warnings, the Playwright plugin's).
+
+### Open for the lead
+
+- With no code, a device gets 422 `staff_code_required` on Added at, not 403 as the brief said (403 is for devices not
+  allowed at all, such as the Taproom tablets).
+- When the holder Joins on the device, no event is written, so `holder_device` can miss that device.
+- Unchecked rows keep an editable amount (sacks / loose / lb), not the mock's static amount, so the D66
+  check-a-different-amount flow and its test ids still work.
+- Lauter's preset is Process aid · kettle: Add line has no salt section, and a kettle line groups into Boil.
+- Before Start, changes are now logged in the Turn log.
+
+### Commits
+
+- `ccaf3a29` feat: D72 Added at on checks, IBU by actual minutes, changes before Start, holder's device
+- `1f90ae03` fix: D72 grist goes in Mash with or without a use
+- `c8a29042` feat: D72 one line row in three forms, the ⋮ menu, lot picker, + Add addition, Added at
+- `cf1287f0` feat: D72 two-row tablet header; Brewing: Ana on <device>
+- `24709c19` test: D72 line rows at three sizes, tablet header at 800 x 1154 and 1154 x 800, D66 specs through the ⋮ menu
+- `6220b265` test: D72 impact couplings for the line row, Added at and IBU by minutes
