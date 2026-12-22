@@ -1,12 +1,12 @@
 # D72: Brew Turn Screen Redesign — Spec
 
-**Status:** DRAFT for Matt's review (2026-12-21). Scoping was done in chat on 2026-12-17 and 2026-12-21
-("start the spec"). Section 2 records Matt's decisions; section 16 records the lead's assumptions L1–L16
-for review.
+**Status:** APPROVED (Matt, 2026-12-22). Scoping was done in chat on 2026-12-17 and 2026-12-21 ("start the
+spec"). Section 2 records Matt's decisions; section 16 records the lead's assumptions L1–L16, approved as
+written.
 **Series:** D66 brew day, D67 planned need, D68 recipes, D70 QA gate and D71 per-worker test users are
 complete on `develop` → **D72 turn screen redesign** → D69 fermentation. **D66, D67, D68, D72 and D69 go to
 prod together, after D69.** Next new ID: **D73**.
-**Branch:** `d72-turn-screen`, to be cut from `develop` (`27246e9` or later).
+**Branch:** `d72-turn-screen`, cut from `develop` @ `27246e9`.
 **Concepts:** 11_production, 13_recipes.
 **Mocks (Matt approved, 2026-12-21):**
 - Desktop, Brewing and Finished boards: https://claude.ai/artifact/RgzenYwwuL2Z6okLNtXV4K
@@ -436,7 +436,7 @@ Written as shared components with their own tests, so D69's fermentation screens
 - Open a finished turn: no timers, "Brewed 07:02–11:52", stages collapsed, "1 reading not recorded" on Post
   Boil; Edit turns on the ⋮ menus; a correction saves and logs; Edit off.
 
-## 16. Lead's assumptions (for Matt's review)
+## 16. Lead's assumptions (approved by Matt, 2026-12-22)
 - **L1** The tablet/desktop breakpoint is set from the prod tablets' real Chrome width at Stop 1 (the mock is
   1280 px); a laptop window narrower than it gets the tablet layout.
 - **L2** Open/closed stages and Targets are remembered per person while on the screen and for the browser
