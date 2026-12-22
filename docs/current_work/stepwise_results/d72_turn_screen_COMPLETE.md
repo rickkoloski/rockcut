@@ -128,6 +128,9 @@ non-deterministic test.
 | 2026-12-22 15:0x | local | `9d08c382` | 4 | `production`: `d72-finished`, twice | 4 + 4 | 0 | 0 | 0 | 0.3 + 0.3 | 0 | 0 | Before the reseed (LEAD). |
 | 2026-12-22 15:0x | local | `9d08c382` | 4 | `production` (`--no-deps`): every `d66-*` and `d72-*` spec, `d47-qa-fixes`, and the Gantt check-off specs (`steps`, `batches`, `d49-undo-retry`, `d50-brewhouse-device`, `pre-brew`), run 1 | 148 | 0 | 0 | 0 | 7.5 | 0 | 0 | Stop 5 gate run, before the reseed. |
 | 2026-12-22 15:1x | local | `9d08c382` | 4 | the same, run 2 | 148 | 0 | 0 | 0 | 8.0 | 0 | 0 | Stop 5 gate run, before the reseed. |
+| 2026-12-22 15:24 | local | `2069cae3` | 4 | `production`: `d72-finished`, twice, on the fresh seed (the lead reseeded: `mix rockcut.synthetic.setup`) | 4 + 4 | 0 | 0 | 0 | 0.3 + 0.3 | 0 | 0 | |
+| 2026-12-22 15:25 | local | `2069cae3` | 4 | `production` (`--no-deps`): every `d66-*` and `d72-*` spec, `d47-qa-fixes`, `steps`, `batches`, `d49-undo-retry`, `d50-brewhouse-device`, `pre-brew`, run 1, fresh seed | 148 | 0 | 0 | 0 | 7.4 | 0 | 0 | Stop 5 gate run after the reseed. |
+| 2026-12-22 15:32 | local | `2069cae3` | 4 | the same, run 2, fresh seed | 148 | 0 | 0 | 0 | 7.8 | 0 | 0 | Stop 5 gate run after the reseed. |
 
 ---
 
@@ -607,7 +610,7 @@ spec's locators).
 Playwright: the new `d72-finished.spec.ts` (4 tests: desktop finished view, Edit on and off, and Turn 2 →; the device
 at 800 × 1154 with a code per correction; the tablet turned at 1154 × 800; the phone at 360 × 780 with Batch page). It
 passed twice at `--workers=4`. The A2 box check is in `d72-pitch-flow`. Every `d66-*` and `d72-*` spec, `d47-qa-fixes`,
-and the Gantt check-off specs: 148 passed, twice. **These ran before the reseed** (LEAD below). Screenshots
+and the Gantt check-off specs: 148 passed, twice, before the reseed and twice again on the fresh seed. Screenshots
 (`test-results/`, per run): `finished-desktop.png`, `finished-desktop-edit.png`, `finished-tablet.png`,
 `finished-tablet-code.png`, `finished-tablet-landscape-header.png`, `finished-phone.png`, `gantt-batch-dialog-loaded.png`.
 
@@ -622,8 +625,8 @@ none.
 
 ### Open for the lead
 
-- LEAD: please reseed local (`Seeds.Synthetic.setup/0`). I'll then rerun `d72-finished` and the 148-test set on the
-  fresh seed. No spec reads the seed's planned sources, so I expect no change.
+- The lead reseeded local (2026-12-22, `mix rockcut.synthetic.setup`). On the fresh seed: `d72-finished` 4 passed, twice;
+  the 148-test set passed, twice (Runs, 15:24–15:40).
 - The test DB prints a migration-order notice during `mix test` (an older migration, `20261111100001`, ran after
   `20261222160002`); it predates this stop.
 
