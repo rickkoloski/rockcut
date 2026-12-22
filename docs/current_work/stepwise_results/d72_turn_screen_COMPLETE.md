@@ -25,7 +25,12 @@ non-deterministic test.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-22 00:3x | ExUnit | `1fe40ee5` | — | full `mix test` | 3,814 | 0 | 0 | 0 (1 excluded, `:workbook`) | 4.2 | 0 | — | D66's last count 3,757; 57 more. |
 | 2026-12-22 00:3x | vitest | `1fe40ee5` | — | `vitest run` | 735 | 0 | 0 | 0 | 0.1 | 0 | — | `eventText`'s sentence cases moved to ExUnit (`d72_turn_sentences_test.exs`). |
-| — | local | — | 4 | `production`: `d72-carry-ins`, `d48-fix-cycle-1` (`--no-deps`, twice) | | | | | | | | Waiting on the lead: the two D72 migrations on the dev DB and an API restart. |
+| 2026-12-22 00:47 | local | `1fe40ee5`…`6c4256f6` | 4 | `production`: `d72-carry-ins`, `d48-fix-cycle-1` (`--no-deps`) | 0 | 11 | 0 | 0 | 0.5 | 0 | 0 | Every test 401: stale persona sign-ins; `--project=setup` re-minted them (as in D66). |
+| 2026-12-22 00:48 | local | `6c4256f6` | 4 | the same | 9 | 2 | 0 | 0 | 0.4 | 0 | 0 | 7096: my spec's lot used `pouch` (lots take `brick` or `case`). 1366 px: a real miss: the Turns table still scrolled (1292 vs 1076 px), the turn's recipe pick 570 px wide (MUI's select doesn't wrap); fixed in `0e02174b`. |
+| 2026-12-22 00:49, 00:50 | local | `0e02174b` + spec work tree | 4 | the same, twice | 10 + 10 | 1 + 1 | 0 | 0 | 0.4 + 0.4 | 0 | 0 | 7096 both times: the spec expected the 900 cells it sent, but the API works out a no-source pitch's cells from its weight. The L13 check (the cells are the same after linking) passed. Spec fixed in `3073994d`. |
+| 2026-12-22 00:51 | local | `3073994d` | 4 | `d72-carry-ins` + `d48-fix-cycle-1`, run 1 | 11 | 0 | 0 | 0 | 0.4 | 0 | 0 | |
+| 2026-12-22 00:51 | local | `3073994d` | 4 | the same, run 2 | 11 | 0 | 0 | 0 | 0.4 | 0 | 0 | |
+| 2026-12-22 00:52, 00:53 | local | `3073994d` | 4 | `d66-own-recipe` + `d66-batch-page` (they use the turn's recipe pick and the Turns table), twice | 9 + 9 | 0 | 0 | 0 | 0.4 + 0.4 | 0 | 0 | |
 
 ---
 
@@ -44,7 +49,7 @@ non-deterministic test.
 | 7099 | No Recipe button on the brewhouse device's batch page. | Playwright `d72-carry-ins` (`breweryDevice`) | `3af17d54` |
 | 7100 | Back closes Edit Batch and stays on the batch page (FormDialog's Back handling). | Playwright `d72-carry-ins` (desktop, 360 px) | `607c388a` |
 | Gantt sentence | "the real number is set when turn 1 starts"; a part "gets the parent's number when the parent's turn 1 starts" (D66 numbers at turn 1's start). | `d48-fix-cycle-1` updated | `6d440ae9` |
-| Show Brew Log | The Turns table's buttons wrap instead of widening the table. | Playwright `d72-carry-ins` (1366, 360) | `3af17d54` |
+| Show Brew Log | The Turns table's buttons wrap, and the turn's recipe pick has a set width (240 px, the label ends in "…"), so a long recipe name can't widen the table. | Playwright `d72-carry-ins` (1366, 360) | `3af17d54`, `0e02174b` |
 
 `tests/impact.ts` (`1fe40ee5`): `turn-sentences`, `pitch-weight`, `batch-copy-names` (`source: 'D72'`).
 
@@ -56,3 +61,14 @@ non-deterministic test.
 - `20261222100002_d72_brew_turn_reading_decimals.exs` (7098)
 
 Both reversible.
+
+The repair dry run on the local dev DB (lead, 2026-12-22): "Dry run: would change 0 History line(s)." (`[]`). The real run wasn't needed.
+
+---
+
+## Lead decisions (Stop 0)
+
+1. A recipe's own Brew Log, with no batch, prints "Selection needed" in the pitch row (spec decision 22: there is no nominal weight to pitch).
+2. The recipe editor's "Slurry lb" figure is unchanged: it's out of D72 scope (decision 22 covers the turn screen, Post Boil and the Brew Log), and it was raised to Matt.
+3. The turn screen's target row follows the yeast already pitched; the planned source comes in Stop 4.
+4. In the bittering sentence, a draft is named "Draft 2", not a version number.
