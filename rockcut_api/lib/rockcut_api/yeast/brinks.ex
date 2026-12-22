@@ -220,6 +220,7 @@ defmodule RockcutApi.Yeast.Brinks do
     entries = Enum.flat_map(records, & &1.entries)
     names = product_names(Enum.flat_map(entries, &(&1.product_ids || [])))
     labels = batch_labels(Enum.map(entries, & &1.batch_id))
+    turn_pitches = Harvests.turn_pitch_entries(Enum.map(entries, & &1.id))
 
     Enum.map(records, fn h ->
       %{
@@ -228,6 +229,10 @@ defmodule RockcutApi.Yeast.Brinks do
         generation: h.generation,
         coferment: h.coferment,
         emptied_on: h.emptied_on,
+        # D66 decision 24: yeast added by hand, and the record a backdated one closed for.
+        source_kind: h.source_kind,
+        source_name: h.source_name,
+        replaced_by_id: h.replaced_by_id,
         entries:
           Enum.map(h.entries, fn e ->
             %{
@@ -245,7 +250,7 @@ defmodule RockcutApi.Yeast.Brinks do
               step_id: e.production_step_id,
               # Stop 3 (spec §8): what Remove may take out, before who's asking
               # (`Harvests.remove_entry/2` decides; the controller adds `can_remove`).
-              removable: removable?(brink, h, e, records)
+              removable: removable?(brink, h, e, records, turn_pitches)
             }
           end),
         counts:
@@ -267,13 +272,14 @@ defmodule RockcutApi.Yeast.Brinks do
   end
 
   # `Harvests.remove_refusal/2`, the rule Remove itself uses (gap 9).
-  defp removable?(brink, %Harvest{} = record, %Entry{} = entry, records) do
+  defp removable?(brink, %Harvest{} = record, %Entry{} = entry, records, turn_pitches) do
     facts = %{
+      turn_pitches: turn_pitches,
       record: record,
       brink: brink,
       entries: record.entries,
       counts: record.counts,
-      newer: Enum.any?(records, &(&1.id > record.id and &1.status != "voided"))
+      newer: Harvests.newer_record?(record, records)
     }
 
     is_nil(Harvests.remove_refusal(entry, facts))

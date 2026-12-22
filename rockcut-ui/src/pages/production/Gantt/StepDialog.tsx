@@ -35,6 +35,8 @@ import ErrorAlert from '../ErrorAlert'
 import { useFlows } from './flowsContext'
 import DateField from '../DateField'
 import { retestOf, retestOfText, stepResultText } from '../../../lib/testResults'
+import { Link as RouterLink } from 'react-router-dom'
+import { turnsForStep } from '../../../lib/brewDay'
 
 interface Props {
   step: SchedStep
@@ -219,6 +221,20 @@ export default function StepDialog({ step, batch, tree, tanks, brewers, today, s
             </Typography>
           )}
         </Box>
+        {/* D66 §5.1: the turn screens of this Brew day (a part's are its parent's). */}
+        {batch && step.behavior === 'brew' && batch.split_parent_id == null && (
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }} data-testid="step-brew-turns">
+            {turnsForStep(
+              step.id,
+              batch.steps.filter((s) => s.behavior === 'brew').sort((a, b) => a.id - b.id),
+              batch,
+            ).map((n) => (
+              <Button key={n} size="small" variant="outlined" component={RouterLink} to={`/batches/${batch.id}/turns/${n}`} data-testid={`step-brew-turn-${n}`}>
+                Brew turn {n}
+              </Button>
+            ))}
+          </Box>
+        )}
         {batch && (
           <StepLinks step={step} tree={family} links={links} choices={choices} picks={picks} onPicks={setPicks} busy={busy} onError={setError} />
         )}

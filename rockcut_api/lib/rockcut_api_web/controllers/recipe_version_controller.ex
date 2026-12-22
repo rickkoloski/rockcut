@@ -12,7 +12,6 @@ defmodule RockcutApiWeb.RecipeVersionController do
 
   alias RockcutApi.{Authz, Recipes}
   alias RockcutApi.Production.BatchRecipe
-  alias RockcutApi.Recipes.BrewLog
   alias RockcutApiWeb.{ProductionErrors, RecipeJSON, StaffCodeActing}
 
   action_fallback RockcutApiWeb.FallbackController
@@ -23,24 +22,12 @@ defmodule RockcutApiWeb.RecipeVersionController do
          do: json(conn, %{data: RecipeJSON.version(v)})
   end
 
-  def brew_log(conn, %{"id" => id} = params) do
-    with :ok <- allow(conn, :read),
-         {:ok, turn} <- turn(params["turn"]),
-         %{} = v <- Recipes.get_version(id) || {:error, :not_found},
-         do: json(conn, %{data: BrewLog.build(v, turn)})
-  end
-
-  defp turn(nil), do: {:ok, 1}
-
-  defp turn(t) do
-    case Integer.parse(to_string(t)) do
-      {n, ""} when n in 1..3 -> {:ok, n}
-      _ -> {:error, {:invalid, %{turn: ["must be 1, 2 or 3"]}}}
-    end
-  end
-
   def update(conn, %{"id" => id} = params),
     do: write(conn, id, &Recipes.update_version(id, params, &1))
+
+  # D66 Stop 5 (6712.2): Scale ingredients in one write (`{ratio, lock_version}`).
+  def scale(conn, %{"id" => id} = params),
+    do: write(conn, id, &Recipes.scale(id, params, &1))
 
   def delete(conn, %{"id" => id} = params) do
     with :ok <- allow(conn, :write) do

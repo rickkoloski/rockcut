@@ -33,6 +33,12 @@ defmodule RockcutApi.Ingredients.Movement do
     belongs_to :batch, RockcutApi.Brewing.Batch
     # D67 §8.1: where the stock went in or came out.
     belongs_to :location, RockcutApi.Ingredients.StockLocation
+    # D66 §5.3: the brew-day check-off that wrote it, and the device it was
+    # entered on (beside `entered_by`, the person).
+    belongs_to :brew_turn_check, RockcutApi.Production.BrewTurnCheck
+    belongs_to :entered_on_device, RockcutApi.Accounts.User
+    # D66 Stop 4 (§7.1): the turn's pitch of purchased yeast that wrote it.
+    belongs_to :brew_turn_pitch, RockcutApi.Production.BrewTurnPitch
 
     timestamps(type: :utc_datetime)
   end
@@ -52,7 +58,10 @@ defmodule RockcutApi.Ingredients.Movement do
       :purchase_order_line_id,
       :unit_cost,
       :batch_id,
-      :location_id
+      :location_id,
+      :brew_turn_check_id,
+      :entered_on_device_id,
+      :brew_turn_pitch_id
     ])
     |> validate_required([:lot_id, :kind, :quantity, :occurred_on, :location_id])
     |> validate_inclusion(:kind, @kinds)
@@ -69,7 +78,10 @@ defmodule RockcutApi.Ingredients.Movement do
       :partner_party_id,
       :entered_by_id,
       :purchase_order_line_id,
-      :batch_id
+      :batch_id,
+      :brew_turn_check_id,
+      :entered_on_device_id,
+      :brew_turn_pitch_id
     ])
   end
 end

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { afterBackCloses } from '../../hooks/useBackCloses';
 import { useParams, useNavigate, Link as RouterLink } from 'react-router-dom';
 import {
   Paper,
@@ -78,6 +79,7 @@ export default function CategoryDetail() {
         backTo="/ingredients/categories"
         backLabel="Back to Ingredient categories"
         testId="category-not-found"
+        rowKey={['ingredient_category', Number(id)]}
       />
     );
   }
@@ -95,7 +97,9 @@ export default function CategoryDetail() {
   const handleDeleteCategory = async () => {
     try {
       await deleteCategoryMutation.mutateAsync(category.id);
-      navigate('/ingredients/categories');
+      // D66 Stop 0 (6302): the confirm's phone Back entry off first.
+      setDeleteOpen(false);
+      afterBackCloses(() => navigate('/ingredients/categories'));
     } catch (err) {
       setDeleteError(parseApiError(err));
     }

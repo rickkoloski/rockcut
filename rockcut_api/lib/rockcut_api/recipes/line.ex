@@ -27,6 +27,9 @@ defmodule RockcutApi.Recipes.Line do
   # D67 §9.1: a First Wort hop can be the bittering hop too.
   @bittering_uses ~w(boil first_wort)
 
+  @doc "The Uses a bittering hop may have (D67 §9.1)."
+  def bittering_uses, do: @bittering_uses
+
   @sections ~w(grist sugar hop_brew_day hop_dry process_aid spice yeast)
   @hop_sections ~w(hop_brew_day hop_dry)
   @units ["lb", "oz", "g", "kg", "mL", "L", "fl oz", "gal", "each"]

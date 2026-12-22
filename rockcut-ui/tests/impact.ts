@@ -205,6 +205,14 @@ export const ENTRIES: Entry[] = [
     source: 'D49 (playwright.config.ts, RUNNING.md)',
   },
   {
+    id: 'ingredients-solo-with-ingredients',
+    kind: 'coupling',
+    when: { projects: ['ingredients'] },
+    run: { projects: ['ingredients-solo'] },
+    why: "d63-stop-3 and d67-locations were ingredients specs until 6711 moved them to ingredients-solo (one worker, alone: the one Brewery settings row and Ready to use set); they go with any ingredients run",
+    source: 'D66 Stop 0 (6711)',
+  },
+  {
     id: 'ingredients-brew-batches-and-make-board-tasks',
     kind: 'coupling',
     when: { projects: ['ingredients'] },
@@ -225,7 +233,7 @@ export const ENTRIES: Entry[] = [
     kind: 'coupling',
     when: { projects: ['brewery-board'] },
     run: { projects: ['brewery-solo'] },
-    why: "brewery-solo's S20/S21, S23h and S23i (moved from task-board-range and -future) act on a whole shared Brewery board list (every overdue or Future task); they run alone in stage 6 and go with any brewery-board run",
+    why: "brewery-solo's S20/S21, S23h and S23i (moved from task-board-range and -future) act on a whole shared Brewery board list (every overdue or Future task); they run alone in stage 7 and go with any brewery-board run",
     source: 'D71 Stop 5 (lead)',
   },
   {
@@ -233,14 +241,14 @@ export const ENTRIES: Entry[] = [
     kind: 'coupling',
     when: { projects: ['production'] },
     run: { projects: ['production-solo'] },
-    why: "production-solo's P13 (moved from production/lists.spec) renames the shared built-in Transfer step type; it runs in stage 5 (not beside production), and goes with any production run",
+    why: "production-solo's P13 (moved from production/lists.spec) renames the shared built-in Transfer step type; it runs in stage 6 (not beside production), and goes with any production run",
     source: 'D71 Stop 3 (lead)',
   },
   {
     id: 'recipes-change-brewery-settings',
     kind: 'coupling',
     when: { projects: ['recipes'] },
-    run: { specs: [`${T}/ingredients/d63-stop-3.spec.ts`] },
+    run: { specs: [`${T}/ingredients-solo/d63-stop-3.spec.ts`] },
     why: "recipes specs change the shared Brewery settings (IBU equation), Ale's knockout and [SEED] brand targets, which d63-stop-3 reads",
     source: 'D68 Stop 3 (playwright.config.ts)',
   },
@@ -257,7 +265,7 @@ export const ENTRIES: Entry[] = [
         `${UI}/lib/brewerySettings.ts`, // area file
       ],
     },
-    run: { projects: ['recipes'], specs: [`${T}/ingredients/d63-stop-3.spec.ts`] },
+    run: { projects: ['recipes'], specs: [`${T}/ingredients-solo/d63-stop-3.spec.ts`] },
     why: 'the Brewery settings page (D63) feeds the recipe math (D68); d63-stop-3 and the recipes specs read it',
     source: 'D63, D68 (playwright.config.ts recipes comment)',
   },
@@ -271,7 +279,7 @@ export const ENTRIES: Entry[] = [
         `${API}/ingredients/locations.ex`,
       ],
     },
-    run: { specs: [`${T}/ingredients/d67-locations.spec.ts`] },
+    run: { specs: [`${T}/ingredients-solo/d67-locations.spec.ts`] },
     why: 'Ready to use (D67 §8.3) is a section of the Brewery settings page; d67-locations edits and views it',
     source: 'D67 Stop 3',
   },
@@ -300,7 +308,7 @@ export const ENTRIES: Entry[] = [
         `${CTL}/yeast_*.ex`,
         `${UI}/pages/production/HarvestDialog.tsx`,
         `${UI}/pages/batches/BatchYeastSection.tsx`,
-        `${UI}/pages/ingredients/{BrinkDialogs,BrinkSettings,BrinksPage,PitchDialog,YeastSettingsDialog}.tsx`,
+        `${UI}/pages/ingredients/{AddYeastDialog,BrinkDialogs,BrinkSettings,BrinksPage,PitchDialog,YeastSettingsDialog}.tsx`,
       ],
     },
     run: {
@@ -320,9 +328,17 @@ export const ENTRIES: Entry[] = [
     id: 'recipes-on-batches',
     kind: 'coupling',
     when: { paths: RECIPES_CODE },
-    run: { specs: [`${T}/production/d67-batch-recipe.spec.ts`, `${T}/production/d67-move-batches.spec.ts`] },
-    why: "a planned batch carries a recipe version (the Recipe picker reads the recipes list; Publish moves batches), so a recipe change runs the production specs that read the batch's recipe",
-    source: 'D67 Stop 2',
+    run: {
+      specs: [
+        `${T}/production/d67-batch-recipe.spec.ts`,
+        `${T}/production/d67-move-batches.spec.ts`,
+        // D66 Stop 1: the batch's own recipe is edited in the recipe editor's sections (pages/recipes/RecipeBody).
+        `${T}/production/d66-own-recipe.spec.ts`,
+        `${T}/production/d66-unsaved.spec.ts`,
+      ],
+    },
+    why: "a planned batch carries a recipe version (the Recipe picker reads the recipes list; Publish moves batches), and its own recipe is edited in the recipe editor's sections, so a recipe change runs the production specs that read the batch's recipe",
+    source: 'D67 Stop 2, D66 Stop 1',
   },
   {
     id: 'batches-in-recipes',
@@ -351,7 +367,7 @@ export const ENTRIES: Entry[] = [
         `${T}/ingredients/d67-planned-need.spec.ts`,
         // Stop 5: the flags read need (shortage, not ready to use, volume mismatch).
         `${T}/production/d67-fixes.spec.ts`,
-        `${T}/ingredients/d67-locations.spec.ts`,
+        `${T}/ingredients-solo/d67-locations.spec.ts`,
       ],
     },
     why: 'planned need is one module read by the Gantt (the Need section, the bar summary), the product and Use order pages, To order and Totals, so a change to it runs the specs that show it in each',
@@ -369,7 +385,7 @@ export const ENTRIES: Entry[] = [
   // worked out in the schedule read (production) from stock, locations and
   // Ready to use (ingredients, Brewery settings); the fix buttons open the
   // ingredients' Order and Move dialogs and the product page's substitutes.
-  // The Ready to use flag tests live in d67-locations (one worker, after
+  // The Ready to use flag tests live in d67-locations (ingredients-solo since 6711: one worker, after
   // production: they change the shared settings).
   {
     id: 'need-flags-read-ready-to-use',
@@ -381,7 +397,7 @@ export const ENTRIES: Entry[] = [
         `${UI}/pages/production/Gantt/flagFixContext.ts`,
       ],
     },
-    run: { specs: [`${T}/ingredients/d67-locations.spec.ts`, `${T}/production/d67-fixes.spec.ts`] },
+    run: { specs: [`${T}/ingredients-solo/d67-locations.spec.ts`, `${T}/production/d67-fixes.spec.ts`] },
     why: 'the not_ready_to_use flag reads the Ready to use settings and lot locations, and its Move opens the lot Move dialog; d67-locations tests it, d67-fixes the shortage fixes',
     source: 'D67 Stop 5',
   },
@@ -407,6 +423,128 @@ export const ENTRIES: Entry[] = [
     run: { projects: ['ingredients'] },
     why: 'To order and the product and Use order pages count every planned batch, so a production change runs the ingredients specs that show planned need',
     source: 'D67',
+  },
+
+  // D66 (brew day): brewing a batch takes its recipe's ingredients out of
+  // stock, pitches yeast from a lot or a brink, and checks off the brew-day
+  // steps on the schedule. D66's specs live in production/d66-*.spec.ts
+  // (the production project, 4 workers); the stops that add brew-day code
+  // narrow these if they run too much.
+  {
+    id: 'brew-day-uses-stock',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/ingredients/{inventory,movement,locations,location_readiness,stock_location,lot_feature_value}.ex`,
+        `${API}/brewing/ingredient_lot.ex`,
+        `${CTL}/{inventory_movement,ingredient_lot,stock_location,location_readiness}_controller.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/d66-*.spec.ts`] },
+    why: "a brew takes the recipe's ingredients out of stock as movements, from the lots the draw order picks, so a stock change runs the brew-day specs",
+    source: 'D66',
+  },
+  {
+    id: 'brew-day-pitches-yeast',
+    kind: 'coupling',
+    when: { paths: [`${API}/yeast/**`, `${CTL}/yeast_*.ex`, `${UI}/pages/ingredients/{BrinksPage,PitchDialog}.tsx`] },
+    run: { specs: [`${T}/production/d66-*.spec.ts`] },
+    why: 'a brew pitches yeast from a lot or a brink (a pitch with no record is marked "Yeast source needed"), so a yeast change runs the brew-day specs',
+    source: 'D66',
+  },
+  {
+    id: 'brew-day-on-the-schedule',
+    kind: 'coupling',
+    when: { paths: [...PRODUCTION_CODE, `${UI}/pages/batches/**`, `${API}/brewing/{batch,brew_turn,batch_log_entry}.ex`] },
+    run: { specs: [`${T}/production/d66-*.spec.ts`, `${T}/ingredients/{lots,d64,d64-stop2,d67-planned-need}.spec.ts`] },
+    why: 'brew day is checked off on the schedule and the batch page, and its stock movements and pitches show on the lots, brinks and planned need',
+    source: 'D66',
+  },
+
+  {
+    id: 'brew-turn-screen',
+    kind: 'coupling',
+    when: {
+      paths: [
+        // lib/brewDay.ts and hooks/useTurnHold.ts stay shared (the Gantt imports brewDay.ts too).
+        `${UI}/pages/tasks/TaskMenu.tsx`,
+        `${CTL}/brew_day_controller.ex`,
+        `${API}/planning/**`,
+        // Stop 3: the readings, the ledger, IBU per lot and the swap (the gravity field follows TurnReadings' imports).
+        `${API}/production/turn_calc.ex`,
+        `${API}/production/brew_turn_reading.ex`,
+        `${API}/recipes/ledger.ex`,
+        `${API}/recipes/hop_swap.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/d66-brew-turn.spec.ts`, `${T}/production/d66-readings.spec.ts`] },
+    why: "the turn screen (Stops 2 and 3): its writes and readings, the board's Brew turn N, and planned need, which stops counting a checked line",
+    source: 'D66',
+  },
+
+  {
+    id: 'brew-day-yeast',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/{TurnPitch,BatchYeastSection,BatchDetail}.tsx`,
+        `${UI}/pages/ingredients/{AddYeastDialog,BrinksPage}.tsx`,
+        `${API}/production/{turn_pitches,brew_turn_pitch}.ex`,
+        `${API}/yeast/**`,
+        `${CTL}/{brew_day,yeast_brink}_controller.ex`,
+      ],
+    },
+    // d68-stop-0: the brewhouse device's brink menu (History and Add yeast).
+    run: { specs: [`${T}/production/d66-yeast.spec.ts`, `${T}/ingredients/d68-stop-0.spec.ts`] },
+    why: 'the pitch on a turn (a brink, a lot or no record), Link a source, Add yeast with its backdating and draw-down questions, and the Yeast source needed flag on the batch page and the bar (Stop 4)',
+    source: 'D66',
+  },
+
+  {
+    id: 'batch-page-and-brew-log',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/{BatchDetail,BatchPageSections,BatchRecipeSection,BatchYeastSection}.tsx`,
+        `${UI}/pages/batches/batchRecipeSummary.ts`,
+        `${UI}/pages/recipes/BrewLogPage.tsx`,
+        `${API}/production/{batch_page,batch_log,turn_brew_log}.ex`,
+        `${API}/read_memo.ex`,
+        `${API}/recipes/brew_log.ex`,
+        `${CTL}/{batch_page,brew_log}_controller.ex`,
+      ],
+    },
+    run: {
+      specs: [
+        `${T}/production/d66-batch-page.spec.ts`,
+        `${T}/production/d66-deleted-batch.spec.ts`,
+        `${T}/production/d66-batch-form.spec.ts`,
+        // d63-fix-1: Back after deleting a batch counts the page's one read.
+        `${T}/ingredients/{d63-stop-0,d63-fix-1,d64-local-qa,d64-stop3}.spec.ts`,
+        `${T}/recipes/brew-log.spec.ts`,
+      ],
+    },
+    why: "the batch page is one read (its Summary, Recipe, Turns, Yeast, Log with Add note, and Need), and a version's and a batch turn's Brew Log are one sheet, so a change to either runs the specs that open the batch page or print the Brew Log (Stop 5)",
+    source: 'D66 Stop 5',
+  },
+
+  {
+    id: 'brew-entry-points',
+    kind: 'coupling',
+    when: {
+      paths: [
+        // App.tsx (the nav), hooks/useOpenBrew.ts and lib/brewDay.ts stay shared.
+        `${UI}/pages/brewery/{BrewCard,BreweryDashboard}.tsx`,
+        `${UI}/pages/tasks/TaskCard.tsx`,
+        `${UI}/pages/production/Gantt/BatchDialog.tsx`,
+        `${UI}/pages/batches/{BatchesList,TurnPage}.tsx`,
+        `${API}/production/brew_queue.ex`,
+        `${CTL}/{brew_day,batch}_controller.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/d66-brew-entry.spec.ts`, `${T}/production/d66-brew-turn.spec.ts`] },
+    why: "the ways into brew day added at the gate (spec §5.1): Brewery → Batches, the Brew buttons on the Gantt batch dialog and the board's brew-day card (± 1 day), the Dashboard's Brew card, the batch-page links, for people and the brewhouse device",
+    source: 'D66 Stop 6 (at the gate, Matt)',
   },
 
   // ── Areas: app code → the specs that exercise it ────────────────────────
@@ -466,7 +604,7 @@ export const ENTRIES: Entry[] = [
         `${API}/brewing.ex`,
         `${API}/brewing/{brand,brand_category,batch,batch_log_entry,brew_turn,ranges}.ex`,
         `${API}/formulas/**`,
-        `${CTL}/{brand_controller,brand_category_controller,batch_controller,batch_log_entry_controller,brew_turn_controller,formula_controller}.ex`,
+        `${CTL}/{brand_controller,brand_category_controller,batch_controller,formula_controller}.ex`,
         `${UI}/pages/brands/**`,
         `${UI}/pages/batches/**`,
       ],
@@ -892,11 +1030,11 @@ export const SHARED_STATE: SharedState[] = [
     source: 'D67 Stop 1',
   },
   {
-    spec: `${T}/ingredients/d67-locations.spec.ts`,
+    spec: `${T}/ingredients-solo/d67-locations.spec.ts`,
     outcome: 'b',
     dependsOn: 'shared data',
     what: 'the Ready to use settings (one set for the brewery), the Locations list ([TEST-TEMP] locations), and brewer1\'s packs/total (lb); Stop 5\'s RF1–RF3 change Ready to use (Hops lead time, Grains unticked, a [TEST-TEMP] Cold room ticked) to see the not_ready_to_use flag',
-    restore: "R1's and RF1–RF3's afterEach put the Ready to use rows they read back (RF2 also deactivates its location after moving its stock out); L5's afterAll deactivates its location (setup deletes it); afterAll puts brewer1's quantity display back on packs (as brewer.spec does). The `ingredients` project runs on one worker after `production`, so no production worker reads the changed settings",
+    restore: "R1's and RF1–RF3's afterEach put the Ready to use rows they read back (RF2 also deactivates its location after moving its stock out); L5's afterAll deactivates its location (setup deletes it); afterAll puts brewer1's quantity display back on packs (as brewer.spec does). Since 6711 it is in `ingredients-solo` (one worker, alone, after `production` and `ingredients`), so no other worker reads the changed settings",
     source: 'D67 Stop 3, Stop 5',
   },
   {
@@ -908,7 +1046,7 @@ export const SHARED_STATE: SharedState[] = [
     source: 'D67 Stop 4',
   },
   {
-    spec: `${T}/ingredients/d63-stop-3.spec.ts`,
+    spec: `${T}/ingredients-solo/d63-stop-3.spec.ts`,
     outcome: 'b',
     dependsOn: 'shared data',
     what: 'the one Brewery settings row',
@@ -1047,7 +1185,7 @@ export const SHARED_STATE: SharedState[] = [
     outcome: 'b',
     dependsOn: 'shared data',
     what: 'S20/S21 move every overdue task to today; S23h moves every overdue task away; S23i moves every Future task away',
-    restore: 'afterEach (and the S20 describe) moves them back; runs alone: project brewery-solo, one worker, runner stage 6 (lead)',
+    restore: 'afterEach (and the S20 describe) moves them back; runs alone: project brewery-solo, one worker, runner stage 7 (lead)',
     source: 'D71 Stop 5',
   },
 ]

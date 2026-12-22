@@ -295,13 +295,35 @@ defmodule RockcutApiWeb.Router do
     patch "/recipe_versions/:id/steps/:step_id", RecipeVersionController, :update_step
     delete "/recipe_versions/:id/steps/:step_id", RecipeVersionController, :delete_step
     put "/recipe_versions/:id/salts", RecipeVersionController, :salts
+    # D66 Stop 5 (6712.2): Scale ingredients in one write.
+    post "/recipe_versions/:id/scale", RecipeVersionController, :scale
     # D68 §4.5: a category's knockout default (`:brewery_settings` :manage).
     patch "/brand_categories/:id", BrandCategoryController, :update
 
+    # D66 Stop 1: a batch's own recipe and its turns' recipes, people only
+    # (`Authz` `:batch_recipe`; the read is in the production scope).
+    post "/batches/:id/recipe/lines", BatchRecipeController, :create_line
+    put "/batches/:id/recipe/lines/order", BatchRecipeController, :order_lines
+    patch "/batches/:id/recipe/lines/:line_id", BatchRecipeController, :update_line
+    delete "/batches/:id/recipe/lines/:line_id", BatchRecipeController, :delete_line
+    post "/batches/:id/recipe/lines/:line_id/split", BatchRecipeController, :split_line
+    put "/batches/:id/recipe/salts", BatchRecipeController, :salts
+    # D66 Stop 5 (Stop 1 lead answer 4): the batch copy's mash steps.
+    post "/batches/:id/recipe/steps", BatchRecipeController, :create_step
+    put "/batches/:id/recipe/steps/order", BatchRecipeController, :order_steps
+    patch "/batches/:id/recipe/steps/:step_id", BatchRecipeController, :update_step
+    delete "/batches/:id/recipe/steps/:step_id", BatchRecipeController, :delete_step
+    post "/batches/:id/recipe/draft", BatchRecipeController, :draft
+    # D66 Stop 3 (decision 20): the bittering default's draft, people only.
+    post "/batches/:id/turns/:number/bittering_draft", BrewDayController, :bittering_draft
+    put "/batches/:id/turns/:number/recipe", BatchRecipeController, :turn_recipe
+
     # Batch tracking
-    resources "/batches", BatchController, except: [:new, :edit]
-    resources "/brew_turns", BrewTurnController, except: [:new, :edit]
-    resources "/batch_log_entries", BatchLogEntryController, except: [:new, :edit]
+    # D66 §5.1 (at the gate): the list is in the device scope below.
+    resources "/batches", BatchController, except: [:new, :edit, :index]
+    # D66 Stop 5: the old Brew Turn and Log Entry routes are gone (§16); a
+    # turn is the turn screen's, the log is the batch page's
+    # (`/api/production/batches/:id/page`, `…/log_entries`).
 
     # Formula execution
     get "/formulas/catalog", FormulaController, :catalog
@@ -452,6 +474,40 @@ defmodule RockcutApiWeb.Router do
     get "/batches/:id/history", ProductionScheduleController, :batch_history
     # D67 §5.3: a batch's Need tab.
     get "/batches/:id/need", ProductionScheduleController, :batch_need
+    # D66 Stop 5: the batch page in one read, and Add note to its log (the
+    # brewhouse device with a staff code; `Authz` `:batch_page`).
+    get "/batches/:id/page", BatchPageController, :show
+    post "/batches/:id/log_entries", BatchPageController, :add_note
+    # D66 Stop 1: a batch's own recipe and its turns' recipes (read only on
+    # the brewhouse device).
+    get "/batches/:id/recipe", BatchRecipeController, :show
+    # D66 Stop 2: a batch's turn screen (the brewhouse device works it with
+    # a staff code: `Authz` `{:brew_turn, _}`).
+    get "/batches/:id/turns/:number", BrewDayController, :show
+    # D66 §5.1 (at the gate): the Brew buttons' turn and the Dashboard's Brew card.
+    get "/batches/:id/next_turn", BrewDayController, :next_turn
+    get "/brew_queue", BrewDayController, :brew_queue
+    post "/batches/:id/turns/:number/start", BrewDayController, :start
+    post "/batches/:id/turns/:number/checks", BrewDayController, :check
+    post "/batches/:id/turns/:number/finish", BrewDayController, :finish
+    post "/batches/:id/turns/:number/hand_over", BrewDayController, :hand_over
+    post "/batches/:id/turns/:number/undo_start", BrewDayController, :undo_start
+    patch "/batches/:id/turns/:number/lines/:line_id", BrewDayController, :change_line
+    # D66 Stop 3: readings, lines added on brew day, the bittering draft.
+    post "/batches/:id/turns/:number/readings", BrewDayController, :reading
+    delete "/batches/:id/turns/:number/readings/:key", BrewDayController, :clear_reading
+    post "/batches/:id/turns/:number/lines", BrewDayController, :add_line
+    delete "/batches/:id/turns/:number/lines/:line_id", BrewDayController, :remove_line
+    patch "/turn_checks/:id", BrewDayController, :correct
+    delete "/turn_checks/:id", BrewDayController, :uncheck
+    # D66 Stop 4: the yeast pitch (§7.1), Link a source, the turn's notes, and
+    # Add yeast to a brink by hand (§7.2; brink in the body).
+    post "/batches/:id/turns/:number/pitches", BrewDayController, :pitch
+    patch "/turn_pitches/:id", BrewDayController, :correct_pitch
+    delete "/turn_pitches/:id", BrewDayController, :remove_pitch
+    post "/turn_pitches/:id/link", BrewDayController, :link_source
+    post "/batches/:id/turns/:number/notes", BrewDayController, :notes
+    post "/yeast/add", YeastBrinkController, :add_yeast
     # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
     post "/batches/:id/substitutions", ProductionScheduleController, :use_substitute
     delete "/batches/:id/substitutions/:line_id", ProductionScheduleController, :remove_substitute
@@ -498,6 +554,9 @@ defmodule RockcutApiWeb.Router do
     pipe_through [:api, :device_allowed, :brewery]
 
     get "/brands", BrandController, :index
+    # D66 §5.1 (at the gate, Matt): Brewery → Batches, view only on the
+    # brewhouse device (`Authz` `:batches` `:read`).
+    get "/batches", BatchController, :index
     # D63 §6.2: the brewery's settings, view only there (the PUT is people's).
     get "/brewery_settings", BrewerySettingsController, :show
 
@@ -507,7 +566,9 @@ defmodule RockcutApiWeb.Router do
     get "/recipes", RecipeController, :index
     get "/recipes/:id", RecipeController, :show
     get "/recipe_versions/:id", RecipeVersionController, :show
-    get "/recipe_versions/:id/brew_log", RecipeVersionController, :brew_log
+    # D66 Stop 5 (6712.1): the Brew Log in one read, of a version or of a
+    # batch's turn (`?version_id=` or `?batch_id=&turn=`).
+    get "/brew_log", BrewLogController, :show
     # D67 §4.3: Publish → Move batches, a schedule write (the brewhouse
     # device with a staff code, `StaffCodeActing` on `:production`).
     post "/recipe_versions/:id/move_batches", RecipeVersionController, :move_batches

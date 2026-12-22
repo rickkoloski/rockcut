@@ -31,7 +31,9 @@ defmodule RockcutApi.Accounts.BoardSettings do
       22.5 lb"; D62 §3.5, was "sacks") or "lb" (the total in the product's
       unit; the toggle says Total);
     * `hide_used_up_lots` — whether a hop's use lists leave out the lots with
-      no stock (D63 §4.4, default true).
+      no stock (D63 §4.4, default true);
+    * `gravity_unit` — "plato" or "sg": the unit brew-day gravity fields open
+      in (D66 §8, 4987, default "plato"; a device keeps its own).
 
   Who may save a board's settings is `Authz`'s (`{:board_settings, board}`).
   """
@@ -68,9 +70,17 @@ defmodule RockcutApi.Accounts.BoardSettings do
   @row_key ~r/\A(\d{1,18}|unassigned)\z/
 
   @ingredients "ingredients"
-  @ingredients_types %{quantity_display: :string, hide_used_up_lots: :boolean}
-  @ingredients_defaults %{"quantity_display" => "packs", "hide_used_up_lots" => true}
-  @ingredients_names ["quantity_display", "hide_used_up_lots"]
+  @ingredients_types %{
+    quantity_display: :string,
+    hide_used_up_lots: :boolean,
+    gravity_unit: :string
+  }
+  @ingredients_defaults %{
+    "quantity_display" => "packs",
+    "hide_used_up_lots" => true,
+    "gravity_unit" => "plato"
+  }
+  @ingredients_names ["quantity_display", "hide_used_up_lots", "gravity_unit"]
 
   @doc "The board key the production Gantt's settings are kept under (D56 decision 18)."
   def gantt, do: @gantt
@@ -116,6 +126,7 @@ defmodule RockcutApi.Accounts.BoardSettings do
     |> cast(attrs, Map.keys(@ingredients_types), empty_values: [])
     |> validate_given(Map.keys(attrs) -- unknown)
     |> validate_inclusion(:quantity_display, ~w(packs lb))
+    |> validate_inclusion(:gravity_unit, ~w(plato sg))
     |> unknown_errors(unknown)
     |> answer()
   end

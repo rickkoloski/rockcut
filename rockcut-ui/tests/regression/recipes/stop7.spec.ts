@@ -302,7 +302,7 @@ test.describe('cells', () => {
 })
 
 test.describe('numbers', () => {
-  test('S7 gap 7: Scale ingredients scales the salts too (3 decimals) and says Saved; a part that fails says Not saved until Retry', async ({ page }) => {
+  test('S7 gap 7: Scale ingredients scales the salts too (3 decimals) and says Saved; a failed Scale says Not saved until Retry', async ({ page }) => {
     const c = await copy(page, A, 'S7 g7 scale')
     const vid = await draftId(c.id)
     const salts = async () => ((await (await (await ownerApi()).get(`/api/recipe_versions/${vid}`)).json()).data as { salts: { mash_oz: string }[] }).salts.map((s) => Number(s.mash_oz))
@@ -323,10 +323,11 @@ test.describe('numbers', () => {
       expect(String(oz).split('.')[1]?.length ?? 0).toBeLessThanOrEqual(3)
     })
 
-    // Back to 7, with the salts' save failing once (Stop 8: a 5xx, which a
-    // Retry can fix; a 422 isn't retried): Not saved, with Retry; Retry saves them.
+    // Back to 7, with the Scale write failing once (D66 Stop 5, 6712.2: lines and
+    // salts are one write now; Stop 8: a 5xx, which a Retry can fix; a 422
+    // isn't retried): Not saved, with Retry; Retry saves it.
     let refuse = true
-    await page.route(/\/api\/recipe_versions\/\d+\/salts$/, (route) => (refuse ? route.fulfill({ status: 503, body: 'down' }) : route.continue()))
+    await page.route(/\/api\/recipe_versions\/\d+\/scale$/, (route) => (refuse ? route.fulfill({ status: 503, body: 'down' }) : route.continue()))
     await yieldCell.fill('7')
     await yieldCell.press('Enter')
     await page.getByTestId('recipe-scale').click()

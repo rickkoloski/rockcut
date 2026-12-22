@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { addDays, batchOf, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, templateId, today, type SBatch } from './schedule'
+import { addDays, batchOf, dragBy, Made, openGantt, pickBrand, said, saying, schedule, snack, stepOf, templateId, today, type SBatch } from './schedule'
 import { apiAs } from '../scheduler/helpers'
 import { doneActing, enterCode, firstName, retireCoded, staffWithCode, type Coded } from './device'
 
@@ -130,8 +130,7 @@ test('D1: Plan batch with a code; its P-number and its linked tasks on the Brewe
   await openGantt(page)
   await page.getByTestId('gantt-add-process').click()
   await page.getByTestId('gantt-plan').click()
-  await page.getByTestId('plan-brand').click()
-  await page.getByTestId(`plan-brand-${brand.id}`).click()
+  await pickBrand(page, 'plan-brand', brand)
   await page.getByTestId('plan-template').click()
   await page.getByRole('option', { name: ALE, exact: true }).click()
   await page.getByTestId('plan-brew-on').fill(brewOn)
@@ -250,10 +249,12 @@ test('L4: link two steps in the step dialog with a code; recorded as the person'
 test.describe('the Taproom tablet', () => {
   test.use({ storageState: authFile('taproomDevice') })
 
-  test('P107: a typed /brewery/production is "Not available on a shared device"; no Production in the nav', async ({ page }) => {
+  // D66 Stop 0 (6898): Home, as for people outside the Brewery (was "Not available on a shared device").
+  test('P107: a typed /brewery/production goes Home; no Production in the nav', async ({ page }) => {
     for (const url of ['/brewery/production', '/brewery/production/tanks']) {
       await page.goto(url)
-      await expect(page.getByTestId('device-not-available')).toBeVisible()
+      await expect(page).toHaveURL(/\/$/)
+      await expect(page.getByTestId('device-not-available')).toHaveCount(0)
     }
     await expect(page.locator('.MuiDrawer-paper:visible').getByText('Production', { exact: true })).toHaveCount(0)
   })

@@ -125,6 +125,10 @@ export function notCountedText(e: Pick<NeedEntry, 'counted' | 'reason'>): string
       return 'counted on the parent (brewed before the split)'
     case 'brewed':
       return 'used on brew day'
+    case 'checked':
+      return 'checked off on brew day'
+    case 'no_record':
+      return 'not counted (No brew record)'
     case 'used':
       return 'its day has passed'
     case 'packaged':

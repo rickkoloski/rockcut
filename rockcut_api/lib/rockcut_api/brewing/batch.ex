@@ -63,6 +63,19 @@ defmodule RockcutApi.Brewing.Batch do
   @valid_statuses ~w(planned brewing fermenting conditioning completed dumped)
   @valid_package_types ~w(keg bottle can)
 
+  @rating "must be a whole number from 1 to 5"
+
+  # D66 Stop 0 (4989): a value that isn't a number (a cast error) says the
+  # field's range, as an out-of-range one does, never "is invalid".
+  @ranges %{
+    actual_og: "must be a specific gravity between 0.950 and 1.200",
+    actual_fg: "must be a specific gravity between 0.950 and 1.200",
+    actual_abv: "must be between 0 and 100",
+    actual_volume: "must be between 0 and 10,000",
+    ferm_temp: "must be between 25 and 110",
+    rating: @rating
+  }
+
   def changeset(batch, attrs) do
     batch
     |> cast(attrs, [
@@ -86,7 +99,12 @@ defmodule RockcutApi.Brewing.Batch do
     |> validate_number_unless_planned()
     |> validate_inclusion(:status, @valid_statuses)
     |> validate_inclusion(:package_type, @valid_package_types)
-    |> validate_number(:rating, greater_than_or_equal_to: 1, less_than_or_equal_to: 5)
+    |> range_messages()
+    |> validate_number(:rating,
+      greater_than_or_equal_to: 1,
+      less_than_or_equal_to: 5,
+      message: @rating
+    )
     |> validate_gravity([:actual_og, :actual_fg])
     |> validate_range(:actual_abv, 0, 100)
     |> validate_range(:actual_volume, 0, 10_000)
@@ -94,6 +112,18 @@ defmodule RockcutApi.Brewing.Batch do
     |> unique_constraint(:batch_number, name: :batches_lower_batch_number_index)
     |> foreign_key_constraint(:brand_id)
     |> RockcutApi.Changeset.validate_parents([:brand_id])
+  end
+
+  defp range_messages(changeset) do
+    errors =
+      Enum.map(changeset.errors, fn
+        {field, {_, opts}} = e ->
+          if opts[:validation] == :cast and Map.has_key?(@ranges, field),
+            do: {field, {@ranges[field], opts}},
+            else: e
+      end)
+
+    %{changeset | errors: errors}
   end
 
   # D47: only a planned batch may be without a number. 6285 (D67 Stop 0): a

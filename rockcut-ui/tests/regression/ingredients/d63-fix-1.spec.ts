@@ -53,7 +53,7 @@ async function make(what: What, undo: (() => Promise<unknown>)[]): Promise<Row> 
     return { id: brand.id, list: '/brands', path: `/brands/${brand.id}`, api: `/api/brands/${brand.id}`, button: 'Delete Brand', lands: /\/brands$/, missing: 'brand-not-found' }
   const b = await post('/api/batches', { brand_id: brand.id, batch_number: tempTag('b'), status: 'fermenting' })
   undo.unshift(() => owner.delete(`/api/batches/${b.id}`))
-  return { id: b.id, list: '/batches', path: `/batches/${b.id}`, api: `/api/batches/${b.id}`, button: 'Delete Batch', lands: /\/batches$/, missing: 'batch-not-found' }
+  return { id: b.id, list: '/batches', path: `/batches/${b.id}`, api: `/api/production/batches/${b.id}/page`, button: 'Delete Batch', lands: /\/batches$/, missing: 'batch-not-found' }
 }
 
 const entry = (page: Page) => page.evaluate(() => window.history.state?.rockcutBackCloses ?? null)

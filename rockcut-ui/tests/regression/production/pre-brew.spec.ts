@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, apiAs, stepTypes, template } from './helpers'
-import { addProcess, batchOf, dayPx, dragBy, Made, openGantt, schedule, snack, stepOf, today, undo } from './schedule'
+import { addProcess, batchOf, dayPx, dragBy, Made, openGantt, pickBrand, schedule, snack, stepOf, today, undo } from './schedule'
 import { Setup } from './d56'
 import { getBoard, openBoard, setBoardCheck } from '../brewery/taskBoardHelpers'
 
@@ -92,8 +92,7 @@ test('S2: Plan batch from that template on FV3: a dot left of the bar; no overla
   const brand = await made.brand('S2 pre-brew')
   await openGantt(page)
   await addProcess(page, 'plan')
-  await page.getByTestId('plan-brand').click()
-  await page.getByTestId(`plan-brand-${brand.id}`).click()
+  await pickBrand(page, 'plan-brand', brand)
   await page.getByTestId('plan-template').click()
   await page.getByRole('option', { name: t.name, exact: true }).click()
   await page.getByTestId('plan-brew-on').fill(addDays(lastDay, 1))

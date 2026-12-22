@@ -170,13 +170,13 @@ defmodule RockcutApiWeb.RecipesStop7Test do
       {:ok, child} = Recipes.new_draft(c.a.draft.id, %{"name" => "Child"}, user)
 
       {200, %{"data" => %{"header" => h}}} =
-        req(user, :get, "/api/recipe_versions/#{child.id}/brew_log")
+        req(user, :get, "/api/brew_log?version_id=#{child.id}")
 
       assert {h["based_on"], h["based_on_draft"], h["based_on_published"]} ==
                {"Draft 1", true, "1.0"}
 
       {200, %{"data" => %{"header" => h}}} =
-        req(user, :get, "/api/recipe_versions/#{c.a.draft.id}/brew_log")
+        req(user, :get, "/api/brew_log?version_id=#{c.a.draft.id}")
 
       assert {h["based_on"], h["based_on_draft"], h["based_on_published"]} == {"1.0", false, nil}
     end
@@ -207,7 +207,7 @@ defmodule RockcutApiWeb.RecipesStop7Test do
       assert first_error(body) == sentence
 
       assert {200, _} = req(user, :get, "/api/recipe_versions/#{id}")
-      assert {200, _} = req(user, :get, "/api/recipe_versions/#{c.a.published.id}/brew_log")
+      assert {200, _} = req(user, :get, "/api/brew_log?version_id=#{c.a.published.id}")
 
       {200, _} = req(user, :patch, "/api/recipes/#{recipe.id}", %{"status" => "in_use"})
       assert {200, _} = write(user, :patch, "/api/recipe_versions/#{id}", id, %{"notes" => "x"})
@@ -474,13 +474,13 @@ defmodule RockcutApiWeb.RecipesStop7Test do
              }
 
       {200, %{"data" => %{"header" => h}}} =
-        req(user, :get, "/api/recipe_versions/#{d1["id"]}/brew_log")
+        req(user, :get, "/api/brew_log?version_id=#{d1["id"]}")
 
       assert {h["based_on"], h["based_on_recipe"], h["based_on_draft"]} ==
                {"1.0", c.a.recipe.name, false}
 
       {200, %{"data" => %{"header" => h}}} =
-        req(user, :get, "/api/recipe_versions/#{c.a.draft.id}/brew_log")
+        req(user, :get, "/api/brew_log?version_id=#{c.a.draft.id}")
 
       assert h["based_on_recipe"] == nil
     end

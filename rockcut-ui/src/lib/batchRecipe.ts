@@ -123,3 +123,12 @@ export function mismatchSentence(volume: number | null | undefined, turns: numbe
 }
 
 export const NO_RECIPE = 'No recipe: planned need not counted'
+
+/** D66 Stop 1 (§4.1): the question before a batch's own recipe is replaced (the API's 422 says it too). */
+export const REPLACE_OWN_RECIPE = "Replace this batch's own recipe? Its changes are lost."
+
+/** The API refused a recipe change because the batch has its own recipe: ask, then resend with `replace_copy: true`. */
+export function replaceOwnRecipe(err: unknown): boolean {
+  const r = (err as { response?: { status?: number; data?: { code?: string } } })?.response
+  return r?.status === 422 && r.data?.code === 'replace_own_recipe'
+}

@@ -18,6 +18,8 @@ export type NeedLine =
   | { section: 'hop_brew_day'; ingredient_id: number; form: string; amount: number; use?: 'boil' | 'first_wort' | 'whirlpool' }
   | { section: 'hop_dry'; ingredient_id: number; form: string; amount: number; day: number }
   | { section: 'sugar'; product_id: number; amount: number }
+  /** D66 Stop 4: the recipe's yeast (its strain is the Pitch section's default; the rate in million cells/mL/°P). */
+  | { section: 'yeast'; product_id: number; pitch_rate?: number }
 
 export class NeedRecipes {
   private recipes: number[] = []
@@ -51,9 +53,11 @@ export class NeedRecipes {
       const body =
         l.section === 'grist' || l.section === 'sugar'
           ? { section: l.section, product_id: l.product_id, amount_text: String(l.amount), ...(l.section === 'sugar' ? { use: 'kettle' } : {}) }
-          : l.section === 'hop_brew_day'
-            ? { section: 'hop_brew_day', ingredient_id: l.ingredient_id, form: l.form, use: l.use ?? 'boil', amount_text: String(l.amount), minutes: 60 }
-            : { section: 'hop_dry', ingredient_id: l.ingredient_id, form: l.form, amount_text: String(l.amount), day: l.day }
+          : l.section === 'yeast'
+            ? { section: 'yeast', product_id: l.product_id, use: 'pitch', pitch_rate: l.pitch_rate ?? 0.75 }
+            : l.section === 'hop_brew_day'
+              ? { section: 'hop_brew_day', ingredient_id: l.ingredient_id, form: l.form, use: l.use ?? 'boil', amount_text: String(l.amount), minutes: 60 }
+              : { section: 'hop_dry', ingredient_id: l.ingredient_id, form: l.form, amount_text: String(l.amount), day: l.day }
       await write('post', '/lines', body)
     }
     const v = (await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lock_version: number }

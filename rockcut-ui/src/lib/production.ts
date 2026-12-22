@@ -233,6 +233,8 @@ export interface SchedBatch extends BatchRecipeFields {
   links: SchedLink[]
   /** D67 §5.3: planned need's summary (the schedule read only; write answers leave it out). */
   need?: NeedSummary | null
+  /** D66 Stop 4 (decision 23, L3): a pitch on a turn with no matching record. */
+  yeast_source_needed?: boolean
 }
 
 export interface TankStatusLine {

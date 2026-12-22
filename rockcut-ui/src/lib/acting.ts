@@ -13,18 +13,24 @@ export interface ActingSession {
   name: string
   /** Wall-clock ms of the last activity (timers stop while a tablet sleeps). */
   lastActivity: number
+  /**
+   * D66 §6.2 (L7): this session's idle time. The task boards' sessions use
+   * ACTING_IDLE_MS; the turn screen holds its brewer's code for 30 minutes.
+   */
+  idleMs?: number
 }
 
-export const startActing = (code: string, name: string, now: number): ActingSession => ({ code, name, lastActivity: now })
+export const startActing = (code: string, name: string, now: number, idleMs?: number): ActingSession =>
+  idleMs == null ? { code, name, lastActivity: now } : { code, name, lastActivity: now, idleMs }
 
-/** True once `idleMs` has passed since the last activity. */
-export const actingExpired = (s: ActingSession, now: number, idleMs = ACTING_IDLE_MS) => now - s.lastActivity >= idleMs
+/** True once the session's idle time (or `idleMs`) has passed since the last activity. */
+export const actingExpired = (s: ActingSession, now: number, idleMs = s.idleMs ?? ACTING_IDLE_MS) => now - s.lastActivity >= idleMs
 
 /**
  * Activity: the session with `now` as its last activity, or null when it had
  * already expired (a tap after a long sleep doesn't revive it).
  */
-export const touchActing = (s: ActingSession, now: number, idleMs = ACTING_IDLE_MS): ActingSession | null =>
+export const touchActing = (s: ActingSession, now: number, idleMs = s.idleMs ?? ACTING_IDLE_MS): ActingSession | null =>
   actingExpired(s, now, idleMs) ? null : { ...s, lastActivity: now }
 
 export type StaffCodeFailure = 'staff_code_required' | 'staff_code_invalid' | 'staff_code_not_allowed' | 'staff_code_locked'

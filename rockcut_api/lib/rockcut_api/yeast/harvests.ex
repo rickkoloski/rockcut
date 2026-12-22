@@ -43,6 +43,7 @@ defmodule RockcutApi.Yeast.Harvests do
   alias RockcutApi.Ingredients.{Catalog, Product}
 
   alias RockcutApi.Yeast.{
+    Backdating,
     BoardTasks,
     Brink,
     Count,
@@ -263,6 +264,351 @@ defmodule RockcutApi.Yeast.Harvests do
         |> Repo.update!()
     end
   end
+
+  ## Add yeast by hand (D66 decision 24)
+
+  @source_kinds ~w(lab brewery starter batch)
+
+  @doc """
+  D66 §7.2 (decision 24; L19): yeast added to a brink by hand, with no
+  harvest step. `attrs` (flat): `brink_id`, `occurred_on` (not in the
+  future), `lb` (> 0, 2 dp), `product_ids` (yeast strains), `generation`
+  (0 = the Mother, up to 999), `source_kind` (`lab` with an optional
+  `source_lot_id`; `brewery` with `source_name`; `starter`; `batch` with
+  `source_batch_id`, packaged batches too), `note`; `draw_down` (a lab lot:
+  `true` writes a `used` movement of `draw_quantity` whole bricks or
+  pitchables on that lot, decision 24c; no lot, no movement, L19);
+  `dirty_ok`; `replace_answer` `"dumped"` with `record_id` and
+  `record_lock_version` (the "dumped and replaced" answer).
+
+  Strains and generation default from a source batch (24a,
+  `Generations.defaults/1`), else generation 0 for lab yeast.
+
+  Where the record goes is `Backdating.place/2` (24b): an ordinary add opens
+  a record (a dirty brink asks first, `{:add_yeast_question, :dirty, brink,
+  nil}`); one dated before an existing record is history, closed the day
+  before the next record starts ("Replaced by the 12/10 record"), with no
+  dirty mark and no task; one inside the open record with nothing after the
+  day asks `{:add_yeast_question, :replace, brink, record}` and, answered,
+  dumps the old record that day and opens the new one; one with a later
+  entry is refused with a sentence naming it. `{:ok, record}`.
+  """
+  def add(attrs, actor) do
+    attrs = Map.new(attrs, fn {k, v} -> {to_string(k), v} end)
+
+    with {:ok, kind} <- source_kind(attrs["source_kind"]),
+         {:ok, lb} <- lb(attrs["lb"]),
+         {:ok, on} <- date(attrs["occurred_on"]),
+         {:ok, source} <- source(kind, attrs),
+         defaults = source[:batch_id] && Generations.defaults(source.batch_id),
+         {:ok, ids} <- add_strains(blank_list(attrs["product_ids"]), source, defaults),
+         {:ok, generation} <- add_generation(attrs["generation"], kind, defaults),
+         {:ok, draw} <- draw_down(attrs, source) do
+      write(fn ->
+        brink = active_brink!(attrs["brink_id"])
+
+        case Backdating.place(record_facts(brink.id), on) do
+          :new ->
+            if brink.dirty and not truthy?(attrs["dirty_ok"]),
+              do: Repo.rollback({:add_yeast_question, :dirty, brink, nil})
+
+            open_added!(brink, on, lb, ids, generation, kind, source, attrs, actor)
+
+          {:replaced_by, next, closes_on} ->
+            history_added!(
+              brink,
+              on,
+              closes_on,
+              next,
+              lb,
+              ids,
+              generation,
+              kind,
+              source,
+              attrs,
+              actor
+            )
+
+          {:ask_replace, %{id: record_id}} ->
+            record = Repo.get!(Harvest, record_id)
+
+            unless replace_answered?(attrs, record),
+              do: Repo.rollback({:add_yeast_question, :replace, brink, record})
+
+            dump_for_add!(brink, record, on, actor)
+            open_added!(brink, on, lb, ids, generation, kind, source, attrs, actor)
+
+          {:refuse, _record, event} ->
+            refuse(Backdating.sentence(brink.name, event))
+        end
+        |> tap(fn _ -> if draw, do: draw_lot!(draw, on, actor) end)
+      end)
+    end
+  end
+
+  # Every record of the brink (voided ones left out) as `Backdating` reads it.
+  defp record_facts(brink_id) do
+    records =
+      Repo.all(from h in Harvest, where: h.brink_id == ^brink_id and h.status != "voided")
+
+    ids = Enum.map(records, & &1.id)
+
+    entries =
+      Repo.all(from e in Entry, where: e.harvest_id in ^ids)
+      |> Enum.group_by(& &1.harvest_id)
+
+    counts =
+      Repo.all(from c in Count, where: c.harvest_id in ^ids)
+      |> Enum.group_by(& &1.harvest_id)
+
+    Enum.map(records, fn h ->
+      es = Map.get(entries, h.id, [])
+
+      %{
+        id: h.id,
+        start:
+          es
+          |> Enum.filter(&(&1.kind in ["harvested"]))
+          |> Enum.map(& &1.occurred_on)
+          |> Enum.min(Date, fn -> nil end),
+        end: if(h.status == "in_brink", do: nil, else: h.emptied_on),
+        open: h.status == "in_brink",
+        events:
+          Enum.map(es, &%{kind: &1.kind, on: &1.occurred_on}) ++
+            Enum.map(Map.get(counts, h.id, []), &%{kind: "count", on: &1.counted_on})
+      }
+    end)
+  end
+
+  defp open_added!(brink, on, lb, ids, generation, kind, source, attrs, actor) do
+    if brink.dirty do
+      brink |> Ecto.Changeset.change(dirty: false, dirty_since: nil) |> Repo.update!()
+    end
+
+    record =
+      Repo.insert!(
+        Map.merge(
+          %Harvest{brink_id: brink.id, status: "in_brink"},
+          source_fields(kind, source, attrs)
+        )
+      )
+
+    insert_entry!(
+      record,
+      %{
+        kind: "harvested",
+        quantity_lb: lb,
+        occurred_on: on,
+        batch_id: source[:batch_id],
+        product_ids: ids,
+        generation: generation,
+        note: note(attrs["note"]),
+        cleared_dirty: brink.dirty,
+        cleared_dirty_since: if(brink.dirty, do: brink.dirty_since || on)
+      },
+      actor
+    )
+
+    record = refold!(record)
+    BoardTasks.open!(brink, "recount", on, actor)
+    record
+  end
+
+  # 24(b): history that never takes over recorded entries: closed the day
+  # before the next known record starts, with no dirty mark and no task.
+  defp history_added!(brink, on, closes_on, next, lb, ids, generation, kind, source, attrs, actor) do
+    next_start = Date.add(closes_on, 1)
+
+    record =
+      Repo.insert!(
+        Map.merge(
+          %Harvest{
+            brink_id: brink.id,
+            status: "emptied",
+            emptied_on: closes_on,
+            replaced_by_id: next.id
+          },
+          source_fields(kind, source, attrs)
+        )
+      )
+
+    insert_entry!(
+      record,
+      %{
+        kind: "harvested",
+        quantity_lb: lb,
+        occurred_on: on,
+        batch_id: source[:batch_id],
+        product_ids: ids,
+        generation: generation,
+        note: note(attrs["note"])
+      },
+      actor
+    )
+
+    insert_entry!(
+      record,
+      %{
+        kind: "adjusted",
+        quantity_lb: Decimal.negate(lb),
+        occurred_on: closes_on,
+        note: "Replaced by the #{short(next_start)} record"
+      },
+      actor
+    )
+
+    refold!(record)
+  end
+
+  defp replace_answered?(attrs, record) do
+    attrs["replace_answer"] == "dumped" and id(attrs["record_id"]) == record.id and
+      version(attrs["record_lock_version"]) == record.lock_version
+  end
+
+  # "Dumped and replaced": the old record's rest is dumped on the day; no dirty
+  # mark and no Clean task (the brink is filled now), its Count task goes.
+  defp dump_for_add!(brink, record, on, actor) do
+    left = on_hand(record)
+
+    if Decimal.gt?(left, 0) do
+      insert_entry!(
+        record,
+        %{
+          kind: "dumped",
+          quantity_lb: Decimal.negate(left),
+          occurred_on: on,
+          note: "Dumped and replaced on #{short(on)}"
+        },
+        actor
+      )
+    end
+
+    delete_open_task!(brink, "recount", actor)
+
+    record
+    |> Ecto.Changeset.change(
+      status: "emptied",
+      emptied_on: on,
+      lock_version: record.lock_version + 1
+    )
+    |> Repo.update!()
+  end
+
+  defp source_fields(kind, source, attrs) do
+    %{
+      source_kind: kind,
+      source_batch_id: source[:batch_id],
+      source_name: source[:name],
+      source_lot_id: source[:lot_id],
+      source_note: note(attrs["source_note"])
+    }
+  end
+
+  defp draw_lot!(%{lot: lot, quantity: quantity}, on, actor) do
+    %{
+      "kind" => "used",
+      "lot_id" => to_string(lot.id),
+      "quantity" => Decimal.to_string(quantity, :normal),
+      "occurred_on" => Date.to_iso8601(on),
+      "note" => "Added to a brink"
+    }
+    |> RockcutApi.Ingredients.Inventory.create_movement(actor)
+    |> case do
+      {:ok, _} -> :ok
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  defp source_kind(k) when k in @source_kinds, do: {:ok, k}
+  defp source_kind(_), do: {:error, invalid(:source_kind, "Pick where the yeast came from")}
+
+  defp source("batch", attrs) do
+    with {:ok, batch_id} <- batch(attrs["source_batch_id"]), do: {:ok, %{batch_id: batch_id}}
+  end
+
+  defp source("brewery", attrs) do
+    case note(attrs["source_name"]) do
+      nil -> {:error, invalid(:source_name, "Enter the brewery's name")}
+      name -> {:ok, %{name: String.slice(name, 0, 120)}}
+    end
+  end
+
+  defp source("lab", attrs) do
+    case attrs["source_lot_id"] do
+      blank when blank in [nil, ""] ->
+        {:ok, %{}}
+
+      v ->
+        yeast = Catalog.category_ids(["yeast"])
+        lid = RockcutApi.Ids.parse(to_string(v))
+
+        lot =
+          lid &&
+            Repo.one(
+              from l in RockcutApi.Brewing.IngredientLot,
+                join: p in Product,
+                on: p.id == l.product_id,
+                join: i in assoc(p, :ingredient),
+                where: l.id == ^lid and i.category_id in ^yeast
+            )
+
+        if lot,
+          do: {:ok, %{lot_id: lot.id, lot: lot}},
+          else: {:error, invalid(:source_lot_id, "Pick a yeast lot")}
+    end
+  end
+
+  defp source("starter", _attrs), do: {:ok, %{}}
+
+  # 24(c): Yes draws the lot down by the bricks or pitchables given; No, none.
+  defp draw_down(attrs, source) do
+    cond do
+      not truthy?(attrs["draw_down"]) ->
+        {:ok, nil}
+
+      is_nil(source[:lot]) ->
+        {:error, invalid(:draw_down, "Pick the lot to draw down")}
+
+      true ->
+        case decimal(attrs["draw_quantity"]) do
+          {:ok, q} ->
+            if Decimal.gt?(q, 0) and Decimal.eq?(Decimal.round(q, 0), q),
+              do: {:ok, %{lot: source.lot, quantity: q}},
+              else: {:error, invalid(:draw_quantity, "Enter a whole number, at least 1")}
+
+          :error ->
+            {:error, invalid(:draw_quantity, "Enter how many to draw down")}
+        end
+    end
+  end
+
+  defp add_generation(v, kind, defaults) when v in [nil, ""] do
+    cond do
+      defaults -> {:ok, defaults.generation}
+      kind == "batch" -> {:ok, 1}
+      true -> {:ok, 0}
+    end
+  end
+
+  defp add_generation(v, _kind, _defaults) do
+    case Integer.parse(to_string(v)) do
+      {n, ""} when n >= 0 and n <= 999 -> {:ok, n}
+      _ -> {:error, invalid(:generation, "must be 0 (the Mother) to 999")}
+    end
+  end
+
+  # D66 local QA gap 13: a blank Strain arrives as `[]` (or `[""]`) from the
+  # dialog; blank means the source batch's strains.
+  defp blank_list(v) when v in [nil, ""], do: nil
+
+  defp blank_list(v) when is_list(v) do
+    case Enum.reject(v, &(&1 in [nil, ""])) do
+      [] -> nil
+      ids -> ids
+    end
+  end
+
+  defp blank_list(v), do: v
 
   ## Stock actions
 
@@ -583,17 +929,17 @@ defmodule RockcutApi.Yeast.Harvests do
     :ok
   end
 
-  # Anything but a harvest on the record after `entry`, or a count entered
-  # since (a count in the same second counts as since).
+  # Anything but a harvest on the record after `entry`, or a count since
+  # (D66, LEAD 3: by date, the same date by id; a count the same day by
+  # when it was entered, the same second counting as since).
   defp locked?(record, entry) do
-    Repo.exists?(
+    Repo.all(
       from e in Entry,
-        where: e.harvest_id == ^record.id and e.id > ^entry.id and e.kind not in ["harvested"]
-    ) or
-      Repo.exists?(
-        from c in Count,
-          where: c.harvest_id == ^record.id and c.inserted_at >= ^entry.inserted_at
-      )
+        where: e.harvest_id == ^record.id and e.kind not in ["harvested"]
+    )
+    |> Enum.any?(&entry_later?(&1, entry)) or
+      Repo.all(from c in Count, where: c.harvest_id == ^record.id)
+      |> Enum.any?(&count_since?(&1, entry))
   end
 
   @doc """
@@ -678,9 +1024,11 @@ defmodule RockcutApi.Yeast.Harvests do
   Only the latest entry of its record, with no count entered after it. One
   that emptied the record reopens it, which needs the brink to have no newer
   record; the dirty mark it set is cleared and the open Clean task deleted.
-  Refusals are `{:conflict, sentence}` (409); `{:ok, record}`.
+  Refusals are `{:conflict, sentence}` (409); `{:ok, record}`. D66 Stop 4:
+  `as: :brew_turn` when a turn's pitch is taken back (`Production.TurnPitches`
+  asked `Authz` for the turn; the refusals are the same).
   """
-  def remove_entry(entry_id, actor) do
+  def remove_entry(entry_id, actor, opts \\ []) do
     write(fn ->
       entry =
         case RockcutApi.Ids.parse(to_string(entry_id)) do
@@ -691,39 +1039,74 @@ defmodule RockcutApi.Yeast.Harvests do
       record = Repo.get!(Harvest, entry.harvest_id) |> Repo.preload(:brink)
       brink = record.brink
 
-      unless Authz.can?(actor, :change, {:yeast_record, entry}), do: Repo.rollback(:forbidden)
+      # D66 Stop 4: a turn's pitch is taken back by any Brewery member
+      # (decision 15, L6); the caller asked `Authz` `{:brew_turn, _}`.
+      unless opts[:as] == :brew_turn or Authz.can?(actor, :change, {:yeast_record, entry}),
+        do: Repo.rollback(:forbidden)
 
-      if sentence = remove_refusal(entry, removal_facts(record)), do: refuse(sentence)
-
-      Repo.delete!(entry)
-
-      if record.status == "emptied" do
-        record =
-          record
-          |> Ecto.Changeset.change(
-            status: "in_brink",
-            emptied_on: nil,
-            lock_version: record.lock_version + 1
-          )
-          |> Repo.update!()
-
-        brink |> Ecto.Changeset.change(dirty: false, dirty_since: nil) |> Repo.update!()
-
-        # A Clean task from before this yeast went in (a harvest recorded
-        # anyway) is still to do.
-        unless Repo.exists?(
-                 from e in Entry, where: e.harvest_id == ^record.id and e.cleared_dirty
-               ),
-               do: delete_open_task!(brink, "clean", actor)
-
-        if due = entry.closed_recount_due_on,
-          do: BoardTasks.open!(brink, "recount", due, actor)
-
+      facts =
         record
+        |> removal_facts()
+        |> Map.merge(%{
+          turn_pitches: turn_pitch_entries([entry.id]),
+          as_turn: opts[:as] == :brew_turn
+        })
+
+      if sentence = remove_refusal(entry, facts), do: refuse(sentence)
+
+      if entry.kind in ["harvested"] and record.source_kind do
+        remove_added!(record, entry, actor)
       else
-        record |> Ecto.Changeset.change(lock_version: record.lock_version + 1) |> Repo.update!()
+        Repo.delete!(entry)
+
+        if record.status == "emptied" do
+          record =
+            record
+            |> Ecto.Changeset.change(
+              status: "in_brink",
+              emptied_on: nil,
+              lock_version: record.lock_version + 1
+            )
+            |> Repo.update!()
+
+          brink |> Ecto.Changeset.change(dirty: false, dirty_since: nil) |> Repo.update!()
+
+          # A Clean task from before this yeast went in (a harvest recorded
+          # anyway) is still to do.
+          unless Repo.exists?(
+                   from e in Entry, where: e.harvest_id == ^record.id and e.cleared_dirty
+                 ),
+                 do: delete_open_task!(brink, "clean", actor)
+
+          if due = entry.closed_recount_due_on,
+            do: BoardTasks.open!(brink, "recount", due, actor)
+
+          record
+        else
+          record |> Ecto.Changeset.change(lock_version: record.lock_version + 1) |> Repo.update!()
+        end
       end
     end)
+  end
+
+  # D66 (LEAD 2): Add yeast's record goes with its entries, counts and
+  # strains (cascade). An open one: its Count task goes and a dirty mark it
+  # cleared comes back. A record it replaced keeps its own close.
+  defp remove_added!(record, entry, actor) do
+    brink = record.brink
+
+    if record.status == "in_brink" do
+      delete_open_task!(brink, "recount", actor)
+
+      if entry.cleared_dirty,
+        do:
+          brink
+          |> Ecto.Changeset.change(dirty: true, dirty_since: entry.cleared_dirty_since)
+          |> Repo.update!()
+    end
+
+    Repo.delete!(record)
+    record
   end
 
   @doc """
@@ -734,19 +1117,35 @@ defmodule RockcutApi.Yeast.Harvests do
   """
   def remove_refusal(%Entry{} = entry, %{record: record, brink: brink} = facts) do
     cond do
+      # D66 (LEAD 2): yeast added by hand is removed here, the whole record.
+      entry.kind in ["harvested"] and not is_nil(record.source_kind) ->
+        added_refusal(entry, facts)
+
       entry.kind in ["harvested"] ->
         "A harvest is removed by un-checking its Yeast harvest step."
+
+      # D66 Stop 4: a turn's pitch goes from the turn screen, which keeps
+      # the pitch and its entry together.
+      not Map.get(facts, :as_turn, false) and
+          MapSet.member?(Map.get(facts, :turn_pitches, MapSet.new()), entry.id) ->
+        "This pitch was recorded on the turn screen. Remove it there."
 
       entry.kind in ["adjusted"] and harvest_emptying?(entry) ->
         "That adjustment came with a harvest, so it can't be removed."
 
+      # D66 decision 24(b): a backdated record's close keeps it history.
+      entry.kind in ["adjusted"] and replaced_closing?(entry) ->
+        "That entry closed yeast added before a later record, so it can't be removed."
+
       record.status == "voided" ->
         "That harvest was un-checked, so its record can't change."
 
-      Enum.any?(facts.entries, &(&1.id > entry.id)) ->
+      # D66 (LEAD 3): later by date, the same date by id; backdated yeast and
+      # Link a source write entries out of id order.
+      Enum.any?(facts.entries, &entry_later?(&1, entry)) ->
         "Only the latest entry on #{brink.name} can be removed."
 
-      Enum.any?(facts.counts, &(DateTime.compare(&1.inserted_at, entry.inserted_at) != :lt)) ->
+      Enum.any?(facts.counts, &count_since?(&1, entry)) ->
         "#{brink.name} has been counted since, so this can't be removed."
 
       record.status == "emptied" and facts.newer ->
@@ -761,19 +1160,83 @@ defmodule RockcutApi.Yeast.Harvests do
     end
   end
 
+  @doc "D66 Stop 4: which of `entry_ids` a turn's pitch wrote (`brew_turn_pitches.yeast_entry_id`)."
+  def turn_pitch_entries([]), do: MapSet.new()
+
+  def turn_pitch_entries(entry_ids) do
+    Repo.all(
+      from p in RockcutApi.Production.BrewTurnPitch,
+        where: p.yeast_entry_id in ^entry_ids,
+        select: p.yeast_entry_id
+    )
+    |> MapSet.new()
+  end
+
   defp retired(brink), do: "#{brink.name} is retired. Restore it first."
 
+  # D66 (LEAD 2): an Add yeast record goes whole, while nothing but its own
+  # harvest (and, as history, its "Replaced by" close) is on it, and no count.
+  defp added_refusal(entry, %{record: record, brink: brink} = facts) do
+    cond do
+      record.status == "voided" ->
+        "That harvest was un-checked, so its record can't change."
+
+      Enum.any?(facts.entries, &(&1.id != entry.id and not replaced_closing?(&1))) ->
+        "Only the latest entry on #{brink.name} can be removed."
+
+      facts.counts != [] ->
+        "#{brink.name} has been counted since, so this can't be removed."
+
+      true ->
+        nil
+    end
+  end
+
+  @doc false
+  def entry_later?(%Entry{} = other, %Entry{} = entry),
+    do:
+      other.id != entry.id and
+        Backdating.later?({other.occurred_on, other.id}, {entry.occurred_on, entry.id})
+
+  @doc false
+  def count_since?(%Count{} = count, %Entry{} = entry),
+    do:
+      Backdating.later?(
+        {count.counted_on, count.inserted_at},
+        {entry.occurred_on, entry.inserted_at}
+      )
+
+  @doc """
+  D66 (LEAD 3): whether the brink has a record, not voided, that starts after
+  `record` (`Backdating.record_start/2`: by date, the same date by id).
+  `records` carry their `entries`.
+  """
+  def newer_record?(%Harvest{} = record, records) do
+    mine = Backdating.record_start(record, entries_of(record, records))
+
+    Enum.any?(records, fn r ->
+      r.id != record.id and r.status != "voided" and
+        Backdating.later?(Backdating.record_start(r, r.entries), mine)
+    end)
+  end
+
+  defp entries_of(record, records),
+    do: (Enum.find(records, &(&1.id == record.id)) || record).entries
+
   defp removal_facts(record) do
+    records =
+      Repo.all(
+        from h in Harvest,
+          where: h.brink_id == ^record.brink_id,
+          preload: [entries: ^from(e in Entry, order_by: e.id)]
+      )
+
     %{
       record: record,
       brink: record.brink,
       entries: Repo.all(from e in Entry, where: e.harvest_id == ^record.id),
       counts: Repo.all(from c in Count, where: c.harvest_id == ^record.id),
-      newer:
-        Repo.exists?(
-          from h in Harvest,
-            where: h.brink_id == ^record.brink_id and h.id > ^record.id and h.status != "voided"
-        )
+      newer: newer_record?(record, records)
     }
   end
 
@@ -783,6 +1246,11 @@ defmodule RockcutApi.Yeast.Harvests do
     do: Regex.match?(~r|^Emptied when the \d{1,2}/\d{1,2} harvest went in$|, note)
 
   defp harvest_emptying?(_), do: false
+
+  defp replaced_closing?(%Entry{note: note}) when is_binary(note),
+    do: Regex.match?(~r|^Replaced by the \d{1,2}/\d{1,2} record$|, note)
+
+  defp replaced_closing?(_), do: false
 
   defp refuse(sentence), do: Repo.rollback({:conflict, sentence})
 
@@ -944,6 +1412,19 @@ defmodule RockcutApi.Yeast.Harvests do
   end
 
   defp strains(_), do: {:error, invalid(:product_ids, "Pick the strain")}
+
+  # Add yeast: the strains picked, else the source batch's (blank Strain, as
+  # the dialog's help says); a batch with nothing recorded as pitched says so.
+  defp add_strains(nil, %{batch_id: _}, nil),
+    do:
+      {:error,
+       invalid(
+         :base,
+         "No yeast is recorded as pitched into that batch, so pick the strain."
+       )}
+
+  defp add_strains(nil, _source, %{product_ids: ids}), do: strains(ids)
+  defp add_strains(ids, _source, _defaults), do: strains(ids)
 
   defp generation(v) do
     case Integer.parse(to_string(v || "")) do

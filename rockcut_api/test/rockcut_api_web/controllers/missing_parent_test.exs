@@ -70,9 +70,6 @@ defmodule RockcutApiWeb.MissingParentTest do
        }, "preferred_lot_id", RockcutApi.Recipes.Line},
       {"/api/brands", %{name: "P#{v}", process_template_id: v}, "process_template_id",
        RockcutApi.Brewing.Brand},
-      # D68: a brew turn's recipe version.
-      {"/api/brew_turns", %{batch_id: c.batch.id, turn_number: 1, recipe_version_id: v},
-       "recipe_version_id", RockcutApi.Brewing.BrewTurn},
       {"/api/category_field_definitions", %{category_id: v, field_name: "F", field_type: "text"},
        "category_id", RockcutApi.Brewing.CategoryFieldDefinition},
       {"/api/batches", %{brand_id: v}, "brand_id", RockcutApi.Brewing.Batch},

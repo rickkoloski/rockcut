@@ -172,8 +172,12 @@ test.describe('a phone', () => {
     expect(box.y + box.height).toBeLessThanOrEqual(915)
     const bar = page.getByTestId(`gantt-bar-${b.id}-0`)
     await bar.scrollIntoViewIfNeeded()
-    // Room to scroll: the grid a little up from its end, the bar still on screen.
-    await grid.evaluate((e) => (e.scrollTop = Math.max(0, e.scrollHeight - e.clientHeight - 150)))
+    // Room to scroll: the bar 150 px above the grid's bottom (at most the grid's end less
+    // 150 px), on screen however many rows are under it (D66: the Unassigned lane grows).
+    await grid.evaluate((e, id) => {
+      const bottom = e.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().bottom - e.getBoundingClientRect().top + e.scrollTop
+      e.scrollTop = Math.max(0, Math.min(e.scrollHeight - e.clientHeight - 150, bottom - e.clientHeight + 150))
+    }, `gantt-bar-${b.id}-0`)
     const at = (await bar.boundingBox())!
     expect(at.y + at.height).toBeLessThan(915 - 60)
     const top = await grid.evaluate((e) => e.scrollTop)

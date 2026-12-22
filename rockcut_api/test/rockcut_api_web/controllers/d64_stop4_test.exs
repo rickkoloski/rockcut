@@ -142,6 +142,7 @@ defmodule RockcutApiWeb.D64Stop4Test do
 
       {200, _} =
         req(c.brewer, :post, "/api/production/steps/#{named(batch, "Brew day").id}/complete", %{
+          "no_brew_record" => true,
           done_on: iso(-1),
           batch_number: "91"
         })

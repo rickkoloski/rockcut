@@ -1,7 +1,9 @@
 import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react'
-import { Avatar, Box, Checkbox, Chip, Paper, Tooltip, Typography } from '@mui/material'
+import { Avatar, Box, Button, Checkbox, Chip, Paper, Tooltip, Typography } from '@mui/material'
 import { NotesOutlined, Repeat } from '@mui/icons-material'
-import { cardPeople, firstName, formatTaskDay, initials } from '../../lib/tasks'
+import { cardPeople, coloradoToday, firstName, formatTaskDay, initials } from '../../lib/tasks'
+import { brewOffered } from '../../lib/brewDay'
+import useOpenBrew from '../../hooks/useOpenBrew'
 import type { TaskCardData } from '../../lib/types'
 import { taskResultText } from '../../lib/testResults'
 
@@ -40,6 +42,12 @@ interface Props {
  */
 export default function TaskCard({ card, overlay, dragging, showDate, onToggle, onOpen, readOnly, noCheck, locked = card.locked, onNotes }: Props) {
   const people = cardPeople(card)
+  // D66 §5.1 (at the gate): a Brew day's card offers Brew on its day, and the day before or after.
+  const brewing = useOpenBrew()
+  const prod = card.production
+  const brewNow =
+    !overlay && !readOnly && prod?.batch_id != null && (prod.brew_turns?.length ?? 0) > 0 &&
+    brewOffered({ done: card.done, day: card.due_on }, prod.batch_status, coloradoToday())
   // D53 §4.8 gap 11: one person sits beside the title only when no repeat or
   // notes icon does too; with them, a narrow day column left the title a few
   // letters a line.
@@ -192,6 +200,30 @@ export default function TaskCard({ card, overlay, dragging, showDate, onToggle, 
         {card.production?.planned && (
           // D49 §3.12: a planned batch's step ("Show planned batches" hides these).
           <Chip label="Planned batch" size="small" variant="outlined" color="info" sx={{ height: 18, fontSize: 11, mt: 0.25 }} data-testid={`task-planned-${card.key}`} />
+        )}
+        {brewNow && (
+          <Box sx={{ mt: 0.5 }}>
+            <Button
+              size="small"
+              variant="contained"
+              disabled={brewing.busy != null}
+              // The press stays off the card: no drag, no menu.
+              onPointerDown={(e: PointerEvent) => e.stopPropagation()}
+              onKeyDown={(e: KeyboardEvent) => e.stopPropagation()}
+              onClick={(e: MouseEvent) => {
+                e.stopPropagation()
+                void brewing.open(prod!.batch_id!)
+              }}
+              data-testid={`task-brew-${card.key}`}
+            >
+              Brew
+            </Button>
+            {brewing.error && (
+              <Typography variant="caption" color="error" component="div" data-testid={`task-brew-error-${card.key}`}>
+                {brewing.error}
+              </Typography>
+            )}
+          </Box>
         )}
         {(card.done || tags.length > 0) && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.25, alignItems: 'center' }}>

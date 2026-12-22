@@ -22,7 +22,9 @@ defmodule RockcutApiWeb.OutOfRangeIdsSweepTest do
     "key" => "all",
     "token" => "not-a-token",
     "on_date" => "2026-11-10",
-    "index" => "0"
+    "index" => "0",
+    # D66 Stop 1: a turn's number.
+    "number" => "1"
   }
 
   @gate %{"error" => "Not available on a shared device"}

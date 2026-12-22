@@ -176,7 +176,7 @@ defmodule RockcutApiWeb.D67RecipeAdditionsTest do
         "amount_text" => "2"
       })
 
-      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/recipe_versions/#{id}/brew_log")
+      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{id}")
       [first | rest] = log["hops"]
       assert first["when"] == "First Wort (in the kettle during lauter)"
       refute Enum.any?(rest, &(&1["when"] =~ "First Wort"))
@@ -274,7 +274,7 @@ defmodule RockcutApiWeb.D67RecipeAdditionsTest do
                List.last(r["published"])
 
       {200, %{"data" => log}} =
-        req(c.p["brewer1"], :get, "/api/recipe_versions/#{v["id"]}/brew_log")
+        req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{v["id"]}")
 
       assert log["header"]["version"] == "1.1 · Citra short"
 

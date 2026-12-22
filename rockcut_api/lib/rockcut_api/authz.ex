@@ -521,6 +521,74 @@ defmodule RockcutApi.Authz do
   def can?(%User{} = user, action, :recipes) when action in [:read, :write],
     do: member_of?(user, "brewery")
 
+  # D66 §11 (Stop 1): a batch's own recipe (read it, change its lines and
+  # salts), a turn's recipe pick and Make a draft recipe from a batch: any
+  # Brewery member, of any role. Owners pass above; the brewhouse device
+  # reads the batch's recipe (`Authz.Device`) and changes nothing this stop.
+  def can?(%User{} = user, action, :batch_recipe)
+      when action in [:read, :write, :pick_turn_recipe, :make_draft],
+      do: member_of?(user, "brewery")
+
+  # D66 §11 (Stop 2): a batch's turns. See a turn; start it, check its lines
+  # off, un-check and correct them (L6: any member, not only who checked),
+  # finish it, hand the screen over, Change a line from the turn screen
+  # (`:change_line`) and approve "No brew record" on the brew-day step. Any
+  # Brewery member, of any role; owners pass above. The brewhouse device does
+  # each with a staff code (`Authz.Device`; `StaffCodeActing` decides for the
+  # code's person with the same action). The batch's own rules (packaged,
+  # a split's part) are `Production.BrewDay`'s.
+  # Stop 3: readings (`:reading`), a line added on brew day (`:add_line`)
+  # and the bittering default's draft (`:bittering_draft`, decision 20: a
+  # draft on the recipe; people only, as Make a draft is).
+  # Stop 4: the yeast pitch (`:pitch`, `:remove_pitch`, `:link_source`) and
+  # the turn's notes (`:notes`).
+  # LEAD 4 (Matt): Undo start, by the turn's holder or a Brewery manager.
+  # `{:brew_turn, :any}` is the route's gate before the turn is read (any
+  # member); `BrewDay.undo_start/4` asks again with the turn.
+  def can?(%User{id: id} = user, :undo_start, {:brew_turn, %RockcutApi.Brewing.BrewTurn{} = t}),
+    do:
+      (member_of?(user, "brewery") and t.holder_id == id) or role_in(user, "brewery") == :manager
+
+  def can?(%User{} = user, :undo_start, {:brew_turn, :any}), do: member_of?(user, "brewery")
+
+  def can?(%User{} = user, action, {:brew_turn, _})
+      when action in [
+             :read,
+             :start,
+             :check,
+             :uncheck,
+             :correct,
+             :finish,
+             :hand_over,
+             :change_line,
+             :no_record,
+             :reading,
+             :add_line,
+             :bittering_draft,
+             :pitch,
+             :remove_pitch,
+             :link_source,
+             :notes
+           ],
+      do: member_of?(user, "brewery")
+
+  # D66 §11 (Stop 5): the batch page (see it, in one read) and Add note to
+  # its log: any Brewery member, of any role; owners pass above. The
+  # brewhouse device with a staff code for the note (`Authz.Device`).
+  def can?(%User{} = user, action, :batch_page) when action in [:read, :add_note],
+    do: member_of?(user, "brewery")
+
+  # D66 §5.1 (at the gate, Matt): the Batches list (Brewery → Batches), any
+  # Brewery member, as the `:brewery` module plug had it; owners pass above.
+  # The brewhouse device reads it too (`Authz.Device`, view only).
+  def can?(%User{} = user, :read, :batches), do: member_of?(user, "brewery")
+
+  # D66 §11 (Stop 4): Add yeast to a brink by hand (decision 24), any
+  # Brewery member; owners pass above. The brewhouse device with a staff
+  # code (`Authz.Device`). Pitch, Remove a pitch, Link a source and the turn's
+  # notes are `{:brew_turn, _}` actions above (L6: any member).
+  def can?(%User{} = user, :add_yeast, :yeast_brinks), do: member_of?(user, "brewery")
+
   # D64 yeast settings (spec §6.5, A7, A13): the Strain Type list (and, from
   # Stop 2, the brinks). Any Brewery member reads it; owners (above) and
   # Brewery managers change it. No device (`Authz.Device` denies by default).

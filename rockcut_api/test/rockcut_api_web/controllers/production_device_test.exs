@@ -67,7 +67,9 @@ defmodule RockcutApiWeb.ProductionDeviceTest do
       assert Enum.any?(sched["data"]["batches"], &(&1["id"] == fdh.batch_id))
 
       assert %{"error" => "staff_code_required"} =
-               call_device(ctx.token, :post, "/api/production/steps/#{fdh.id}/complete", %{})
+               call_device(ctx.token, :post, "/api/production/steps/#{fdh.id}/complete", %{
+                 "no_brew_record" => true
+               })
                |> json_response(422)
 
       assert step(fdh).done_on == nil
@@ -79,6 +81,7 @@ defmodule RockcutApiWeb.ProductionDeviceTest do
 
       assert %{"error" => "brew_first"} =
                call_device(ctx.token, :post, "/api/production/steps/#{fdh.id}/complete", %{
+                 "no_brew_record" => true,
                  staff_code: "1111",
                  answer: "move_only"
                })
@@ -191,7 +194,7 @@ defmodule RockcutApiWeb.ProductionDeviceTest do
 
     writes = [
       {:post, "/api/production/steps/move", %{ids: [fdh.id], days: 1, answer: "move_only"}},
-      {:post, "/api/production/steps/#{fdh.id}/complete", %{}},
+      {:post, "/api/production/steps/#{fdh.id}/complete", %{"no_brew_record" => true}},
       {:patch, "/api/production/steps/#{fdh.id}", %{notes: "x"}},
       {:post, "/api/production/batches",
        %{brand_id: batch.brand_id, template_id: ctx.template.id, brew_on: iso(5)}},
@@ -304,6 +307,7 @@ defmodule RockcutApiWeb.ProductionDeviceTest do
 
     body =
       call_device(ctx.token, :post, "/api/production/steps/#{brew.id}/complete", %{
+        "no_brew_record" => true,
         batch_number: "71",
         staff_code: "2222"
       })
@@ -326,6 +330,7 @@ defmodule RockcutApiWeb.ProductionDeviceTest do
     assert %{done_on: nil, done_by_id: nil, done_on_device_id: nil} = step(brew)
 
     call(ctx.p["brewer1"], :post, "/api/production/steps/#{brew.id}/complete", %{
+      "no_brew_record" => true,
       batch_number: "71"
     })
     |> json_response(200)
@@ -340,6 +345,7 @@ defmodule RockcutApiWeb.ProductionDeviceTest do
     fv6 = tank!("FV6")
 
     call(ctx.p["brewer1"], :post, "/api/production/steps/#{brew.id}/complete", %{
+      "no_brew_record" => true,
       done_on: iso(-1),
       batch_number: "81"
     })
@@ -415,7 +421,10 @@ defmodule RockcutApiWeb.ProductionDeviceTest do
 
     id = cip["data"]["cip"]["id"]
 
-    call_device(ctx.token, :post, "/api/production/cips/#{id}/complete", %{staff_code: "2222"})
+    call_device(ctx.token, :post, "/api/production/cips/#{id}/complete", %{
+      "no_brew_record" => true,
+      staff_code: "2222"
+    })
     |> json_response(200)
 
     done = Repo.get!(Step, id)
@@ -588,6 +597,7 @@ defmodule RockcutApiWeb.ProductionDeviceTest do
       fv7 = tank!("FV7")
 
       call(b, :post, "/api/production/steps/#{named(batch, "Brew day").id}/complete", %{
+        "no_brew_record" => true,
         done_on: iso(-1),
         batch_number: "91"
       })

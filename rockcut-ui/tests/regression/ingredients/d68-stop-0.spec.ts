@@ -239,7 +239,7 @@ test.describe('Stop 0b: the brewhouse device', () => {
     await expect(page.locator('[data-testid^="contract-"][data-testid$="-edit"]')).toHaveCount(0)
   })
 
-  test('Brinks: each Actions menu has History only; no Yeast settings gear', async ({ page }) => {
+  test('Brinks: each Actions menu has History and Add yeast (D66 Stop 4: with a staff code); no Yeast settings gear', async ({ page }) => {
     await library(page, /^Yeast Strains$/)
     await page.getByTestId('yeast-tab-brinks').click()
     await expect(page).toHaveURL(/\/ingredients\/brinks$/)
@@ -252,7 +252,8 @@ test.describe('Stop 0b: the brewhouse device', () => {
     for (let i = 0; i < n; i++) {
       await menus.nth(i).click()
       const items = page.getByRole('menu').getByRole('menuitem')
-      await expect(items).toHaveText(['History'])
+      // D66 §11 (Stop 4): Add yeast on the device, with a staff code.
+      await expect(items).toHaveText(['History', 'Add yeast'])
       await page.keyboard.press('Escape')
       await expect(page.getByRole('menu')).toHaveCount(0)
     }

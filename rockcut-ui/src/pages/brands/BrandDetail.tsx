@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { afterBackCloses } from '../../hooks/useBackCloses';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Box,
@@ -48,7 +49,7 @@ export default function BrandDetail() {
 
   // D55 lead decisions 6 (gap 10): a brand that doesn't exist says so.
   if (!brand && httpStatus(brandError) === 404) {
-    return <ItemNotFound what="Brand" backTo="/brands" backLabel="Back to Brands" testId="brand-not-found" />;
+    return <ItemNotFound what="Brand" backTo="/brands" backLabel="Back to Brands" testId="brand-not-found" rowKey={['brand', brandId]} />;
   }
 
   if (!brand && brandError) {
@@ -62,7 +63,9 @@ export default function BrandDetail() {
   const handleDelete = async () => {
     try {
       await deleteMutation.mutateAsync(brandId);
-      navigate('/brands');
+      // D66 Stop 0 (6302): the confirm's phone Back entry off first.
+      setDeleteOpen(false);
+      afterBackCloses(() => navigate('/brands'));
     } catch (err) {
       // Gap 13: a brand with batches or recipes says so.
       setDeleteError(parseApiError(err));

@@ -138,6 +138,13 @@ test('E2: two people edit one order with hop lines: the second save is refused (
   await expect(da).toHaveCount(0)
 
   await db.getByTestId('order-reference').fill('PO-HOP-STALE')
+  // D66 DEV gate: a slow refetch after the 409 let a quick reopen open on the old
+  // order (packs 4). Delay B's order reads so the reopen always races it: Cancel
+  // must stay busy until the refetch lands.
+  await b.route(new RegExp(`/api/purchase_orders/${order.id}$`), async (route) => {
+    if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 2000))
+    await route.continue()
+  })
   const refused = b.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/api/purchase_orders/${order.id}`))
   await db.getByRole('button', { name: 'Save' }).click()
   expect((await refused).status()).toBe(409)

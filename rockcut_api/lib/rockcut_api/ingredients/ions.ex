@@ -22,6 +22,12 @@ defmodule RockcutApi.Ingredients.Ions do
   def by_ingredient([]), do: %{}
 
   def by_ingredient(ingredient_ids) do
+    RockcutApi.ReadMemo.fetch({:ions, Enum.sort(Enum.uniq(ingredient_ids))}, fn ->
+      read_ions(ingredient_ids)
+    end)
+  end
+
+  defp read_ions(ingredient_ids) do
     from(v in IngredientFeatureValue,
       join: t in assoc(v, :feature_type),
       where: v.ingredient_id in ^Enum.uniq(ingredient_ids),

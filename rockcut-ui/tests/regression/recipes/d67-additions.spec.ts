@@ -93,20 +93,24 @@ async function versionOptions(page: Page) {
   return names
 }
 
-/** A brewed [TEST-TEMP] batch with an old brew turn on `versionId`; removed after the test. */
+/**
+ * A brewed [TEST-TEMP] batch on `versionId`; removed after the test. D66: the
+ * batch's recipe makes its turn rows (turn 1 brews the batch's version), so
+ * no old brew turn is posted.
+ */
 async function useVersion(brandId: number, versionId: number): Promise<string> {
   const api = await apiAs('owner')
   const number = tempTag('d67')
-  const b = await api.post('/api/batches', { data: { brand_id: brandId, batch_number: number, status: 'fermenting' } })
+  const b = await api.post('/api/batches', { data: { brand_id: brandId, status: 'planned' } })
   expect(b.status(), await b.text()).toBe(201)
   const batch = (await b.json()).data as { id: number }
-  const t = await api.post('/api/brew_turns', { data: { batch_id: batch.id, recipe_version_id: versionId, turn_number: 1 } })
-  expect(t.status(), await t.text()).toBe(201)
-  const turn = (await t.json()).data as { id: number }
   undo.push(async () => {
-    await api.delete(`/api/brew_turns/${turn.id}`)
     await api.delete(`/api/batches/${batch.id}`)
   })
+  const u = await api.patch(`/api/batches/${batch.id}`, {
+    data: { recipe_version_id: versionId, turns: 1, status: 'fermenting', batch_number: number },
+  })
+  expect(u.status(), await u.text()).toBe(200)
   return number
 }
 

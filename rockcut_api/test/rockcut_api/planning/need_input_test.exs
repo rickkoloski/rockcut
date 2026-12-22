@@ -9,6 +9,7 @@ defmodule RockcutApi.Planning.NeedInputTest do
   use RockcutApi.DataCase, async: false
 
   import RockcutApi.ProductionFixtures
+  import Ecto.Query, only: [from: 2]
 
   alias RockcutApi.{AccountsFixtures, IngredientFixtures, Planning, RecipeFixtures, Recipes, Repo}
   alias RockcutApi.Brewing.Batch
@@ -157,11 +158,70 @@ defmodule RockcutApi.Planning.NeedInputTest do
     twelve = count_queries(fn -> need() end)
 
     assert two == twelve
-    # A fixed handful, whatever the batches (16 here, auto amounts, Stop 5's
-    # substitutions and the draw order's Ready to use included): see
-    # NeedInput's moduledoc.
-    assert twelve <= 16
+    # A fixed handful, whatever the batches (18 here, auto amounts, Stop 5's
+    # substitutions, the draw order's Ready to use and D66's turn picks and
+    # copy lines included): see NeedInput's moduledoc.
+    assert twelve <= 18
     assert map_size(need().batches) >= 12
+  end
+
+  # D66 Stop 1: batches with their own copies (and a turn's own values) add
+  # one query (the copies' salts), never one per batch.
+  test "with batches' own copies, the query count still doesn't grow (2 vs 12)", ctx do
+    copy = fn b ->
+      line =
+        Repo.one!(
+          from(l in RockcutApi.Recipes.Line,
+            where: l.version_id == ^b.recipe_version_id and l.section == "grist",
+            limit: 1
+          )
+        )
+
+      {:ok, _} =
+        RockcutApi.Production.BatchCopy.change_line(b, line.id, %{"amount_text" => "40"},
+          of: "version",
+          scope: :turn,
+          turn: 1
+        )
+    end
+
+    for i <- 0..1, do: copy.(plan(ctx, Date.add(@brew, i)))
+    two = count_queries(fn -> need() end)
+
+    for i <- 2..11, do: copy.(plan(ctx, Date.add(@brew, i)))
+    twelve = count_queries(fn -> need() end)
+
+    assert two == twelve
+    assert twelve <= 19
+  end
+
+  # D66 Stop 2: brewing batches with check-offs add one query (the turns and
+  # their checks, `NeedInput.turns_done/2`), never one per batch.
+  test "with brewing batches and check-offs, the query count still doesn't grow (2 vs 12)",
+       ctx do
+    brew = fn b ->
+      {:ok, _} = RockcutApi.Production.BrewDay.start_turn(b, 1, %{}, ctx.user)
+
+      line =
+        Repo.one!(
+          from(l in RockcutApi.Production.BatchRecipeLine,
+            where: l.batch_id == ^b.id and l.section == "grist",
+            limit: 1
+          )
+        )
+
+      {:ok, _} =
+        RockcutApi.Production.BrewDay.check(b, 1, %{line_id: line.id, amount: "10"}, ctx.user)
+    end
+
+    for i <- 0..1, do: brew.(plan(ctx, Date.add(@brew, i)))
+    two = count_queries(fn -> need() end)
+
+    for i <- 2..11, do: brew.(plan(ctx, Date.add(@brew, i)))
+    twelve = count_queries(fn -> need() end)
+
+    assert two == twelve
+    assert twelve <= 20
   end
 
   test "amounts per turn × turns in the product's unit; yeast out, salts in; auto amounts are Calc's",

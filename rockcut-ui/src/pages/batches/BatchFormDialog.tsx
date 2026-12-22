@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   TextField,
@@ -16,7 +16,11 @@ import FormDialog from '../../components/FormDialog';
 import parseApiError from '../../lib/parseApiError';
 import RecipeFields, { RecipeReadOnly } from '../production/Gantt/RecipeFields';
 import { choiceOf, recipePayload, type RecipeChoice } from '../production/Gantt/recipeChoice';
-import { currentVersionOf } from '../../lib/batchRecipe';
+import { REPLACE_OWN_RECIPE, currentVersionOf, replaceOwnRecipe } from '../../lib/batchRecipe';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import GravityField from '../../components/GravityField';
+import { sgToSend } from '../../lib/gravity';
+import useGravityUnit from '../../hooks/useGravityUnit';
 
 interface BatchFormDialogProps {
   open: boolean;
@@ -24,54 +28,58 @@ interface BatchFormDialogProps {
   batch?: Batch;
 }
 
+/**
+ * D66 Stop 0 (D70 lint, `react-hooks/set-state-in-effect`): the form is keyed
+ * on each opening and on the batch's version, so it starts from the batch's
+ * values (D37's EntryDialog pattern) instead of setting them in an effect. A
+ * stale save's sentence (D67 QA gap 8) is kept here, across the remount the
+ * batch's new version brings.
+ */
 export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialogProps) {
+  const [stale, setStale] = useState<string | null>(null);
+  const close = () => {
+    setStale(null);
+    onClose();
+  };
+  return (
+    <BatchForm
+      key={open ? `${batch?.id ?? 'new'}-${batch?.lock_version ?? ''}` : 'closed'}
+      open={open}
+      onClose={close}
+      batch={batch}
+      stale={stale}
+      onStale={setStale}
+    />
+  );
+}
+
+function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProps & { stale: string | null; onStale: (sentence: string) => void }) {
   const { data: brands = [] } = useApiQuery<Brand[]>(['brands'], '/api/brands');
 
-  const [brandId, setBrandId] = useState<number | ''>('');
-  const [batchNumber, setBatchNumber] = useState('');
-  const [status, setStatus] = useState('planned');
-  const [actualOg, setActualOg] = useState('');
-  const [actualFg, setActualFg] = useState('');
-  const [actualAbv, setActualAbv] = useState('');
-  const [actualVolume, setActualVolume] = useState('');
-  const [fermStartDate, setFermStartDate] = useState('');
-  const [fermEndDate, setFermEndDate] = useState('');
-  const [fermTemp, setFermTemp] = useState('');
-  const [packageDate, setPackageDate] = useState('');
-  const [packageType, setPackageType] = useState('');
-  const [rating, setRating] = useState('');
-  const [tastingNotes, setTastingNotes] = useState('');
-  const [notes, setNotes] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [brandId, setBrandId] = useState<number | ''>(batch?.brand_id ?? '');
+  const [batchNumber, setBatchNumber] = useState(batch?.batch_number ?? '');
+  const [status, setStatus] = useState(batch?.status ?? 'planned');
+  const [actualOg, setActualOg] = useState(batch?.actual_og?.toString() ?? '');
+  const [actualFg, setActualFg] = useState(batch?.actual_fg?.toString() ?? '');
+  const [actualAbv, setActualAbv] = useState(batch?.actual_abv?.toString() ?? '');
+  const [actualVolume, setActualVolume] = useState(batch?.actual_volume?.toString() ?? '');
+  const [fermStartDate, setFermStartDate] = useState(batch?.ferm_start_date ?? '');
+  const [fermEndDate, setFermEndDate] = useState(batch?.ferm_end_date ?? '');
+  const [fermTemp, setFermTemp] = useState(batch?.ferm_temp?.toString() ?? '');
+  const [packageDate, setPackageDate] = useState(batch?.package_date ?? '');
+  const [packageType, setPackageType] = useState(batch?.package_type ?? '');
+  const [rating, setRating] = useState(batch?.rating?.toString() ?? '');
+  const [tastingNotes, setTastingNotes] = useState(batch?.tasting_notes ?? '');
+  const [notes, setNotes] = useState(batch?.notes ?? '');
+  // D67 QA gap 8: a stale save's sentence stays while the batch is read again (the remount).
+  const [error, setError] = useState<string | null>(stale);
   // D67 §4.2: a planned batch's recipe (a new brand starts over at its default).
-  const [recipe, setRecipe] = useState<RecipeChoice | null>(null);
+  const [recipe, setRecipe] = useState<RecipeChoice | null>(() =>
+    batch ? choiceOf({ recipe_version_id: batch.recipe_version_id ?? null, turns: batch.turns ?? null, day_one_turns: batch.day_one_turns ?? null }) : null,
+  );
   const recipeEditable = !!batch?.recipe_editable;
-  // D67 QA gap 8: a stale save's sentence stays while the batch is read again.
-  const keepError = useRef(false);
+  const gravity = useGravityUnit();
   const qc = useQueryClient();
-
-  useEffect(() => {
-    if (open) {
-      if (!keepError.current) setError(null);
-      keepError.current = false;
-      setRecipe(batch ? choiceOf({ recipe_version_id: batch.recipe_version_id ?? null, turns: batch.turns ?? null, day_one_turns: batch.day_one_turns ?? null }) : null);
-      setBrandId(batch?.brand_id ?? '');
-      setBatchNumber(batch?.batch_number ?? '');
-      setStatus(batch?.status ?? 'planned');
-      setActualOg(batch?.actual_og?.toString() ?? '');
-      setActualFg(batch?.actual_fg?.toString() ?? '');
-      setActualAbv(batch?.actual_abv?.toString() ?? '');
-      setActualVolume(batch?.actual_volume?.toString() ?? '');
-      setFermStartDate(batch?.ferm_start_date ?? '');
-      setFermEndDate(batch?.ferm_end_date ?? '');
-      setFermTemp(batch?.ferm_temp?.toString() ?? '');
-      setPackageDate(batch?.package_date ?? '');
-      setPackageType(batch?.package_type ?? '');
-      setRating(batch?.rating?.toString() ?? '');
-      setTastingNotes(batch?.tasting_notes ?? '');
-      setNotes(batch?.notes ?? '');
-    }
-  }, [open, batch]);
 
   const createMutation = useApiCreate<Batch>('/api/batches', {
     invalidateKeys: [['batches']],
@@ -90,8 +98,34 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
   const numberShown = !!batch && (isPart || (!batch.batch_number && status === 'planned'));
   const numberRequired = !isPart && status !== 'planned';
 
-  const handleSubmit = async () => {
+  // D66 Stop 1 (§4.1): a recipe change on a batch with its own recipe asks first.
+  const [replacing, setReplacing] = useState<Record<string, unknown> | null>(null);
+
+  const send = async (payload: Record<string, unknown>) => {
     try {
+      if (batch) {
+        await updateMutation.mutateAsync({ id: batch.id, ...payload } as Parameters<typeof updateMutation.mutateAsync>[0]);
+      } else {
+        await createMutation.mutateAsync(payload);
+      }
+      onClose();
+    } catch (err) {
+      if (replaceOwnRecipe(err)) {
+        setReplacing(payload);
+        return;
+      }
+      const sentence = parseApiError(err);
+      setError(sentence);
+      // D67 QA gap 8: someone changed it since: show the batch as it is now.
+      if ((err as { response?: { status?: number } })?.response?.status === 409 && batch) {
+        onStale(sentence);
+        await qc.invalidateQueries({ queryKey: ['batch', batch.id] });
+      }
+    }
+  };
+
+  const handleSubmit = async () => {
+    {
       const payload: Record<string, unknown> = {
         brand_id: brandId || null,
         ...(numberShown ? {} : { batch_number: batchNumber.trim() || null }),
@@ -113,26 +147,28 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
         ...(batch?.lock_version != null ? { lock_version: batch.lock_version } : {}),
       };
 
-      if (batch) {
-        await updateMutation.mutateAsync({ id: batch.id, ...payload });
-      } else {
-        await createMutation.mutateAsync(payload);
-      }
-      onClose();
-    } catch (err) {
-      setError(parseApiError(err));
-      // D67 QA gap 8: someone changed it since: show the batch as it is now.
-      if ((err as { response?: { status?: number } })?.response?.status === 409 && batch) {
-        keepError.current = true;
-        await qc.invalidateQueries({ queryKey: ['batch', batch.id] });
-      }
+      await send(payload);
     }
   };
 
-  const close = () => {
-    keepError.current = false;
-    onClose();
-  };
+  const close = onClose;
+
+  const replaceQuestion = (
+    <ConfirmDialog
+      open={!!replacing}
+      onClose={() => setReplacing(null)}
+      onConfirm={async () => {
+        const payload = replacing!;
+        setReplacing(null);
+        await send({ ...payload, replace_copy: true });
+      }}
+      title="Replace the batch's own recipe?"
+      message={REPLACE_OWN_RECIPE}
+      confirmLabel="Replace"
+      confirmColor="error"
+      testId="batch-replace-own-recipe"
+    />
+  );
 
   return (
     <FormDialog
@@ -146,8 +182,10 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
     >
       <Typography variant="subtitle2" sx={{ mt: 1, mb: 1 }}>General</Typography>
       <FormControl fullWidth margin="dense">
-        <InputLabel>Brand</InputLabel>
+        <InputLabel id="batch-form-brand-label">Brand</InputLabel>
         <Select
+          labelId="batch-form-brand-label"
+          id="batch-form-brand"
           value={brandId}
           label="Brand"
           onChange={(e) => {
@@ -216,8 +254,8 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
         </Box>
       )}
       <FormControl fullWidth margin="dense">
-        <InputLabel>Status</InputLabel>
-        <Select value={status} label="Status" onChange={(e) => setStatus(e.target.value)}>
+        <InputLabel id="batch-form-status-label">Status</InputLabel>
+        <Select labelId="batch-form-status-label" id="batch-form-status" value={status} label="Status" onChange={(e) => setStatus(e.target.value)}>
           <MenuItem value="planned">Planned</MenuItem>
           <MenuItem value="brewing">Brewing</MenuItem>
           <MenuItem value="fermenting">Fermenting</MenuItem>
@@ -228,24 +266,23 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
       </FormControl>
 
       <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Actuals</Typography>
-      <Box sx={{ display: 'flex', gap: 1 }}>
-        <TextField
-          fullWidth
-          margin="dense"
+      {/* D66 Stop 5 (§8, 4987): the batch's OG and FG in °P or SG, stored as SG. */}
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+        <GravityField
+          value={actualOg || null}
+          unit={gravity.unit}
+          onUnitChange={gravity.setUnit}
+          onCommit={(sg) => setActualOg(sg == null ? '' : sgToSend(sg))}
           label="Actual OG"
-          type="number"
-          slotProps={{ htmlInput: { min: 0.95, max: 1.2, step: 'any' } }}
-          value={actualOg}
-          onChange={(e) => setActualOg(e.target.value)}
+          testId="batch-form-actual-og"
         />
-        <TextField
-          fullWidth
-          margin="dense"
+        <GravityField
+          value={actualFg || null}
+          unit={gravity.unit}
+          onUnitChange={gravity.setUnit}
+          onCommit={(sg) => setActualFg(sg == null ? '' : sgToSend(sg))}
           label="Actual FG"
-          type="number"
-          slotProps={{ htmlInput: { min: 0.95, max: 1.2, step: 'any' } }}
-          value={actualFg}
-          onChange={(e) => setActualFg(e.target.value)}
+          testId="batch-form-actual-fg"
         />
       </Box>
       <Box sx={{ display: 'flex', gap: 1 }}>
@@ -312,8 +349,10 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
           slotProps={{ inputLabel: { shrink: true } }}
         />
         <FormControl fullWidth margin="dense">
-          <InputLabel>Package Type</InputLabel>
+          <InputLabel id="batch-form-package-type-label">Package Type</InputLabel>
           <Select
+            labelId="batch-form-package-type-label"
+            id="batch-form-package-type"
             value={packageType}
             label="Package Type"
             onChange={(e) => setPackageType(e.target.value)}
@@ -334,7 +373,7 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
         type="number"
         value={rating}
         onChange={(e) => setRating(e.target.value)}
-        slotProps={{ htmlInput: { min: 1, max: 5 } }}
+        slotProps={{ htmlInput: { min: 1, max: 5, step: 1 } }}
       />
       <TextField
         fullWidth
@@ -354,6 +393,7 @@ export default function BatchFormDialog({ open, onClose, batch }: BatchFormDialo
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
       />
+      {replaceQuestion}
     </FormDialog>
   );
 }

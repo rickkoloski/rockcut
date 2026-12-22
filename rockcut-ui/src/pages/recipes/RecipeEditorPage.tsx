@@ -10,14 +10,11 @@ import PageHeader from '../../components/PageHeader'
 import ItemNotFound from '../../components/ItemNotFound'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { httpStatus, retryUnless404 } from '../../lib/notFound'
-import { draftQueue, type QueueState } from '../../lib/draftQueue'
 import {
-  SECTIONS,
   deletePublished,
   discardDraft,
   draftCalls,
   getVersion,
-  ionSummary,
   newDraft,
   nextDraftName,
   nextNumbers,
@@ -28,24 +25,16 @@ import {
   retireUsedText,
   setRecipeStatus,
   staleBase,
-  type DraftCall,
-  type Equation,
-  type Line,
   type MoveCandidate,
   type Recipe,
-  type Section,
-  type Step,
   type Version,
+  versionCalls,
 } from '../../lib/recipes'
-import { fmtVolume, fmtWeight } from '../../lib/recipeFormat'
-import RecipeGrid from './RecipeGrid'
-import Fold from './Fold'
-import { CellContext, type CellStatus } from './cellContext'
-import SummaryBar from './SummaryBar'
-import TopBar from './TopBar'
-import WaterSection from './WaterSection'
-import { lineLabel, sectionColumns, sectionSummary, shownName } from './sectionColumns'
+import { fmtVolume } from '../../lib/recipeFormat'
 import useRecipeCatalog from './useRecipeCatalog'
+import useRecipeWrites from './useRecipeWrites'
+import RecipeBody from './RecipeBody'
+import useUnsavedWarning from '../../hooks/useUnsavedWarning'
 import MoveBatchesDialog from './MoveBatchesDialog'
 
 // D68 §6 (Stop 3): the recipe editor. `/recipes/:id` opens the version in
@@ -68,11 +57,6 @@ import MoveBatchesDialog from './MoveBatchesDialog'
 // sit under the version picker.
 
 const GOLD = '#b8860b'
-
-const omit = <T,>(o: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key))
-
-/** ✕ removes a line, with Undo for 10 s. */
-const UNDO_MS = 10_000
 
 export default function RecipeEditorPage() {
   const { id, vid } = useParams<{ id: string; vid?: string }>()
@@ -107,16 +91,7 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
   const qc = useQueryClient()
   const isDevice = useIsDevice()
   const catalog = useRecipeCatalog()
-  const [draft, setDraft] = useState(initial)
-  const [gone, setGone] = useState(false)
   const retired = recipe.status === 'retired'
-  const readOnly = isDevice || draft.status === 'published' || retired || gone
-  const [saveState, setSaveState] = useState<QueueState | 'saved' | null>(null)
-  const [cells, setCells] = useState<Record<string, CellStatus>>({})
-  const [conflict, setConflict] = useState<string | null>(null)
-  const [refusal, setRefusal] = useState<string | null>(null)
-  const [equation, setEquation] = useState<Equation>(initial.calc.ibu.equation)
-  const [folded, setFolded] = useState<Record<string, boolean>>({})
   const [bar, setBar] = useState<null | 'publish' | 'new' | 'discard' | 'rename' | 'retire'>(null)
   // D67 §4.3: Move batches to x.y? after a publish that returned batches.
   const [moving, setMoving] = useState<{ id: number; label: string; batches: MoveCandidate[] } | null>(null)
@@ -139,11 +114,6 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
     return () => cancelAnimationFrame(id)
   }, [bar, menu])
   const [scale, setScale] = useState<null | { from: number; to: number; ratio: number }>(null)
-  // Stop 7d (gap 31): every removal is undoable for its own 10 s; those
-  // still undoable share one Undo bar, and Undo brings them all back.
-  const [removed, setRemoved] = useState<{ line: Line; order: number[]; until: number }[]>([])
-  const draftRef = useRef(draft)
-  draftRef.current = draft
 
   // Stop 8 (DEV gap 3): a refusal of the whole draft (not a value) may mean
   // it was published, or the recipe retired, elsewhere. Then the editor
@@ -162,96 +132,20 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
     const [v, r] = now
     if (v.status !== 'published' && r.status !== 'retired') return
     q.halt()
-    setCells({})
-    setRefusal(null)
-    setDraft(v)
-    setConflict(sentence)
+    w.setCells(() => ({}))
+    w.setRefusal(null)
+    w.setDraft(v)
+    w.setConflict(sentence)
     qc.setQueryData(['recipe', recipe.id], r)
     void qc.invalidateQueries({ queryKey: ['recipes'] })
   }
-  const settleRef = useRef(settle)
-  settleRef.current = settle
-
-  const queue = useMemo(
-    () => {
-      const q = draftQueue<Version>({
-        lockVersion: () => draftRef.current.lock_version,
-        saved: (v) => {
-          setDraft(v)
-          setConflict(null)
-        },
-        conflict: (v, sentence) => {
-          setDraft(v)
-          setConflict(sentence)
-          // The server's draft wins: what cells were sending is dropped.
-          setCells({})
-        },
-        refused: (err) => {
-          setRefusal(recipeError(err, parseApiError))
-          void settleRef.current(err, q)
-        },
-        state: (s) => setSaveState(s === 'idle' ? 'saved' : s),
-        gone: () => {
-          setGone(true)
-          setCells({})
-        },
-      })
-      return q
-    },
-    [],
-  )
-
-  // Gaps 4, 13: a cell's write; the cell shows `text` until it's saved, and
-  // the API's sentence on it if refused.
-  const commitCell = (key: string, text: string, call: DraftCall) => {
-    setRefusal(null)
-    setCells((c) => ({ ...c, [key]: { text, status: 'saving' } }))
-    queue.push({
-      key,
-      send: call,
-      onSaved: () =>
-        setCells((c) => (c[key]?.text === text ? omit(c, key) : c)),
-      onRefused: (err) => {
-        setCells((c) => ({ ...c, [key]: { text, status: 'refused', error: recipeError(err, parseApiError) } }))
-        void settle(err, queue)
-      },
-    })
-  }
-  const cellCtx = useMemo(
-    () => ({
-      get: (key: string) => cells[key],
-      failed: saveState === 'failed',
-      drop: (key: string) => {
-        queue.drop(key)
-        setCells((c) => omit(c, key))
-      },
-    }),
-    [cells, saveState, queue],
-  )
-  const send = (call: DraftCall, cell?: { key: string; text: string }) => (cell ? commitCell(cell.key, cell.text, call) : commit(call))
-
-  const commit = (call: DraftCall) => {
-    setRefusal(null)
-    queue.push({ send: call })
-  }
-  const commitAndWait = (call: DraftCall, key?: string) =>
-    new Promise<Version>((resolve, reject) =>
-      queue.push({
-        key,
-        // A bar's write (rename) says why in its bar; nothing is kept to retry.
-        onRefused: key ? () => queue.drop(key) : undefined,
-        send: async (lock) => {
-          try {
-            const v = await call(lock)
-            resolve(v)
-            return v
-          } catch (e) {
-            reject(e)
-            throw e
-          }
-        },
-      }),
-    )
+  // D66 Stop 1: the saves, shared with the batch's own recipe.
+  const w = useRecipeWrites(initial, settle)
+  const { draft, setDraft, draftRef, saveState, gone, queue, send, commit, commitAndWait } = w
+  const readOnly = isDevice || draft.status === 'published' || retired || gone
+  // 6503: leaving with saves waiting or failed asks first.
+  const unsavedWarning = useUnsavedWarning(w.unsaved)
+  const calls = useMemo(() => versionCalls(initial.id), [initial.id])
 
   const vid = draft.id
   const setValue = (attrs: Record<string, unknown>, cell?: { key: string; text: string }) => {
@@ -267,86 +161,12 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
     }, cell)
   }
 
-  const remove = (line: Line) => {
-    const order = draft.lines.filter((l) => l.section === line.section).map((l) => l.id)
-    commit(draftCalls.removeLine(vid, line.id))
-    const now = Date.now()
-    setRemoved((r) => [...r.filter((x) => x.until > now), { line, order, until: now + UNDO_MS }])
-  }
-
-  const restore = () => {
-    const now = Date.now()
-    const lines = removed.filter((x) => x.until > now)
-    setRemoved([])
-    // Newest first, so each line's order (taken when it was removed) holds
-    // the ones put back before it, by their new ids.
-    const fresh = new Map<number, number>()
-    for (const r of [...lines].reverse()) restoreOne(r.line, r.order, fresh)
-  }
-
-  const restoreOne = (line: Line, order: number[], fresh: Map<number, number>) => {
-    // Stop 7b (gap 24): the line comes back as it was (an inactive product
-    // too). If it's refused anyway, the page says why and nothing is kept for
-    // a Retry that would only send it again.
-    const key = `restore-${line.id}`
-    setRefusal(null)
-    queue.push({
-      key,
-      // Stop 9 (gap 34): kept as refused, so the save line says so (not Saved).
-      onRefused: (err) => setRefusal(recipeError(err, parseApiError)),
-      send: async (lock) => {
-        const added = await draftCalls.addLine(vid, {
-          restore_of: line.id,
-          section: line.section,
-          product_id: line.product?.id,
-          ingredient_id: line.ingredient?.id,
-          form: line.form,
-          amount_text: line.auto ? undefined : (line.amount_text ?? line.amount ?? undefined),
-          use: line.use,
-          minutes: line.minutes,
-          day: line.day,
-          note: line.note,
-          bittering: line.bittering,
-          pitch_rate: line.pitch_rate,
-          preferred_lot_id: line.preferred_lot_id,
-        })(lock)
-        const now = (i: number) => fresh.get(i) ?? i
-        const known = new Set(order.map(now))
-        const back = added.lines.find((l) => l.section === line.section && !known.has(l.id))
-        const present = new Set(added.lines.filter((l) => l.section === line.section).map((l) => l.id))
-        if (!back) return added
-        fresh.set(line.id, back.id)
-        const ids = order.map(now).filter((i) => present.has(i))
-        return draftCalls.orderLines(vid, line.section, ids)(added.lock_version)
-      },
-    })
-  }
-
-  useEffect(() => {
-    if (removed.length === 0) return
-    // Each removal leaves the bar at its own deadline.
-    const next = Math.min(...removed.map((x) => x.until))
-    const t = setTimeout(() => setRemoved((r) => r.filter((x) => x.until > Date.now())), Math.max(0, next - Date.now()))
-    return () => clearTimeout(t)
-  }, [removed])
-
+  // D66 Stop 5 (6712.2): Scale is one write (`POST …/scale`): every line with
+  // an amount (not automatic, not yeast) and every salt, each to the places
+  // it's stored at (lines 4, salts 3), so nothing is refused.
   const doScale = () => {
     if (!scale) return
-    const r = scale.ratio
-    // Stop 7 gap 7: each to the precision it's stored at (lines 4 decimals,
-    // salts 3), so nothing is refused.
-    const scaled = (v: string, places: number) => String(Number((Number(v) * r).toFixed(places)))
-    for (const l of draft.lines) {
-      if (!l.amount || l.auto || l.section === 'yeast') continue
-      commit(draftCalls.updateLine(vid, l.id, { amount_text: scaled(l.amount, 4) }))
-    }
-    if (draft.salts.length)
-      commit(
-        draftCalls.salts(
-          vid,
-          draft.salts.map((s) => ({ ingredient_id: s.ingredient.id, mash_oz: scaled(s.mash_oz, 3), lauter_oz: scaled(s.lauter_oz, 3), kettle_oz: scaled(s.kettle_oz, 3) })),
-        ),
-      )
+    commit(draftCalls.scale(vid, scale.ratio))
     setScale(null)
   }
 
@@ -394,49 +214,30 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
   }
   const numbers = nextNumbers(draft.latest_published)
   const stale = staleBase(draft)
-  const toggle = (key: string) => setFolded((f) => ({ ...f, [key]: !f[key] }))
-
-  const step = {
-    add: (attrs: Record<string, unknown>) => commit(draftCalls.addStep(vid, attrs)),
-    update: (s: Step, attrs: Record<string, unknown>, cell?: { key: string; text: string }) => send(draftCalls.updateStep(vid, s.id, attrs), cell),
-    remove: (s: Step) => commit(draftCalls.removeStep(vid, s.id)),
-    order: (ids: number[]) => commitAndWait(draftCalls.orderSteps(vid, ids)),
-  }
-
-  const bitteringRow = (line: Line) => {
-    const b = draft.calc.bittering
-    if (!line.bittering || !b || b.line_id !== line.id) return null
-    const tol = b.tolerance
-    let text = ''
-    let gold = false
-    if (b.status === 'within') text = `IBU is within ${tol} of the ${b.target} target.`
-    else if (b.status === 'suggest') {
-      gold = true
-      text = `IBU is off the ${b.target} target: ${fmtWeight(b.suggested_lb!.toFixed(2))} lb brings it there.`
-    } else if (b.status === 'still_over') {
-      gold = true
-      text = `Still over the ${b.target} target with none of this hop.`
-    } else if (b.status === 'no_target') text = 'The brand has no IBU target.'
-    else text = 'This hop has no alpha yet.'
-    const use = b.status === 'suggest' && b.suggested_lb != null && !readOnly
-    return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, py: 0.5, bgcolor: gold ? 'rgba(184,134,11,0.12)' : 'action.hover', borderBottom: '1px solid', borderColor: 'divider' }} data-testid="bittering-row" data-line={line.id} data-off={gold ? 'true' : 'false'}>
-        <Typography variant="body2" sx={{ color: gold ? GOLD : undefined, fontWeight: 600 }}>
-          {text}
-        </Typography>
-        {use && (
-          <Button size="small" variant="outlined" onClick={() => commit(draftCalls.updateLine(vid, line.id, { amount_text: b.suggested_lb!.toFixed(2) }))} data-testid="bittering-use">
-            Use {b.suggested_lb!.toFixed(2)} lb
-          </Button>
-        )}
-      </Box>
-    )
-  }
-
   // Gap 15: a draft copied from a draft names it and its published base.
   const based = refBasedOn(draft)
   const versionLabel = draft.status === 'draft' ? `${draft.name}${based ? ` · ${based}` : ''}` : `Version ${draft.display_label ?? draft.label}`
   const canDiscard = recipe.published.length > 0
+
+  const scaleNotice = scale && !readOnly && (
+        <Alert
+          severity="info"
+          sx={{ mb: 2 }}
+          data-testid="recipe-scale-bar"
+          action={
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              <Button size="small" variant="contained" onClick={doScale} data-testid="recipe-scale">
+                Scale ingredients (×{scale.ratio.toFixed(3)})
+              </Button>
+              <Button size="small" onClick={() => setScale(null)} data-testid="recipe-keep">
+                Keep amounts
+              </Button>
+            </Box>
+          }
+        >
+          Yield changed from {fmtVolume(scale.from)} to {fmtVolume(scale.to)} bbl. Ingredient amounts stay the same, so OG, IBU, and color were recalculated.
+        </Alert>
+      )
 
   return (
     <>
@@ -759,93 +560,8 @@ function Editor({ recipe, initial }: { recipe: Recipe; initial: Version }) {
         )}
       </ConfirmDialog>
 
-      {conflict && (
-        <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setConflict(null)} data-testid="recipe-conflict">
-          {conflict}
-        </Alert>
-      )}
-      {refusal && (
-        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setRefusal(null)} data-testid="recipe-error">
-          {refusal}
-        </Alert>
-      )}
-      {scale && !readOnly && (
-        <Alert
-          severity="info"
-          sx={{ mb: 2 }}
-          data-testid="recipe-scale-bar"
-          action={
-            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-              <Button size="small" variant="contained" onClick={doScale} data-testid="recipe-scale">
-                Scale ingredients (×{scale.ratio.toFixed(3)})
-              </Button>
-              <Button size="small" onClick={() => setScale(null)} data-testid="recipe-keep">
-                Keep amounts
-              </Button>
-            </Box>
-          }
-        >
-          Yield changed from {fmtVolume(scale.from)} to {fmtVolume(scale.to)} bbl. Ingredient amounts stay the same, so OG, IBU, and color were recalculated.
-        </Alert>
-      )}
-
-      <CellContext.Provider value={cellCtx}>
-      <SummaryBar version={draft} equation={equation} onEquation={setEquation} />
-
-      <TopBar version={draft} readOnly={readOnly} open={!folded.top} onToggle={() => toggle('top')} setValue={setValue} step={step} />
-
-      {SECTIONS.map(({ key, title }) => {
-        const lines = draft.lines.filter((l) => l.section === key)
-        // Stop 8 (gap 32): a line whose pick hasn't saved reads as the pick.
-        const picking = (l: Line) => {
-          const p = cells[`${key}-${l.id}-name`]
-          return p ? catalog.options[key].find((o) => o.key === p.text) : undefined
-        }
-        const name = (l: Line) => shownName(l, picking)
-        const ctx = {
-          section: key as Section,
-          readOnly,
-          options: catalog.options[key],
-          calc: draft.calc,
-          equation,
-          fermTempF: draft.ferm_temp_f,
-          update: (l: Line, attrs: Record<string, unknown>, cell?: { key: string; text: string }) => send(draftCalls.updateLine(vid, l.id, attrs), cell),
-          add: (attrs: Record<string, unknown>) => commit(draftCalls.addLine(vid, attrs)),
-          picking: readOnly ? undefined : picking,
-          sent: (cell: string) => cells[cell]?.text,
-        }
-        return (
-          <Fold key={key} title={title} summary={sectionSummary(lines, name)} open={!folded[key]} onToggle={() => toggle(key)} testId={`section-${key}`}>
-            <RecipeGrid<Line>
-              testId={`grid-${key}`}
-              rows={lines}
-              columns={sectionColumns(ctx)}
-              readOnly={readOnly}
-              label={name}
-              onReorder={(ids) => commitAndWait(draftCalls.orderLines(vid, key, ids))}
-              onRemove={remove}
-              after={key === 'hop_brew_day' ? bitteringRow : undefined}
-            />
-          </Fold>
-        )
-      })}
-
-      <Fold title="Water" summary={ionSummary(draft)} open={!folded.water} onToggle={() => toggle('water')} testId="section-water">
-        <WaterSection version={draft} salts={catalog.salts} readOnly={readOnly} onSalts={(rows, cell) => send(draftCalls.salts(vid, rows), cell)} />
-      </Fold>
-      </CellContext.Provider>
-
-      <Snackbar
-        open={removed.length > 0}
-        message={removed.length === 1 ? `Removed ${lineLabel(removed[0].line)}` : removed.length > 1 ? `Removed ${removed.length} lines` : ''}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        action={
-          <Button color="inherit" size="small" onClick={restore} data-testid="recipe-undo">
-            Undo
-          </Button>
-        }
-        slotProps={{ content: { 'data-testid': 'recipe-undo-bar' } as object }}
-      />
+      {unsavedWarning}
+      <RecipeBody source="version" w={w} calls={calls} readOnly={readOnly} catalog={catalog} setValue={setValue} notice={scaleNotice} />
     </>
   )
 }

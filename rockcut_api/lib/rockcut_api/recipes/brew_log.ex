@@ -52,10 +52,30 @@ defmodule RockcutApi.Recipes.BrewLog do
     {"cl", "Cl"}
   ]
 
-  @doc "The Brew Log for `version` (preloaded as `Recipes.get_version/1` does) and `turn`."
-  def build(%Version{} = v, turn) do
-    input = CalcInput.build(v)
+  @doc """
+  The Brew Log for `version` (preloaded as `Recipes.get_version/1` does) and
+  `turn`. `opts[:target_exclude]`: line ids left out of the targets (the
+  header's OG, IBU, SRM and ABV, the water, the kettle fill and the steps'
+  targets and pitch) but listed with their amounts: a turn's lines added on
+  brew day (D66 local QA gap 15: an accepted sugar makes up a shortfall, it
+  doesn't raise the target). `opts[:input]`: a function over the Calc input.
+  """
+  def build(%Version{} = v, turn, opts \\ []) do
+    # D66 local QA gap 12: `opts[:input]` adjusts the Calc input (a turn's
+    # lot specs as recorded, `Production.TurnCalc.with_recorded/2`).
+    input = CalcInput.build(v) |> then(opts[:input] || (& &1))
     c = Calc.calculate(input)
+    exclude = opts[:target_exclude] || MapSet.new()
+
+    target =
+      if Enum.empty?(exclude),
+        do: c,
+        else:
+          Calc.calculate(%{
+            input
+            | lines: Enum.reject(input.lines, &MapSet.member?(exclude, &1.id))
+          })
+
     inputs = Map.new(input.lines, &{&1.id, &1})
 
     # §2.13: the editor's section order, then each section's own.
@@ -70,7 +90,7 @@ defmodule RockcutApi.Recipes.BrewLog do
     brand = v.recipe.brand
 
     %{
-      header: header(v, c, brand, turn),
+      header: header(v, target, brand, turn),
       salts:
         for salt <- v.salts do
           %{
@@ -80,14 +100,14 @@ defmodule RockcutApi.Recipes.BrewLog do
             kettle: oz(salt.kettle_oz)
           }
         end,
-      water: for({key, label} <- @ions, do: %{ion: label, ppm: fixed(c.ions[key], 0)}),
+      water: for({key, label} <- @ions, do: %{ion: label, ppm: fixed(target.ions[key], 0)}),
       grist: grist(lines),
       total_grist:
         lb(Enum.sum(for {l, _, out} <- lines, l.section == "grist", do: out.lb || 0.0)),
       additions: additions(lines),
       hops: hops(lines),
-      kettle_fill: Enum.to_list(3..max(3, ceil(c.volumes.preboil))),
-      steps: steps(v, c, lines, s)
+      kettle_fill: Enum.to_list(3..max(3, ceil(target.volumes.preboil))),
+      steps: steps(v, target, lines, s)
     }
   end
 
@@ -129,6 +149,7 @@ defmodule RockcutApi.Recipes.BrewLog do
   defp grist(lines) do
     for {l, input, out} <- lines, l.section == "grist" do
       %{
+        line_id: l.id,
         malt: product_name(l),
         lot: lots(input),
         lb: lb(out.lb, l.amount),
@@ -149,7 +170,13 @@ defmodule RockcutApi.Recipes.BrewLog do
           true -> nil
         end
 
-      %{item: product_name(l), unit: unit_word(l), amount: amount, when: addition_when(l)}
+      %{
+        line_id: l.id,
+        item: product_name(l),
+        unit: unit_word(l),
+        amount: amount,
+        when: addition_when(l)
+      }
     end
   end
 
@@ -174,6 +201,7 @@ defmodule RockcutApi.Recipes.BrewLog do
 
     for {l, input, out} <- first_wort ++ rest do
       %{
+        line_id: l.id,
         lot: hop_lot(input),
         hop: "#{l.ingredient && l.ingredient.name} #{l.form}",
         lb: lb(out.lb, l.amount),
@@ -219,64 +247,369 @@ defmodule RockcutApi.Recipes.BrewLog do
     # step's whirl + rest sum: the whirl minutes (the hop stand's with a
     # hop stand) and the rest in effect (version → brand → settings).
     # D67 §9.1: a First Wort hop goes in the kettle as the lauter starts.
+    # D66 Stop 3: each time and reading row names its reading key(s)
+    # (`keys`), the turn screen's and `reading_spec/1`'s.
     [
-      time("Mash-in"),
-      reading("Strike temp / pH", nil, true)
+      time("mash_in", "Mash-in"),
+      reading(["strike_temp", "strike_ph"], "Strike temp / pH", nil, true)
     ] ++
-      Enum.flat_map(Enum.with_index(mash), fn {step, i} ->
+      Enum.flat_map(Enum.with_index(mash, 1), fn {step, i} ->
         label = if step.type == "mash_step", do: "Mash step", else: "Rest"
 
-        [time(label, minutes(step.minutes)), reading("Temp", temp(step.temp_f))] ++
-          if(i > 0, do: [reading("Rest pH")], else: [])
+        [
+          time("rest_#{i}", label, minutes(step.minutes)),
+          reading(["rest_#{i}_temp"], "Temp", temp(step.temp_f))
+        ] ++
+          if(i > 1, do: [reading(["rest_#{i}_ph"], "Rest pH")], else: [])
       end) ++
-      if(vorlauf, do: [time("Vorlauf", minutes(vorlauf.minutes))], else: []) ++
-      [time("Lauter start")] ++
+      if(vorlauf, do: [time("vorlauf", "Vorlauf", minutes(vorlauf.minutes))], else: []) ++
+      [time("lauter_start", "Lauter start")] ++
       at.(["first_wort"]) ++
       [
-        reading("Mash temp", last_rest && temp(last_rest.temp_f)),
-        reading("First gravity / pH", nil, true),
-        time("Lauter end", lauter && minutes(lauter.minutes)),
-        reading("Max temp", lauter && temp(lauter.temp_f)),
-        reading("Last gravity / pH", nil, true),
-        reading("Kettle temp"),
-        time("Boil", minutes(v.boil_min)),
-        reading("Kettle vol", "#{fixed(c.volumes.preboil, 2)} bbl"),
-        reading("Preboil gravity / pH", plato(c.gravity.preboil), true)
+        reading(["mash_temp"], "Mash temp", last_rest && temp(last_rest.temp_f)),
+        reading(["first_gravity", "first_ph"], "First gravity / pH", nil, true),
+        time("lauter_end", "Lauter end", lauter && minutes(lauter.minutes)),
+        reading(["max_temp"], "Max temp", lauter && temp(lauter.temp_f)),
+        reading(["last_gravity", "last_ph"], "Last gravity / pH", nil, true),
+        reading(["kettle_temp"], "Kettle temp"),
+        time("boil", "Boil", minutes(v.boil_min)),
+        reading(["preboil_volume"], "Kettle vol", bbl_text(c.volumes.preboil)),
+        reading(
+          ["preboil_gravity", "preboil_ph"],
+          "Preboil gravity / pH",
+          plato(c.gravity.preboil),
+          true
+        )
       ] ++
       at.(["kettle", "boil"]) ++
-      [time("Flame out"), reading("Kettle vol", "#{fixed(c.volumes.end_of_boil, 2)} bbl")] ++
+      [
+        time("flame_out", "Flame out"),
+        reading(["kettle_volume"], "Kettle vol", bbl_text(c.volumes.end_of_boil))
+      ] ++
       at.(["flame_out"]) ++
       if(hop_stand?,
         do:
           [
-            time("Hop stand", minutes(s.hop_stand_cooling_min)),
-            reading("Hop stand temp", temp(s.hop_stand_temp_f))
+            time("hop_stand", "Hop stand", minutes(s.hop_stand_cooling_min)),
+            reading(["hop_stand_temp"], "Hop stand temp", temp(s.hop_stand_temp_f))
           ] ++ at.(["hop_stand"]),
         else: []
       ) ++
       [
         time(
+          "whirlpool",
           "Whirlpool",
           minutes(if hop_stand?, do: s.hop_stand_whirl_min, else: s.whirlpool_whirl_min)
         ),
         time(
+          "whirl_rest",
           "Whirl rest",
           minutes(if hop_stand?, do: c.hop_stand_rest_min, else: c.whirlpool_rest_min)
         )
       ] ++
       at.(["whirlpool"]) ++
       [
-        time("Knockout start"),
-        reading("OG / Knockout pH", plato(c.gravity.og), true),
-        time("Knockout end"),
-        time("Pitch #{yeast_name(lines)}", "#{fixed(c.yeast.slurry_lb, 1)} lb")
+        time("knockout_start", "Knockout start"),
+        reading(["og", "knockout_ph"], "OG / Knockout pH", plato(c.gravity.og), true),
+        time("knockout_end", "Knockout end"),
+        time("pitch", "Pitch #{yeast_name(lines)}", with_unit(fixed(c.yeast.slurry_lb, 1), "lb"))
       ] ++
       at.(["fermenter"]) ++
       [
-        reading("HeatX temp"),
-        reading("Ferm temp", c.knockout_temp_f && temp(c.knockout_temp_f)),
-        reading("Set temp", v.ferm_temp_f && temp(v.ferm_temp_f))
+        reading(["heatx_temp"], "HeatX temp"),
+        reading(["ferm_temp"], "Ferm temp", c.knockout_temp_f && temp(c.knockout_temp_f)),
+        reading(["set_temp"], "Set temp", v.ferm_temp_f && temp(v.ferm_temp_f))
       ]
+  end
+
+  ## Reading keys (D66 Stop 3, §5.4, decision 12, L11)
+
+  # Each key's kind, by exact key or pattern. The sheet's rows above name
+  # these keys; the extra keys are D66's (decision 12) and the kettle fill
+  # rows (L11). Gravity is stored as SG, temperatures °F, volumes bbl.
+  @time_keys ~w(mash_in vorlauf lauter_start lauter_end boil flame_out hop_stand whirlpool
+                whirl_rest knockout_start knockout_end pitch)
+  @gravity_keys ~w(first_gravity last_gravity preboil_gravity flame_out_gravity og)
+  @temp_keys ~w(strike_temp mash_temp max_temp kettle_temp hop_stand_temp heatx_temp ferm_temp
+                set_temp)
+  @ph_keys ~w(strike_ph first_ph last_ph preboil_ph post_boil_ph knockout_ph)
+  @volume_keys ~w(preboil_volume kettle_volume knockout_volume)
+
+  @max_rests 20
+  # L8: a recipe-less turn's kettle fill rows before a pre-boil volume is in.
+  @recipe_less_fill_bbl 9
+  @max_fill_bbl 100
+
+  @units %{time: "time", gravity: "sg", temp: "f", ph: "ph", volume: "bbl"}
+
+  @doc """
+  A reading key's kind and unit: `{:ok, %{kind, unit}}` (`kind` `:time`,
+  `:gravity` (SG), `:temp` (°F), `:ph` or `:volume` (bbl)), or `:error` for
+  a key that isn't one. The keys: the sheet's time and reading rows
+  (`rest_<n>`, `rest_<n>_temp`, `rest_<n>_ph` per mash step), plus
+  `flame_out_gravity`, `post_boil_ph`, `knockout_volume` and the kettle
+  fill rows `fill_<bbl>_{grant_ph, grant_gravity, kettle_ph, kettle_gravity}`.
+  """
+  def reading_spec(key) when is_binary(key) do
+    case kind(key) do
+      nil -> :error
+      kind -> {:ok, %{kind: kind, unit: @units[kind]}}
+    end
+  end
+
+  def reading_spec(_), do: :error
+
+  defp kind(key) when key in @time_keys, do: :time
+  defp kind(key) when key in @gravity_keys, do: :gravity
+  defp kind(key) when key in @temp_keys, do: :temp
+  defp kind(key) when key in @ph_keys, do: :ph
+  defp kind(key) when key in @volume_keys, do: :volume
+
+  defp kind(key) do
+    cond do
+      m = Regex.run(~r/\Arest_(\d{1,2})(_temp|_ph)?\z/, key) ->
+        [_, n | rest] = m
+        i = String.to_integer(n)
+
+        if i in 1..@max_rests,
+          do:
+            (case rest do
+               [] -> :time
+               ["_temp"] -> :temp
+               ["_ph"] -> :ph
+             end)
+
+      m = Regex.run(~r/\Afill_(\d{1,3})_(grant|kettle)_(ph|gravity)\z/, key) ->
+        [_, n, _where, what] = m
+
+        if String.to_integer(n) in 3..@max_fill_bbl,
+          do: if(what == "ph", do: :ph, else: :gravity)
+
+      true ->
+        nil
+    end
+  end
+
+  @doc "The kettle fill rows' bbl (L11): from the 3rd to ceil(pre-boil volume)."
+  def kettle_fill_bbls(preboil_bbl) when is_number(preboil_bbl),
+    do: Enum.to_list(3..max(3, min(ceil(preboil_bbl), @max_fill_bbl)))
+
+  def kettle_fill_bbls(_), do: [3]
+
+  # L8: what a turn with no recipe brews to: one rest, a vorlauf and a
+  # lauter, a hop stand, and no values (so no targets).
+  defp recipe_less_stand_in do
+    v = %Version{
+      steps: [
+        %RockcutApi.Recipes.Step{type: "infusion_rest"},
+        %RockcutApi.Recipes.Step{type: "vorlauf"},
+        %RockcutApi.Recipes.Step{type: "lauter"}
+      ]
+    }
+
+    c = %{
+      volumes: %{preboil: nil, end_of_boil: nil, wort_to_fermenter: nil},
+      gravity: %{preboil: nil, og: nil, end_of_boil: nil, preboil_sg: nil, og_sg: nil},
+      hop_stand: true,
+      hop_stand_rest_min: nil,
+      whirlpool_rest_min: nil,
+      yeast: %{slurry_lb: nil},
+      knockout_temp_f: nil
+    }
+
+    {v, c}
+  end
+
+  @doc """
+  D66 Stop 5 (Matt, LEAD 3): the Brew Log of a turn with no recipe. The same
+  one-page sheet, with the recipe's targets blank: the header names no
+  recipe (`recipe_less: true`), no salts, the water's ions blank, no grist,
+  additions or hops (the turn's own added lines go in when it's filled,
+  `Production.TurnBrewLog`), the kettle fill rows to 9 bbl, and the steps of
+  `reading_rows(nil, …)` (one rest, a vorlauf, a lauter, a hop stand) with no
+  targets.
+  """
+  def recipe_less(turn) do
+    {v, c} = recipe_less_stand_in()
+    s = BrewerySettings.get()
+
+    blank = %{
+      s
+      | hop_stand_cooling_min: nil,
+        hop_stand_temp_f: nil,
+        hop_stand_whirl_min: nil,
+        whirlpool_whirl_min: nil
+    }
+
+    %{
+      header: %{
+        recipe: nil,
+        version: nil,
+        draft: false,
+        recipe_less: true,
+        based_on: nil,
+        based_on_draft: false,
+        based_on_published: nil,
+        based_on_recipe: nil,
+        based_on_published_recipe: nil,
+        turn: turn,
+        yield: nil,
+        efficiency: nil,
+        og: nil,
+        eog: nil,
+        ibu: nil,
+        ibu_target: nil,
+        ibu_equation: Map.get(@equations, s.ibu_equation, s.ibu_equation),
+        srm: nil,
+        srm_target: nil,
+        abv: nil,
+        notes: nil
+      },
+      salts: [],
+      water: for({_key, label} <- @ions, do: %{ion: label, ppm: nil}),
+      grist: [],
+      total_grist: nil,
+      additions: [],
+      hops: [],
+      kettle_fill: kettle_fill_bbls(@recipe_less_fill_bbl),
+      steps: steps(v, c, [], blank) |> Enum.map(&%{&1 | target: nil})
+    }
+  end
+
+  @doc """
+  The turn screen's reading rows for `version` (preloaded as `build/2`
+  takes it) with its `calc` (`Calc.calculate/1`), in Brew Log order:
+  `[%{key, kind, unit, label, section, target, target_sg}]`. `section`:
+  `"mash"` (mash and lauter), `"kettle_fill"`, `"boil"`, `"flame_out"`,
+  `"whirlpool"` (hop stand and whirlpool), `"knockout"` or `"pitch"` (the
+  pitch time, HeatX, ferm and set temps, Stop 4).
+  `target` is the sheet's text; `target_sg` a gravity row's target as SG.
+  The same keys as the sheet's rows, plus `flame_out_gravity`,
+  `post_boil_ph` at flame out, `knockout_volume` at knockout and the kettle
+  fill rows.
+  """
+  def reading_rows(v, c, fill_to_bbl \\ nil)
+
+  # L8: a turn with no recipe: the sheet's rows for one rest, no targets.
+  def reading_rows(nil, fill_to_bbl, _) do
+    {v, c} = recipe_less_stand_in()
+
+    reading_rows(v, c, fill_to_bbl || @recipe_less_fill_bbl)
+    |> Enum.map(&%{&1 | target: nil, target_sg: nil})
+  end
+
+  def reading_rows(%Version{} = v, c, fill_to_bbl) do
+    s = BrewerySettings.get()
+
+    s =
+      if v.id,
+        do: s,
+        else: %{s | hop_stand_cooling_min: nil, hop_stand_temp_f: nil, hop_stand_whirl_min: nil}
+
+    sheet = steps(v, c, [], s)
+
+    keyed =
+      for row <- sheet, row[:keys] != nil, {key, i} <- Enum.with_index(row.keys) do
+        label = split_label(row.label, i, length(row.keys))
+        target = if i == 0, do: row.target
+        %{key: key, label: label, target: target}
+      end
+
+    {before_flame, rest} = Enum.split_while(keyed, &(&1.key != "flame_out"))
+    {flame, after_flame} = Enum.split_while(rest, &(&1.key in ["flame_out", "kettle_volume"]))
+    {knockout, after_knockout} = Enum.split_while(after_flame, &(&1.key != "pitch"))
+
+    fill =
+      for bbl <- kettle_fill_bbls(fill_to_bbl || c.volumes.preboil),
+          {suffix, label} <- [
+            {"grant_ph", "Grant pH"},
+            {"grant_gravity", "Grant gravity"},
+            {"kettle_ph", "Kettle pH"},
+            {"kettle_gravity", "Kettle gravity"}
+          ],
+          do: %{key: "fill_#{bbl}_#{suffix}", label: "#{bbl} bbl · #{label}", target: nil}
+
+    knockout =
+      Enum.flat_map(knockout, fn
+        %{key: "knockout_end"} = row ->
+          [
+            row,
+            %{
+              key: "knockout_volume",
+              label: "Knockout volume",
+              target: bbl_text(c.volumes.wort_to_fermenter)
+            }
+          ]
+
+        row ->
+          [row]
+      end)
+
+    flame =
+      flame ++
+        [
+          %{
+            key: "flame_out_gravity",
+            label: "End-of-boil gravity",
+            target: plato(c.gravity.end_of_boil)
+          },
+          %{key: "post_boil_ph", label: "Post-boil pH", target: nil}
+        ]
+
+    {mash, boil} = Enum.split_while(before_flame, &(&1.key != "boil"))
+    {pitch, tail} = Enum.split_with(after_knockout, &(&1.key == "pitch"))
+
+    targets_sg = %{
+      "preboil_gravity" => c.gravity.preboil_sg,
+      "og" => c.gravity.og_sg,
+      "flame_out_gravity" => c.gravity.end_of_boil && Calc.sg(c.gravity.end_of_boil)
+    }
+
+    [
+      {"mash", mash},
+      {"kettle_fill", fill},
+      {"boil", boil},
+      {"flame_out", flame},
+      {"whirlpool", Enum.filter(knockout, &whirl?/1)},
+      {"knockout", Enum.reject(knockout, &whirl?/1)},
+      # D66 Stop 4: the Pitch section holds the pitch time and the temps after it.
+      {"pitch", pitch ++ tail}
+    ]
+    |> Enum.flat_map(fn {section, rows} ->
+      for row <- rows do
+        {:ok, spec} = reading_spec(row.key)
+
+        Map.merge(row, %{
+          section: section,
+          kind: spec.kind,
+          unit: spec.unit,
+          target_sg: Map.get(targets_sg, row.key)
+        })
+      end
+    end)
+  end
+
+  defp whirl?(%{key: key}), do: key in ~w(hop_stand hop_stand_temp whirlpool whirl_rest)
+
+  # "First gravity / pH" → "First gravity", "First pH"; "OG / Knockout pH" → "OG", "Knockout pH".
+  defp split_label(label, _i, 1), do: label
+
+  defp split_label(label, i, 2) do
+    case String.split(label, " / ") do
+      [left, right] ->
+        if i == 0 do
+          left
+        else
+          words = String.split(left, " ")
+
+          if length(words) > 1 and not String.contains?(right, " "),
+            do: Enum.join(Enum.drop(words, -1) ++ [right], " "),
+            else: right
+        end
+
+      _ ->
+        label
+    end
   end
 
   defp additions_at(lines, uses) do
@@ -296,7 +629,7 @@ defmodule RockcutApi.Recipes.BrewLog do
           do: "#{l.ingredient.name} #{l.form}",
           else: product_name(l)
 
-      reading(name, amount)
+      name |> reading(amount, false, nil) |> Map.put(:line_id, l.id)
     end
   end
 
@@ -318,10 +651,20 @@ defmodule RockcutApi.Recipes.BrewLog do
     end
   end
 
-  defp time(label, target \\ nil), do: %{kind: "time", label: label, target: target, split: false}
+  defp time(key, label, target \\ nil),
+    do: %{kind: "time", label: label, target: target, split: false, keys: [key]}
 
-  defp reading(label, target \\ nil, split \\ false),
-    do: %{kind: "reading", label: label, target: target, split: split}
+  defp reading(keys, label, target \\ nil, split \\ false)
+
+  defp reading(keys, label, target, split) when is_list(keys),
+    do: %{kind: "reading", label: label, target: target, split: split, keys: keys}
+
+  # An addition's row (no reading key).
+  defp reading(label, target, split, _) when is_binary(label),
+    do: %{kind: "reading", label: label, target: target, split: split, keys: nil}
+
+  defp bbl_text(nil), do: nil
+  defp bbl_text(bbl), do: "#{fixed(bbl, 2)} bbl"
 
   defp minutes(nil), do: nil
   defp minutes(m), do: "#{plain(num(m), 1)} min"

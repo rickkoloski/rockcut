@@ -168,14 +168,13 @@ test('Pitch 1 brick into a batch: a used movement naming the batch; Oldest first
   const api = await apiAs('brewer1')
   await ok(await api.post('/api/ingredient_lots', { data: { product_id: product.id, lot_number: tempTag('brick lot'), received_date: denverToday(), initial_kind: 'opening', initial_quantity: '3' } }))
 
-  // An open batch to name (the local and DEV data have some; else one is made).
-  let batches = await ok<{ id: number; label: string; open: boolean }[]>(await api.get('/api/yeast/batches'), 200)
-  if (!batches.some((b) => b.open)) {
-    const brands = await ok<{ id: number }[]>(await api.get('/api/brands'), 200)
-    await ok(await api.post('/api/batches', { data: { brand_id: brands[0].id, batch_number: tempTag('b'), status: 'fermenting' } }))
-    batches = await ok(await api.get('/api/yeast/batches'), 200)
-  }
-  const batch = batches.find((b) => b.open)!
+  // An open batch of its own to name (6711: another worker's batch can go while the dialog lists it).
+  // D66 Stop 1 (13b): the test takes its pitch back at the end, then deletes the batch and brand.
+  const brand = await ok<{ id: number }>(await api.post('/api/brands', { data: { name: tempTag('D64 pitch brand') } }), 201)
+  const made = await ok<{ id: number }>(await api.post('/api/batches', { data: { brand_id: brand.id, batch_number: tempTag('b'), status: 'fermenting' } }), 201)
+  const batches = await ok<{ id: number; label: string; open: boolean }[]>(await api.get('/api/yeast/batches'), 200)
+  const batch = batches.find((b) => b.id === made.id)!
+  expect(batch.open).toBe(true)
 
   await page.goto(`/ingredients/products/${product.id}`)
   await expect(page.getByTestId('product-on-hand')).toHaveText('3 bricks')
@@ -191,6 +190,12 @@ test('Pitch 1 brick into a batch: a used movement naming the batch; Oldest first
   await expect(d).toHaveCount(0)
   await expect(page.getByTestId('product-on-hand')).toHaveText('2 bricks')
   await expect(page.getByTestId('product-movements')).toContainText(`→ ${batch.label} · brew day`)
+
+  // Clean-up: the pitch (its maker may take it back), then the batch it held, then its brand.
+  const yeastPage = await ok<{ pitched: { source: string; movement_id?: number }[] }>(await api.get(`/api/yeast/batches/${made.id}`), 200)
+  for (const p of yeastPage.pitched) if (p.source === 'lot') expect((await api.delete(`/api/yeast/pitches/${p.movement_id}`)).status()).toBe(204)
+  expect((await api.delete(`/api/batches/${made.id}`)).status()).toBe(204)
+  expect((await api.delete(`/api/brands/${brand.id}`)).status()).toBe(204)
 })
 
 test('strain types: a manager adds, renames and deletes one; a brewer sees them read-only', async ({ browser }) => {

@@ -18,7 +18,13 @@ defmodule RockcutApi.Yeast.LotPitches do
 
   @doc "The ids among `movements` that `user` may remove now (one query per product set)."
   def removable_ids(movements, user) do
-    pitches = Enum.filter(movements, &(&1.kind in ["used"] and &1.batch_id != nil))
+    # D66 Stop 4: a turn's pitch is taken back on the turn screen.
+    pitches =
+      Enum.filter(
+        movements,
+        &(&1.kind in ["used"] and &1.batch_id != nil and is_nil(&1.brew_turn_pitch_id))
+      )
+
     products = products(Enum.map(pitches, & &1.lot_id))
     counted = last_counts(products |> Map.values() |> Enum.map(& &1.id))
 
@@ -30,8 +36,11 @@ defmodule RockcutApi.Yeast.LotPitches do
         do: m.id
   end
 
-  @doc "Remove the pitch. `{:ok, movement}`, or `:not_found`, `:forbidden`, `{:conflict, sentence}`."
-  def remove(id, user) do
+  @doc """
+  Remove the pitch. `{:ok, movement}`, or `:not_found`, `:forbidden`,
+  `{:conflict, sentence}`. `as: :brew_turn`: a turn's pitch (D66 Stop 4).
+  """
+  def remove(id, user, opts \\ []) do
     Repo.transaction(
       fn ->
         movement =
@@ -45,8 +54,16 @@ defmodule RockcutApi.Yeast.LotPitches do
         unless movement.kind in ["used"] and movement.batch_id != nil and product,
           do: Repo.rollback({:conflict, "Only a yeast pitch can be removed."})
 
-        unless Authz.can?(user, :change, {:yeast_record, movement}),
+        # D66 Stop 4: a turn's pitch, taken back by any Brewery member (the
+        # caller asked `Authz` `{:brew_turn, _}`); the count rule is the same.
+        unless opts[:as] == :brew_turn or Authz.can?(user, :change, {:yeast_record, movement}),
           do: Repo.rollback(:forbidden)
+
+        if movement.brew_turn_pitch_id && opts[:as] != :brew_turn,
+          do:
+            Repo.rollback(
+              {:conflict, "This pitch was recorded on the turn screen. Remove it there."}
+            )
 
         if sentence = refusal(movement, product, last_counts([product.id])),
           do: Repo.rollback({:conflict, sentence})
@@ -57,9 +74,17 @@ defmodule RockcutApi.Yeast.LotPitches do
     )
   end
 
+  # D66 (LEAD 3): a count dated after the pitch, the same day by id (a
+  # Link a source draw is dated the pitch day, out of id order).
   defp refusal(movement, product, counted) do
-    if (counted[product.id] || 0) > movement.id,
-      do: "#{product.name} has been counted since, so this pitch can't be removed."
+    case counted[product.id] do
+      {on, id} ->
+        if RockcutApi.Yeast.Backdating.later?({on, id}, {movement.occurred_on, movement.id}),
+          do: "#{product.name} has been counted since, so this pitch can't be removed."
+
+      nil ->
+        nil
+    end
   end
 
   # The yeast product of each lot (other lots are left out).
@@ -77,14 +102,15 @@ defmodule RockcutApi.Yeast.LotPitches do
     |> Map.new()
   end
 
+  # Each product's latest count, `{date, id}` (by date, the same day by id).
   defp last_counts(product_ids) do
     Repo.all(
       from m in Movement,
         join: l in assoc(m, :lot),
         where: l.product_id in ^product_ids and m.kind in ["count"],
-        group_by: l.product_id,
-        select: {l.product_id, max(m.id)}
+        order_by: [m.occurred_on, m.id],
+        select: {l.product_id, m.occurred_on, m.id}
     )
-    |> Map.new()
+    |> Enum.reduce(%{}, fn {product_id, on, id}, acc -> Map.put(acc, product_id, {on, id}) end)
   end
 end

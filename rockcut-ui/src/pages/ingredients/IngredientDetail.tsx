@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { afterBackCloses } from '../../hooks/useBackCloses'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Paper, Typography, Grid, Box, Button, IconButton, Tooltip, Alert, CircularProgress, List, ListItemButton, ListItemText } from '@mui/material'
 import EditIcon from '@mui/icons-material/Edit'
@@ -70,7 +71,9 @@ export default function IngredientDetail() {
   const handleDelete = async () => {
     try {
       await deleteIngredient.mutateAsync(ingredientId)
-      navigate(libraryHref())
+      // D66 Stop 0 (6302): the confirm's phone Back entry off first.
+      setDeleteOpen(false)
+      afterBackCloses(() => navigate(libraryHref()))
     } catch (err) {
       setDeleteOpen(false)
       setDeleteError(parseApiError(err))
@@ -113,6 +116,7 @@ export default function IngredientDetail() {
         backTo={libraryHref()}
         backLabel="Back to Ingredients"
         testId="ingredient-not-found"
+        rowKey={['ingredient', ingredientId]}
       />
     )
   }

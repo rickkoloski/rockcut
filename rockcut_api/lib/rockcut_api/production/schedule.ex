@@ -257,6 +257,8 @@ defmodule RockcutApi.Production.Schedule do
       |> Enum.group_by(&batch_of[&1.from_step_id])
 
     origins = origins(batches)
+    # D66 Stop 4 (L3): Yeast source needed on the bar, one grouped query.
+    yeast_needed = RockcutApi.Production.TurnPitches.source_needed_ids(ids)
 
     batches
     |> Enum.filter(&Map.has_key?(vessels, &1.id))
@@ -268,7 +270,8 @@ defmodule RockcutApi.Production.Schedule do
         label: Batches.label(b, pnums),
         vessels: vessels[b.id],
         steps: Map.get(steps, b.id, []),
-        links: Map.get(links, b.id, [])
+        links: Map.get(links, b.id, []),
+        yeast_source_needed: MapSet.member?(yeast_needed, b.id)
       }
     end)
     |> Enum.sort_by(fn %{batch: b, steps: s} ->

@@ -399,7 +399,11 @@ test.describe('Hide used-up lots', () => {
     await expectShown(page, [a, c])
     await expect(page.getByTestId(`${LIST}-used-up`)).toHaveCount(0)
 
+    // D66 DEV gate: the reload cancelled the setting's save (70 ms after the click), so
+    // the page came back hiding. Wait for the save before reloading.
+    const settingSaved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/api/me/board_settings/ingredients') && r.request().postData()?.includes('hide_used_up_lots') === true)
     await page.getByTestId('hide-used-up').click()
+    expect((await settingSaved).status()).toBe(200)
     const usedUp = page.getByTestId(`${LIST}-used-up-${b}`)
     await expect(usedUp).toContainText(hop.lots[1].lot_number!)
     await expect(page.getByTestId(`${LIST}-used-up`)).toContainText('Used up')

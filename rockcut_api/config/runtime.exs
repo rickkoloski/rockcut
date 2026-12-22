@@ -51,6 +51,12 @@ config :rockcut_api,
           _ -> deploy_env == "dev"
         end)
 
+# D66 Stop 0 (3856): the repo health line (`RockcutApi.Repo.Health`), every
+# 15 minutes; REPO_HEALTH_INTERVAL_MS overrides (the window follows it).
+if interval = System.get_env("REPO_HEALTH_INTERVAL_MS") do
+  config :rockcut_api, RockcutApi.Repo.Health, interval_ms: String.to_integer(interval)
+end
+
 # D51 (task 4669): the commit this release was built from (`fly deploy
 # --build-arg GIT_SHA=$(git rev-parse HEAD)`), shown on /api/health.
 config :rockcut_api, :git_sha, System.get_env("GIT_SHA", "")

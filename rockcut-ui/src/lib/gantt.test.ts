@@ -865,6 +865,10 @@ describe('D56 pre-brew steps', () => {
     expect(shiftRefusal([brewed], brewed, -10)).toBeNull()
     expect(shiftRefusal([brewed], brewed, -11)).toBe("A Set temp can't be before brew day.")
     expect(shiftRefusal([galactic], galactic, -11)).toBeNull()
+    // D66 Stop 0 (5910): a finished Set temp's planned day doesn't refuse it; an unfinished Package still does.
+    const setTempDone = { ...brewed, steps: brewed.steps.map((x) => (x.id === 53 ? { ...x, done_on: '2026-12-12' } : x)) } as SchedBatch
+    expect(shiftRefusal([setTempDone], setTempDone, -11)).toBeNull()
+    expect(shiftRefusal([setTempDone], setTempDone, -21)).toBe("A Package can't be before brew day.")
     const [bpart] = buildParts(brewed)
     const hint = { over: true, tanks: [fv7], parts: [...buildParts(altruism), bpart] }
     expect(dragHint({ ...hint, kind: 'bar', days: -11, part: bpart })).toMatchObject({ warn: true, text: expect.stringContaining("A Set temp can't be before brew day") })

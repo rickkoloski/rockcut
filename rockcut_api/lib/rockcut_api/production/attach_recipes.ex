@@ -51,6 +51,8 @@ defmodule RockcutApi.Production.AttachRecipes do
             b
             |> Ecto.Changeset.change(recipe_version_id: v.id, turns: turns, day_one_turns: nil)
             |> Repo.update!()
+            # D66: a row per turn.
+            |> RockcutApi.Production.BrewTurns.sync!()
 
             BatchHistory.add!(b.id, ["Recipe: none → #{BatchRecipe.label(v)} (release)"], nil)
           end

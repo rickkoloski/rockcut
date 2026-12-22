@@ -135,9 +135,14 @@ function stagesFor(layout) {
     },
     // `ingredients` after `brewery-board` (D64: its specs brew batches and make
     // Brewery board tasks, which the schedule and board specs' seed checks would see).
-    { projects: ['ingredients'] },
-    // `recipes` after `ingredients` (D68: changes the Brewery settings that
-    // ingredients' d63-stop-3 reads); `d58` after `ingredients` (D58: same personas'
+    // D66 Stop 0 (6711): at 4, each worker as its own copies, in a lane of its own (the index rule).
+    { projects: ['ingredients'], lanes: [{ id: '', projects: ['ingredients'], workers: 4 }] },
+    // `ingredients-solo`, alone (6711): the one Brewery settings row (d63-stop-3; recipes'
+    // d67-additions changes it too) and the one Ready to use set (d67-locations; the
+    // production flags read it, and its batches put tasks on the Brewery board).
+    { projects: ['ingredients-solo'] },
+    // `recipes` after `ingredients-solo` (D68: changes the Brewery settings that
+    // d63-stop-3 reads); `d58` after `ingredients` (D58: same personas'
     // board settings and the Brewery board; D64 put it last so its load flakes (5911)
     // can't skip ingredients); `production-solo` after `ingredients` (D71: P13 renames
     // the built-in Transfer step type, so it never runs beside production,

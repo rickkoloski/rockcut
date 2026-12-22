@@ -289,10 +289,13 @@ defmodule RockcutApi.Recipes do
 
   @doc "A version with its recipe (and brand), lines, steps and salts; nil when missing."
   def get_version(id) do
-    case RockcutApi.Ids.parse(id) && Repo.get(Version, RockcutApi.Ids.parse(id)) do
-      nil -> nil
-      v -> preload_version(v)
-    end
+    # D66 Stop 5: once per batch page (`ReadMemo`; no-op elsewhere).
+    RockcutApi.ReadMemo.fetch({:version, RockcutApi.Ids.parse(id)}, fn ->
+      case RockcutApi.Ids.parse(id) && Repo.get(Version, RockcutApi.Ids.parse(id)) do
+        nil -> nil
+        v -> preload_version(v)
+      end
+    end)
   end
 
   defp preload_version(v) do
@@ -394,6 +397,57 @@ defmodule RockcutApi.Recipes do
     )
   end
 
+  @doc """
+  D66 decision 20: a new draft of version `id` (as `new_draft/3`) with its
+  bittering hop at `lb` (in the line's unit). The source version doesn't
+  change. Refused with a sentence when the version has no bittering hop.
+  """
+  def bittering_draft(id, lb, %User{} = user) do
+    Repo.transaction(
+      fn ->
+        lb =
+          case lb do
+            n when is_number(n) and n >= 0 ->
+              n * 1.0
+
+            t when is_binary(t) ->
+              case Float.parse(String.trim(t)) do
+                {n, ""} when n >= 0 -> n
+                _ -> Repo.rollback({:invalid, %{lb: ["Enter the lb as a number."]}})
+              end
+
+            _ ->
+              Repo.rollback({:invalid, %{lb: ["Enter the lb as a number."]}})
+          end
+
+        draft =
+          case new_draft(id, %{}, user) do
+            {:ok, draft} -> draft
+            {:error, reason} -> Repo.rollback(reason)
+          end
+
+        line =
+          Repo.one(from(l in Line, where: l.version_id == ^draft.id and l.bittering == true)) ||
+            Repo.rollback({:invalid, %{base: ["This recipe has no bittering hop."]}})
+
+        amount =
+          (Calc.convert(lb, "lb", line.unit || "lb") || lb)
+          |> Decimal.from_float()
+          |> Decimal.round(2)
+
+        line
+        |> Changeset.change(
+          amount: amount,
+          amount_text: Decimal.to_string(Decimal.normalize(amount), :normal)
+        )
+        |> Repo.update!()
+
+        draft
+      end,
+      mode: :immediate
+    )
+  end
+
   @doc "The first \"Draft n\" (n from 1) no version of the recipe has (D67: names span published ones)."
   def next_draft_name(recipe_id) do
     names =
@@ -442,6 +496,30 @@ defmodule RockcutApi.Recipes do
       |> insert_or_rollback()
     end
 
+    draft
+  end
+
+  @doc """
+  D66 §4.2 (Make a draft recipe from this batch): a new draft of `source`'s
+  recipe named `name` (the first free "Draft n" when blank), with `source`'s
+  values and the given `rows` (`%{lines:, steps:, salts:}`, maps with the
+  line, step and salt fields) in place of its own, based on `source`. Inside
+  the caller's transaction; the kept steps follow (`sync_kept_steps!/1`).
+  """
+  def draft_from_rows!(%Version{} = source, name, %User{} = user, rows) do
+    source = Repo.preload(source, :recipe)
+    refuse_if_retired!(source.recipe_id)
+    name = blank(name) || next_draft_name(source.recipe_id)
+
+    draft =
+      copy_version!(
+        %{source | lines: rows.lines, steps: rows.steps, salts: rows.salts},
+        source.recipe,
+        name,
+        user
+      )
+
+    sync_kept_steps!(draft)
     draft
   end
 
@@ -680,9 +758,24 @@ defmodule RockcutApi.Recipes do
         select: t.batch_id
       )
 
+    # D66: and a batch's own copy of it.
+    copies =
+      from(l in RockcutApi.Production.BatchRecipeLine,
+        where: l.recipe_version_id == ^version_id,
+        select: l.batch_id
+      )
+
+    copy_salts =
+      from(s in RockcutApi.Production.BatchRecipeSalt,
+        where: s.recipe_version_id == ^version_id,
+        select: s.batch_id
+      )
+
     batches =
       from(b in RockcutApi.Brewing.Batch,
-        where: b.recipe_version_id == ^version_id or b.id in subquery(on_turns),
+        where:
+          b.recipe_version_id == ^version_id or b.id in subquery(on_turns) or
+            b.id in subquery(copies) or b.id in subquery(copy_salts),
         preload: :split_parent
       )
       |> Repo.all()
@@ -831,6 +924,7 @@ defmodule RockcutApi.Recipes do
     draft_write(id, attrs, user, fn v ->
       line = Repo.get_by(Line, id: line_id, version_id: v.id) || Repo.rollback(:not_found)
       move_bittering!(v, line, attrs)
+      attrs = drop_bittering_on_use(line, attrs)
 
       line
       |> line_changeset(
@@ -855,6 +949,19 @@ defmodule RockcutApi.Recipes do
   end
 
   defp truthy?(v), do: v in [true, "true"]
+
+  # D66 Stop 0 (6507): the bittering hop's Use changed to one that can't
+  # bitter (Whirlpool, Hop stand) clears the mark in the same write, so the
+  # editor's Use change is accepted and stored, never refused. An explicit
+  # `"bittering" => true` with such a Use is still refused.
+  defp drop_bittering_on_use(%Line{bittering: true}, %{"use" => use} = attrs)
+       when is_binary(use) do
+    if use in Line.bittering_uses() or truthy?(attrs["bittering"]),
+      do: attrs,
+      else: Map.put(attrs, "bittering", false)
+  end
+
+  defp drop_bittering_on_use(_line, attrs), do: attrs
 
   @doc "Remove a line; Stop 7c (gap 27): remembered for Undo (`RemovedLines`)."
   def delete_line(id, line_id, attrs, user) do
@@ -913,10 +1020,25 @@ defmodule RockcutApi.Recipes do
      ) || -1) + 1
   end
 
+  @doc """
+  D66 §4.1: a batch copy line's change, checked as a recipe line's
+  (`Production.BatchCopy`): `line` is the copy line as a `%Line{}` of
+  version `v` (its own id kept), `mode` `:create` or `:update`. Every rule
+  but the one-bittering-line check, which the copy set makes itself.
+  """
+  def copy_line_changeset(%Line{} = line, attrs, %Version{} = v, mode),
+    do: line_checks(line, attrs, v, mode)
+
   # The line's unit, amount, auto flag and defaults, and the rules a
   # changeset can't see alone (the product's section, the hop's products,
   # the lot preference, one bittering line).
   defp line_changeset(line, attrs, v, mode) do
+    line
+    |> line_checks(attrs, v, mode)
+    |> check_bittering(v, mode)
+  end
+
+  defp line_checks(line, attrs, v, mode) do
     cs = Line.changeset(line, attrs)
     section = Changeset.get_field(cs, :section)
     product = product(Changeset.get_field(cs, :product_id))
@@ -928,7 +1050,6 @@ defmodule RockcutApi.Recipes do
     |> check_product(section, product, mode)
     |> check_hop(section, mode)
     |> check_lot(section)
-    |> check_bittering(v, mode)
   end
 
   defp product(nil), do: nil
@@ -1271,6 +1392,72 @@ defmodule RockcutApi.Recipes do
         end
       end
     end)
+  end
+
+  @doc """
+  D66 Stop 5 (6712.2, D68 §6.5): Scale ingredients in one write. Every line
+  with an amount (not an automatic one, not yeast) and every salt part times
+  `ratio`, each to the places it's stored at (lines 4, salts 3), as the
+  editor's Scale bar did line by line. `attrs`: `ratio` (a number above 0, at
+  most 100) and the draft's `lock_version`. `{:ok, version}`.
+  """
+  def scale(id, attrs, user) do
+    with {:ok, ratio} <- scale_ratio(attrs["ratio"]) do
+      draft_write(id, attrs, user, fn v ->
+        lines =
+          Repo.all(
+            from(l in Line,
+              where:
+                l.version_id == ^v.id and not is_nil(l.amount) and l.auto == false and
+                  l.section != "yeast"
+            )
+          )
+
+        for line <- lines do
+          text = scaled_text(line.amount, ratio, 4)
+
+          line
+          |> line_changeset(%{"amount_text" => text}, v, :update)
+          |> update_or_rollback()
+        end
+
+        for salt <- Repo.all(from(s in Salt, where: s.version_id == ^v.id)) do
+          salt
+          |> Salt.changeset(%{
+            "mash_oz" => scaled_text(salt.mash_oz, ratio, 3),
+            "lauter_oz" => scaled_text(salt.lauter_oz, ratio, 3),
+            "kettle_oz" => scaled_text(salt.kettle_oz, ratio, 3)
+          })
+          |> update_or_rollback()
+        end
+
+        v
+      end)
+    end
+  end
+
+  defp scale_ratio(r) do
+    d =
+      case r do
+        n when is_integer(n) -> Decimal.new(n)
+        n when is_float(n) -> Decimal.from_float(n)
+        s when is_binary(s) -> Decimal.parse(s) |> then(&if(match?({_, ""}, &1), do: elem(&1, 0)))
+        _ -> nil
+      end
+
+    if d && Decimal.gt?(d, 0) && Decimal.lte?(d, 100),
+      do: {:ok, d},
+      else: {:error, {:invalid, %{ratio: ["must be a number above 0 and at most 100"]}}}
+  end
+
+  defp scaled_text(nil, _ratio, _places), do: nil
+
+  defp scaled_text(%Decimal{} = amount, ratio, places) do
+    amount
+    |> Decimal.mult(ratio)
+    |> Decimal.round(places)
+    |> Decimal.normalize()
+    |> Decimal.to_string(:normal)
   end
 
   defp check_salt(%Changeset{valid?: false} = cs), do: cs

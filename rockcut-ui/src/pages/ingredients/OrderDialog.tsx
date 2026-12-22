@@ -161,8 +161,10 @@ function OrderForm({ onClose, order, onSaved, initial, titleNote, addLine }: Omi
       onSaved?.(saved)
     } catch (err) {
       // The person's input stays; the page behind refetches, so reopening shows the change.
+      // As in ProductDialog (D62 decision 4): Save and Cancel stay busy until the refetch
+      // lands, so a quick close and reopen can't open on the old order (a second 409).
       setError(parseApiError(err))
-      if (httpStatus(err) === 409) ORDER_KEYS.forEach((key) => qc.invalidateQueries({ queryKey: key }))
+      if (httpStatus(err) === 409) await Promise.all(ORDER_KEYS.map((key) => qc.invalidateQueries({ queryKey: key })))
     }
   }
 

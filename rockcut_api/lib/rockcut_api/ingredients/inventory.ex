@@ -402,7 +402,13 @@ defmodule RockcutApi.Ingredients.Inventory do
   IMMEDIATE` transaction as every movement (`create_movement/2`). Only a
   yeast product is pitched (422 otherwise). `{:ok, movements}`.
   """
-  def pitch(%Product{} = product, attrs, user) do
+  def pitch(%Product{} = product, attrs, user), do: pitch(product, attrs, user, %{})
+
+  @doc """
+  `pitch/3` with `extra` on every movement written (D66 Stop 4: the turn's
+  pitch, `brew_turn_pitch_id`, and the device, `entered_on_device_id`).
+  """
+  def pitch(%Product{} = product, attrs, user, extra) when is_map(extra) do
     with :ok <- yeast_product(product),
          {:ok, batch_id} <- pitch_batch(attrs["batch_id"]) do
       attrs
@@ -414,7 +420,7 @@ defmodule RockcutApi.Ingredients.Inventory do
           lot_id -> Map.put(a, "lot_id", lot_id)
         end
       end)
-      |> create_movement(user, %{batch_id: batch_id})
+      |> create_movement(user, Map.put(extra, :batch_id, batch_id))
     end
   end
 

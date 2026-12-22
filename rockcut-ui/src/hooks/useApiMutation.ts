@@ -1,6 +1,7 @@
 import { hashKey, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../lib/api'
 import { dropWhenLeft } from '../lib/dropWhenLeft'
+import { markDeleted } from '../lib/deletedRows'
 import type { ApiResponse } from '../lib/types'
 
 interface MutationConfig<T> {
@@ -55,7 +56,10 @@ export function useApiDelete(pathFn: (id: number) => string, config: DeleteConfi
       const row = config.rowKey?.(id)
       const rowHash = row && hashKey(row)
       config.invalidateKeys.forEach((key) => qc.invalidateQueries({ queryKey: key, predicate: (q) => q.queryHash !== rowHash }))
-      if (row) dropWhenLeft(qc, row)
+      if (row) {
+        markDeleted(row)
+        dropWhenLeft(qc, row)
+      }
       config.onSuccess?.()
     },
   })

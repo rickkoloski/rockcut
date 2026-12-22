@@ -562,7 +562,8 @@ export function shiftRefusal(batches: SchedBatch[], batch: SchedBatch, days: num
   const stays = (s: SchedStep) =>
     batch.status === 'planned' ? s.pre_brew && !!s.done_on : (s.behavior === 'brew' && !!s.done_on) || beforeBrewKind(batch.steps, s)
   for (const s of batch.steps) {
-    if (stays(s) || s.id === brew?.id) continue
+    // D66 Stop 0 (5910): a finished step's planned day moves along but never refuses the drag.
+    if (stays(s) || s.id === brew?.id || s.done_on) continue
     const to = addDaysKey(s.due_on, days)
     if (split && to < split.due_on && s.due_on >= split.due_on) return "A step can't come before the split."
     if (brew && to < brew.due_on && s.due_on >= brew.due_on && !preBrewKind(s))

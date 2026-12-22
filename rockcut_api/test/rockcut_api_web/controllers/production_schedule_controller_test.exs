@@ -74,7 +74,10 @@ defmodule RockcutApiWeb.ProductionScheduleControllerTest do
     brew = Enum.find(batch["steps"], & &1["first_brew"])
 
     refused =
-      call(b, :post, "/api/production/steps/#{brew["id"]}/complete", %{preview: true})
+      call(b, :post, "/api/production/steps/#{brew["id"]}/complete", %{
+        "no_brew_record" => true,
+        preview: true
+      })
 
     assert refused.status == 422
 
@@ -181,14 +184,17 @@ defmodule RockcutApiWeb.ProductionScheduleControllerTest do
     assert missing.status == 422
     assert body(missing)["error"] == "batch_number_required"
 
-    done = call(b, :post, path, %{batch_number: "44"})
+    done = call(b, :post, path, %{"no_brew_record" => true, batch_number: "44"})
     assert done.status == 200
 
     assert %{"batches" => [%{"label" => "Galactic #44", "status" => "fermenting"}]} =
              body(done)["data"]
 
     future =
-      call(b, :post, "/api/production/steps/#{fdh["id"]}/complete", %{done_on: "2099-01-01"})
+      call(b, :post, "/api/production/steps/#{fdh["id"]}/complete", %{
+        "no_brew_record" => true,
+        done_on: "2099-01-01"
+      })
 
     assert body(future)["error"] == "done_on_future"
   end
@@ -450,7 +456,13 @@ defmodule RockcutApiWeb.ProductionScheduleControllerTest do
     # FDH (Mon Nov 9) done on its day, after brew day; brew day marked not
     # done again: it can't move onto FDH's day.
     brew_id = step.("Brew day")["id"]
-    assert complete.("Brew day", %{done_on: "2026-11-02", batch_number: "40"}).status == 200
+
+    assert complete.("Brew day", %{
+             "no_brew_record" => true,
+             done_on: "2026-11-02",
+             batch_number: "40"
+           }).status == 200
+
     assert complete.("FDH", %{done_on: "2026-11-09"}).status == 200
     # The mirror (decision 26, lead): brew day stays done while FDH is.
     res = call(b, :post, "/api/production/steps/#{brew_id}/uncomplete")
@@ -493,7 +505,12 @@ defmodule RockcutApiWeb.ProductionScheduleControllerTest do
     # Prepare grain ticked late, brew day done the same day: Mark not done says what to do.
     assert complete.("Prepare grain", %{done_on: "2026-11-05"}).status == 200
 
-    assert complete.("Brew day", %{done_on: "2026-11-05", answer: "move_only", batch_number: "40"}).status ==
+    assert complete.("Brew day", %{
+             "no_brew_record" => true,
+             done_on: "2026-11-05",
+             answer: "move_only",
+             batch_number: "40"
+           }).status ==
              200
 
     res = call(b, :post, "/api/production/steps/#{step.("Brew day")["id"]}/uncomplete")

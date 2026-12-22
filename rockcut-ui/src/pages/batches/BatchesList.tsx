@@ -16,6 +16,7 @@ import type { GridColDef } from '@mui/x-data-grid';
 import { DataGridExtended } from 'datagrid-extended';
 import type { Batch } from '../../lib/types';
 import { useApiQuery } from '../../hooks/useApiQuery';
+import useAuth from '../../hooks/useAuth';
 import PageHeader from '../../components/PageHeader';
 import StatusChip from '../../components/StatusChip';
 import BatchFormDialog from './BatchFormDialog';
@@ -58,6 +59,8 @@ export default function BatchesList() {
       { replace: true },
     );
   const [formOpen, setFormOpen] = useState(false);
+  // D66 local QA gap 9: the brewhouse device views batches; it can't add one (the API answers 403).
+  const isDevice = useAuth((s) => s.user?.kind === 'device');
   const [search, setSearch] = useState('');
 
   // Every batch, filtered here (the Dashboard's counts use the same rule).
@@ -82,21 +85,24 @@ export default function BatchesList() {
       <PageHeader
         breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Batches' }]}
         title="Batches"
-        action={{ label: 'Add Batch', onClick: () => setFormOpen(true), testId: 'batches-add-button' }}
+        action={isDevice ? undefined : { label: 'Add Batch', onClick: () => setFormOpen(true), testId: 'batches-add-button' }}
       />
 
-      <Box sx={{ display: 'flex', gap: 2, mb: 2 }}>
+      {/* D66 Stop 0 (6897): wraps on a phone, so nothing is off-screen at 360 px. */}
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, mb: 2 }} data-testid="batches-toolbar">
         <TextField
           size="small"
           placeholder="Search..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
-          sx={{ minWidth: 260 }}
+          sx={{ width: { xs: '100%', sm: 260 } }}
         />
-        <FormControl sx={{ minWidth: 240 }} size="small">
-          <InputLabel>Status Filter</InputLabel>
+        <FormControl sx={{ width: { xs: '100%', sm: 240 } }} size="small">
+          <InputLabel id="batches-status-filter-label">Status Filter</InputLabel>
           <Select
+            labelId="batches-status-filter-label"
+            id="batches-status-filter"
             value={statusFilter}
             label="Status Filter"
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -116,7 +122,7 @@ export default function BatchesList() {
         )}
       </Box>
 
-      <Paper sx={{ border: '1px solid', borderColor: 'divider' }}>
+      <Paper sx={{ border: '1px solid', borderColor: 'divider', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
         <DataGridExtended
           rows={filteredBatches}
           columns={columns}
@@ -128,7 +134,7 @@ export default function BatchesList() {
         />
       </Paper>
 
-      <BatchFormDialog open={formOpen} onClose={() => setFormOpen(false)} />
+      {!isDevice && <BatchFormDialog open={formOpen} onClose={() => setFormOpen(false)} />}
     </>
   );
 }

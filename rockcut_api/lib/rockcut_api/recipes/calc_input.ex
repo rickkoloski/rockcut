@@ -176,6 +176,13 @@ defmodule RockcutApi.Recipes.CalcInput do
   short}` (the lots loaded with their features).
   """
   def product_lots(product_id, preferred_lot_id) do
+    # D66 Stop 5: once per batch page (`ReadMemo`).
+    RockcutApi.ReadMemo.fetch({:product_lots, product_id, preferred_lot_id}, fn ->
+      read_product_lots(product_id, preferred_lot_id)
+    end)
+  end
+
+  defp read_product_lots(product_id, preferred_lot_id) do
     stocked =
       from(l in IngredientLot,
         where: l.product_id == ^product_id and l.status != "expired",
@@ -203,7 +210,10 @@ defmodule RockcutApi.Recipes.CalcInput do
   `form`. `%{alpha_pct, expected}`.
   """
   def hop_lots(ingredient_id, form, need_lb, preferred_lot_id) do
-    in_order = UseOrder.use_order(ingredient_id, form)
+    in_order =
+      RockcutApi.ReadMemo.fetch({:use_order, ingredient_id, form}, fn ->
+        UseOrder.use_order(ingredient_id, form)
+      end)
 
     stocked =
       Enum.filter(in_order, &(&1.status != "expired" and Decimal.gt?(&1.on_hand, 0)))
@@ -266,6 +276,12 @@ defmodule RockcutApi.Recipes.CalcInput do
 
   # The middle of the hop's products' alpha range, for the form.
   defp product_alpha(ingredient_id, form) do
+    RockcutApi.ReadMemo.fetch({:product_alpha, ingredient_id, form}, fn ->
+      read_product_alpha(ingredient_id, form)
+    end)
+  end
+
+  defp read_product_alpha(ingredient_id, form) do
     from(p in Product,
       where: p.ingredient_id == ^ingredient_id and p.form == ^form,
       preload: [feature_values: :feature_type]

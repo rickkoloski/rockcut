@@ -3,11 +3,13 @@ import { Box, Button, Collapse, Typography } from '@mui/material'
 import { ExpandLess, ExpandMore } from '@mui/icons-material'
 import { useApiQuery } from '../../../hooks/useApiQuery'
 import { prodPath, type SchedBatch } from '../../../lib/production'
+import type { Result } from './flows'
+import type { BatchSave } from './batchSave'
 import { formatDayHeading, formatTime } from '../../../lib/datetime'
 import RecipeFields, { RecipeReadOnly } from './RecipeFields'
 import { choiceOf, recipePayload, type RecipeChoice } from './recipeChoice'
-import { currentVersionOf } from '../../../lib/batchRecipe'
-import { useFlows } from './flowsContext'
+import { REPLACE_OWN_RECIPE, currentVersionOf } from '../../../lib/batchRecipe'
+import ConfirmDialog from '../../../components/ConfirmDialog'
 
 const same = (a: RecipeChoice, b: RecipeChoice) => a.versionId === b.versionId && a.turns === b.turns && a.dayOne === b.dayOne
 
@@ -18,19 +20,40 @@ const same = (a: RecipeChoice, b: RecipeChoice) => a.versionId === b.versionId &
  * is read-only. Keyed by the batch's saved values: a change from the
  * server (a brand change, Undo) starts it afresh.
  */
-export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (call: () => Promise<{ ok: boolean; error?: string }>) => Promise<boolean> }) {
-  const flows = useFlows()
+export function BatchRecipeSection({ batch, run, save }: { batch: SchedBatch; run: (call: () => Promise<Result>) => Promise<boolean>; save: BatchSave }) {
   const saved = choiceOf(batch)
-  const [choice, setChoice] = useState<RecipeChoice | null>(saved)
+  // The user's change; undefined = the saved values. D66 Stop 0 (6896): a
+  // stale save (409) drops it, so the picker shows what is stored now (the
+  // refresh's values) and a second tap can't overwrite the other person's.
+  const [edited, setEdited] = useState<RecipeChoice | null | undefined>(undefined)
+  const choice = edited === undefined ? saved : edited
   // QA gap 9: one PATCH on a double tap (slow network).
   const [saving, setSaving] = useState(false)
+  const [replacing, setReplacing] = useState<Record<string, unknown> | null>(null)
 
   if (!batch.recipe_editable) return <RecipeReadOnly batch={batch} testId="batch" />
+
+  const replaceQuestion = (
+    <ConfirmDialog
+      open={!!replacing}
+      onClose={() => setReplacing(null)}
+      onConfirm={async () => {
+        const payload = replacing!
+        setReplacing(null)
+        await run(() => save({ ...payload, replace_copy: true }, `${batch.label}: recipe saved.`))
+      }}
+      title="Replace the batch's own recipe?"
+      message={REPLACE_OWN_RECIPE}
+      confirmLabel="Replace"
+      confirmColor="error"
+      testId="batch-replace-own-recipe"
+    />
+  )
 
   const changed = choice != null && !same(choice, saved)
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid="batch-recipe-section">
-      <RecipeFields brandId={batch.brand_id} volume={batch.volume_bbl} twoDays={batch.brew_two_days} value={choice} onChange={setChoice} testId="batch" size="small" current={currentVersionOf(batch)} />
+      <RecipeFields brandId={batch.brand_id} volume={batch.volume_bbl} twoDays={batch.brew_two_days} value={choice} onChange={setEdited} testId="batch" size="small" current={currentVersionOf(batch)} />
       <Box sx={{ display: 'flex', gap: 1 }}>
         <Button
           size="small"
@@ -40,7 +63,17 @@ export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (ca
             if (saving) return
             setSaving(true)
             try {
-              await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { ...recipePayload(choice!, batch.brew_two_days), lock_version: batch.lock_version }), `${batch.label}: recipe saved.`))
+              await run(async () => {
+                const payload = recipePayload(choice!, batch.brew_two_days)
+                const r = await save(payload, `${batch.label}: recipe saved.`)
+                if (!r.ok && r.status === 409) setEdited(undefined)
+                // D66 Stop 1 (§4.1): the batch has its own recipe: ask first, nothing is wrong yet.
+                if (!r.ok && r.code === 'replace_own_recipe') {
+                  setReplacing(payload)
+                  return { ok: true as const, data: {} }
+                }
+                return r
+              })
             } finally {
               setSaving(false)
             }
@@ -49,8 +82,9 @@ export function BatchRecipeSection({ batch, run }: { batch: SchedBatch; run: (ca
         >
           Save recipe
         </Button>
+        {replaceQuestion}
         {changed && (
-          <Button size="small" onClick={() => setChoice(saved)} data-testid="batch-recipe-reset">
+          <Button size="small" onClick={() => setEdited(undefined)} data-testid="batch-recipe-reset">
             Undo changes
           </Button>
         )}

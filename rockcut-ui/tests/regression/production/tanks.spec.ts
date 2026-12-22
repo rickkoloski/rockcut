@@ -199,13 +199,14 @@ async function dragAboveFirst(page: Page, tankId: number) {
 test.describe('the Gantt and its Set up menu (D47)', () => {
   test.use({ storageState: authFile('brewer1') })
 
-  test('Brewery → Production opens the Gantt; Set up reaches the setup pages; no Batches entry', async ({ page }) => {
+  test('Brewery → Production opens the Gantt; Set up reaches the setup pages; Batches follows Production', async ({ page }) => {
     const drawn = pageSchedules(page)
     await openBreweryNav(page, 'Production')
     await expect(page).toHaveURL(/\/brewery\/production$/)
     await expect(page.getByTestId('gantt')).toBeVisible()
     await expect(page.getByTestId('gantt-row-unassigned')).toBeVisible()
-    await expect(page.locator('.MuiDrawer-paper:visible').getByText('Batches', { exact: true })).toHaveCount(0)
+    // D66 §5.1 (at the gate, Matt): Batches is back in the nav, after Production (D47 had taken it out).
+    await expect(page.locator('.MuiDrawer-paper:visible').getByText('Batches', { exact: true })).toHaveCount(1)
 
     // P1: the tanks in display order are the Gantt's rows, then Unassigned. D71: the
     // tanks of the schedule the page drew (other workers add and retire tanks meanwhile).

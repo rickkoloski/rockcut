@@ -233,6 +233,23 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/purchase_orders/:id/cancel"},
     {:post, "/api/purchase_orders/:id/receive"},
     {:get, "/api/brands/:id"},
+    # D66 Stop 1: a batch's own recipe, its turns' recipe picks and Make a
+    # draft are people's this stop (Stop 2: the turn screen's Change).
+    {:post, "/api/batches/:id/recipe/lines"},
+    {:put, "/api/batches/:id/recipe/lines/order"},
+    {:patch, "/api/batches/:id/recipe/lines/:line_id"},
+    {:delete, "/api/batches/:id/recipe/lines/:line_id"},
+    {:post, "/api/batches/:id/recipe/lines/:line_id/split"},
+    {:put, "/api/batches/:id/recipe/salts"},
+    {:post, "/api/batches/:id/recipe/draft"},
+    # D66 Stop 5: the batch copy's mash steps.
+    {:post, "/api/batches/:id/recipe/steps"},
+    {:put, "/api/batches/:id/recipe/steps/order"},
+    {:patch, "/api/batches/:id/recipe/steps/:step_id"},
+    {:delete, "/api/batches/:id/recipe/steps/:step_id"},
+    # D66 Stop 3 (decision 20): the bittering default's draft, people only.
+    {:post, "/api/batches/:id/turns/:number/bittering_draft"},
+    {:put, "/api/batches/:id/turns/:number/recipe"},
     # D68 Stop 2: recipe writes are people's.
     {:post, "/api/recipes"},
     {:patch, "/api/recipes/:id"},
@@ -249,6 +266,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:patch, "/api/recipe_versions/:id/steps/:step_id"},
     {:delete, "/api/recipe_versions/:id/steps/:step_id"},
     {:put, "/api/recipe_versions/:id/salts"},
+    # D66 Stop 5 (6712.2): Scale in one write.
+    {:post, "/api/recipe_versions/:id/scale"},
     # D67 Stop 1: rename any version, delete a published one (§11: people only).
     {:put, "/api/recipe_versions/:id/name"},
     {:delete, "/api/recipe_versions/:id/published"},
@@ -257,24 +276,11 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:patch, "/api/brands/:id"},
     {:put, "/api/brands/:id"},
     {:delete, "/api/brands/:id"},
-    {:get, "/api/batches"},
     {:get, "/api/batches/:id"},
     {:post, "/api/batches"},
     {:patch, "/api/batches/:id"},
     {:put, "/api/batches/:id"},
     {:delete, "/api/batches/:id"},
-    {:get, "/api/brew_turns"},
-    {:get, "/api/brew_turns/:id"},
-    {:post, "/api/brew_turns"},
-    {:patch, "/api/brew_turns/:id"},
-    {:put, "/api/brew_turns/:id"},
-    {:delete, "/api/brew_turns/:id"},
-    {:get, "/api/batch_log_entries"},
-    {:get, "/api/batch_log_entries/:id"},
-    {:post, "/api/batch_log_entries"},
-    {:patch, "/api/batch_log_entries/:id"},
-    {:put, "/api/batch_log_entries/:id"},
-    {:delete, "/api/batch_log_entries/:id"},
     {:get, "/api/formulas/catalog"},
     {:post, "/api/formulas/execute"},
     # D41 §3.6: the All departments view, owners only. D40: a board's History
@@ -370,8 +376,19 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/production/batches/:id/history"},
     # D67 Stop 4: a batch's Need tab (read-only on the device).
     {:get, "/api/production/batches/:id/need"},
+    # D66 Stop 1: a batch's own recipe and its turns' recipes, view only.
+    {:get, "/api/production/batches/:id/recipe"},
     # D67 Stop 5: Move the batch's date (§6.2 item 4).
-    {:get, "/api/production/batches/:id/cover_day"}
+    {:get, "/api/production/batches/:id/cover_day"},
+    # D66 Stop 2: a batch's turn screen.
+    {:get, "/api/production/batches/:id/turns/:number"},
+    # D66 Stop 5 (§9, §11): the batch page in one read.
+    {:get, "/api/production/batches/:id/page"},
+    # D66 §5.1 (at the gate, Matt): Brewery → Batches, the Brew buttons' turn
+    # and the Dashboard's Brew card, view only.
+    {:get, "/api/batches"},
+    {:get, "/api/production/batches/:id/next_turn"},
+    {:get, "/api/production/brew_queue"}
   ]
 
   # D68 Stop 0b (Matt): the Ingredient Library, view only, for the brewhouse
@@ -420,7 +437,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/recipes"},
     {:get, "/api/recipes/:id"},
     {:get, "/api/recipe_versions/:id"},
-    {:get, "/api/recipe_versions/:id/brew_log"},
+    # D66 Stop 5 (6712.1): the Brew Log in one read (`?version_id=`).
+    {:get, "/api/brew_log"},
     {:get, "/api/brand_categories"}
   ]
 
@@ -470,7 +488,33 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:post, "/api/recipe_versions/:id/move_batches"},
     # D67 Stop 5, L13: Use a substitute (and Remove).
     {:post, "/api/production/batches/:id/substitutions"},
-    {:delete, "/api/production/batches/:id/substitutions/:line_id"}
+    {:delete, "/api/production/batches/:id/substitutions/:line_id"},
+    # D66 Stop 2: a turn's writes (start, check off, finish, hand over, the
+    # turn screen's Change, a correction and an un-check).
+    {:post, "/api/production/batches/:id/turns/:number/start"},
+    {:post, "/api/production/batches/:id/turns/:number/checks"},
+    {:post, "/api/production/batches/:id/turns/:number/finish"},
+    {:post, "/api/production/batches/:id/turns/:number/hand_over"},
+    # LEAD 4: Undo start (the code's person holds the turn or manages the Brewery).
+    {:post, "/api/production/batches/:id/turns/:number/undo_start"},
+    {:patch, "/api/production/batches/:id/turns/:number/lines/:line_id"},
+    {:patch, "/api/production/turn_checks/:id"},
+    {:delete, "/api/production/turn_checks/:id"},
+    # D66 Stop 5 (§11): Add note on the batch page's log.
+    {:post, "/api/production/batches/:id/log_entries"},
+    # D66 Stop 3: readings and lines added on brew day.
+    {:post, "/api/production/batches/:id/turns/:number/readings"},
+    {:delete, "/api/production/batches/:id/turns/:number/readings/:key"},
+    {:post, "/api/production/batches/:id/turns/:number/lines"},
+    {:delete, "/api/production/batches/:id/turns/:number/lines/:line_id"},
+    # D66 Stop 4: the pitch, its correction, removal and Link a source, the
+    # turn's notes, and Add yeast to a brink by hand.
+    {:post, "/api/production/batches/:id/turns/:number/pitches"},
+    {:patch, "/api/production/turn_pitches/:id"},
+    {:delete, "/api/production/turn_pitches/:id"},
+    {:post, "/api/production/turn_pitches/:id/link"},
+    {:post, "/api/production/batches/:id/turns/:number/notes"},
+    {:post, "/api/production/yeast/add"}
   ]
 
   defp app_routes do
@@ -592,7 +636,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     } do
       results =
         for {verb, path} <- @brewery_device_ok do
-          conn = call_device(token, verb, String.replace(path, ":id", "#{template.id}"))
+          path = path |> String.replace(":id", "#{template.id}") |> String.replace(":number", "1")
+          conn = call_device(token, verb, path)
           {verb, path, conn.status, conn.resp_body}
         end
 
@@ -730,6 +775,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     end
   end
 
+  defp fill_recipe("/api/brew_log", version), do: "/api/brew_log?version_id=#{version.id}"
+
   defp fill_recipe(path, version) do
     id = if path =~ "/recipes/", do: version.recipe_id, else: version.id
     String.replace(path, ":id", to_string(id))
@@ -813,7 +860,7 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
 
     for {verb, path} <- @brewery_device_ok do
       id = if path =~ "/batches/", do: batch.id, else: template.id
-      path = String.replace(path, ":id", "#{id}")
+      path = path |> String.replace(":id", "#{id}") |> String.replace(":number", "1")
       assert call(p["brewer1"], verb, path).status in 200..299, "#{verb} #{path}"
       assert call(p["bartender1"], verb, path).status == 403, "#{verb} #{path}"
     end

@@ -31,7 +31,7 @@ defmodule RockcutApi.AuthzParity.RecipesTest do
             "/api/recipes",
             "/api/recipes/#{v.recipe_id}",
             "/api/recipe_versions/#{v.id}",
-            "/api/recipe_versions/#{v.id}/brew_log",
+            "/api/brew_log?version_id=#{v.id}",
             "/api/brand_categories"
           ] do
         assert status(p[unquote(who)], :get, path) == unquote(code), path

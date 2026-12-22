@@ -9,12 +9,15 @@ import type { Brand, Batch } from '../../lib/types'
 import type { RecipeListItem } from '../../lib/recipes'
 import useAuth from '../../hooks/useAuth'
 import TodaysTasksCard from './TodaysTasksCard'
+import BrewCard from './BrewCard'
 import { filterBatches } from '../../lib/batchFilter'
 
 export default function BreweryDashboard() {
   const navigate = useNavigate()
   // D40: the Brewery board's Today's tasks card (Brewery members and owners).
   const { taskBoards } = useAuth()
+  // D66 §5.1 (at the gate): the brewhouse device sees the Dashboard, view only.
+  const isDevice = useAuth((s) => s.user?.kind === 'device')
   const hasBoard = taskBoards.some((b) => b.key === 'brewery')
   const { data: brands } = useApiQuery<Brand[]>(['brands'], '/api/brands')
   const { data: batches } = useApiQuery<Batch[]>(['batches'], '/api/batches')
@@ -33,7 +36,8 @@ export default function BreweryDashboard() {
 
   // D68 Stop 3: the Recipes count again, to Brewery → Recipes.
   const stats = [
-    { key: 'brands', label: 'Brands', value: brands?.length ?? 0, path: '/brands' },
+    // The device has no Brands page.
+    ...(isDevice ? [] : [{ key: 'brands', label: 'Brands', value: brands?.length ?? 0, path: '/brands' }]),
     { key: 'recipes', label: 'Recipes', value: recipes?.length ?? 0, path: '/recipes' },
     // D67 QA gap 13: each opens the list filtered to the batches it counts.
     { key: 'active', label: 'Active Batches', value: activeBatches.length, path: '/batches?status=active' },
@@ -60,6 +64,9 @@ export default function BreweryDashboard() {
           </Grid>
         ))}
       </Grid>
+
+      {/* D66 §5.1 (at the gate): Brew today, and every batch with turns left. */}
+      <BrewCard />
 
       {hasBoard && <TodaysTasksCard />}
 

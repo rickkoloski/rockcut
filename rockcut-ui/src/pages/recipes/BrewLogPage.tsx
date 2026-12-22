@@ -3,12 +3,12 @@ import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'rea
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Box, Button, CircularProgress, MenuItem, TextField, Typography } from '@mui/material'
 import PrintIcon from '@mui/icons-material/PrintOutlined'
-import api from '../../lib/api'
 import parseApiError from '../../lib/parseApiError'
 import PageHeader from '../../components/PageHeader'
 import ItemNotFound from '../../components/ItemNotFound'
 import { httpStatus, retryUnless404 } from '../../lib/notFound'
-import { basedOnText, getBrewLog, refBasedOn, type BrewLog, type Recipe } from '../../lib/recipes'
+import { basedOnText, getBrewLog, refBasedOn, type BrewLog } from '../../lib/recipes'
+import { fillValues, hopTotal, ibuText, lotText, notesText, stepValues, usedText, yieldText } from '../../lib/brewLogFill'
 import { ROW_MIN, domSheet, fitAt, fitSheet, paginate, type FitResult, type Piece } from '../../lib/brewLogFit'
 
 // D68 §7, §2.34–2.37 (Stop 4): the Brew Log, one US Letter page per turn,
@@ -60,6 +60,8 @@ const css = `
 .brewlog-sheet .steps tr.time td:first-child { font-weight: 700; }
 .brewlog-sheet .steps tr.reading td:first-child { padding-left: 16px; }
 .brewlog-sheet .steps td.split { background: linear-gradient(to right, transparent calc(50% - .5px), #999 calc(50% - .5px), #999 calc(50% + .5px), transparent calc(50% + .5px)); }
+.brewlog-sheet .halves { display: grid; grid-template-columns: 1fr 1fr; }
+.brewlog-sheet .halves > span { text-align: center; overflow: hidden; }
 .brewlog-sheet .notes { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .brewlog-sheet .notes > div { flex: 1; border: 1px solid #999; padding: 2px 4px; font-size: 11px; white-space: pre-wrap; overflow: hidden; }
 .brewlog-sheet + .brewlog-sheet { margin-top: 0.5in; }
@@ -79,78 +81,104 @@ const css = `
 `
 
 export default function BrewLogPage() {
-  const { id, vid } = useParams<{ id: string; vid: string }>()
+  const { id, vid, n } = useParams<{ id: string; vid?: string; n?: string }>()
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
-  const turnParam = Number(params.get('turn'))
-  const turn = TURNS.includes(turnParam) ? turnParam : 1
+  // D66 Stop 5: a batch's turn (`/batches/:id/turns/:n/brew-log`) or a recipe version.
+  const batchId = vid == null ? Number(id) : null
+  const turnParam = batchId != null ? Number(n) : Number(params.get('turn'))
+  const turn = batchId != null ? (Number.isInteger(turnParam) && turnParam >= 1 ? turnParam : 1) : TURNS.includes(turnParam) ? turnParam : 1
   const versionId = Number(vid)
 
-  const recipeQ = useQuery({
-    queryKey: ['recipe', Number(id)],
-    queryFn: async () => (await api.get<{ data: Recipe }>(`/api/recipes/${id}`)).data.data,
-    retry: retryUnless404,
-  })
-  const logQ = useQuery({
-    queryKey: ['brew_log', versionId, turn],
-    queryFn: () => getBrewLog(versionId, turn),
+  // 6712.1: one request for everything on the page.
+  const q = useQuery({
+    queryKey: batchId != null ? ['brew_log', 'batch', batchId, turn] : ['brew_log', versionId, turn],
+    queryFn: () => getBrewLog(batchId != null ? { batchId, turn } : { versionId, turn }),
     retry: retryUnless404,
     staleTime: 0,
     gcTime: 0,
   })
 
-  if (httpStatus(recipeQ.error) === 404 || httpStatus(logQ.error) === 404)
-    return <ItemNotFound what="Recipe" backTo="/recipes" backLabel="Back to Recipes" testId="recipe-not-found" />
-  const recipe = recipeQ.data
+  if (httpStatus(q.error) === 404)
+    return batchId != null ? (
+      <ItemNotFound what="Batch" backTo="/batches" backLabel="Back to Batches" testId="batch-not-found" />
+    ) : (
+      <ItemNotFound what="Recipe" backTo="/recipes" backLabel="Back to Recipes" testId="recipe-not-found" />
+    )
+  const read = q.data
+  const recipe = read?.recipe
   const versions = recipe ? [...recipe.drafts.map((d) => ({ id: d.id, label: `${d.name}${d.based_on ? ` · ${refBasedOn(d)}` : ''}` })), ...recipe.published.map((p) => ({ id: p.id, label: `Version ${p.label}` }))] : []
+  const batch = read?.batch
+  const turns = batchId != null ? (batch?.turns.map((t) => t.number) ?? [turn]) : TURNS
+  const back = batchId != null ? `/batches/${batchId}` : `/recipes/${id}/versions/${vid}`
+  const crumbs =
+    batchId != null
+      ? [{ label: 'Home', to: '/' }, { label: 'Batches', to: '/batches' }, { label: batch?.label ?? 'Batch', to: back }, { label: `Turn ${turn}`, to: `/batches/${batchId}/turns/${turn}` }, { label: 'Brew Log' }]
+      : [{ label: 'Home', to: '/' }, { label: 'Recipes', to: '/recipes' }, { label: recipe?.name ?? 'Recipe', to: back }, { label: 'Brew Log' }]
 
   return (
     <>
       <style>{css}</style>
       <Box sx={{ displayPrint: 'none' }}>
-        <PageHeader breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Recipes', to: '/recipes' }, { label: recipe?.name ?? 'Recipe', to: `/recipes/${id}/versions/${vid}` }, { label: 'Brew Log' }]} title="Brew Log" />
+        <PageHeader breadcrumbs={crumbs} title={batchId != null ? `Brew Log · ${batch?.label ?? ''} turn ${turn}` : 'Brew Log'} />
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center', mb: 2 }} data-testid="brew-log-controls">
-          <TextField
-            select
-            size="small"
-            label="Version"
-            value={versions.some((v) => v.id === versionId) ? versionId : ''}
-            onChange={(e) => navigate(`/recipes/${id}/versions/${e.target.value}/brew-log?turn=${turn}`)}
-            sx={{ minWidth: 220 }}
-            slotProps={{ htmlInput: { 'data-testid': 'brew-log-version' } }}
-          >
-            {versions.map((v) => (
-              <MenuItem key={v.id} value={v.id}>
-                {v.label}
-              </MenuItem>
-            ))}
-          </TextField>
+          {batchId == null && (
+            <TextField
+              select
+              size="small"
+              label="Version"
+              value={versions.some((v) => v.id === versionId) ? versionId : ''}
+              onChange={(e) => navigate(`/recipes/${id}/versions/${e.target.value}/brew-log?turn=${turn}`)}
+              sx={{ minWidth: 220 }}
+              slotProps={{ htmlInput: { 'data-testid': 'brew-log-version' } }}
+            >
+              {versions.map((v) => (
+                <MenuItem key={v.id} value={v.id}>
+                  {v.label}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+          {batchId != null && read?.version && (
+            <Typography variant="body2" data-testid="brew-log-batch-recipe">
+              {read.version.own_recipe ? `Own recipe · from ${read.version.label}` : read.version.label}
+            </Typography>
+          )}
           <TextField
             select
             size="small"
             label="Turn"
-            value={turn}
-            onChange={(e) => setParams({ turn: String(e.target.value) }, { replace: true })}
+            value={turns.includes(turn) ? turn : ''}
+            onChange={(e) =>
+              batchId != null
+                ? navigate(`/batches/${batchId}/turns/${e.target.value}/brew-log`, { replace: true })
+                : setParams({ turn: String(e.target.value) }, { replace: true })
+            }
             sx={{ minWidth: 100 }}
             slotProps={{ htmlInput: { 'data-testid': 'brew-log-turn' } }}
           >
-            {TURNS.map((t) => (
+            {turns.map((t) => (
               <MenuItem key={t} value={t}>
                 Turn {t}
               </MenuItem>
             ))}
           </TextField>
-          <Button variant="contained" startIcon={<PrintIcon />} onClick={() => window.print()} disabled={!logQ.data} data-testid="brew-log-print">
+          <Button variant="contained" startIcon={<PrintIcon />} onClick={() => window.print()} disabled={!read?.data} data-testid="brew-log-print">
             Print
           </Button>
-          <Button component={RouterLink} to={`/recipes/${id}/versions/${vid}`} data-testid="brew-log-back">
-            Back to the recipe
+          <Button component={RouterLink} to={back} data-testid="brew-log-back">
+            {batchId != null ? 'Back to the batch' : 'Back to the recipe'}
           </Button>
         </Box>
+        {read && batchId != null && read.data && (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }} data-testid="brew-log-recorded-note">
+            {read.turn.recorded ? 'Filled in from what was recorded on this turn. Blank boxes weren’t recorded.' : 'This turn hasn’t started, so the sheet is blank.'}
+          </Typography>
+        )}
       </Box>
-      {(recipeQ.error || logQ.error) && <Alert severity="error">{parseApiError(recipeQ.error ?? logQ.error)}</Alert>}
-      {!logQ.data && !logQ.error && <CircularProgress />}
-      {logQ.data && <Sheet log={logQ.data} />}
+      {q.error && <Alert severity="error">{parseApiError(q.error)}</Alert>}
+      {!read && !q.error && <CircularProgress />}
+      {read?.data && <Sheet log={read.data} />}
     </>
   )
 }
@@ -304,8 +332,7 @@ function Sheet({ log }: { log: BrewLog }) {
   }, [run])
 
   const based = basedOnText(h.based_on, !!h.based_on_draft, h.based_on_published, { basedOn: h.based_on_recipe, published: h.based_on_published_recipe })
-  const title = h.draft ? `${h.version}${based ? ` · ${based}` : ''} · Turn ${h.turn}` : `Version ${h.version} · Turn ${h.turn}`
-  const against = (calc: string | null, target: string | null) => (calc == null ? '' : target ? `${calc} calc on ${target} brand target` : `${calc} calc, no brand target`)
+  const title = h.recipe_less ? `No recipe · Turn ${h.turn}` : h.draft ? `${h.version}${based ? ` · ${based}` : ''} · Turn ${h.turn}` : `Version ${h.version} · Turn ${h.turn}`
 
   const left: Block[] = [
     {
@@ -318,15 +345,22 @@ function Sheet({ log }: { log: BrewLog }) {
             </C>
             <C testId="brew-log-title">{title}</C>
           </tr>
-          {['Batch #', 'Date', 'Brewer'].map((label) => (
+          {/* D66 Stop 5: a batch turn's own Batch #, Date and Brewer; blank on a recipe's sheet. */}
+          {(
+            [
+              ['Batch #', h.batch_number, 'brew-log-batch-number'],
+              ['Date', h.date, 'brew-log-date'],
+              ['Brewer', h.brewer, 'brew-log-brewer'],
+            ] as const
+          ).map(([label, value, testId]) => (
             <tr key={label}>
               <C>{label}</C>
-              <C />
+              <C testId={testId}>{value ?? ''}</C>
             </tr>
           ))}
           <tr>
             <C>Batch yield &amp; Efficiency</C>
-            <C testId="brew-log-yield">{`${h.yield}  •  ${h.efficiency}`}</C>
+            <C testId="brew-log-yield">{yieldText(h)}</C>
           </tr>
           <tr>
             <C>Target OG &amp; Effective OG</C>
@@ -336,11 +370,11 @@ function Sheet({ log }: { log: BrewLog }) {
             <C>
               IBU<span className="sub">{h.ibu_equation}</span>
             </C>
-            <C testId="brew-log-ibu">{against(h.ibu, h.ibu_target)}</C>
+            <C testId="brew-log-ibu">{ibuText(h)}</C>
           </tr>
           <tr>
             <C>Color (SRM)</C>
-            <C testId="brew-log-srm">{against(h.srm, h.srm_target)}</C>
+            <C testId="brew-log-srm">{h.srm == null ? '' : h.srm_target ? `${h.srm} calc on ${h.srm_target} brand target` : `${h.srm} calc, no brand target`}</C>
           </tr>
         </Table>
       ),
@@ -385,10 +419,12 @@ function Sheet({ log }: { log: BrewLog }) {
       testId: 'brew-log-grist',
       rows: [
         ...log.grist.map((g, i) => (
-          <tr key={i}>
+          <tr key={i} data-testid={`brew-log-grist-${i}`}>
             <C>{g.malt}</C>
-            <C>{g.lot}</C>
-            <C className="num">{g.lb}</C>
+            <C testId={`brew-log-grist-${i}-lot`}>{lotText(g.lot, g.recorded)}</C>
+            <C className="num" testId={`brew-log-grist-${i}-lb`}>
+              {usedText(g.lb, g.recorded)}
+            </C>
             <C className="num">{g.extract}</C>
           </tr>
         )),
@@ -414,26 +450,63 @@ function Sheet({ log }: { log: BrewLog }) {
         <tr key={i}>
           <C>{a.item}</C>
           <C>{a.unit}</C>
-          <C className="num">{a.amount}</C>
+          <C className="num" testId={`brew-log-addition-${i}-amount`}>
+            {usedText(a.amount, a.recorded, 'amount')}
+          </C>
           <C>{a.when}</C>
         </tr>
       )),
     },
-    {
-      key: 'hops',
-      title: 'Hops',
-      head: ['Lot / AA', 'Hop', 'Lb', 'When'],
-      widths: ['38%', '36%', '10%', '16%'],
-      testId: 'brew-log-hops',
-      rows: log.hops.map((hop, i) => (
-        <tr key={i}>
-          <C>{hop.lot}</C>
-          <C>{hop.hop}</C>
-          <C className="num">{hop.lb}</C>
-          <C>{hop.when}</C>
-        </tr>
-      )),
-    },
+    // D66 Stop 5: a recorded turn adds each hop line's actual IBU and the total.
+    log.recorded
+      ? {
+          key: 'hops',
+          title: 'Hops',
+          head: ['Lot / AA', 'Hop', 'Lb', 'When', 'IBU'],
+          widths: ['32%', '30%', '13%', '15%', '10%'],
+          testId: 'brew-log-hops',
+          rows: [
+            ...log.hops.map((hop, i) => (
+              <tr key={i} data-testid={`brew-log-hop-${i}`}>
+                <C testId={`brew-log-hop-${i}-lot`}>{lotText(hop.lot, hop.recorded)}</C>
+                <C>{hop.hop}</C>
+                <C className="num" testId={`brew-log-hop-${i}-lb`}>
+                  {usedText(hop.lb, hop.recorded)}
+                </C>
+                <C>{hop.when}</C>
+                <C className="num" testId={`brew-log-hop-${i}-ibu`}>
+                  {hop.recorded?.ibu ?? ''}
+                </C>
+              </tr>
+            )),
+            <tr key="total">
+              <C>
+                <b>Total IBU</b>
+              </C>
+              <C />
+              <C />
+              <C />
+              <C className="num" testId="brew-log-hop-total">
+                <b>{hopTotal(log) ?? ''}</b>
+              </C>
+            </tr>,
+          ],
+        }
+      : {
+          key: 'hops',
+          title: 'Hops',
+          head: ['Lot / AA', 'Hop', 'Lb', 'When'],
+          widths: ['38%', '36%', '10%', '16%'],
+          testId: 'brew-log-hops',
+          rows: log.hops.map((hop, i) => (
+            <tr key={i}>
+              <C>{hop.lot}</C>
+              <C>{hop.hop}</C>
+              <C className="num">{hop.lb}</C>
+              <C>{hop.when}</C>
+            </tr>
+          )),
+        },
     {
       key: 'notes',
       className: 'notes',
@@ -441,7 +514,7 @@ function Sheet({ log }: { log: BrewLog }) {
         <>
           <h3>Notes</h3>
           <div data-fit-notes="" data-testid="brew-log-notes">
-            {h.notes}
+            {notesText(log)}
           </div>
         </>
       ),
@@ -456,12 +529,13 @@ function Sheet({ log }: { log: BrewLog }) {
       widths: ['12%', '22%', '22%', '22%', '22%'],
       testId: 'brew-log-kettle-fill',
       rows: log.kettle_fill.map((b) => (
-        <tr key={b}>
+        <tr key={b} data-testid={`brew-log-fill-${b}`}>
           <C>{b}</C>
-          <C />
-          <C />
-          <C />
-          <C />
+          {fillValues(log, b).map((v, i) => (
+            <C key={i} className="num">
+              {v}
+            </C>
+          ))}
         </tr>
       )),
     },
@@ -469,13 +543,26 @@ function Sheet({ log }: { log: BrewLog }) {
       key: 'steps',
       className: 'steps',
       testId: 'brew-log-steps',
-      rows: log.steps.map((s, i) => (
-        <tr key={i} className={s.kind} data-testid={`brew-log-step-${i}`} data-kind={s.kind} data-split={s.split ? 'true' : 'false'}>
-          <C testId={`brew-log-step-${i}-label`}>{s.label}</C>
-          <C className={s.split ? 'split' : undefined} />
-          <C testId={`brew-log-step-${i}-target`}>{s.target}</C>
-        </tr>
-      )),
+      rows: log.steps.map((s, i) => {
+        const [a, b] = stepValues(s)
+        return (
+          <tr key={i} className={s.kind} data-testid={`brew-log-step-${i}`} data-kind={s.kind} data-split={s.split ? 'true' : 'false'}>
+            <C testId={`brew-log-step-${i}-label`}>{s.label}</C>
+            <C className={s.split ? 'split' : undefined} testId={`brew-log-step-${i}-value`}>
+              {/* D66 Stop 5: a batch turn's recorded time or reading; a split box's two halves. */}
+              {s.split ? (
+                <span className="halves">
+                  <span>{a}</span>
+                  <span>{b}</span>
+                </span>
+              ) : (
+                a
+              )}
+            </C>
+            <C testId={`brew-log-step-${i}-target`}>{s.target}</C>
+          </tr>
+        )
+      }),
     },
   ]
 

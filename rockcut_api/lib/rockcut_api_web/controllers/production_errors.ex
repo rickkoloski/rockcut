@@ -96,7 +96,9 @@ defmodule RockcutApiWeb.ProductionErrors do
     retest_done: "Mark the retest not done first.",
     # D64 §5: the Yeast harvest step.
     yeast_required: "Choose Harvest yeast or Yeast dumped.",
-    yeast_outcome_invalid: "Choose Harvest yeast or Yeast dumped."
+    yeast_outcome_invalid: "Choose Harvest yeast or Yeast dumped.",
+    # D66 decision 14 (§6.1): a Brew day with no turn started.
+    needs_no_record_approval: "No brew record for this batch. Check off anyway?"
   }
 
   @doc "The sentence of a refusal code."
@@ -138,15 +140,53 @@ defmodule RockcutApiWeb.ProductionErrors do
     })
   end
 
-  # D64 Stop 4: a batch that yeast was pitched into or harvested from isn't deleted.
-  def handle({:error, {:batch_has_yeast, _} = reason}, conn) do
+  # D66 §7.2 (decision 24): Add yeast asks before recording into a dirty
+  # brink, or before dumping the yeast in it for the new record ("dumped and
+  # replaced"); the answer carries `record_id` and `record_lock_version`.
+  def handle({:error, {:add_yeast_question, kind, brink, record}}, conn) do
+    message =
+      case kind do
+        :dirty ->
+          "#{brink.name} is marked as dirty. Add the yeast anyway?"
+
+        :replace ->
+          "#{brink.name} has yeast in it with nothing recorded after this date. " <>
+            "Was it dumped and replaced with this yeast?"
+      end
+
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      error: "add_yeast_question",
+      code: "add_yeast_question",
+      question: Atom.to_string(kind),
+      brink_id: brink.id,
+      brink: brink.name,
+      record_id: record && record.id,
+      record_lock_version: record && record.lock_version,
+      message: message
+    })
+  end
+
+  # D66 §4.1: a recipe change on a batch with its own copy asks first; the
+  # batch dialog resends with `replace_copy: true`.
+  def handle({:error, :replace_own_recipe}, conn) do
     conn
     |> put_status(:unprocessable_entity)
     |> json(%{
-      error: "batch_has_yeast",
-      message: RockcutApi.Production.Batches.yeast_message(reason)
+      error: "replace_own_recipe",
+      code: "replace_own_recipe",
+      message: Production.Batches.replace_own_recipe_sentence()
     })
   end
+
+  # D64 Stop 4: a batch that yeast was pitched into or harvested from isn't deleted.
+  def handle({:error, {:batch_yeast_source, _, _, _} = reason}, conn),
+    do: handle_yeast_block(reason, conn)
+
+  def handle({:error, {kind, _} = reason}, conn)
+      when kind in [:batch_has_yeast, :batch_has_checks, :batch_has_stock],
+      do: handle_yeast_block(reason, conn)
 
   # D64 §5.4 (decision 12): un-check and Undo of a harvest something followed.
   def handle({:error, {:yeast_locked, brink}}, conn) do
@@ -383,4 +423,14 @@ defmodule RockcutApiWeb.ProductionErrors do
 
   defp bbl(nil), do: "0"
   defp bbl(%Decimal{} = d), do: d |> Decimal.normalize() |> Decimal.to_string(:normal)
+
+  # D64 Stop 4, D66 (LEAD 2): the batch delete's yeast refusal, one sentence.
+  defp handle_yeast_block(reason, conn) do
+    conn
+    |> put_status(:unprocessable_entity)
+    |> json(%{
+      error: "batch_has_yeast",
+      message: RockcutApi.Production.Batches.yeast_message(reason)
+    })
+  end
 end

@@ -56,10 +56,7 @@ defmodule RockcutApiWeb.ProductionTestResultsControllerTest do
       ctx.p["brewer1"],
       :post,
       "/api/production/steps/#{named(batch, "Brew day").id}/complete",
-      %{
-        done_on: iso(-12),
-        batch_number: "40"
-      }
+      %{"no_brew_record" => true, done_on: iso(-12), batch_number: "40"}
     )
     |> json_response(200)
 

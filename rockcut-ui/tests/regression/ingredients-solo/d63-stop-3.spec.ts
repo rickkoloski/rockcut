@@ -1,7 +1,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test'
 import { authFile, personas, type PersonaKey } from '../../config/test-env'
 import { retireCoded, staffWithCode, type Coded } from '../production/device'
-import { apiAs, expectNoSidewaysScroll, expectPhoneDialogClosed, setQuantityDisplay } from './helpers'
+import { apiAs, expectNoSidewaysScroll, expectPhoneDialogClosed, setQuantityDisplay } from '../ingredients/helpers'
 
 // D63 Stop 3 (spec §6, §9, §12 "Settings"): Brewery → Settings, and the [SEED]
 // hop. There is one settings row, shared: this project runs one at a time, and

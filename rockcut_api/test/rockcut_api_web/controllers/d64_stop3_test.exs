@@ -84,6 +84,7 @@ defmodule RockcutApiWeb.D64Stop3Test do
     brew = named(batch, "Brew day")
 
     call(c.brewer, :post, "/api/production/steps/#{brew.id}/complete", %{
+      "no_brew_record" => true,
       done_on: iso(-8),
       batch_number: number
     })
@@ -109,7 +110,9 @@ defmodule RockcutApiWeb.D64Stop3Test do
         user || c.brewer,
         :post,
         "/api/production/steps/#{step.id}/complete",
-        %{done_on: iso(0)} |> Map.merge(asked(c, params)) |> Map.merge(params)
+        %{"no_brew_record" => true, done_on: iso(0)}
+        |> Map.merge(asked(c, params))
+        |> Map.merge(params)
       )
 
   # What a has-yeast answer carries (lead decisions 7, gap 19): the brink's record now.
@@ -442,10 +445,15 @@ defmodule RockcutApiWeb.D64Stop3Test do
       task = linked_task(harvest)
 
       assert {422, %{"error" => "yeast_required"}} =
-               req(c.brewer, :post, "/api/boards/brewery/tasks/#{task.id}/complete", %{})
+               req(c.brewer, :post, "/api/boards/brewery/tasks/#{task.id}/complete", %{
+                 "no_brew_record" => true
+               })
 
       {200, %{"data" => %{"preview" => %{"needs_yeast" => true}}}} =
-        req(c.brewer, :post, "/api/boards/brewery/tasks/#{task.id}/complete", %{preview: true})
+        req(c.brewer, :post, "/api/boards/brewery/tasks/#{task.id}/complete", %{
+          "no_brew_record" => true,
+          preview: true
+        })
 
       {200, %{"undo_token" => _}} =
         req(c.brewer, :post, "/api/boards/brewery/tasks/#{task.id}/complete", harvest_params(c))
@@ -558,6 +566,7 @@ defmodule RockcutApiWeb.D64Stop3Test do
 
       {200, %{"data" => %{"preview" => %{"yeast" => %{"brinks" => [_ | _]}}}}} =
         dev(c, :post, "/api/production/steps/#{harvest.id}/complete", %{
+          "no_brew_record" => true,
           preview: true,
           staff_code: "2222"
         })

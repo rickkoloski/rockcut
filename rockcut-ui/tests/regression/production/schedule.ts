@@ -239,9 +239,17 @@ export class Made {
     return b
   }
 
-  /** Check a step off through the API on its own day (a first Brew day takes `number`). */
+  /**
+   * Check a step off through the API on its own day (a first Brew day takes
+   * `number`). D66 Stop 2: a batch with a recipe and no turn brewed is
+   * approved as "No brew record" (the flag is ignored where it isn't asked).
+   */
   async checkOff(step: SStep, number?: string) {
-    return ok(await (await apiAs('brewer1')).post(`${P}/steps/${step.id}/complete`, { data: { done_on: step.due_on, batch_number: number, answer: 'move_only' } }))
+    return ok(
+      await (await apiAs('brewer1')).post(`${P}/steps/${step.id}/complete`, {
+        data: { done_on: step.due_on, batch_number: number, answer: 'move_only', no_brew_record: true },
+      }),
+    )
   }
 
   /**
@@ -359,10 +367,15 @@ export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?:
     .poll(async () => {
       const box = (await el.boundingBox())!
       ;[x, y] = [box.x + (at?.x ?? box.width / 2), box.y + box.height / 2]
-      return el.evaluate((e, [px, py]) => {
+      const under = await el.evaluate((e, [px, py]) => {
         const top = document.elementFromPoint(px, py)
-        return !!top && (top === e || e.contains(top))
+        if (top && (top === e || e.contains(top))) return 'el'
+        return top?.closest('[data-testid="gantt-snack"]') ? 'snack' : 'other'
       }, [x, y])
+      // D66: the snackbar sits over the grid's bottom rows; when the Unassigned lane fills
+      // the grid (kept batches pile up there until a reseed), the last one is under it.
+      if (under === 'snack') await page.keyboard.press('Escape')
+      return under === 'el'
     })
     .toBe(true)
   await page.mouse.move(x, y)

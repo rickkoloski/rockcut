@@ -74,7 +74,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
         "/api/recipes",
         "/api/recipes/#{c.a.recipe.id}",
         "/api/recipe_versions/#{c.a.published.id}",
-        "/api/recipe_versions/#{c.a.published.id}/brew_log",
+        "/api/brew_log?version_id=#{c.a.published.id}",
         "/api/brand_categories"
       ]
 
@@ -577,6 +577,44 @@ defmodule RockcutApiWeb.RecipesApiTest do
       assert v["calc"]["bittering"]["line_id"] == second["id"]
     end
 
+    test "D66 Stop 0 (6507): the bittering hop's Use to Whirlpool clears the mark in the same write",
+         c do
+      id = c.b.published.id
+      {201, %{"data" => draft}} = req(c.p["brewer1"], :post, "/api/recipe_versions/#{id}/drafts")
+      id = draft["id"]
+      path = "/api/recipe_versions/#{id}/lines"
+      magnum = Repo.get_by!(Line, version_id: id, section: "hop_brew_day", use: "boil")
+      assert magnum.bittering
+
+      # The Use change alone: accepted, the new Use stored, the mark gone.
+      assert {200, %{"data" => v}} =
+               write(c.p["brewer1"], :patch, "#{path}/#{magnum.id}", id, %{"use" => "whirlpool"})
+
+      line = Enum.find(v["lines"], &(&1["id"] == magnum.id))
+      assert line["use"] == "whirlpool"
+      refute line["bittering"]
+      assert v["calc"]["bittering"] == nil
+      stored = Repo.get!(Line, magnum.id)
+      assert {stored.use, stored.bittering} == {"whirlpool", false}
+
+      # Back to Boil keeps it unmarked (nothing ticks it by itself) ...
+      assert {200, _} =
+               write(c.p["brewer1"], :patch, "#{path}/#{magnum.id}", id, %{"use" => "boil"})
+
+      refute Repo.get!(Line, magnum.id).bittering
+
+      # ... and a Hop stand Use with the mark asked for is still refused.
+      write(c.p["brewer1"], :patch, "#{path}/#{magnum.id}", id, %{"bittering" => true})
+
+      assert {422, %{"errors" => %{"bittering" => [_]}}} =
+               write(c.p["brewer1"], :patch, "#{path}/#{magnum.id}", id, %{
+                 "use" => "hop_stand",
+                 "bittering" => true
+               })
+
+      assert {"boil", true} == then(Repo.get!(Line, magnum.id), &{&1.use, &1.bittering})
+    end
+
     test "defaults: whirlpool and hop stand minutes from the version, brand, settings; auto process aids",
          c do
       id = a_draft(c)
@@ -877,7 +915,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
   describe "brew log (§7)" do
     test "B: header, three-step mash, hop stand then whirlpool, targets in order", c do
       {200, %{"data" => log}} =
-        req(c.p["brewer1"], :get, "/api/recipe_versions/#{c.b.published.id}/brew_log", %{turn: 2})
+        req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{c.b.published.id}", %{turn: 2})
 
       h = log["header"]
       assert h["recipe"] == "[TEST] Sample Bramble IPA"
@@ -986,7 +1024,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
           "temp_f" => "168"
         })
 
-      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/recipe_versions/#{id}/brew_log")
+      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{id}")
       target = fn label -> Enum.find(log["steps"], &(&1["label"] == label))["target"] end
       assert target.("Max temp") == "168 °F"
       assert target.("Mash temp") == "162 °F"
@@ -994,7 +1032,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
 
       # Without a temperature on the lauter step, Max temp is blank (B as published).
       {200, %{"data" => log}} =
-        req(c.p["brewer1"], :get, "/api/recipe_versions/#{c.b.published.id}/brew_log")
+        req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{c.b.published.id}")
 
       assert Enum.find(log["steps"], &(&1["label"] == "Max temp"))["target"] == nil
     end
@@ -1021,7 +1059,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
       {200, _} =
         write(c.p["brewer1"], :patch, "/api/recipe_versions/#{id}", id, %{"whirlpool_min" => "30"})
 
-      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/recipe_versions/#{id}/brew_log")
+      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{id}")
       assert {target.(log, "Whirlpool"), target.(log, "Whirl rest")} == {"10 min", "30 min"}
 
       # B (a hop stand): the cooling minutes, the hop stand's whirl, then its rest (25).
@@ -1034,7 +1072,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
         })
 
       {200, %{"data" => log}} =
-        req(c.p["brewer1"], :get, "/api/recipe_versions/#{b["id"]}/brew_log")
+        req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{b["id"]}")
 
       assert {target.(log, "Hop stand"), target.(log, "Whirlpool"), target.(log, "Whirl rest")} ==
                {"12 min", "5 min", "25 min"}
@@ -1056,7 +1094,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
           })
       end
 
-      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/recipe_versions/#{id}/brew_log")
+      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{id}")
       whens = for h <- log["hops"], h["hop"] =~ "Citra", do: h["when"]
       assert whens == [nil, "0 min"]
     end
@@ -1073,7 +1111,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
           "minutes" => "5"
         })
 
-      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/recipe_versions/#{id}/brew_log")
+      {200, %{"data" => log}} = req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{id}")
       citra = Enum.find(log["steps"], &(&1["label"] =~ "Citra"))
       assert citra["target"] == nil
       refute Enum.any?(log["steps"], &(&1["target"] in ["lb", " lb"]))
@@ -1086,14 +1124,14 @@ defmodule RockcutApiWeb.RecipesApiTest do
         })
 
       {200, %{"data" => log}} =
-        req(c.p["brewer1"], :get, "/api/recipe_versions/#{a_draft(c)}/brew_log")
+        req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{a_draft(c)}")
 
       assert log["header"]["notes"] == "Watch the lauter."
     end
 
     test "a draft prints its name and base; turn outside 1–3 is 422", c do
       {200, %{"data" => log}} =
-        req(c.p["brewer1"], :get, "/api/recipe_versions/#{a_draft(c)}/brew_log")
+        req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{a_draft(c)}")
 
       assert %{"version" => "Draft 1", "draft" => true, "based_on" => "1.0", "turn" => 1} =
                log["header"]
@@ -1103,12 +1141,12 @@ defmodule RockcutApiWeb.RecipesApiTest do
 
       for t <- ["0", "4", "x"] do
         assert {422, %{"errors" => %{"turn" => ["must be 1, 2 or 3"]}}} =
-                 req(c.p["brewer1"], :get, "/api/recipe_versions/#{a_draft(c)}/brew_log", %{
+                 req(c.p["brewer1"], :get, "/api/brew_log?version_id=#{a_draft(c)}", %{
                    turn: t
                  })
       end
 
-      assert {404, _} = req(c.p["brewer1"], :get, "/api/recipe_versions/999999/brew_log")
+      assert {404, _} = req(c.p["brewer1"], :get, "/api/brew_log?version_id=999999")
     end
   end
 

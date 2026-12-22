@@ -237,6 +237,8 @@ test('P96–P98: Edit says where it comes from; notes and assignee go to the ste
 })
 
 test('P99, P100: Delete takes it off the task list (the step stays; Undo brings it back); the step dialog puts it back', async ({ page }) => {
+  // D66 DEV gate: two features in one test ran ~30 s on DEV and hit the limit at the last poll.
+  test.slow()
   const { batch } = await ale('Crusher', 2)
   const fdh = stepOf(batch, 'FDH')
   const c = (await linked(fdh.id))!

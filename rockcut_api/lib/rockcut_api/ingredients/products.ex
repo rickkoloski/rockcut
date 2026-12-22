@@ -85,7 +85,8 @@ defmodule RockcutApi.Ingredients.Products do
   def create(attrs) do
     key = Catalog.ingredient_key(blank(attrs["ingredient_id"]))
 
-    with :ok <- manufacturer(attrs),
+    with :ok <- ingredient_exists(attrs["ingredient_id"]),
+         :ok <- manufacturer(attrs),
          {:ok, attrs} <- category_rules(attrs, key, nil),
          :ok <- name_rules(attrs, key),
          {:ok, features} <-
@@ -117,7 +118,8 @@ defmodule RockcutApi.Ingredients.Products do
     ingredient_id = attrs["ingredient_id"] || product.ingredient_id
     key = Catalog.ingredient_key(blank(ingredient_id))
 
-    with :ok <- manufacturer(attrs),
+    with :ok <- ingredient_exists(attrs["ingredient_id"]),
+         :ok <- manufacturer(attrs),
          {:ok, attrs} <-
            category_rules(Map.put_new(attrs, "form", product.form), key, product),
          :ok <- name_rules(Map.put_new(attrs, "name", product.name), key),
@@ -522,6 +524,25 @@ defmodule RockcutApi.Ingredients.Products do
     case Repo.get(Ingredient, ingredient_id) do
       nil -> nil
       ingredient -> Repo.get(IngredientCategory, ingredient.category_id)
+    end
+  end
+
+  # D66 Stop 0 (6303): an ingredient id that names no ingredient is said so
+  # first (as `validate_parents` says it), not as the category's rules for a
+  # category it hasn't got ("form isn't set on this category's products").
+  defp ingredient_exists(id) do
+    case RockcutApi.Ids.parse(blank(id)) do
+      nil ->
+        :ok
+
+      id ->
+        # D66 local QA gap 18 (6303): a sentence, not "ingredient_id: does not exist".
+        if Repo.get(Ingredient, id),
+          do: :ok,
+          else:
+            {:error,
+             {:invalid,
+              %{base: ["That ingredient doesn't exist any more. Pick the ingredient again."]}}}
     end
   end
 
