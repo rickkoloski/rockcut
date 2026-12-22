@@ -369,13 +369,14 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             // A part's number is its parent's plus ".2" (QA minor 8).
             <Typography variant="body2" data-testid="batch-dialog-pnumber">
               {/* A part stays planned until its Split is done; its label has the parent's number once that's brewed (DEV QA N2). */}
-              {partNumber} · {partNumber?.startsWith('#') ? 'the parent’s number' : 'the real number is set when the parent’s brew day is checked off'}
+              {/* D72: D66 numbers a batch when its turn 1 starts, not at check-off. */}
+              {partNumber} · {partNumber?.startsWith('#') ? 'the parent’s number' : 'it gets the parent’s number when the parent’s turn 1 starts'}
             </Typography>
           ) : planned ? (
             <Typography variant="body2" data-testid="batch-dialog-pnumber">
               {batch.pencilled
                 ? `${batch.p_number} · pencilled in: it gets a P-number when it’s scheduled`
-                : `${batch.p_number} · the real number is set when brew day is checked off`}
+                : `${batch.p_number} · the real number is set when turn 1 starts`}
             </Typography>
           ) : (
             <Box sx={{ display: 'flex', gap: 1 }}>

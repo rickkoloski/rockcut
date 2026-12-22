@@ -99,7 +99,7 @@ test('M2, minors 6 and 8: a split parent can’t be deleted or resized; a part s
   expect(Math.hypot(box.x + x - cx, box.y + box.height / 2 - cy)).toBeGreaterThan(6)
   await bar.click({ position: { x, y: box.height / 2 } })
   // The parent's P-number, any one: another worker's batch may renumber it (D70 §3.6).
-  await expect(page.getByTestId('batch-dialog-pnumber')).toHaveText(/^P\d+\.2 · the real number is set when the parent’s brew day is checked off$/)
+  await expect(page.getByTestId('batch-dialog-pnumber')).toHaveText(/^P\d+\.2 · it gets the parent’s number when the parent’s turn 1 starts$/) // D72 wording
   await expect(page.getByTestId('batch-delete')).toHaveCount(0)
   await page.getByTestId('batch-dialog-close').click()
 
