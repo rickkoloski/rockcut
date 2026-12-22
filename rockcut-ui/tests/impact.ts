@@ -559,8 +559,9 @@ export const ENTRIES: Entry[] = [
     when: {
       paths: [
         `${UI}/pages/batches/turn/**`,
-        // Shared building blocks (D69 reuses them); src/hooks and src/components are SHARED too.
-        `${UI}/hooks/{useLayout,useLiveRefresh,useSessionState}.ts`,
+        // Shared building blocks (D69 reuses them). useLayout isn't here: the app shell's
+        // WidthReadout imports it, so it is SHARED (a full run).
+        `${UI}/hooks/{useLiveRefresh,useSessionState}.ts`,
         `${UI}/components/Stage.tsx`,
         `${UI}/components/stageChip.ts`,
       ],
@@ -581,8 +582,8 @@ export const ENTRIES: Entry[] = [
     why: '"also here" on the turn screen: the turn GET records each reader for 60 s',
     source: 'D72',
   },
-
-
+  {
+    id: 'brew-entry-points',
     kind: 'coupling',
     when: {
       paths: [
