@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs, tempTag } from './helpers'
-import { addDays, batchOf, stepOf, today, templateId } from './schedule'
+import { addDays, batchOf, Made, openGantt, stepOf, today, templateId } from './schedule'
 import { NeedRecipes } from './need'
 import { Yeast } from './yeast'
 import { retireCoded, staffWithCode, type Coded } from './device'
@@ -34,6 +34,7 @@ const ALE = '[SEED] Standard ale'
 const recipes = new NeedRecipes()
 const yeast = new Yeast({ lean: true })
 const batches: number[] = []
+const made = new Made()
 
 interface Pitch {
   id: number
@@ -96,6 +97,7 @@ test.afterEach(async () => {
   }
   await recipes.cleanup()
   await cleanupIngredients()
+  await made.cleanup()
 })
 
 /** A [TEST-TEMP] strain of its own lab: Dry, or Liquid with a 7 bbl pitch size and, with `pitchables`, a lot of that many. */
@@ -126,7 +128,7 @@ async function strain(label: string, opts: { liquid?: boolean; pitchables?: numb
 }
 
 /** A recipe with the strain (and its own grain), a batch on it today in `turns` turns. */
-async function batchWith(label: string, productId: number, turns = 1) {
+async function batchWith(label: string, productId: number, turns = 1, tankIds: number[] = []) {
   const grain = await makeProduct(`${label} malt`)
   await makeLot(grain, 12, 30)
   const brand = await recipes.brand(label)
@@ -135,7 +137,7 @@ async function batchWith(label: string, productId: number, turns = 1) {
     { section: 'yeast', product_id: productId },
   ])
   const res = await (await apiAs('brewer1')).post(`${P}/batches`, {
-    data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: today(), volume_bbl: 14, tank_ids: [], recipe_version_id: r.v10, turns },
+    data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: today(), volume_bbl: 14, tank_ids: tankIds, recipe_version_id: r.v10, turns },
   })
   expect(res.status(), await res.text()).toBe(201)
   const id = ((await res.json()).data.batches[0] as { id: number }).id
@@ -225,6 +227,35 @@ test.describe('desktop (brewer1)', () => {
     const row = page.getByTestId('brew-log-steps').locator('tr', { hasText: /^Pitch / })
     await expect(row).toContainText(w)
     await expect(page.getByTestId('brew-log-sheet')).toHaveAttribute('data-fits', 'true')
+  })
+
+  test('the Gantt batch dialog: nothing moves when the planned source loads (Stop 5, lead decision 4)', async ({ page }) => {
+    const { product } = await strain('D72 Still')
+    const b = await yeast.brink('YB-still')
+    await fill(b.id, product.id, '60', '1410')
+    const tank = await made.tank('FV')
+    const { id } = await batchWith('D72 Still', product.id, 1, [tank.id])
+    await plan(id, `brink:${b.id}`)
+    const fdh = stepOf(await batchOf(id), 'FDH')
+
+    // The sources answer late, so the first read is taken while the field is loading.
+    let release: () => void = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    await page.route(`**${P}/batches/${id}/pitch_sources*`, async (route) => {
+      await held
+      await route.continue()
+    })
+    await openGantt(page)
+    await page.getByTestId(`gantt-bar-${id}-0`).click()
+    await expect(page.getByTestId('batch-dialog-planned-loading')).toBeVisible()
+    const date = page.getByTestId(`batch-step-date-${fdh.id}`)
+    const before = (await date.boundingBox())!
+    release()
+    await expect(page.getByTestId('batch-dialog-planned-source')).toContainText('YB-still')
+    await expect(page.getByTestId('batch-dialog-planned-detail')).toContainText('1,410 M/mL')
+    const after = (await date.boundingBox())!
+    expect(after.y).toBe(before.y)
+    await shot(page, 'gantt-batch-dialog-loaded')
   })
 
   test('a brink with no count: Count needed; none: Selection needed', async ({ page }) => {

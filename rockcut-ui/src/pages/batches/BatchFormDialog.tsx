@@ -375,10 +375,15 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
         </FormControl>
       </Box>
 
-      {batch && batch.split_parent_id == null && sourcesQ.data && (
+      {/* Stop 5 (lead decision 4): the heading and one line show while the sources load, so nothing moves. */}
+      {batch && batch.split_parent_id == null && (
         <Box data-testid="batch-form-planned-source">
           <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Planned pitch source</Typography>
-          {plannedKey === undefined ? (
+          {!sourcesQ.data ? (
+            <Typography variant="body2" color="text.secondary" data-testid="batch-form-planned-loading">
+              …
+            </Typography>
+          ) : plannedKey === undefined ? (
             <PlannedSourceLine planned={sourcesQ.data.planned} onChange={() => setPickingSource(true)} testId="batch-form-planned" />
           ) : (
             <PlannedSourceLine
@@ -387,7 +392,7 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
               testId="batch-form-planned"
             />
           )}
-          {pickingSource && (
+          {pickingSource && sourcesQ.data && (
             <PlannedSourcePicker
               batchId={batch.id}
               current={plannedKey ?? sourcesQ.data.planned.key}

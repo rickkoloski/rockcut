@@ -294,17 +294,26 @@ function PlannedSourceField({ batch, run, save }: { batch: SchedBatch; run: (cal
       <Typography variant="caption" color="text.secondary" component="div">
         Planned pitch source
       </Typography>
+      {/* Stop 5 (lead decision 4): the field is two lines tall while loading and once loaded (the
+          detail stays on one line, the whole of it in a tooltip), so nothing under it moves. */}
       {q.data ? (
         <>
           <PlannedSourceLine planned={q.data.planned} onChange={isDevice ? null : () => setPicking(true)} testId="batch-dialog-planned-source" />
-          <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }} data-testid="batch-dialog-planned-detail">
-            {q.data.planned.detail}
-          </Typography>
+          <Tooltip title={q.data.planned.detail || ''} enterTouchDelay={0} placement="bottom-start">
+            <Typography variant="caption" color="text.secondary" component="div" noWrap data-testid="batch-dialog-planned-detail">
+              {q.data.planned.detail || '\u00a0'}
+            </Typography>
+          </Tooltip>
         </>
       ) : (
-        <Typography variant="body2" color="text.secondary">
-          …
-        </Typography>
+        <Box data-testid="batch-dialog-planned-loading" aria-busy="true">
+          <Typography variant="body2" color="text.secondary">
+            …
+          </Typography>
+          <Typography variant="caption" component="div">
+            {'\u00a0'}
+          </Typography>
+        </Box>
       )}
       {picking && (
         <PlannedSourcePicker
