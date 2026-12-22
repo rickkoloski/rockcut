@@ -131,6 +131,7 @@ non-deterministic test.
 | 2026-12-22 15:24 | local | `2069cae3` | 4 | `production`: `d72-finished`, twice, on the fresh seed (the lead reseeded: `mix rockcut.synthetic.setup`) | 4 + 4 | 0 | 0 | 0 | 0.3 + 0.3 | 0 | 0 | |
 | 2026-12-22 15:25 | local | `2069cae3` | 4 | `production` (`--no-deps`): every `d66-*` and `d72-*` spec, `d47-qa-fixes`, `steps`, `batches`, `d49-undo-retry`, `d50-brewhouse-device`, `pre-brew`, run 1, fresh seed | 148 | 0 | 0 | 0 | 7.4 | 0 | 0 | Stop 5 gate run after the reseed. |
 | 2026-12-22 15:32 | local | `2069cae3` | 4 | the same, run 2, fresh seed | 148 | 0 | 0 | 0 | 7.8 | 0 | 0 | Stop 5 gate run after the reseed. |
+| 2026-12-22 15:41 | local (lead) | `501a8bff` (fresh seed) | 4 | all stages | 1,324 | 0 | 0 | 0 (3 skipped) | 57.1 | 0 | 0 | Stop 5 full run. Results `rockcut-ui/e2e-results/20261222-154152/`. `d47-qa-fixes:32` (M1) passes: lead decision 4 holds. Local gate ready. |
 
 ---
 
