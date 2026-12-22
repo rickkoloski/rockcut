@@ -198,7 +198,8 @@ is a Work Effort of the batch with its readings as **Work Effort** fixed-asset m
   "This turn / All remaining turns".
 - **Make a draft recipe from this batch** (batch page menu): the brewer picks a turn (default: the last
   finished); a new draft on **that turn's** recipe with its **used** lines (planned where not checked),
-  scaled to the recipe's target yield; it opens in the editor.
+  **not scaled** (Matt, 2026-12-21, DEV QA gap 5): the amounts as used, the recipe's yield and settings
+  unchanged, auto process aids still auto; it opens in the editor.
 
 ### 4.3 Planned need (D67)
 - Each **turn** counts its own recipe's lines (its copy when it has one), in D67's order and rules; the
@@ -557,8 +558,8 @@ and isn't counted (D50).
 - **L12** Every reading is optional; Finish turn lists missing OG and knockout volume but doesn't block.
 - **L13** The batch's blended OG is by extract and knockout volume of its finished turns; fermentation
   changes are D69's.
-- **L14** Make a draft recipe uses one turn's used lines (default the last finished), scaled to the recipe's
-  yield.
+- **L14** Make a draft recipe uses one turn's used lines (default the last finished) as used, not scaled
+  (Matt, 2026-12-21); auto process aids stay auto.
 - **L15** Starting turn 1 takes the next batch number the Gantt would give at check-off today, and the
   brew-day step's check-off no longer assigns one when a turn has.
 - **L16** (Matt, 2026-12-15: each turn picks its own recipe or version.) A turn's recipe can change until

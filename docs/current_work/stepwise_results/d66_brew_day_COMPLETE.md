@@ -2,11 +2,11 @@
 
 **Spec:** `docs/current_work/specs/d66_brew_day_spec.md`
 **Plan:** `docs/current_work/planning/d66_brew_day_plan.md`
-**Completed:** in progress (Stops 0–5 done 2026-12-16; Stop 6: the docs, the local gate run, then the entry points added at the gate)
+**Completed:** 2026-12-21 (DEV gate; Stops 0–5 done 2026-12-16, Stop 6 and the local QA fixes 2026-12-17). DEV QA gaps carried to D72 (Matt). Ships with D67, D68, D72 and D69.
 
-**Commit → ready:** _(lead, at the gate: the SHA the local gate passed on → the SHA ready for DEV, with the run folder)_
+**Commit → ready:** gate build `8108706e` (DEV Playwright run 2, 2026-12-21 00:02) → `26cafe21` (spec-only race fixes, 44/44 on DEV) → merge approved by Matt 2026-12-21 after the DEV QA, with its 10 gaps carried to D72.
 
-**Fallback point:** tag `pre-d66-2026-12-15` → `e6c6afe` (`develop` before D66). DEV snapshot: taken at the DEV gate (later).
+**Fallback point:** tag `pre-d66-2026-12-15` → `e6c6afe` (`develop` before D66). DEV snapshots: `vs_jbYByyMYe0JSlnJVXo9n` (12-17, before the first D66 deploy), `vs_K3PpVV1PY5DSzDMOgekD` (12-20, before `8108706`).
 
 ---
 
@@ -1055,3 +1055,44 @@ The GAPs in `rockcut-ui/tests/COVERAGE.md` "D66: Brew day" come first.
 
 Every screen above is reachable by tapping since Stop 6 (the device reaches the batch page from Batches,
 the turn screen's batch number and the Gantt batch dialog).
+
+## DEV gate (2026-12-20 – 12-21)
+
+- **Playwright** (`E2E_TARGET=dev pnpm e2e --workers=2`, API shared-cpu-2x / 2 GB, reseeded):
+  - Run 1 on `0215ea5` (2026-12-20 21:13): 1,280 passed, 2 failed, 2 flaky, 2 skipped, 73.9 min. Failed: both
+    `d66-lazy-chunk` tests (the spec routed the dev-server path; built chunks are `/assets/…-<hash>.js`), fixed
+    and 2/2 on DEV. Flaky: O13 (known) and `hops-edges:128` E2, a real race: after a 409 `OrderDialog` and
+    `ContractDialog` reopened on the cached order; they now await the refetch (`8108706`).
+  - Run 2 on `8108706` (2026-12-21 00:02): 1,280 passed, 2 failed, 2 flaky, 2 skipped, 74.2 min. E2 and the
+    lazy-chunk tests pass. Three test races fixed in `26cafe2` (spec-only): `task-board-linked:239` P99/P100
+    (`test.slow()`), `d63-stop-2:394` (wait for the setting's PUT before the reload), `followups-4650:251`
+    item 10 (another worker's tank). The three files: 44/44 on DEV and locally. **Matt counted the DEV
+    Playwright gate as done** (2026-12-21 ~01:50).
+- **DEV QA** (independent agent `devqa66`, brief `~/src/rockcut-d66-devqa/BRIEF.md`, report
+  `stepwise_results/d66_dev_qa_report.md`), 2026-12-21 20:15–22:29 on `8108706`, reseeded: **fail**, 2
+  must-fix, 3 should-fix, 5 minor. D1–D10, all 12 personas (§11 matrix: UI and API agree), no 500s, no console
+  errors, pages 0.6–1.0 s; 16 of the 17 local QA fixes hold (local gap 6 holds, its wording is DEV gap 10);
+  the order 409 fix holds (contracts not tested). Diff against D1: no seeded or real row changed, settings
+  back, °P back; YB4's `has_history` flag is now set (can't be undone). Its two `[TEST-TEMP]` staff users
+  (7540, 7541) are deactivated.
+- **All ten gaps carried to D72 Stop 0 (Matt, 2026-12-21)**, since D66 ships only with D72 and D69; gaps 2
+  and 6 stay must-fix and block the release:
+
+  | Gap | Size | Task | What |
+  |---|---|---|---|
+  | 2 | must-fix | 7092 | A hop swapped with Change… keeps the old hop's name; used counted as the old hop; the name leaks into other batches' Need and flags. Do first (data). |
+  | 6 | must-fix | 7093 | The turn screen's Pitch yeast row and the Brew Log (36.6 lb, a nominal count) disagree with the Pitch form (from the brink's count). |
+  | 1 | should-fix | 7094 | The bittering-default prompt stays after Yes; each Yes makes another draft. |
+  | 5 | should-fix | 7095 | Make a draft scales the amounts. **Decision (Matt): no scaling**; spec §4.2 and L14 updated. |
+  | 8 | should-fix | 7096 | Link a source to a lot in another unit replaces a No record pitch's amount without saying so. |
+  | 3 | minor | 7097 | A lot-only change is logged as "1.5 → 1.5 lb". |
+  | 4 | minor | 7098 | Two-decimal °P shows as one decimal in the Brew Log, History and Log. |
+  | 7 | minor | 7099 | The brewhouse device's batch page shows a Recipe button it can't use. |
+  | 9 | minor | 7100 | Phone Back with Edit Batch open leaves the batch page. |
+  | 10 | minor | 7101 | The stale-change sentence gives the check time, not the change time. |
+
+- QA's observations (not gaps) are in its report, for D72 scoping: the Gantt dialog's "the real number is set
+  when brew day is checked off" (D66 numbers at Start turn 1), "No brew record" kept in the turn header after
+  a turn, "Check off Brew day?" offering Open the schedule, the clipped "Show Brew Log" at 1366 px, Change… on
+  the device before Start, and others.
+
