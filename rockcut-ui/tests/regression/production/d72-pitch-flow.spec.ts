@@ -63,15 +63,12 @@ test.afterEach(async () => {
   const api = await apiAs('brewer1')
   const mgr = await apiAs('breweryMgr')
   for (const id of batches) {
-    // A checked-off Brew day goes back first (its batch can be deleted then).
+    // Starts are undone first, then a checked Brew day is un-checked (that order leaves the batch
+    // Planned; un-checking first leaves a No brew record batch "brewing" after Undo start).
     for (const n of [2, 1]) {
       const res = await api.get(`${P}/batches/${id}/turns/${n}`)
       if (res.status() !== 200) continue
       const screen = (await res.json()).data as Screen
-      if (screen.brew_day_step?.checked) {
-        const un = await mgr.post(`${P}/steps/${screen.brew_day_step.id}/uncomplete`, { data: {} })
-        expect([200, 422], await un.text()).toContain(un.status())
-      }
       for (const p of screen.yeast.pitches.filter((x) => x.turn === n)) {
         const del = await mgr.delete(`${P}/turn_pitches/${p.id}`, { data: { lock_version: p.lock_version } })
         expect(del.status(), await del.text()).toBe(200)
@@ -84,6 +81,11 @@ test.afterEach(async () => {
       const again = ((await (await api.get(`${P}/batches/${id}/turns/${n}`)).json()).data as Screen).turn
       const undo = await mgr.post(`${P}/batches/${id}/turns/${n}/undo_start`, { data: { lock_version: again.lock_version } })
       expect(undo.status(), await undo.text()).toBe(200)
+    }
+    const day = stepOf(await batchOf(id), 'Brew day')
+    if (day?.done_on) {
+      const un = await mgr.post(`${P}/steps/${day.id}/uncomplete`, { data: {} })
+      expect(un.status(), await un.text()).toBe(200)
     }
   }
   await yeast.cleanup()
@@ -171,8 +173,9 @@ async function plan(batchId: number, key: string) {
 }
 
 async function openTargets(page: Page) {
-  const t = page.getByTestId('turn-targets')
-  if ((await t.getAttribute('data-open')) !== 'true') await page.getByTestId('turn-targets-toggle').first().click()
+  // The phone draws the table only while open (its header button is the toggle).
+  await expect(page.getByTestId('turn-targets-toggle').first()).toBeVisible()
+  if (!(await page.getByTestId('turn-targets-pitch').isVisible())) await page.getByTestId('turn-targets-toggle').first().click()
   await expect(page.getByTestId('turn-targets-pitch')).toBeVisible()
 }
 
