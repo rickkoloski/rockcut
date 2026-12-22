@@ -227,7 +227,9 @@ defmodule RockcutApi.Production.BatchPage do
     unit = l.unit
 
     %{
-      key: "line:#{l.batch_line_id || "v#{l.id}"}",
+      # D72 7092: by the line and what it draws, so a turn that swapped the
+      # line's hop or product is its own row, named and counted by its item.
+      key: "line:#{l.batch_line_id || "v#{l.id}"}#{item_key(l.item)}",
       name: BrewDay.line_name(l),
       section: l.section,
       group: to_string(l.group),
@@ -274,6 +276,10 @@ defmodule RockcutApi.Production.BatchPage do
       }
     }
   end
+
+  defp item_key({:hop, iid, form}), do: ":hop:#{iid}:#{form}"
+  defp item_key({:product, pid}), do: ":product:#{pid}"
+  defp item_key(_), do: ""
 
   defp lots(nil), do: []
 

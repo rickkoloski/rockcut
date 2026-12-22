@@ -96,6 +96,23 @@ defmodule RockcutApi.Release do
     if match?({:ok, _}, result), do: :ok, else: :error
   end
 
+  @doc """
+  D72 7092: History lines written under a swapped hop's old name
+  (`Production.RepairLineNames`). **Dry run by default**; answers the rows
+  it would change (or changed with `dry_run: false`) and prints them.
+
+      /app/bin/rockcut_api eval 'RockcutApi.Release.repair_line_names()'
+  """
+  def repair_line_names(opts \\ []) do
+    result = with_repo(fn -> RockcutApi.Production.RepairLineNames.run(opts) end)
+    IO.puts(RockcutApi.Production.RepairLineNames.format(result))
+
+    case result do
+      {:ok, %{rows: rows}} -> rows
+      other -> other
+    end
+  end
+
   defp with_repo(fun) do
     load_app()
     [repo | _] = repos()

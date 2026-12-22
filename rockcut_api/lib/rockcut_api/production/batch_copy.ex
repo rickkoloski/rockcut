@@ -186,7 +186,19 @@ defmodule RockcutApi.Production.BatchCopy do
 
   def apply_override(line, %{} = ov) do
     set = for f <- @override_fields, Map.get(ov, f) != nil, do: f
-    line |> Map.merge(Map.take(ov, set)) |> Map.put(:overridden, set)
+
+    line
+    |> Map.merge(Map.take(ov, set))
+    |> put_override_name(ov, set)
+    |> Map.put(:overridden, set)
+  end
+
+  # D72 7092: a turn's own hop (ingredient) brings its own name; the copy
+  # line's joined name is the batch line's ingredient, not the turn's.
+  defp put_override_name(line, ov, set) do
+    if :ingredient_id in set and Map.has_key?(ov, :ingredient_name),
+      do: Map.put(line, :ingredient_name, ov.ingredient_name),
+      else: line
   end
 
   @doc """
@@ -225,9 +237,10 @@ defmodule RockcutApi.Production.BatchCopy do
         left_join: i in assoc(l, :ingredient),
         left_join: o in BatchTurnOverride,
         on: o.batch_recipe_line_id == l.id,
+        left_join: oi in assoc(o, :ingredient),
         where: l.batch_id in ^batch_ids,
         order_by: [l.batch_id, l.recipe_version_id, l.section, l.position, l.id, o.turn_number],
-        select: {l, i.name, o}
+        select: {l, i.name, o, oi.name}
       )
       |> then(fn q ->
         case vids do
@@ -239,9 +252,11 @@ defmodule RockcutApi.Production.BatchCopy do
       |> Repo.all()
 
     lines =
-      rows |> Enum.map(fn {l, name, _} -> {l, name} end) |> Enum.uniq_by(fn {l, _} -> l.id end)
+      rows
+      |> Enum.map(fn {l, name, _, _} -> {l, name} end)
+      |> Enum.uniq_by(fn {l, _} -> l.id end)
 
-    overrides = for {_l, _name, %BatchTurnOverride{} = o} <- rows, do: o
+    overrides = for {_l, _name, %BatchTurnOverride{} = o, oname} <- rows, do: {o, oname}
     copied_batches = lines |> Enum.map(fn {l, _} -> l.batch_id end) |> Enum.uniq()
 
     {salts, steps} =
@@ -316,14 +331,14 @@ defmodule RockcutApi.Production.BatchCopy do
         end)
       end)
 
-    Enum.reduce(overrides, acc, fn o, acc ->
+    Enum.reduce(overrides, acc, fn {o, oname}, acc ->
       update_entry(acc, o.batch_id, fn e ->
         update_in(e, [:overrides], fn by_turn ->
           Map.update(
             by_turn,
             o.turn_number,
-            %{o.batch_recipe_line_id => override_map(o)},
-            &Map.put(&1, o.batch_recipe_line_id, override_map(o))
+            %{o.batch_recipe_line_id => override_map(o, oname)},
+            &Map.put(&1, o.batch_recipe_line_id, override_map(o, oname))
           )
         end)
       end)
@@ -363,7 +378,8 @@ defmodule RockcutApi.Production.BatchCopy do
   defp step_map(%BatchRecipeStep{} = s),
     do: Map.take(s, [:id, :position, :type, :temp_f, :minutes, :note, :source_step_id])
 
-  defp override_map(%BatchTurnOverride{} = o), do: Map.take(o, @override_fields)
+  defp override_map(%BatchTurnOverride{} = o, ingredient_name),
+    do: o |> Map.take(@override_fields) |> Map.put(:ingredient_name, ingredient_name)
 
   @doc "A version's lines as `lines_for_turn/2` gives them (section, position, id order)."
   def version_lines(vid) do
