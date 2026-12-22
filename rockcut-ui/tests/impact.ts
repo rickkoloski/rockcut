@@ -564,14 +564,24 @@ export const ENTRIES: Entry[] = [
         `${UI}/hooks/{useLiveRefresh,useSessionState}.ts`,
         `${UI}/components/Stage.tsx`,
         `${UI}/components/stageChip.ts`,
+        // Stop 2: the line row (only turn/ imports it; D69's fermentation lines will too).
+        `${UI}/components/LineRow.tsx`,
       ],
     },
     run: {
       specs: [
-        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell}.spec.ts`,
+        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines}.spec.ts`,
       ],
     },
     why: 'the turn screen split into turn/ with three layouts, the stages, the targets table and the live refresh; every D66 turn spec opens it',
+    source: 'D72',
+  },
+  {
+    id: 'added-at-and-ibu-by-minutes',
+    kind: 'coupling',
+    when: { paths: [`${API}/production/{turn_calc,brew_day,brew_turn_check}.ex`] },
+    run: { specs: [`${T}/production/{d72-lines,d66-brew-turn,d66-readings,d66-batch-page}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    why: "a check's Added at sets a boil hop's minutes, so its IBU on the turn's lines and targets, the batch page and the Brew Log",
     source: 'D72',
   },
   {
