@@ -963,7 +963,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
                {"time", "Knockout start", nil},
                {"reading", "OG / Knockout pH", "10.5 °P"},
                {"time", "Knockout end", nil},
-               {"time", "Pitch [TEST] Sample IPA Yeast", "20.9 lb"},
+               {"time", "Pitch [TEST] Sample IPA Yeast", "Selection needed"},
                {"reading", "[TEST] Sample Raspberry Purée", "50.0 lb"},
                {"reading", "[TEST] Sample Clarity Ferm", "102.36 mL"},
                {"reading", "HeatX temp", nil},

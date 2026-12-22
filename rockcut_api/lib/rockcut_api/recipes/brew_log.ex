@@ -32,7 +32,7 @@ defmodule RockcutApi.Recipes.BrewLog do
       the row (gravity / pH). `target` is the printed target or nil.
   """
   alias RockcutApi.BrewerySettings
-  alias RockcutApi.Recipes.{Calc, CalcInput, Version}
+  alias RockcutApi.Recipes.{Calc, CalcInput, Ledger, Version}
 
   @equations %{
     "rc_2026" => "RC 2026",
@@ -107,7 +107,7 @@ defmodule RockcutApi.Recipes.BrewLog do
       additions: additions(lines),
       hops: hops(lines),
       kettle_fill: Enum.to_list(3..max(3, ceil(target.volumes.preboil))),
-      steps: steps(v, target, lines, s)
+      steps: steps(v, target, lines, s, opts[:pitch])
     }
   end
 
@@ -235,7 +235,9 @@ defmodule RockcutApi.Recipes.BrewLog do
 
   ## Steps (§7)
 
-  defp steps(v, c, lines, s) do
+  # D72 7093: `pitch` is the weight to pitch as `Ledger.pitch_text/1` words
+  # it (the batch's source); a recipe's own sheet has none: Selection needed.
+  defp steps(v, c, lines, s, pitch \\ nil) do
     mash = Enum.filter(v.steps, &(&1.type in ["infusion_rest", "mash_step"]))
     vorlauf = Enum.find(v.steps, &(&1.type == "vorlauf"))
     lauter = Enum.find(v.steps, &(&1.type == "lauter"))
@@ -312,7 +314,11 @@ defmodule RockcutApi.Recipes.BrewLog do
         time("knockout_start", "Knockout start"),
         reading(["og", "knockout_ph"], "OG / Knockout pH", plato(c.gravity.og), true),
         time("knockout_end", "Knockout end"),
-        time("pitch", "Pitch #{yeast_name(lines)}", with_unit(fixed(c.yeast.slurry_lb, 1), "lb"))
+        time(
+          "pitch",
+          "Pitch #{yeast_name(lines)}",
+          pitch || Ledger.pitch_text(:selection_needed)
+        )
       ] ++
       at.(["fermenter"]) ++
       [
@@ -413,7 +419,6 @@ defmodule RockcutApi.Recipes.BrewLog do
       hop_stand: true,
       hop_stand_rest_min: nil,
       whirlpool_rest_min: nil,
-      yeast: %{slurry_lb: nil},
       knockout_temp_f: nil
     }
 
@@ -488,17 +493,17 @@ defmodule RockcutApi.Recipes.BrewLog do
   `post_boil_ph` at flame out, `knockout_volume` at knockout and the kettle
   fill rows.
   """
-  def reading_rows(v, c, fill_to_bbl \\ nil)
+  def reading_rows(v, c, fill_to_bbl \\ nil, pitch \\ nil)
 
   # L8: a turn with no recipe: the sheet's rows for one rest, no targets.
-  def reading_rows(nil, fill_to_bbl, _) do
+  def reading_rows(nil, fill_to_bbl, _, _) do
     {v, c} = recipe_less_stand_in()
 
     reading_rows(v, c, fill_to_bbl || @recipe_less_fill_bbl)
     |> Enum.map(&%{&1 | target: nil, target_sg: nil})
   end
 
-  def reading_rows(%Version{} = v, c, fill_to_bbl) do
+  def reading_rows(%Version{} = v, c, fill_to_bbl, pitch) do
     s = BrewerySettings.get()
 
     s =
@@ -506,7 +511,7 @@ defmodule RockcutApi.Recipes.BrewLog do
         do: s,
         else: %{s | hop_stand_cooling_min: nil, hop_stand_temp_f: nil, hop_stand_whirl_min: nil}
 
-    sheet = steps(v, c, [], s)
+    sheet = steps(v, c, [], s, pitch)
 
     keyed =
       for row <- sheet, row[:keys] != nil, {key, i} <- Enum.with_index(row.keys) do

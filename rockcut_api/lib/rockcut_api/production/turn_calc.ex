@@ -28,7 +28,7 @@ defmodule RockcutApi.Production.TurnCalc do
   alias RockcutApi.Repo
   alias RockcutApi.Brewing.{Batch, BrewTurn, IngredientLot}
   alias RockcutApi.Ingredients.{Catalog, Product}
-  alias RockcutApi.Production.{BatchCopy, BrewDay, BrewTurnReading}
+  alias RockcutApi.Production.{BatchCopy, BrewDay, BrewTurnReading, TurnPitches}
   alias RockcutApi.Recipes
   alias RockcutApi.Recipes.{BrewLog, Calc, CalcInput, HopSwap, Ledger, Version}
 
@@ -311,7 +311,9 @@ defmodule RockcutApi.Production.TurnCalc do
       BrewLog.reading_rows(
         view,
         c,
-        max_volume(c.volumes.preboil, value(readings["preboil_volume"]))
+        max_volume(c.volumes.preboil, value(readings["preboil_volume"])),
+        # D72 7093: the Pitch form's weight, never the recipe's nominal count.
+        Ledger.pitch_text(TurnPitches.planned(batch, turn))
       )
 
     %{

@@ -228,6 +228,21 @@ export interface TurnYeast {
   lots: PitchLot[]
   /** Every pitch on the batch, all turns. */
   pitches: TurnPitch[]
+  /** D72 7093: the weight (or count) to pitch, as the target row and the Brew Log say it. */
+  planned?: PlannedPitch
+}
+
+/** D72 7093 (spec §7.2): `Ledger.pitch_for_planned/2`'s answer. */
+export type PlannedPitch =
+  | { state: 'weight'; text: string; lb: number | null; brink: string | null; count: string | null; counted_on: string | null }
+  | { state: 'units'; text: string; quantity: number | null; lot: string; product: string | null; unit: string | null }
+  | { state: 'count_needed' | 'selection_needed'; text: string }
+
+/** "To pitch: 49.0 lb from YB4", "To pitch: 3 pitchables from Y-3", "To pitch: Selection needed". */
+export function plannedPitchText(p: PlannedPitch): string {
+  if (p.state === 'weight' && p.brink) return `To pitch: ${p.text} from ${p.brink}`
+  if (p.state === 'units') return `To pitch: ${p.text} from ${p.lot}`
+  return `To pitch: ${p.text}`
 }
 
 /** "YB2 · 1,410 M/mL · counted 12/12 · 38 lb on hand" (§7.1). */

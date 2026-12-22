@@ -30,7 +30,7 @@ defmodule RockcutApi.Production.TurnBrewLog do
     TurnPitches
   }
 
-  alias RockcutApi.Recipes.{BrewLog, Calc}
+  alias RockcutApi.Recipes.{BrewLog, Calc, Ledger}
   alias RockcutApi.Scheduling.Recurrence
 
   @doc """
@@ -58,7 +58,9 @@ defmodule RockcutApi.Production.TurnBrewLog do
           BrewLog.build(version, turn.turn_number,
             target_exclude: TurnCalc.added_ids(extras),
             # Local QA gap 12: the lots as recorded.
-            input: &TurnCalc.with_recorded(&1, turn)
+            input: &TurnCalc.with_recorded(&1, turn),
+            # D72 7093: the weight the Pitch form and the turn screen show.
+            pitch: Ledger.pitch_text(TurnPitches.planned(batch, turn))
           )
 
         sheet =

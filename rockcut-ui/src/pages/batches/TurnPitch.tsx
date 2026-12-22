@@ -20,7 +20,7 @@ import DecimalInput from '../../components/DecimalInput'
 import api from '../../lib/api'
 import { WRAP_ITEM, WRAP_SELECT } from '../../lib/ingredientFeatures'
 import { readLb } from '../../lib/yeast'
-import { num, pitchBrinkText, pitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../lib/brewDay'
+import { num, pitchBrinkText, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../lib/brewDay'
 import type { YeastBrink } from '../../lib/types'
 import AddYeastDialog, { type AddYeastLot, type AddYeastStrain } from '../ingredients/AddYeastDialog'
 
@@ -150,6 +150,11 @@ export function PitchSection(props: {
   const need = needText(yeast.need)
   return (
     <>
+      {yeast.planned && (
+        <Typography variant="body2" sx={{ mb: 0.5 }} data-testid="turn-pitch-planned">
+          {plannedPitchText(yeast.planned)}
+        </Typography>
+      )}
       {need && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }} data-testid="turn-pitch-need">
           {need}

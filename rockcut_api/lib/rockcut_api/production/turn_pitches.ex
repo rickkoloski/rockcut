@@ -103,8 +103,81 @@ defmodule RockcutApi.Production.TurnPitches do
       need: Map.take(need, [:needed, :pitched, :left, :volume_bbl]),
       brinks: brinks(day, need, density),
       lots: lots(need),
-      pitches: Enum.map(pitches, &pitch_json/1)
+      pitches: Enum.map(pitches, &pitch_json/1),
+      # D72 7093: the weight to pitch, as the target row and the Brew Log say it.
+      planned: planned_json(planned(batch, turn))
     }
+  end
+
+  @doc "`planned/2`'s answer for the screen: `state`, `text` and its figures."
+  def planned_json({:weight, lb, info}),
+    do: Map.merge(info, %{state: "weight", lb: lb, text: Ledger.pitch_text({:weight, lb, info})})
+
+  def planned_json({:units, n, info}),
+    do:
+      Map.merge(info, %{state: "units", quantity: n, text: Ledger.pitch_text({:units, n, info})})
+
+  def planned_json(state) when state in [:count_needed, :selection_needed],
+    do: %{state: to_string(state), text: Ledger.pitch_text(state)}
+
+  @doc """
+  D72 7093 (decision 22, §7.2): the weight (or count) to pitch for the turn
+  screen's target row and the Brew Log, through `Ledger.pitch_for_planned/2`
+  (the Pitch form's brinks go through it too). The source, until the
+  planned source arrives (Stop 4): the brink or lot the batch last pitched
+  from; none → `:selection_needed`. The need is the batch's whole need
+  (nothing pitched taken off): a target, as the OG target, stays put while
+  the turn is brewed; before any pitch it is the Pitch form's weight.
+  """
+  def planned(%Batch{} = batch, %BrewTurn{} = turn) do
+    day = default_day(turn)
+
+    # The batch page reads every turn: the batch's need and source once (`ReadMemo`).
+    RockcutApi.ReadMemo.fetch({:pitch_planned, batch.id, day}, fn ->
+      pitches = if batch.id, do: for_batch(batch.id), else: []
+      need = need(batch, [])
+      Ledger.pitch_for_planned(need, pitched_source(pitches, day))
+    end)
+  end
+
+  # The newest brink or lot pitch's source as `Ledger.pitch_for_planned/2` takes it.
+  defp pitched_source(pitches, day) do
+    case pitches |> Enum.filter(&(&1.source in ["brink", "lot"])) |> List.last() do
+      nil ->
+        nil
+
+      %BrewTurnPitch{source: "brink"} = p ->
+        harvest_id =
+          p.yeast_entry_id &&
+            Repo.one(from(e in Entry, where: e.id == ^p.yeast_entry_id, select: e.harvest_id))
+
+        count =
+          harvest_id &&
+            Repo.one(
+              from(c in Count,
+                where: c.harvest_id == ^harvest_id and c.counted_on <= ^day,
+                order_by: [desc: c.counted_on, desc: c.id],
+                limit: 1
+              )
+            )
+
+        %{
+          brink: p.yeast_brink && p.yeast_brink.name,
+          count: count && count.viable_millions_per_ml,
+          counted_on: count && count.counted_on,
+          density: BrewerySettings.get().slurry_density_lb_per_gal
+        }
+
+      %BrewTurnPitch{source: "lot", lot: lot} ->
+        lot = Repo.preload(lot, [feature_values: :feature_type], force: true)
+
+        %{
+          lot: BrewDay.lot_label(lot),
+          product: Products.display_name(lot.product),
+          pitch_bbl: pitch_bbl(lot),
+          unit: Products.unit_label(lot.product)
+        }
+    end
   end
 
   defp default_day(%BrewTurn{brew_date: %Date{} = d}), do: d
@@ -191,7 +264,16 @@ defmodule RockcutApi.Production.TurnPitches do
       count = counts |> Map.get(h.id, []) |> List.first()
       product_ids = Map.get(strains, h.id, [])
 
-      lb = count && Ledger.slurry_lb(need.left, count.viable_millions_per_ml, density)
+      # D72 7093: the one weight function (the target row and Brew Log use it too).
+      lb =
+        case Ledger.pitch_for_planned(need, %{
+               brink: b.name,
+               count: count && count.viable_millions_per_ml,
+               density: density
+             }) do
+          {:weight, lb, _} -> lb
+          _ -> nil
+        end
 
       %{
         id: b.id,
@@ -216,8 +298,12 @@ defmodule RockcutApi.Production.TurnPitches do
 
   # Purchased yeast lots with stock, each with what it would take.
   defp lots(need) do
-    for l <- stock_lots(),
-        do: Map.put(l, :quantity, l.pitch_bbl && Ledger.pitchables(need, l.pitch_bbl))
+    for l <- stock_lots() do
+      {:units, n, _} =
+        Ledger.pitch_for_planned(need, %{lot: l.lot_number, pitch_bbl: l.pitch_bbl, unit: l.unit})
+
+      Map.put(l, :quantity, n)
+    end
   end
 
   @doc """
