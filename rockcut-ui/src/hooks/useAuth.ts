@@ -6,7 +6,7 @@ import { cacheColorMode, isColorMode, type ColorMode } from '../lib/colorMode'
 import { cleanSettings } from '../lib/tasks'
 import { GANTT_BOARD, cleanGanttSettings } from '../lib/gantt'
 import { INGREDIENTS_BOARD, cleanIngredientSettings } from '../lib/brewingUnits'
-import { boardKey, mergeRefresh, refreshDue, writeLog, type StoredSettings } from '../lib/meRefresh'
+import { boardKey, isTurnAlarm, mergeRefresh, refreshDue, writeLog, type StoredSettings, type TurnAlarm } from '../lib/meRefresh'
 import {
   SHARED_DEVICE_LOGIN_REFUSED,
   TOKEN_KEY,
@@ -31,6 +31,8 @@ interface AuthState {
   colorMode: ColorMode | null
   /** D49: the Brewery board's "Show planned batches", saved per person on the server. */
   showPlannedBatches: boolean
+  /** D72 §6.4: the turn screen's bell, the signed-in account's (a device's own, never its holder's). */
+  turnAlarm: TurnAlarm
   /**
    * D58: each board's settings saved on the server for this account (a
    * tablet: its own), only what was changed. D56 decision 18: `production`
@@ -64,6 +66,8 @@ interface AuthState {
   setColorMode: (mode: ColorMode) => Promise<void>
   /** D49: save "Show planned batches". Applied at once; put back (and rethrown) if the server refuses. */
   setShowPlannedBatches: (show: boolean) => Promise<void>
+  /** D72 §6.4: save the bell. Applied at once; put back (and rethrown) if the server refuses. */
+  setTurnAlarm: (value: TurnAlarm) => Promise<void>
   /**
    * D58: save some of a board's settings. Applied at once; if the server
    * refuses, the change stays for this page and the error is rethrown.
@@ -93,6 +97,7 @@ let lastRefresh: number | null = null
 const serverSettings = (data: Me) => ({
   colorMode: isColorMode(data.color_mode) ? data.color_mode : ('light' as ColorMode),
   showPlannedBatches: data.show_planned_batches !== false,
+  turnAlarm: isTurnAlarm(data.turn_alarm) ? data.turn_alarm : ('off' as TurnAlarm),
   boardSettings: Object.fromEntries(
     Object.entries(data.board_settings ?? {}).map(([k, v]) => [
       k,
@@ -118,6 +123,7 @@ const useAuth = create<AuthState>((set, get) => ({
   ideaBoards: [],
   colorMode: null,
   showPlannedBatches: true,
+  turnAlarm: 'off',
   boardSettings: {},
   isAuthenticated: !!localStorage.getItem(TOKEN_KEY),
   bootstrapped: false,
@@ -187,7 +193,7 @@ const useAuth = create<AuthState>((set, get) => ({
         // The token changed while this was in flight (another tab signed in or
         // out): this answer is for a session that's gone (D33).
         if (localStorage.getItem(TOKEN_KEY) !== token) return
-        const { colorMode, showPlannedBatches, boardSettings } = serverSettings(data)
+        const { colorMode, showPlannedBatches, boardSettings, turnAlarm } = serverSettings(data)
         cacheColorMode(colorMode)
         lastRefresh = Date.now()
         set({
@@ -200,6 +206,7 @@ const useAuth = create<AuthState>((set, get) => ({
           ideaBoards: Array.isArray(data.idea_boards) ? data.idea_boards : [],
           colorMode,
           showPlannedBatches,
+          turnAlarm,
           boardSettings,
           isAuthenticated: true,
           bootstrapped: true,
@@ -234,7 +241,7 @@ const useAuth = create<AuthState>((set, get) => ({
       if (!data?.user || localStorage.getItem(TOKEN_KEY) !== token || get().token !== token) return
       const s = get()
       const merged = mergeRefresh(
-        { colorMode: s.colorMode, showPlannedBatches: s.showPlannedBatches, boardSettings: s.boardSettings },
+        { colorMode: s.colorMode, showPlannedBatches: s.showPlannedBatches, boardSettings: s.boardSettings, turnAlarm: s.turnAlarm },
         serverSettings(data),
         writes.since(mark),
       )
@@ -283,6 +290,20 @@ const useAuth = create<AuthState>((set, get) => ({
       await api.put('/api/me/show_planned_batches', { show_planned_batches: show }, { timeout: 10_000 })
     } catch (err) {
       set({ showPlannedBatches: before })
+      throw err
+    } finally {
+      done()
+    }
+  },
+
+  setTurnAlarm: async (value) => {
+    const before = get().turnAlarm
+    set({ turnAlarm: value })
+    const done = writes.begin('turn_alarm')
+    try {
+      await api.patch('/api/me', { turn_alarm: value }, { timeout: 10_000 })
+    } catch (err) {
+      set({ turnAlarm: before })
       throw err
     } finally {
       done()

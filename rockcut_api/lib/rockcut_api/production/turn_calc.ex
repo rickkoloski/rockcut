@@ -271,7 +271,8 @@ defmodule RockcutApi.Production.TurnCalc do
       swap: nil,
       sugar: nil,
       bittering_default: nil,
-      batch: nil
+      batch: nil,
+      clock: clock(nil, nil, readings)
     }
   end
 
@@ -363,7 +364,46 @@ defmodule RockcutApi.Production.TurnCalc do
       sugar: unless(opts[:summary], do: sugar(ledger, r, c.gravity.og)),
       bittering_default:
         unless(opts[:summary], do: bittering_default(view.id, lines, lots, turn)),
-      batch: %{ibu_average: batch_avg, turns: others}
+      batch: %{ibu_average: batch_avg, turns: others},
+      # D72 Stop 3 (§6.1): the timed steps' minutes and the boil clock.
+      clock: clock(view, input, readings)
+    }
+  end
+
+  @doc """
+  D72 Stop 3 (spec §6.1, §6.2): what the turn screen's timers need. Each
+  timed step's planned minutes, from the turn's recipe, else the Brewery
+  settings' defaults (D68): `mash` (the mash rests' minutes together, else
+  Mash rest), `vorlauf`, `lauter`, `boil` (the version's), `whirlpool` (the
+  whirl) and `whirl_rest` (the version's, the brand's, else Whirlpool rest,
+  as `Calc`'s timeline). `boil_start` and `boil_end` are `boil_clock/2`'s, so
+  the screen's boil end and the IBU's agree. A recipe-less turn has no boil
+  minutes (nil).
+  """
+  def clock(view, input, readings) do
+    s = RockcutApi.BrewerySettings.get()
+    steps = (view && view.steps) || []
+
+    minutes_of = fn types ->
+      found = for st <- steps, st.type in types, st.minutes, do: num(st.minutes)
+      if found == [], do: nil, else: Enum.sum(found)
+    end
+
+    v = (input && input.version) || %{}
+    b = (input && input.brand) || %{}
+    boil = if input, do: boil_clock(readings, input), else: %{start: nil, end: nil}
+
+    %{
+      minutes: %{
+        mash: minutes_of.(~w(infusion_rest mash_step)) || num(s.mash_rest_min),
+        vorlauf: minutes_of.(~w(vorlauf)) || num(s.vorlauf_min),
+        lauter: minutes_of.(~w(lauter)) || num(s.lauter_min),
+        boil: v[:boil_min] && num(v[:boil_min]),
+        whirlpool: num(s.whirlpool_whirl_min),
+        whirl_rest: num(v[:whirlpool_min] || b[:whirlpool_min] || s.whirlpool_rest_min)
+      },
+      boil_start: boil[:start],
+      boil_end: boil[:end]
     }
   end
 

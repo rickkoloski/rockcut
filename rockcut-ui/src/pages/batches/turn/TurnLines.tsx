@@ -141,6 +141,8 @@ export interface TurnLineRowProps {
   suggested?: number
   /** Under the line (the bittering prompt, decision 25). */
   extra?: ReactNode
+  /** D72 Stop 3: a timed line's countdown ("in 27:10") in place of its "when". */
+  countdown?: string | null
 }
 
 const STAFF_NOTE = 'Asks for a staff code'
@@ -218,6 +220,7 @@ export function TurnLineRow(props: TurnLineRowProps) {
       <LineRow
         testId={testId}
         when={lineWhen(line)}
+        countdown={check ? null : (props.countdown ?? null)}
         name={line.name}
         detail={hopDetail(line, props.hop)}
         lot={lotText ? { text: lotText, onClick: lotClick } : null}

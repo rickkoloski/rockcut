@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material'
@@ -24,6 +24,12 @@ import { SaveLine, type SaveState, type Write } from './common'
 import { apiError } from './turnText'
 import { TurnLineRow, TurnSaltRow } from './TurnLines'
 import TurnHeader from './TurnHeader'
+import useTurnTimers from '../../../hooks/useTurnTimers'
+import useAlarm, { unlockAlarmSound, useWakeLock } from '../../../hooks/useAlarm'
+import AlarmBell from '../../../components/AlarmBell'
+import { nextTurnAlarm } from '../../../lib/alarmBell'
+import AlarmBanner from '../../../components/AlarmBanner'
+import { lineCountdowns, timerSource } from './turnTimers'
 import CodeDialog, { type Asking } from './CodeDialog'
 import StartDialog from './StartDialog'
 import FinishDialog from './FinishDialog'
@@ -120,6 +126,17 @@ export default function TurnScreen() {
   // The edit guard (L11): a focused field or dialog, an open dialog, or a Saving / Not saved line holds a refetch back.
   const held = countHeld(focusHeld, unsaved, !!asking, starting, autoStart, !!finishing, !!checkOff, !!changing, !!correcting, history, adding, undoing)
   const screen = useEditGuard(q.data, held, key).data
+
+  // D72 Stop 3 (spec §6): the timers, the alarm and the wake lock, on the signed-in account's bell (a device's own,
+  // never its holder's: decision 21).
+  const turnAlarm = useAuth((s) => s.turnAlarm)
+  const setTurnAlarm = useAuth((s) => s.setTurnAlarm)
+  const brewing = screen?.turn.status === 'in_progress'
+  const source = useMemo(() => (screen ? timerSource(screen) : null), [screen])
+  const timers = useTurnTimers(source, brewing)
+  const alarm = useAlarm({ ledgerKey: `rockcut:turn-alarm:${batchId}:${n}`, events: timers.events, now: timers.now, enabled: brewing && turnAlarm !== 'off' })
+  const wake = useWakeLock(brewing && turnAlarm === 'alarm_wake')
+  const countdowns = useMemo(() => (source && brewing ? lineCountdowns(source, timers.now) : {}), [source, brewing, timers.now])
 
   // The hold's idle clock (decision 16): a tick forgets it once it's idle too long.
   useEffect(() => {
@@ -361,6 +378,7 @@ export default function TurnScreen() {
   const readings = (rows: ReadingRow[]) => (rows.length ? <Readings rows={rows} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} /> : null)
 
   const checkLine = (line: TurnLine | TurnSalt, body: Record<string, unknown>) => {
+    unlockAlarmSound()
     const clientId = newClientId()
     const target = 'salt_id' in line ? { salt_id: line.salt_id, salt_part: line.salt_part } : { line_id: line.id }
     save(
@@ -377,6 +395,7 @@ export default function TurnScreen() {
 
   /** Null when started (or the code dialog was cancelled: `cancelled`); else the refusal, shown in the dialog. */
   const startTurn = async (body: Record<string, unknown>): Promise<string | null> => {
+    unlockAlarmSound()
     try {
       const res = await run((code) => api(code).start(batchId, n, { ...body, lock_version: turn.lock_version }), { title: `Start turn ${n}: who's brewing?` })
       if (!res) return 'cancelled'
@@ -443,7 +462,8 @@ export default function TurnScreen() {
   }
 
   const join = async () => {
-    // D72 Stop 3: Join writes a "joined" event, so the header names this device.
+    // D72 Stop 3: Join writes a "joined" event, so the header names this device; it unlocks the alarm's sound.
+    unlockAlarmSound()
     await handOver(true)
   }
 
@@ -474,6 +494,7 @@ export default function TurnScreen() {
       isDevice={isDevice}
       onChange={linesEditable && !line.check && !line.added_on_brew_day && (line.id != null || line.version_line_id != null) ? () => setChanging(line) : null}
       onRemove={linesEditable && line.added_on_brew_day && !line.check && line.id != null ? () => void removeAdded(line) : null}
+      countdown={line.id != null ? countdowns[String(line.id)] : null}
       suggested={suggested[String(line.id ?? line.version_line_id)]}
       save={saves[line.key]}
       switched={switched[line.key] || null}
@@ -677,6 +698,20 @@ export default function TurnScreen() {
         onEdit={() => setEditing((e) => !e)}
         onHistory={() => setHistory(true)}
         onUndoStart={started && canWrite && !screen.lines.some((l) => l.check) && !screen.salts.some((x) => x.check) ? () => setUndoing(true) : null}
+        timers={turn.status === 'finished' ? null : timers}
+        bell={
+          <AlarmBell
+            value={turnAlarm}
+            wake={wake}
+            tooltip={layout === 'desktop'}
+            onPress={() => {
+              // Saved at once; the press is the tap that unlocks sound.
+              unlockAlarmSound()
+              setTurnAlarm(nextTurnAlarm(turnAlarm)).catch((err) => refused(err))
+            }}
+          />
+        }
+        alarmBanner={<AlarmBanner text={alarm.text} needsTap={alarm.needsTap} sounding={alarm.sounding} onDismiss={alarm.dismiss} onTap={alarm.unlock} />}
       />
       <ConfirmDialog
         open={undoing}

@@ -155,6 +155,12 @@ export interface TurnScreen {
   also_here?: { id: number; name: string; kind: 'person' | 'device' }[]
   // Stop 3: readings, the sheet's rows, the targets and the prompts.
   readings: Record<string, TurnReading>
+  /** D72 Stop 3 (§6.1): the timed steps' minutes (the recipe's, else Brewery settings) and `boil_clock`'s start and end. */
+  clock?: {
+    minutes: Partial<Record<'mash' | 'vorlauf' | 'lauter' | 'boil' | 'whirlpool' | 'whirl_rest', number | null>>
+    boil_start: string | null
+    boil_end: string | null
+  } | null
   rows: ReadingRow[]
   targets: TurnTargets | null
   ledger: unknown

@@ -48,7 +48,7 @@ describe('checkedText', () => {
 describe('ADD_PRESETS (decision 11)', () => {
   it('each work stage opens Add line with its section and use', () => {
     expect(ADD_PRESETS.mash).toMatchObject({ section: 'grist', use: 'mash' })
-    expect(ADD_PRESETS.lauter).toMatchObject({ section: 'process_aid', use: 'kettle' })
+    expect(ADD_PRESETS.lauter).toMatchObject({ section: 'salt', saltTiming: 'kettle_fill' }) // Stop 3: lead decision 4
     expect(ADD_PRESETS.boil).toMatchObject({ section: 'hop_brew_day', use: 'boil' })
     expect(ADD_PRESETS.post_boil).toMatchObject({ section: 'hop_brew_day', use: 'whirlpool' })
   })

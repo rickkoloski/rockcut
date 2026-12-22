@@ -247,6 +247,37 @@ defmodule RockcutApi.Production.D72AddedAtTest do
     end
   end
 
+  describe "the timers' clock (Stop 3, §6.1)" do
+    # The UI's twin: `timers.test.ts` "boil end: start + the boil's minutes, or
+    # flame out" (the same two rules, so the screen's boil end is the IBU's).
+    test "boil end = boil start + the version's 60 minutes; flame out wins", ctx do
+      start!(ctx.batch, ctx.user)
+      boil = ago(50)
+      at!(ctx.batch, "boil", boil, ctx.user)
+
+      clock =
+        call(ctx.user, :get, base(ctx.batch)) |> json_response(200) |> get_in(["data", "clock"])
+
+      assert clock["minutes"]["boil"] == 60.0
+      assert clock["boil_start"] == iso(boil)
+      assert clock["boil_end"] == iso(DateTime.add(boil, 3600))
+
+      # Brewery settings' defaults where the recipe has none.
+      s = RockcutApi.BrewerySettings.get()
+      assert clock["minutes"]["vorlauf"] == Decimal.to_float(s.vorlauf_min)
+      assert clock["minutes"]["lauter"] == Decimal.to_float(s.lauter_min)
+      assert clock["minutes"]["whirlpool"] == Decimal.to_float(s.whirlpool_whirl_min)
+
+      flame = ago(5)
+      at!(ctx.batch, "flame_out", flame, ctx.user)
+
+      clock =
+        call(ctx.user, :get, base(ctx.batch)) |> json_response(200) |> get_in(["data", "clock"])
+
+      assert clock["boil_end"] == iso(flame)
+    end
+  end
+
   describe "IBU by the actual minutes (§5.2, L5)" do
     test "the §15 scenario: boil, a hop 2 minutes in, Correct 5 minutes later, flame out",
          ctx do

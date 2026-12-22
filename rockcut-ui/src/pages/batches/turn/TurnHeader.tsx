@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Box, Button, ButtonBase, Chip, Dialog, DialogContent, IconButton, Link, Paper, Typography } from '@mui/material'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
@@ -8,6 +8,8 @@ import { dayText } from '../../../lib/batchPage'
 import type { TurnScreen } from '../../../lib/brewDay'
 import type { Layout } from '../../../hooks/useLayout'
 import { projectionsText } from './targetsText'
+import type { TimerNext, TimerStep } from '../../../lib/timers'
+import { nextBox, stepBox, type BoxText } from './turnTimers'
 
 // D72 Stop 1 (spec §4.2, decisions 6–9, 16–17): the turn screen's sticky
 // header in three layouts, picked by width (`useLayout`):
@@ -20,8 +22,9 @@ import { projectionsText } from './targetsText'
 // - phone: back · title · ⋮; the "Brewing: …" line; the two timers side by
 //   side; a Targets button with one line of projections beside the chip over
 //   the primary button; the sideways table under it when open.
-// The timers are placeholders until Stop 3: the step box shows the time
-// since the turn started, NEXT is empty. Everything D66's header did (Start,
+// Stop 3 (spec §6): the step timer with its bell at the upper left, and
+// NEXT; over time in amber; the alarm's banner under the header's rows.
+// Everything D66's header did (Start,
 // Undo start, Finish, Hand over, Join, Edit, History, the turn links, No brew
 // record) works in all three.
 
@@ -44,6 +47,12 @@ export interface TurnHeaderProps {
   onEdit: () => void
   onHistory: () => void
   onUndoStart: (() => void) | null
+  /** Stop 3: the timers (`useTurnTimers`); null on a finished turn. */
+  timers: { step: TimerStep | null; next: TimerNext | null; now: number } | null
+  /** Stop 3: the bell (AlarmBell), at the step timer's upper left. */
+  bell: ReactNode
+  /** Stop 3: the alarm's banner (AlarmBanner), over every stage. */
+  alarmBanner: ReactNode
 }
 
 /** One line, ending in "…" when it doesn't fit (the header stays one row on the tablet, short on a phone). */
@@ -51,38 +60,35 @@ const CLIP = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis
 
 const STATUS_TEXT = { not_started: 'Not started', in_progress: 'Brewing', finished: 'Finished' } as const
 
-/** "1:07" since the turn started; ticks every 15 s. */
-function useElapsed(startedAt: string | null, running: boolean): string | null {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!running) return
-    const t = setInterval(() => setNow(Date.now()), 15_000)
-    return () => clearInterval(t)
-  }, [running])
-  if (!running || !startedAt) return null
-  const mins = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 60_000))
-  return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`
-}
+/** Over time (spec §6.1): amber, in place of the gold. */
+const GOLD = '#DDB75A'
+const AMBER = '#FFA726'
 
 /**
- * Stop 3 fills these: the step timer (with its bell) and NEXT. Same size, black.
+ * The step timer (with its bell) and NEXT. Same size, black (decision 7).
  * `wide` (the tablet, decision 37): each takes half the row: the label, the
- * countdown big in gold, "ends 10:48" / "at 10:33" under it, and room for the
- * bell at the step timer's upper left.
+ * countdown big in gold, "ends 10:48" / "at 10:33" under it, and the bell at
+ * the step timer's upper left. Desktop and phone keep the bell there too.
  */
-function TimerBox({ label, value, sub, phone, wide, bellRoom, testId }: { label: string; value: string | null; sub?: string | null; phone: boolean; wide?: boolean; bellRoom?: boolean; testId: string }) {
+function TimerBox({ text, phone, wide, bell, testId }: { text: BoxText; phone: boolean; wide?: boolean; bell?: ReactNode; testId: string }) {
+  const { label, value, sub, over } = text
+  const bellRoom = bell != null
   if (wide) {
     return (
       <Box
         data-testid={testId}
+        data-over={over ? 'true' : undefined}
         sx={{ flex: '1 1 0', minWidth: 0, bgcolor: '#172014', color: '#FFFFFF', borderRadius: 2, px: 1.5, py: 1, position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 84 }}
       >
-        {/* Stop 3: the bell button sits here (44 px, upper left). */}
-        {bellRoom && <Box data-testid={`${testId}-bell-slot`} sx={{ position: 'absolute', top: 4, left: 4, width: 44, height: 44 }} />}
-        <Typography component="span" sx={{ fontSize: 12, letterSpacing: '.04em', color: '#C8D2C0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: bellRoom ? 'calc(100% - 88px)' : '100%' }}>
+        {bellRoom && (
+          <Box data-testid={`${testId}-bell-slot`} sx={{ position: 'absolute', top: 4, left: 4, width: 44, height: 44 }}>
+            {bell}
+          </Box>
+        )}
+        <Typography component="span" sx={{ fontSize: 12, letterSpacing: '.04em', color: '#C8D2C0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: bellRoom ? 'calc(100% - 88px)' : '100%' }} data-testid={`${testId}-label`}>
           {label}
         </Typography>
-        <Typography component="span" sx={{ fontSize: 28, lineHeight: 1.15, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#DDB75A', minHeight: '1.15em' }} data-testid={`${testId}-value`}>
+        <Typography component="span" sx={{ fontSize: 28, lineHeight: 1.15, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: over ? AMBER : GOLD, minHeight: '1.15em' }} data-testid={`${testId}-value`}>
           {value ?? ''}
         </Typography>
         <Typography component="span" sx={{ fontSize: 13, color: '#C8D2C0', minHeight: '1.3em' }} data-testid={`${testId}-sub`}>
@@ -94,11 +100,14 @@ function TimerBox({ label, value, sub, phone, wide, bellRoom, testId }: { label:
   return (
     <Box
       data-testid={testId}
+      data-over={over ? 'true' : undefined}
       sx={{
+        position: 'relative',
         bgcolor: '#172014',
         color: '#FFFFFF',
         borderRadius: 2,
         px: phone ? 1 : 1.75,
+        pl: bellRoom ? 6 : undefined,
         py: 0.75,
         minWidth: phone ? 0 : 200,
         minHeight: phone ? 64 : 52,
@@ -108,14 +117,19 @@ function TimerBox({ label, value, sub, phone, wide, bellRoom, testId }: { label:
         justifyContent: 'center',
       }}
     >
-      <Typography component="span" sx={{ fontSize: phone ? 10 : 11, letterSpacing: '.04em', color: '#C8D2C0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+      {bellRoom && (
+        <Box data-testid={`${testId}-bell-slot`} sx={{ position: 'absolute', top: phone ? 2 : 4, left: 2, width: 44, height: 44 }}>
+          {bell}
+        </Box>
+      )}
+      <Typography component="span" sx={{ fontSize: phone ? 10 : 11, letterSpacing: '.04em', color: '#C8D2C0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }} data-testid={`${testId}-label`}>
         {label}
       </Typography>
-      <Typography component="span" sx={{ fontSize: phone ? 17 : 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#DDB75A', minHeight: '1.2em' }} data-testid={`${testId}-value`}>
+      <Typography component="span" sx={{ fontSize: phone ? 17 : 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: over ? AMBER : GOLD, minHeight: '1.2em', whiteSpace: 'nowrap' }} data-testid={`${testId}-value`}>
         {value ?? ''}
       </Typography>
       {phone && (
-        <Typography component="span" sx={{ fontSize: 11, color: '#C8D2C0', minHeight: '1.2em' }}>
+        <Typography component="span" sx={{ fontSize: 11, color: '#C8D2C0', minHeight: '1.2em' }} data-testid={`${testId}-sub`}>
           {sub ?? ''}
         </Typography>
       )}
@@ -135,6 +149,10 @@ function TurnMenu({ screen, onHistory, onUndoStart, size }: { screen: TurnScreen
       {menu && (
         <Dialog open onClose={() => setMenu(false)} maxWidth="xs" fullWidth>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            {/* D72 Stop 3 (spec §6.3): the bell's help line. */}
+            <Typography variant="body2" color="text.secondary" data-testid="turn-menu-bell-help" sx={{ px: 1 }}>
+              Filled bell: alarm, and the screen stays on.
+            </Typography>
             <Button
               onClick={() => {
                 setMenu(false)
@@ -178,7 +196,6 @@ export default function TurnHeader(props: TurnHeaderProps) {
   const btn = { minHeight: size, height: size, px: phone ? 1.25 : 1.5, fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' as const }
   const running = turn.status === 'in_progress'
   const finished = turn.status === 'finished'
-  const elapsed = useElapsed(turn.started_at, running)
   const others = screen.also_here ?? []
 
   const back = (
@@ -249,10 +266,13 @@ export default function TurnHeader(props: TurnHeaderProps) {
       </Box>
     ) : null
 
+  // Spec §4.5: a finished turn shows no timers.
+  const t = props.timers
+  const wideText = tablet || phone
   const timers = finished ? null : (
     <Box sx={phone ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 0.75 } : tablet ? { display: 'flex', gap: 1.25, flex: 1, minWidth: 0 } : { display: 'flex', gap: 1.25 }} data-testid="turn-timers">
-      <TimerBox label={elapsed ? 'SINCE START' : 'STEP'} value={elapsed} sub={null} phone={phone} wide={tablet} bellRoom testId="turn-timer-step" />
-      <TimerBox label="NEXT" value={null} phone={phone} wide={tablet} testId="turn-timer-next" />
+      <TimerBox text={stepBox(t?.step ?? null, t?.now ?? 0, wideText)} phone={phone} wide={tablet} bell={props.bell} testId="turn-timer-step" />
+      <TimerBox text={nextBox(t?.next ?? null, t?.now ?? 0, wideText)} phone={phone} wide={tablet} testId="turn-timer-next" />
     </Box>
   )
 
@@ -297,7 +317,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
   const menu = <TurnMenu screen={screen} onHistory={props.onHistory} onUndoStart={props.onUndoStart} size={size} />
 
   if (phone) {
-    const t = screen.targets
+    const tg = screen.targets
     return (
       <Paper square elevation={2} sx={{ position: 'sticky', top: 0, zIndex: 3, mb: 1.5, px: 1, pt: 0.5, pb: 1, display: 'flex', flexDirection: 'column', gap: 0.75 }} data-testid="turn-header" data-layout="phone">
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0 }}>
@@ -311,7 +331,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
         {brewerLine}
         {timers}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          {t ? (
+          {tg ? (
             <ButtonBase
               onClick={props.onTargets}
               aria-expanded={props.targetsOpen}
@@ -324,7 +344,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
                   Targets
                 </Typography>
                 <Typography component="span" sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.3 }} data-testid="turn-targets-line">
-                  {projectionsText(t, true)}
+                  {projectionsText(tg, true)}
                 </Typography>
               </Box>
             </ButtonBase>
@@ -334,7 +354,8 @@ export default function TurnHeader(props: TurnHeaderProps) {
           {deviceButtons}
           {chipOverPrimary}
         </Box>
-        {t ? props.targets : <Box sx={{ mt: 0.5 }}>{props.targets}</Box>}
+        {tg ? props.targets : <Box sx={{ mt: 0.5 }}>{props.targets}</Box>}
+        {props.alarmBanner}
       </Paper>
     )
   }
@@ -360,6 +381,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
           </Box>
         )}
         <Box sx={{ borderTop: '1px solid', borderColor: 'divider', px: 2, py: 0.5 }}>{props.targets}</Box>
+        {props.alarmBanner && <Box sx={{ px: 2, pb: 1 }}>{props.alarmBanner}</Box>}
       </Paper>
     )
   }
@@ -381,6 +403,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
         </Box>
       </Box>
       <Box sx={{ borderTop: '1px solid', borderColor: 'divider', px: 3, py: 0.75 }}>{props.targets}</Box>
+      {props.alarmBanner && <Box sx={{ px: 3, pb: 1 }}>{props.alarmBanner}</Box>}
     </Paper>
   )
 }
