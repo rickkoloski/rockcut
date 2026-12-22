@@ -1,9 +1,9 @@
-# D72: Brew turn screen redesign — Complete (in progress: Stop 5)
+# D72: Brew turn screen redesign — Complete (ready for the gate)
 
 **Fallback point:** tag `pre-d72-2026-12-22` → `b2c3edca` (before any D72 code).
 **Spec:** `d72_turn_screen_spec.md`
 **Branch:** `d72-turn-screen` (from `develop`)
-**Completed:** — (Stops 0, 1, 2, 3 and 4 done 2026-12-22; Stop 5 to come)
+**Completed:** Stops 0–5 done 2026-12-22 (`b2c3edca`…the Stop 5 record); ready for the Stop 6 gate (the lead)
 
 ---
 
@@ -39,6 +39,15 @@ form's prefill. Link a source keeps the pitcher and adds "linked by". **Check of
 the Gantt's own check-off through one hook (`hooks/useCheckOff.ts`). Not now leaves "Brew day not checked off · Check
 off" on the header and the batch page. Starting a turn clears a No brew record approval's marks. Carry-ins: removing
 a brew-day salt, and the NEXT box's fixed width.
+
+Stop 5 finished the screen. A finished turn has no timers: its header says "Brewed 07:02–11:52", with **Edit** (pressed
+while on) and **Turn 2 →** (**Batch page** on the last turn). Its stages open collapsed, read-only, each tagged with what
+it is missing ("1 reading not recorded", "2 lines not checked off"). Edit turns on the ⋮ menus, "+ Add addition" and
+the readings for this screen only; the live refresh runs while it is on; the brewhouse device asks a staff code for each
+correction. Carry-ins: Undo start puts back the No brew record marks its Start cleared (lead decision 3), and the Gantt
+batch dialog's planned source keeps its height while loading (lead decision 4; `d47-qa-fixes` M1 passes unchanged).
+The `?w=1` readout is gone. The synthetic seed plans sources on the [SEED] batches (YB2, the SL-1 lot, none) and heals
+Added at; `cleanup_temp/0` covers D72's rows. `tests/impact.ts` and `COVERAGE.md` are up to date.
 
 ---
 
@@ -109,6 +118,16 @@ non-deterministic test.
 | 2026-12-22 14:3x | vitest | `3236a173` | — | `vitest run` | 823 | 0 | 0 | 0 | 0.1 | 0 | — | |
 | 2026-12-22 13:28 | local (lead) | `a28d6a44` | 4 | all stages | 1,317 | 2 | 0 | 0 (3 skipped) | 56.4 | 1 | 0 | Results `rockcut-ui/e2e-results/20261222-132852/`. `d48-fix-cycle-4:29` (X2, "known flake: timing") passed twice on the rerun. `d47-qa-fixes:32` (M1) is a real D72 regression: the Gantt batch dialog's new "Planned pitch source" field shows "…" (one line) and then the source and its detail (two lines), so everything below it, the step dates included, moves down 22 px when it loads (a probe measured the FDH date at y 789, then 811). The test's second click lands on the old spot and types nothing. It passed in Stop 0's full run with the same dates. Lead decision 4. |
 | 2026-12-22 14:25 | local (lead) | `a28d6a44` | 2 | `production`: `d47-qa-fixes:32` + `d48-fix-cycle-4:29`, `--repeat-each=2` | 2 (d48) | 2 (d47) | 0 | 0 | 0.3 | — | — | The d47 failure is the same every time. A probe (the spec measured the date field again before its second click, not committed) passed twice. |
+| 2026-12-22 14:2x | local | work tree on `8305205d` | 4 | `production`: `d72-pitch-flow` "the Gantt batch dialog…" (new) + `d47-qa-fixes` M1 | 2 | 0 | 0 | 0 | 0.1 | 0 | 0 | Lead decision 4: M1 passes unchanged. |
+| 2026-12-22 14:3x | ExUnit | `cf1fa0a5`…`294e9e7d` | — | files touched: `d72_flow_test`, every file naming Undo start (157), `d72_added_at_test` | 6 + 157 + 20 | 0 | 0 | 0 | — | 0 | — | |
+| 2026-12-22 14:5x | local | work tree on `9ba9b6d0` | 4 | `production`: `d72-finished` (first run) | 3 | 1 | 0 | 0 | 0.3 | 0 | 0 | The spec's: it expected no tag on Boil, but Boil's own readings weren't recorded. Fixed in the spec. The screenshots showed Lauter "38 readings not recorded" (the kettle-fill grid's 28 cells); the tag now leaves the grid out (`54e46318`). |
+| 2026-12-22 14:5x | local | work tree | 4 | `d72-finished` | 4 | 0 | 0 | 0 | 0.3 | 0 | 0 | |
+| 2026-12-22 15:0x | ExUnit | `d3ba6818` | — | `seeds/` (104, D72 seeds included) | 104 | 0 | 0 | 0 | 0.9 | 0 | — | |
+| 2026-12-22 15:0x | ExUnit | `9d08c382` | — | full `mix test`, alone | 3,876 | 0 | 0 | 0 (1 excluded) | 4.4 | 0 | — | 3,869 + 7 (Undo start's stuck path, three finished-turn corrections, three seed tests). |
+| 2026-12-22 15:0x | vitest | `9d08c382` | — | `vitest run` | 824 | 0 | 0 | 0 | 0.1 | 0 | — | + the stage tag. |
+| 2026-12-22 15:0x | local | `9d08c382` | 4 | `production`: `d72-finished`, twice | 4 + 4 | 0 | 0 | 0 | 0.3 + 0.3 | 0 | 0 | Before the reseed (LEAD). |
+| 2026-12-22 15:0x | local | `9d08c382` | 4 | `production` (`--no-deps`): every `d66-*` and `d72-*` spec, `d47-qa-fixes`, and the Gantt check-off specs (`steps`, `batches`, `d49-undo-retry`, `d50-brewhouse-device`, `pre-brew`), run 1 | 148 | 0 | 0 | 0 | 7.5 | 0 | 0 | Stop 5 gate run, before the reseed. |
+| 2026-12-22 15:1x | local | `9d08c382` | 4 | the same, run 2 | 148 | 0 | 0 | 0 | 8.0 | 0 | 0 | Stop 5 gate run, before the reseed. |
 
 ---
 
@@ -513,3 +532,108 @@ self-checks are green. A change to `hooks/useCheckOff.ts` selects those 9 specs 
 - `50478bf3` test: D72 d72-pitch-flow: phone targets toggle, clean-up undoes starts before un-checking Brew day
 - `3236a173` fix: D72 Est. slurry lb header lines up with its values (tooltip on the header cell), 1.0 in the tooltip; the NEXT box checked at 1440 and 1300 px
 - `8c7f980d` test: D72 No brew record: after Undo start, un-check Brew day and delete the batch
+
+---
+
+## Stop 5: the finished turn, Edit, and the wrap-up
+
+### What changed
+
+- **A1 Undo start restores No brew record (lead decision 3).** Start's `no_record_cleared` event now keeps the step and the
+  approval in its payload (`step_id`, `by_id`, `at`). Undo start reads the `no_record_cleared` events after its own
+  `started` event and puts the marks back on each step that is still checked off (`restore_no_record!/2`; an approver
+  deleted since leaves none). The batch goes back to the state the approval left it in (Fermenting, its number). The
+  `start_undone` event has `marks_restored`. History: "Undid the start; No brew record marks restored" on the turn, and
+  "Turn 1: start undone; No brew record marks restored" on the batch (`TurnSentences.batch_text/2`). If Brew day was
+  un-checked after the Start, there is no approval to put back. Undo start then sets a "brewing" batch with no other
+  started turn to Planned and frees the number the approval gave (as un-checking Brew day does), so the stuck path ends
+  deletable. This also covers turn 2's Undo start after turn 1's (the batch used to stay "brewing" too). A second Start
+  clears the marks again. `d72-pitch-flow`'s clean-up order is kept as the order a brewer takes (either order works
+  now; the comment says so).
+- **A2 Nothing moves when the planned source loads (lead decision 4).** I chose to **reserve the space** rather than
+  add the source to the schedule payload. The schedule payload would mean a pitch-weight computation per batch on every
+  Gantt read. The Gantt batch dialog's field is always two lines: while loading, "…" plus an empty caption line; once
+  loaded, the source line plus its detail on one line (`noWrap`, with the whole detail in a tooltip, tap-to-show on
+  touch). Edit Batch shows its heading and a "…" line while loading (it used to show nothing until loaded). The batch
+  page's Yeast section renders from the page payload, so nothing loads late there. `d47-qa-fixes:32` (M1) passes
+  unchanged. `d72-pitch-flow` has a new box check: it holds `pitch_sources` back, reads a step date's box while the field
+  is loading, lets the request go, then reads the box again (same `y`).
+- **B3 The finished turn.** No timers. The header says "Brewed 07:02–11:52" (the turn's `started_at`–`finished_at`, Denver
+  24-hour, `turn-brewed`). Edit has `aria-pressed`, and its label stays "Edit" (was "Done editing" while on). **Turn N+1 →**
+  (`turn-next`) shows, or **Batch page** (`turn-batch-page`) on the batch's last turn. View-only people get them too.
+  Layouts: desktop puts them in the header's right group in place of the timers; tablet puts them in row 2 (with the
+  chip over Edit; row 2 also shows for view-only now); phone puts them on their own row under the people line. Stages
+  are collapsed on open (as since Stop 1; L2's per-session memory still applies). Inputs are read-only until Edit. **The
+  stage tag** (`Stage`'s new `tag`, `turn-stage-<id>-tag`): on a finished turn, the stage's readings with nothing
+  recorded, and **its lines and salts never checked off** (the one other thing counted as missing): "1 reading not
+  recorded · 2 lines not checked off". The kettle-fill grid isn't counted: it has a cell per bbl filled, most never used,
+  and Lauter's summary already says "kettle fill 0 of 28 readings". Turn log, Notes and Later have no tag.
+- **B4 Edit.** It sits on D66's `editing` state, through `linesEditable` / `canCheck` / `readingsOn`. It is per screen:
+  the turn screen's body is keyed by batch and turn, so Edit, its dialogs and prompts never carry to another turn.
+  Nothing is saved or shared. While Edit is on, the live refresh runs on the finished turn (§9). The edit guard (Stop 1)
+  holds a refetch for a focused field or an open Correct dialog as it does on a turn in progress. **The brewhouse
+  device:** before this stop, the first correction's code became the screen's hold (finish forgets the hold, so the
+  first correction asked; later ones didn't). Now on a finished turn every write is "once": each correction asks for a
+  code, and nothing becomes the hold. The dialog says "Records this correction as yours. Each correction asks for a
+  code." Other devices get no Edit (`editable` false) and the server refuses as before. Edit shows only on a finished
+  turn.
+- **B5 ExUnit:** `d72_added_at_test` "a finished turn's corrections": a person (Turn log, History and the batch Log;
+  still finished), the device with a code (as that person, on the device), and the device without one (422
+  `staff_code_required`, nothing changed). No route changed, so there are no parity or route-matrix rows.
+- **C6** `components/WidthReadout.tsx` deleted, with its mount in `main.tsx`. `useLayout.ts`'s comment no longer names
+  `?w=1`. `impact.ts` now lists `useLayout` as a turn-screen area file (only the turn screen and `LineRow` import it).
+- **D7 Reseed (`Seeds.Synthetic`).** `seed_planned_sources/1`, at the end of `seed_batch_recipes/2`: the [SEED] batches
+  with a recipe, in id order. Altruism P1 → YB2 (D64's harvest, counted 1,200 M/mL), Enos → the [SEED] SL-1 Liquid Ale
+  lot (2 pitchables, 7 bbl pitch size), Oktoberfest X1 → none. A missing source (no D64 reference data) logs a line.
+  `heal_added_at/0` (the recipes stage) gives a check with no Added at its `checked_at`. The seed has no brewed turns,
+  so this only heals DEV or local rows from before the Stop 2 migration or a restored snapshot. **No other D72 starting
+  rows are seeded:** no brew-day salts, `turn_alarm` beyond the defaults, linked by, or bittering answers. Every §15
+  scenario's spec makes its own. `setup/0` stays idempotent (setup twice, the same sources).
+- **D8 `cleanup_temp/0`.** `delete_temp_brew_days/0`, after the checks that restrict them, deletes a `[TEST-TEMP]`
+  batch's **brew-day salts** (`batch_recipe_salts` with `brew_turn_number`) and its turns'
+  **`brew_turn_bittering_answers`** before the turns. **Pitches with linked by** go with their turns (cascade, and
+  `linked_by_id` nilifies with a temp person). **Planned sources:** before tagged brinks and tagged lots are deleted, any
+  batch that planned one has the column set to nil (the row stays). A `[TEST-TEMP]` batch goes with its source anyway.
+
+### Tests
+
+ExUnit 3,876 (Stop 4: 3,869; +7): `d72_flow_test` (the marks back after Undo start, a second Start clears them, the
+stuck path ends Planned and deletable), `d72_added_at_test` (three finished-turn corrections), and the new
+`seeds/d72_seeds_test` (the planned sources and idempotence, the Added at heal, `cleanup_temp` of every D72 row and
+the [SEED] batch keeping its row). vitest 824 (`stages.test.ts`: the stage tag). `mix compile --warnings-as-errors`,
+`pnpm typecheck` and `pnpm exec vite build` are clean. `pnpm lint` has 0 errors (682 warnings, +5 from the new
+spec's locators).
+
+Playwright: the new `d72-finished.spec.ts` (4 tests: desktop finished view, Edit on and off, and Turn 2 →; the device
+at 800 × 1154 with a code per correction; the tablet turned at 1154 × 800; the phone at 360 × 780 with Batch page). It
+passed twice at `--workers=4`. The A2 box check is in `d72-pitch-flow`. Every `d66-*` and `d72-*` spec, `d47-qa-fixes`,
+and the Gantt check-off specs: 148 passed, twice. **These ran before the reseed** (LEAD below). Screenshots
+(`test-results/`, per run): `finished-desktop.png`, `finished-desktop-edit.png`, `finished-tablet.png`,
+`finished-tablet-code.png`, `finished-tablet-landscape-header.png`, `finished-phone.png`, `gantt-batch-dialog-loaded.png`.
+
+Impact (`9d08c382`): `finished-turn-edit` (TurnHeader, TurnScreen, `stages.ts`, `Stage.tsx`, `brew_day.ex`, the
+controller → `d72-finished`, `d66-brew-turn`, `d66-readings`) and `undo-start-no-record` (`brew_day.ex`,
+`turn_sentences.ex` → `d72-pitch-flow`, `d66-brew-turn`, `d50-brewhouse-device`). `planned-pitch-source` now selects
+`d47-qa-fixes`. `d72-finished` is under `turn-screen-shell`. Self-checks are green. A change to `BatchDialog.tsx` selects
+the `production` project (with `d47-qa-fixes`) plus `brewery-board`, `ingredients` and `d58` and their solo projects.
+A change to `TurnHeader.tsx` selects the same, plus `recipes`. **The reseed and `cleanup_temp`** (`synthetic.ex`) are
+in SHARED (`${API}/seeds/**`): a change runs the full suite. An entry naming the file would narrow that, so there is
+none.
+
+### Open for the lead
+
+- LEAD: please reseed local (`Seeds.Synthetic.setup/0`). I'll then rerun `d72-finished` and the 148-test set on the
+  fresh seed. No spec reads the seed's planned sources, so I expect no change.
+- The test DB prints a migration-order notice during `mix test` (an older migration, `20261111100001`, ran after
+  `20261222160002`); it predates this stop.
+
+### Commits
+
+- `cf1fa0a5` feat: D72 Stop 5 Undo start restores the No brew record marks its Start cleared (lead decision 3)
+- `d5e75ef1` fix: D72 Stop 5 the planned pitch source keeps its height while loading in the Gantt batch dialog and Edit Batch (lead decision 4)
+- `294e9e7d` feat: D72 Stop 5 the finished turn (Brewed 07:02–11:52, Turn 2 → / Batch page, stage tags) and Edit (pressed state, refresh while on, a code per correction on the device)
+- `9ba9b6d0` chore: D72 Stop 5 remove the ?w=1 width readout
+- `d3ba6818` feat: D72 Stop 5 reseed (planned pitch sources: YB2, the SL-1 lot, none; Added at heal) and cleanup_temp for D72's rows
+- `54e46318` test: D72 Stop 5 d72-finished spec (desktop, the device with a code per correction, tablet turned, phone); the stage tag leaves out the kettle-fill grid
+- `9d08c382` test: D72 Stop 5 impact couplings (finished-turn-edit, undo-start-no-record; planned-pitch-source selects d47-qa-fixes; d72-finished under turn-screen-shell)
+- `b9868a73` docs: D72 Stop 5 COVERAGE section (§15 scenarios to specs and ExUnit; GAPs for the Stop 6 QA brief)
