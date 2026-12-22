@@ -538,6 +538,9 @@ defmodule RockcutApiWeb.BrewDayController do
         # D72 Stop 3: the timers' step minutes and the boil clock.
         clock: calc.clock,
         check_off: if(turn.status == "finished", do: BrewDay.check_off(batch, turn)),
+        # D72 Stop 4 (§10, L15): the day's Brew day step for Check off now and
+        # "Brew day not checked off · Check off".
+        brew_day_step: if(turn.id, do: BrewDay.brew_day_step(batch, turn)),
         history: if(turn.id, do: Enum.map(BrewDay.events(turn.id), &event_json/1), else: []),
         # D72 7094: the drafts a Yes made on this turn ("Draft 2 made · Open").
         bittering_drafts: BitteringAnswers.drafts(turn.id),

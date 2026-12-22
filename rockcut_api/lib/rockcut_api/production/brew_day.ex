@@ -368,6 +368,7 @@ defmodule RockcutApi.Production.BrewDay do
           })
 
           BatchHistory.add!(batch.id, ["Turn #{turn.turn_number} started"], actor)
+          clear_no_record!(batch, turn, actor)
           Batches.bump_versions!([batch.id])
           {turn, renumbered}
         end
@@ -1229,6 +1230,58 @@ defmodule RockcutApi.Production.BrewDay do
     end
   end
 
+  @doc """
+  D72 Stop 4 (§10, L15): the brew-day step of `turn`'s day for the turn
+  screen: `%{id, name, checked, day_finished}` (`day_finished`: every turn of
+  that day is finished); nil when the batch has no such step (a split's
+  part, a batch with no Brew day step).
+  """
+  def brew_day_step(%Batch{split_parent_id: p}, _turn) when not is_nil(p), do: nil
+
+  def brew_day_step(%Batch{} = batch, %BrewTurn{} = turn) do
+    day = turn_day(batch, turn.turn_number)
+
+    case Enum.at(brew_steps(batch.id), day - 1) do
+      nil ->
+        nil
+
+      %Step{} = step ->
+        of_day =
+          batch.id
+          |> BrewTurns.list()
+          |> Enum.filter(&(turn_day(batch, &1.turn_number) == day))
+
+        %{
+          id: step.id,
+          name: RockcutApi.Production.Steps.name(step),
+          checked: not is_nil(step.done_on),
+          day_finished: of_day != [] and Enum.all?(of_day, &(&1.status == "finished"))
+        }
+    end
+  end
+
+  @doc """
+  D72 Stop 4 (§10, L15): the batch page's "Brew day not checked off · Check
+  off": each Brew day step whose day's turns are all finished and which
+  isn't checked, `[%{step_id, name}]` in order.
+  """
+  def unchecked_brew_days(%Batch{split_parent_id: p}) when not is_nil(p), do: []
+
+  def unchecked_brew_days(%Batch{} = batch) do
+    turns = BrewTurns.list(batch.id)
+
+    batch.id
+    |> brew_steps()
+    |> Enum.with_index(1)
+    |> Enum.flat_map(fn {step, day} ->
+      of_day = Enum.filter(turns, &(turn_day(batch, &1.turn_number) == day))
+
+      if is_nil(step.done_on) and of_day != [] and Enum.all?(of_day, &(&1.status == "finished")),
+        do: [%{step_id: step.id, name: RockcutApi.Production.Steps.name(step)}],
+        else: []
+    end)
+  end
+
   @doc "The day (1 or 2) turn `n` is brewed on (D67 `day_one_turns`)."
   def turn_day(%Batch{} = batch, n) do
     {t1, _} =
@@ -1269,7 +1322,8 @@ defmodule RockcutApi.Production.BrewDay do
         join: t in StepType,
         on: t.id == s.step_type_id,
         where: s.batch_id == ^batch_id and t.behavior == "brew",
-        order_by: s.id
+        order_by: s.id,
+        preload: [:step_type, :phase]
       )
     )
   end
@@ -2173,6 +2227,38 @@ defmodule RockcutApi.Production.BrewDay do
     )
     |> Repo.update!()
   end
+
+  # D72 Stop 4 (decision 32): a turn brewed after all clears the batch's
+  # "No brew record" marks (header, batch page, flags) in Start's
+  # transaction; the approval stays in History and the batch Log ("No brew
+  # record approved by Ana on 12/20/2026, later brewed turn 1"). Undo start
+  # doesn't bring the marks back.
+  defp clear_no_record!(%Batch{} = batch, %BrewTurn{} = turn, %User{} = actor) do
+    steps = Repo.all(from(s in Step, where: s.batch_id == ^batch.id and s.no_brew_record == true))
+
+    for step <- steps do
+      payload = %{
+        approved_by: step.no_brew_record_by_id && name_of(step.no_brew_record_by_id),
+        approved_on: step.no_brew_record_at && us_date(local_date(step.no_brew_record_at)),
+        turn: turn.turn_number,
+        step: step.name
+      }
+
+      step
+      |> Ecto.Changeset.change(
+        no_brew_record: false,
+        no_brew_record_by_id: nil,
+        no_brew_record_at: nil
+      )
+      |> Repo.update!()
+
+      event!(turn, "no_record_cleared", actor, payload)
+      BatchHistory.add!(batch.id, [TurnSentences.text("no_record_cleared", payload)], actor)
+    end
+  end
+
+  defp local_date(%DateTime{} = at),
+    do: at |> DateTime.shift_zone!(Recurrence.zone()) |> DateTime.to_date()
 
   @doc "Whether `batch` has an approved \"No brew record\" (L4)."
   def no_record?(batch_id),

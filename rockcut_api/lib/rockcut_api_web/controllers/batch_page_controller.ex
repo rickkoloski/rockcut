@@ -87,6 +87,8 @@ defmodule RockcutApiWeb.BatchPageController do
         source_needed: built.summary.source_needed,
         packaged: b.status in ["completed", "dumped"],
         part: not is_nil(b.split_parent_id),
+        # D72 Stop 4 (§10, L15): "Brew day not checked off · Check off".
+        brew_day_unchecked: BrewDay.unchecked_brew_days(b),
         # D72 §7.1: the Yeast section's "Planned source: YB2 · Change".
         planned_pitch_source:
           if(is_nil(b.split_parent_id), do: RockcutApi.Production.PlannedPitch.json(b))

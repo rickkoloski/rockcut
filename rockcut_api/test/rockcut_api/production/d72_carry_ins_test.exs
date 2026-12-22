@@ -412,4 +412,109 @@ defmodule RockcutApi.Production.D72CarryInsTest do
       refute Decimal.eq?(counted.cells_billions, p2.cells_billions)
     end
   end
+
+  describe "D72 Stop 4 (decision 36, 7113): Link a source keeps the pitcher" do
+    setup ctx do
+      y = IngredientFixtures.yeast_catalog!()
+      us05 = IngredientFixtures.yeast_product!(y.chico, y.fermentis, "[TEST] US-05")
+      brink = IngredientFixtures.brink!("[TEST] YB-K")
+      source = IngredientFixtures.batch!("T#{System.unique_integer([:positive])}", "completed")
+
+      {:ok, _} =
+        RockcutApi.Yeast.Harvests.harvest(
+          %{
+            "brink_id" => brink.id,
+            "lb" => "80",
+            "occurred_on" => Date.to_iso8601(Date.add(Tasks.today(), -5)),
+            "batch_id" => source.id,
+            "product_ids" => [us05.id],
+            "generation" => 2
+          },
+          ctx.user
+        )
+
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      Map.merge(ctx, %{us05: us05, brink: brink, batch: batch})
+    end
+
+    defp none_pitch!(ctx, by) do
+      {:ok, %{pitch: p}} =
+        BrewDay.pitch(
+          reload(ctx.batch),
+          1,
+          %{source: "none", product_id: ctx.us05.id, lb: "20"},
+          by
+        )
+
+      p
+    end
+
+    defp history_texts(ctx),
+      do:
+        BrewDay.events(turn(ctx.batch, 1).id)
+        |> Enum.map(&RockcutApi.Production.TurnSentences.text/1)
+
+    test "another person links: the row keeps the pitcher and adds linked by; History names the linker",
+         ctx do
+      p = none_pitch!(ctx, ctx.p["brewer1"])
+
+      {:ok, %{pitch: linked}} =
+        TurnPitches.link(p.id, %{source: "brink", brink_id: ctx.brink.id}, ctx.p["brewer2"])
+
+      json = TurnPitches.pitch_json(linked)
+      assert json.by.name == ctx.p["brewer1"].name
+      assert json.linked_by.name == ctx.p["brewer2"].name
+      assert %DateTime{} = json.linked_at
+
+      assert "#{ctx.p["brewer2"].name} linked the source: [TEST] YB-K (20 lb)" in history_texts(
+               ctx
+             )
+
+      # The batch page's Log reads the same sentence (decision 30).
+      log = RockcutApi.Production.BatchLog.timeline(ctx.batch.id) |> Enum.map(& &1.text)
+      assert "#{ctx.p["brewer2"].name} linked the source: [TEST] YB-K (20 lb)" in log
+    end
+
+    test "the same person links: nothing extra", ctx do
+      p = none_pitch!(ctx, ctx.p["brewer1"])
+
+      {:ok, %{pitch: linked}} =
+        TurnPitches.link(p.id, %{source: "brink", brink_id: ctx.brink.id}, ctx.p["brewer1"])
+
+      json = TurnPitches.pitch_json(linked)
+      assert json.linked_by == nil and json.linked_at == nil
+      linked_texts = Enum.filter(history_texts(ctx), &(&1 =~ "inked"))
+      assert [only] = linked_texts
+      assert String.starts_with?(only, "Linked a source: ")
+    end
+
+    test "the brewhouse device with Staff 2's code: the person and on <device>", ctx do
+      device = AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
+      token = AccountsFixtures.device_token_fixture(device, "Brewhouse Tab")
+      {:ok, _} = RockcutApi.StaffCodes.set(ctx.p["brewer2"], "2222", ctx.p["owner"])
+      p = none_pitch!(ctx, ctx.p["brewer1"])
+      record = RockcutApi.Yeast.Harvests.open_record(ctx.brink.id)
+
+      body =
+        call_device(token, :post, "/api/production/turn_pitches/#{p.id}/link", %{
+          source: "brink",
+          brink_id: ctx.brink.id,
+          record_lock_version: record && record.lock_version,
+          lock_version: p.lock_version,
+          staff_code: "2222"
+        })
+        |> json_response(200)
+
+      pitch = body["data"]["pitch"]
+      assert pitch["by"]["name"] == ctx.p["brewer1"].name
+      assert pitch["linked_by"]["name"] == ctx.p["brewer2"].name
+      assert pitch["linked_device"] == "Brewhouse"
+
+      [event | _] = body["data"]["history"]
+      assert event["text"] == "#{ctx.p["brewer2"].name} linked the source: [TEST] YB-K (20 lb)"
+      assert event["by"]["name"] == ctx.p["brewer2"].name
+      assert event["device"] == "Brewhouse"
+    end
+  end
 end

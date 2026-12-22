@@ -1,0 +1,231 @@
+defmodule RockcutApi.Production.D72FlowTest do
+  @moduledoc """
+  D72 Stop 4 (spec §10, decisions 31–32, L15):
+
+    * **Check off now** from the turn screen is the Gantt's check-off
+      (`POST /api/production/steps/:id/complete`): the Brew day step checked
+      as today, the batch Fermenting; a late brew asks its move question
+      first; Undo takes it back. The brewhouse device does it with a staff
+      code (422 `staff_code_required` without one).
+    * The turn payload's `brew_day_step` (`checked`, `day_finished`) and the
+      batch page's `brew_day_unchecked` follow L15: only after the day's last
+      turn is finished and while the step isn't checked.
+    * **No brew record** cleared at Start: the marks go in Start's
+      transaction; History and the batch Log keep the approval.
+
+  Made-up `[TEST]` recipes only.
+  """
+  use RockcutApiWeb.ConnCase, async: false
+
+  import RockcutApi.PersonaFixtures, except: [reload: 1]
+  import RockcutApi.ProductionFixtures
+
+  alias RockcutApi.{AccountsFixtures, IngredientFixtures, RecipeFixtures, Recipes, Repo}
+  alias RockcutApi.{StaffCodes, Tasks}
+  alias RockcutApi.Brewing.Batch
+  alias RockcutApi.Production.{BrewDay, Step, Steps}
+
+  setup do
+    p = personas(~w(owner breweryMgr brewer1 brewer2))
+    c = IngredientFixtures.grain_catalog!()
+    IngredientFixtures.stocked_lot!(c.product, ~D[2026-01-05], "2000", "G-1")
+    brand = brand!("[TEST] Flow brand")
+    recipe = RecipeFixtures.recipe!(brand, %{name: "[TEST] Flow"})
+    draft = RecipeFixtures.version!(recipe)
+
+    RecipeFixtures.line!(draft, %{
+      section: "grist",
+      product_id: c.product.id,
+      amount: 100,
+      amount_text: "100",
+      unit: "lb",
+      use: "mash"
+    })
+
+    {:ok, v} = Recipes.publish(draft.id, "minor", p["owner"])
+    {:ok, _} = StaffCodes.set(p["brewer1"], "1111", p["breweryMgr"])
+
+    %{p: p, user: p["brewer1"], brand: brand, v: v, template: ale_template!()}
+  end
+
+  defp plan(ctx, brew_on, turns \\ "1") do
+    plan!(ctx.brand, ctx.template, brew_on, %{
+      "recipe_version_id" => ctx.v.id,
+      "turns" => turns,
+      "volume_bbl" => "14"
+    })
+  end
+
+  defp base(batch, n \\ 1), do: "/api/production/batches/#{batch.id}/turns/#{n}"
+
+  defp brewed!(ctx, batch, n \\ 1) do
+    call(ctx.user, :post, base(batch, n) <> "/start", %{}) |> json_response(200)
+    call(ctx.user, :post, base(batch, n) <> "/finish", %{}) |> json_response(200)
+  end
+
+  defp page(ctx, batch),
+    do:
+      call(ctx.user, :get, "/api/production/batches/#{batch.id}/page")
+      |> json_response(200)
+      |> Map.fetch!("data")
+
+  describe "the L15 line" do
+    test "only after the day's last turn is finished, and until the step is checked", ctx do
+      batch = plan(ctx, Tasks.today(), "2")
+      call(ctx.user, :post, base(batch, 1) <> "/start", %{}) |> json_response(200)
+
+      s = call(ctx.user, :get, base(batch, 1)) |> json_response(200)
+      assert %{"checked" => false, "day_finished" => false} = s["data"]["brew_day_step"]
+      assert page(ctx, batch)["batch"]["brew_day_unchecked"] == []
+
+      call(ctx.user, :post, base(batch, 1) <> "/finish", %{}) |> json_response(200)
+      s = call(ctx.user, :get, base(batch, 1)) |> json_response(200)
+      # Turn 2 is still to brew.
+      assert s["data"]["brew_day_step"]["day_finished"] == false
+      assert page(ctx, batch)["batch"]["brew_day_unchecked"] == []
+
+      brewed!(ctx, batch, 2)
+      s = call(ctx.user, :get, base(batch, 2)) |> json_response(200)
+      step = s["data"]["brew_day_step"]
+      assert %{"checked" => false, "day_finished" => true, "name" => "Brew day"} = step
+
+      assert [%{"step_id" => id, "name" => "Brew day"}] =
+               page(ctx, batch)["batch"]["brew_day_unchecked"]
+
+      assert id == step["id"]
+
+      call(ctx.user, :post, "/api/production/steps/#{id}/complete", %{}) |> json_response(200)
+      s = call(ctx.user, :get, base(batch, 2)) |> json_response(200)
+      assert s["data"]["brew_day_step"]["checked"] == true
+      assert page(ctx, batch)["batch"]["brew_day_unchecked"] == []
+    end
+  end
+
+  describe "Check off now (the Gantt's check-off from the turn screen)" do
+    test "today: checked as today, the batch Fermenting; Undo takes it back", ctx do
+      batch = plan(ctx, Tasks.today())
+      brewed!(ctx, batch)
+
+      step_id =
+        (call(ctx.user, :get, base(batch)) |> json_response(200))["data"]["brew_day_step"]["id"]
+
+      preview =
+        call(ctx.user, :post, "/api/production/steps/#{step_id}/complete", %{
+          done_on: Date.to_iso8601(Tasks.today()),
+          preview: true
+        })
+        |> json_response(200)
+
+      # On its day: no question.
+      assert preview["data"]["preview"]["move"] == nil
+      assert preview["data"]["preview"]["needs_no_record"] == false
+
+      body =
+        call(ctx.user, :post, "/api/production/steps/#{step_id}/complete", %{
+          done_on: Date.to_iso8601(Tasks.today())
+        })
+        |> json_response(200)
+
+      assert Repo.get!(Step, step_id).done_on == Tasks.today()
+      assert Repo.get!(Batch, batch.id).status == "fermenting"
+
+      call(ctx.user, :post, "/api/production/undo/#{body["undo_token"]}", %{})
+      |> json_response(200)
+
+      assert Repo.get!(Step, step_id).done_on == nil
+      assert Repo.get!(Batch, batch.id).status == "brewing"
+    end
+
+    test "a late brew asks its question first", ctx do
+      batch = plan(ctx, Date.add(Tasks.today(), -2))
+      brewed!(ctx, batch)
+
+      step_id =
+        (call(ctx.user, :get, base(batch)) |> json_response(200))["data"]["brew_day_step"]["id"]
+
+      path = "/api/production/steps/#{step_id}/complete"
+      today = Date.to_iso8601(Tasks.today())
+
+      preview =
+        call(ctx.user, :post, path, %{done_on: today, preview: true}) |> json_response(200)
+
+      assert preview["data"]["preview"]["move"]["days"] == 2
+
+      assert %{"error" => "answer_required"} =
+               call(ctx.user, :post, path, %{done_on: today}) |> json_response(422)
+
+      call(ctx.user, :post, path, %{done_on: today, answer: "move_all"}) |> json_response(200)
+      assert Repo.get!(Step, step_id).done_on == Tasks.today()
+    end
+
+    test "the brewhouse device: with a staff code, yes; without, 422 staff_code_required",
+         ctx do
+      device = AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
+      token = AccountsFixtures.device_token_fixture(device, "Brewhouse Tab")
+      batch = plan(ctx, Tasks.today())
+      brewed!(ctx, batch)
+
+      step_id =
+        (call(ctx.user, :get, base(batch)) |> json_response(200))["data"]["brew_day_step"]["id"]
+
+      path = "/api/production/steps/#{step_id}/complete"
+
+      assert %{"error" => "staff_code_required"} =
+               call_device(token, :post, path, %{}) |> json_response(422)
+
+      body = call_device(token, :post, path, %{staff_code: "1111"}) |> json_response(200)
+      assert body["recorded_as"] == ctx.user.name
+      step = Repo.get!(Step, step_id)
+      assert step.done_on == Tasks.today() and step.done_on_device_id == device.id
+    end
+  end
+
+  describe "No brew record cleared at Start (decision 32)" do
+    test "Start turn 1 clears the marks; History and the Log keep the approval", ctx do
+      batch = plan(ctx, Tasks.today())
+      brew = named(batch, "Brew day")
+
+      {:ok, _} =
+        Steps.complete(
+          brew.id,
+          %{"no_brew_record" => true, "batch_number" => "4801"},
+          ctx.p["breweryMgr"]
+        )
+
+      assert BrewDay.no_record?(batch.id)
+      assert page(ctx, batch)["batch"]["no_brew_record"] == true
+
+      s = call(ctx.user, :post, base(batch) <> "/start", %{}) |> json_response(200)
+      refute BrewDay.no_record?(batch.id)
+      assert s["data"]["batch"]["no_brew_record"] == false
+
+      today = Tasks.today()
+
+      sentence =
+        "No brew record approved by #{ctx.p["breweryMgr"].name} on " <>
+          "#{today.month}/#{today.day}/#{today.year}, later brewed turn 1"
+
+      assert sentence in Enum.map(s["data"]["history"], & &1["text"])
+
+      p = page(ctx, batch)
+      assert p["batch"]["no_brew_record"] == false
+      assert sentence in Enum.map(p["log"], & &1["text"])
+
+      history =
+        call(ctx.user, :get, "/api/production/batches/#{batch.id}/history")
+        |> json_response(200)
+        |> Map.fetch!("data")
+        |> Enum.map(& &1["text"])
+
+      assert sentence in history
+
+      # Undo start doesn't bring the marks back.
+      t = RockcutApi.Repo.get_by!(RockcutApi.Brewing.BrewTurn, batch_id: batch.id, turn_number: 1)
+
+      call(ctx.user, :post, base(batch) <> "/undo_start", %{lock_version: t.lock_version})
+      |> json_response(200)
+
+      refute BrewDay.no_record?(batch.id)
+    end
+  end
+end
