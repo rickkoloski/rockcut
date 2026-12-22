@@ -574,7 +574,7 @@ export const ENTRIES: Entry[] = [
     },
     run: {
       specs: [
-        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow}.spec.ts`,
+        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished}.spec.ts`,
       ],
     },
     why: 'the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it',
@@ -620,8 +620,33 @@ export const ENTRIES: Entry[] = [
         `${API}/production/planned_pitch.ex`,
       ],
     },
-    run: { specs: [`${T}/production/{d72-pitch-flow,d66-yeast,d66-batch-page,d66-batch-form,d66-batch-dialog}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
-    why: "one planned pitch source, picked in one picker on the batch page, Edit Batch, the Gantt batch dialog and the Post Boil line, gives the one pitch weight everywhere",
+    // Stop 5: d47-qa-fixes M1 clicks a step date in the Gantt batch dialog; the field's height moved it (lead decision 4).
+    run: { specs: [`${T}/production/{d72-pitch-flow,d66-yeast,d66-batch-page,d66-batch-form,d66-batch-dialog,d47-qa-fixes}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    why: "one planned pitch source, picked in one picker on the batch page, Edit Batch, the Gantt batch dialog and the Post Boil line, gives the one pitch weight everywhere; the dialog's layout must not move under a click",
+    source: 'D72',
+  },
+  {
+    id: 'finished-turn-edit',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/turn/{TurnHeader,TurnScreen}.tsx`,
+        `${UI}/pages/batches/turn/stages.ts`,
+        `${UI}/components/Stage.tsx`,
+        `${API}/production/brew_day.ex`,
+        `${CTL}/brew_day_controller.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/{d72-finished,d66-brew-turn,d66-readings}.spec.ts`] },
+    why: "the finished turn (Brewed …, stage tags, Turn 2 → / Batch page) and Edit, whose corrections go through D66's correct route (a staff code per correction on the device)",
+    source: 'D72',
+  },
+  {
+    id: 'undo-start-no-record',
+    kind: 'coupling',
+    when: { paths: [`${API}/production/{brew_day,turn_sentences}.ex`] },
+    run: { specs: [`${T}/production/{d72-pitch-flow,d66-brew-turn,d50-brewhouse-device}.spec.ts`] },
+    why: "Undo start puts back the No brew record marks its Start cleared, so a batch's clean-up (un-check Brew day, delete) works in either order",
     source: 'D72',
   },
   {
