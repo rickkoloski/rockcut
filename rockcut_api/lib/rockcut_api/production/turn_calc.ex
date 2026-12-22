@@ -300,7 +300,7 @@ defmodule RockcutApi.Production.TurnCalc do
         readings: r
       })
 
-    hops = hop_ibus(input, brewed, c, by_id)
+    hops = hop_ibus(input, brewed, c, %{lines: by_id, clock: boil_clock(readings, input)})
     turn_total = hops |> Map.values() |> Enum.filter(& &1.checked) |> sum(& &1.ibu)
     projected = hops |> Map.values() |> sum(& &1.ibu)
     target_ibu = c.targets.ibu || c.ibu.default
@@ -347,7 +347,16 @@ defmodule RockcutApi.Production.TurnCalc do
       ledger: ledger_json(ledger),
       hops:
         Map.new(hops, fn {id, h} ->
-          {id, Map.take(h, [:ibu, :alpha, :per_lb, :planned_ibu, :checked])}
+          {id,
+           Map.take(h, [
+             :ibu,
+             :alpha,
+             :per_lb,
+             :planned_ibu,
+             :checked,
+             :minutes_actual,
+             :flame_out
+           ])}
         end),
       # D66 Stop 5: the batch page's summary (`summary: true`) needs none of the prompts.
       swap: unless(opts[:summary], do: swap(hops, lines, target_ibu, input, turn, others, opts)),
@@ -414,7 +423,12 @@ defmodule RockcutApi.Production.TurnCalc do
 
     input_line
     |> Map.merge(drawn)
-    |> Map.merge(%{amount: check.amount, unit: line.unit || check.unit, checked: true})
+    |> Map.merge(%{
+      amount: check.amount,
+      unit: line.unit || check.unit,
+      checked: true,
+      added_at: check.added_at || check.checked_at
+    })
   end
 
   defp weighted(parts, key) do
@@ -455,11 +469,22 @@ defmodule RockcutApi.Production.TurnCalc do
     end
   end
 
-  ## IBU (§5.6)
+  ## IBU (§5.6; D72 §5.2, L5)
 
-  # Each brew-day hop line (not skipped): its IBU now (checked: at what was
-  # drawn), the IBU of 1 lb of it, and its IBU in the recipe's plan.
-  defp hop_ibus(input, brewed, c, by_id) do
+  @doc """
+  Each brew-day hop line (not skipped): its IBU now (checked: at what was
+  drawn), the IBU of 1 lb of it, and its IBU in the recipe's plan. `at` is
+  `%{lines: by_id, clock: boil_clock/2}`.
+
+  D72 §5.2: a **checked boil hop**'s minutes are the boil's end (flame out
+  as recorded, else the boil's start + its planned minutes) − its Added at,
+  at least 0 (`minutes_actual`); a **First Wort** hop's are the boil's
+  length (start to flame out, or the planned minutes) × the First Wort
+  factor. Whirlpool and hop stand hops, and every unchecked hop, keep the
+  recipe's minutes (L5). With no boil start or flame out recorded, the
+  recipe's minutes stand.
+  """
+  def hop_ibus(input, brewed, c, %{lines: by_id, clock: clock}) do
     key = String.to_existing_atom(c.ibu.equation)
     planned = Map.new(c.lines, &{&1.id, &1.ibu && &1.ibu[key]})
 
@@ -468,8 +493,14 @@ defmodule RockcutApi.Production.TurnCalc do
         line = by_id[l.id],
         line && not line.skipped,
         into: %{} do
-      ibu = Calc.line_ibu(input, l, c.gravity, c.volumes)[key]
-      per_lb = Calc.line_ibu(input, %{l | amount: 1, unit: "lb"}, c.gravity, c.volumes)[key]
+      actual = minutes_actual(l, clock)
+      {calc_input, calc_line} = actual_input(input, l, actual, clock)
+      ibu = Calc.line_ibu(calc_input, calc_line, c.gravity, c.volumes)[key]
+
+      per_lb =
+        Calc.line_ibu(calc_input, %{calc_line | amount: 1, unit: "lb"}, c.gravity, c.volumes)[
+          key
+        ]
 
       {l.id,
        %{
@@ -482,10 +513,84 @@ defmodule RockcutApi.Production.TurnCalc do
          bittering: line.bittering == true,
          name: BrewDay.line_name(line),
          use: line.use,
-         minutes: line.minutes
+         minutes: line.minutes,
+         minutes_actual: actual,
+         flame_out: clock.flame_out != nil
        }}
     end
   end
+
+  @doc """
+  D72 §5.2: the boil's clock from a turn's readings: `%{start, flame_out,
+  end, length}` (`end` is flame out, else start + the planned minutes;
+  `length` in minutes, nil without a start or a flame out).
+  """
+  def boil_clock(readings, input) do
+    start = reading_at(readings["boil"])
+    flame_out = reading_at(readings["flame_out"])
+    planned = num(input.version[:boil_min])
+
+    finish =
+      cond do
+        flame_out -> flame_out
+        start -> DateTime.add(start, round(planned * 60), :second)
+        true -> nil
+      end
+
+    length =
+      cond do
+        start && finish -> max(DateTime.diff(finish, start, :second), 0) / 60
+        true -> nil
+      end
+
+    %{start: start, flame_out: flame_out, end: finish, length: length, planned: planned}
+  end
+
+  defp reading_at(%BrewTurnReading{at: %DateTime{} = at}), do: at
+  defp reading_at(_), do: nil
+
+  @doc """
+  D72 §5.2: a hop line's minutes from the times recorded, or nil when the
+  recipe's minutes stand (unchecked, whirlpool or hop stand, no boil clock).
+  Boil: the boil's end − Added at, at least 0 and at most the boil's length
+  (in before the boil started: the whole boil), to one decimal. First Wort:
+  the boil's length.
+  """
+  def minutes_actual(%{checked: true, use: "boil"} = l, %{end: %DateTime{} = finish} = clock) do
+    case l[:added_at] do
+      %DateTime{} = added ->
+        minutes = max(DateTime.diff(finish, added, :second), 0) / 60
+        # In before the boil started: the whole boil.
+        minutes = if clock.length, do: min(minutes, clock.length), else: minutes
+        Float.round(minutes * 1.0, 1)
+
+      _ ->
+        nil
+    end
+  end
+
+  def minutes_actual(%{checked: true, use: "first_wort"}, %{length: length})
+      when is_number(length),
+      do: Float.round(length * 1.0, 1)
+
+  def minutes_actual(_line, _clock), do: nil
+
+  # The Calc input and line for a hop at its actual minutes. A boil hop's
+  # minutes are capped by the boil's length in Calc, so the boil's length is
+  # the actual one (at least the hop's own minutes); First Wort is the whole
+  # boil, so its length is the boil's.
+  defp actual_input(input, l, nil, _clock), do: {input, l}
+
+  defp actual_input(input, %{use: "first_wort"} = l, actual, _clock),
+    do: {put_boil_min(input, actual), l}
+
+  defp actual_input(input, l, actual, clock) do
+    length = max(clock.length || clock.planned, actual)
+    {put_boil_min(input, length), Map.put(l, :minutes, actual)}
+  end
+
+  defp put_boil_min(input, minutes),
+    do: %{input | version: Map.put(input.version, :boil_min, minutes)}
 
   # The batch's other started turns, each with its IBU so far and volume.
   defp other_turns(_batch, _turn, opts) when is_list(opts) do

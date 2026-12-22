@@ -498,6 +498,8 @@ defmodule RockcutApi.Production.BrewDay do
 
             amount = amount!(line, attrs)
             timing = salt_timing!(line, attrs["salt_timing"])
+            checked_at = now()
+            added_at = added_at!(attrs["added_at"], turn, checked_at)
 
             check =
               %BrewTurnCheck{
@@ -510,7 +512,8 @@ defmodule RockcutApi.Production.BrewDay do
                 salt_timing: timing,
                 checked_by_id: actor.id,
                 device_id: actor.on_device_id,
-                checked_at: now(),
+                checked_at: checked_at,
+                added_at: added_at,
                 client_id: client_id
               }
               |> Repo.insert!()
@@ -910,8 +913,12 @@ defmodule RockcutApi.Production.BrewDay do
       fn ->
         {check, batch, turn} = writable_check!(check_id)
         check_lock!(check, attrs["lock_version"])
-        not_counted_since!(check, "changed")
         old = check_values(check)
+
+        added_at =
+          if blank(attrs["added_at"]),
+            do: added_at!(attrs["added_at"], turn, now()),
+            else: check.added_at || check.checked_at
 
         {_read, lines, salts} = turn_lines(batch, turn)
 
@@ -925,63 +932,110 @@ defmodule RockcutApi.Production.BrewDay do
               )
 
         line = line || invalid!("That line isn't on this turn any more.")
-        amount = amount!(line, attrs)
+
+        # D72 §5.1: without an amount, the amount stays (a change of Added at only).
+        amount =
+          if Enum.any?(~w(amount sacks loose), &blank(attrs[&1])),
+            do: amount!(line, attrs),
+            else: check.amount
 
         timing =
           if Map.has_key?(attrs, "salt_timing"),
             do: salt_timing!(line, attrs["salt_timing"]),
             else: check.salt_timing
 
-        lot_ids = Enum.map(check.movements, & &1.lot_id)
-        Repo.delete_all(from(m in Movement, where: m.brew_turn_check_id == ^check.id))
-        Inventory.sync_status!(Enum.uniq(lot_ids))
-
-        # Without lots given, the correction starts from the lot the check drew first.
-        lots =
+        given_lots =
           case attrs["lots"] do
             l when is_list(l) and l != [] -> l
             _ -> nil
           end
 
-        line =
-          case {lots, check.movements} do
-            {nil, [first | _]} ->
-              Map.put(line, :preferred_lot_id, first.lot_id)
-              |> Map.put(:overridden, [:preferred_lot_id])
-
-            _ ->
-              line
-          end
-
-        {taken, short} = draw!(batch, turn, line, amount, lots)
-        write_movements!(check, batch, turn, taken, actor)
-
-        check =
-          check
-          |> Ecto.Changeset.change(
-            amount: amount,
-            source_needed: short,
-            salt_timing: timing,
-            lock_version: check.lock_version + 1
-          )
-          |> Repo.update!()
-
-        new = check_values(load_check(check.id))
-
-        # D72 7097 (decision 27): a correction that changes nothing writes no line.
-        if TurnSentences.changed?(old, new),
-          do:
-            event!(
-              turn,
-              "corrected",
-              actor,
-              Map.merge(%{line: line_name(line), old: old, new: new}, check_ref(check))
-            )
-
-        %{check: load_check(check.id), switched: switched(taken)}
+        if is_nil(given_lots) and Decimal.eq?(amount, check.amount) and
+             timing == check.salt_timing,
+           do: correct_time!(check, turn, actor, line, old, added_at),
+           else:
+             correct_draw!(
+               check,
+               batch,
+               turn,
+               actor,
+               line,
+               old,
+               amount,
+               timing,
+               given_lots,
+               added_at
+             )
       end,
       mode: :immediate
     )
+  end
+
+  # D72 §5.1: only Added at changes: the check's movements stay as they are.
+  defp correct_time!(check, turn, actor, line, old, added_at) do
+    check =
+      check
+      |> Ecto.Changeset.change(added_at: added_at, lock_version: check.lock_version + 1)
+      |> Repo.update!()
+
+    new = check_values(load_check(check.id))
+
+    if TurnSentences.changed?(old, new),
+      do:
+        event!(
+          turn,
+          "corrected",
+          actor,
+          Map.merge(%{line: line_name(line), old: old, new: new}, check_ref(check))
+        )
+
+    %{check: load_check(check.id), switched: []}
+  end
+
+  defp correct_draw!(check, batch, turn, actor, line, old, amount, timing, lots, added_at) do
+    not_counted_since!(check, "changed")
+    lot_ids = Enum.map(check.movements, & &1.lot_id)
+    Repo.delete_all(from(m in Movement, where: m.brew_turn_check_id == ^check.id))
+    Inventory.sync_status!(Enum.uniq(lot_ids))
+
+    # Without lots given, the correction starts from the lot the check drew first.
+    line =
+      case {lots, check.movements} do
+        {nil, [first | _]} ->
+          Map.put(line, :preferred_lot_id, first.lot_id)
+          |> Map.put(:overridden, [:preferred_lot_id])
+
+        _ ->
+          line
+      end
+
+    {taken, short} = draw!(batch, turn, line, amount, lots)
+    write_movements!(check, batch, turn, taken, actor)
+
+    check =
+      check
+      |> Ecto.Changeset.change(
+        amount: amount,
+        source_needed: short,
+        salt_timing: timing,
+        added_at: added_at,
+        lock_version: check.lock_version + 1
+      )
+      |> Repo.update!()
+
+    new = check_values(load_check(check.id))
+
+    # D72 7097 (decision 27): a correction that changes nothing writes no line.
+    if TurnSentences.changed?(old, new),
+      do:
+        event!(
+          turn,
+          "corrected",
+          actor,
+          Map.merge(%{line: line_name(line), old: old, new: new}, check_ref(check))
+        )
+
+    %{check: load_check(check.id), switched: switched(taken)}
   end
 
   # D64's LotPitches rule: a count of the product after the check set the
@@ -1033,8 +1087,46 @@ defmodule RockcutApi.Production.BrewDay do
           Enum.map(check.movements, &{&1.lot, &1.location_id, Decimal.negate(&1.quantity)})
         ),
       source_needed: fmt(check.source_needed),
-      salt_timing: check.salt_timing
+      salt_timing: check.salt_timing,
+      # D72 §5.1 (decision 27): "Changed Columbus added at: 09:50 → 09:55".
+      added_at:
+        (check.added_at || check.checked_at) && clock_text(check.added_at || check.checked_at)
     }
+  end
+
+  # D72 §5.1 (L4): when the line went in. Blank or "now": `default`; else
+  # "HH:MM" (Denver, on the turn's brew date; the day after when that's before
+  # the start, for a turn past midnight) or ISO 8601. Not in the future (2
+  # minutes' grace), not before the turn's start, not more than 24 hours after.
+  @added_grace 120
+  @added_max_hours 24
+
+  defp added_at!(value, _turn, default) when value in [nil, "", "now"], do: default
+
+  defp added_at!(value, %BrewTurn{} = turn, _default) do
+    at = time!(to_string(value), turn)
+    start = turn.started_at
+
+    at =
+      if (start && DateTime.compare(at, start) == :lt) and
+           Regex.match?(~r/\A\s*\d{1,2}:\d{2}\s*\z/, to_string(value)) and
+           DateTime.compare(DateTime.add(at, 1, :day), DateTime.add(now(), @added_grace)) != :gt,
+         do: DateTime.add(at, 1, :day),
+         else: at
+
+    cond do
+      DateTime.compare(at, DateTime.add(now(), @added_grace)) == :gt ->
+        invalid!("Added at can't be in the future. It's #{clock_text(now())} now.")
+
+      start && DateTime.compare(at, start) == :lt ->
+        invalid!("Added at can't be before the turn started (#{clock_text(start)}).")
+
+      start && DateTime.compare(at, DateTime.add(start, @added_max_hours, :hour)) == :gt ->
+        invalid!("Added at can't be more than 24 hours after the turn started.")
+
+      true ->
+        at
+    end
   end
 
   ## Finish (§5.8, L12)
@@ -1658,7 +1750,8 @@ defmodule RockcutApi.Production.BrewDay do
 
   @doc """
   Add a brew-day line to turn `n` as `actor` (a recipe-less turn's Add line;
-  the sugar calculator's kettle sugar): `section` (grist, sugar,
+  the sugar calculator's kettle sugar; D72's "+ Add addition", also before
+  Start): `section` (grist, sugar,
   hop_brew_day, process_aid, spice), `product_id` (or `ingredient_id` +
   `form` for a hop), `amount_text`, `use`, `minutes`. It's a copy line of
   the turn's set (none for a recipe-less batch) marked "added on brew day"
@@ -1669,7 +1762,7 @@ defmodule RockcutApi.Production.BrewDay do
 
     Repo.transaction(
       fn ->
-        {batch, turn} = writable_turn!(batch, n)
+        {batch, turn} = changeable_turn!(batch, n)
         section = to_string(attrs["section"] || "")
 
         unless section in @added_sections,
@@ -1768,7 +1861,7 @@ defmodule RockcutApi.Production.BrewDay do
   def remove_added_line(%Batch{} = batch, n, line_id, %User{} = actor) do
     Repo.transaction(
       fn ->
-        {batch, turn} = writable_turn!(batch, n)
+        {batch, turn} = changeable_turn!(batch, n)
         id = RockcutApi.Ids.parse(to_string(line_id)) || Repo.rollback(:not_found)
 
         line =
@@ -1837,6 +1930,28 @@ defmodule RockcutApi.Production.BrewDay do
       mode: :immediate
     )
   end
+
+  @doc """
+  D72 Stop 2 (decision 6): the device the turn's holder holds it on
+  (`%{id, name}`), from the start or hand over that made them the holder;
+  nil when a person holds it as themselves, or nobody does.
+  """
+  def holder_device(%BrewTurn{id: id, holder_id: holder})
+      when is_integer(id) and is_integer(holder) do
+    Repo.one(
+      from(e in TurnEvent,
+        join: d in User,
+        on: d.id == e.device_id,
+        where:
+          e.brew_turn_id == ^id and e.kind in ["started", "handed_over"] and e.by_id == ^holder,
+        order_by: [desc: e.id],
+        limit: 1,
+        select: %{id: d.id, name: d.name}
+      )
+    )
+  end
+
+  def holder_device(_turn), do: nil
 
   ## No brew record (decision 14, L4)
 
@@ -1909,6 +2024,17 @@ defmodule RockcutApi.Production.BrewDay do
     if turn.status == "not_started",
       do: invalid!("Start turn #{turn.turn_number} first.")
 
+    {batch, turn}
+  end
+
+  # D72 Stop 2 (decision 12): lines change before Start too (Add line,
+  # Remove), on a turn that has its row; the checks are writable_turn!'s
+  # otherwise. A recipe-less turn 1 with no row yet still asks for Start.
+  @doc false
+  def changeable_turn!(%Batch{} = batch, n) do
+    batch = Repo.get(Batch, batch.id) || Repo.rollback(:not_found)
+    open!(batch)
+    turn = get_turn(batch, n) || invalid!("Start turn #{n} first.")
     {batch, turn}
   end
 

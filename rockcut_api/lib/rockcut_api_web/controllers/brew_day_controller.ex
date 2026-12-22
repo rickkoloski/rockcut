@@ -383,7 +383,8 @@ defmodule RockcutApiWeb.BrewDayController do
          {:ok, batch} <- fetch(id),
          {:ok, turn} <- fetch_turn(batch, number),
          :ok <- not_checked(turn, line_id, params["of"]),
-         shown = BrewTurn.started?(turn) && shown_line(batch, turn, line_id, params["of"]),
+         # D72 Stop 2 (decision 12): a change before Start is logged on the turn too.
+         shown = turn.id != nil && shown_line(batch, turn, line_id, params["of"]),
          {:ok, _} <-
            BatchCopy.change_line(batch, line_id, Map.take(params, @change_keys),
              scope: scope(params["scope"]),
@@ -392,7 +393,7 @@ defmodule RockcutApiWeb.BrewDayController do
              of: params["of"],
              previous: params["previous"]
            ) do
-      if BrewTurn.started?(turn) do
+      if turn.id != nil do
         changes = Map.take(params, @change_keys)
         after_ = shown_line(Repo.get!(Batch, batch.id), turn, line_id, params["of"])
 
@@ -471,6 +472,8 @@ defmodule RockcutApiWeb.BrewDayController do
           finished_at: turn.finished_at,
           finished_by: person(turn.finished_by),
           holder: person(turn.holder),
+          # D72 Stop 2: "Brewing: Ana on Brewhouse".
+          holder_device: BrewDay.holder_device(turn),
           lock_version: turn.lock_version,
           recipe_version_id: read.version_id,
           recipe_label: version && BatchRecipe.label(version),
@@ -577,6 +580,9 @@ defmodule RockcutApiWeb.BrewDayController do
       salt_timing: c.salt_timing,
       checked_at: c.checked_at,
       time: clock(c.checked_at),
+      # D72 §5.1: when it went in ("Added 09:50").
+      added_at: c.added_at || c.checked_at,
+      added_time: clock(c.added_at || c.checked_at),
       by: person(c.checked_by),
       device: c.device && c.device.name,
       lock_version: c.lock_version,
@@ -793,8 +799,12 @@ defmodule RockcutApiWeb.BrewDayController do
     lid = RockcutApi.Ids.parse(to_string(line_id))
     {_read, lines, _salts} = BrewDay.turn_lines(batch, turn)
 
+    # D72 Stop 2: a version's line before the copy; once copied (a change
+    # before Start makes the copy), the copy line made from it.
     if of == "version",
-      do: Enum.find(lines, &(&1.id == lid and is_nil(&1.batch_line_id))),
+      do:
+        Enum.find(lines, &(&1.id == lid and is_nil(&1.batch_line_id))) ||
+          Enum.find(lines, &(&1.batch_line_id != nil and &1[:source_line_id] == lid)),
       else: Enum.find(lines, &(&1.batch_line_id == lid))
   end
 

@@ -110,7 +110,28 @@ defmodule RockcutApi.Production.TurnSentences do
 
   ## Corrections (decision 27)
 
+  # D72 §5.1 (decision 27): Added at alone: "Changed Columbus added at: 09:50
+  # → 09:55"; with other changes, the time follows their sentence.
   defp corrected(line, old, new) do
+    time_changed? = added_changed?(old, new)
+
+    if time_changed? and not changed?(Map.delete(old, "added_at"), Map.delete(new, "added_at")),
+      do: "Changed #{line} added at: #{old["added_at"]} → #{new["added_at"]}",
+      else:
+        corrected_amounts(line, old, new) <>
+          if(time_changed?,
+            do: "; added at #{old["added_at"]} → #{new["added_at"]}",
+            else: ""
+          )
+  end
+
+  # Events written before Stop 2 have no `added_at`: nothing to compare.
+  defp added_changed?(old, new),
+    do:
+      old["added_at"] not in [nil, ""] and new["added_at"] not in [nil, ""] and
+        old["added_at"] != new["added_at"]
+
+  defp corrected_amounts(line, old, new) do
     amount_changed? = num(old["amount"]) != num(new["amount"])
 
     # With a new amount, the lots changed when other lots drew; with the same
@@ -147,15 +168,15 @@ defmodule RockcutApi.Production.TurnSentences do
 
   @doc """
   Whether a correction (`old`, `new`: `BrewDay`'s check values) changes
-  anything a sentence would name: the amount, the lots and their amounts, or
-  a salt's timing. A correction that doesn't writes no event (decision 27).
+  anything a sentence would name: the amount, the lots and their amounts, a
+  salt's timing, or Added at (D72 Stop 2). A correction that doesn't writes no event (decision 27).
   """
   def changed?(old, new) do
     old = stringify(old)
     new = stringify(new)
 
     num(old["amount"]) != num(new["amount"]) or lot_key(old["lots"]) != lot_key(new["lots"]) or
-      old["salt_timing"] != new["salt_timing"]
+      old["salt_timing"] != new["salt_timing"] or added_changed?(old, new)
   end
 
   # The lots and their amounts, in lot number order (the draw order may differ).
