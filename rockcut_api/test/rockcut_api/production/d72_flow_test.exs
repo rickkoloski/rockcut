@@ -226,6 +226,12 @@ defmodule RockcutApi.Production.D72FlowTest do
       |> json_response(200)
 
       refute BrewDay.no_record?(batch.id)
+      # The batch can still be cleaned up: un-check Brew day, then delete.
+      call(ctx.p["breweryMgr"], :post, "/api/production/steps/#{brew.id}/uncomplete", %{})
+      |> json_response(200)
+
+      assert Repo.get!(Batch, batch.id).status == "planned"
+      call(ctx.user, :delete, "/api/production/batches/#{batch.id}") |> json_response(200)
     end
   end
 end
