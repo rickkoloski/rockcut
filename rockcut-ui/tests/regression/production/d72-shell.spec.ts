@@ -7,9 +7,10 @@ import { cleanupIngredients, expectNoSidewaysScroll, makeHopLot, makeHopProduct,
 import { stage, stageOrder } from './turn'
 
 // D72 Stop 1 (spec §4.1–4.3, §9; L1, L2, L11, L12): the turn screen's shell.
-//   * the layout by width: desktop (1440 × 900), tablet (1280 × 800), phone
-//     (360 × 780); the header's controls reachable and nothing scrolling
-//     sideways (but the kettle-fill grid on a phone);
+//   * the layout by width: desktop (1440 × 900), tablet (D72 decision 37:
+//     800 × 1154 in portrait and 1154 × 800 in landscape, a two-row header),
+//     phone (360 × 780); the header's controls reachable and nothing
+//     scrolling sideways (but the kettle-fill grid on a phone);
 //   * the stages in order, the Now chip and which start open on a turn not
 //     started, in progress and finished; opens and closes kept across a
 //     reload (the browser session);
@@ -272,31 +273,51 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
   })
 })
 
-test.describe('tablet (1280 × 800, brewer1)', () => {
-  test.use({ storageState: authFile('brewer1'), viewport: { width: 1280, height: 800 } })
+// Decision 37: the tablets run in portrait (800 × 1154) more than landscape (1154 × 800); the header has two rows either way.
+for (const [w, hgt, name] of [
+  [800, 1154, 'portrait'],
+  [1154, 800, 'landscape'],
+] as const) {
+  test.describe(`tablet ${name} (${w} × ${hgt}, brewer1)`, () => {
+    test.use({ storageState: authFile('brewer1'), viewport: { width: w, height: hgt } })
 
-  test('the tablet layout: one header row at 48 px, Targets closed to one line; nothing sideways', async ({ page }) => {
-    const batchId = await setup('D72 Shell tab')
-    await start(batchId)
-    await page.goto(turnUrl(batchId))
-    await expect(page.getByTestId('turn-page')).toHaveAttribute('data-layout', 'tablet')
-    await expectReachable(page, [...HEADER, 'turn-finish'])
-    for (const id of ['turn-finish', 'turn-menu']) expect((await page.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(47.5)
-    // One row: the title, the timers and Finish share a line.
-    const [title, timer, fin] = await Promise.all(['turn-title', 'turn-timer-step', 'turn-finish'].map(async (id) => (await page.getByTestId(id).boundingBox())!))
-    expect(Math.abs(title.y - timer.y)).toBeLessThan(60)
-    expect(fin.y).toBeLessThan(title.y + 80)
-    await expect(page.getByTestId('turn-targets')).toHaveAttribute('data-open', 'false')
-    await expect(page.getByTestId('turn-targets-line')).toContainText('projected')
-    await expectNoSidewaysScroll(page)
-    await shot(page, 'turn-tablet')
-    await page.getByTestId('turn-targets-toggle').click()
-    await expect(page.getByTestId('turn-targets-table')).toBeVisible()
-    await page.reload()
-    await expect(page.getByTestId('turn-targets')).toHaveAttribute('data-open', 'true')
-    await expectNoSidewaysScroll(page)
+    test(`the tablet layout: two header rows at 48 px, Targets closed to one line; nothing sideways (${name})`, async ({ page }) => {
+      const batchId = await setup(`D72 Shell tab ${name}`)
+      await start(batchId)
+      await page.goto(turnUrl(batchId))
+      await expect(page.getByTestId('turn-page')).toHaveAttribute('data-layout', 'tablet')
+      await expect(page.getByTestId('turn-header')).toHaveAttribute('data-layout', 'tablet')
+      await expectReachable(page, [...HEADER, 'turn-finish'])
+      for (const id of ['turn-finish', 'turn-menu', 'turn-back']) expect((await page.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(39.5)
+      for (const id of ['turn-finish', 'turn-menu']) expect((await page.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(47.5)
+      // Row 1: back · title and the Brewing line · ⋮. Row 2: the two timers, wide, and the chip over Finish.
+      const row1 = page.getByTestId('turn-header-row-1')
+      const row2 = page.getByTestId('turn-header-row-2')
+      for (const id of ['turn-back', 'turn-title', 'turn-brewer', 'turn-menu']) await expect(row1.getByTestId(id), id).toBeVisible()
+      for (const id of ['turn-timer-step', 'turn-timer-next', 'turn-status', 'turn-finish']) await expect(row2.getByTestId(id), id).toBeVisible()
+      const [r1, r2, step, next] = await Promise.all([row1, row2, page.getByTestId('turn-timer-step'), page.getByTestId('turn-timer-next')].map(async (l) => (await l.boundingBox())!))
+      expect(r2.y).toBeGreaterThanOrEqual(r1.y + r1.height - 1)
+      // Wide timers, the same size, side by side.
+      expect(Math.abs(step.width - next.width)).toBeLessThan(2)
+      expect(step.width).toBeGreaterThan(w * 0.25)
+      expect(Math.abs(step.y - next.y)).toBeLessThan(2)
+      // Nothing clipped: the title's line, the timers' and the chip's text fit their boxes.
+      for (const id of ['turn-header-row-1', 'turn-header-row-2']) {
+        const el = page.getByTestId(id)
+        expect(await el.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${id} not clipped sideways`).toBe(true)
+      }
+      await expect(page.getByTestId('turn-targets')).toHaveAttribute('data-open', 'false')
+      await expect(page.getByTestId('turn-targets-line')).toContainText('projected')
+      await expectNoSidewaysScroll(page)
+      await shot(page, `turn-tablet-${name}`)
+      await page.getByTestId('turn-targets-toggle').click()
+      await expect(page.getByTestId('turn-targets-table')).toBeVisible()
+      await page.reload()
+      await expect(page.getByTestId('turn-targets')).toHaveAttribute('data-open', 'true')
+      await expectNoSidewaysScroll(page)
+    })
   })
-})
+}
 
 test.describe('phone (360 × 780, brewer2)', () => {
   test.use({ storageState: authFile('brewer2'), viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true })

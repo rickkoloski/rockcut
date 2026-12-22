@@ -326,7 +326,7 @@ test.describe('the brewhouse device, with a staff code', () => {
     await page.getByTestId('turn-start-save').click()
     await page.getByTestId('turn-staff-code').fill(ana!.code)
     await page.getByTestId('turn-code-submit').click()
-    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name}`)
+    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name} on Brewhouse tablet`)
 
     const section = page.getByTestId('turn-section-pitch')
     await section.getByTestId(`turn-pitch-brink-${b.id}`).click()

@@ -5,7 +5,7 @@ import { today, templateId } from './schedule'
 import { NeedRecipes } from './need'
 import { retireCoded, staffWithCode, type Coded } from './device'
 import { cleanupIngredients, makeHopLot, makeHopProduct, makeLot, makeProduct, movementsOf, type ApiLot, type ApiProduct } from '../ingredients/helpers'
-import { openTurnStages } from './turn'
+import { lineAction, openTurnStages } from './turn'
 
 // D66 Stop 2, spec §15 "Brewing a turn" and "Who and when" (§5.1–5.3, §5.8,
 // §6.1–6.3), on the turn screen at /batches/:id/turns/:n:
@@ -153,7 +153,9 @@ test.describe('desktop (brewer1)', () => {
     await expect(page.getByTestId(`${g}-sacks`)).toHaveValue('2')
     await expect(page.getByTestId(`${g}-loose`)).toHaveValue('10')
     await page.getByTestId(`${g}-check`).click()
-    await expect(page.getByTestId(`${g}-checked`)).toContainText('✓ 120 lb')
+    // D72 Stop 2: the amount in its own cell, "✓ Added 09:50 · Ana" in Check's place.
+    await expect(page.getByTestId(`${g}-amount-text`)).toHaveText('120 lb')
+    await expect(page.getByTestId(`${g}-checked`)).toContainText('✓ Added')
     await expect(page.getByTestId(`${g}-switched`)).toHaveText(`Switched to lot ${s.grainLots[1].lot_number} for 10 lb`)
     await expect(page.getByTestId('line-saved')).toBeVisible()
     expect((await used(s.grain.id)).map((m) => [m.lot_id, Number(m.quantity)]).sort()).toEqual(
@@ -167,19 +169,19 @@ test.describe('desktop (brewer1)', () => {
     const h = await lineId(s.batchId, s.hop)
     await page.getByTestId(`${h}-check`).click()
     await expect(page.getByTestId(`${h}-switched`)).toHaveText(`Switched to lot ${s.hopLots[1].lot_number} for 0.6 lb`)
-    await expect(page.getByTestId(`${h}-checked`)).toContainText('✓ 2 lb')
-    await expect(page.getByTestId(`${h}-checked`)).toContainText('12.6% AA')
+    await expect(page.getByTestId(`${h}-amount-text`)).toHaveText('2 lb')
+    await expect(page.getByTestId(`${h}-lot-link`)).toContainText('12.6% AA')
 
     // Change the hop check to 1.5 lb: the movements are rewritten (one lot now).
-    await page.getByTestId(`${h}-correct`).click()
+    await lineAction(page, h, 'correct')
     await page.getByTestId('turn-correct-amount').fill('1.5')
     await page.getByTestId('turn-correct-save').click()
     await expect(page.getByTestId('turn-correct-dialog')).toHaveCount(0)
-    await expect(page.getByTestId(`${h}-checked`)).toContainText('✓ 1.5 lb')
+    await expect(page.getByTestId(`${h}-amount-text`)).toHaveText('1.5 lb')
     await expect.poll(async () => (await used(s.hop.id)).reduce((t, m) => t + Number(m.quantity), 0)).toBe(-1.5)
 
     // Un-check it: the stock goes back.
-    await page.getByTestId(`${h}-uncheck`).click()
+    await lineAction(page, h, 'uncheck')
     await page.getByTestId(`${h}-uncheck-confirm`).getByRole('button', { name: 'Un-check' }).click()
     await expect(page.getByTestId(`${h}-check`)).toBeVisible()
     await expect.poll(async () => (await used(s.hop.id)).length).toBe(0)
@@ -224,14 +226,14 @@ test.describe('desktop (brewer1)', () => {
       const page2 = await other.newPage()
       await page2.goto(`/batches/${s.batchId}/turns/1`)
       await openTurnStages(page2)
-      await expect(page2.getByTestId(`${hopLine}-change`)).toBeVisible()
+      await expect(page2.getByTestId(`${hopLine}-menu`)).toBeVisible()
 
-      await page.getByTestId(`${hopLine}-change`).click()
+      await lineAction(page, hopLine, 'change')
       await page.getByTestId('turn-change-amount').fill('1.5')
       await page.getByTestId('turn-change-save').click()
       await expect(page.getByTestId('turn-change-dialog')).toBeHidden()
 
-      await page2.getByTestId(`${hopLine}-change`).click()
+      await lineAction(page2, hopLine, 'change')
       await expect(page2.getByTestId('turn-change-amount')).toHaveValue('2')
       await page2.getByTestId('turn-change-amount').fill('1.0')
       await page2.getByTestId('turn-change-save').click()
@@ -239,7 +241,7 @@ test.describe('desktop (brewer1)', () => {
       await expect(page2.getByText(/changed this line at/)).toBeVisible()
       // The reload lands after the sentence; Change… opens with what the line holds then.
       await expect(page2.getByTestId(hopLine)).toContainText('1.5 lb')
-      await page2.getByTestId(`${hopLine}-change`).click()
+      await lineAction(page2, hopLine, 'change')
       await expect(page2.getByTestId('turn-change-amount')).toHaveValue('1.5')
     } finally {
       await other.close()
@@ -256,7 +258,7 @@ test.describe('desktop (brewer1)', () => {
     await openTurnStages(page)
     await startTurn(page)
     const hopLine = await lineId(s.batchId, s.hop)
-    await page.getByTestId(`${hopLine}-change`).click()
+    await lineAction(page, hopLine, 'change')
     await page.getByTestId('turn-change-use').click()
     await page.getByRole('option', { name: 'Whirlpool' }).click()
     await page.getByTestId('turn-change-minutes').fill('20')
@@ -264,7 +266,7 @@ test.describe('desktop (brewer1)', () => {
     await expect(page.getByTestId('turn-change-dialog')).toBeHidden()
 
     const grainLine = await lineId(s.batchId, s.grain)
-    await page.getByTestId(`${grainLine}-change`).click()
+    await lineAction(page, grainLine, 'change')
     await page.getByTestId('turn-change-product').fill('D66 ChangeUse other')
     await page.getByRole('option', { name: /D66 ChangeUse other malt/ }).click()
     await page.getByTestId('turn-change-save').click()
@@ -350,9 +352,12 @@ test.describe('phone (360 px)', () => {
     expect(boil!.y).toBeGreaterThan(grist!.y + grist!.height - 1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.getByTestId(`${h}-check`).tap()
-    await expect(page.getByTestId(`${h}-checked`)).toContainText('✓ 2 lb')
+    await expect(page.getByTestId(`${h}-amount-text`)).toHaveText('2 lb')
   })
 })
+
+// D72 Stop 2 (decision 6): "Brewing: Ana on <the device>".
+const DEVICE = 'Brewhouse tablet'
 
 test.describe('the brewhouse device, with staff codes', () => {
   test.use({ storageState: authFile('breweryDevice'), viewport: { width: 1280, height: 800 } })
@@ -378,7 +383,7 @@ test.describe('the brewhouse device, with staff codes', () => {
     await openTurnStages(page)
     await startTurn(page)
     await enter(page, ana!.code)
-    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name}`)
+    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name} on ${DEVICE}`)
 
     // Ana's checks: no question.
     const g = await lineId(s.batchId, s.grain)
@@ -393,12 +398,12 @@ test.describe('the brewhouse device, with staff codes', () => {
     await page.getByTestId(`${h}-check`).click()
     await enter(page, ben!.code)
     await expect(page.getByTestId(`${h}-checked`)).toContainText(`· ${first(ben)}`)
-    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name}`)
+    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name} on ${DEVICE}`)
 
     // Hand over: Ben's code; the screen is his.
     await page.getByTestId('turn-hand-over').click()
     await enter(page, ben!.code)
-    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ben!.person.name}`)
+    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ben!.person.name} on ${DEVICE}`)
     const screen = await screenOf(s.batchId)
     expect(screen.turn.holder?.name).toBe(ben!.person.name)
     expect(screen.history.filter((e) => e.kind === 'handed_over').length).toBe(1)
@@ -415,7 +420,7 @@ test.describe('the brewhouse device, with staff codes', () => {
     await openTurnStages(page)
     await startTurn(page)
     await enter(page, ana!.code)
-    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name}`)
+    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name} on ${DEVICE}`)
     await page.clock.fastForward('31:00')
     const g = await lineId(s.batchId, s.grain)
     await page.getByTestId(`${g}-check`).click()

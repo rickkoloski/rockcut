@@ -22,3 +22,14 @@ export async function openTurnStages(page: Page) {
 export async function stageOrder(page: Page): Promise<string[]> {
   return page.locator('section[data-testid^="turn-stage-"]').evaluateAll((els) => els.map((e) => (e.getAttribute('data-testid') ?? '').replace('turn-stage-', '')))
 }
+
+/**
+ * D72 Stop 2 (decision 11): a line's ⋮ menu item. `row` is the line's test id
+ * ("turn-line-12", "turn-salt-3-mash"); `action` the item's suffix: `change`
+ * (Change amount or time…), `lot-pick` (Change lot or split lots…), `remove`,
+ * `correct` (Correct amount, lot, or time added…) or `uncheck`.
+ */
+export async function lineAction(page: Page, row: string, action: 'change' | 'lot-pick' | 'remove' | 'correct' | 'uncheck') {
+  await page.getByTestId(`${row}-menu`).click()
+  await page.getByTestId(`${row}-${action}`).click()
+}

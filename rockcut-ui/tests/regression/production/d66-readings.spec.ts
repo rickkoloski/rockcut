@@ -208,7 +208,7 @@ test.describe('desktop (brewer1)', () => {
     // Turn 1 runs hot: 3 lb instead of 2.
     await page.getByTestId(`${hop}-amount`).fill('3')
     await page.getByTestId(`${hop}-check`).click()
-    await expect(page.getByTestId(`${hop}-checked`)).toContainText('✓ 3 lb')
+    await expect(page.getByTestId(`${hop}-amount-text`)).toHaveText('3 lb')
     await expect(page.getByTestId('turn-aim')).toHaveCount(0)
 
     await page.goto(`/batches/${s.batchId}/turns/2`)
@@ -251,7 +251,7 @@ test.describe('desktop (brewer1)', () => {
     const line = lineTestId(s, (l) => l.product_id === grain.id)
     await expect(page.getByTestId(`${line}-added`)).toBeVisible()
     await page.getByTestId(`${line}-check`).click()
-    await expect(page.getByTestId(`${line}-checked`)).toContainText('110 lb')
+    await expect(page.getByTestId(`${line}-amount-text`)).toHaveText('110 lb')
     await expect.poll(async () => (await movementsOf(grain.id)).filter((m) => m.kind === 'used').reduce((t, m) => t + Number(m.quantity), 0)).toBe(-110)
   })
 })
@@ -301,7 +301,7 @@ test.describe('the brewhouse device, with a staff code', () => {
     await expect(page.getByTestId('turn-code-dialog')).toBeVisible()
     await page.getByTestId('turn-staff-code').fill(ana!.code)
     await page.getByTestId('turn-code-submit').click()
-    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name}`)
+    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name} on Brewhouse tablet`)
 
     // The device's own unit: °P until it switches.
     await expect(page.getByTestId('reading-og-unit')).toHaveText('°P')
