@@ -150,6 +150,8 @@ export interface TurnScreen {
   swap: HopSwap | null
   sugar: SugarOffer | null
   bittering_default: BitteringDefault | null
+  /** D72 7094: the drafts a Yes made on this turn (the question isn't asked again). */
+  bittering_drafts?: BitteringDraft[]
   batch_ibu: { ibu_average: number | null } | null
   // Stop 4: the Pitch section and the turn's notes.
   yeast?: TurnYeast
@@ -230,6 +232,20 @@ export interface TurnYeast {
   pitches: TurnPitch[]
   /** D72 7093: the weight (or count) to pitch, as the target row and the Brew Log say it. */
   planned?: PlannedPitch
+}
+
+/**
+ * D72 7096 (spec L13): what Link will record, said before it does: "Records
+ * 20 lb from YB2. Keeps the 8,603 billion cells recorded." / "Records the
+ * bricks you enter below from DQ-Y1. …"
+ */
+export function linkRecordsText(pitch: Pick<TurnPitch, 'lb' | 'cells_billions'>, name: string, kind: 'brink' | 'lot', unit: string | null, sourceCells: boolean): string {
+  const what = kind === 'brink' ? `Records ${pitch.lb != null ? `${num(pitch.lb)} lb` : 'the lb recorded'} from ${name}` : `Records the ${unit ?? 'count'} you enter below from ${name}`
+  const cells =
+    pitch.cells_billions == null || sourceCells
+      ? `The cells are counted from ${name}.`
+      : `Keeps the ${Math.round(Number(pitch.cells_billions)).toLocaleString('en-US')} billion cells recorded.`
+  return `${what}, drawn on the pitch day. ${cells}`
 }
 
 /** D72 7093 (spec §7.2): `Ledger.pitch_for_planned/2`'s answer. */
@@ -411,8 +427,19 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
 }
 
 /** Decision 20: the bittering default's Yes makes a new draft (people only; never the published version). */
+export interface BitteringDraft {
+  line_id: number
+  version_id: number
+  recipe_id: number
+  label: string
+}
+
+/** D72 7094 (decisions 25–26): the turn's answer, once. Yes makes one draft (a repeat answers it); No is kept. */
 export const bitteringDraft = (batchId: number, n: number, lb: number) =>
-  api.post<{ data: { version_id: number; recipe_id: number } }>(`/api/batches/${batchId}/turns/${n}/bittering_draft`, { lb })
+  api.post<{ data: { answer: 'yes'; version_id: number; recipe_id: number; label: string; repeat: boolean } }>(`/api/batches/${batchId}/turns/${n}/bittering_draft`, { lb, answer: 'yes' })
+
+export const bitteringNo = (batchId: number, n: number) =>
+  api.post<{ data: { answer: 'no' } }>(`/api/batches/${batchId}/turns/${n}/bittering_draft`, { answer: 'no' })
 
 // --- Pure helpers -----------------------------------------------------------
 

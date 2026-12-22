@@ -638,6 +638,12 @@ defmodule RockcutApi.Production.TurnPitches do
   through D64's functions, so their backdating checks apply (a pitch day
   before the record's first harvest is refused with a sentence); the flag
   clears. `{:ok, %{pitch}}`.
+
+  D72 7096 (spec L13): the recorded pitch is never replaced silently. A lot
+  needs `quantity` in its unit (required: nothing is assumed from the
+  recorded amount); a brink keeps the recorded lb unless `lb` is given.
+  The recorded cells stay unless `cells: "source"` asks for the source's
+  (or nothing was recorded).
   """
   def link(id, attrs, %User{} = actor) do
     attrs = stringify(attrs)
@@ -675,7 +681,8 @@ defmodule RockcutApi.Production.TurnPitches do
               quantity: nil,
               yeast_brink_id: brink.id,
               yeast_entry_id: entry.id,
-              cells_billions: brink_cells(entry, lb, pitch.pitched_on),
+              cells_billions:
+                linked_cells(pitch, attrs, fn -> brink_cells(entry, lb, pitch.pitched_on) end),
               lock_version: pitch.lock_version + 1
             )
             |> Repo.update!()
@@ -683,13 +690,14 @@ defmodule RockcutApi.Production.TurnPitches do
           "lot" ->
             lot = lot!(attrs["lot_id"]) |> Repo.preload(feature_values: :feature_type)
 
-            quantity =
-              quantity!(
-                blank(attrs["quantity"]) ||
-                  (pitch.quantity && Decimal.to_string(pitch.quantity, :normal))
-              )
-
             product = Repo.get!(Product, lot.product_id) |> Repo.preload(:ingredient)
+
+            # L13: asked in the lot's unit, never taken from the recorded amount.
+            quantity =
+              case blank(attrs["quantity"]) do
+                nil -> invalid!("Enter how many #{Products.unit_label(product)} were pitched.")
+                q -> quantity!(q)
+              end
 
             pitch =
               pitch
@@ -700,7 +708,9 @@ defmodule RockcutApi.Production.TurnPitches do
                 lot_id: lot.id,
                 product_id: product.id,
                 cells_billions:
-                  decimal(Ledger.pitchable_cells(need(batch), quantity, pitch_bbl(lot))),
+                  linked_cells(pitch, attrs, fn ->
+                    decimal(Ledger.pitchable_cells(need(batch), quantity, pitch_bbl(lot)))
+                  end),
                 lock_version: pitch.lock_version + 1
               )
               |> Repo.update!()
@@ -717,6 +727,14 @@ defmodule RockcutApi.Production.TurnPitches do
       %{pitch: linked}
     end)
   end
+
+  # L13: the cells recorded with the pitch stay, unless the brewer asks for
+  # the source's (or none were recorded).
+  defp linked_cells(%BrewTurnPitch{cells_billions: %Decimal{} = cells}, attrs, source_cells) do
+    if attrs["cells"] == "source", do: source_cells.(), else: cells
+  end
+
+  defp linked_cells(_pitch, _attrs, source_cells), do: source_cells.()
 
   # D64's rules take the draw back (the refusal names the later entry or count).
   defp undraw!(%BrewTurnPitch{source: "none"}, _actor), do: :ok

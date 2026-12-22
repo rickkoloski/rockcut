@@ -492,7 +492,10 @@ defmodule RockcutApi.Production.D66YeastTest do
       batch = plan(ctx)
       start!(batch, 1, ctx.user)
       p = pitch!(batch, 1, %{source: "none", product_id: ctx.other.id, quantity: "2"}, ctx.user)
-      {:ok, %{pitch: linked}} = TurnPitches.link(p.id, %{source: "lot", lot_id: lot.id}, ctx.user)
+      # D72 7096 (L13): the amount in the lot's unit is asked, never assumed.
+      {:ok, %{pitch: linked}} =
+        TurnPitches.link(p.id, %{source: "lot", lot_id: lot.id, quantity: "2"}, ctx.user)
+
       assert linked.source == "lot" and Decimal.equal?(lot_on_hand(lot), 4)
     end
   end

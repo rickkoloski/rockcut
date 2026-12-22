@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Box,
   Button,
+  Checkbox,
   Chip,
   FormControl,
   FormControlLabel,
@@ -20,7 +21,7 @@ import DecimalInput from '../../components/DecimalInput'
 import api from '../../lib/api'
 import { WRAP_ITEM, WRAP_SELECT } from '../../lib/ingredientFeatures'
 import { readLb } from '../../lib/yeast'
-import { num, pitchBrinkText, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../lib/brewDay'
+import { linkRecordsText, num, pitchBrinkText, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../lib/brewDay'
 import type { YeastBrink } from '../../lib/types'
 import AddYeastDialog, { type AddYeastLot, type AddYeastStrain } from '../ingredients/AddYeastDialog'
 
@@ -309,7 +310,9 @@ function LinkSourceDialog({ screen, pitch, onClose, onLink }: { screen: TurnScre
   const brinks: PitchBrink[] = yeast.brinks.filter((b) => strain == null || b.product_ids.includes(strain))
   const lots: PitchLot[] = yeast.lots.filter((l) => strain == null || l.product_id === strain)
   const [key, setKey] = useState('')
-  const [amount, setAmount] = useState(pitch.quantity != null && pitch.lb == null ? num(pitch.quantity, 0) : '1')
+  // D72 7096 (L13): the amount in the source's unit, never filled in for the brewer.
+  const [amount, setAmount] = useState('')
+  const [sourceCells, setSourceCells] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [added, setAdded] = useState<number | null>(null)
@@ -331,9 +334,12 @@ function LinkSourceDialog({ screen, pitch, onClose, onLink }: { screen: TurnScre
       const b = brinks.find((x) => x.id === source.id)
       body = { source: 'brink', brink_id: source.id, record_lock_version: b?.lock_version, lock_version: pitch.lock_version }
     } else {
+      const unit = lots.find((x) => x.id === source.id)?.unit ?? 'each'
+      if (!amount.trim()) return setError(`Enter how many ${unit} were pitched`)
       if (!/^[1-9]\d*$/.test(amount.trim())) return setError('Enter a whole number')
       body = { source: 'lot', lot_id: source.id, quantity: amount.trim(), lock_version: pitch.lock_version }
     }
+    if (sourceCells) body.cells = 'source'
     const res = await onLink(body)
     if (res) setError(res)
     else onClose()
@@ -346,7 +352,7 @@ function LinkSourceDialog({ screen, pitch, onClose, onLink }: { screen: TurnScre
       <FormDialog open phone onClose={onClose} title="Link a source" onSubmit={submit} error={error} submitLabel="Link" testId="turn-pitch-link-dialog">
         <Typography variant="body2">{`${pitchText(pitch)} · pitched ${shortDate(pitch.pitched_on)}`}</Typography>
         <Typography variant="body2" color="text.secondary">
-          It is drawn on the pitch day.
+          Nothing recorded changes unless you say so here.
         </Typography>
         <RadioGroup value={key} onChange={(e) => setKey(e.target.value)} data-testid="turn-pitch-link-source">
           {brinks.map((b) => (
@@ -361,8 +367,26 @@ function LinkSourceDialog({ screen, pitch, onClose, onLink }: { screen: TurnScre
             No brink or lot holds this strain. Add yeast first.
           </Typography>
         )}
+        {source && source.kind !== 'none' && (
+          <Typography variant="body2" data-testid="turn-pitch-link-records">
+            {linkRecordsText(pitch, source.kind === 'brink' ? brinks.find((b) => b.id === source.id)?.name ?? 'the brink' : lots.find((l) => l.id === source.id)?.lot_number ?? 'the lot', source.kind, lots.find((l) => l.id === source.id)?.unit ?? null, sourceCells)}
+          </Typography>
+        )}
         {source?.kind === 'lot' && (
-          <TextField label="How many" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'turn-pitch-link-amount' } }} />
+          <TextField
+            label={`How many (${lots.find((l) => l.id === source.id)?.unit ?? 'each'})`}
+            value={amount}
+            required
+            onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
+            fullWidth
+            slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'turn-pitch-link-amount' } }}
+          />
+        )}
+        {source && source.kind !== 'none' && pitch.cells_billions != null && (
+          <FormControlLabel
+            control={<Checkbox size="small" checked={sourceCells} onChange={(e) => setSourceCells(e.target.checked)} slotProps={{ input: { 'data-testid': 'turn-pitch-link-source-cells' } as Record<string, string> }} />}
+            label={<Typography variant="body2">Count the cells from this source instead</Typography>}
+          />
         )}
         <Box>
           <Button size="small" variant="outlined" onClick={() => setAdding(true)} data-testid="turn-pitch-link-add-yeast">
