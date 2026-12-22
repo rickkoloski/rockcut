@@ -488,6 +488,10 @@ self-checks are green. A change to `hooks/useCheckOff.ts` selects those 9 specs 
    the same weight function: the whole need at that brink's count, on the harvest the pitch drew from ("To pitch: 37.0
    lb from YB4"). Post Boil also shows "Pitched 24.5 lb from YB4 · 12.5 lb more needed". ExUnit:
    `d72_pitch_weight_test.exs` "pitched from YB4 with none planned (lead decision 2)" (`1511a4fd`).
+3. **Undo start on a No brew record batch (Stop 5 carry-in):** Undo start undoes everything its Start did, so when that
+   Start cleared a No brew record approval's marks, Undo start puts them back (and the batch returns to the state the
+   approval left it in). The stuck path (start, un-check Brew day, Undo start → "brewing", can't be deleted) then can't
+   happen. ExUnit for that path.
 
 ### Commits
 
