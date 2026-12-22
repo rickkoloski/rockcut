@@ -540,7 +540,7 @@ export const ENTRIES: Entry[] = [
     id: 'pitch-weight',
     kind: 'coupling',
     when: { paths: [`${API}/recipes/{ledger,brew_log}.ex`, `${API}/production/{turn_pitches,turn_brew_log}.ex`] },
-    run: { specs: [`${T}/production/{d66-yeast,d66-brew-turn,d66-batch-page}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    run: { specs: [`${T}/production/{d66-yeast,d66-brew-turn,d66-batch-page,d72-pitch-flow}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
     why: 'one pitch weight (Ledger.pitch_for_planned) for the Pitch form, the turn screen target row and the Brew Log',
     source: 'D72',
   },
@@ -574,7 +574,7 @@ export const ENTRIES: Entry[] = [
     },
     run: {
       specs: [
-        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers}.spec.ts`,
+        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow}.spec.ts`,
       ],
     },
     why: 'the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it',
@@ -586,6 +586,41 @@ export const ENTRIES: Entry[] = [
     when: { paths: [`${API}/production/{turn_calc,brew_day,brew_turn_check}.ex`] },
     run: { specs: [`${T}/production/{d72-lines,d72-timers,d66-brew-turn,d66-readings,d66-batch-page}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
     why: "a check's Added at sets a boil hop's minutes, so its IBU on the turn's lines and targets, the batch page and the Brew Log",
+    source: 'D72',
+  },
+  {
+    id: 'brew-day-check-off',
+    kind: 'coupling',
+    when: {
+      paths: [
+        // The one check-off (hooks/useCheckOff.ts, an area file of these importers) and the flows it runs.
+        `${UI}/hooks/useCheckOff.ts`,
+        `${UI}/pages/production/Gantt/{flows,StepDialog}.tsx`,
+        `${UI}/pages/production/Gantt/flowsContext.ts`,
+        `${UI}/pages/batches/{BatchPageSections,turn/TurnScreen,turn/TurnHeader}.tsx`,
+      ],
+    },
+    run: {
+      specs: [
+        `${T}/production/{d72-pitch-flow,steps,batches,d49-undo-retry,d50-brewhouse-device,pre-brew,d66-brew-turn,d66-batch-page}.spec.ts`,
+        `${T}/tasks/task-board-linked.spec.ts`,
+      ],
+    },
+    why: "the Gantt's brew-day check-off (early or late question, move prompt, Undo) is one hook the step dialog, the board, the turn screen's Check off now and the batch page all run",
+    source: 'D72',
+  },
+  {
+    id: 'planned-pitch-source',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/components/PlannedSourcePicker.tsx`,
+        `${UI}/pages/batches/{BatchDetail,BatchFormDialog,BatchYeastSection,turn/TurnPitch}.tsx`,
+        `${API}/production/planned_pitch.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/{d72-pitch-flow,d66-yeast,d66-batch-page,d66-batch-form,d66-batch-dialog}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    why: "one planned pitch source, picked in one picker on the batch page, Edit Batch, the Gantt batch dialog and the Post Boil line, gives the one pitch weight everywhere",
     source: 'D72',
   },
   {
