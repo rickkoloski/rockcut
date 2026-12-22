@@ -554,7 +554,35 @@ export const ENTRIES: Entry[] = [
   },
 
   {
-    id: 'brew-entry-points',
+    id: 'turn-screen-shell',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/turn/**`,
+        // Shared building blocks (D69 reuses them); src/hooks and src/components are SHARED too.
+        `${UI}/hooks/{useLayout,useLiveRefresh,useSessionState}.ts`,
+        `${UI}/components/Stage.tsx`,
+        `${UI}/components/stageChip.ts`,
+      ],
+    },
+    run: {
+      specs: [
+        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell}.spec.ts`,
+      ],
+    },
+    why: 'the turn screen split into turn/ with three layouts, the stages, the targets table and the live refresh; every D66 turn spec opens it',
+    source: 'D72',
+  },
+  {
+    id: 'turn-also-here',
+    kind: 'coupling',
+    when: { paths: [`${API}/production/turn_presence.ex`] },
+    run: { specs: [`${T}/production/d72-shell.spec.ts`] },
+    why: '"also here" on the turn screen: the turn GET records each reader for 60 s',
+    source: 'D72',
+  },
+
+
     kind: 'coupling',
     when: {
       paths: [

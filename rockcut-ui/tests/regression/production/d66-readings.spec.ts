@@ -6,6 +6,7 @@ import { NeedRecipes } from './need'
 import { plato } from '../../../src/lib/gravity'
 import { retireCoded, staffWithCode, type Coded } from './device'
 import { cleanupIngredients, makeD65Ingredient, makeD65Lot, makeD65Product, makeHopLot, makeHopProduct, makeLot, makeProduct, movementsOf } from '../ingredients/helpers'
+import { openTurnStages } from './turn'
 
 // D66 Stop 3, spec §15 "Brewing a turn" (readings, gravity, IBU; §5.4–5.7,
 // §8; decisions 18–21; L2, L8, L9), on the turn screen:
@@ -149,6 +150,7 @@ test.describe('desktop (brewer1)', () => {
   test('pre-boil 13.2 °P at 8.3 bbl → sugar offer → accept → check → expected OG up; 1.059 SG shows 14.5 °P', async ({ page }) => {
     const s = await setup('D66 Sugar')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     await expect(page.getByTestId('turn-targets-og')).toContainText('°P')
     await expect(page.getByTestId('turn-sugar-offer')).toHaveCount(0)
@@ -199,6 +201,7 @@ test.describe('desktop (brewer1)', () => {
   test('turn 2: Aim for the recipe target or bring the batch average back', async ({ page }) => {
     const s = await setup('D66 Aim')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     const one = await screenOf(s.batchId)
     const hop = lineTestId(one, (l) => l.ingredient_id === s.hop.ingredient_id)
@@ -209,6 +212,7 @@ test.describe('desktop (brewer1)', () => {
     await expect(page.getByTestId('turn-aim')).toHaveCount(0)
 
     await page.goto(`/batches/${s.batchId}/turns/2`)
+    await openTurnStages(page)
     await startTurn(page, false)
     await expect(page.getByTestId('turn-aim')).toBeVisible()
     const recipeAim = await page.getByTestId('turn-aim-target').textContent()
@@ -225,6 +229,7 @@ test.describe('desktop (brewer1)', () => {
     const brand = await recipes.brand('D66 NoRecipe')
     const batchId = await plan(brand.id, null)
     await page.goto(`/batches/${batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     await expect(page.getByTestId('turn-targets')).toContainText('No recipe on this turn')
 
@@ -257,6 +262,7 @@ test.describe('phone (360 px)', () => {
   test('readings in one column, no sideways scroll; a reading saved', async ({ page }) => {
     const s = await setup('D66 PhoneReadings')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     await expect(page.getByTestId('turn-section-knockout')).toBeVisible()
     await page.getByTestId('reading-og').scrollIntoViewIfNeeded()
@@ -267,6 +273,8 @@ test.describe('phone (360 px)', () => {
     expect(og.unit).toBe('sg')
     expect(Math.round(plato(Number(og.value)) * 100) / 100).toBe(14.22)
     await page.reload()
+    // D72 Stop 1: OG is a Post Boil reading, so Post Boil is Now and Mash (open only by default before Start) closes.
+    await openTurnStages(page)
     await expect(page.getByTestId('reading-og')).toHaveValue('14.22')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.getByTestId('reading-mash_in-now').tap()
@@ -286,6 +294,7 @@ test.describe('the brewhouse device, with a staff code', () => {
   test('a reading with the held code: entered as Ana, on the device', async ({ page }) => {
     const s = await setup('D66 DeviceReading')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await page.getByTestId('turn-start').click()
     await page.getByTestId('turn-start-number').fill('')
     await page.getByTestId('turn-start-save').click()

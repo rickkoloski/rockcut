@@ -5,6 +5,7 @@ import { today, templateId } from './schedule'
 import { NeedRecipes } from './need'
 import { retireCoded, staffWithCode, type Coded } from './device'
 import { cleanupIngredients, makeHopLot, makeHopProduct, makeLot, makeProduct, movementsOf, type ApiLot, type ApiProduct } from '../ingredients/helpers'
+import { openTurnStages } from './turn'
 
 // D66 Stop 2, spec §15 "Brewing a turn" and "Who and when" (§5.1–5.3, §5.8,
 // §6.1–6.3), on the turn screen at /batches/:id/turns/:n:
@@ -145,6 +146,7 @@ test.describe('desktop (brewer1)', () => {
     await startTurn(page)
     await expect(page.getByTestId('turn-status')).toHaveText('Brewing')
     expect((await screenOf(s.batchId)).batch.status).toBe('brewing')
+    await openTurnStages(page)
 
     // Grain: 2 sacks + 10 lb = 120 lb, 110 from the older lot, 10 from the next.
     const g = await lineId(s.batchId, s.grain)
@@ -212,6 +214,7 @@ test.describe('desktop (brewer1)', () => {
   test('two people change the same line: the second gets the stale sentence and the line reloads', async ({ page, browser }) => {
     const s = await setup('D66 TwoChange')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     const hopLine = await lineId(s.batchId, s.hop)
     await expect(page.getByTestId(hopLine)).toBeVisible()
@@ -220,6 +223,7 @@ test.describe('desktop (brewer1)', () => {
     try {
       const page2 = await other.newPage()
       await page2.goto(`/batches/${s.batchId}/turns/1`)
+      await openTurnStages(page2)
       await expect(page2.getByTestId(`${hopLine}-change`)).toBeVisible()
 
       await page.getByTestId(`${hopLine}-change`).click()
@@ -249,6 +253,7 @@ test.describe('desktop (brewer1)', () => {
     const s = await setup('D66 ChangeUse')
     const other = await makeProduct('D66 ChangeUse other malt')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     const hopLine = await lineId(s.batchId, s.hop)
     await page.getByTestId(`${hopLine}-change`).click()
@@ -277,6 +282,7 @@ test.describe('desktop (brewer1)', () => {
   test('a double tap on a slow network writes one check and one set of movements', async ({ page }) => {
     const s = await setup('D66 Double')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     await expect(page.getByTestId('turn-status')).toHaveText('Brewing')
     const h = await lineId(s.batchId, s.hop)
@@ -297,6 +303,7 @@ test.describe('Undo start (LEAD 4)', () => {
   test('the holder undoes a start from the menu: Not started, the batch planned again; refused once a line is checked', async ({ page }) => {
     const s = await setup('D66 Undo')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     await expect(page.getByTestId('turn-status')).toHaveText('Brewing')
     const numbered = (await screenOf(s.batchId)).batch.number
@@ -335,6 +342,7 @@ test.describe('phone (360 px)', () => {
   test('one column, no sideways scroll, a line checked off', { tag: '@smoke' }, async ({ page }) => {
     const s = await setup('D66 Phone')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     const h = await lineId(s.batchId, s.hop)
     await expect(page.getByTestId(h)).toBeVisible()
@@ -367,6 +375,7 @@ test.describe('the brewhouse device, with staff codes', () => {
   test('Start asks a code; checks send it; "Not Ana?" once; Hand over to Ben', async ({ page }) => {
     const s = await setup('D66 Device')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     await enter(page, ana!.code)
     await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name}`)
@@ -403,6 +412,7 @@ test.describe('the brewhouse device, with staff codes', () => {
     await page.clock.install()
     const s = await setup('D66 Idle')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     await enter(page, ana!.code)
     await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name}`)

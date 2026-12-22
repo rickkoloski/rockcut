@@ -4,6 +4,7 @@ import { apiAs, tempTag } from './helpers'
 import { today, templateId } from './schedule'
 import { NeedRecipes, type NeedLine } from './need'
 import { adoptParty, adoptProduct, cleanupIngredients, expectNoSidewaysScroll, expectPhoneDialogClosed, makeD65Ingredient, makeHopLot, makeHopProduct, makeLot, makeProduct } from '../ingredients/helpers'
+import { openTurnStages } from './turn'
 
 // D72 Stop 0, the D66 DEV QA carry-ins on screen (tasks 7092, 7096, 7099,
 // 7100, and "Show Brew Log" clipped at 1366 px):
@@ -135,8 +136,11 @@ test.describe('desktop (brewer1)', () => {
     expect(swapped.name).toContain('D72 Swap hopA')
 
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await expect(page.getByText(swapped.name, { exact: false }).first()).toBeVisible()
-    await expect(page.getByText(/D72 Swap hopB/)).toHaveCount(0)
+    // D72 Stop 1: the Turn log names Hop B in its "Changed …" sentence; no line does.
+    await expect(page.locator('[data-testid^="turn-line-"]').filter({ hasText: /D72 Swap hopB/ })).toHaveCount(0)
+    await expect(page.getByTestId('turn-stage-log').filter({ hasText: /D72 Swap hopB/ })).toHaveCount(1)
 
     await page.goto(`/batches/${s.batchId}`)
     const a = page.getByTestId('batch-page-line').filter({ hasText: 'D72 Swap hopA' })
@@ -159,6 +163,7 @@ test.describe('desktop (brewer1)', () => {
     const pitch = (await screenOf(s.batchId)).yeast.pitches[0]
 
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await page.getByTestId(`turn-pitch-link-${pitch.id}`).click()
     const link = page.getByTestId('turn-pitch-link-dialog')
     await link.getByTestId(`turn-pitch-link-lot-${lot.id}`).click()

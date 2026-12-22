@@ -6,6 +6,7 @@ import { NeedRecipes } from './need'
 import { Yeast, type HistoryEntry } from './yeast'
 import { retireCoded, staffWithCode, type Coded } from './device'
 import { adoptParty, adoptProduct, cleanupIngredients, lotsOf, makeD65Ingredient, makeLot, makeProduct } from '../ingredients/helpers'
+import { openTurnStages } from './turn'
 
 // D66 Stop 4, spec §15 "Yeast" (§7; decisions 22–24; L3, L10, L19):
 //   * pitch from a brink on the turn screen, the weight changed, saved; the
@@ -163,6 +164,7 @@ test.describe('desktop (brewer1)', () => {
     const batchId = await batchWith('D66 Pitch', product.id)
 
     await page.goto(`/batches/${batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     const section = page.getByTestId('turn-section-pitch')
     // The recipe's strain is preselected; only this strain's brink is offered.
@@ -184,6 +186,7 @@ test.describe('desktop (brewer1)', () => {
 
     // Turn 2 offers what is still needed.
     await page.goto(`/batches/${batchId}/turns/2`)
+    await openTurnStages(page)
     await startTurn(page, false)
     await expect(page.getByTestId('turn-pitch-need')).toContainText('to go')
   })
@@ -194,6 +197,7 @@ test.describe('desktop (brewer1)', () => {
     const batchId = await batchWith('D66 NoRecord', product.id)
 
     await page.goto(`/batches/${batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     const section = page.getByTestId('turn-section-pitch')
     await section.getByTestId('turn-pitch-none').click()
@@ -213,6 +217,7 @@ test.describe('desktop (brewer1)', () => {
 
     // Link a source → Add yeast first, from "A batch" (this one) → the new record is offered and linked.
     await page.goto(`/batches/${batchId}/turns/1`)
+    await openTurnStages(page)
     await page.getByTestId(`turn-pitch-link-${pitch.id}`).click()
     const link = page.getByTestId('turn-pitch-link-dialog')
     await expect(link).toContainText('No brink or lot holds this strain')
@@ -315,6 +320,7 @@ test.describe('the brewhouse device, with a staff code', () => {
     const batchId = await batchWith('D66 DevPitch', product.id)
 
     await page.goto(`/batches/${batchId}/turns/1`)
+    await openTurnStages(page)
     await page.getByTestId('turn-start').click()
     await page.getByTestId('turn-start-number').fill('')
     await page.getByTestId('turn-start-save').click()
@@ -344,6 +350,7 @@ test.describe('phone (360 px)', () => {
     const batchId = await batchWith('D66 Phone', product.id)
 
     await page.goto(`/batches/${batchId}/turns/1`)
+    await openTurnStages(page)
     await page.getByTestId('turn-start').tap()
     await page.getByTestId('turn-start-number').fill('')
     await page.getByTestId('turn-start-save').tap()

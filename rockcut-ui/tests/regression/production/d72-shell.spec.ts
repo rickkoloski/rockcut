@@ -1,0 +1,335 @@
+import { test, expect, type Page } from '@playwright/test'
+import { authFile } from '../../config/test-env'
+import { apiAs } from './helpers'
+import { today, templateId } from './schedule'
+import { NeedRecipes } from './need'
+import { cleanupIngredients, expectNoSidewaysScroll, makeHopLot, makeHopProduct, makeLot, makeProduct } from '../ingredients/helpers'
+import { stage, stageOrder } from './turn'
+
+// D72 Stop 1 (spec §4.1–4.3, §9; L1, L2, L11, L12): the turn screen's shell.
+//   * the layout by width: desktop (1440 × 900), tablet (1280 × 800), phone
+//     (360 × 780); the header's controls reachable and nothing scrolling
+//     sideways (but the kettle-fill grid on a phone);
+//   * the stages in order, the Now chip and which start open on a turn not
+//     started, in progress and finished; opens and closes kept across a
+//     reload (the browser session);
+//   * Targets open on desktop, closed on the tablet and the phone (the phone's
+//     table sideways), kept across a reload;
+//   * the Turn log newest first;
+//   * the live refresh never overwrites typing; "also here" with two people.
+// Worker-safe (D71): the test's own [TEST-TEMP] products, lots, brands,
+// recipes and batches; clean-up by exact id (checks un-checked, readings
+// cleared, starts undone by a Brewery manager, then the batches deleted).
+
+const P = '/api/production'
+const ALE = '[SEED] Standard ale'
+const recipes = new NeedRecipes()
+const batches: number[] = []
+
+interface Check {
+  id: number
+  lock_version: number
+}
+interface Screen {
+  turn: { status: string; lock_version: number }
+  lines: { id: number | null; check: Check | null }[]
+  salts: { check: Check | null }[]
+  readings: Record<string, { lock_version: number; value: string | null }>
+  history: { id: number; text?: string | null }[]
+  also_here?: { id: number; name: string; kind: string }[]
+}
+
+test.beforeEach(() => test.slow())
+test.afterEach(async () => {
+  const api = await apiAs('brewer1')
+  const mgr = await apiAs('breweryMgr')
+  for (const id of batches.splice(0)) {
+    for (const n of [2, 1]) {
+      const res = await api.get(`${P}/batches/${id}/turns/${n}`)
+      if (res.status() !== 200) continue
+      const screen = (await res.json()).data as Screen
+      for (const l of [...screen.lines, ...screen.salts]) {
+        if (!l.check) continue
+        const del = await api.delete(`${P}/turn_checks/${l.check.id}`, { data: { lock_version: l.check.lock_version } })
+        expect(del.status(), await del.text()).toBe(200)
+      }
+      for (const [key, r] of Object.entries(screen.readings)) {
+        const del = await api.delete(`${P}/batches/${id}/turns/${n}/readings/${key}`, { data: { lock_version: r.lock_version } })
+        expect(del.status(), await del.text()).toBe(200)
+      }
+      if (screen.turn.status === 'not_started') continue
+      const again = ((await (await api.get(`${P}/batches/${id}/turns/${n}`)).json()).data as Screen).turn
+      const undo = await mgr.post(`${P}/batches/${id}/turns/${n}/undo_start`, { data: { lock_version: again.lock_version } })
+      expect(undo.status(), await undo.text()).toBe(200)
+    }
+    const del = await api.delete(`${P}/batches/${id}`)
+    expect(del.ok(), await del.text()).toBe(true)
+  }
+  await recipes.cleanup()
+  await cleanupIngredients()
+})
+
+const ok = async (res: Awaited<ReturnType<Awaited<ReturnType<typeof apiAs>>['get']>>, status = 200) => {
+  expect(res.status(), await res.text()).toBe(status)
+  return (await res.json()) as { data: unknown }
+}
+
+const screenOf = async (batchId: number, n = 1, who: 'brewer1' | 'brewer2' = 'brewer1') =>
+  (await ok(await (await apiAs(who)).get(`${P}/batches/${batchId}/turns/${n}`))).data as Screen
+
+/** A recipe (200 lb grain, a 2 lb boil hop), a batch on it today in 2 turns. */
+async function setup(label: string) {
+  const grain = await makeProduct(`${label} malt`)
+  await makeLot(grain, 8, 30)
+  const hop = await makeHopProduct(`${label} hop`)
+  await makeHopLot(hop, '10', 30, '12')
+  const brand = await recipes.brand(label)
+  const r = await recipes.recipe(brand.id, `${label} recipe`, [
+    { section: 'grist', product_id: grain.id, amount: 200 },
+    { section: 'hop_brew_day', ingredient_id: hop.ingredient_id!, form: 'T90 Pellet', amount: 2 },
+  ])
+  const made = await ok(
+    await (await apiAs('brewer1')).post(`${P}/batches`, {
+      data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: today(), volume_bbl: 14, tank_ids: [], recipe_version_id: r.v10, turns: 2 },
+    }),
+    201,
+  )
+  const batchId = (made.data as { batches: { id: number }[] }).batches[0].id
+  batches.push(batchId)
+  return batchId
+}
+
+const turnUrl = (batchId: number, n = 1) => `/batches/${batchId}/turns/${n}`
+const base = (batchId: number, n = 1) => `${P}/batches/${batchId}/turns/${n}`
+
+async function start(batchId: number, n = 1) {
+  await ok(await (await apiAs('brewer1')).post(`${base(batchId, n)}/start`, { data: {} }))
+}
+
+async function reading(batchId: number, body: Record<string, unknown>, who: 'brewer1' | 'brewer2' = 'brewer1', n = 1) {
+  await ok(await (await apiAs(who)).post(`${base(batchId, n)}/readings`, { data: body }))
+}
+
+async function finish(batchId: number, n = 1) {
+  const s = await screenOf(batchId, n)
+  await ok(await (await apiAs('brewer1')).post(`${base(batchId, n)}/finish`, { data: { lock_version: s.turn.lock_version } }))
+}
+
+const openStages = (page: Page) =>
+  page.locator('section[data-testid^="turn-stage-"][data-open="true"]').evaluateAll((els) => els.map((e) => (e.getAttribute('data-testid') ?? '').replace('turn-stage-', '')))
+
+/** Each of the header's controls is on screen, inside the window's width. */
+async function expectReachable(page: Page, ids: string[]) {
+  const width = page.viewportSize()!.width
+  for (const id of ids) {
+    const el = page.getByTestId(id)
+    await expect(el, id).toBeVisible()
+    const box = (await el.boundingBox())!
+    expect(box.x, `${id} left`).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width, `${id} right`).toBeLessThanOrEqual(width + 0.5)
+  }
+  const link = (await page.getByTestId('turn-batch-link').boundingBox())!
+  expect(link.x, 'the batch link starts on screen').toBeLessThan(width - 40)
+}
+
+// The title (with the batch link) ends in "…" on a phone when the label is long, as in the mock: its box is checked, and the link's start.
+const HEADER = ['turn-back', 'turn-title', 'turn-status', 'turn-menu', 'turn-timer-step', 'turn-timer-next', 'turn-targets-toggle']
+const ORDER = ['log', 'mash', 'lauter', 'boil', 'post_boil', 'notes']
+
+async function shot(page: Page, name: string) {
+  await page.screenshot({ path: test.info().outputPath(`${name}.png`), fullPage: false })
+}
+
+test.describe('desktop (1440 × 900, brewer1)', () => {
+  test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 900 } })
+
+  test('the desktop layout; the stages and the open rules before Start and in progress; kept across a reload', async ({ page }) => {
+    const batchId = await setup('D72 Shell desk')
+    await page.goto(turnUrl(batchId))
+    await expect(page.getByTestId('turn-page')).toHaveAttribute('data-layout', 'desktop')
+    await expect(page.getByTestId('turn-header')).toHaveAttribute('data-layout', 'desktop')
+    await expectReachable(page, [...HEADER, 'turn-start'])
+    await expectNoSidewaysScroll(page)
+    // Not started: the stages in order, Mash open and Up next.
+    expect(await stageOrder(page)).toEqual(ORDER)
+    expect(await openStages(page)).toEqual(['mash'])
+    await expect(stage(page, 'mash')).toHaveAttribute('data-chip', 'next')
+    // Targets open on desktop: the table's three rows.
+    await expect(page.getByTestId('turn-targets')).toHaveAttribute('data-open', 'true')
+    await expect(page.getByTestId('turn-targets-brand')).toContainText('Brand target')
+    await expect(page.getByTestId('turn-targets-recipe')).toContainText('Recipe expected')
+    await expect(page.getByTestId('turn-targets-current')).toContainText('Current turn')
+
+    // In progress, the boil started: Boil is Now (open, a green border), Mash and Lauter Done, Post Boil Up next.
+    await start(batchId)
+    await reading(batchId, { key: 'boil', at: 'now' })
+    await page.reload()
+    await expectReachable(page, [...HEADER, 'turn-finish'])
+    await expect(stage(page, 'boil')).toHaveAttribute('data-chip', 'now')
+    expect(await openStages(page)).toEqual(['boil'])
+    for (const [id, chip] of [['mash', 'done'], ['lauter', 'done'], ['post_boil', 'next'], ['log', ''], ['notes', '']]) await expect(stage(page, id), id).toHaveAttribute('data-chip', chip)
+    await expect(stage(page, 'boil').getByTestId('turn-stage-boil-summary')).toContainText('Started')
+    await shot(page, 'turn-desktop')
+
+    // Close Boil, open Mash: kept as set across a reload (the browser session) and a refresh.
+    await page.getByTestId('turn-stage-boil-toggle').click()
+    await page.getByTestId('turn-stage-mash-toggle').click()
+    await expect.poll(() => openStages(page)).toEqual(['mash'])
+    await page.reload()
+    await expect(stage(page, 'boil')).toHaveAttribute('data-chip', 'now')
+    expect(await openStages(page)).toEqual(['mash'])
+    await expectNoSidewaysScroll(page)
+  })
+
+  test('the Turn log lists the events newest first, with the API sentence', async ({ page }) => {
+    const batchId = await setup('D72 Shell log')
+    await start(batchId)
+    await reading(batchId, { key: 'mash_in', at: 'now' })
+    await reading(batchId, { key: 'strike_temp', value: '163' })
+    const history = (await screenOf(batchId)).history
+    expect(history.length).toBeGreaterThanOrEqual(3)
+    await page.goto(turnUrl(batchId))
+    await page.getByTestId('turn-stage-log-toggle').click()
+    const rows = page.getByTestId('turn-log-row')
+    await expect(rows).toHaveCount(history.length)
+    const shown = await rows.evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-event-id'))))
+    expect(shown).toEqual([...shown].sort((a, b) => b - a))
+    expect(shown).toEqual(history.map((e) => e.id))
+    await expect(rows.first()).toContainText(history[0].text!)
+  })
+
+  test('a finished turn: no stage open, every brewing stage Done, no timers', async ({ page }) => {
+    const batchId = await setup('D72 Shell done')
+    await start(batchId)
+    await finish(batchId)
+    await page.goto(turnUrl(batchId))
+    await expect(page.getByTestId('turn-status')).toHaveText('Finished')
+    expect(await openStages(page)).toEqual([])
+    for (const id of ['mash', 'lauter', 'boil', 'post_boil']) await expect(stage(page, id), id).toHaveAttribute('data-chip', 'done')
+    await expect(page.getByTestId('turn-timers')).toHaveCount(0)
+  })
+
+  test('Targets closed is kept across a reload; closed shows one line of projections', async ({ page }) => {
+    const batchId = await setup('D72 Shell targets')
+    await page.goto(turnUrl(batchId))
+    await expect(page.getByTestId('turn-targets')).toHaveAttribute('data-open', 'true')
+    await page.getByTestId('turn-targets-toggle').click()
+    await expect(page.getByTestId('turn-targets')).toHaveAttribute('data-open', 'false')
+    await expect(page.getByTestId('turn-targets-line')).toContainText('Current turn, projected: OG')
+    await page.reload()
+    await expect(page.getByTestId('turn-targets')).toHaveAttribute('data-open', 'false')
+    await expect(page.getByTestId('turn-targets-table')).toHaveCount(0)
+    await page.getByTestId('turn-targets-toggle').click()
+    await expect(page.getByTestId('turn-targets-table')).toBeVisible()
+  })
+
+  test("the refresh doesn't overwrite typing; the other person's change shows after blur", async ({ page }) => {
+    const batchId = await setup('D72 Shell refresh')
+    await start(batchId)
+    await page.goto(turnUrl(batchId))
+    await expect(stage(page, 'mash')).toHaveAttribute('data-open', 'true')
+    const strike = page.getByTestId('reading-strike_temp')
+    const ph = page.getByTestId('reading-strike_ph')
+    await strike.click()
+    await strike.pressSequentially('16')
+    // Someone else records a reading; the screen's next 12 s re-read brings it.
+    await reading(batchId, { key: 'strike_ph', value: '5.31' }, 'brewer2')
+    await page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`${base(batchId)}`) && r.status() === 200, { timeout: 20_000 })
+    // Held while typing: the half-typed text stays, the other reading waits.
+    await expect(strike).toHaveValue('16')
+    await expect(strike).toBeFocused()
+    await expect(ph).toHaveValue('')
+    await strike.pressSequentially('3')
+    await strike.blur()
+    await expect(page.getByTestId('reading-strike_temp-saved')).toBeVisible()
+    await expect(strike).toHaveValue('163')
+    await expect(ph).toHaveValue('5.31')
+  })
+
+  test('"also here": two people on one turn see each other, never themselves', async ({ page, browser }) => {
+    const batchId = await setup('D72 Shell here')
+    await start(batchId)
+    await page.goto(turnUrl(batchId))
+    await expect(page.getByTestId('turn-status')).toHaveText('Brewing')
+    const other = await browser.newContext({ storageState: authFile('brewer2'), viewport: { width: 360, height: 780 } })
+    try {
+      const page2 = await other.newPage()
+      await page2.goto(turnUrl(batchId))
+      await expect(page2.getByTestId('turn-status')).toHaveText('Brewing')
+      // The names as the API gives them to each reader.
+      const two = (await screenOf(batchId, 1, 'brewer2')).also_here ?? []
+      const one = (await screenOf(batchId, 1, 'brewer1')).also_here ?? []
+      expect(one.map((o) => o.kind)).toEqual(['person'])
+      expect(two.map((o) => o.kind)).toEqual(['person'])
+      await page.reload()
+      await expect(page.getByTestId('turn-also-here')).toContainText(`also here: ${one[0].name}`)
+      await page2.reload()
+      await expect(page2.getByTestId('turn-also-here')).toContainText(two[0].name)
+      await expect(page.getByTestId('turn-also-here')).not.toContainText(two[0].name)
+    } finally {
+      await other.close()
+    }
+  })
+})
+
+test.describe('tablet (1280 × 800, brewer1)', () => {
+  test.use({ storageState: authFile('brewer1'), viewport: { width: 1280, height: 800 } })
+
+  test('the tablet layout: one header row at 48 px, Targets closed to one line; nothing sideways', async ({ page }) => {
+    const batchId = await setup('D72 Shell tab')
+    await start(batchId)
+    await page.goto(turnUrl(batchId))
+    await expect(page.getByTestId('turn-page')).toHaveAttribute('data-layout', 'tablet')
+    await expectReachable(page, [...HEADER, 'turn-finish'])
+    for (const id of ['turn-finish', 'turn-menu']) expect((await page.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(47.5)
+    // One row: the title, the timers and Finish share a line.
+    const [title, timer, fin] = await Promise.all(['turn-title', 'turn-timer-step', 'turn-finish'].map(async (id) => (await page.getByTestId(id).boundingBox())!))
+    expect(Math.abs(title.y - timer.y)).toBeLessThan(60)
+    expect(fin.y).toBeLessThan(title.y + 80)
+    await expect(page.getByTestId('turn-targets')).toHaveAttribute('data-open', 'false')
+    await expect(page.getByTestId('turn-targets-line')).toContainText('projected')
+    await expectNoSidewaysScroll(page)
+    await shot(page, 'turn-tablet')
+    await page.getByTestId('turn-targets-toggle').click()
+    await expect(page.getByTestId('turn-targets-table')).toBeVisible()
+    await page.reload()
+    await expect(page.getByTestId('turn-targets')).toHaveAttribute('data-open', 'true')
+    await expectNoSidewaysScroll(page)
+  })
+})
+
+test.describe('phone (360 × 780, brewer2)', () => {
+  test.use({ storageState: authFile('brewer2'), viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true })
+
+  test('the phone layout: stacked header, timers side by side, Targets sideways; only the kettle-fill grid scrolls sideways', async ({ page }) => {
+    const batchId = await setup('D72 Shell phone')
+    await start(batchId)
+    await page.goto(turnUrl(batchId))
+    await expect(page.getByTestId('turn-page')).toHaveAttribute('data-layout', 'phone')
+    await expectReachable(page, [...HEADER, 'turn-finish'])
+    const [step, next] = await Promise.all(['turn-timer-step', 'turn-timer-next'].map(async (id) => (await page.getByTestId(id).boundingBox())!))
+    expect(Math.abs(step.y - next.y)).toBeLessThan(2)
+    expect(next.x).toBeGreaterThan(step.x + step.width - 1)
+    expect(await stageOrder(page)).toEqual(ORDER)
+    await expect(stage(page, 'mash')).toHaveAttribute('data-chip', 'now')
+    await expect(page.getByTestId('turn-targets-table')).toHaveCount(0)
+    await expectNoSidewaysScroll(page)
+    await shot(page, 'turn-phone')
+
+    // Targets opens the sideways table: rows OG, ABV, IBU, SRM, Into FV.
+    await page.getByTestId('turn-targets-toggle').tap()
+    for (const r of ['og', 'abv', 'ibu', 'srm', 'vol']) await expect(page.getByTestId(`turn-targets-row-${r}`)).toBeVisible()
+    await expect(page.getByTestId('turn-targets-row-vol')).toContainText('Into FV')
+    await expectNoSidewaysScroll(page)
+    await page.reload()
+    await expect(page.getByTestId('turn-targets-table')).toBeVisible()
+    await page.getByTestId('turn-targets-toggle').tap()
+
+    // Lauter: the kettle-fill grid scrolls sideways inside the stage; the page doesn't.
+    await page.getByTestId('turn-stage-lauter-toggle').tap()
+    const grid = page.getByTestId('turn-kettle-fill-grid')
+    await expect(grid).toBeVisible()
+    expect(await grid.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
+    await expectNoSidewaysScroll(page)
+  })
+})
