@@ -313,7 +313,8 @@ function TurnPick({ turn, batchLabel, options, onPick, onOther }: { turn: BatchT
     <TextField
       select
       size="small"
-      fullWidth
+      // D72: a set width (the label ends in "…") so a long recipe name can't widen the Turns table.
+      sx={{ width: 240 }}
       value={value}
       onChange={(e) => {
         const v = e.target.value
