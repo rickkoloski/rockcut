@@ -64,7 +64,9 @@ https://claude.ai/artifact/49X4SMxKb2K6otcrwcZ5Ur, tablet https://claude.ai/arti
 `phone` < 600 px; `tablet` 600 px up to `DESKTOP_MIN`; `desktop` from `DESKTOP_MIN`. Stop 1 sets
 `DESKTOP_MIN` from the prod tablets' Chrome width: the builder adds a one-line width readout behind
 `?w=1` on any page (removed at Stop 5), and the lead asks Matt to read it on the Brewery device and a
-Taproom tablet in landscape. Until then, 1300.
+Taproom tablet in landscape. Until then, 1300. **Measured 2026-12-22 (Matt): 800 × 1154; the tablets
+run in portrait. `DESKTOP_MIN` stays 1300; the tablet layout targets 800 px with a two-row header (spec
+decision 37).**
 
 ### Live refresh (spec §9, L11, L12)
 - `refetchInterval: 12_000` on the turn query while `status === 'in_progress'` (or Edit on) and
@@ -167,8 +169,8 @@ Taproom tablet in landscape. Until then, 1300.
 5. **Finished turn and Edit;** remove the `?w=1` readout; reseed (planned sources: one brink, one lot, one
    none; `added_at` on brewed turns); `[TEST-TEMP]` cleanup for the new tables; `impact.ts` couplings;
    COVERAGE.
-6. **Gate:** full local gate → local QA (360 px; the tablet in landscape at 1280 × 800 or the measured
-   width; slow network on the brewhouse device; two people on one turn incl. refresh not overwriting
+6. **Gate:** full local gate → local QA (360 px; the tablet in portrait at 800 × 1154 and in landscape at
+   1154 × 800; slow network on the brewhouse device; two people on one turn incl. refresh not overwriting
    typing; alarms with sound on and the wake lock on a real Android Chrome if available; every screen by
    tapping through; destructive steps by exact id on own `[TEST-TEMP]` rows) → DEV (claim in conv 80,
    scale up, reseed, the 7092 repair dry run then real run, `pnpm e2e --workers=2`, DEV QA, scale down).

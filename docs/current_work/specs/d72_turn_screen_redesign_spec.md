@@ -12,7 +12,9 @@ prod together, after D69.** Next new ID: **D73**.
 - Desktop, Brewing and Finished boards: https://claude.ai/artifact/RgzenYwwuL2Z6okLNtXV4K
 - Phone (360 px): https://claude.ai/artifact/49X4SMxKb2K6otcrwcZ5Ur
 - Brewhouse tablet, landscape (1280 × 800): https://claude.ai/artifact/TYtshKAk283MQT8SiGuMHz (header
-  across the top; its "Side rail" tweak is **not** chosen)
+  across the top; its "Side rail" tweak is **not** chosen). **Its one-row header is replaced by decision 37.**
+- Tablet header, portrait 800 × 1154 and landscape 1154 × 800 (decision 37): https://claude.ai/artifact/4rVFKyfHzBAVAgqLfs5MnA
+  (frames A and B2 chosen; B1 not)
 
 ## 1. Why
 
@@ -143,6 +145,16 @@ row with its ⋮ menu and "Added at", the live refresh, the timer and the alarm.
     the linker's name and time when someone else links the source (device with a staff code, or a person).
     History: "Staff 2 linked the source: YB4 (49 lb)". The same person linking adds nothing extra.
 
+**Tablet in portrait (Matt, 2026-12-22, after Stop 1)**
+37. **The tablets are used in portrait more than landscape:** Chrome measures **800 × 1154** in portrait
+    (1154 × 800 turned sideways). The tablet layout is designed for 800 px. Its header has **two rows in
+    portrait and landscape** (mock frames A and B2): row 1 is back · title and the "Brewing: … · also
+    here: …" line · Hand over · ⋮; row 2 is the two timers, wide (label, countdown in gold, "ends 10:48" /
+    "at 10:33" under it, the bell in the step timer), then the chip over Finish turn (48 px); the Targets
+    line under them, collapsed. At tablet widths a line row puts the lot link under the line's name
+    instead of in its own column. The desktop breakpoint stays **1300 px**, so the tablets get the tablet
+    layout either way up.
+
 ## 3. Stop 0: carry-ins
 
 D66 DEV QA report: `stepwise_results/d66_dev_qa_report.md`; record `d66_brew_day_COMPLETE.md`, "DEV gate".
@@ -176,8 +188,8 @@ changes live when the window is resized; the account decides only the device rul
 ### 4.2 Header (decisions 6–9)
 - **Desktop:** as the mock: title block, the two timers, Hand over (device only), status chip over the
   primary button, ⋮; the Targets row under it, **open** by default.
-- **Tablet:** one row (back, title and "Brewing: …" line, the two timers, Hand over, chip over Finish
-  turn, ⋮) at 48 px touch size; the Targets row **collapsed** by default to one line of projections.
+- **Tablet:** two rows (decision 37): back, title and "Brewing: …" line, Hand over, ⋮; then the two timers,
+  wide, and the chip over Finish turn; at 48 px touch size; the Targets row **collapsed** by default to one line of projections.
 - **Phone:** back · title · ⋮; the "Brewing: …" line; the two timers side by side (label, countdown in gold,
   "ends 10:48" / "at 10:33" under it); a Targets button holding one line of projections, beside the chip over
   Finish turn. Targets open turns the table sideways (rows OG, ABV, IBU, SRM, Into FV; columns Brand, Recipe,
@@ -359,7 +371,7 @@ Written as shared components with their own tests, so D69's fermentation screens
 - **Tests:** ExUnit for 7092 (and the repair), the pitch weight for each row of §7.2, Added at bounds and IBU
   by actual minutes (boil, First Wort, flame out recorded later), the bittering answer once, unscaled drafts,
   the log sentences (decisions 27–29), Check off now, the No brew record clear, permissions parity rows;
-  Playwright per scenario group (§15) at desktop, tablet (1280 × 800) and phone (360 × 780); the alarm with a
+  Playwright per scenario group (§15) at desktop, tablet (800 × 1154, plus 1154 × 800 for the header) and phone (360 × 780); the alarm with a
   fake clock; `[TEST-TEMP]` names and cleanup; new specs in `tests/impact.ts`.
 
 ### Stages
@@ -373,7 +385,7 @@ Written as shared components with their own tests, so D69's fermentation screens
 4. **Pitch and flow:** the planned source (data, batch page, Gantt dialog, turn screen), §7.2's display and
    the Brew Log, Check off now, No brew record.
 5. **Finished turn and Edit;** COVERAGE.
-6. **Gate:** local gate → local QA (360 px, the tablet in landscape, slow network, two people on one turn,
+6. **Gate:** local gate → local QA (360 px, the tablet in portrait and landscape, slow network, two people on one turn,
    alarms with sound on) → DEV Playwright + DEV QA. QA briefs reach every screen by tapping through the app;
    every destructive step by exact id on its own `[TEST-TEMP]` rows.
 
@@ -404,8 +416,8 @@ Written as shared components with their own tests, so D69's fermentation screens
 **Layouts**
 - Desktop 1440 px as `brewer1` on a turn in progress: the header and Targets open, Boil open with the Now
   chip; collapse Boil, open Mash; the open stages stay as set while the screen refreshes.
-- Tablet 1280 × 800 as `breweryDevice` with brewer1's code: the one-row header, Targets collapsed to one
-  line, 48 px controls; ⋮ on a line says "Asks for a staff code".
+- Tablet 800 × 1154 (portrait) and 1154 × 800 as `breweryDevice` with brewer1's code: the two-row header,
+  Targets collapsed to one line, 48 px controls; ⋮ on a line says "Asks for a staff code".
 - Phone 360 × 780 as `brewer2`: the stacked header, timers side by side, Targets opens the sideways table;
   lines as cards; the kettle-fill grid scrolls sideways inside Lauter; nothing wider than the screen.
 - `breweryDevice` signed in on a 1440 px window: the desktop layout with Hand over and staff codes.
@@ -450,7 +462,8 @@ Written as shared components with their own tests, so D69's fermentation screens
 
 ## 16. Lead's assumptions (approved by Matt, 2026-12-22)
 - **L1** The tablet/desktop breakpoint is set from the prod tablets' real Chrome width at Stop 1 (the mock is
-  1280 px); a laptop window narrower than it gets the tablet layout.
+  1280 px); a laptop window narrower than it gets the tablet layout. **Measured 2026-12-22: 800 × 1154 in
+  portrait (decision 37); the breakpoint stays 1300 px.**
 - **L2** Open/closed stages and Targets are remembered per person while on the screen and for the browser
   session, not saved to the server.
 - **L3** Kettle salts timed at kettle fill sit in Lauter; those timed at flame out sit in Post Boil.
