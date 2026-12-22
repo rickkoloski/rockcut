@@ -529,6 +529,31 @@ export const ENTRIES: Entry[] = [
   },
 
   {
+    id: 'turn-sentences',
+    kind: 'coupling',
+    when: { paths: [`${API}/production/{turn_sentences,turn_event}.ex`] },
+    run: { specs: [`${T}/production/{d66-batch-page,d66-brew-turn,d66-readings,d72-carry-ins}.spec.ts`] },
+    why: "one writer of every turn event's sentence, read by the turn's History and the batch page's Log",
+    source: 'D72',
+  },
+  {
+    id: 'pitch-weight',
+    kind: 'coupling',
+    when: { paths: [`${API}/recipes/{ledger,brew_log}.ex`, `${API}/production/{turn_pitches,turn_brew_log}.ex`] },
+    run: { specs: [`${T}/production/{d66-yeast,d66-brew-turn,d66-batch-page}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    why: 'one pitch weight (Ledger.pitch_for_planned) for the Pitch form, the turn screen target row and the Brew Log',
+    source: 'D72',
+  },
+  {
+    id: 'batch-copy-names',
+    kind: 'coupling',
+    when: { paths: [`${API}/production/{batch_copy,batch_turn_override,repair_line_names}.ex`, `${API}/planning/need_input.ex`] },
+    run: { specs: [`${T}/production/{d72-carry-ins,d66-own-recipe,d66-brew-turn,d66-batch-page}.spec.ts`, `${T}/ingredients/d67-planned-need.spec.ts`] },
+    why: "a turn's swapped hop is named by its id on the turn, the batch page, planned need and the Gantt's flags (7092)",
+    source: 'D72',
+  },
+
+  {
     id: 'brew-entry-points',
     kind: 'coupling',
     when: {
