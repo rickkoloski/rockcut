@@ -234,7 +234,9 @@ describe('chips and summaries', () => {
     expect(st.post_boil.tag).toBe('1 reading not recorded')
     expect(st.boil.tag).toBe('2 lines not checked off')
     expect([st.mash.tag, st.lauter.tag, st.log.tag, st.notes.tag]).toEqual([null, null, null, null])
-    expect(byId(screen({ status: 'finished', readings: without('pitch', 'fill_3_grant_ph', 'fill_3_kettle_ph') })).lauter.tag).toBe('2 readings not recorded')
+    // The kettle-fill grid doesn't count (a cell per bbl, most never used); Lauter's own rows do.
+    expect(byId(screen({ status: 'finished', readings: without('pitch', 'fill_3_grant_ph', 'fill_3_kettle_ph') })).lauter.tag).toBeNull()
+    expect(byId(screen({ status: 'finished', readings: without('vorlauf', 'kettle_temp') })).lauter.tag).toBe('2 readings not recorded')
     expect(byId(screen({ status: 'in_progress', readings: noPitch })).post_boil.tag).toBeNull()
   })
 

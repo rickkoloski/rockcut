@@ -190,12 +190,14 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /**
  * D72 Stop 5 (§4.5, decision 15): what a finished turn's stage is missing: the
- * readings the stage asks for (its rows, the kettle fill's included) with
- * nothing recorded, and its lines and salts never checked off ("1 reading not
- * recorded · 2 lines not checked off"). Null when nothing is missing.
+ * readings the stage asks for (its rows) with nothing recorded, and its lines
+ * and salts never checked off ("1 reading not recorded · 2 lines not checked
+ * off"). Not the kettle-fill grid: a cell per bbl filled, most never used; the
+ * Lauter summary already says "kettle fill 0 of 28 readings". Null when nothing
+ * is missing.
  */
-export function missingText(screen: TurnScreen, s: { blocks: StageBlock[]; fill: ReadingRow[] }): string | null {
-  const rows = [...s.blocks.flatMap((b) => b.readings), ...s.fill]
+export function missingText(screen: TurnScreen, s: { blocks: StageBlock[] }): string | null {
+  const rows = s.blocks.flatMap((b) => b.readings)
   const readings = rows.filter((r) => screen.readings[r.key] == null).length
   const lines = s.blocks.reduce((t, b) => t + b.lines.filter((l) => !l.check).length + b.salts.filter((x) => !x.check).length, 0)
   return join([readings > 0 && `${plural(readings, 'reading', 'readings')} not recorded`, lines > 0 && `${plural(lines, 'line', 'lines')} not checked off`]) || null
