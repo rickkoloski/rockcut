@@ -338,7 +338,7 @@ Unchanged from D66 §11, plus:
 |---|---|---|---|---|---|---|
 | Set or change the planned pitch source | ✓ | ✓ | ✓ | – | ✓ with a staff code (turn screen only) | – |
 | Check off Brew day from the turn screen | ✓ | ✓ | ✓ | – | ✓ with a staff code | – |
-| Change own alarm setting | ✓ | ✓ | ✓ | ✓ | ✓ its own, no code | ✓ its own, no code |
+| Change own alarm setting | ✓ | ✓ | ✓ | ✓ | ✓ its own, no code | – (a Taproom tablet never brews; Stop 3 lead decision 2) |
 | Answer the bittering prompt | ✓ | ✓ | ✓ | – | – | – |
 
 All through `Authz` with parity rows; `Authz.Device` gains the planned source write (turn screen), the turn

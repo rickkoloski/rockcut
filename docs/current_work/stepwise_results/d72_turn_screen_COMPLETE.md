@@ -350,3 +350,11 @@ turn_alarm API needs no entry.
 - `999514c9` feat: D72 timers, the alarm, the bell and the wake lock on the turn screen
 - `6689c7a5` test: D72 d72-timers spec (fake clock, three sizes), the Lauter salt; impact couplings
 - `864ff67a` test: D72 Stop 3's timer and alarm blocks under turn-screen-shell (impact self-check)
+
+### Lead decisions (Stop 3)
+
+1. **The brew-day salt migration (`20261222140001`) is accepted.** The lead reviewed and ran it on the local dev DB.
+2. **The Taproom tablet's own `turn_alarm` stays refused (403)**, matching `color_mode`. A Taproom tablet doesn't brew, so it never shows the bell. Spec §11's "Other devices ✓" is amended to "–".
+3. **Brew-day salts in oz only are OK.** Remove for a brew-day salt added by mistake (unchecked only, written to the Turn log) is a Stop 4 carry-in.
+4. **Hop stand stays untimed** (L5); NEXT reading "Start whirlpool" after a step is fine.
+5. **For Stop 4:** clamp the NEXT box's width on desktop (long names end in "…" inside a fixed width). Rerun a spec that fails on Vite's first reload before debugging it. Never run full `mix test` alongside a Playwright gate.
