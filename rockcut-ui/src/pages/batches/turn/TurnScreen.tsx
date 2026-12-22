@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material'
@@ -10,7 +10,9 @@ import useAuth from '../../../hooks/useAuth'
 import useTurnHold from '../../../hooks/useTurnHold'
 import useUnsavedWarning from '../../../hooks/useUnsavedWarning'
 import ConfirmDialog from '../../../components/ConfirmDialog'
-import { recordedAs, staffCodeFailure } from '../../../lib/acting'
+import { ActingCancelled, recordedAs, staffCodeFailure } from '../../../lib/acting'
+import { FlowsProvider, type CodeRun } from '../../production/Gantt/flows'
+import useCheckOff from '../../../hooks/useCheckOff'
 import { firstName } from '../../../lib/tasks'
 import { KettleFill, Readings, type ReadingWrite } from './Readings'
 import TargetsTable from './TargetsTable'
@@ -43,6 +45,8 @@ import {
   fetchTurn,
   lineShown,
   newClientId,
+  pitchSourcesKey,
+  plannedPitchText,
   num,
   switchedText,
   turnApi,
@@ -77,7 +81,33 @@ import {
 /** D72 §9: re-read while the turn is in progress (Stop 5 adds Edit on a finished turn). */
 const isLive = (d: TurnScreenData | undefined) => d?.turn.status === 'in_progress'
 
+/**
+ * D72 Stop 4 (§10, decision 31): the turn screen sits in the schedule flows'
+ * provider so Check off now is the Gantt's check-off (`useCheckOff`: the
+ * early or late question, the move prompt, Undo). Its requests go through
+ * the screen's own runner (the hold's code, else a code asked once).
+ */
 export default function TurnScreen() {
+  const runRef = useRef<CodeRun | null>(null)
+  const run = useMemo(
+    () =>
+      (<T,>(write: (code: string | undefined) => Promise<T>) => {
+        const r = runRef.current
+        return r ? r(write) : write(undefined)
+      }) as CodeRun,
+    [],
+  )
+  return (
+    <FlowsProvider run={run}>
+      <TurnScreenBody runRef={runRef} />
+    </FlowsProvider>
+  )
+}
+
+// A staff code given for a check-off is kept this long, so its preview, the write and an Undo ask once.
+const FLOW_CODE_MS = 2 * 60_000
+
+function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }) {
   const params = useParams()
   const batchId = Number(params.id)
   const n = Number(params.n)
@@ -111,6 +141,7 @@ export default function TurnScreen() {
   const [autoStart, setAutoStart] = useState(() => !!(location.state as TurnLinkState | null)?.start)
   const [finishing, setFinishing] = useState<FinishPreview | null>(null)
   const [checkOff, setCheckOff] = useState<TurnScreenData['check_off']>(null)
+  const { checkOffNow } = useCheckOff()
   const [changing, setChanging] = useState<TurnLine | null>(null)
   const [correcting, setCorrecting] = useState<{ name: string; unit: string | null; check: TurnCheck; lots: ItemLot[] } | null>(null)
   const [history, setHistory] = useState(false)
@@ -196,6 +227,53 @@ export default function TurnScreen() {
     },
     [isDevice, oneShot, holdKey, holdApi, askCode, qc, key],
   )
+
+  // D72 Stop 4: the schedule flows' runner (Check off now and its Undo). People: as themselves. The
+  // device: the hold's code, else the code given for the last check-off (2 minutes), else one asked for.
+  const flowCode = useRef<{ code: string; at: number } | null>(null)
+  const codeRun = useMemo(
+    () =>
+      (async <T,>(write: (code: string | undefined) => Promise<T>): Promise<T> => {
+      if (!isDevice) return write(undefined)
+      const recent = flowCode.current && Date.now() - flowCode.current.at < FLOW_CODE_MS ? flowCode.current.code : null
+      let code = holdApi.getState().get(holdKey)?.code ?? recent
+      let error: string | null = null
+      for (;;) {
+        if (!code) {
+          code = await askCode('Check off', 'Records this check-off as yours. The screen keeps its brewer.', error)
+          if (!code) throw new ActingCancelled()
+        }
+        try {
+          const res = await write(code)
+          setAsking(null)
+          flowCode.current = { code, at: Date.now() }
+          return res
+        } catch (err) {
+          const f = staffCodeFailure(err)
+          if (!f) {
+            setAsking(null)
+            throw err
+          }
+          flowCode.current = null
+          error = f.message
+          code = null
+        }
+      }
+    }) as CodeRun,
+    [isDevice, holdKey, holdApi, askCode],
+  )
+  useLayoutEffect(() => {
+    runRef.current = codeRun
+  })
+
+  // D72 Stop 4 (§10, L15): Check off now (today), through the Gantt's flow.
+  const checkOffDay = async (step: { step_id: number; name: string }) => {
+    const r = await checkOffNow({ id: step.step_id, name: step.name, batch_id: batchId }, screen?.batch.label ?? null)
+    if (r?.ok) {
+      void qc.invalidateQueries({ queryKey: ['turn', batchId] })
+      void qc.invalidateQueries({ queryKey: ['batch', batchId] })
+    }
+  }
 
   /** A refusal: the sentence on top; a stale one reloads the turn. */
   const refused = useCallback(
@@ -356,6 +434,16 @@ export default function TurnScreen() {
       if (e.status === 409 || e.status === 404) void q.refetch()
       return e.message
     }
+  }
+
+  // D72 Stop 4 (§7.1): the planned pitch source from the Post Boil pitch line (its own endpoint; the device's staff code).
+  const plannedSource = async (key: string) => {
+    const refusal = await pitchWrite((code) => api(code).plannedSource(batchId, n, key, screen.batch.lock_version))
+    if (!refusal) {
+      void qc.invalidateQueries({ queryKey: ['turn', batchId] })
+      void qc.invalidateQueries({ queryKey: pitchSourcesKey(batchId) })
+    }
+    return refusal
   }
 
   const removePitch = async (p: TurnPitch) => {
@@ -606,6 +694,7 @@ export default function TurnScreen() {
             onRemove={removePitch}
             onCorrect={(p, body) => pitchWrite((code) => api(code).correctPitch(p.id, body))}
             onLink={(p, body) => pitchWrite((code) => api(code).linkSource(p.id, body))}
+            onPlannedSource={readingsOn && !screen.batch.packaged ? plannedSource : null}
           />
         ) : (
           readings(b.readings)
@@ -697,6 +786,7 @@ export default function TurnScreen() {
             brand={batch.brand}
             recipe={turn.recipe_label}
             bare={phone}
+            pitch={screen.yeast?.planned ? plannedPitchText(screen.yeast.planned) : null}
           />
         }
         targetsOpen={targetsOpen}
@@ -704,6 +794,7 @@ export default function TurnScreen() {
         onBack={() => (isDevice ? navigate(-1) : navigate(`/batches/${batchId}`))}
         onStart={() => setStarting(true)}
         onFinish={() => void askFinish()}
+        onCheckOffDay={screen.brew_day_step && screen.editable ? () => void checkOffDay({ step_id: screen.brew_day_step!.id, name: screen.brew_day_step!.name }) : null}
         onHandOver={() => void handOver()}
         onJoin={() => void join()}
         onEdit={() => setEditing((e) => !e)}
@@ -816,11 +907,11 @@ export default function TurnScreen() {
         onConfirm={() => {
           const step = checkOff
           setCheckOff(null)
-          if (step) navigate(`/brewery/production?step=${step.step_id}`)
+          if (step) void checkOffDay(step)
         }}
         title={`Check off ${checkOff?.name ?? 'Brew day'}?`}
-        message={`That was the day's last turn. Check off ${checkOff?.name ?? 'Brew day'} on the schedule?`}
-        confirmLabel="Open the schedule"
+        message={`That was the day's last turn. Check off ${checkOff?.name ?? 'Brew day'} as done today?`}
+        confirmLabel="Check off now"
         confirmColor="primary"
         cancelLabel="Not now"
         testId="turn-check-off"

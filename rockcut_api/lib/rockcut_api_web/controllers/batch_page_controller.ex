@@ -115,6 +115,8 @@ defmodule RockcutApiWeb.BatchPageController do
         brew: Authz.can?(viewer, :read, {:brew_turn, :any}),
         # D72 §11: set the planned pitch source here (people; the device on the turn screen).
         planned_source: not device? and Authz.can?(viewer, :write, :production),
+        # D72 Stop 4 (L15): "Brew day not checked off · Check off" (the step route's own rule; the device with a code).
+        check_off: Authz.can?(viewer, :write, :production),
         device: device?
       }
     }

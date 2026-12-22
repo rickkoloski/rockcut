@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Alert,
   Box,
@@ -121,8 +121,15 @@ function failure(err: unknown): Failure {
 // The server keeps an Undo token for 2 minutes (Undo's @ttl_seconds).
 const UNDO_TTL_MS = 120_000
 
-/** One request, with the device's staff code when it's the brewhouse device (`useActing`). */
-const coded = <T,>(call: (a: CodedApi) => Promise<T>) => actingRun((code) => call(codedApi(code)))
+/**
+ * D72 Stop 4: what runs a flow's requests: `actingRun` (the board's and the
+ * Gantt's staff-code dialog) unless the provider is given another (the turn
+ * screen's hold code). A cancelled code dialog throws `ActingCancelled`.
+ */
+export type CodeRun = <T>(write: (code: string | undefined) => Promise<T>) => Promise<T>
+
+/** One request, with the device's staff code when it's the brewhouse device (`run`, else `useActing`). */
+const coded = <T,>(run: CodeRun | undefined, call: (a: CodedApi) => Promise<T>) => (run ?? actingRun)((code) => call(codedApi(code)))
 
 /** The snackbar: `refused` is a refused Undo, shown until its token runs out (D49 BB1). */
 type Snack = { message: string; token: string | null; key: number; expiresAt: number; refused?: boolean }
@@ -150,8 +157,13 @@ type Prompt =
       resolve: (r: Result | null) => void
     }
 
-export function FlowsProvider({ children }: { children: ReactNode }) {
+export function FlowsProvider({ children, run }: { children: ReactNode; run?: CodeRun }) {
   const qc = useQueryClient()
+  // D72 Stop 4: the turn screen's runner (its hold code); kept in a ref so the flows stay the same functions.
+  const runRef = useRef<CodeRun | undefined>(run)
+  useLayoutEffect(() => {
+    runRef.current = run
+  })
   const [snack, setSnack] = useState<Snack | null>(null)
   const [prompt, setPrompt] = useState<Prompt | null>(null)
   const [undoing, setUndoing] = useState(false)
@@ -237,7 +249,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
   const write = useCallback(
     async <T,>(call: (a: CodedApi) => Promise<AxiosResponse>, message: string | ((data: T) => string)): Promise<Result<T>> => {
       try {
-        const res = await coded(call)
+        const res = await coded(runRef.current, call)
         const data = (res.data?.data ?? {}) as T
         const renumbered = ((data as { renumbered?: Renumber[] }).renumbered ?? []) as Renumber[]
         const text = typeof message === 'function' ? message(data) : message
@@ -272,7 +284,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
     async (ids: number[], days: number): Promise<Result | null> => {
       let pre: MovePreview
       try {
-        pre = (await coded((a) => a.post<{ data: { preview: MovePreview } }>(prodPath('steps', 'move'), { ids, days, preview: true }))).data.data.preview
+        pre = (await coded(runRef.current, (a) => a.post<{ data: { preview: MovePreview } }>(prodPath('steps', 'move'), { ids, days, preview: true }))).data.data.preview
       } catch (err) {
         const f = failure(err)
         if (f.code === 'cancelled') return null
@@ -309,7 +321,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
       const path = prodPath('steps', step.id, 'complete')
       let pre: CompletePreview
       const preview = async () =>
-        (await coded((a) => a.post<{ data: { preview: CompletePreview } }>(path, { done_on: doneOn, preview: true }))).data.data.preview
+        (await coded(runRef.current, (a) => a.post<{ data: { preview: CompletePreview } }>(path, { done_on: doneOn, preview: true }))).data.data.preview
       try {
         pre = await preview()
       } catch (err) {
@@ -342,7 +354,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
         // The retest moves the steps after the test: one move prompt for it (and any lateness).
         try {
           const again = (
-            await coded((a) => a.post<{ data: { preview: CompletePreview } }>(path, { done_on: doneOn, preview: true, ...outcomeBody(outcome) }))
+            await coded(runRef.current, (a) => a.post<{ data: { preview: CompletePreview } }>(path, { done_on: doneOn, preview: true, ...outcomeBody(outcome) }))
           ).data.data.preview
           pre = { ...pre, move: again.move }
           retestOn = again.retest_on ?? null
@@ -444,7 +456,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
       const path = prodPath('steps', step.id, 'result')
       if (to === 'pass') return write<Record<string, unknown>>((a) => a.patch(path, { result: 'pass' }), `${step.name}: Pass.`)
       const preview = async (body: Record<string, unknown>) =>
-        (await coded((a) => a.patch<{ data: { preview: CompletePreview } }>(path, { ...body, preview: true }))).data.data.preview
+        (await coded(runRef.current, (a) => a.patch<{ data: { preview: CompletePreview } }>(path, { ...body, preview: true }))).data.data.preview
       let pre: CompletePreview
       try {
         pre = await preview({ result: 'fail' })
@@ -484,7 +496,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
     setUndoing(true)
     try {
       // D50: on the device, the person whose change it was (their code; another's is refused).
-      await coded((a) => a.post(prodPath('undo', token)))
+      await coded(runRef.current, (a) => a.post(prodPath('undo', token)))
       notify('Undone.')
       await refresh()
     } catch (err) {

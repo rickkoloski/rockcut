@@ -53,6 +53,8 @@ export interface TurnHeaderProps {
   bell: ReactNode
   /** Stop 3: the alarm's banner (AlarmBanner), over every stage. */
   alarmBanner: ReactNode
+  /** D72 Stop 4 (§10, L15): "Brew day not checked off · Check off" after the day's last turn, until checked; null link: view only. */
+  onCheckOffDay?: (() => void) | null
 }
 
 /** One line, ending in "…" when it doesn't fit (the header stays one row on the tablet, short on a phone). */
@@ -323,6 +325,22 @@ export default function TurnHeader(props: TurnHeaderProps) {
       </Box>
     ) : null
 
+  const day = screen.brew_day_step
+  const dayLine =
+    day && day.day_finished && !day.checked ? (
+      <Typography sx={{ ...CLIP, fontSize: phone ? 12 : 13, px: phone ? 0.5 : 0, color: 'warning.main', fontWeight: 600 }} data-testid="turn-brew-day-unchecked">
+        {`${day.name} not checked off`}
+        {props.onCheckOffDay && (
+          <>
+            {' · '}
+            <Link component="button" type="button" onClick={props.onCheckOffDay} sx={{ fontSize: 'inherit', fontWeight: 600, verticalAlign: 'baseline' }} data-testid="turn-brew-day-check-off">
+              Check off
+            </Link>
+          </>
+        )}
+      </Typography>
+    ) : null
+
   const menu = <TurnMenu screen={screen} onHistory={props.onHistory} onUndoStart={props.onUndoStart} size={size} />
 
   if (phone) {
@@ -338,6 +356,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
           {menu}
         </Box>
         {brewerLine}
+        {dayLine}
         {timers}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {tg ? (
@@ -379,6 +398,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
             {title}
             {recipeLine}
             {brewerLine}
+            {dayLine}
           </Box>
           {deviceButtons}
           {menu}
@@ -403,6 +423,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
           {title}
           {recipeLine}
           {brewerLine}
+          {dayLine}
         </Box>
         <Box sx={{ ml: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25 }}>
           {timers}
