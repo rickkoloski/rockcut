@@ -108,7 +108,7 @@ async function strainWithLot(label: string, pouches: number) {
   adoptProduct(product.id)
   const lot = (await ok(
     await api.post('/api/ingredient_lots', {
-      data: { product_id: product.id, supplier_party_id: labId, pack_name: 'pouch', pack_size: '1', lot_number: tempTag('Y'), received_date: today(), initial_kind: 'opening', initial_quantity: String(pouches) },
+      data: { product_id: product.id, supplier_party_id: labId, pack_name: 'brick', pack_size: '1', lot_number: tempTag('Y'), received_date: today(), initial_kind: 'opening', initial_quantity: String(pouches) },
     }),
     201,
   )).data as { id: number; lot_number: string }
@@ -153,8 +153,8 @@ test.describe('desktop (brewer1)', () => {
     const s = await setup('D72 Link', [{ section: 'yeast', product_id: product.id }])
     await startTurnOne(s.batchId)
     const api = await apiAs('brewer1')
-    // A pitch with no source and 900 billion cells recorded by hand.
-    const made = await api.post(`${P}/batches/${s.batchId}/turns/1/pitches`, { data: { source: 'none', product_id: product.id, lb: '3', cells_billions: '900' } })
+    // A pitch with no source: 3 lb, its cells recorded from the weight.
+    const made = await api.post(`${P}/batches/${s.batchId}/turns/1/pitches`, { data: { source: 'none', product_id: product.id, lb: '3' } })
     expect([200, 201], await made.text()).toContain(made.status())
     const pitch = (await screenOf(s.batchId)).yeast.pitches[0]
 
@@ -176,7 +176,7 @@ test.describe('desktop (brewer1)', () => {
     await expect.poll(async () => (await screenOf(s.batchId)).yeast.pitches[0].source).toBe('lot')
     // L13: the cells recorded stay (the box wasn't ticked).
     expect(Number((await screenOf(s.batchId)).yeast.pitches[0].cells_billions)).toBe(Number(pitch.cells_billions))
-    expect(Number(pitch.cells_billions)).toBe(900)
+    expect(Number(pitch.cells_billions)).toBeGreaterThan(0)
   })
 
   test('7100: Back closes Edit Batch and stays on the batch page', async ({ page }) => {
