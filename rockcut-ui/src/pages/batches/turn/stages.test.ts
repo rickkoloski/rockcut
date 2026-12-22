@@ -226,6 +226,18 @@ describe('chips and summaries', () => {
     expect([st.mash.chip, st.lauter.chip, st.boil.chip, st.post_boil.chip, st.notes.chip, st.log.chip]).toEqual(['done', 'done', 'now', 'next', null, null])
   })
 
+  it('Stop 5 (§4.5): a finished turn tags what a stage is missing; a turn in progress tags nothing', () => {
+    const without = (...keys: string[]) => Object.fromEntries(ROWS.filter((r) => !keys.includes(r.key)).map((r) => [r.key, reading(r.key, '09:00')]))
+    const noPitch = without('pitch')
+    const s = screen({ status: 'finished', readings: noPitch, lines: [line('boil', 'Hop 60', { check: check() }), line('boil', 'Hop 10'), line('boil', 'Hop 5')] })
+    const st = byId(s)
+    expect(st.post_boil.tag).toBe('1 reading not recorded')
+    expect(st.boil.tag).toBe('2 lines not checked off')
+    expect([st.mash.tag, st.lauter.tag, st.log.tag, st.notes.tag]).toEqual([null, null, null, null])
+    expect(byId(screen({ status: 'finished', readings: without('pitch', 'fill_3_grant_ph', 'fill_3_kettle_ph') })).lauter.tag).toBe('2 readings not recorded')
+    expect(byId(screen({ status: 'in_progress', readings: noPitch })).post_boil.tag).toBeNull()
+  })
+
   it('a finished turn: every brewing stage Done', () => {
     const st = byId(screen({ status: 'finished' }))
     expect([st.mash.chip, st.lauter.chip, st.boil.chip, st.post_boil.chip]).toEqual(['done', 'done', 'done', 'done'])

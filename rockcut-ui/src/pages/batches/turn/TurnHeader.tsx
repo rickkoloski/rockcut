@@ -10,6 +10,7 @@ import type { Layout } from '../../../hooks/useLayout'
 import { projectionsText } from './targetsText'
 import type { TimerNext, TimerStep } from '../../../lib/timers'
 import { nextBox, stepBox, type BoxText } from './turnTimers'
+import { clockTime } from '../../../lib/timers'
 
 // D72 Stop 1 (spec §4.2, decisions 6–9, 16–17): the turn screen's sticky
 // header in three layouts, picked by width (`useLayout`):
@@ -24,6 +25,9 @@ import { nextBox, stepBox, type BoxText } from './turnTimers'
 //   the primary button; the sideways table under it when open.
 // Stop 3 (spec §6): the step timer with its bell at the upper left, and
 // NEXT; over time in amber; the alarm's banner under the header's rows.
+// Stop 5 (§4.5, decision 15): a finished turn has no timers; "Brewed
+// 07:02–11:52" stands in their place, with Edit (pressed while on) and Turn 2 →
+// (Batch page on the last turn).
 // Everything D66's header did (Start,
 // Undo start, Finish, Hand over, Join, Edit, History, the turn links, No brew
 // record) works in all three.
@@ -287,6 +291,26 @@ export default function TurnHeader(props: TurnHeaderProps) {
     </Box>
   )
 
+  // Stop 5 (§4.5): "Brewed 07:02–11:52" (the turn's start and finish, Denver time) and where to go next.
+  const brewedText = finished ? `Brewed${turn.started_at && turn.finished_at ? ` ${clockTime(Date.parse(turn.started_at))}–${clockTime(Date.parse(turn.finished_at))}` : ''}` : null
+  const lastTurn = turn.of == null || turn.number >= turn.of
+  const onward = finished ? (
+    lastTurn ? (
+      <Button variant="outlined" component={RouterLink} to={`/batches/${batch.id}`} data-testid="turn-batch-page" sx={btn}>
+        Batch page
+      </Button>
+    ) : (
+      <Button variant="outlined" component={RouterLink} to={`/batches/${batch.id}/turns/${turn.number + 1}`} data-testid="turn-next" sx={btn}>
+        Turn {turn.number + 1} →
+      </Button>
+    )
+  ) : null
+  const brewed = brewedText ? (
+    <Typography component="div" sx={{ fontSize: phone ? 15 : tablet ? 20 : 17, fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }} data-testid="turn-brewed">
+      {brewedText}
+    </Typography>
+  ) : null
+
   const primary =
     canWrite && turn.status === 'not_started' ? (
       <Button variant="contained" onClick={props.onStart} data-testid="turn-start" sx={btn}>
@@ -297,8 +321,8 @@ export default function TurnHeader(props: TurnHeaderProps) {
         Finish turn
       </Button>
     ) : canWrite && finished ? (
-      <Button variant={editing ? 'contained' : 'outlined'} onClick={props.onEdit} data-testid="turn-edit" sx={btn}>
-        {editing ? 'Done editing' : 'Edit'}
+      <Button variant={editing ? 'contained' : 'outlined'} aria-pressed={editing} onClick={props.onEdit} data-testid="turn-edit" data-pressed={editing ? 'true' : 'false'} sx={btn}>
+        Edit
       </Button>
     ) : null
 
@@ -358,6 +382,12 @@ export default function TurnHeader(props: TurnHeaderProps) {
         {brewerLine}
         {dayLine}
         {timers}
+        {brewed && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 0.5, justifyContent: 'space-between' }} data-testid="turn-finished-row">
+            {brewed}
+            {onward}
+          </Box>
+        )}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {tg ? (
             <ButtonBase
@@ -403,9 +433,14 @@ export default function TurnHeader(props: TurnHeaderProps) {
           {deviceButtons}
           {menu}
         </Box>
-        {(timers || primary) && (
+        {(timers || primary || brewed) && (
           <Box sx={{ px: 2, pt: 0.5, pb: 1.25, display: 'flex', alignItems: 'stretch', gap: 1.25, minWidth: 0 }} data-testid="turn-header-row-2">
-            {timers ?? <Box sx={{ flex: 1 }} />}
+            {timers ?? (
+              <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }} data-testid="turn-finished-row">
+                {brewed}
+                {onward}
+              </Box>
+            )}
             <Box sx={{ display: 'flex', alignItems: 'center' }}>{chipOverPrimary}</Box>
           </Box>
         )}
@@ -427,8 +462,10 @@ export default function TurnHeader(props: TurnHeaderProps) {
         </Box>
         <Box sx={{ ml: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25 }}>
           {timers}
+          {brewed}
           {deviceButtons}
           {chipOverPrimary}
+          {onward}
           {menu}
         </Box>
       </Box>

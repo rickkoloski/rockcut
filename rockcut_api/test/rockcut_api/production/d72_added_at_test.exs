@@ -14,7 +14,10 @@ defmodule RockcutApi.Production.D72AddedAtTest do
       for a person and for the brewhouse device with a staff code;
     * **"Brewing: Ana on Brewhouse"**: the payload names the holder's device;
     * permissions: the device with a code, without one, and a non-Brewery
-      person.
+      person;
+    * **a finished turn's corrections** (Stop 5, §4.5 Edit): a person, the
+      device with a code, and the device without one (422
+      `staff_code_required`); the Turn log, History and the batch Log.
 
   Made-up `[TEST]` recipes and stock only.
   """
@@ -634,6 +637,77 @@ defmodule RockcutApi.Production.D72AddedAtTest do
              }).status == 403
 
       assert Repo.get!(BrewTurnCheck, ctx.c.id).added_at == ctx.c.added_at
+    end
+  end
+
+  describe "a finished turn's corrections (Stop 5, §4.5 Edit)" do
+    setup ctx do
+      device = AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
+      token = AccountsFixtures.device_token_fixture(device, "Brewhouse Tab")
+      start!(ctx.batch, ctx.user)
+      c = check!(ctx.batch, "boil", ctx.user, %{added_at: iso(ago(20))})
+
+      {:ok, _} =
+        BrewDay.finish_turn(
+          reload(ctx.batch),
+          1,
+          %{lock_version: turn(ctx.batch).lock_version},
+          ctx.user
+        )
+
+      assert turn(ctx.batch).status == "finished"
+      Map.merge(ctx, %{device: device, token: token, c: c})
+    end
+
+    defp log_texts(ctx) do
+      call(ctx.user, :get, "/api/production/batches/#{ctx.batch.id}/page")
+      |> json_response(200)
+      |> get_in(["data", "log"])
+      |> Enum.map(& &1["text"])
+    end
+
+    test "a person corrects the amount: the Turn log, History and the batch Log say so; still finished",
+         ctx do
+      body =
+        call(ctx.p["brewer2"], :patch, "/api/production/turn_checks/#{ctx.c.id}", %{
+          amount: "1.75",
+          lock_version: 1
+        })
+        |> json_response(200)
+
+      assert body["data"]["turn"]["status"] == "finished"
+      [e] = events(ctx.batch, "corrected")
+      assert e.by_id == ctx.p["brewer2"].id and is_nil(e.device_id)
+      text = S.text(e)
+      assert text =~ "1.5 → 1.75 lb"
+      assert text in Enum.map(body["data"]["history"], & &1["text"])
+      assert text in log_texts(ctx)
+    end
+
+    test "the brewhouse device corrects with a staff code, as that person", ctx do
+      body =
+        call_device(ctx.token, :patch, "/api/production/turn_checks/#{ctx.c.id}", %{
+          amount: "1.75",
+          lock_version: 1,
+          staff_code: "1111"
+        })
+        |> json_response(200)
+
+      assert body["recorded_as"] == ctx.user.name
+      [e] = events(ctx.batch, "corrected")
+      assert e.by_id == ctx.user.id and e.device_id == ctx.device.id
+    end
+
+    test "the brewhouse device without a code: 422 staff_code_required; nothing changes", ctx do
+      assert %{"error" => "staff_code_required"} =
+               call_device(ctx.token, :patch, "/api/production/turn_checks/#{ctx.c.id}", %{
+                 amount: "1.75",
+                 lock_version: 1
+               })
+               |> json_response(422)
+
+      assert Repo.get!(BrewTurnCheck, ctx.c.id).amount == ctx.c.amount
+      assert events(ctx.batch, "corrected") == []
     end
   end
 end

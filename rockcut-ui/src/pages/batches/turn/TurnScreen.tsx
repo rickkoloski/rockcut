@@ -78,8 +78,8 @@ import {
 // progress and the page is visible, never over a field being typed in, an
 // open dialog, or a Saving / Not saved line (`useEditGuard`).
 
-/** D72 §9: re-read while the turn is in progress (Stop 5 adds Edit on a finished turn). */
-const isLive = (d: TurnScreenData | undefined) => d?.turn.status === 'in_progress'
+/** D72 §9: re-read while the turn is in progress, and (Stop 5) on a finished turn while this screen's Edit is on. */
+const liveWhen = (editing: boolean) => (d: TurnScreenData | undefined) => d?.turn.status === 'in_progress' || (editing && d?.turn.status === 'finished')
 
 /**
  * D72 Stop 4 (§10, decision 31): the turn screen sits in the schedule flows'
@@ -97,9 +97,11 @@ export default function TurnScreen() {
       }) as CodeRun,
     [],
   )
+  // Stop 5: a fresh screen per turn (Edit, the dialogs and the hold's prompts never carry to the next turn).
+  const params = useParams()
   return (
     <FlowsProvider run={run}>
-      <TurnScreenBody runRef={runRef} />
+      <TurnScreenBody key={`${params.id}:${params.n}`} runRef={runRef} />
     </FlowsProvider>
   )
 }
@@ -117,6 +119,9 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const [aim, setAim] = useState<Aim>('recipe')
   const key = turnKey(batchId, n, aim)
   const holdKey = `${batchId}:${n}`
+  // Stop 5 (§4.5, decision 15): Edit on a finished turn, for this screen only (not saved, not shared).
+  const [editing, setEditing] = useState(false)
+  const isLive = useMemo(() => liveWhen(editing), [editing])
   const refetchInterval = useLiveInterval<TurnScreenData>(isLive)
   const q = useQuery({ queryKey: key, queryFn: () => fetchTurn(batchId, n, aim), enabled: Number.isInteger(batchId) && Number.isInteger(n), placeholderData: (prev) => prev, refetchInterval })
   const userId = useAuth((s) => s.user?.id ?? 0)
@@ -134,7 +139,6 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const [oneShot, setOneShot] = useState(false)
   const [banner, setBanner] = useState<{ severity: 'error' | 'info' | 'success'; text: string; link?: { to: string; text: string } } | null>(null)
   const [saves, setSaves] = useState<Record<string, SaveState>>({})
-  const [editing, setEditing] = useState(false)
   const [starting, setStarting] = useState(false)
   // §5.1 (at the gate): a Brew button opens a turn not started with Start open.
   const location = useLocation()
@@ -194,10 +198,14 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         qc.setQueryData(key, res.data.data)
         return res.data.data
       }
-      const once = opts.once || oneShot
+      // Stop 5 (§4.5): on a finished turn (Edit) every correction asks for its own code; nothing becomes the hold.
+      const finishedTurn = q.data?.turn.status === 'finished'
+      const once = opts.once || oneShot || finishedTurn
       let code = once || opts.becomesHolder ? null : (holdApi.getState().get(holdKey)?.code ?? null)
       let error: string | null = null
-      const helper = once
+      const helper = finishedTurn
+        ? 'Records this correction as yours. Each correction asks for a code.'
+        : once
         ? 'Records this change as yours. The screen keeps its brewer.'
         : 'Records who is brewing. Kept for this turn until Finish, Hand over, or 30 minutes without a change.'
       for (;;) {
@@ -225,7 +233,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         }
       }
     },
-    [isDevice, oneShot, holdKey, holdApi, askCode, qc, key],
+    [isDevice, oneShot, holdKey, holdApi, askCode, qc, key, q.data?.turn.status],
   )
 
   // D72 Stop 4: the schedule flows' runner (Check off now and its Undo). People: as themselves. The
@@ -874,6 +882,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
             onToggle={(isOpen) => toggleStage(s.id, isOpen)}
             stacked={phone}
             muted={s.id === 'later'}
+            tag={s.tag}
             testId={`turn-stage-${s.id}`}
           >
             {stageBody(s)}

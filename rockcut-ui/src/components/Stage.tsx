@@ -23,11 +23,13 @@ export interface StageProps {
   stacked?: boolean
   /** Shown dimmed (a stage that is only a list, e.g. what comes after brew day). */
   muted?: boolean
+  /** D72 Stop 5 (§4.5): what's missing, beside the chip ("1 reading not recorded"); under the summary when stacked. */
+  tag?: string | null
   testId?: string
   children?: ReactNode
 }
 
-export default function Stage({ name, summary, chip = null, open: openProp, defaultOpen = false, onToggle, stacked = false, muted = false, testId, children }: StageProps) {
+export default function Stage({ name, summary, chip = null, open: openProp, defaultOpen = false, onToggle, stacked = false, muted = false, tag = null, testId, children }: StageProps) {
   const [own, setOwn] = useState(defaultOpen)
   const open = openProp ?? own
   const toggle = () => {
@@ -71,12 +73,16 @@ export default function Stage({ name, summary, chip = null, open: openProp, defa
           {name}
         </Typography>
         {!stacked && <StageSummary summary={summary} stacked={false} testId={testId} />}
-        <Box sx={{ justifySelf: 'end' }}>{chip && <StageChip chip={chip} testId={testId} />}</Box>
-        {stacked && summary && (
+        <Box sx={{ justifySelf: 'end', display: 'flex', alignItems: 'center', gap: 0.75 }}>
+          {tag && !stacked && <StageTag tag={tag} testId={testId} />}
+          {chip && <StageChip chip={chip} testId={testId} />}
+        </Box>
+        {stacked && (summary || tag) && (
           <>
             <span />
-            <Box sx={{ gridColumn: '2 / 4' }}>
-              <StageSummary summary={summary} stacked testId={testId} />
+            <Box sx={{ gridColumn: '2 / 4', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, minWidth: 0 }}>
+              {summary && <StageSummary summary={summary} stacked testId={testId} />}
+              {tag && <StageTag tag={tag} testId={testId} />}
             </Box>
           </>
         )}
@@ -101,6 +107,18 @@ function StageSummary({ summary, stacked, testId }: { summary?: string | null; s
       sx={stacked ? { fontSize: 12, lineHeight: 1.35 } : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}
     >
       {summary}
+    </Typography>
+  )
+}
+
+function StageTag({ tag, testId }: { tag: string; testId?: string }) {
+  return (
+    <Typography
+      component="span"
+      sx={{ fontSize: 12, fontWeight: 600, color: 'warning.dark', border: '1px solid', borderColor: 'warning.main', borderRadius: 4, px: 1, py: 0.125, lineHeight: 1.5, maxWidth: '100%', overflowWrap: 'anywhere' }}
+      data-testid={testId ? `${testId}-tag` : undefined}
+    >
+      {tag}
     </Typography>
   )
 }
