@@ -130,7 +130,9 @@ defmodule RockcutApi.Production.TurnPitches do
   D72 7093 (decision 22, §7.2): the weight (or count) to pitch for the turn
   screen's target row and the Brew Log, through `Ledger.pitch_for_planned/2`
   (the Pitch form's brinks go through it too). Stop 4: the source is the
-  batch's planned source (`PlannedPitch`); none → `:selection_needed`. The
+  batch's planned source (`PlannedPitch`); none → the newest brink or lot
+  pitch's source once one is pitched (Stop 4 lead decision 2), else
+  `:selection_needed`. The
   need is the batch's whole need (nothing pitched taken off): a target, as
   the OG target, stays put while the turn is brewed; before any pitch it is
   the Pitch form's weight.
@@ -143,14 +145,59 @@ defmodule RockcutApi.Production.TurnPitches do
       {:pitch_planned, batch.id, batch.planned_yeast_brink_id, batch.planned_yeast_lot_id, day},
       fn ->
         need = need(batch, [])
-        Ledger.pitch_for_planned(need, planned_source(batch, day))
+        Ledger.pitch_for_planned(need, planned_source(batch, day, for_batch(batch.id)))
       end
     )
   end
 
-  # D72 Stop 4 (§7.1, §7.2): the batch's planned source, nothing else (none
-  # planned is "Selection needed"; what was pitched is `pitched_text/3`'s).
-  defp planned_source(batch, day), do: PlannedPitch.source(batch, day)
+  # D72 Stop 4 (§7.1, §7.2; lead decision 2): the batch's planned source;
+  # with none planned, the newest brink or lot pitch's source once something
+  # is pitched (so the targets, Post Boil and the Brew Log follow what was
+  # pitched); nil before that ("Selection needed").
+  defp planned_source(batch, day, pitches),
+    do: PlannedPitch.source(batch, day) || pitched_source(pitches, day)
+
+  # The newest brink or lot pitch's source as `Ledger.pitch_for_planned/2`
+  # takes it: a brink's count on the harvest the pitch drew from, a lot's
+  # pitch size.
+  defp pitched_source(pitches, day) do
+    case pitches |> Enum.filter(&(&1.source in ["brink", "lot"])) |> List.last() do
+      nil ->
+        nil
+
+      %BrewTurnPitch{source: "brink"} = p ->
+        harvest_id =
+          p.yeast_entry_id &&
+            Repo.one(from(e in Entry, where: e.id == ^p.yeast_entry_id, select: e.harvest_id))
+
+        count =
+          harvest_id &&
+            Repo.one(
+              from(c in Count,
+                where: c.harvest_id == ^harvest_id and c.counted_on <= ^day,
+                order_by: [desc: c.counted_on, desc: c.id],
+                limit: 1
+              )
+            )
+
+        %{
+          brink: p.yeast_brink && p.yeast_brink.name,
+          count: count && count.viable_millions_per_ml,
+          counted_on: count && count.counted_on,
+          density: BrewerySettings.get().slurry_density_lb_per_gal
+        }
+
+      %BrewTurnPitch{source: "lot", lot: lot} ->
+        lot = Repo.preload(lot, [feature_values: :feature_type], force: true)
+
+        %{
+          lot: BrewDay.lot_label(lot),
+          product: Products.display_name(lot.product),
+          pitch_bbl: pitch_bbl(lot),
+          unit: Products.unit_label(lot.product)
+        }
+    end
+  end
 
   @doc """
   D72 Stop 4 (§7.2, D66 L10): once something is pitched, what was pitched and
@@ -172,7 +219,7 @@ defmodule RockcutApi.Production.TurnPitches do
               "all pitched"
 
             true ->
-              case Ledger.pitch_for_planned(need, planned_source(batch, day)) do
+              case Ledger.pitch_for_planned(need, planned_source(batch, day, list)) do
                 {:weight, lb, _} when not is_nil(lb) -> "#{one_place(lb)} lb more needed"
                 {:units, n, info} when not is_nil(n) -> "#{n} #{info.unit || "each"} more needed"
                 _ -> "#{round(need.left)} billion cells more needed"

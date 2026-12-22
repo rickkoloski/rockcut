@@ -85,25 +85,37 @@ defmodule RockcutApi.Production.D72PitchWeightTest do
       refute target_row(s) == "#{Float.round(nominal.yeast.slurry_lb, 1)} lb"
     end
 
-    test "pitched from YB4 with none planned: Selection needed stays; the line says what was pitched",
+    test "pitched from YB4 with none planned (lead decision 2): the target, the sheet and Post Boil follow what was pitched",
          ctx do
       yb4 = brink!(ctx, "[TEST] YB4", 1500)
       {:ok, {_turn, _}} = BrewDay.start_turn(reload(ctx.batch), 1, %{}, ctx.user)
-      form_lb = Enum.find(screen(ctx)["yeast"]["brinks"], &(&1["id"] == yb4.id))["lb"]
+      before = screen(ctx)
+      assert target_row(before) == "Selection needed"
+      form_lb = Enum.find(before["yeast"]["brinks"], &(&1["id"] == yb4.id))["lb"]
       assert form_lb > 0
+      half = form_lb / 2
 
       {:ok, _} =
         BrewDay.pitch(
           reload(ctx.batch),
           1,
-          %{source: "brink", brink_id: yb4.id, product_id: ctx.us05.id, lb: "#{form_lb}"},
+          %{source: "brink", brink_id: yb4.id, product_id: ctx.us05.id, lb: "#{half}"},
           ctx.user
         )
 
       s = screen(ctx)
-      assert target_row(s) == "Selection needed"
-      assert sheet_row(ctx) == "Selection needed"
-      assert s["yeast"]["pitched_text"] =~ ~r/^Pitched [\d.]+ lb from \[TEST\] YB4 · /
+      # The same weight function on the pitched source: the whole need at YB4's count.
+      whole = Ledger.slurry_lb(before["yeast"]["need"]["needed"], 1500, 8.8)
+      want = :erlang.float_to_binary(whole * 1.0, decimals: 1) <> " lb"
+      assert target_row(s) == want
+      assert sheet_row(ctx) == want
+      assert %{"state" => "weight", "brink" => "[TEST] YB4"} = s["yeast"]["planned"]
+      # Post Boil: what was pitched and what's still needed, at YB4's count.
+      left = Ledger.slurry_lb(s["yeast"]["need"]["left"], 1500, 8.8)
+
+      assert s["yeast"]["pitched_text"] ==
+               "Pitched #{fmt_lb(half)} lb from [TEST] YB4 · " <>
+                 :erlang.float_to_binary(left * 1.0, decimals: 1) <> " lb more needed"
     end
   end
 
@@ -179,6 +191,26 @@ defmodule RockcutApi.Production.D72PitchWeightTest do
       {:ok, {_turn, _}} = BrewDay.start_turn(reload(ctx.batch), 1, %{}, ctx.user)
       assert target_row(screen(ctx)) == "Count needed"
       assert sheet_row(ctx) == "Count needed"
+    end
+
+    test "a bricks lot (no pitch size, lead decision 1): Pitch size needed, and where one is set",
+         ctx do
+      product =
+        IngredientFixtures.yeast_product!(
+          ctx.y.california,
+          ctx.y.white_labs,
+          "[TEST] Bricks",
+          "Dry"
+        )
+
+      lot = IngredientFixtures.stocked_lot!(product, ~D[2026-12-01], "3", "Y-B1")
+      plan_source(ctx, "lot:#{lot.id}") |> json_response(200)
+      page = page_source(ctx)
+      assert page["state"] == "units"
+      assert page["text"] == "Pitch size needed"
+
+      assert page["detail"] =~
+               ~r/^Pitch size needed: .*Y-B1.* has no pitch size\. A pitch size is set on a Liquid yeast product \(Ingredients → Yeast Strains\); bricks have none\.$/
     end
 
     test "a pitchables lot: the count from its pitch size", ctx do
@@ -425,6 +457,9 @@ defmodule RockcutApi.Production.D72PitchWeightTest do
     base = "/api/production/batches/#{ctx.batch.id}/turns/1"
     call(ctx.user, :get, base) |> json_response(200) |> Map.fetch!("data")
   end
+
+  defp fmt_lb(x),
+    do: "#{x}" |> Decimal.new() |> Decimal.normalize() |> Decimal.to_string(:normal)
 
   defp target_row(screen), do: Enum.find(screen["rows"], &(&1["key"] == "pitch"))["target"]
 

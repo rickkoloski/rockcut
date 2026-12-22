@@ -130,6 +130,13 @@ defmodule RockcutApi.Production.PlannedPitch do
     "#{Ledger.pitch_text(answer)} from #{info.brink}#{count}"
   end
 
+  # Stop 4 lead decision 1: a lot with no pitch size (bricks: D64 keeps a
+  # pitch size on Liquid products only) says where one is set.
+  def detail({:units, nil, info}, _src, _need),
+    do:
+      "Pitch size needed: #{info.lot} has no pitch size. A pitch size is set on a Liquid yeast product " <>
+        "(Ingredients → Yeast Strains); bricks have none."
+
   def detail({:units, _n, info} = answer, _src, _need),
     do: "#{Ledger.pitch_text(answer)} from #{info.lot}"
 

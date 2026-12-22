@@ -170,7 +170,8 @@ export function PitchSection(props: {
       {planned ? (
         <Box sx={{ mb: 0.5 }} data-testid="turn-pitch-planned-line">
           <Typography variant="body2" sx={{ overflowWrap: 'anywhere', fontWeight: 600 }} data-testid="turn-pitch-planned" data-state={planned.state}>
-            {`To pitch: ${planned.detail}`}
+            {/* Lead decision 2 (Stop 4): none planned but something pitched → the weight on what was pitched. */}
+            {!planned.key && yeast.pitched_text && yeast.planned ? plannedPitchText(yeast.planned) : `To pitch: ${planned.detail}`}
           </Typography>
           <PlannedSourceLine planned={planned} onChange={props.onPlannedSource ? () => setPickingPlanned(true) : null} testId="turn-pitch-planned-source" />
           {yeast.pitched_text && (
