@@ -6,7 +6,8 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
   it over, Changes a line from the turn screen, approves "No brew record",
   enters readings and adds a line on brew day (Stop 3), pitches yeast,
   corrects, removes and links a pitch's source, writes the turn's notes and
-  adds yeast to a brink by hand (Stop 4, `:add_yeast` on `:yeast_brinks`);
+  adds yeast to a brink by hand (Stop 4, `:add_yeast` on `:yeast_brinks`),
+  and (D72 Stop 4) changes the planned pitch source from the turn screen;
   everyone else is 403. Undo start (LEAD 4): the turn's holder or a Brewery
   manager. The brewhouse device does each with a staff code
   (`Authz.Device`); another device gets the `:brewery` plug's 403
@@ -35,7 +36,8 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
     :pitch,
     :remove_pitch,
     :link_source,
-    :notes
+    :notes,
+    :planned_source
   ]
 
   setup do
@@ -151,6 +153,14 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
 
       assert status(user, :delete, pitch_path, %{}) == unquote(code)
       assert status(user, :post, base <> "/notes", %{notes: "x"}) == unquote(code)
+
+      # D72 Stop 4: the planned pitch source from the turn screen, and a
+      # brew-day salt taken back (a member gets past the gate to the 404).
+      assert status(user, :put, base <> "/planned_pitch_source", %{planned_pitch_source: ""}) ==
+               unquote(code)
+
+      assert status(user, :delete, base <> "/salts/999999", %{}) ==
+               if(unquote(code) == 200, do: 404, else: 403)
 
       assert status(user, :post, "/api/production/yeast/add", %{}) ==
                if(unquote(code) == 200, do: 422, else: 403)

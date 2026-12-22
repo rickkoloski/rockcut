@@ -37,7 +37,9 @@ defmodule RockcutApi.Authz.Device do
       a staff code (Undo start: the code's person holds the turn or manages
       the Brewery).
     * if it's the brewhouse device, set its own turn alarm (D72 §6.4, L8),
-      with no staff code.
+      with no staff code;
+    * if it's the brewhouse device, change a batch's planned pitch source
+      from the turn screen (D72 §7.1), with a staff code.
 
   When roles become data (RBAC roadmap Phases 2–6), this list becomes the
   system role for device accounts; `authz_device_test.exs` pins it.
@@ -144,6 +146,8 @@ defmodule RockcutApi.Authz.Device do
   # code (`StaffCodeActing`). Any other device: the catch-all. Stop 3:
   # readings and Add line too; the bittering default's draft is people only.
   # Stop 4: the pitch, Remove and Link a source, and the turn's notes.
+  # D72 Stop 4 (§11): the planned pitch source, from the turn screen only
+  # (its own route; the batch dialogs' writes refuse it from a device).
   def can?(%User{} = device, action, {:brew_turn, _})
       when action in [
              :read,
@@ -161,7 +165,8 @@ defmodule RockcutApi.Authz.Device do
              :pitch,
              :remove_pitch,
              :link_source,
-             :notes
+             :notes,
+             :planned_source
            ],
       do: home_key(device) == "brewery"
 

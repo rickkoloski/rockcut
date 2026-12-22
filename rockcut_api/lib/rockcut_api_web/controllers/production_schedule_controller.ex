@@ -145,6 +145,13 @@ defmodule RockcutApiWeb.ProductionScheduleController do
         )
       )
 
+      # D72 §7.1, §11: the batch dialog's "Planned pitch source"; the
+      # brewhouse device changes it on the turn screen only.
+      if RockcutApi.Production.PlannedPitch.given?(params) do
+        if actor.on_device_id, do: Repo.rollback(:forbidden)
+        RockcutApi.Production.PlannedPitch.put!(Batches.get(batch.id), params, actor)
+      end
+
       Map.take(extra, [:renumbered, :message])
     end)
   end
@@ -170,6 +177,25 @@ defmodule RockcutApiWeb.ProductionScheduleController do
             }
 
       json(conn, for_viewer(%{data: lines}, conn.assigns.current_user))
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  @doc """
+  GET /api/production/batches/:id/pitch_sources (D72 Stop 4, §7.1, L9): the
+  batch's planned pitch source and the one picker's options (the recipe's
+  strain first, the rest under "Other strains…"). Brewery people and the
+  brewhouse device (it changes the source on the turn screen only).
+  """
+  def pitch_sources(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch_batch(id) do
+      json(conn, %{
+        data: %{
+          planned: RockcutApi.Production.PlannedPitch.json(batch),
+          options: RockcutApi.Production.PlannedPitch.options(batch)
+        }
+      })
     end
     |> ProductionErrors.handle(conn)
   end

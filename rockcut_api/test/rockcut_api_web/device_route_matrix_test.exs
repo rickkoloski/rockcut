@@ -383,6 +383,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/production/batches/:id/history"},
     # D67 Stop 4: a batch's Need tab (read-only on the device).
     {:get, "/api/production/batches/:id/need"},
+    # D72 Stop 4 (§7.1): the planned pitch source and the picker's options.
+    {:get, "/api/production/batches/:id/pitch_sources"},
     # D66 Stop 1: a batch's own recipe and its turns' recipes, view only.
     {:get, "/api/production/batches/:id/recipe"},
     # D67 Stop 5: Move the batch's date (§6.2 item 4).
@@ -523,7 +525,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:delete, "/api/production/turn_pitches/:id"},
     {:post, "/api/production/turn_pitches/:id/link"},
     {:post, "/api/production/batches/:id/turns/:number/notes"},
-    {:post, "/api/production/yeast/add"}
+    {:post, "/api/production/yeast/add"},
+    # D72 Stop 4 (§7.1, §11): the planned pitch source from the turn screen.
+    {:put, "/api/production/batches/:id/turns/:number/planned_pitch_source"}
   ]
 
   defp app_routes do

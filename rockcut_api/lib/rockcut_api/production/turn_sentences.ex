@@ -104,7 +104,24 @@ defmodule RockcutApi.Production.TurnSentences do
   defp sentence("pitch_corrected", p),
     do: "Changed the pitch: #{pitch_text(p["old"])} → #{pitch_text(p["new"])}"
 
+  # D72 Stop 4 (decision 36): "Staff 2 linked the source: YB4 (49 lb)"; before Stop 4, no name.
+  defp sentence("source_linked", %{"linked_by" => by} = p) when is_binary(by),
+    do: "#{by} linked the source: #{linked_text(p)}"
+
   defp sentence("source_linked", p), do: "Linked a source: #{pitch_text(p)}"
+
+  # D72 Stop 4 (§7.1): "Ana changed the planned pitch source: YB2 → WLP001 lot 4417".
+  defp sentence("planned_source", p) do
+    who = if p["by"], do: "#{p["by"]} changed", else: "Changed"
+    "#{who} the planned pitch source: #{p["from"] || "none"} → #{p["to"] || "none"}"
+  end
+
+  # D72 Stop 4: No brew record, then a turn brewed after all (decision 32).
+  defp sentence("no_record_cleared", p) do
+    by = if p["approved_by"], do: " by #{p["approved_by"]}", else: ""
+    on = if p["approved_on"], do: " on #{p["approved_on"]}", else: ""
+    "No brew record approved#{by}#{on}, later brewed turn #{p["turn"]}"
+  end
 
   defp sentence("notes", p),
     do: if(p["new"] not in [nil, ""], do: "Notes: #{p["new"]}", else: "Cleared the notes")
@@ -520,6 +537,20 @@ defmodule RockcutApi.Production.TurnSentences do
   end
 
   defp pitch_text(_), do: ""
+
+  # "YB4 (49 lb)", "WLP001 lot 4417 (3 bricks)".
+  defp linked_text(p) do
+    source = p["brink"] || p["lot"] || "a source"
+
+    amount =
+      cond do
+        p["lb"] not in [nil, ""] -> "#{num(p["lb"])} lb"
+        p["quantity"] not in [nil, ""] -> String.trim("#{num(p["quantity"])} #{p["unit"]}")
+        true -> nil
+      end
+
+    if amount, do: "#{source} (#{amount})", else: source
+  end
 
   defp lots_text(lots) when is_list(lots),
     do: Enum.map_join(lots, ", ", &"#{num(&1["amount"])} from #{&1["lot_number"]}")

@@ -457,6 +457,12 @@ defmodule RockcutApi.Brewing do
           {:error, cs} -> Repo.rollback(cs)
         end
 
+      # D72 §7.1: Edit Batch's "Planned pitch source" (its History line).
+      updated =
+        if RockcutApi.Production.PlannedPitch.given?(attrs),
+          do: RockcutApi.Production.PlannedPitch.put!(updated, attrs, opts[:actor]),
+          else: updated
+
       brand_changed = updated.brand_id != batch.brand_id
 
       if brand_changed or recipe_attrs != %{} do

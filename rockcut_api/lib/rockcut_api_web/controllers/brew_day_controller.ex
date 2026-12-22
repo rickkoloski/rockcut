@@ -72,6 +72,7 @@ defmodule RockcutApiWeb.BrewDayController do
     BrewTurnCheck,
     BrewTurnReading,
     BrewTurns,
+    PlannedPitch,
     TurnCalc,
     TurnPitches,
     TurnPresence,
@@ -270,6 +271,25 @@ defmodule RockcutApiWeb.BrewDayController do
          {batch, turn} <- TurnPitches.turn_of(pitch_id) || {:error, :not_found},
          {:ok, result} <- TurnPitches.link(pitch_id, params, actor) do
       reply(conn, batch, turn, actor, %{pitch: TurnPitches.pitch_json(result.pitch)})
+    end
+    |> errors(conn)
+  end
+
+  @doc """
+  PUT …/turns/:number/planned_pitch_source `{planned_pitch_source,
+  lock_version?}` (D72 Stop 4, §7.1): change the batch's planned pitch
+  source from the turn screen's Post Boil pitch line ("brink:3", "lot:7",
+  or blank for none). Any Brewery member; the brewhouse device with a staff
+  code (`Authz` `:planned_source`), logged with the person and "on <device>".
+  Answers the turn screen.
+  """
+  def planned_source(conn, %{"id" => id, "number" => number} = params) do
+    with :ok <- allow(conn, :planned_source),
+         {:ok, actor} <- actor(conn, :planned_source),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- fetch_turn(batch, number),
+         {:ok, batch} <- PlannedPitch.set_from_turn(batch, number, params, actor) do
+      reply(conn, batch, turn, actor, %{})
     end
     |> errors(conn)
   end
