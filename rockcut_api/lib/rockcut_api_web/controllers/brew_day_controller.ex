@@ -339,6 +339,21 @@ defmodule RockcutApiWeb.BrewDayController do
   end
 
   @doc """
+  DELETE …/turns/:number/salts/:salt_id (D72 Stop 4): take back a water salt
+  added on brew day, while unchecked (`BrewDay.remove_added_salt/4`; the
+  same permission as Add line).
+  """
+  def remove_salt(conn, %{"id" => id, "number" => number, "salt_id" => salt_id}) do
+    with :ok <- allow(conn, :add_line),
+         {:ok, actor} <- actor(conn, :add_line),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- BrewDay.remove_added_salt(batch, number, salt_id, actor) do
+      reply(conn, batch, turn, actor, %{})
+    end
+    |> errors(conn)
+  end
+
+  @doc """
   POST …/turns/:number/bittering_draft `{lb, answer}` (decision 20; D72
   7094, decisions 25–26): the turn's answer to the bittering default's
   question. `answer` `"yes"` (default): a new draft of the turn's recipe

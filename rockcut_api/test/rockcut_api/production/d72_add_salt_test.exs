@@ -203,6 +203,88 @@ defmodule RockcutApi.Production.D72AddSaltTest do
     assert [%{salt_part: "mash"}] = two
   end
 
+  describe "D72 Stop 4: Remove a brew-day salt" do
+    defp brew_day_salts(batch),
+      do:
+        Repo.all(
+          from(s in BatchRecipeSalt,
+            where: s.batch_id == ^batch.id and not is_nil(s.brew_turn_number),
+            order_by: s.id
+          )
+        )
+
+    test "an unchecked brew-day salt goes, with a Turn log line", ctx do
+      add(ctx, "kettle_fill", "0.5") |> json_response(200)
+      [row] = brew_day_salts(ctx.batch)
+
+      body =
+        call(ctx.user, :delete, base(ctx.batch) <> "/salts/#{row.id}") |> json_response(200)
+
+      assert brew_day_salts(ctx.batch) == []
+      refute Enum.any?(salts(body), & &1["added_on_brew_day"])
+      texts = Enum.map(body["data"]["history"], & &1["text"])
+      assert "Removed Calcium Sulfate (Gypsum) (0.5 oz, kettle fill)" in texts
+    end
+
+    test "a checked one is refused with a sentence; un-checked, it goes", ctx do
+      add(ctx, "flame_out", "0.5") |> json_response(200)
+      [row] = brew_day_salts(ctx.batch)
+
+      checked =
+        call(ctx.user, :post, base(ctx.batch) <> "/checks", %{
+          salt_id: row.id,
+          salt_part: "kettle",
+          amount: "0.5"
+        })
+        |> json_response(200)
+
+      check = Enum.find(salts(checked), &(&1["salt_id"] == row.id))["check"]
+
+      refused = call(ctx.user, :delete, base(ctx.batch) <> "/salts/#{row.id}")
+
+      assert inspect(json_response(refused, 422)) =~
+               "That salt is checked off. Un-check it first."
+
+      assert length(brew_day_salts(ctx.batch)) == 1
+
+      call(ctx.user, :delete, "/api/production/turn_checks/#{check["id"]}", %{
+        lock_version: check["lock_version"]
+      })
+      |> json_response(200)
+
+      body =
+        call(ctx.user, :delete, base(ctx.batch) <> "/salts/#{row.id}") |> json_response(200)
+
+      assert brew_day_salts(ctx.batch) == []
+
+      assert "Removed Calcium Sulfate (Gypsum) (0.5 oz, flame out)" in Enum.map(
+               body["data"]["history"],
+               & &1["text"]
+             )
+    end
+
+    test "a recipe's salt can't be removed this way (404)", ctx do
+      [recipe_salt] =
+        Repo.all(
+          from(s in BatchRecipeSalt,
+            where: s.batch_id == ^ctx.batch.id and is_nil(s.brew_turn_number)
+          )
+        )
+
+      assert call(ctx.user, :delete, base(ctx.batch) <> "/salts/#{recipe_salt.id}").status ==
+               404
+
+      assert Repo.get(BatchRecipeSalt, recipe_salt.id)
+
+      # Nor by someone outside the Brewery.
+      add(ctx, "mash", "1") |> json_response(200)
+      [row] = brew_day_salts(ctx.batch)
+
+      assert call(ctx.p["bartender1"], :delete, base(ctx.batch) <> "/salts/#{row.id}").status ==
+               403
+    end
+  end
+
   defp turn_struct(batch, n),
     do:
       Repo.get_by(BrewTurn, batch_id: batch.id, turn_number: n) ||

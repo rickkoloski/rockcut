@@ -83,6 +83,12 @@ defmodule RockcutApi.Production.TurnSentences do
   defp sentence("line_added", p), do: "Added #{p["line"]}: #{amount(p["amount"], p["unit"])}"
   defp sentence("line_removed", p), do: "Removed #{p["line"]}"
 
+  # D72 Stop 4: a brew-day salt taken back ("Removed Gypsum (0.5 oz, kettle fill)").
+  defp sentence("salt_removed", p) do
+    what = [p["amount"] && amount(p["amount"], p["unit"]), salt_when(p["timing"])]
+    "Removed #{p["line"] || "a salt"} (#{what |> Enum.filter(& &1) |> Enum.join(", ")})"
+  end
+
   defp sentence("handed_over", p),
     do: "Handed over" <> if(p["from"], do: " from #{p["from"]}", else: "") <> " to #{p["to"]}"
 
@@ -206,6 +212,11 @@ defmodule RockcutApi.Production.TurnSentences do
     do: Enum.map_join(lots, " + ", &"#{&1["lot_number"]} #{num(&1["amount"])}")
 
   defp lots_with_amounts(_), do: "no lot"
+
+  defp salt_when("kettle_fill"), do: "kettle fill"
+  defp salt_when("flame_out"), do: "flame out"
+  defp salt_when(nil), do: nil
+  defp salt_when(other), do: other
 
   defp timing("kettle_fill"), do: "Kettle fill"
   defp timing("flame_out"), do: "Flame out"

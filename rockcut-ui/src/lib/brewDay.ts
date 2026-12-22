@@ -441,6 +441,8 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   /** L8, decision 18: a line added on brew day (this turn only). */
   addLine: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/lines`, send(body)),
   removeLine: (batchId: number, n: number, lineId: number) => api.delete<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, { data: send({}) }),
+  /** D72 Stop 4: a water salt added on brew day, taken back while unchecked. */
+  removeSalt: (batchId: number, n: number, saltId: number) => api.delete<Answer>(`${turnPath(batchId, n)}/salts/${saltId}`, { data: send({}) }),
   /** Stop 4 (§7.1): a pitch from a brink, a lot, or no record (Yeast source needed). */
   pitch: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/pitches`, send(body)),
   correctPitch: (pitchId: number, body: Record<string, unknown>) => api.patch<Answer>(`/api/production/turn_pitches/${pitchId}`, send(body)),

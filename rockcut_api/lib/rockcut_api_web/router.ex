@@ -501,6 +501,8 @@ defmodule RockcutApiWeb.Router do
     delete "/batches/:id/turns/:number/readings/:key", BrewDayController, :clear_reading
     post "/batches/:id/turns/:number/lines", BrewDayController, :add_line
     delete "/batches/:id/turns/:number/lines/:line_id", BrewDayController, :remove_line
+    # D72 Stop 4: a brew-day salt taken back while unchecked.
+    delete "/batches/:id/turns/:number/salts/:salt_id", BrewDayController, :remove_salt
     patch "/turn_checks/:id", BrewDayController, :correct
     delete "/turn_checks/:id", BrewDayController, :uncheck
     # D66 Stop 4: the yeast pitch (§7.1), Link a source, the turn's notes, and

@@ -302,6 +302,8 @@ export interface TurnSaltRowProps {
   onCheck: (body: Record<string, unknown>) => void
   onUncheck: (c: TurnCheck) => void
   onCorrect: (c: TurnCheck) => void
+  /** D72 Stop 4: an unchecked salt added on brew day can be taken off again. */
+  onRemove?: (() => void) | null
 }
 
 export function TurnSaltRow(props: TurnSaltRowProps) {
@@ -311,6 +313,7 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
   const [timing, setTiming] = useState<'kettle_fill' | 'flame_out'>(salt.kettle_timing ?? 'kettle_fill')
   const [addedAt, setAddedAt] = useState('')
   const [unchecking, setUnchecking] = useState(false)
+  const [removing, setRemoving] = useState(false)
   const busy = save?.state === 'saving'
   const valid = amount.trim() !== '' && Number.isFinite(Number(amount)) && Number(amount) >= 0
   const check = salt.check
@@ -321,7 +324,9 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
           { label: 'Correct amount, lot, or time added…', onClick: () => props.onCorrect(check), testId: `${testId}-correct` },
           { label: 'Un-check', onClick: () => setUnchecking(true), danger: true, testId: `${testId}-uncheck` },
         ]
-      : []
+      : props.menuOn && !check && props.onRemove
+        ? [{ label: 'Remove', onClick: () => setRemoving(true), danger: true, testId: `${testId}-remove` }]
+        : []
 
   const inputs = canCheck && !check
   const checkable = !check && (canCheck || (!started && props.menuOn))
@@ -375,6 +380,18 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
             <SaveLine save={save} />
           </>
         }
+      />
+      <ConfirmDialog
+        open={removing}
+        onClose={() => setRemoving(false)}
+        onConfirm={() => {
+          setRemoving(false)
+          props.onRemove?.()
+        }}
+        title="Remove salt"
+        message={`Remove ${salt.name} (${salt.planned != null ? `${num(salt.planned)} ${salt.unit}` : 'no amount'}) from this turn?`}
+        confirmLabel="Remove"
+        testId={`${testId}-remove-confirm`}
       />
       {check && (
         <ConfirmDialog

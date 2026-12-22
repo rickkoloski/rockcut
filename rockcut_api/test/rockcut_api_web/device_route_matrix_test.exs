@@ -514,6 +514,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:delete, "/api/production/batches/:id/turns/:number/readings/:key"},
     {:post, "/api/production/batches/:id/turns/:number/lines"},
     {:delete, "/api/production/batches/:id/turns/:number/lines/:line_id"},
+    # D72 Stop 4: a brew-day salt taken back.
+    {:delete, "/api/production/batches/:id/turns/:number/salts/:salt_id"},
     # D66 Stop 4: the pitch, its correction, removal and Link a source, the
     # turn's notes, and Add yeast to a brink by hand.
     {:post, "/api/production/batches/:id/turns/:number/pitches"},

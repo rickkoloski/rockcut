@@ -1959,6 +1959,62 @@ defmodule RockcutApi.Production.BrewDay do
   end
 
   @doc """
+  D72 Stop 4 (Stop 3 lead decision 3): take back a water salt added on brew
+  day to turn `n` by mistake (Add line → Salt), while it isn't checked off:
+  its `batch_recipe_salts` row (this turn's only) goes, and the Turn log says
+  "Removed Gypsum (0.5 oz, kettle fill)". A recipe's salt can't be removed
+  this way (404). `{:ok, turn}`.
+  """
+  def remove_added_salt(%Batch{} = batch, n, salt_id, %User{} = actor) do
+    Repo.transaction(
+      fn ->
+        {batch, turn} = changeable_turn!(batch, n)
+        id = RockcutApi.Ids.parse(to_string(salt_id)) || Repo.rollback(:not_found)
+
+        salt =
+          Repo.one(
+            from(s in BatchRecipeSalt,
+              where:
+                s.id == ^id and s.batch_id == ^batch.id and
+                  s.brew_turn_number == ^turn.turn_number,
+              preload: [:ingredient]
+            )
+          ) || Repo.rollback(:not_found)
+
+        if Repo.exists?(from(c in BrewTurnCheck, where: c.batch_recipe_salt_id == ^salt.id)),
+          do: invalid!("That salt is checked off. Un-check it first.")
+
+        {part, oz} =
+          Enum.find_value([mash: :mash_oz, lauter: :lauter_oz, kettle: :kettle_oz], fn {p, f} ->
+            v = Map.get(salt, f)
+            if v && Decimal.gt?(v, 0), do: {to_string(p), v}
+          end) || {nil, nil}
+
+        Repo.delete!(salt)
+
+        event!(turn, "salt_removed", actor, %{
+          line: salt.ingredient && salt.ingredient.name,
+          amount: oz && fmt(oz),
+          unit: "oz",
+          timing: salt.kettle_timing || part
+        })
+
+        BatchHistory.add!(
+          batch.id,
+          [
+            "Turn #{turn.turn_number}: removed #{(salt.ingredient && salt.ingredient.name) || "a salt"} added on brew day"
+          ],
+          actor
+        )
+
+        Batches.bump_versions!([batch.id])
+        turn
+      end,
+      mode: :immediate
+    )
+  end
+
+  @doc """
   Take back a line added on brew day to turn `n` (not checked off).
   `{:ok, turn}`.
   """

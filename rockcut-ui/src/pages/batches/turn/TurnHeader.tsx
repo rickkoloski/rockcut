@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Box, Button, ButtonBase, Chip, Dialog, DialogContent, IconButton, Link, Paper, Typography } from '@mui/material'
+import { Box, Button, ButtonBase, Chip, Dialog, DialogContent, IconButton, Link, Paper, Tooltip, Typography } from '@mui/material'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
@@ -62,6 +62,8 @@ const STATUS_TEXT = { not_started: 'Not started', in_progress: 'Brewing', finish
 
 /** Over time (spec §6.1): amber, in place of the gold. */
 const GOLD = '#DDB75A'
+/** The desktop timer boxes' fixed width (px). */
+const DESKTOP_BOX = 260
 const AMBER = '#FFA726'
 
 /**
@@ -110,6 +112,11 @@ function TimerBox({ text, phone, wide, bell, testId }: { text: BoxText; phone: b
         pl: bellRoom ? 6 : undefined,
         py: 0.75,
         minWidth: phone ? 0 : 200,
+        // D72 Stop 4 (Stop 3 lead decision 5): a fixed width on desktop; a long name ends in "…".
+        width: phone ? undefined : DESKTOP_BOX,
+        maxWidth: phone ? undefined : DESKTOP_BOX,
+        flex: phone ? undefined : `0 0 ${DESKTOP_BOX}px`,
+        boxSizing: 'border-box',
         minHeight: phone ? 64 : 52,
         display: 'flex',
         flexDirection: 'column',
@@ -122,9 +129,11 @@ function TimerBox({ text, phone, wide, bell, testId }: { text: BoxText; phone: b
           {bell}
         </Box>
       )}
-      <Typography component="span" sx={{ fontSize: phone ? 10 : 11, letterSpacing: '.04em', color: '#C8D2C0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }} data-testid={`${testId}-label`}>
-        {label}
-      </Typography>
+      <Tooltip title={phone ? '' : label} disableInteractive>
+        <Typography component="span" sx={{ fontSize: phone ? 10 : 11, letterSpacing: '.04em', color: '#C8D2C0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%', display: 'block' }} data-testid={`${testId}-label`}>
+          {label}
+        </Typography>
+      </Tooltip>
       <Typography component="span" sx={{ fontSize: phone ? 17 : 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: over ? AMBER : GOLD, minHeight: '1.2em', whiteSpace: 'nowrap' }} data-testid={`${testId}-value`}>
         {value ?? ''}
       </Typography>

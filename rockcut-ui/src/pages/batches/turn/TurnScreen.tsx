@@ -321,6 +321,16 @@ export default function TurnScreen() {
     }
   }
 
+  // D72 Stop 4 (Stop 3 lead decision 3): a brew-day salt added by mistake.
+  const removeSalt = async (salt: TurnSalt) => {
+    try {
+      const res = await run((code) => api(code).removeSalt(batchId, n, salt.salt_id))
+      if (res) setBanner({ severity: 'success', text: `${salt.name} removed.` })
+    } catch (err) {
+      refused(err)
+    }
+  }
+
   // Stop 4 (§7.1): a pitch, saved like a check (one client id per pitch, kept by Retry).
   const pitchNow = (body: Record<string, unknown>) => {
     const clientId = newClientId()
@@ -515,6 +525,7 @@ export default function TurnScreen() {
       menuOn={linesEditable}
       isDevice={isDevice}
       save={saves[salt.key]}
+      onRemove={linesEditable && salt.added_on_brew_day && !salt.check ? () => void removeSalt(salt) : null}
       onCheck={(body) => checkLine(salt, body)}
       onUncheck={(c) => uncheck(salt.key, c)}
       onCorrect={(c) => setCorrecting({ name: `${salt.name} (${PART_WORDS[salt.salt_part]})`, unit: salt.unit, check: c, lots: screen.lots[salt.item] ?? [] })}
