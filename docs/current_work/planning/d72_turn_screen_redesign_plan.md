@@ -162,7 +162,8 @@ Taproom tablet in landscape. Until then, 1300.
 4. **Pitch and flow:** planned source (migration, batch page, Gantt dialog / Edit Batch, Post Boil change
    endpoint, device allowlist), `pitch_for_planned` on planned sources, §7.2 states everywhere, Pitch form
    prefill; Check off now (shared hook), the header/batch-page "Brew day not checked off" line; No brew
-   record cleared at Start. Full local Playwright.
+   record cleared at Start; the recipe editor's "Est. slurry lb" header and tooltip (decision 35); Link a
+   source's "linked by" on the row and in History (decision 36, task 7113). Full local Playwright.
 5. **Finished turn and Edit;** remove the `?w=1` readout; reseed (planned sources: one brink, one lot, one
    none; `added_at` on brewed turns); `[TEST-TEMP]` cleanup for the new tables; `impact.ts` couplings;
    COVERAGE.

@@ -135,6 +135,14 @@ row with its ⋮ menu and "Added at", the live refresh, the timer and the alarm.
 34. All ten D66 DEV QA gaps are **D72 Stop 0**: tasks 7092–7101. **7092 and 7093 are must-fix and block the
     release; 7092 first** (data). Make a draft from a batch: **no scaling** (7095).
 
+**Added after approval (Matt, 2026-12-22)**
+35. The recipe editor's Yeast **Slurry lb** stays, marked as an estimate: header "Est. slurry lb", with a
+    tooltip "At 1.0 billion cells/mL (Brewery settings)" that shows the setting's current value. The weight
+    to pitch on brew day comes only from decision 22.
+36. **Link a source keeps the pitcher (7113):** the pitch row keeps who pitched, and adds "linked by" with
+    the linker's name and time when someone else links the source (device with a staff code, or a person).
+    History: "Staff 2 linked the source: YB4 (49 lb)". The same person linking adds nothing extra.
+
 ## 3. Stop 0: carry-ins
 
 D66 DEV QA report: `stepwise_results/d66_dev_qa_report.md`; record `d66_brew_day_COMPLETE.md`, "DEV gate".
@@ -424,6 +432,10 @@ Written as shared components with their own tests, so D69's fermentation screens
 **Pitch**
 - Batch page Yeast → Planned source → YB2: the turn screen shows the weight; change it on the Post Boil line
   to a bricks lot (device, with a code): "3 bricks"; Pitch opens with that lot chosen.
+- Device, Staff 1's code: Pitch → No record, 20 lb. Later, Staff 2's code: Link a source → YB4. The row
+  says pitched by Staff 1, linked by Staff 2 at the time; History says "Staff 2 linked the source: YB4
+  (20 lb)".
+- Recipe editor → Yeast: the header says "Est. slurry lb"; its tooltip names the Brewery setting's count.
 
 **Flow**
 - Finish the last turn → "Check off Brew day?" → Check off now: the step is checked as today (a late brew
