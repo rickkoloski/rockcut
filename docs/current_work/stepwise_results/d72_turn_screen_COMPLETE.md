@@ -1,9 +1,9 @@
-# D72: Brew turn screen redesign — Complete (in progress: Stop 4)
+# D72: Brew turn screen redesign — Complete (in progress: Stop 5)
 
 **Fallback point:** tag `pre-d72-2026-12-22` → `b2c3edca` (before any D72 code).
 **Spec:** `d72_turn_screen_spec.md`
 **Branch:** `d72-turn-screen` (from `develop`)
-**Completed:** — (Stops 0, 1, 2 and 3 done 2026-12-22; Stop 4 code done 2026-12-22, its Playwright gate waits on the lead running two migrations on the dev DB; Stop 5 to come)
+**Completed:** — (Stops 0, 1, 2, 3 and 4 done 2026-12-22; Stop 5 to come)
 
 ---
 
@@ -96,7 +96,17 @@ non-deterministic test.
 | 2026-12-22 12:2x | ExUnit | work tree on `5a36751d` | — | `test/rockcut_api/production` + `test/rockcut_api_web/controllers` | 1,815 | 0 | 0 | 0 | 1.4 | 0 | — | Stop 4 API (`d72_flow_test.exs` 5, `d72_carry_ins_test.exs` linked by 3, `d72_pitch_weight_test.exs`, `d72_add_salt_test.exs` remove 3). |
 | 2026-12-22 12:35 | vitest | work tree on `5a36751d` | — | `vitest run` | 823 | 0 | 0 | 0 | 0.1 | 0 | — | No new vitest files; the UI is covered by `d72-pitch-flow`. |
 | 2026-12-22 12:4x | ExUnit | `2d5eeeee` | — | full `mix test`, alone | 3,868 | 0 | 0 | 0 (1 excluded) | 4.4 | 0 | — | 3,849 + 19. |
-| — | local | `eaf83999` | 4 | `d72-pitch-flow`, every `d66-*` and `d72-*`, the Gantt check-off specs | — | — | — | all | — | — | — | **Not run yet:** the local dev API answers 503 `Phoenix.Ecto.PendingMigrationError` until the lead runs `20261222160001` and `20261222160002` on the dev DB and restarts it. |
+| 2026-12-22 13:1x | local | work tree on `1511a4fd` | 4 | `production` (`--no-deps`): `d72-pitch-flow` (first run, after the lead ran the migrations) | 8 | 2 | 0 | 0 | 2.0 | 0 | 0 | Both the spec's: the phone draws the targets table only while open (the helper now presses the header's Targets button); the No brew record test's clean-up (next rows). |
+| 2026-12-22 13:2x | local | work tree on `1511a4fd` | 4 | `d72-pitch-flow`, three runs | 9 + 9 + 9 | 1 + 1 + 1 | 0 | 0 | 0.6 each | 0 | 0 | The test passed; its clean-up didn't: it un-checked Brew day while turn 1 was started, so Undo start left the batch "brewing" and the delete was refused (`not_planned`). Undo start only sets Planned when its own start numbered the batch, and a No brew record batch got its number at the approval. The clean-up now undoes starts first and then un-checks (ExUnit covers that order). LEAD note below. |
+| 2026-12-22 13:3x | local | `50478bf3` | 4 | `d72-pitch-flow`, twice | 10 + 10 | 0 | 0 | 0 | 0.6 + 0.6 | 0 | 0 | |
+| 2026-12-22 13:4x | local | `50478bf3` | 4 | `production` (`--no-deps`): every `d66-*` and `d72-*` spec, plus the Gantt check-off specs (`steps`, `batches`, `d49-undo-retry`, `d50-brewhouse-device`, `pre-brew`), run 1 | 130 | 0 | 0 | 0 | 7.0 | 0 | 0 | Stop 4 gate run. |
+| 2026-12-22 13:5x | local | `50478bf3` | 4 | the same, run 2 | 130 | 0 | 0 | 0 | 7.4 | 0 | 0 | Stop 4 gate run. |
+| 2026-12-22 14:0x | local | `50478bf3` | 4 | `brewery-board`: `tasks/task-board-linked` (the board's check-off), twice | 17 + 17 | 0 | 0 | 0 | 0.8 + 0.7 | 0 | 0 | |
+| 2026-12-22 14:0x | local | `50478bf3` and work trees | 4 | `recipes`: `carry-ins` + `brew-log`, six runs | 9 each | 1 each | 0 | 0 | 0.9 each | 0 | 0 | A real miss in my UI: test c's "Est. slurry lb" heading wasn't over its values (6 px off; 32 px with a wrapper). The tooltip's span sat inside the padded header cell. The tooltip now wraps the header cell itself (`HeaderCell`'s `tip`), and the column is 110 px. |
+| 2026-12-22 14:2x | local | work tree = `3236a173` | 4 | `recipes`: `carry-ins` + `brew-log`, twice | 10 + 10 | 0 | 0 | 0 | 0.9 + 0.8 | 0 | 0 | |
+| 2026-12-22 14:2x | local | work tree = `3236a173` | 4 | `production`: `d72-timers` (with the new NEXT box test at 1440 and 1300 px) + `d72-pitch-flow`, twice | 16 + 16 | 0 | 0 | 0 | 0.9 + 0.9 | 0 | 0 | |
+| 2026-12-22 14:3x | ExUnit | `3236a173` | — | full `mix test`, alone | 3,869 | 0 | 0 | 0 (1 excluded) | 4.3 | 0 | — | 3,849 + 20 (the bricks detail case is the 20th; the fallback case replaced Stop 0's). |
+| 2026-12-22 14:3x | vitest | `3236a173` | — | `vitest run` | 823 | 0 | 0 | 0 | 0.1 | 0 | — | |
 
 ---
 
@@ -146,7 +156,7 @@ The lead ran both Stop 3 migrations on the local dev DB (2026-12-22).
 - `20261222160002_d72_brew_turn_pitch_linked_by.exs` (Stop 4): `brew_turn_pitches.linked_by_id`,
   `linked_by_device_id` (→ `users`, nilify) and `linked_at`. Down drops them.
 
-Both ran, rolled back, and ran again on the test DB. **Not yet run on the local dev DB** (LEAD).
+Both ran, rolled back, and ran again on the test DB. The lead ran both on the local dev DB (2026-12-22).
 
 The repair dry run on the local dev DB (lead, 2026-12-22): "Dry run: would change 0 History line(s)." (`[]`). The real run wasn't needed.
 
@@ -437,7 +447,7 @@ turn_alarm API needs no entry.
 
 ### Tests
 
-ExUnit 3,868 (Stop 3: 3,849; +19): `d72_flow_test.exs` (the L15 line over two turns; Check off now today plus Undo; a
+ExUnit 3,869 (Stop 3: 3,849; +20): `d72_flow_test.exs` (the L15 line over two turns; Check off now today plus Undo; a
 late brew's `answer_required` then `move_all`; the device's 422 `staff_code_required` and its code; the No brew record
 clear, History, the Log, and Undo start not restoring it), `d72_carry_ins_test.exs` (linked by: another person, the
 same person, the device with a code), `d72_pitch_weight_test.exs` (the planned source: a brink everywhere, Count
@@ -446,8 +456,12 @@ Edit Batch), and `d72_add_salt_test.exs` (remove). There are also new rows in `d
 `authz_parity/brew_turn_test`. vitest 823. `mix compile --warnings-as-errors`, `pnpm typecheck`, `pnpm exec vite
 build` are clean, and `pnpm lint` has 0 errors.
 
-Playwright `d72-pitch-flow.spec.ts` (10 tests: desktop 7, the device 1, tablet 1, phone 1) is written and type-checks.
-**It hasn't run yet** (the dev DB's pending migrations). `recipes/carry-ins.spec.ts` now expects "Est. slurry lb".
+Playwright `d72-pitch-flow.spec.ts` (10 tests: desktop 7, the device 1, tablet 1, phone 1): green twice at
+`--workers=4`. Every `d66-*` and `d72-*` spec plus the Gantt check-off specs (`steps`, `batches`, `d49-undo-retry`,
+`d50-brewhouse-device`, `pre-brew`): 130 passed, twice. `tasks/task-board-linked` 17 passed, twice. `recipes/carry-ins` and
+`brew-log` (Est. slurry lb) 10 passed, twice. `d72-timers` adds the NEXT box at 1440 and 1300 px (fixed width, "…",
+tooltip): 16 passed with `d72-pitch-flow`, twice. Screenshots (desktop Post Boil and "not checked off", tablet and
+phone header and Post Boil, the NEXT box at 1440 and 1300) go to `test-results/` on each run.
 
 Impact: `brew-day-check-off` (the hook, `flows`, `flowsContext`, `StepDialog`, `BatchPageSections`, `TurnScreen` and
 `TurnHeader`, which select `d72-pitch-flow`, `steps`, `batches`, `d49-undo-retry`, `d50-brewhouse-device`, `pre-brew`,
@@ -457,12 +471,23 @@ self-checks are green. A change to `hooks/useCheckOff.ts` selects those 9 specs 
 
 ### Open for the lead
 
-- LEAD: run `20261222160001` and `20261222160002` on the local dev DB and restart the API; then the Playwright gate.
-- LEAD: "3 bricks" can't be shown. In D64 only a Liquid product has a pitch size, so a bricks lot answers "Pitch size
-  needed". The spec uses a Liquid lot of pitchables.
-- LEAD: Stop 0 lead decision 3's fallback (the last pitched source when none is planned) is gone. None planned is
-  "Selection needed" on the targets and the Brew Log, even after a pitch; Post Boil shows what was pitched.
 - Undo start doesn't restore a cleared No brew record (as the brief allows).
+- LEAD: a No brew record batch that is later brewed. Brew day is un-checked while turn 1 is started, then turn 1's
+  start is undone, and the batch stays "brewing" with Brew day not done, so it can't be deleted. Cause: Undo start sets
+  Planned only when its own start gave the number, and here the approval gave it. Undoing the start first and then
+  un-checking works. This predates D72 (D66's rule), and Stop 4's clear-at-Start makes the path more likely. Not
+  changed.
+
+### Lead decisions (Stop 4)
+
+1. **Bricks:** a bricks lot with no pitch size shows "Pitch size needed". The detail says where one is set: "… has no
+   pitch size. A pitch size is set on a Liquid yeast product (Ingredients → Yeast Strains); bricks have none." The
+   spec counts with a Liquid lot of pitchables. No D64 change in D72.
+2. **The fallback after a pitch is kept.** With nothing planned, "Selection needed" shows only until something is
+   pitched. After that, the targets, the Brew Log and Post Boil follow the newest brink or lot pitch's source through
+   the same weight function: the whole need at that brink's count, on the harvest the pitch drew from ("To pitch: 37.0
+   lb from YB4"). Post Boil also shows "Pitched 24.5 lb from YB4 · 12.5 lb more needed". ExUnit:
+   `d72_pitch_weight_test.exs` "pitched from YB4 with none planned (lead decision 2)" (`1511a4fd`).
 
 ### Commits
 
@@ -473,3 +498,8 @@ self-checks are green. A change to `hooks/useCheckOff.ts` selects those 9 specs 
 - `2d5eeeee` feat: D72 Stop 4 Check off now: one check-off hook for the Gantt and the turn screen, Brew day not checked off on the turn header and batch page
 - `22ad1fc1` test: D72 Stop 4 d72-pitch-flow spec and impact couplings (brew-day-check-off, planned-pitch-source)
 - `eaf83999` test: D72 Stop 4 planned-pitch-source lists the Gantt batch dialog (impact self-check)
+- `1531ffd7` docs: D72 Stop 4 record
+- `1511a4fd` feat: D72 Stop 4 lead decisions: after a pitch with none planned, the pitch weight follows the pitched source; Pitch size needed names where a pitch size is set
+- `50478bf3` test: D72 d72-pitch-flow: phone targets toggle, clean-up undoes starts before un-checking Brew day
+- `3236a173` fix: D72 Est. slurry lb header lines up with its values (tooltip on the header cell), 1.0 in the tooltip; the NEXT box checked at 1440 and 1300 px
+- `8c7f980d` test: D72 No brew record: after Undo start, un-check Brew day and delete the batch
