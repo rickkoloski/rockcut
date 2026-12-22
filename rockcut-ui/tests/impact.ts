@@ -616,6 +616,7 @@ export const ENTRIES: Entry[] = [
       paths: [
         `${UI}/components/PlannedSourcePicker.tsx`,
         `${UI}/pages/batches/{BatchDetail,BatchFormDialog,BatchYeastSection,turn/TurnPitch}.tsx`,
+        `${UI}/pages/production/Gantt/BatchDialog.tsx`,
         `${API}/production/planned_pitch.ex`,
       ],
     },
