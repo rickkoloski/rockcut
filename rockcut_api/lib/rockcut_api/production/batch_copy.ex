@@ -1167,8 +1167,9 @@ defmodule RockcutApi.Production.BatchCopy do
   @doc """
   §4.2, L14 (Make a draft recipe from this batch): a new draft on turn
   `n`'s recipe with that turn's lines (skipped ones left out), salts and
-  steps, scaled to the recipe's target yield (from the turn's knockout
-  volume once Stop 2 records it; until then the version's yield, so ×1).
+  steps, with the turn's used amounts as recorded. **No scaling** (D72
+  7095, D66 §4.2 and L14 as updated): a turn that hit its volume gives a
+  draft with what went in; `each` lines (Whirlfloc tablets) stay whole.
   `{:ok, version}`.
   """
   def make_draft(%Batch{} = batch, n, %User{} = user, opts \\ []) do
@@ -1188,36 +1189,21 @@ defmodule RockcutApi.Production.BatchCopy do
         source = read.version_id && Repo.get(Version, read.version_id)
         unless source, do: invalid!("Turn #{n} has no recipe to make a draft from.")
 
-        factor = scale_factor(source, turn)
-
         lines =
           read.lines
           |> Enum.reject(& &1.skipped)
-          |> Enum.map(fn l ->
-            amount = l.amount && Decimal.round(Decimal.mult(l.amount, factor), 4)
-
-            l
-            |> Map.take(@line_fields)
-            |> Map.merge(%{
-              amount: amount,
-              amount_text:
-                if(Decimal.eq?(factor, 1),
-                  do: l.amount_text,
-                  else: amount && Decimal.to_string(Decimal.normalize(amount), :normal)
-                )
-            })
-          end)
+          |> Enum.map(fn l -> l |> Map.take(@line_fields) |> whole_each() end)
 
         {salts, steps} =
           case read.source do
             :copy ->
-              {Enum.map(read.salts, &scale_salt(&1, factor)),
+              {Enum.map(read.salts, &draft_salt/1),
                Enum.map(read.steps, &Map.take(&1, [:position, :type, :temp_f, :minutes, :note]))}
 
             _ ->
               source = Repo.preload(source, [:salts, :steps])
 
-              {Enum.map(source.salts, &scale_salt(Map.from_struct(&1), factor)),
+              {Enum.map(source.salts, &draft_salt(Map.from_struct(&1))),
                Enum.map(source.steps, &Map.take(&1, [:position, :type, :temp_f, :minutes, :note]))}
           end
 
@@ -1287,30 +1273,19 @@ defmodule RockcutApi.Production.BatchCopy do
     String.slice("From #{label} turn #{n}", 0, 60)
   end
 
-  # Stop 5: the turn's knockout volume is its reading (the old column is gone).
-  defp scale_factor(%Version{target_yield_bbl: target}, %BrewTurn{id: turn_id})
-       when not is_nil(target) and not is_nil(turn_id) do
-    ko =
-      Repo.one(
-        from(r in RockcutApi.Production.BrewTurnReading,
-          where: r.brew_turn_id == ^turn_id and r.key == "knockout_volume",
-          select: r.value
-        )
-      )
+  # D72 7095: an `each` line (tablets) is a whole number in the draft.
+  defp whole_each(%{unit: "each", amount: %Decimal{} = a} = l) do
+    whole = Decimal.round(a, 0)
 
-    if ko && Decimal.gt?(ko, 0), do: Decimal.div(target, ko), else: Decimal.new(1)
+    if Decimal.eq?(whole, a),
+      do: l,
+      else: %{l | amount: whole, amount_text: Decimal.to_string(whole, :normal)}
   end
 
-  defp scale_factor(_version, _turn), do: Decimal.new(1)
+  defp whole_each(l), do: l
 
-  defp scale_salt(s, factor) do
-    %{
-      ingredient_id: s.ingredient_id,
-      mash_oz: Decimal.round(Decimal.mult(s.mash_oz, factor), 3),
-      lauter_oz: Decimal.round(Decimal.mult(s.lauter_oz, factor), 3),
-      kettle_oz: Decimal.round(Decimal.mult(s.kettle_oz, factor), 3)
-    }
-  end
+  defp draft_salt(s),
+    do: Map.take(s, [:ingredient_id, :mash_oz, :lauter_oz, :kettle_oz])
 
   ## Write helpers
 
