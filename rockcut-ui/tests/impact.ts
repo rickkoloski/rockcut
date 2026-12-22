@@ -1215,11 +1215,16 @@ export const SHARED_STATE: SharedState[] = [
   },
 ]
 
-/** The KNOWN_FLAKES entry for a test, if any. */
-export function knownFlake(spec: string, line: number, titlePath: string[]): Flake | undefined {
+/**
+ * The KNOWN_FLAKES entry for a test, if any. D72: a 'DEV load' entry only
+ * matches on a DEV run (`target`, E2E_TARGET), so a real local failure isn't
+ * labelled a flake.
+ */
+export function knownFlake(spec: string, line: number, titlePath: string[], target = 'local'): Flake | undefined {
   return KNOWN_FLAKES.find(
     (f) =>
       f.spec === spec &&
+      (f.dependsOn !== 'DEV load' || target === 'dev') &&
       (f.line !== undefined ? f.line === line : f.title !== undefined ? titlePath.some((t) => t.startsWith(f.title as string)) : true),
   )
 }

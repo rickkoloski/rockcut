@@ -94,7 +94,7 @@ test.describe('brewer1', () => {
       ['time', 'Knockout start', '', 'false'],
       ['reading', 'OG / Knockout pH', expect.stringMatching(/^\d+\.\d °P$/), 'true'],
       ['time', 'Knockout end', '', 'false'],
-      ['time', 'Pitch [SEED] Sample Ale Yeast', expect.stringMatching(/^\d+\.\d lb$/), 'false'],
+      ['time', 'Pitch [SEED] Sample Ale Yeast', 'Selection needed', 'false'], // D72 7093: no batch, no weight to pitch
       ['reading', 'HeatX temp', '', 'false'],
       ['reading', 'Ferm temp', '68 °F', 'false'],
       ['reading', 'Set temp', '66 °F', 'false'],

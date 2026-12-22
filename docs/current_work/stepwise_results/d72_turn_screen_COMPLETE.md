@@ -31,6 +31,8 @@ non-deterministic test.
 | 2026-12-22 00:51 | local | `3073994d` | 4 | `d72-carry-ins` + `d48-fix-cycle-1`, run 1 | 11 | 0 | 0 | 0 | 0.4 | 0 | 0 | |
 | 2026-12-22 00:51 | local | `3073994d` | 4 | the same, run 2 | 11 | 0 | 0 | 0 | 0.4 | 0 | 0 | |
 | 2026-12-22 00:52, 00:53 | local | `3073994d` | 4 | `d66-own-recipe` + `d66-batch-page` (they use the turn's recipe pick and the Turns table), twice | 9 + 9 | 0 | 0 | 0 | 0.4 + 0.4 | 0 | 0 | |
+| 2026-12-22 00:54 | local (lead) | `b578e575` | 4 | all stages | 1,284 | 4 | 0 | 0 | 51.7 | 0 | 1 | Results `rockcut-ui/e2e-results/20261222-005430/`. Mine: recipes `brew-log.spec.ts:54` expected a version's Brew Log pitch row as a weight; it is "Selection needed" now (7093, lead decision 1). The runner labelled it "known flake: DEV load" on a local run (fixed: a 'DEV load' entry only matches on a DEV run). The miss: my Stop 0 runs named their spec files directly and never ran `--changed`, which picks brew-log.spec.ts (`pitch-weight`, `batch-page-and-brew-log`). The other 3 (gantt P49–P51 and P46 "change late" after midnight; d48-fix-cycle-6 Z1 `batch_number_taken`): the lead is rerunning them after a reseed. |
+| 2026-12-22 01:48, 01:49 | local | work tree on `b578e575` | 4 | `recipes`: `brew-log.spec.ts` (`--no-deps`), twice | 4 + 4 | 0 | 0 | 0 | 0.4 + 0.4 | 0 | 0 | The pitch row expects "Selection needed". |
 
 ---
 
