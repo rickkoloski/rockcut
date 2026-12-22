@@ -114,7 +114,7 @@ const BatchDetail = lazyPage(() => import('./pages/batches/BatchDetail'))
 // D66 Stop 1: a batch's own recipe.
 const BatchRecipeEditorPage = lazyPage(() => import('./pages/batches/BatchRecipeEditorPage'))
 // D66 Stop 2: a batch's turn screen (brew day check-off).
-const TurnPage = lazyPage(() => import('./pages/batches/TurnPage'))
+const TurnPage = lazyPage(() => import('./pages/batches/turn/TurnScreen'))
 const SettingsPage = lazyPage(() => import('./pages/settings/SettingsPage'))
 const CategoryDetail = lazyPage(() => import('./pages/settings/CategoryDetail'))
 const BeerBoard = lazyPage(() => import('./pages/taproom/BeerBoard'))

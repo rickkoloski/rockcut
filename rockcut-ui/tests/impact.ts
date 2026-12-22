@@ -470,7 +470,7 @@ export const ENTRIES: Entry[] = [
         `${UI}/pages/tasks/TaskMenu.tsx`,
         `${CTL}/brew_day_controller.ex`,
         `${API}/planning/**`,
-        // Stop 3: the readings, the ledger, IBU per lot and the swap (the gravity field follows TurnReadings' imports).
+        // Stop 3: the readings, the ledger, IBU per lot and the swap (the gravity field follows turn/Readings.tsx's imports).
         `${API}/production/turn_calc.ex`,
         `${API}/production/brew_turn_reading.ex`,
         `${API}/recipes/ledger.ex`,
@@ -487,7 +487,7 @@ export const ENTRIES: Entry[] = [
     kind: 'coupling',
     when: {
       paths: [
-        `${UI}/pages/batches/{TurnPitch,BatchYeastSection,BatchDetail}.tsx`,
+        `${UI}/pages/batches/{turn/TurnPitch,BatchYeastSection,BatchDetail}.tsx`,
         `${UI}/pages/ingredients/{AddYeastDialog,BrinksPage}.tsx`,
         `${API}/production/{turn_pitches,brew_turn_pitch}.ex`,
         `${API}/yeast/**`,
@@ -562,7 +562,7 @@ export const ENTRIES: Entry[] = [
         `${UI}/pages/brewery/{BrewCard,BreweryDashboard}.tsx`,
         `${UI}/pages/tasks/TaskCard.tsx`,
         `${UI}/pages/production/Gantt/BatchDialog.tsx`,
-        `${UI}/pages/batches/{BatchesList,TurnPage}.tsx`,
+        `${UI}/pages/batches/{BatchesList,turn/TurnScreen}.tsx`,
         `${API}/production/brew_queue.ex`,
         `${CTL}/{brew_day,batch}_controller.ex`,
       ],
