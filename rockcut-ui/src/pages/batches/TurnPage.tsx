@@ -43,6 +43,7 @@ import {
   LINE_SECTIONS,
   PART_WORDS,
   bitteringDraft,
+  bitteringNo,
   boilOrder,
   checkText,
   eventText,
@@ -350,11 +351,11 @@ export default function TurnPage() {
 
   const saveNotes = (text: string, previous: string) => save('notes', (code) => api(code).notes(batchId, n, text, previous))
 
-  const makeBitteringDraft = async (lb: number) => {
+  // D72 7094: the answer is kept on the server; the refetched screen shows "Draft … made · Open".
+  const answerBittering = async (send: () => Promise<unknown>) => {
     try {
-      const res = await bitteringDraft(batchId, n, lb)
-      const d = res.data.data
-      setBanner({ severity: 'success', text: 'Draft made with the new bittering amount.', link: { to: `/recipes/${d.recipe_id}/versions/${d.version_id}`, text: 'Open the draft' } })
+      await send()
+      await qc.invalidateQueries({ queryKey: ['turn', batchId] })
     } catch (err) {
       refused(err)
     }
@@ -559,7 +560,14 @@ export default function TurnPage() {
           onAdd={(o) => void addLine({ section: 'sugar', product_id: o.product_id, amount_text: `${o.lb} lb`, use: 'kettle', client_id: newClientId() }, `${o.name} added to the kettle lines. Check it off when it goes in.`)}
         />
       )}
-      {started && !isDevice && <BitteringPrompt offer={screen.bittering_default} onYes={(o) => void makeBitteringDraft(o.suggested_lb)} />}
+      {started && !isDevice && (
+        <BitteringPrompt
+          offer={screen.bittering_default}
+          drafts={screen.bittering_drafts ?? []}
+          onYes={(o) => answerBittering(() => bitteringDraft(batchId, n, o.suggested_lb))}
+          onNo={() => answerBittering(() => bitteringNo(batchId, n))}
+        />
+      )}
       {turn.recipe_less && started && canWrite && turn.status === 'in_progress' && (
         <Box sx={{ mb: 2 }}>
           <Button variant="outlined" onClick={() => setAdding(true)} data-testid="turn-add-line">

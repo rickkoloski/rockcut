@@ -67,6 +67,7 @@ defmodule RockcutApiWeb.BrewDayController do
     BatchCopy,
     BatchRecipe,
     Batches,
+    BitteringAnswers,
     BrewDay,
     BrewTurnCheck,
     BrewTurnReading,
@@ -330,20 +331,34 @@ defmodule RockcutApiWeb.BrewDayController do
   end
 
   @doc """
-  POST …/turns/:number/bittering_draft `{lb}` (decision 20): a new draft of
-  the turn's recipe version with its bittering hop at `lb`; the published
+  POST …/turns/:number/bittering_draft `{lb, answer}` (decision 20; D72
+  7094, decisions 25–26): the turn's answer to the bittering default's
+  question. `answer` `"yes"` (default): a new draft of the turn's recipe
+  version with its bittering hop at `lb`, once per turn and line (a repeat
+  answers the first draft); `"no"`: kept, not asked again. The published
   version never changes. People only (`Authz` `:bittering_draft`). Answers
-  `{data: {version_id, recipe_id, name}}`.
+  `{data: {answer, version_id, recipe_id, name, label, repeat}}`.
   """
   def bittering_draft(conn, %{"id" => id, "number" => number} = params) do
     with :ok <- allow(conn, :bittering_draft),
          {:ok, batch} <- fetch(id),
-         {:ok, turn} <- fetch_turn(batch, number),
-         vid when is_integer(vid) <-
-           BatchCopy.turn_version(batch, turn.turn_number) || {:error, :not_found},
-         {:ok, draft} <-
-           RockcutApi.Recipes.bittering_draft(vid, params["lb"], conn.assigns.current_user) do
-      json(conn, %{data: %{version_id: draft.id, recipe_id: draft.recipe_id, name: draft.name}})
+         {:ok, %{answer: answer, draft: draft, repeat: repeat}} <-
+           BitteringAnswers.answer(
+             batch,
+             number,
+             Map.take(params, ["lb", "answer"]),
+             conn.assigns.current_user
+           ) do
+      json(conn, %{
+        data: %{
+          answer: answer,
+          version_id: draft && draft.id,
+          recipe_id: draft && draft.recipe_id,
+          name: draft && draft.name,
+          label: draft && Version.display_label(draft),
+          repeat: repeat
+        }
+      })
     end
     |> errors(conn)
   end
@@ -465,6 +480,8 @@ defmodule RockcutApiWeb.BrewDayController do
         batch_ibu: calc.batch,
         check_off: if(turn.status == "finished", do: BrewDay.check_off(batch, turn)),
         history: if(turn.id, do: Enum.map(BrewDay.events(turn.id), &event_json/1), else: []),
+        # D72 7094: the drafts a Yes made on this turn ("Draft 2 made · Open").
+        bittering_drafts: BitteringAnswers.drafts(turn.id),
         # Stop 4: the Pitch section and the turn's notes.
         yeast: TurnPitches.screen(batch, turn, read.lines),
         notes: turn.notes,

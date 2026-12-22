@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { Link as RouterLink } from 'react-router-dom'
 import {
   Alert,
   Autocomplete,
@@ -20,7 +21,7 @@ import useGravityUnit from '../../hooks/useGravityUnit'
 import { usePhoneBackCloses } from '../../hooks/useBackCloses'
 import useRecipeCatalog from '../recipes/useRecipeCatalog'
 import { platoText, sgText, sgToSend } from '../../lib/gravity'
-import { LINE_SECTIONS, lineUseText, num, type Aim, type BitteringDefault, type HopSwap, type ReadingRow, type SugarOffer, type TurnReading, type TurnScreen, type TurnTargets } from '../../lib/brewDay'
+import { LINE_SECTIONS, lineUseText, num, type Aim, type BitteringDefault, type BitteringDraft, type HopSwap, type ReadingRow, type SugarOffer, type TurnReading, type TurnScreen, type TurnTargets } from '../../lib/brewDay'
 
 // D66 Stop 3 (spec §5.4–5.7, §8; decisions 18–21; L2, L8, L9, L11–L13):
 // the turn screen's readings in Brew Log order with the sheet's targets at
@@ -344,11 +345,46 @@ export function SugarPrompt({ offer, canWrite, onAdd }: { offer: SugarOffer | nu
 
 // --- The bittering default (decision 20) ---------------------------------------------
 
-export function BitteringPrompt({ offer, onYes }: { offer: BitteringDefault | null; onYes: (o: BitteringDefault) => void }) {
-  const [hidden, setHidden] = useState<string | null>(null)
-  if (!offer) return null
-  const id = `${offer.version_id}:${offer.suggested_lb}`
-  if (hidden === id) return null
+/**
+ * The bittering default's question (D66 decision 20). D72 7094 (decisions
+ * 25–26): answered once on the server. While an answer is saving both
+ * buttons wait (no second draft from a double tap); after Yes it says
+ * "Draft 2 made · Open"; after No it's gone, also after a reload.
+ */
+export function BitteringPrompt({
+  offer,
+  drafts,
+  onYes,
+  onNo,
+}: {
+  offer: BitteringDefault | null
+  drafts: BitteringDraft[]
+  onYes: (o: BitteringDefault) => Promise<void>
+  onNo: () => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const answer = async (fn: () => Promise<void>) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await fn()
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!offer)
+    return drafts.length ? (
+      <>
+        {drafts.map((d) => (
+          <Alert key={d.version_id} severity="success" sx={{ mb: 2 }} data-testid="turn-bittering-made">
+            Draft {d.label} made ·{' '}
+            <RouterLink to={`/recipes/${d.recipe_id}/versions/${d.version_id}`} data-testid="turn-bittering-open">
+              Open
+            </RouterLink>
+          </Alert>
+        ))}
+      </>
+    ) : null
   return (
     <Alert
       severity="info"
@@ -356,10 +392,10 @@ export function BitteringPrompt({ offer, onYes }: { offer: BitteringDefault | nu
       data-testid="turn-bittering-default"
       action={
         <Box sx={{ display: 'flex', gap: 0.5 }}>
-          <Button size="small" onClick={() => onYes(offer)} data-testid="turn-bittering-yes">
+          <Button size="small" disabled={busy} onClick={() => void answer(() => onYes(offer))} data-testid="turn-bittering-yes">
             Yes
           </Button>
-          <Button size="small" onClick={() => setHidden(id)} data-testid="turn-bittering-no">
+          <Button size="small" disabled={busy} onClick={() => void answer(onNo)} data-testid="turn-bittering-no">
             No
           </Button>
         </Box>

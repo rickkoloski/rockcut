@@ -28,7 +28,7 @@ defmodule RockcutApi.Production.TurnCalc do
   alias RockcutApi.Repo
   alias RockcutApi.Brewing.{Batch, BrewTurn, IngredientLot}
   alias RockcutApi.Ingredients.{Catalog, Product}
-  alias RockcutApi.Production.{BatchCopy, BrewDay, BrewTurnReading, TurnPitches}
+  alias RockcutApi.Production.{BatchCopy, BitteringAnswers, BrewDay, BrewTurnReading, TurnPitches}
   alias RockcutApi.Recipes
   alias RockcutApi.Recipes.{BrewLog, Calc, CalcInput, HopSwap, Ledger, Version}
 
@@ -348,7 +348,7 @@ defmodule RockcutApi.Production.TurnCalc do
       swap: unless(opts[:summary], do: swap(hops, lines, target_ibu, input, turn, others, opts)),
       sugar: unless(opts[:summary], do: sugar(ledger, r, c.gravity.og)),
       bittering_default:
-        unless(opts[:summary], do: bittering_default(view.id, lines, lots, input)),
+        unless(opts[:summary], do: bittering_default(view.id, lines, lots, turn)),
       batch: %{ibu_average: batch_avg, turns: others}
     }
   end
@@ -643,7 +643,18 @@ defmodule RockcutApi.Production.TurnCalc do
   # is with the version's expected lots (`CalcInput.build/1` of the
   # version), not the turn's: a lot picked with Change… is the turn's
   # expected lot, so comparing with the turn's never asked.
-  defp bittering_default(version_id, lines, lots, _input) do
+  # D72 7094: not asked again once the turn answered it for that line.
+  defp bittering_default(version_id, lines, lots, turn) do
+    case offered_bittering(version_id, lines, lots) do
+      %{line_id: line_id} = offer ->
+        unless BitteringAnswers.answered?(turn.id, line_id), do: offer
+
+      other ->
+        other
+    end
+  end
+
+  defp offered_bittering(version_id, lines, lots) do
     checked =
       for l <- lines, l.section == "hop_brew_day", l.check, l.source_line_id, do: l
 
