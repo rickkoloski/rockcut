@@ -217,6 +217,28 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await shot(page, 'timers-desktop-over')
   })
 
+  test('Stop 4 (A2): the NEXT box keeps its width at 1440 and 1300 px; a long name ends in "…" with the whole name in a tooltip', async ({ page }) => {
+    const s = await setup('D72 Timers next box with a very long hop name for the header')
+    const boilMs = await boiling(s.batchId)
+    const hop = (await screenOf(s.batchId)).lines.find((l) => l.section === 'hop_brew_day')!
+    await page.clock.setFixedTime(boilMs + 17 * MIN + 50_000)
+    for (const width of [1440, 1300]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(turnUrl(s.batchId))
+      const next = page.getByTestId('turn-timer-next')
+      const label = next.getByTestId('turn-timer-next-label')
+      await expect(label).toHaveText(`NEXT · ADD ${hop.name.toUpperCase()} 1 LB`)
+      expect((await next.boundingBox())!.width).toBeLessThanOrEqual(262)
+      expect((await page.getByTestId('turn-timer-step').boundingBox())!.width).toBeLessThanOrEqual(262)
+      // Cut with "…": the text is wider than its box.
+      expect(await label.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')).toBe(true)
+      await label.hover()
+      await expect(page.getByRole('tooltip')).toHaveText(`NEXT · ADD ${hop.name.toUpperCase()} 1 LB`)
+      await shot(page, `next-box-${width}`)
+      await page.mouse.move(0, 0)
+    }
+  })
+
   test('"No step running" and "NEXT · —"; the bell: slashed → outline (saved) → filled → off; a reload keeps it', async ({ page }) => {
     const s = await setup('D72 Timers bell')
     await ok(await (await apiAs('brewer1')).post(`${base(s.batchId)}/start`, { data: {} }))

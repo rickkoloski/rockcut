@@ -303,8 +303,8 @@ export function sectionColumns(c: SectionCtx): GridColumn<Line>[] {
         textColumn(c, 'pitch_rate', 'M cells/mL/°P', '120px', 'right', () => (c.calc.yeast.pitch_rate == null ? undefined : `${fmtPlain(c.calc.yeast.pitch_rate)} · settings`)),
         // D72 Stop 4 (C9, §7.2): an estimate from the settings' cell count; the turn's pitch weight comes from the planned source's count.
         {
-          ...stat(c, 'slurry', 'Est. slurry lb', '100px', () => fmtOne(c.calc.yeast.slurry_lb)),
-          headerTip: `At ${fmtPlain(c.calc.yeast.slurry_billion_cells_per_ml ?? 1)} billion cells/mL (Brewery settings)`,
+          ...stat(c, 'slurry', 'Est. slurry lb', '110px', () => fmtOne(c.calc.yeast.slurry_lb)),
+          headerTip: `At ${cellsText(c.calc.yeast.slurry_billion_cells_per_ml ?? 1)} billion cells/mL (Brewery settings)`,
         },
         {
           key: 'ferm',
@@ -331,3 +331,6 @@ export function sectionSummary(lines: Line[], name: (l: Line) => string = lineNa
   const names = lines.map(name).join(', ')
   return `${lines.length} ${lines.length === 1 ? 'line' : 'lines'}: ${names}`
 }
+
+/** The slurry cell count as the settings show it, one decimal at least: "1.0", "1.25". */
+const cellsText = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(n))

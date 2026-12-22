@@ -278,7 +278,7 @@ test.describe('desktop (brewer1)', () => {
     const header = page.getByTestId('grid-yeast-header-slurry')
     await expect(header).toHaveText('Est. slurry lb')
     await header.hover()
-    await expect(page.getByRole('tooltip')).toHaveText(/^At \d+(\.\d+)? billion cells\/mL \(Brewery settings\)$/)
+    await expect(page.getByRole('tooltip')).toHaveText(/^At \d+\.\d+ billion cells\/mL \(Brewery settings\)$/)
   })
 
   test('Finish the last turn → Check off now; another batch: Not now leaves the line on the header and batch page', async ({ page }) => {

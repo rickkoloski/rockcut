@@ -73,14 +73,8 @@ export default function RecipeGrid<R extends { id: number }>({ testId, rows, col
     <Box sx={{ ...rowSx, bgcolor: 'background.default' }} data-testid={`${testId}-header`}>
       {!readOnly && <span />}
       {columns.map((c) => (
-        <HeaderCell key={c.key} align={c.align}>
-          {c.headerTip ? (
-            <Tooltip title={c.headerTip}>
-              <span data-testid={`${testId}-header-${c.key}`}>{c.header}</span>
-            </Tooltip>
-          ) : (
-            c.header
-          )}
+        <HeaderCell key={c.key} align={c.align} tip={c.headerTip} testId={c.headerTip ? `${testId}-header-${c.key}` : undefined}>
+          {c.header}
         </HeaderCell>
       ))}
       {!readOnly && <span />}
