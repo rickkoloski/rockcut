@@ -251,3 +251,12 @@ passed, twice, at `--workers=4`. `mix compile --warnings-as-errors`, `pnpm typec
 - `cf1287f0` feat: D72 two-row tablet header; Brewing: Ana on <device>
 - `24709c19` test: D72 line rows at three sizes, tablet header at 800 x 1154 and 1154 x 800, D66 specs through the ⋮ menu
 - `6220b265` test: D72 impact couplings for the line row, Added at and IBU by minutes
+
+### Lead decisions (Stop 2)
+
+1. A brewhouse device with no staff code gets **422 `staff_code_required`** on Added at, as on every other D66 device write; 403 stays for devices not allowed at all. The brief's "403" was wrong.
+2. **Join writes a turn event** (as Start and Hand over do), so `holder_device` names the device after a Join and the Turn log shows who took over where. Stop 3 carry-in.
+3. Unchecked rows **keep the editable amount** (D66's "check a different amount" flow and its test ids). The mock's static amount was a drawing shortcut.
+4. **Lauter's "+ Add addition" must add a salt that shows in Lauter**, not a kettle process aid grouped under Boil. Add line gets a **Salt** section (water salt products; timing preset by stage: Mash → mash, Lauter → kettle fill, Post Boil → flame out; L3 places it). Stop 3 carry-in. Mash's preset stays grist; Mash's menu also offers Salt.
+5. **Changes before Start show in the Turn log**, as any other change does.
+6. Run 1's two failures (`d66-batch-dialog:105`, `d66-batch-form:32`) during a forced recompile are accepted as not D72's; the full local run at Stop 4 confirms.
