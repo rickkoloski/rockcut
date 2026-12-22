@@ -1392,13 +1392,22 @@ defmodule RockcutApi.Production.BrewDay do
             )
           )
 
+        # Stop 5 (lead decision 3): the No brew record marks this start
+        # cleared go back on, on a Brew day step that is still checked off.
+        restored = restore_no_record!(turn, started)
+
+        # "brewing" with no other turn started means nothing brewed it: Planned
+        # again. The number goes back to what it was when this start gave it,
+        # else (a No brew record approval's number, its Brew day un-checked
+        # since) it's freed, as un-checking Brew day frees it.
         {_, renumbered} =
           Batches.with_renumbering(fn ->
-            if others == [] and batch.status == "brewing" and payload["numbered"] != false do
+            if others == [] and Repo.get!(Batch, batch.id).status == "brewing" do
               batch
               |> Ecto.Changeset.change(
                 status: "planned",
-                batch_number: payload["previous_number"]
+                batch_number:
+                  if(payload["numbered"] != false, do: payload["previous_number"], else: nil)
               )
               |> Repo.update!()
             end
@@ -1419,9 +1428,12 @@ defmodule RockcutApi.Production.BrewDay do
              not Enum.any?(others, &((&1.recipe_version_id || batch.recipe_version_id) == copy)),
            do: BatchCopy.drop_copies!(batch.id, [copy])
 
-        event!(turn, "start_undone", actor, %{
-          brew_date: turn.brew_date && Date.to_iso8601(turn.brew_date)
-        })
+        undone = %{
+          brew_date: turn.brew_date && Date.to_iso8601(turn.brew_date),
+          marks_restored: restored
+        }
+
+        event!(turn, "start_undone", actor, undone)
 
         turn =
           if payload["row_made"] == true and batch.recipe_version_id == nil do
@@ -1443,12 +1455,62 @@ defmodule RockcutApi.Production.BrewDay do
             |> Repo.update!()
           end
 
-        BatchHistory.add!(batch.id, ["#{label}: start undone"], actor)
+        BatchHistory.add!(
+          batch.id,
+          ["#{label}: " <> TurnSentences.batch_text("start_undone", undone)],
+          actor
+        )
+
         Batches.bump_versions!([batch.id])
         {turn, renumbered}
       end,
       mode: :immediate
     )
+  end
+
+  # The steps `started`'s start cleared (its `no_record_cleared` events, after
+  # it), marked again where the step is still done. The count restored.
+  defp restore_no_record!(%BrewTurn{} = turn, started) do
+    after_id = (started && started.id) || 0
+
+    Repo.all(
+      from(e in TurnEvent,
+        # authz-boundary: data invariant
+        where: e.brew_turn_id == ^turn.id and e.kind == "no_record_cleared" and e.id > ^after_id
+      )
+    )
+    |> Enum.count(fn e ->
+      step = e.payload["step_id"] && Repo.get(Step, e.payload["step_id"])
+
+      if step && step.done_on && not step.no_brew_record do
+        {at, by_id} = approval(e.payload, step)
+
+        step
+        |> Ecto.Changeset.change(
+          no_brew_record: true,
+          no_brew_record_by_id: by_id,
+          no_brew_record_at: at
+        )
+        |> Repo.update!()
+
+        true
+      else
+        false
+      end
+    end)
+  end
+
+  # The approval as it was; a missing approver (deleted since) leaves none.
+  defp approval(payload, step) do
+    at =
+      case payload["at"] && DateTime.from_iso8601(payload["at"]) do
+        {:ok, at, _} -> at
+        _ -> step.completed_at || now()
+      end
+
+    by_id = payload["by_id"]
+    by_id = if by_id && Repo.get(User, by_id), do: by_id, else: nil
+    {at, by_id}
   end
 
   # Stop 3: any reading in the readings table (the old dialog's columns are
@@ -2231,8 +2293,9 @@ defmodule RockcutApi.Production.BrewDay do
   # D72 Stop 4 (decision 32): a turn brewed after all clears the batch's
   # "No brew record" marks (header, batch page, flags) in Start's
   # transaction; the approval stays in History and the batch Log ("No brew
-  # record approved by Ana on 12/20/2026, later brewed turn 1"). Undo start
-  # doesn't bring the marks back.
+  # record approved by Ana on 12/20/2026, later brewed turn 1"). The event's
+  # payload keeps the step and the approval (`step_id`, `by_id`, `at`), so
+  # Undo start can put the marks back (Stop 5, lead decision 3).
   defp clear_no_record!(%Batch{} = batch, %BrewTurn{} = turn, %User{} = actor) do
     steps = Repo.all(from(s in Step, where: s.batch_id == ^batch.id and s.no_brew_record == true))
 
@@ -2241,7 +2304,11 @@ defmodule RockcutApi.Production.BrewDay do
         approved_by: step.no_brew_record_by_id && name_of(step.no_brew_record_by_id),
         approved_on: step.no_brew_record_at && us_date(local_date(step.no_brew_record_at)),
         turn: turn.turn_number,
-        step: step.name
+        step: step.name,
+        # Stop 5 (lead decision 3): what Undo start puts back.
+        step_id: step.id,
+        by_id: step.no_brew_record_by_id,
+        at: step.no_brew_record_at && DateTime.to_iso8601(step.no_brew_record_at)
       }
 
       step

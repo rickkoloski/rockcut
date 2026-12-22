@@ -11,7 +11,9 @@ defmodule RockcutApi.Production.D72FlowTest do
       batch page's `brew_day_unchecked` follow L15: only after the day's last
       turn is finished and while the step isn't checked.
     * **No brew record** cleared at Start: the marks go in Start's
-      transaction; History and the batch Log keep the approval.
+      transaction; History and the batch Log keep the approval. Undo start
+      puts them back (Stop 5, lead decision 3); with Brew day un-checked
+      since, the batch is Planned and deletable.
 
   Made-up `[TEST]` recipes only.
   """
@@ -219,19 +221,85 @@ defmodule RockcutApi.Production.D72FlowTest do
 
       assert sentence in history
 
-      # Undo start doesn't bring the marks back.
-      t = RockcutApi.Repo.get_by!(RockcutApi.Brewing.BrewTurn, batch_id: batch.id, turn_number: 1)
+      # Stop 5 (lead decision 3): Undo start puts the marks back.
+      t = Repo.get_by!(RockcutApi.Brewing.BrewTurn, batch_id: batch.id, turn_number: 1)
+
+      u =
+        call(ctx.user, :post, base(batch) <> "/undo_start", %{lock_version: t.lock_version})
+        |> json_response(200)
+
+      assert BrewDay.no_record?(batch.id)
+      step = Repo.get!(Step, brew.id)
+      assert step.no_brew_record_by_id == ctx.p["breweryMgr"].id
+      assert Repo.get!(Batch, batch.id).status == "fermenting"
+      assert Repo.get!(Batch, batch.id).batch_number == "4801"
+
+      assert "Undid the start; No brew record marks restored" in Enum.map(
+               u["data"]["history"],
+               & &1["text"]
+             )
+
+      assert "Turn 1: start undone; No brew record marks restored" in batch_history(ctx, batch)
+
+      # A second Start clears them again.
+      t = Repo.get_by!(RockcutApi.Brewing.BrewTurn, batch_id: batch.id, turn_number: 1)
+
+      call(ctx.user, :post, base(batch) <> "/start", %{lock_version: t.lock_version})
+      |> json_response(200)
+
+      refute BrewDay.no_record?(batch.id)
+
+      # And Undo start again, then the batch cleans up: un-check Brew day, delete.
+      t = Repo.get_by!(RockcutApi.Brewing.BrewTurn, batch_id: batch.id, turn_number: 1)
 
       call(ctx.user, :post, base(batch) <> "/undo_start", %{lock_version: t.lock_version})
       |> json_response(200)
 
-      refute BrewDay.no_record?(batch.id)
-      # The batch can still be cleaned up: un-check Brew day, then delete.
+      assert BrewDay.no_record?(batch.id)
+
       call(ctx.p["breweryMgr"], :post, "/api/production/steps/#{brew.id}/uncomplete", %{})
       |> json_response(200)
 
       assert Repo.get!(Batch, batch.id).status == "planned"
       call(ctx.user, :delete, "/api/production/batches/#{batch.id}") |> json_response(200)
     end
+
+    test "the stuck path: start, un-check Brew day, Undo start → Planned and deletable", ctx do
+      batch = plan(ctx, Tasks.today())
+      brew = named(batch, "Brew day")
+
+      {:ok, _} =
+        Steps.complete(
+          brew.id,
+          %{"no_brew_record" => true, "batch_number" => "4802"},
+          ctx.p["breweryMgr"]
+        )
+
+      call(ctx.user, :post, base(batch) <> "/start", %{}) |> json_response(200)
+
+      call(ctx.p["breweryMgr"], :post, "/api/production/steps/#{brew.id}/uncomplete", %{})
+      |> json_response(200)
+
+      assert Repo.get!(Batch, batch.id).status == "brewing"
+      t = Repo.get_by!(RockcutApi.Brewing.BrewTurn, batch_id: batch.id, turn_number: 1)
+
+      u =
+        call(ctx.user, :post, base(batch) <> "/undo_start", %{lock_version: t.lock_version})
+        |> json_response(200)
+
+      # Brew day isn't checked, so there is no approval to put back.
+      refute BrewDay.no_record?(batch.id)
+      assert "Undid the start" in Enum.map(u["data"]["history"], & &1["text"])
+      b = Repo.get!(Batch, batch.id)
+      assert b.status == "planned" and is_nil(b.batch_number)
+      call(ctx.user, :delete, "/api/production/batches/#{batch.id}") |> json_response(200)
+    end
+  end
+
+  defp batch_history(ctx, batch) do
+    call(ctx.user, :get, "/api/production/batches/#{batch.id}/history")
+    |> json_response(200)
+    |> Map.fetch!("data")
+    |> Enum.map(& &1["text"])
   end
 end

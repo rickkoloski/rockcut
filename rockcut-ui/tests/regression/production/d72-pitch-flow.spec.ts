@@ -63,8 +63,9 @@ test.afterEach(async () => {
   const api = await apiAs('brewer1')
   const mgr = await apiAs('breweryMgr')
   for (const id of batches) {
-    // Starts are undone first, then a checked Brew day is un-checked (that order leaves the batch
-    // Planned; un-checking first leaves a No brew record batch "brewing" after Undo start).
+    // Starts are undone first, then a checked Brew day is un-checked. Since Stop 5 either order
+    // leaves the batch Planned (Undo start restores a No brew record's marks); this one is kept as
+    // the path a brewer takes.
     for (const n of [2, 1]) {
       const res = await api.get(`${P}/batches/${id}/turns/${n}`)
       if (res.status() !== 200) continue

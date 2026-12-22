@@ -35,6 +35,21 @@ defmodule RockcutApi.Production.TurnSentences do
   def text(kind, payload) when is_map(payload), do: sentence(kind, stringify(payload))
   def text(kind, _), do: sentence(kind, %{})
 
+  @doc """
+  The batch History's words for an event that has its own there (Stop 5):
+  `start_undone` is "start undone", plus the No brew record marks it put
+  back.
+  """
+  def batch_text("start_undone", payload),
+    do: "start undone" <> restored_text(stringify(payload))
+
+  # Stop 5 (lead decision 3): Undo start put a No brew record approval's
+  # marks back.
+  defp restored_text(%{"marks_restored" => n}) when is_integer(n) and n > 0,
+    do: "; No brew record marks restored"
+
+  defp restored_text(_), do: ""
+
   defp sentence("started", p),
     do: "Started turn" <> if(p["recipe"], do: " on #{p["recipe"]}", else: "")
 
@@ -65,7 +80,9 @@ defmodule RockcutApi.Production.TurnSentences do
   end
 
   defp sentence("finished", _p), do: "Finished the turn"
-  defp sentence("start_undone", _p), do: "Undid the start"
+
+  defp sentence("start_undone", p),
+    do: "Undid the start" <> restored_text(p)
 
   defp sentence("reading", p) do
     old =
