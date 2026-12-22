@@ -124,6 +124,8 @@ defmodule RockcutApi.Production.BrewDay do
   def group(%{section: "hop_dry"}), do: :later
   def group(%{use: "fermenter"}), do: :later
   def group(%{use: "mash"}), do: :mash
+  # D72 Stop 2: grist is always the mash's, with or without a use (recipe grist lines carry none).
+  def group(%{section: "grist"}), do: :mash
   def group(%{use: use}) when use in ["first_wort", "boil", "kettle"], do: :boil
   def group(%{use: "flame_out"}), do: :flame_out
   def group(%{use: use}) when use in ["whirlpool", "hop_stand"], do: :whirlpool
