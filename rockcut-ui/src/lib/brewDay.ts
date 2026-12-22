@@ -420,7 +420,8 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   finish: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/finish`, send({ lock_version: lockVersion })),
   /** LEAD 4: take back the start (its holder or a manager; nothing recorded on the turn). */
   undoStart: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/undo_start`, send({ lock_version: lockVersion })),
-  handOver: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/hand_over`, send({ lock_version: lockVersion })),
+  handOver: (batchId: number, n: number, lockVersion: number, join = false) =>
+    api.post<Answer>(`${turnPath(batchId, n)}/hand_over`, send(join ? { lock_version: lockVersion, join: true } : { lock_version: lockVersion })),
   changeLine: (batchId: number, n: number, lineId: number, body: Record<string, unknown>) =>
     api.patch<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, send(body)),
   /** §5.4: one reading (`value`, or `at`: "now" / "HH:MM"); `lock_version` as the screen had it. */

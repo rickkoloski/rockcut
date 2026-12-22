@@ -1915,22 +1915,52 @@ defmodule RockcutApi.Production.BrewDay do
               "Turn #{turn.turn_number} isn't being brewed, so there's nothing to hand over."
             )
 
-        if turn.holder_id == actor.id do
-          turn
-        else
-          from_name = turn.holder_id && name_of(turn.holder_id)
+        join? = attrs["join"] in [true, "true"]
+        current_device = holder_device(turn)
+        same_device? = (current_device && current_device.id) == actor.on_device_id
 
-          turn =
+        cond do
+          turn.holder_id == actor.id and (not join? or same_device?) ->
             turn
-            |> Ecto.Changeset.change(holder_id: actor.id, lock_version: turn.lock_version + 1)
-            |> Repo.update!()
 
-          event!(turn, "handed_over", actor, %{from: from_name, to: actor.name})
-          turn
+          # D72 Stop 3 (lead decision 2): a Join on a device writes an event,
+          # so `holder_device/1` names it and the Turn log says who took over
+          # where, also when the holder joins again on another device.
+          join? ->
+            from_name =
+              turn.holder_id && turn.holder_id != actor.id && name_of(turn.holder_id)
+
+            turn =
+              turn
+              |> Ecto.Changeset.change(holder_id: actor.id, lock_version: turn.lock_version + 1)
+              |> Repo.update!()
+
+            event!(turn, "joined", actor, %{
+              from: from_name || nil,
+              to: actor.name,
+              device: actor.on_device_id && name_of(actor.on_device_id)
+            })
+
+            turn
+
+          true ->
+            hand_over_to!(turn, actor)
         end
       end,
       mode: :immediate
     )
+  end
+
+  defp hand_over_to!(turn, actor) do
+    from_name = turn.holder_id && name_of(turn.holder_id)
+
+    turn =
+      turn
+      |> Ecto.Changeset.change(holder_id: actor.id, lock_version: turn.lock_version + 1)
+      |> Repo.update!()
+
+    event!(turn, "handed_over", actor, %{from: from_name, to: actor.name})
+    turn
   end
 
   @doc """
@@ -1945,7 +1975,8 @@ defmodule RockcutApi.Production.BrewDay do
         join: d in User,
         on: d.id == e.device_id,
         where:
-          e.brew_turn_id == ^id and e.kind in ["started", "handed_over"] and e.by_id == ^holder,
+          e.brew_turn_id == ^id and e.kind in ["started", "handed_over", "joined"] and
+            e.by_id == ^holder,
         order_by: [desc: e.id],
         limit: 1,
         select: %{id: d.id, name: d.name}

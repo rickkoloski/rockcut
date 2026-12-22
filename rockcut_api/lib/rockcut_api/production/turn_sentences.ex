@@ -86,6 +86,12 @@ defmodule RockcutApi.Production.TurnSentences do
   defp sentence("handed_over", p),
     do: "Handed over" <> if(p["from"], do: " from #{p["from"]}", else: "") <> " to #{p["to"]}"
 
+  # D72 Stop 3: Join on a device ("Joined on Brewhouse", "Took over from Ana on Brewhouse").
+  defp sentence("joined", p) do
+    where = if p["device"], do: " on #{p["device"]}", else: ""
+    if p["from"], do: "Took over from #{p["from"]}#{where}", else: "Joined#{where}"
+  end
+
   defp sentence("pitched", p), do: "Pitched #{pitch_text(p)}"
   defp sentence("pitch_removed", p), do: "Removed the pitch: #{pitch_text(p)}"
 

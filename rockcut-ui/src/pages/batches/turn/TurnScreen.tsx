@@ -419,9 +419,9 @@ export default function TurnScreen() {
     }
   }
 
-  const handOver = async () => {
+  const handOver = async (join = false) => {
     try {
-      const res = await run((code) => api(code).handOver(batchId, n, turn.lock_version), { title: 'Hand over: the next brewer', becomesHolder: true })
+      const res = await run((code) => api(code).handOver(batchId, n, turn.lock_version, join), { title: join ? 'Join: whose code?' : 'Hand over: the next brewer', becomesHolder: true })
       if (res) setBanner({ severity: 'info', text: `${res.turn.holder?.name ?? 'The next brewer'} is brewing.` })
     } catch (err) {
       refused(err)
@@ -443,8 +443,8 @@ export default function TurnScreen() {
   }
 
   const join = async () => {
-    // Joining is a hand over to oneself (the same person keeps it as it was).
-    await handOver()
+    // D72 Stop 3: Join writes a "joined" event, so the header names this device.
+    await handOver(true)
   }
 
   const later = screen.lines.filter((l) => l.group === 'later' && !l.skipped)

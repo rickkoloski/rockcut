@@ -489,6 +489,64 @@ defmodule RockcutApi.Production.D72AddedAtTest do
       assert body["data"]["turn"]["holder_device"] == nil
     end
 
+    test "Join on the device writes an event: holder_device and the Turn log (Stop 3)", ctx do
+      # brewer1 starts on a phone, then joins on the Brewhouse device with their code.
+      {:ok, _} = BrewDay.start_turn(ctx.batch, 1, %{}, ctx.user)
+      t = turn(ctx.batch)
+
+      body =
+        call_device(ctx.token, :post, base(ctx.batch) <> "/hand_over", %{
+          lock_version: t.lock_version,
+          join: true,
+          staff_code: "1111"
+        })
+        |> json_response(200)
+
+      assert body["data"]["turn"]["holder"]["id"] == ctx.user.id
+
+      assert body["data"]["turn"]["holder_device"] == %{
+               "id" => ctx.device.id,
+               "name" => "Brewhouse"
+             }
+
+      [e] = events(ctx.batch, "joined")
+      assert e.device_id == ctx.device.id
+      assert S.text(e) == "Joined on Brewhouse"
+
+      # Joining again on the same device as the same holder writes nothing more.
+      t = turn(ctx.batch)
+
+      call_device(ctx.token, :post, base(ctx.batch) <> "/hand_over", %{
+        lock_version: t.lock_version,
+        join: true,
+        staff_code: "1111"
+      })
+      |> json_response(200)
+
+      assert length(events(ctx.batch, "joined")) == 1
+
+      # brewer2 takes over on the device with Join: "Took over from …".
+      {:ok, _} = StaffCodes.set(ctx.p["brewer2"], "2222", ctx.p["breweryMgr"])
+      t = turn(ctx.batch)
+
+      body =
+        call_device(ctx.token, :post, base(ctx.batch) <> "/hand_over", %{
+          lock_version: t.lock_version,
+          join: true,
+          staff_code: "2222"
+        })
+        |> json_response(200)
+
+      assert body["data"]["turn"]["holder"]["id"] == ctx.p["brewer2"].id
+      assert body["data"]["turn"]["holder_device"]["id"] == ctx.device.id
+      [_, e2] = events(ctx.batch, "joined")
+      assert S.text(e2) == "Took over from #{ctx.user.name} on Brewhouse"
+
+      log = call(ctx.user, :get, base(ctx.batch)) |> json_response(200)
+      texts = Enum.map(log["data"]["history"], & &1["text"])
+      assert "Joined on Brewhouse" in texts
+    end
+
     test "a device that can't see the turn still can't (the Taproom's)", ctx do
       {_tap, tap_token} = taproom_device()
       assert call_device(tap_token, :get, base(ctx.batch)).status == 403
