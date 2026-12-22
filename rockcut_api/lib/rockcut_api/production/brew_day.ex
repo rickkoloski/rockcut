@@ -102,7 +102,8 @@ defmodule RockcutApi.Production.BrewDay do
     BrewTurns,
     Step,
     StepType,
-    TurnEvent
+    TurnEvent,
+    TurnSentences
   }
 
   alias RockcutApi.Recipes.{BrewLog, Calc, Version}
@@ -525,6 +526,10 @@ defmodule RockcutApi.Production.BrewDay do
             switched = switched(taken)
 
             event!(turn, "checked", actor, %{
+              # D72 7101: the line (or salt part) the event is about.
+              line_id: Map.get(line, :batch_line_id),
+              salt_id: Map.get(line, :salt_id),
+              salt_part: Map.get(line, :salt_part),
               line: line_name(line),
               amount: fmt(amount),
               unit: check.unit,
@@ -878,7 +883,15 @@ defmodule RockcutApi.Production.BrewDay do
         Inventory.sync_status!(Enum.uniq(lot_ids))
         Repo.delete!(check)
 
-        event!(turn, "unchecked", actor, Map.put(old, :line, check_line_name(check, batch, turn)))
+        event!(
+          turn,
+          "unchecked",
+          actor,
+          old
+          |> Map.put(:line, check_line_name(check, batch, turn))
+          |> Map.merge(check_ref(check))
+        )
+
         %{turn_id: turn.id}
       end,
       mode: :immediate
@@ -954,7 +967,17 @@ defmodule RockcutApi.Production.BrewDay do
           |> Repo.update!()
 
         new = check_values(load_check(check.id))
-        event!(turn, "corrected", actor, %{line: line_name(line), old: old, new: new})
+
+        # D72 7097 (decision 27): a correction that changes nothing writes no line.
+        if TurnSentences.changed?(old, new),
+          do:
+            event!(
+              turn,
+              "corrected",
+              actor,
+              Map.merge(%{line: line_name(line), old: old, new: new}, check_ref(check))
+            )
+
         %{check: load_check(check.id), switched: switched(taken)}
       end,
       mode: :immediate
@@ -992,6 +1015,14 @@ defmodule RockcutApi.Production.BrewDay do
 
     :ok
   end
+
+  # D72 7101: which line (or salt part) a check event is about.
+  defp check_ref(%BrewTurnCheck{} = c),
+    do: %{
+      line_id: c.batch_recipe_line_id,
+      salt_id: c.batch_recipe_salt_id,
+      salt_part: c.salt_part
+    }
 
   defp check_values(check) do
     %{
@@ -1358,6 +1389,7 @@ defmodule RockcutApi.Production.BrewDay do
           {value, at} = reading_value!(spec, attrs, turn)
           old = existing && reading_text(existing)
           now = now()
+          decimals = typed_decimals(spec, attrs)
 
           reading =
             (existing || %BrewTurnReading{brew_turn_id: turn.id, key: key, lock_version: 0})
@@ -1369,6 +1401,7 @@ defmodule RockcutApi.Production.BrewDay do
               device_id: actor.on_device_id,
               entered_at: now,
               client_id: client_id,
+              decimals: decimals,
               lock_version: ((existing && existing.lock_version) || 0) + 1
             )
             |> Repo.insert_or_update!()
@@ -1376,7 +1409,9 @@ defmodule RockcutApi.Production.BrewDay do
           event!(turn, "reading", actor, %{
             key: key,
             old: old,
+            old_decimals: existing && existing.decimals,
             new: reading_text(reading),
+            decimals: decimals,
             unit: spec.unit
           })
 
@@ -1415,6 +1450,7 @@ defmodule RockcutApi.Production.BrewDay do
             event!(turn, "reading_cleared", actor, %{
               key: key,
               old: reading_text(reading),
+              old_decimals: reading.decimals,
               unit: spec.unit
             })
 
@@ -1455,6 +1491,18 @@ defmodule RockcutApi.Production.BrewDay do
   @plato_max Decimal.new("43.9")
   @plato_refusal "Enter °P from −13.5 to 43.9 with up to two decimals. For an SG like 1.059, switch to SG."
   @sg_refusal "Enter SG from 0.950 to 1.200. For °P like 14.5, switch to °P."
+
+  # D72 7098 (L10): the digits typed after the point, kept for showing the
+  # value as typed. A gravity typed in SG keeps none (its °P is worked out).
+  defp typed_decimals(%{kind: :time}, _attrs), do: nil
+
+  defp typed_decimals(%{kind: :gravity}, attrs) do
+    if to_string(attrs["unit"] || "sg") == "plato",
+      do: TurnSentences.decimals(attrs["value"]),
+      else: nil
+  end
+
+  defp typed_decimals(_spec, attrs), do: TurnSentences.decimals(attrs["value"])
 
   defp reading_value!(%{kind: :time}, attrs, turn), do: {nil, time!(attrs["at"], turn)}
 

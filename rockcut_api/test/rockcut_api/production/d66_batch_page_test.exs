@@ -294,7 +294,8 @@ defmodule RockcutApi.Production.D66BatchPageTest do
       log = BatchLog.timeline(batch.id)
       kinds = Enum.map(log, &{&1.source, &1.text || &1.kind})
       assert Enum.take(kinds, 2) == [{"note", "Early note"}, {"note", "Summer"}]
-      assert {"turn", "started"} in kinds
+      # D72: a turn event carries its sentence (TurnSentences).
+      assert {"turn", "Started turn on [TEST] Page A 1.0"} in kinds
       assert List.last(kinds) == {"note", "Now"} or Enum.member?(kinds, {"note", "Now"})
 
       assert Enum.sort_by(log, &DateTime.to_unix(&1.at)) |> Enum.map(& &1.id) ==

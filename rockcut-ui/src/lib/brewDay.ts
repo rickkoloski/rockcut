@@ -3,7 +3,6 @@
 // :id/turns/:n`); the writes go through `turnApi(code)` so the brewhouse
 // device sends its holder's staff code with each one (never the URL).
 
-import { gravityText } from './gravity'
 import api from './api'
 import { withCode } from './acting'
 
@@ -94,6 +93,8 @@ export interface TurnEvent {
   id: number
   kind: string
   payload: Record<string, unknown>
+  /** D72 (decision 30): the sentence, from the API's one writer (`TurnSentences`). */
+  text?: string | null
   at: string
   /** The Denver date ("2026-12-16"), beside `time` (local QA gap 10: `at` is UTC). */
   date?: string | null
@@ -536,72 +537,6 @@ export function weightedAlpha(c: TurnCheck, lots: ItemLot[]): number | null {
  * say them (`BrewLog.reading_rows/3`). Local QA gap 14: every key has one
  * (the Log showed "strike_ph", "rest_1" and "fill_6_grant_gravity").
  */
-const READING_WORDS: Record<string, string> = {
-  mash_in: 'Mash-in',
-  strike_temp: 'Strike temp',
-  strike_ph: 'Strike pH',
-  vorlauf: 'Vorlauf',
-  lauter_start: 'Lauter start',
-  mash_temp: 'Mash temp',
-  first_gravity: 'First gravity',
-  first_ph: 'First pH',
-  lauter_end: 'Lauter end',
-  max_temp: 'Max temp',
-  last_gravity: 'Last gravity',
-  last_ph: 'Last pH',
-  kettle_temp: 'Kettle temp',
-  boil: 'Boil',
-  preboil_volume: 'Pre-boil volume',
-  preboil_gravity: 'Pre-boil gravity',
-  preboil_ph: 'Pre-boil pH',
-  flame_out: 'Flame out',
-  kettle_volume: 'Kettle volume',
-  flame_out_gravity: 'End-of-boil gravity',
-  post_boil_ph: 'Post-boil pH',
-  hop_stand: 'Hop stand',
-  hop_stand_temp: 'Hop stand temp',
-  whirlpool: 'Whirlpool',
-  whirl_rest: 'Whirl rest',
-  knockout_start: 'Knockout start',
-  og: 'OG',
-  knockout_ph: 'Knockout pH',
-  knockout_end: 'Knockout end',
-  knockout_volume: 'Knockout volume',
-  pitch: 'Pitch',
-  heatx_temp: 'HeatX temp',
-  ferm_temp: 'Ferm temp',
-  set_temp: 'Set temp',
-}
-
-const FILL_PART_WORDS: Record<string, string> = { grant_ph: 'Grant pH', grant_gravity: 'Grant gravity', kettle_ph: 'Kettle pH', kettle_gravity: 'Kettle gravity' }
-
-/** A reading key in words: "Strike pH", "Rest 2 temp", "6 bbl · Grant gravity". */
-export function readingName(key: string): string {
-  if (READING_WORDS[key]) return READING_WORDS[key]
-  const rest = /^rest_(\d+)(_temp|_ph)?$/.exec(key)
-  if (rest) return `Rest ${rest[1]}${rest[2] === '_temp' ? ' temp' : rest[2] === '_ph' ? ' pH' : ''}`
-  const fill = /^fill_(\d+)_(.+)$/.exec(key)
-  if (fill && FILL_PART_WORDS[fill[2]]) return `${fill[1]} bbl · ${FILL_PART_WORDS[fill[2]]}`
-  return key.replace(/_/g, ' ')
-}
-
-function readingWord(v: unknown, unit: unknown): string {
-  if (v == null || v === '') return '—'
-  const s = String(v)
-  if (unit === 'sg') return gravityText(s)
-  if (unit === 'f') return `${s} °F`
-  if (unit === 'bbl') return `${s} bbl`
-  return s
-}
-
-/** A pitch event's payload: "30 lb US-05 from YB2", "25 lb US-05 (Yeast source needed)". */
-function pitchEventText(p: Record<string, unknown> | undefined): string {
-  if (!p) return ''
-  const amount = p.quantity != null && p.lb == null ? `${num(p.quantity as string, 0)} ${p.unit ?? 'each'}` : `${num(p.lb as string)} lb`
-  const from = p.source === 'brink' ? ` from ${p.brink}` : p.source === 'lot' ? ` from ${p.lot}` : ' (Yeast source needed)'
-  return `${amount} ${p.strain ?? 'yeast'}${from}`
-}
-
 /**
  * The brew-day sections a turn's Add line and Change… offer, with the Uses
  * each takes (the recipe editor's, brew-day uses only).
@@ -619,55 +554,13 @@ export function lineShown(l: Pick<TurnLine, 'amount_text' | 'preferred_lot_id' |
   return { amount_text: l.amount_text, preferred_lot_id: l.preferred_lot_id, minutes: l.minutes, product_id: l.product_id, ingredient_id: l.ingredient_id, form: l.form, use: l.use }
 }
 
-/** A History line in plain words. */
-export function eventText(e: TurnEvent): string {
-  const p = e.payload as Record<string, unknown>
-  const lots = (v: unknown) =>
-    Array.isArray(v) ? (v as { lot_number: string; amount: string }[]).map((l) => `${num(l.amount)} from ${l.lot_number}`).join(', ') : ''
-  switch (e.kind) {
-    case 'started':
-      return `Started turn${p.recipe ? ` on ${p.recipe}` : ''}`
-    case 'checked':
-      return `Checked ${p.line}: ${num(p.amount as string)} ${p.unit ?? ''}${lots(p.lots) ? ` (${lots(p.lots)})` : ''}${Number(p.source_needed) > 0 ? `, Source needed ${num(p.source_needed as string)}` : ''}`
-    case 'unchecked':
-      return `Un-checked ${p.line} (was ${num(p.amount as string)} ${p.unit ?? ''})`
-    case 'corrected': {
-      const o = p.old as Record<string, unknown> | undefined
-      const n = p.new as Record<string, unknown> | undefined
-      return `Changed ${p.line}: ${num(o?.amount as string)} → ${num(n?.amount as string)} ${n?.unit ?? ''}`
-    }
-    case 'changed': {
-      // Local QA gap 14: the line and what changed (events before it have neither).
-      const scope = p.scope === 'remaining' ? 'all remaining turns' : 'this turn'
-      return p.line ? `Changed ${p.line}${p.text ? `: ${p.text}` : ''} (${scope})` : `Changed a line (${scope})`
-    }
-    case 'finished':
-      return 'Finished the turn'
-    case 'start_undone':
-      return 'Undid the start'
-    case 'reading':
-      return `${readingName(p.key as string)}: ${p.old ? `${readingWord(p.old, p.unit)} → ` : ''}${readingWord(p.new, p.unit)}`
-    case 'reading_cleared':
-      return `Cleared ${readingName(p.key as string)} (was ${readingWord(p.old, p.unit)})`
-    case 'line_added':
-      return `Added ${p.line}: ${num(p.amount as string)} ${p.unit ?? ''}`
-    case 'line_removed':
-      return `Removed ${p.line}`
-    case 'handed_over':
-      return `Handed over${p.from ? ` from ${p.from}` : ''} to ${p.to}`
-    case 'pitched':
-      return `Pitched ${pitchEventText(p)}`
-    case 'pitch_removed':
-      return `Removed the pitch: ${pitchEventText(p)}`
-    case 'pitch_corrected':
-      return `Changed the pitch: ${pitchEventText(p.old as Record<string, unknown>)} → ${pitchEventText(p.new as Record<string, unknown>)}`
-    case 'source_linked':
-      return `Linked a source: ${pitchEventText(p)}`
-    case 'notes':
-      return p.new ? `Notes: ${p.new}` : 'Cleared the notes'
-    default:
-      return e.kind
-  }
+/**
+ * A History line in plain words. D72 (decisions 27–30): the API writes every
+ * turn event's sentence (`Production.TurnSentences`); the turn's History, the
+ * batch page's Log and (Stop 1) the Turn log show it as given.
+ */
+export function eventText(e: Pick<TurnEvent, 'text' | 'kind'>): string {
+  return e.text ?? e.kind
 }
 
 /** A client id for one check (a Retry sends the same one; the API keeps the first). */

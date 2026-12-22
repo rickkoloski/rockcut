@@ -1,0 +1,552 @@
+defmodule RockcutApi.Production.TurnSentences do
+  @moduledoc """
+  D72 Stop 0 (tasks 7097, 7098, 7101; spec §8, decisions 26–30): **the one
+  writer of a turn event's sentence**. The turn's History (`BrewDay` via the
+  turn screen), the batch page's Log (`BatchLog`) and the 409 stale
+  sentences read it (Stop 1's Turn log stage will too); the UI shows the
+  `text` it gets.
+
+    * **Changes say only what changed** (decision 27): a corrected check names
+      its lots, its amount, or both ("Changed Hop A lot: HA1 + HA2 → HA2
+      (1.5 lb)", "Changed Hop A: 1.5 → 2 lb (HA2)", "Changed Hop A: 1.5 lb
+      HA1 + HA2 → 2 lb HA2"); a turn screen Change… names each field's
+      before and after. A save that changes nothing writes no event (the
+      writers check `changed?/2`). Events written before D72 keep the
+      sentence they had.
+    * **Readings as typed** (decision 28, L10): a reading event carries the
+      decimals typed (`decimals`, `old_decimals`); °P shows that many
+      (14.22 stays 14.22, 14.2 stays 14.2). Without them, as before (one
+      decimal for °P).
+    * **The stale sentence** (decision 29, `stale/1`): the line's newest event
+      of any kind and its time: "Jake Brewer changed this line at 22:00. It
+      shows what it is now."
+  """
+  import Ecto.Query
+
+  alias RockcutApi.Repo
+  alias RockcutApi.Brewing.BrewTurn
+  alias RockcutApi.Production.{BrewTurnCheck, TurnEvent}
+  alias RockcutApi.Recipes.Calc
+  alias RockcutApi.Scheduling.Recurrence
+
+  @doc "A turn event's sentence (`%TurnEvent{}`, or its kind and payload)."
+  def text(%TurnEvent{kind: kind, payload: payload}), do: text(kind, payload)
+
+  def text(kind, payload) when is_map(payload), do: sentence(kind, stringify(payload))
+  def text(kind, _), do: sentence(kind, %{})
+
+  defp sentence("started", p),
+    do: "Started turn" <> if(p["recipe"], do: " on #{p["recipe"]}", else: "")
+
+  defp sentence("checked", p) do
+    lots = lots_text(p["lots"])
+
+    short =
+      if positive?(p["source_needed"]), do: ", Source needed #{num(p["source_needed"])}", else: ""
+
+    "Checked #{p["line"]}: #{amount(p["amount"], p["unit"])}" <>
+      if(lots != "", do: " (#{lots})", else: "") <> short
+  end
+
+  defp sentence("unchecked", p),
+    do: "Un-checked #{p["line"]} (was #{amount(p["amount"], p["unit"])})"
+
+  defp sentence("corrected", p), do: corrected(p["line"], p["old"] || %{}, p["new"] || %{})
+
+  defp sentence("changed", %{"before" => b, "after" => a} = p) when is_map(b) and is_map(a),
+    do: "Changed #{p["line"] || "a line"}: #{change_parts(b, a)} (#{scope(p["scope"])})"
+
+  defp sentence("changed", p) do
+    # Before D72: the line and the D66 words, when there were any.
+    if p["line"],
+      do:
+        "Changed #{p["line"]}#{if p["text"], do: ": #{p["text"]}", else: ""} (#{scope(p["scope"])})",
+      else: "Changed a line (#{scope(p["scope"])})"
+  end
+
+  defp sentence("finished", _p), do: "Finished the turn"
+  defp sentence("start_undone", _p), do: "Undid the start"
+
+  defp sentence("reading", p) do
+    old =
+      if p["old"] not in [nil, ""],
+        do: "#{reading_word(p["old"], p["unit"], p["old_decimals"])} → ",
+        else: ""
+
+    "#{reading_name(p["key"])}: #{old}#{reading_word(p["new"], p["unit"], p["decimals"])}"
+  end
+
+  defp sentence("reading_cleared", p),
+    do:
+      "Cleared #{reading_name(p["key"])} (was #{reading_word(p["old"], p["unit"], p["old_decimals"])})"
+
+  defp sentence("line_added", p), do: "Added #{p["line"]}: #{amount(p["amount"], p["unit"])}"
+  defp sentence("line_removed", p), do: "Removed #{p["line"]}"
+
+  defp sentence("handed_over", p),
+    do: "Handed over" <> if(p["from"], do: " from #{p["from"]}", else: "") <> " to #{p["to"]}"
+
+  defp sentence("pitched", p), do: "Pitched #{pitch_text(p)}"
+  defp sentence("pitch_removed", p), do: "Removed the pitch: #{pitch_text(p)}"
+
+  defp sentence("pitch_corrected", p),
+    do: "Changed the pitch: #{pitch_text(p["old"])} → #{pitch_text(p["new"])}"
+
+  defp sentence("source_linked", p), do: "Linked a source: #{pitch_text(p)}"
+
+  defp sentence("notes", p),
+    do: if(p["new"] not in [nil, ""], do: "Notes: #{p["new"]}", else: "Cleared the notes")
+
+  # D72 7094 (decision 26).
+  defp sentence("bittering", %{"answer" => "yes"} = p) do
+    draft = to_string(p["draft"])
+    made = if String.starts_with?(draft, "Draft "), do: draft, else: "draft #{draft}"
+    "Bittering default: made #{made} (#{p["line"]} #{p["lb"]} lb, was #{p["was"]} lb)"
+  end
+
+  defp sentence("bittering", p), do: "Bittering default: kept #{p["was"]} lb"
+
+  defp sentence(kind, _p), do: to_string(kind)
+
+  ## Corrections (decision 27)
+
+  defp corrected(line, old, new) do
+    amount_changed? = num(old["amount"]) != num(new["amount"])
+
+    # With a new amount, the lots changed when other lots drew; with the same
+    # amount, also when the same lots drew in other shares.
+    lots_changed? =
+      if amount_changed?,
+        do: lot_set(old["lots"]) != lot_set(new["lots"]),
+        else: lot_key(old["lots"]) != lot_key(new["lots"])
+
+    unit = new["unit"] || old["unit"]
+    old_lots = lot_numbers(old["lots"])
+    new_lots = lot_numbers(new["lots"])
+
+    cond do
+      amount_changed? and lots_changed? ->
+        "Changed #{line}: #{amount(old["amount"], unit)} #{old_lots} → #{amount(new["amount"], unit)} #{new_lots}"
+        |> String.replace(~r/ +/, " ")
+
+      amount_changed? ->
+        "Changed #{line}: #{num(old["amount"])} → #{amount(new["amount"], unit)}" <>
+          if(new_lots != "", do: " (#{new_lots})", else: "")
+
+      lots_changed? ->
+        "Changed #{line} lot: #{lots_with_amounts(old["lots"])} → #{lots_with_amounts(new["lots"])} (#{amount(new["amount"], unit)})"
+
+      old["salt_timing"] != new["salt_timing"] and new["salt_timing"] != nil ->
+        "Changed #{line} timing: #{timing(old["salt_timing"])} → #{timing(new["salt_timing"])}"
+
+      true ->
+        # Before D72 a correction that changed nothing was still written.
+        "Changed #{line}: #{num(old["amount"])} → #{amount(new["amount"], unit)}"
+    end
+  end
+
+  @doc """
+  Whether a correction (`old`, `new`: `BrewDay`'s check values) changes
+  anything a sentence would name: the amount, the lots and their amounts, or
+  a salt's timing. A correction that doesn't writes no event (decision 27).
+  """
+  def changed?(old, new) do
+    old = stringify(old)
+    new = stringify(new)
+
+    num(old["amount"]) != num(new["amount"]) or lot_key(old["lots"]) != lot_key(new["lots"]) or
+      old["salt_timing"] != new["salt_timing"]
+  end
+
+  # The lots and their amounts, in lot number order (the draw order may differ).
+  defp lot_key(lots) when is_list(lots),
+    do: lots |> Enum.map(&{&1["lot_number"], num(&1["amount"])}) |> Enum.sort()
+
+  defp lot_key(_), do: []
+
+  defp lot_set(lots) when is_list(lots), do: lots |> Enum.map(& &1["lot_number"]) |> Enum.sort()
+  defp lot_set(_), do: []
+
+  defp lot_numbers(lots) when is_list(lots),
+    do: Enum.map_join(lots, " + ", & &1["lot_number"])
+
+  defp lot_numbers(_), do: ""
+
+  # One lot: its number; several: each with its amount ("HA1 1 + HA2 0.5").
+  defp lots_with_amounts([_] = lots), do: lot_numbers(lots)
+
+  defp lots_with_amounts(lots) when is_list(lots) and lots != [],
+    do: Enum.map_join(lots, " + ", &"#{&1["lot_number"]} #{num(&1["amount"])}")
+
+  defp lots_with_amounts(_), do: "no lot"
+
+  defp timing("kettle_fill"), do: "Kettle fill"
+  defp timing("flame_out"), do: "Flame out"
+  defp timing(nil), do: "—"
+  defp timing(other), do: other
+
+  ## Change… on the turn screen (7097)
+
+  @change_fields ~w(item amount lot use minutes)
+
+  @doc """
+  What a turn screen Change… changed, for its event: `{before, after}` maps
+  of only the fields that differ between the line as shown before and as it
+  is after (`item` name, `amount` with `unit`, `lot`, `use`, `minutes`);
+  `nil` when nothing did (no event).
+  """
+  def change_fields(before, after_) do
+    b = shown_fields(before)
+    a = shown_fields(after_)
+    keys = for k <- @change_fields, Map.get(b, k) != Map.get(a, k), do: k
+
+    case keys do
+      [] ->
+        nil
+
+      keys ->
+        unit = fn m -> if "amount" in keys, do: %{"unit" => m["unit"]}, else: %{} end
+        {Map.take(b, keys) |> Map.merge(unit.(b)), Map.take(a, keys) |> Map.merge(unit.(a))}
+    end
+  end
+
+  defp shown_fields(nil), do: %{}
+
+  defp shown_fields(l) do
+    %{
+      "item" => Map.get(l, :name),
+      "amount" => num(Map.get(l, :planned) || Map.get(l, :amount)),
+      "unit" => Map.get(l, :unit),
+      "lot" => Map.get(l, :lot_number),
+      "use" => Map.get(l, :use),
+      "minutes" => num(Map.get(l, :minutes))
+    }
+  end
+
+  defp change_parts(b, a) do
+    [
+      a["item"] && "now #{a["item"]}",
+      Map.has_key?(a, "amount") && "#{blank(b["amount"])} → #{amount(a["amount"], a["unit"])}",
+      Map.has_key?(a, "lot") &&
+        if(b["lot"], do: "lot #{b["lot"]} → #{a["lot"] || "none"}", else: "lot #{a["lot"]}"),
+      Map.has_key?(a, "use") && "#{use_word(b["use"])} → #{use_word(a["use"])}",
+      Map.has_key?(a, "minutes") && "#{blank(b["minutes"])} → #{blank(a["minutes"])} min"
+    ]
+    |> Enum.filter(&is_binary/1)
+    |> Enum.join(", ")
+  end
+
+  @use_words %{
+    "first_wort" => "First Wort",
+    "boil" => "Boil",
+    "kettle" => "Kettle",
+    "flame_out" => "Flame out",
+    "whirlpool" => "Whirlpool",
+    "hop_stand" => "Hop stand",
+    "mash" => "Mash",
+    "fermenter" => "Fermenter"
+  }
+
+  defp use_word(nil), do: "—"
+  defp use_word(u), do: Map.get(@use_words, u, u)
+
+  defp scope("remaining"), do: "all remaining turns"
+  defp scope(_), do: "this turn"
+
+  ## Readings (7098)
+
+  @reading_words %{
+    "mash_in" => "Mash-in",
+    "strike_temp" => "Strike temp",
+    "strike_ph" => "Strike pH",
+    "vorlauf" => "Vorlauf",
+    "lauter_start" => "Lauter start",
+    "mash_temp" => "Mash temp",
+    "first_gravity" => "First gravity",
+    "first_ph" => "First pH",
+    "lauter_end" => "Lauter end",
+    "max_temp" => "Max temp",
+    "last_gravity" => "Last gravity",
+    "last_ph" => "Last pH",
+    "kettle_temp" => "Kettle temp",
+    "boil" => "Boil",
+    "preboil_volume" => "Pre-boil volume",
+    "preboil_gravity" => "Pre-boil gravity",
+    "preboil_ph" => "Pre-boil pH",
+    "flame_out" => "Flame out",
+    "kettle_volume" => "Kettle volume",
+    "flame_out_gravity" => "End-of-boil gravity",
+    "post_boil_ph" => "Post-boil pH",
+    "hop_stand" => "Hop stand",
+    "hop_stand_temp" => "Hop stand temp",
+    "whirlpool" => "Whirlpool",
+    "whirl_rest" => "Whirl rest",
+    "knockout_start" => "Knockout start",
+    "og" => "OG",
+    "knockout_ph" => "Knockout pH",
+    "knockout_end" => "Knockout end",
+    "knockout_volume" => "Knockout volume",
+    "pitch" => "Pitch",
+    "heatx_temp" => "HeatX temp",
+    "ferm_temp" => "Ferm temp",
+    "set_temp" => "Set temp"
+  }
+
+  @fill_words %{
+    "grant_ph" => "Grant pH",
+    "grant_gravity" => "Grant gravity",
+    "kettle_ph" => "Kettle pH",
+    "kettle_gravity" => "Kettle gravity"
+  }
+
+  @doc "A reading key in words: \"Strike pH\", \"Rest 2 temp\", \"6 bbl · Grant gravity\"."
+  def reading_name(key) when is_binary(key) do
+    cond do
+      w = @reading_words[key] ->
+        w
+
+      m = Regex.run(~r/\Arest_(\d+)(_temp|_ph)?\z/, key) ->
+        case m do
+          [_, n, "_temp"] -> "Rest #{n} temp"
+          [_, n, "_ph"] -> "Rest #{n} pH"
+          [_, n | _] -> "Rest #{n}"
+        end
+
+      (m = Regex.run(~r/\Afill_(\d+)_(.+)\z/, key)) && @fill_words[Enum.at(m, 2)] ->
+        "#{Enum.at(m, 1)} bbl · #{@fill_words[Enum.at(m, 2)]}"
+
+      true ->
+        String.replace(key, "_", " ")
+    end
+  end
+
+  def reading_name(_), do: "A reading"
+
+  @doc """
+  A reading's value in words: gravity as °P (with the decimals typed, else
+  one) and SG ("14.22 °P (1.058)"), °F, bbl; others as typed.
+  """
+  def reading_word(v, _unit, _decimals) when v in [nil, ""], do: "—"
+
+  def reading_word(v, "sg", decimals) do
+    case Float.parse(to_string(v)) do
+      {sg, _} ->
+        places = if is_integer(decimals), do: decimals, else: 1
+        "#{fixed(Calc.plato(sg), places)} °P (#{fixed(sg, 3)})"
+
+      :error ->
+        to_string(v)
+    end
+  end
+
+  def reading_word(v, unit, decimals) do
+    text = as_typed(v, decimals)
+
+    case unit do
+      "f" -> "#{text} °F"
+      "bbl" -> "#{text} bbl"
+      _ -> text
+    end
+  end
+
+  defp as_typed(v, decimals) when is_integer(decimals) do
+    case Float.parse(to_string(v)) do
+      {n, _} -> fixed(n, decimals)
+      :error -> to_string(v)
+    end
+  end
+
+  defp as_typed(v, _), do: to_string(v)
+
+  @doc """
+  D72 7098 (L10): the digits typed after the point in `value` ("14.22" → 2,
+  "14" → 0); nil for a value that isn't typed text.
+  """
+  def decimals(value) when is_binary(value) do
+    case String.split(String.trim(value), ".") do
+      [_whole] -> 0
+      [_whole, frac] -> String.length(frac)
+      _ -> nil
+    end
+  end
+
+  def decimals(value) when is_integer(value), do: 0
+  def decimals(value) when is_float(value), do: value |> Float.to_string() |> decimals()
+  def decimals(_), do: nil
+
+  ## The stale sentence (7101)
+
+  @doc """
+  Decision 29: the 409 sentence for a line someone else changed: its newest
+  event of any kind (a check, a correction, a change, an un-check) and that
+  event's time. `target`: a batch copy line id, or a `%BrewTurnCheck{}`
+  (its line or salt part). Events written before D72 name no line; then the
+  check's own time stands in.
+  """
+  def stale(%BrewTurnCheck{} = check) do
+    check = Repo.preload(check, :checked_by)
+    newest = newest_event(check)
+
+    case newest do
+      %TurnEvent{} = e ->
+        who_did(e)
+
+      nil ->
+        who = (check.checked_by && check.checked_by.name) || "Someone"
+        "#{who} checked this line at #{clock(check.checked_at)}. It shows what it is now."
+    end
+  end
+
+  def stale(line_id) do
+    case line_id && newest_line_event(line_id) do
+      %TurnEvent{} = e -> who_did(e)
+      _ -> "Someone changed this line since you opened it. It shows what it is now."
+    end
+  end
+
+  defp who_did(%TurnEvent{} = e) do
+    e = Repo.preload(e, :by)
+    who = (e.by && e.by.name) || "Someone"
+
+    "#{who} #{verb(e.kind)} this line at #{clock(e.at || e.inserted_at)}. It shows what it is now."
+  end
+
+  defp verb("checked"), do: "checked"
+  defp verb("unchecked"), do: "un-checked"
+  defp verb("line_added"), do: "added"
+  defp verb(_), do: "changed"
+
+  defp newest_event(%BrewTurnCheck{batch_recipe_line_id: id}) when not is_nil(id),
+    do: newest_line_event(id)
+
+  defp newest_event(%BrewTurnCheck{
+         brew_turn_id: turn_id,
+         batch_recipe_salt_id: sid,
+         salt_part: part
+       })
+       when not is_nil(sid) do
+    Repo.one(
+      from(e in TurnEvent,
+        where:
+          e.brew_turn_id == ^turn_id and
+            fragment("json_extract(?, '$.salt_id') = ?", e.payload, ^sid) and
+            fragment("json_extract(?, '$.salt_part') = ?", e.payload, ^part),
+        order_by: [desc: e.at, desc: e.id],
+        limit: 1
+      )
+    )
+  end
+
+  defp newest_event(_), do: nil
+
+  # The line's newest event on any of the batch's turns.
+  defp newest_line_event(line_id) do
+    case Repo.get(RockcutApi.Production.BatchRecipeLine, line_id) do
+      nil ->
+        nil
+
+      line ->
+        Repo.one(
+          from(e in TurnEvent,
+            join: t in BrewTurn,
+            on: t.id == e.brew_turn_id,
+            where:
+              t.batch_id == ^line.batch_id and
+                (fragment("json_extract(?, '$.line_id') = ?", e.payload, ^line_id) or
+                   fragment("json_extract(?, '$.line_id') = ?", e.payload, ^to_string(line_id))),
+            order_by: [desc: e.at, desc: e.id],
+            limit: 1
+          )
+        )
+    end
+  end
+
+  ## Words
+
+  defp pitch_text(p) when is_map(p) do
+    p = stringify(p)
+
+    amount =
+      if p["quantity"] != nil and p["lb"] == nil,
+        do: "#{num(p["quantity"], 0)} #{p["unit"] || "each"}",
+        else: "#{num(p["lb"])} lb"
+
+    from =
+      case p["source"] do
+        "brink" -> " from #{p["brink"]}"
+        "lot" -> " from #{p["lot"]}"
+        _ -> " (Yeast source needed)"
+      end
+
+    "#{amount} #{p["strain"] || "yeast"}#{from}"
+  end
+
+  defp pitch_text(_), do: ""
+
+  defp lots_text(lots) when is_list(lots),
+    do: Enum.map_join(lots, ", ", &"#{num(&1["amount"])} from #{&1["lot_number"]}")
+
+  defp lots_text(_), do: ""
+
+  defp amount(v, unit), do: String.trim("#{num(v)} #{unit}")
+
+  defp positive?(v) do
+    case parse(v) do
+      nil -> false
+      n -> n > 0
+    end
+  end
+
+  # The UI's `num/2`: rounded to `places`, no trailing zeros ("1.50" → "1.5").
+  defp num(v, places \\ 2)
+  defp num(nil, _), do: ""
+  defp num("", _), do: ""
+
+  defp num(v, places) do
+    case parse(v) do
+      nil ->
+        to_string(v)
+
+      n ->
+        n
+        |> Float.round(places)
+        |> Decimal.from_float()
+        |> Decimal.normalize()
+        |> Decimal.to_string(:normal)
+    end
+  end
+
+  defp blank(""), do: "—"
+  defp blank(nil), do: "—"
+  defp blank(v), do: v
+
+  defp parse(%Decimal{} = d), do: Decimal.to_float(d)
+  defp parse(n) when is_number(n), do: n * 1.0
+
+  defp parse(s) when is_binary(s) do
+    case Float.parse(String.trim(s)) do
+      {n, _} -> n
+      :error -> nil
+    end
+  end
+
+  defp parse(_), do: nil
+
+  defp fixed(n, places) when places <= 0,
+    do: n |> Float.round(0) |> trunc() |> Integer.to_string()
+
+  defp fixed(n, places), do: :erlang.float_to_binary(n * 1.0, decimals: places)
+
+  defp clock(nil), do: "—"
+
+  defp clock(%DateTime{} = at),
+    do: at |> DateTime.shift_zone!(Recurrence.zone()) |> Calendar.strftime("%H:%M")
+
+  defp clock(%NaiveDateTime{} = at), do: clock(DateTime.from_naive!(at, "Etc/UTC"))
+
+  defp stringify(m) when is_map(m) and not is_struct(m),
+    do: Map.new(m, fn {k, v} -> {to_string(k), stringify(v)} end)
+
+  defp stringify(l) when is_list(l), do: Enum.map(l, &stringify/1)
+  defp stringify(v), do: v
+end

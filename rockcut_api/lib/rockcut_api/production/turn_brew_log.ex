@@ -368,15 +368,26 @@ defmodule RockcutApi.Production.TurnBrewLog do
           reading.at |> DateTime.shift_zone!(Recurrence.zone()) |> Calendar.strftime("%H:%M")
 
       {:ok, %{kind: kind}} ->
-        reading.value && number_text(kind, Decimal.to_float(reading.value), key)
+        reading.value &&
+          number_text(kind, Decimal.to_float(reading.value), key, Map.get(reading, :decimals))
 
       _ ->
         nil
     end
   end
 
-  defp number_text(:gravity, sg, "fill_" <> _), do: fixed(Calc.plato(sg), 1)
-  defp number_text(:gravity, sg, _key), do: "#{fixed(Calc.plato(sg), 1)} °P"
+  # D72 7098: °P with the decimals typed (else one, as before).
+  defp number_text(kind, v, key, decimals) when kind == :gravity do
+    places = if is_integer(decimals), do: decimals, else: 1
+
+    case key do
+      "fill_" <> _ -> fixed(Calc.plato(v), places)
+      _ -> "#{fixed(Calc.plato(v), places)} °P"
+    end
+  end
+
+  defp number_text(kind, v, key, _decimals), do: number_text(kind, v, key)
+
   defp number_text(:temp, v, _key), do: "#{plain(v, 1)} °F"
   defp number_text(:ph, v, _key), do: fixed(v, 2)
   defp number_text(:volume, v, _key), do: "#{fixed(v, 2)} bbl"

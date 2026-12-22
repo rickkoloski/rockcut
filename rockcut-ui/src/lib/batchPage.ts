@@ -3,7 +3,7 @@
 // its sections share. Everything is computed on the API; these only word it.
 
 import api from './api'
-import { eventText, type TurnEvent } from './brewDay'
+import { eventText } from './brewDay'
 import { platoText, sgText } from './gravity'
 import { withCode } from './acting'
 import type { Batch } from './types'
@@ -200,7 +200,7 @@ export function lineTurnText(t: PageLineTurn, unit: string | null): string {
 
 /** A log row's words: a note's text (with any readings), a turn event as the turn's History says it. */
 export function logText(e: LogEntry): string {
-  if (e.source === 'turn') return `Turn ${e.turn}: ${eventText(e as unknown as TurnEvent)}`
+  if (e.source === 'turn') return `Turn ${e.turn}: ${eventText({ text: e.text, kind: e.kind })}`
   const readings = [
     e.gravity != null ? `gravity ${e.gravity}` : null,
     e.temperature != null ? `${plain(e.temperature, 1)} °F` : null,

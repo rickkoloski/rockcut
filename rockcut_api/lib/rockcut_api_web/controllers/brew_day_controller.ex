@@ -73,7 +73,8 @@ defmodule RockcutApiWeb.BrewDayController do
     BrewTurnReading,
     BrewTurns,
     TurnCalc,
-    TurnPitches
+    TurnPitches,
+    TurnSentences
   }
 
   alias RockcutApi.Recipes.Version
@@ -392,16 +393,27 @@ defmodule RockcutApiWeb.BrewDayController do
            ) do
       if BrewTurn.started?(turn) do
         changes = Map.take(params, @change_keys)
+        after_ = shown_line(Repo.get!(Batch, batch.id), turn, line_id, params["of"])
 
         # D66 local QA gap 14: the History and the batch Log name the line and
-        # say what changed ("Cascade T90: 2 → 3 lb, Whirlpool").
-        BrewDay.event!(turn, "changed", actor, %{
-          line_id: line_id,
-          scope: params["scope"] || "turn",
-          changes: changes,
-          line: shown && BrewDay.line_name(shown),
-          text: shown && BrewDay.change_text(shown, changes)
-        })
+        # say what changed. D72 7097 (decision 27): each changed field's
+        # before and after; a save that changes nothing writes no line.
+        case shown && TurnSentences.change_fields(with_lot(shown), with_lot(after_)) do
+          {before, after_fields} ->
+            BrewDay.event!(turn, "changed", actor, %{
+              line_id:
+                (after_ && after_.batch_line_id) || RockcutApi.Ids.parse(to_string(line_id)),
+              scope: params["scope"] || "turn",
+              changes: changes,
+              line: BrewDay.line_name(shown),
+              text: BrewDay.change_text(shown, changes),
+              before: before,
+              after: after_fields
+            })
+
+          _ ->
+            :ok
+        end
       end
 
       reply(conn, batch, Repo.get!(BrewTurn, turn.id), actor, %{})
@@ -602,6 +614,8 @@ defmodule RockcutApiWeb.BrewDayController do
       id: e.id,
       kind: e.kind,
       payload: e.payload,
+      # D72 (decision 30): the one sentence (`TurnSentences`).
+      text: TurnSentences.text(e),
       at: e.at,
       # Local QA gap 10: the Denver date beside the Denver time (`at` is UTC).
       date: e.at && e.at |> DateTime.shift_zone!(Recurrence.zone()) |> DateTime.to_date(),
@@ -758,6 +772,19 @@ defmodule RockcutApiWeb.BrewDayController do
     end
   end
 
+  # D72 7097: the line with its name and preferred lot's number, for the change's before/after.
+  defp with_lot(nil), do: nil
+
+  defp with_lot(line) do
+    lot =
+      line.preferred_lot_id &&
+        Repo.get(RockcutApi.Brewing.IngredientLot, line.preferred_lot_id)
+
+    line
+    |> Map.put(:name, BrewDay.line_name(line))
+    |> Map.put(:lot_number, lot && BrewDay.lot_label(lot))
+  end
+
   # The line as this turn shows it before a change (gap 14's History words).
   defp shown_line(batch, turn, line_id, of) do
     lid = RockcutApi.Ids.parse(to_string(line_id))
@@ -852,41 +879,11 @@ defmodule RockcutApiWeb.BrewDayController do
   defp stale_reading_message(_),
     do: "Someone cleared this reading since you opened it. It shows what it is now."
 
-  # Local QA gap 6: who changed the line last (its newest "changed" event on
-  # any of the batch's turns), as the reading and check sentences say it.
-  defp stale_line_message(line_id) do
-    line = Repo.get(RockcutApi.Production.BatchRecipeLine, line_id)
-
-    event =
-      line &&
-        Repo.one(
-          from(e in RockcutApi.Production.TurnEvent,
-            join: t in BrewTurn,
-            on: t.id == e.brew_turn_id,
-            where:
-              t.batch_id == ^line.batch_id and e.kind in ["changed"] and
-                (fragment("json_extract(?, '$.line_id') = ?", e.payload, ^to_string(line_id)) or
-                   fragment("json_extract(?, '$.line_id') = ?", e.payload, ^line_id)),
-            order_by: [desc: e.inserted_at, desc: e.id],
-            limit: 1,
-            preload: [:by]
-          )
-        )
-
-    case event do
-      %{by: %{name: name}} = e ->
-        "#{name} changed this line at #{clock(e.inserted_at)}. It shows what it is now."
-
-      _ ->
-        "Someone changed this line since you opened it. It shows what it is now."
-    end
-  end
+  # D72 7101 (decision 29): the line's newest event of any kind and its time.
+  defp stale_line_message(line_id), do: TurnSentences.stale(line_id)
 
   defp stale_check_message(nil),
     do: "That line changed since you opened it. It shows what it is now."
 
-  defp stale_check_message(%BrewTurnCheck{} = c) do
-    who = (c.checked_by && c.checked_by.name) || "Someone"
-    "#{who} checked this line at #{clock(c.checked_at)}. It shows what it is now."
-  end
+  defp stale_check_message(%BrewTurnCheck{} = c), do: TurnSentences.stale(c)
 end

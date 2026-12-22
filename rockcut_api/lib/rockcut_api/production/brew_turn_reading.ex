@@ -15,6 +15,8 @@ defmodule RockcutApi.Production.BrewTurnReading do
     field :entered_at, :utc_datetime
     field :client_id, :string
     field :lock_version, :integer, default: 1
+    # D72 7098 (L10): the digits typed after the point (nil: as stored).
+    field :decimals, :integer
 
     belongs_to :brew_turn, RockcutApi.Brewing.BrewTurn
     belongs_to :entered_by, RockcutApi.Accounts.User
