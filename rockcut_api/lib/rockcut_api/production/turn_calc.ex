@@ -333,6 +333,11 @@ defmodule RockcutApi.Production.TurnCalc do
         ibu_tolerance: input.settings.ibu_tolerance && num(input.settings.ibu_tolerance),
         srm: c_all.srm,
         srm_target: c.targets.srm,
+        # D72 Stop 1: the targets table's Brand target and Recipe expected rows
+        # (the brand's ABV, IBU and SRM; the recipe's ABV and SRM without the
+        # lines added on brew day). Passed through from Calc, no new math.
+        brand: %{abv: c.targets.abv, ibu: c.targets.ibu, srm: c.targets.srm},
+        recipe: %{abv: c.abv, srm: c.srm},
         volume_target: c.volumes.wort_to_fermenter + c.volumes.water_to_fermenter,
         volume_expected: ledger.fermenter_volume,
         volume_measured: r[:knockout_volume] != nil,

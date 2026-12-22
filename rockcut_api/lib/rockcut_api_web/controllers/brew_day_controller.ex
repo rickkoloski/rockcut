@@ -74,6 +74,7 @@ defmodule RockcutApiWeb.BrewDayController do
     BrewTurns,
     TurnCalc,
     TurnPitches,
+    TurnPresence,
     TurnSentences
   }
 
@@ -497,7 +498,9 @@ defmodule RockcutApiWeb.BrewDayController do
         # Stop 4: the Pitch section and the turn's notes.
         yeast: TurnPitches.screen(batch, turn, read.lines),
         notes: turn.notes,
-        viewer: %{id: viewer.id, device: Authz.device?(viewer)}
+        viewer: %{id: viewer.id, device: Authz.device?(viewer)},
+        # D72 Stop 1 (L12): the others who read this turn in the last 60 s.
+        also_here: TurnPresence.seen({batch.id, turn.turn_number}, viewer)
       }
     }
   end

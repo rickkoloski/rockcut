@@ -24,6 +24,8 @@ defmodule RockcutApi.Application do
       RockcutApi.StaffCodes.RateLimiter,
       # Lines just removed from a draft, for Undo (D68 Stop 7c).
       RockcutApi.Recipes.RemovedLines,
+      # Who else read a brew turn in the last minute, "also here" (D72).
+      RockcutApi.Production.TurnPresence,
       # Start to serve requests, typically the last entry
       RockcutApiWeb.Endpoint
     ]
