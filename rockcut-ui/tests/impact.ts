@@ -559,9 +559,9 @@ export const ENTRIES: Entry[] = [
     when: {
       paths: [
         `${UI}/pages/batches/turn/**`,
-        // Shared building blocks (D69 reuses them). useLayout isn't here: the app shell's
-        // WidthReadout imports it, so it is SHARED (a full run).
-        `${UI}/hooks/{useLiveRefresh,useSessionState}.ts`,
+        // Shared building blocks (D69 reuses them). Stop 5: useLayout is here since the `?w=1`
+        // readout is gone (only the turn screen and LineRow import it).
+        `${UI}/hooks/{useLiveRefresh,useSessionState,useLayout}.ts`,
         `${UI}/components/Stage.tsx`,
         `${UI}/components/stageChip.ts`,
         // Stop 2: the line row (only turn/ imports it; D69's fermentation lines will too).

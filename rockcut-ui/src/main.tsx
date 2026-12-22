@@ -7,7 +7,6 @@ import './index.css'
 import App from './App.tsx'
 import EnvBanner from './components/EnvBanner.tsx'
 import UpdatePrompt from './components/UpdatePrompt.tsx'
-import WidthReadout from './components/WidthReadout.tsx'
 import AppErrorBoundary from './components/AppErrorBoundary.tsx'
 import ThemeRoot from './ThemeRoot.tsx'
 
@@ -29,8 +28,6 @@ const router = createBrowserRouter([
           </AppErrorBoundary>
           <EnvBanner />
           <UpdatePrompt />
-          {/* D72 Stop 1: `?w=1` width readout (L1); Stop 5 removes it. */}
-          <WidthReadout />
         </ThemeRoot>
       </QueryClientProvider>
     ),

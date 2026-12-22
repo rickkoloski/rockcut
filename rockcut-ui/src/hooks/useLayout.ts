@@ -11,8 +11,8 @@ export type Layout = 'phone' | 'tablet' | 'desktop'
 export const PHONE_MAX = 600
 /**
  * From this width: the desktop layout; below it (and from PHONE_MAX): the
- * tablet. L1: the lead sets it from the prod tablets' Chrome width (Matt's
- * `?w=1` readings); until then 1300 (the tablet mock is 1280).
+ * tablet. L1: set from the prod tablets' Chrome width (800 × 1154 in portrait,
+ * 1154 × 800 turned; decision 37), so the tablets get the tablet layout either way up.
  */
 export const DESKTOP_MIN = 1300
 
