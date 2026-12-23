@@ -172,6 +172,48 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(page.getByTestId(`${after}-check`)).toBeDisabled()
   })
 
+  // D72 Stop 6c gap 22: after a Change the check field shows the new planned amount, so Check draws it;
+  // another person's Change arrives by the live refresh; text the person typed stays.
+  test('gap 22: after a Change, own or by refresh, the check field shows the new amount and Check draws it; typed text stays', async ({ page }) => {
+    const s = await setup('D72 Lines gap22')
+    await start(s.batchId)
+    await page.goto(turnUrl(s.batchId))
+    await expect(page.getByTestId('turn-status')).not.toHaveText('Not started')
+    for (const id of ['mash', 'boil', 'post_boil']) await openStage(page, id)
+    const boil = await rowOf(s.batchId, 'boil')
+    const whirl = await rowOf(s.batchId, 'whirlpool')
+    const grainLine = (await screenOf(s.batchId)).lines.find((l) => l.section === 'grist')!
+    const grain = `turn-line-${grainLine.id}`
+    await expect(page.getByTestId(`${boil}-amount`)).toHaveValue('2')
+
+    // Own Change 2 → 2.5 lb, this turn: the field follows without a reload.
+    await lineAction(page, boil, 'change')
+    await page.getByTestId('turn-change-amount').fill('2.5')
+    await page.getByTestId('turn-change-save').click()
+    await expect(page.getByTestId('turn-change-dialog')).toBeHidden()
+    await expect(page.getByTestId(`${boil}-detail`)).toContainText('planned 2.5 lb')
+    await expect(page.getByTestId(`${boil}-amount`)).toHaveValue('2.5')
+
+    // The person types in the grain's loose lb; then brewer2 changes the grain and the whirlpool hop.
+    await page.getByTestId(`${grain}-loose`).fill('7')
+    const other = await apiAs('brewer2')
+    const w = (await screenOf(s.batchId)).lines.find((l) => l.use === 'whirlpool' && l.section === 'hop_brew_day')!
+    await ok(await other.patch(`${base(s.batchId)}/lines/${w.id}`, { data: { scope: 'turn', amount_text: '1.25' } }))
+    await ok(await other.patch(`${base(s.batchId)}/lines/${grainLine.id}`, { data: { scope: 'turn', amount_text: '1250' } }))
+    await expect(page.getByTestId(`${whirl}-detail`)).toContainText('planned 1.25 lb', { timeout: 30_000 })
+    await expect(page.getByTestId(`${whirl}-amount`)).toHaveValue('1.25')
+    await expect(page.getByTestId(`${grain}-detail`)).toContainText('planned 1,250 lb', { timeout: 30_000 })
+    await expect(page.getByTestId(`${grain}-loose`)).toHaveValue('7')
+
+    // Check posts the new amounts.
+    await page.getByTestId(`${boil}-check`).click()
+    await expect(page.getByTestId(`${boil}-amount-text`)).toHaveText('2.5 lb')
+    await page.getByTestId(`${whirl}-check`).click()
+    await expect(page.getByTestId(`${whirl}-amount-text`)).toHaveText('1.25 lb')
+    const checked = (await screenOf(s.batchId)).lines.filter((l) => l.section === 'hop_brew_day').map((l) => Number((l.check as unknown as { amount: string }).amount))
+    expect(checked.sort()).toEqual([1.25, 2.5])
+  })
+
   test('the row; the ⋮ items; the lot link opens the picker; + Add addition presets the use; a brew-day line has Remove', async ({ page }) => {
     const s = await setup('D72 Lines row')
     await start(s.batchId)

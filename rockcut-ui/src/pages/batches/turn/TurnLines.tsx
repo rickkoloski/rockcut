@@ -153,10 +153,28 @@ export function TurnLineRow(props: TurnLineRowProps) {
   const grain = line.unit === 'lb' && Number(line.pack_size) > 0
   const planned = props.suggested ?? Number(line.planned ?? 0)
   const first = lbToSacks(planned, line.pack_size)
-  const [amount, setAmount] = useState(props.suggested != null ? numEntry(props.suggested, 4) : line.planned != null ? numEntry(line.planned, 4) : '')
+  const plannedEntry = props.suggested != null ? numEntry(props.suggested, 4) : line.planned != null ? numEntry(line.planned, 4) : ''
+  const preferredPick = (): LotPick => ({ lot: line.preferred_lot_id && lots.some((l) => l.id === line.preferred_lot_id) ? String(line.preferred_lot_id) : AUTO, split: false, parts: {} })
+  const [amount, setAmount] = useState(plannedEntry)
   const [sacks, setSacks] = useState(String(first.sacks))
   const [loose, setLoose] = useState(numEntry(first.loose, 2))
-  const [pick, setPick] = useState<LotPick>({ lot: line.preferred_lot_id && lots.some((l) => l.id === line.preferred_lot_id) ? String(line.preferred_lot_id) : AUTO, split: false, parts: {} })
+  const [pick, setPick] = useState<LotPick>(preferredPick)
+  // D72 Stop 6c gap 22: a Change (this person's, or another's arriving by a refresh) moves the
+  // planned amount or lot; the check fields follow it unless the person typed or picked there.
+  const [touched, setTouched] = useState({ amount: false, grain: false, pick: false })
+  const shownPlan = `${plannedEntry}|${line.pack_size ?? ''}|${line.preferred_lot_id ?? ''}`
+  const [seenPlan, setSeenPlan] = useState(shownPlan)
+  if (shownPlan !== seenPlan) {
+    setSeenPlan(shownPlan)
+    if (!touched.amount) setAmount(plannedEntry)
+    // Sacks and loose lb are one amount: either typed keeps both.
+    if (!touched.grain) {
+      setSacks(String(first.sacks))
+      setLoose(numEntry(first.loose, 2))
+    }
+    if (!touched.pick) setPick(preferredPick())
+  }
+  const touch = (k: keyof typeof touched) => setTouched((t) => (t[k] ? t : { ...t, [k]: true }))
   const [addedAt, setAddedAt] = useState('')
   const [picking, setPicking] = useState(false)
   const [removing, setRemoving] = useState(false)
@@ -196,14 +214,14 @@ export function TurnLineRow(props: TurnLineRowProps) {
     </span>
   ) : inputs && grain ? (
     <>
-      <TextField size="small" label={line.pack_name ?? 'Sacks'} value={sacks} onChange={(e) => setSacks(e.target.value)} sx={{ width: 76 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-sacks` } }} />
-      <TextField size="small" label="Loose lb" value={loose} onChange={(e) => setLoose(e.target.value)} sx={{ width: 84 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-loose` } }} />
+      <TextField size="small" label={line.pack_name ?? 'Sacks'} value={sacks} onChange={(e) => (setSacks(e.target.value), touch('grain'))} sx={{ width: 76 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-sacks` } }} />
+      <TextField size="small" label="Loose lb" value={loose} onChange={(e) => (setLoose(e.target.value), touch('grain'))} sx={{ width: 84 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-loose` } }} />
       <Typography variant="caption" color="text.secondary" data-testid={`${testId}-lb`}>
         {valid ? `= ${num(total)} lb` : ''}
       </Typography>
     </>
   ) : inputs ? (
-    <TextField size="small" label={unit || 'Amount'} value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ width: 90 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-amount` } }} />
+    <TextField size="small" label={unit || 'Amount'} value={amount} onChange={(e) => (setAmount(e.target.value), touch('amount'))} sx={{ width: 90 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-amount` } }} />
   ) : (
     <span data-testid={`${testId}-amount-text`}>{line.planned != null ? `${num(props.suggested ?? line.planned)} ${unit}` : '—'}</span>
   )
@@ -257,6 +275,7 @@ export function TurnLineRow(props: TurnLineRowProps) {
           onClose={() => setPicking(false)}
           onSave={(p) => {
             setPick(p)
+            touch('pick')
             setPicking(false)
           }}
         />
@@ -309,7 +328,15 @@ export interface TurnSaltRowProps {
 export function TurnSaltRow(props: TurnSaltRowProps) {
   const { salt, canCheck, save, started } = props
   const testId = `turn-salt-${salt.salt_id}-${salt.salt_part}`
-  const [amount, setAmount] = useState(salt.planned != null ? numEntry(salt.planned, 4) : '')
+  const plannedEntry = salt.planned != null ? numEntry(salt.planned, 4) : ''
+  const [amount, setAmount] = useState(plannedEntry)
+  // D72 Stop 6c gap 22: follows a new planned amount until the person types.
+  const [typed, setTyped] = useState(false)
+  const [seenPlan, setSeenPlan] = useState(plannedEntry)
+  if (plannedEntry !== seenPlan) {
+    setSeenPlan(plannedEntry)
+    if (!typed) setAmount(plannedEntry)
+  }
   const [timing, setTiming] = useState<'kettle_fill' | 'flame_out'>(salt.kettle_timing ?? 'kettle_fill')
   const [addedAt, setAddedAt] = useState('')
   const [unchecking, setUnchecking] = useState(false)
@@ -345,7 +372,7 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
               {num(check.amount)} {check.unit}
             </span>
           ) : inputs ? (
-            <TextField size="small" label={salt.unit} value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ width: 90 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-amount` } }} />
+            <TextField size="small" label={salt.unit} value={amount} onChange={(e) => (setAmount(e.target.value), setTyped(true))} sx={{ width: 90 }} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': `${testId}-amount` } }} />
           ) : (
             <span data-testid={`${testId}-amount-text`}>{salt.planned != null ? `${num(salt.planned)} ${salt.unit}` : '—'}</span>
           )
