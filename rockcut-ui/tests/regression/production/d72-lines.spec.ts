@@ -254,6 +254,27 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     expect(await lotsOf()).toEqual([[a.id, 0.33], [b.id, 0.77]].sort())
   })
 
+  // D72 Stop 6d gap 28: the split check's Correct dialog shows its Lot field's choice, "Same lots, scaled"
+  // (not a blank field); Change… shows "Use order" the same way.
+  test('gap 28: the Lot field shows "Same lots, scaled" on a split check, "Use order" in Change…', async ({ page }) => {
+    const s = await setup('D72 Lines gap28')
+    await start(s.batchId)
+    const api = await apiAs('brewer1')
+    const raw = (await ok(await api.get(base(s.batchId)))).data as { lines: (Line & { item: string })[]; lots: Record<string, { id: number }[]> }
+    const hopLine = raw.lines.find((l) => l.use === 'boil' && l.section === 'hop_brew_day')!
+    const [a, b] = raw.lots[hopLine.item]
+    await ok(await api.post(`${base(s.batchId)}/checks`, { data: { line_id: hopLine.id, amount: '1', lots: [{ lot_id: a.id, amount: '0.3' }, { lot_id: b.id, amount: '0.7' }] } }))
+
+    await page.goto(turnUrl(s.batchId))
+    for (const id of ['boil', 'post_boil']) await openStage(page, id)
+    await lineAction(page, `turn-line-${hopLine.id}`, 'correct')
+    await expect(page.getByTestId('turn-correct-lot')).toHaveText('Same lots, scaled')
+    await page.getByTestId('turn-correct-cancel').click()
+
+    await lineAction(page, await rowOf(s.batchId, 'whirlpool'), 'change')
+    await expect(page.getByTestId('turn-change-lot')).toHaveText('Use order')
+  })
+
   test('the row; the ⋮ items; the lot link opens the picker; + Add addition presets the use; a brew-day line has Remove', async ({ page }) => {
     const s = await setup('D72 Lines row')
     await start(s.batchId)

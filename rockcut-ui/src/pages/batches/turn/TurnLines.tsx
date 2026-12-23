@@ -26,7 +26,8 @@ export function LotSelect({ lots, value, onChange, testId, unit, autoLabel = 'Us
       value={value}
       onChange={(e) => onChange(e.target.value)}
       sx={{ minWidth: 150 }}
-      slotProps={{ select: { SelectDisplayProps: { 'data-testid': testId } as object } }}
+      // D72 Stop 6d gap 28: AUTO is '', which a select shows blank unless told to show it ("Same lots, scaled").
+      slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'data-testid': testId } as object }, inputLabel: { shrink: true } }}
     >
       <MenuItem value={AUTO}>{autoLabel}</MenuItem>
       {lots.map((l) => (
