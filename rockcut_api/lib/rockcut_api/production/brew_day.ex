@@ -1352,8 +1352,9 @@ defmodule RockcutApi.Production.BrewDay do
         turn = get_turn(batch, n) || Repo.rollback(:not_found)
         check_turn_lock!(turn, attrs["lock_version"])
 
+        # D72 Stop 6a gap 13: refused with a sentence, never a bare "Forbidden".
         unless RockcutApi.Authz.can?(actor, :undo_start, {:brew_turn, turn}),
-          do: Repo.rollback(:forbidden)
+          do: Repo.rollback({:undo_start_not_yours, turn})
 
         label = "Turn #{turn.turn_number}"
 

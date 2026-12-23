@@ -152,7 +152,8 @@ export interface TurnScreen {
   /** D72 Stop 4 (§10, L15): the day's Brew day step; `day_finished`: every turn of that day is finished. */
   brew_day_step?: { id: number; name: string; checked: boolean; day_finished: boolean } | null
   history: TurnEvent[]
-  viewer: { id: number; device: boolean }
+  /** D72 Stop 6a gap 13: `can_undo_start`, LEAD 4's holder or a Brewery manager (always on the brewhouse device: the code decides). */
+  viewer: { id: number; device: boolean; can_undo_start?: boolean }
   /** D72 Stop 1 (L12): the others who read this turn in the last 60 s (never the reader). */
   also_here?: { id: number; name: string; kind: 'person' | 'device' }[]
   // Stop 3: readings, the sheet's rows, the targets and the prompts.

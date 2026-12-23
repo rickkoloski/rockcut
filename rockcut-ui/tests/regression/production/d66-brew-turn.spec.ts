@@ -335,6 +335,25 @@ test.describe('Undo start (LEAD 4)', () => {
     expect(res.status()).toBe(422)
     expect(await res.text()).toContain("Turn 1 has lines checked off, so its start can't be undone. Un-check them first.")
   })
+
+  // D72 Stop 6a gap 13: a turn someone else holds offers brewer1 no Undo start
+  // (LEAD 4: the holder or a Brewery manager); the API refuses with a sentence.
+  test("another member's turn: no Undo start in the menu; the API's refusal is a sentence", async ({ page }) => {
+    const s = await setup('D66 Undo other')
+    const other = await apiAs('brewer2')
+    const started = await other.post(`${P}/batches/${s.batchId}/turns/1/start`, { data: {} })
+    expect(started.status(), await started.text()).toBe(200)
+    await page.goto(`/batches/${s.batchId}/turns/1`)
+    await expect(page.getByTestId('turn-status')).toHaveText('Brewing')
+    await page.getByTestId('turn-menu').click()
+    await expect(page.getByTestId('turn-history-open')).toBeVisible()
+    await expect(page.getByTestId('turn-undo-start')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    const lock = (await screenOf(s.batchId)).turn.lock_version
+    const res = await (await apiAs('brewer1')).post(`${P}/batches/${s.batchId}/turns/1/undo_start`, { data: { lock_version: lock } })
+    expect(res.status()).toBe(403)
+    expect(await res.text()).toContain('who is brewing this turn, or a Brewery manager can undo its start.')
+  })
 })
 
 test.describe('phone (360 px)', () => {

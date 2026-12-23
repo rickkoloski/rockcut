@@ -966,7 +966,7 @@ defmodule RockcutApi.Production.D66BrewDayTest do
     test "its holder or a Brewery manager; another brewer is forbidden", ctx do
       batch = plan(ctx)
       start!(batch, 1, ctx.user)
-      assert {:error, :forbidden} = undo(batch, 1, ctx.p["brewer2"])
+      assert {:error, {:undo_start_not_yours, _}} = undo(batch, 1, ctx.p["brewer2"])
       assert {:ok, _} = undo(batch, 1, ctx.p["breweryMgr"])
 
       start!(batch, 1, ctx.p["brewer2"])

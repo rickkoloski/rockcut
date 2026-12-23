@@ -547,7 +547,16 @@ defmodule RockcutApiWeb.BrewDayController do
         # Stop 4: the Pitch section and the turn's notes.
         yeast: TurnPitches.screen(batch, turn, read.lines),
         notes: turn.notes,
-        viewer: %{id: viewer.id, device: Authz.device?(viewer)},
+        viewer: %{
+          id: viewer.id,
+          device: Authz.device?(viewer),
+          # D72 Stop 6a gap 13 (LEAD 4): Undo start shows only for whom the API
+          # allows it (the holder or a Brewery manager); on the brewhouse
+          # device the staff code's person decides, so it shows there.
+          can_undo_start:
+            Authz.device?(viewer) or
+              (turn.id != nil and Authz.can?(viewer, :undo_start, {:brew_turn, turn}))
+        },
         # D72 Stop 1 (L12): the others who read this turn in the last 60 s.
         also_here: TurnPresence.seen({batch.id, turn.turn_number}, viewer)
       }
@@ -923,6 +932,11 @@ defmodule RockcutApiWeb.BrewDayController do
           message: "Someone changed this turn since you opened it. It shows what it is now."
         })
 
+      {:error, {:undo_start_not_yours, turn}} ->
+        conn
+        |> put_status(:forbidden)
+        |> json(%{error: "undo_start_not_yours", message: undo_start_message(turn)})
+
       {:error, {:stale, _batch_id}} ->
         conn
         |> put_status(:conflict)
@@ -930,6 +944,17 @@ defmodule RockcutApiWeb.BrewDayController do
 
       other ->
         ProductionErrors.handle(other, conn)
+    end
+  end
+
+  # D72 Stop 6a gap 13 (LEAD 4): who may undo a start, in a sentence.
+  defp undo_start_message(%BrewTurn{} = turn) do
+    case Repo.preload(turn, :holder).holder do
+      %{name: name} when is_binary(name) ->
+        "Only #{name}, who is brewing this turn, or a Brewery manager can undo its start."
+
+      _ ->
+        "Only the person brewing this turn or a Brewery manager can undo its start."
     end
   end
 

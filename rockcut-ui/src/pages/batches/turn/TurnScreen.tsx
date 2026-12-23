@@ -807,7 +807,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         onJoin={() => void join()}
         onEdit={() => setEditing((e) => !e)}
         onHistory={() => setHistory(true)}
-        onUndoStart={started && canWrite && !screen.lines.some((l) => l.check) && !screen.salts.some((x) => x.check) ? () => setUndoing(true) : null}
+        onUndoStart={started && canWrite && screen.viewer.can_undo_start !== false && !screen.lines.some((l) => l.check) && !screen.salts.some((x) => x.check) ? () => setUndoing(true) : null}
         timers={turn.status === 'finished' ? null : timers}
         bell={
           <AlarmBell
