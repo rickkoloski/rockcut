@@ -387,6 +387,71 @@ defmodule RockcutApi.Production.D72CarryInsTest do
       assert src.preferred_lot_id != h20.id
     end
 
+    # D72 Stop 6c gap 24: after a split the weight is sized at the alpha of the
+    # lot the draft carries (the one drawn most), not the blend: the prompt's N
+    # is the draft's weight, and the draft reads on target with no suggestion.
+    test "gap 24: after a split (0.49/0.51, 0.3/0.7) or one lot, the Yes draft's weight is sized for its lot",
+         ctx do
+      h20 = IngredientFixtures.hop_lot!(ctx.h.hop_product, ~D[2026-03-05], "20", "20.0", "H-20")
+
+      for {split, main} <- [
+            {[{ctx.h1, "0.735"}, {h20, "0.765"}], h20},
+            {[{ctx.h1, "0.45"}, {h20, "1.05"}], h20},
+            {[{ctx.h1, "1.05"}, {h20, "0.45"}], ctx.h1},
+            {[{h20, "1.5"}], h20}
+          ] do
+        batch = plan(ctx)
+        start!(batch, 1, ctx.user)
+        bitter = Enum.find(lines(batch, 1), &(&1.use == "boil"))
+
+        {:ok, _} =
+          BrewDay.check(
+            reload(batch),
+            1,
+            %{
+              line_id: bitter.batch_line_id,
+              amount: "1.5",
+              lots: for({lot, a} <- split, do: %{lot_id: lot.id, amount: a})
+            },
+            ctx.user
+          )
+
+        got = offer(batch, 1)
+
+        if main == ctx.h1 do
+          # Drawn most from the recipe's own lot (12 %): its weight already fits; no question.
+          assert got == nil, "asked #{inspect(got)} for #{inspect(split)}"
+        else
+          assert got, "no bittering-default question for #{inspect(split)}"
+
+          vid =
+            call(ctx.user, :post, "/api/batches/#{batch.id}/turns/1/bittering_draft", %{
+              lb: got.suggested_lb
+            })
+            |> json_response(200)
+            |> get_in(["data", "version_id"])
+
+          line = Repo.one!(from(l in Line, where: l.version_id == ^vid and l.bittering == true))
+          assert line.preferred_lot_id == main.id
+
+          assert Decimal.equal?(
+                   line.amount,
+                   Decimal.from_float(got.suggested_lb) |> Decimal.round(2)
+                 )
+
+          c =
+            vid
+            |> Recipes.get_version()
+            |> RockcutApi.Recipes.CalcInput.build()
+            |> RockcutApi.Recipes.Calc.calculate()
+
+          refute c.bittering[:status] in ["suggest", "still_over"] and
+                   abs(c.bittering.suggested_lb - c.bittering.current_lb) >= 0.05,
+                 "#{inspect(split)}: the draft suggests #{inspect(c.bittering)}"
+        end
+      end
+    end
+
     test "the swap alone (no lot change on a recipe hop) doesn't ask", ctx do
       hop_a =
         Repo.insert!(%RockcutApi.Brewing.Ingredient{

@@ -858,14 +858,18 @@ defmodule RockcutApi.Production.TurnCalc do
       # for this turn only (7092) isn't the recipe line's hop at another lot.
       hops = Map.new(vinput.version.lines, &{&1.id, {&1.ingredient_id, &1.form}})
 
+      # D72 Stop 6c gap 24: the weight is sized at the alpha of the lot the
+      # draft will carry (the one drawn most), not the split's blend, so the
+      # draft reads on target with that lot.
       changed =
         for l <- checked,
             hops[l.source_line_id] == {l.ingredient_id, l.form},
-            alpha = check_alpha(l.check, lots),
+            main = main_lot(l.check),
+            alpha = lot_alpha(main, lots) || check_alpha(l.check, lots),
             e = expected[l.source_line_id],
             abs(alpha - e) > 0.05,
             into: %{},
-            do: {l.source_line_id, {alpha, main_lot(l.check)}}
+            do: {l.source_line_id, {alpha, main}}
 
       {version, vinput, changed}
     end
@@ -918,6 +922,15 @@ defmodule RockcutApi.Production.TurnCalc do
 
       _ ->
         nil
+    end
+  end
+
+  defp lot_alpha(nil, _lots), do: nil
+
+  defp lot_alpha(lot_id, lots) do
+    case lots[lot_id] do
+      nil -> nil
+      lot -> feature(lot, "alpha_acid_pct")
     end
   end
 
