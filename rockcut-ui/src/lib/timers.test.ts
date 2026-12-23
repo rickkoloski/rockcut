@@ -109,6 +109,18 @@ describe('NEXT', () => {
     expect(next!.label).toBe('Add Hop B 1.5 lb')
   })
 
+  // D72 Stop 6a gap 3: QA recorded flame out with boil additions left; they kept counting down.
+  it('after flame out, boil additions stop counting down: no due time, no event, not NEXT', () => {
+    const late = line({ id: 5, minutes: '10', name: 'Hop B', planned: '1.5' })
+    const fo = line({ id: 6, group: 'flame_out', use: 'flame_out', minutes: null, name: 'Hop A T90 Pellet', planned: '2' })
+    const times = { boil: at(0), flame_out: at(30) }
+    const now = T0 + 31 * MIN
+    expect(dueAt(late, input(times, now))).toBeNull()
+    const { next, events } = computeTimers(input(times, now, [late, fo]))
+    expect(next).toBeNull()
+    expect(events.map((e) => e.id)).toEqual(['line:6:due-60s'])
+  })
+
   it('no boil started: additions have no due time; nothing due shows no NEXT', () => {
     expect(computeTimers(input({ lauter_start: at(0), lauter_end: at(80) }, T0 + 85 * MIN, [line()])).next).toBeNull()
   })

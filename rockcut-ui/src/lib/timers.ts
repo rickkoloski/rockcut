@@ -122,7 +122,8 @@ export const additionText = (l: TimerLine) => `Add ${l.name}${amountText(l)}`
 /**
  * An unchecked line's due time: a boil addition at the boil's start + its
  * minutes − the line's minutes; a flame out line at the boil's end. Null
- * when it has none (not timed, or the boil hasn't started).
+ * when it has none (not timed, the boil hasn't started, or, for a boil
+ * addition, flame out is recorded).
  */
 export function dueAt(l: TimerLine, input: Pick<TimerInput, 'times' | 'minutes'>): number | null {
   if (l.checked || l.skipped) return null
@@ -130,6 +131,9 @@ export function dueAt(l: TimerLine, input: Pick<TimerInput, 'times' | 'minutes'>
   const boil = input.minutes.boil ?? null
   if (l.group === 'flame_out') return boilEnd(input.times, boil)
   if (l.group === 'boil' && (l.use === 'boil' || l.use === 'kettle')) {
+    // D72 Stop 6a gap 3: once flame out is recorded the boil is over, so its
+    // additions no longer count down (nor ring, nor stand as NEXT).
+    if (t(input.times.flame_out) != null) return null
     const m = n(l.minutes)
     if (start == null || boil == null || m == null) return null
     return start + (boil - m) * MIN
