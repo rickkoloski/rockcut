@@ -177,11 +177,16 @@ test.describe('desktop (brewer1)', () => {
     await expect(page).toHaveURL(new RegExp(`/batches/${s.batchId}/turns/1/brew-log$`))
     await expect(page.getByTestId('brew-log-recorded-note')).toContainText('Filled in')
     await expect(page.getByTestId('brew-log-grist-0-lot')).toHaveText(String(s.grainLot.lot_number))
-    await expect(page.getByTestId('brew-log-grist-0-lb')).toHaveText('300.0')
+    // D72 Stop 6e §5: a ✓ at the left of each amount that went in.
+    await expect(page.getByTestId('brew-log-grist-0-lb')).toHaveText('✓300.0')
+    await expect(page.getByTestId('brew-log-grist-0-lb').getByTestId('brew-log-check')).toBeVisible()
     await expect(page.getByTestId('brew-log-hop-0-lot')).toHaveText(`${s.hopLot.lot_number} · 12.0% AA`)
-    await expect(page.getByTestId('brew-log-hop-0-lb')).toHaveText('2.0')
+    await expect(page.getByTestId('brew-log-hop-0-lb')).toHaveText('✓2.0')
+    // D72 Stop 6e §4: Calc and Act; the Totals row's Act is the header's actual.
+    await expect(page.getByTestId('brew-log-hop-0-calc')).toHaveText(/^\d+\.\d$/)
     await expect(page.getByTestId('brew-log-hop-0-ibu')).toHaveText(/^\d+\.\d$/)
     await expect(page.getByTestId('brew-log-hop-total')).toHaveText(/^\d+\.\d$/)
+    await expect(page.getByTestId('brew-log-ibu')).toHaveText(new RegExp(`^${await page.getByTestId('brew-log-hop-total').textContent()} actual · `))
     await expect(stepRow(page, 'Mash-in')).toContainText('06:30')
     await expect(stepRow(page, 'End-of-boil gravity / pH')).toContainText('13.6 °P')
     await expect(stepRow(page, 'End-of-boil gravity / pH')).toContainText('5.30')

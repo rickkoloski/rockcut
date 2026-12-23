@@ -517,6 +517,8 @@ export const ENTRIES: Entry[] = [
     run: {
       specs: [
         `${T}/production/d66-batch-page.spec.ts`,
+        // D72 Stop 6e: a turn's Brew Log as checked (header calc, ✓ marks, salts, hops Calc / Act, steps).
+        `${T}/production/d72-brew-log.spec.ts`,
         `${T}/production/d66-deleted-batch.spec.ts`,
         `${T}/production/d66-batch-form.spec.ts`,
         // d63-fix-1: Back after deleting a batch counts the page's one read.
@@ -584,7 +586,7 @@ export const ENTRIES: Entry[] = [
     id: 'added-at-and-ibu-by-minutes',
     kind: 'coupling',
     when: { paths: [`${API}/production/{turn_calc,brew_day,brew_turn_check}.ex`] },
-    run: { specs: [`${T}/production/{d72-lines,d72-timers,d66-brew-turn,d66-readings,d66-batch-page}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    run: { specs: [`${T}/production/{d72-lines,d72-timers,d66-brew-turn,d66-readings,d66-batch-page,d72-brew-log}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
     why: "a check's Added at sets a boil hop's minutes, so its IBU on the turn's lines and targets, the batch page and the Brew Log",
     source: 'D72',
   },
@@ -740,7 +742,8 @@ export const ENTRIES: Entry[] = [
     },
     run: {
       projects: ['production', 'ingredients', 'recipes'],
-      specs: [`${T}/brewery/{brand-ranges,route_gating}.spec.ts`],
+      // D72 Stop 6e: the brand's Effective OG target (dialog, page, recipe summary).
+      specs: [`${T}/brewery/{brand-ranges,route_gating}.spec.ts`, `${T}/production/d72-brew-log.spec.ts`],
     },
     why: 'brands and batches: production batches, recipes (brand categories and targets) and the yeast/ingredient batch pages use them; range checks on every brewing number',
     source: 'D47, D51, D64, D68 (the specs that read /brands and /batches)',
