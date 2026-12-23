@@ -344,6 +344,49 @@ defmodule RockcutApi.Production.D72CarryInsTest do
       assert got.line_id == want.line_id
     end
 
+    # D72 Stop 6b gap 18: the draft a Yes makes keeps the lot its weight was
+    # sized for (H-20), so its own calc reads on target and suggests nothing.
+    test "the Yes draft prefers the lot the weight was sized for; its calc has no new suggestion",
+         ctx do
+      h20 = IngredientFixtures.hop_lot!(ctx.h.hop_product, ~D[2026-03-05], "20", "20.0", "H-20")
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      bitter = Enum.find(lines(batch, 1), &(&1.use == "boil"))
+      check!(batch, bitter, h20, "1.5", ctx.user)
+      offer = offer(batch, 1)
+      assert offer, "no bittering-default question"
+
+      vid =
+        call(ctx.user, :post, "/api/batches/#{batch.id}/turns/1/bittering_draft", %{
+          lb: offer.suggested_lb
+        })
+        |> json_response(200)
+        |> get_in(["data", "version_id"])
+
+      draft = Recipes.get_version(vid)
+      line = Repo.one!(from(l in Line, where: l.version_id == ^vid and l.bittering == true))
+      assert line.preferred_lot_id == h20.id
+
+      assert Decimal.equal?(
+               line.amount,
+               Decimal.from_float(offer.suggested_lb) |> Decimal.round(2)
+             )
+
+      c = draft |> RockcutApi.Recipes.CalcInput.build() |> RockcutApi.Recipes.Calc.calculate()
+
+      refute c.bittering[:status] in ["suggest", "still_over"] and
+               abs(c.bittering.suggested_lb - c.bittering.current_lb) >= 0.05,
+             "the draft suggests #{inspect(c.bittering)}"
+
+      # The source version is unchanged.
+      src =
+        Repo.one!(
+          from(l in Line, where: l.version_id == ^offer.version_id and l.bittering == true)
+        )
+
+      assert src.preferred_lot_id != h20.id
+    end
+
     test "the swap alone (no lot change on a recipe hop) doesn't ask", ctx do
       hop_a =
         Repo.insert!(%RockcutApi.Brewing.Ingredient{

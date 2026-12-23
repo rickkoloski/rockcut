@@ -20,7 +20,15 @@ defmodule RockcutApi.Production.BitteringAnswers do
   alias RockcutApi.Repo
   alias RockcutApi.Accounts.User
   alias RockcutApi.Brewing.Batch
-  alias RockcutApi.Production.{BatchCopy, BatchRecipeLine, BrewDay, BrewTurnBitteringAnswer}
+
+  alias RockcutApi.Production.{
+    BatchCopy,
+    BatchRecipeLine,
+    BrewDay,
+    BrewTurnBitteringAnswer,
+    TurnCalc
+  }
+
   alias RockcutApi.Recipes
   alias RockcutApi.Recipes.{Calc, Line, Version}
 
@@ -66,7 +74,10 @@ defmodule RockcutApi.Production.BitteringAnswers do
   defp write!(batch, turn, vid, line, answer, lb, actor) do
     draft =
       if answer == "yes" do
-        case Recipes.bittering_draft(vid, lb, actor) do
+        # D72 Stop 6b gap 18: the draft keeps the lots its weight was sized for.
+        {_read, lines, _salts} = BrewDay.turn_lines(batch, turn)
+
+        case Recipes.bittering_draft(vid, lb, actor, TurnCalc.bittering_lots(vid, lines)) do
           {:ok, d} -> d
           {:error, reason} -> Repo.rollback(reason)
         end

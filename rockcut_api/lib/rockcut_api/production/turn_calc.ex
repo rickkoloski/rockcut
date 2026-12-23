@@ -805,6 +805,20 @@ defmodule RockcutApi.Production.TurnCalc do
   end
 
   defp offered_bittering(version_id, lines, lots) do
+    case changed_hops(version_id, lines, lots) do
+      nil ->
+        nil
+
+      {version, vinput, changed} ->
+        alphas = Map.new(changed, fn {id, {alpha, _lot}} -> {id, alpha} end)
+        if map_size(alphas) > 0, do: bittering_offer(version, vinput, alphas)
+    end
+  end
+
+  # The recipe's own hop lines checked at another alpha than the recipe
+  # expects: `{version, vinput, %{recipe line id => {alpha, lot id}}}` (the
+  # lot: the one the check drew most from), or nil when no hop is checked.
+  defp changed_hops(version_id, lines, lots) do
     checked =
       for l <- lines, l.section == "hop_brew_day", l.check, l.source_line_id, do: l
 
@@ -824,9 +838,29 @@ defmodule RockcutApi.Production.TurnCalc do
             e = expected[l.source_line_id],
             abs(alpha - e) > 0.05,
             into: %{},
-            do: {l.source_line_id, alpha}
+            do: {l.source_line_id, {alpha, main_lot(l.check)}}
 
-      if map_size(changed) > 0, do: bittering_offer(version, vinput, changed)
+      {version, vinput, changed}
+    end
+  end
+
+  defp main_lot(check) do
+    check.movements
+    |> Enum.filter(& &1.lot_id)
+    |> Enum.group_by(& &1.lot_id, &num(Decimal.negate(&1.quantity)))
+    |> Enum.max_by(fn {_id, qs} -> Enum.sum(qs) end, fn -> {nil, []} end)
+    |> elem(0)
+  end
+
+  @doc """
+  D72 Stop 6b gap 18: the lots the bittering suggestion was sized for, for
+  the draft a Yes makes: each recipe hop line (of `version_id`) the turn
+  checked at another alpha, with the lot its check drew most from.
+  """
+  def bittering_lots(version_id, lines) do
+    case changed_hops(version_id, lines, drawn_lots(lines)) do
+      nil -> %{}
+      {_v, _vi, changed} -> for {id, {_a, lot}} <- changed, lot, into: %{}, do: {id, lot}
     end
   end
 
