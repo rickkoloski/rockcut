@@ -247,6 +247,30 @@ changes live when the window is resized; the account decides only the device rul
   later updates the minutes and the IBU.
 - `TurnCalc.hop_ibus` takes the minutes from the check; the targets table, the swap prompt, the batch
   average and the Brew Log all use the result.
+- *(Stop 6e, gap 32)* The gravity behind a turn's hop IBUs is the turn as planned with the lots drawn
+  (§5.3), open or finished alike, so Finish alone changes no number.
+
+### 5.3 The Brew Log: calc against actual (Matt, 2026-12-23, Stop 6e)
+- **Calc** (the header's Calc OG and Effective OG, IBU calc, Calc Color, ABV; each hop's Calc IBU) is the
+  turn **as planned**: the amounts with this turn's Changes and the lines added on brew day; the lots are
+  the recipe's expected lot on an unchecked line and the lots drawn on a checked one. A lot picked on the
+  screen but not yet checked doesn't count.
+- **Act** (hops only, per line and the total; the header's "actual") is what went in: the amount used,
+  the lots drawn, the actual boil time. Blank until checked.
+- The turn screen's **Recipe expected** row is unchanged: the batch's recipe (gaps 14 and 29). Stop 6b had
+  held the Brew Log header at the recipe too; this replaces that. The steps' targets, the water and the
+  kettle fill stay the recipe's.
+- **Header:** "Calc OG & Effective OG (°P)" `9.9 • 9.9 on 10.8 brand target` (the brand's Effective OG
+  target, `brands.target_eog`; ", no brand target" without one); IBU `28.7 actual · 27.6 calc on 40.0
+  brand target`; "Calc Color (SRM)" `3.1 on 5.0 brand target`.
+- **Hops:** IBU over two columns, Calc and Act, in a two-row header one row tall; a Totals row (the
+  weight, used where checked and the plan where not, dry hops included; the Calc and Act totals).
+- **Amounts:** a ✓ at the left of each amount checked (grist, salts by step, additions, hops), with
+  "used (plan x)" when they differ; the salts show the amount checked (gap 33). Additions' When reads
+  where and when ("Kettle • 15 min", "Ferm • day 6").
+- **Steps:** no addition rows; one Temp / pH split row per rest, the first rest included (the turn screen
+  has a Rest pH reading for every rest); the kettle fill columns gravity first (G-grav, G-pH, K-grav,
+  K-pH).
 
 ## 6. Timers and the alarm (decisions 7, 18–21)
 
