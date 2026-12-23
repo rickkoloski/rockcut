@@ -272,6 +272,9 @@ test.describe('360 px (brewer1)', () => {
     await page.getByTestId('batch-make-draft').click()
     const draft = page.getByTestId('batch-make-draft-dialog')
     await expect(draft).toBeVisible()
+    // D72 Stop 6a gap 11 (7095): the draft is unscaled, and the dialog says so.
+    await expect(draft).toContainText('with the amounts that turn used (skipped lines left out), not scaled.')
+    await expect(draft).not.toContainText('scaled to')
     await page.goBack()
     await expectPhoneDialogClosed(page, draft)
     await expect(page).toHaveURL(new RegExp(`/batches/${s.batchId}$`))

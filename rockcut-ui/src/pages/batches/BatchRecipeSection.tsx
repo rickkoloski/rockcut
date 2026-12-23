@@ -139,7 +139,7 @@ function MakeDraftDialog({ body, onClose, onMade }: { body: BatchRecipeBody; onC
       <DialogTitle>Make a draft recipe from this batch</DialogTitle>
       <DialogContent>
         <Typography variant="body2" sx={{ mb: 2 }}>
-          A new draft on the turn&apos;s recipe, with that turn&apos;s lines (skipped lines left out), scaled to the recipe&apos;s yield.
+          A new draft on the turn&apos;s recipe, with the amounts that turn used (skipped lines left out), not scaled.
         </Typography>
         {body.turns.length > 1 && (
           <TextField select fullWidth size="small" label="Turn" value={turn} onChange={(e) => setTurn(Number(e.target.value))} sx={{ mb: 2 }} slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'batch-make-draft-turn' } as object } }}>
