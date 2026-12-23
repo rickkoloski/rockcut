@@ -18,12 +18,17 @@ function off(value: number | null | undefined, recipe: number | null | undefined
   return { text: `${num(Math.abs(d), places)}${unit} ${d < 0 ? 'under' : 'over'} recipe`, warn: true }
 }
 
+/**
+ * D72 Stop 6a gap 1: the IBU difference is from the recipe's expected IBU
+ * (the Recipe expected row), never the brand target (its own row above).
+ * Inside the brewery's IBU tolerance it stays green.
+ */
 function ibuOff(t: TurnTargets): { text: string; warn: boolean } | null {
-  const aim = t.ibu_target
-  if (aim == null) return null
-  const d = t.ibu_projected - aim
-  if (t.ibu_tolerance != null && Math.abs(d) <= t.ibu_tolerance + 1e-9) return { text: 'Within tolerance', warn: false }
-  return off(t.ibu_projected, aim, 1)
+  const o = off(t.ibu_projected, t.ibu_recipe, 1)
+  if (!o || !o.warn) return o
+  const d = Math.abs(t.ibu_projected - (t.ibu_recipe as number))
+  if (t.ibu_tolerance != null && d <= t.ibu_tolerance + 1e-9) return { text: `${o.text}, within tolerance`, warn: false }
+  return o
 }
 
 interface Figures {

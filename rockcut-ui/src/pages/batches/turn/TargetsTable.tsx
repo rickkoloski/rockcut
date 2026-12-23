@@ -142,7 +142,7 @@ function Sideways({ t }: { t: TurnTargets }) {
             <TableCell sx={{ bgcolor: 'action.hover' }} data-testid={r.testId}>
               <b>→ {r.turn}</b>
               {r.note && (
-                <Box sx={{ fontWeight: 600, color: r.note.warn ? 'warning.main' : 'success.main' }}>{r.note.text.replace(' recipe', '').replace('Within tolerance', 'in tolerance')}</Box>
+                <Box sx={{ fontWeight: 600, color: r.note.warn ? 'warning.main' : 'success.main' }}>{r.note.text.replace(' recipe', '')}</Box>
               )}
             </TableCell>
           </TableRow>
