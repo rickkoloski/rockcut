@@ -426,10 +426,11 @@ defmodule RockcutApi.Production.PlannedPitch do
 
   defp short(%Date{month: m, day: d}), do: "#{m}/#{d}"
 
-  defp thousands(nil), do: "0"
-  defp thousands(%Decimal{} = d), do: d |> Decimal.to_float() |> thousands()
+  @doc "A whole number with thousands commas (\"9,095\"); D72 Stop 6a gap 8 shares it."
+  def thousands(nil), do: "0"
+  def thousands(%Decimal{} = d), do: d |> Decimal.to_float() |> thousands()
 
-  defp thousands(n) when is_number(n) do
+  def thousands(n) when is_number(n) do
     n
     |> round()
     |> Integer.to_string()

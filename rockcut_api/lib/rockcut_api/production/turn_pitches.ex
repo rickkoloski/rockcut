@@ -222,7 +222,8 @@ defmodule RockcutApi.Production.TurnPitches do
               case Ledger.pitch_for_planned(need, planned_source(batch, day, list)) do
                 {:weight, lb, _} when not is_nil(lb) -> "#{one_place(lb)} lb more needed"
                 {:units, n, info} when not is_nil(n) -> "#{n} #{info.unit || "each"} more needed"
-                _ -> "#{round(need.left)} billion cells more needed"
+                # D72 Stop 6a gap 8: "9,095 billion", grouped like the rest.
+                _ -> "#{PlannedPitch.thousands(need.left)} billion cells more needed"
               end
           end
 

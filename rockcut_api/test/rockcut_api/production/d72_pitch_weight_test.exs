@@ -117,6 +117,24 @@ defmodule RockcutApi.Production.D72PitchWeightTest do
                "Pitched #{fmt_lb(half)} lb from [TEST] YB4 · " <>
                  :erlang.float_to_binary(left * 1.0, decimals: 1) <> " lb more needed"
     end
+
+    # D72 Stop 6a gap 8: QA saw "9095 billion" beside grouped numbers.
+    test "cells still needed with no weight to give are grouped (\"31,464 billion\")", ctx do
+      {:ok, {_turn, _}} = BrewDay.start_turn(reload(ctx.batch), 1, %{}, ctx.user)
+
+      {:ok, _} =
+        BrewDay.pitch(
+          reload(ctx.batch),
+          1,
+          %{source: "none", product_id: ctx.us05.id, lb: "2"},
+          ctx.user
+        )
+
+      s = screen(ctx)
+      left = s["yeast"]["need"]["left"]
+      assert left >= 1000
+      assert s["yeast"]["pitched_text"] =~ ~r/ · \d{1,3}(,\d{3})+ billion cells more needed$/
+    end
   end
 
   describe "D72 Stop 4: the planned source (§7.1, §7.2)" do
