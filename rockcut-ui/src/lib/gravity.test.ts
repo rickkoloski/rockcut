@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PLATO_REFUSAL, SG_REFUSAL, gravityReadingBody, gravityText, parseGravity, plato, platoEntry, sg, sgEntry, sgToSend } from './gravity'
+import { PLATO_REFUSAL, SG_REFUSAL, gravityReadingBody, gravityText, typedNumber, parseGravity, plato, platoEntry, sg, sgEntry, sgToSend } from './gravity'
 import { weightedAlpha, type ItemLot, type TurnCheck } from './brewDay'
 import gravityTable from '../../../rockcut_api/test/fixtures/d66/gravity_table.json'
 import alphaFixture from '../../../rockcut_api/test/fixtures/d66/weighted_alpha.json'
@@ -91,5 +91,13 @@ describe('gravityReadingBody', () => {
   it('SG goes as SG; empty clears', () => {
     expect(gravityReadingBody(1.059, { text: '1.059', unit: 'sg' })).toEqual({ value: '1.059000' })
     expect(gravityReadingBody(null)).toBeNull()
+  })
+})
+
+describe('typedNumber', () => {
+  it('as typed, with a 0 before a bare point', () => {
+    expect(typedNumber(' 14.22 ')).toBe('14.22')
+    expect(typedNumber('.5')).toBe('0.5')
+    expect(typedNumber('-.5')).toBe('-0.5')
   })
 })

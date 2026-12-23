@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Box, Button, TextField, Typography } from '@mui/material'
-import { parseGravity, plato, platoEntry, platoText, sgEntry, sgText, type GravityUnit } from '../lib/gravity'
+import { parseGravity, plato, platoEntry, platoText, sgEntry, sgText, typedNumber, type GravityUnit } from '../lib/gravity'
 
 /**
  * D66 §8 (4987): a gravity typed in °P or SG, with the other beside it. The
@@ -14,12 +14,6 @@ import { parseGravity, plato, platoEntry, platoText, sgEntry, sgText, type Gravi
  * the field's unit, so a caller that keeps °P as typed (7098, the turn's
  * readings) can send the °P itself.
  */
-/** "14.22" as typed; ".5" → "0.5" and "-.5" → "-0.5" (a whole number before the point). */
-export function typedNumber(text: string): string {
-  const t = text.trim()
-  return t.replace(/^(-?)\./, '$10.')
-}
-
 export default function GravityField(props: {
   /** The saved SG, or null. */
   value: string | number | null

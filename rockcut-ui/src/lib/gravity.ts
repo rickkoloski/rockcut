@@ -101,3 +101,8 @@ export function gravityReadingBody(sgValue: number | null, typed?: { text: strin
   if (typed?.unit === 'plato') return { value: typed.text, unit: 'plato' }
   return { value: sgToSend(sgValue) }
 }
+
+/** "14.22" as typed; ".5" → "0.5" and "-.5" → "-0.5" (a whole number before the point). D72 Stop 6a gap 12. */
+export function typedNumber(text: string): string {
+  return text.trim().replace(/^(-?)\./, '$10.')
+}
