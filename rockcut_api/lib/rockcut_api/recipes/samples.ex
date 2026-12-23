@@ -436,8 +436,7 @@ defmodule RockcutApi.Recipes.Samples do
             ingredient_id: product.ingredient_id,
             product_id: product.id,
             # Named after the ingredient and form, never an id (stable across rebuilds).
-            lot_number:
-              Enum.join(Enum.reject([lot_ingredient_name(product), product.form], &is_nil/1), " "),
+            lot_number: lot_number(product, pack),
             received_date: today,
             crop_year: if(pack == "box", do: today.year - 1),
             pack_name: pack,
@@ -466,6 +465,27 @@ defmodule RockcutApi.Recipes.Samples do
         lot
     end
   end
+
+  # D72 Stop 6e lead decisions 1 (Matt, 2026-12-23): a hop lot's number shaped like a
+  # real one, short enough for the Brew Log's Lot / AA cell: SMP-<variety>-24<form>
+  # ("SMP-COL-2401"; 01 T90 Pellet, 02 Cryo, 03 Whole leaf, 04 Extract). The tag stays
+  # off (the cleanup finds a lot by its tagged product). Grain lots keep the name.
+  @hop_form_codes %{"T90 Pellet" => "01", "Cryo" => "02", "Whole leaf" => "03", "Extract" => "04"}
+
+  defp lot_number(product, "box") do
+    variety =
+      product
+      |> lot_ingredient_name()
+      |> String.split(" ")
+      |> List.last()
+      |> String.slice(0, 3)
+      |> String.upcase()
+
+    "SMP-#{variety}-24#{Map.fetch!(@hop_form_codes, product.form)}"
+  end
+
+  defp lot_number(product, _pack),
+    do: Enum.join(Enum.reject([lot_ingredient_name(product), product.form], &is_nil/1), " ")
 
   defp dec(n) when is_float(n), do: Decimal.from_float(n)
   defp dec(n) when is_integer(n), do: Decimal.new(n)

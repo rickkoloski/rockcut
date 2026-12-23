@@ -232,7 +232,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
       assert %{
                "alpha_pct" => 13.0,
                "short" => false,
-               "lots" => ["[TEST] Sample Magnum T90 Pellet"]
+               "lots" => ["SMP-MAG-2401"]
              } = magnum["stats"]
 
       [fruit] = by.("sugar")
@@ -993,7 +993,16 @@ defmodule RockcutApiWeb.RecipesApiTest do
 
       # Stop 2 fixes (3): each grain and hop has a stocked lot.
       magnum = Enum.at(log["hops"], 0)["lot"]
-      assert magnum == "[TEST] Sample Magnum T90 Pellet · 13.0%"
+      # D72 Stop 6e lead decisions 1: the samples' hop lots have short numbers shaped like
+      # real ones (SMP-<variety>-24<form>: 01 T90, 02 Cryo, 03 Leaf), so the Lot / AA cell fits.
+      assert magnum == "SMP-MAG-2401 · 13.0%"
+
+      assert Enum.map(log["hops"], & &1["lot"]) == [
+               "SMP-MAG-2401 · 13.0%",
+               "SMP-CIT-2402 · 24.0%",
+               "SMP-MOS-2403 · 12.0%",
+               "SMP-CIT-2401 · 12.0%"
+             ]
 
       assert Enum.map(log["grist"], & &1["lot"]) == [
                "[TEST] Sample Pilsner",

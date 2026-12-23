@@ -379,10 +379,10 @@ defmodule RockcutApi.Seeds.SyntheticTest do
           # Stop 2 fixes (3): every grist and hop line has a stocked lot, not "short".
           log = RockcutApi.Recipes.BrewLog.build(Recipes.get_version(published.id), 1)
 
-          for row <- log.grist ++ log.hops do
-            assert row.lot =~ "[SEED] Sample ", inspect(row)
-            refute row.lot =~ "short", inspect(row)
-          end
+          # D72 Stop 6e lead decisions 1: a hop lot's number is short, shaped like a real one.
+          for row <- log.grist, do: assert(row.lot =~ "[SEED] Sample ", inspect(row))
+          for row <- log.hops, do: assert(row.lot =~ ~r/^SMP-[A-Z]{3}-240[1-4] · /, inspect(row))
+          for row <- log.grist ++ log.hops, do: refute(row.lot =~ "short", inspect(row))
 
           assert Repo.get!(Version, published.id).published_by_id
         end
