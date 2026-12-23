@@ -119,7 +119,7 @@ defmodule RockcutApi.Production.BatchCopy do
   `added_on_brew_day` and `overridden` (the fields the turn sets). Lines
   in section, position, id order; yeast included.
   """
-  def lines_for_turn(%Batch{} = batch, n) do
+  def lines_for_turn(%Batch{} = batch, n, opts \\ []) do
     vid = turn_version(batch, n)
     # Stop 3: a recipe-less turn reads its lines added on brew day (no version).
     sets = load_sets([batch.id], if(vid, do: [vid], else: []), steps: true)
@@ -128,7 +128,7 @@ defmodule RockcutApi.Production.BatchCopy do
     version_lines =
       if vid && not Map.has_key?(entry.copies, vid), do: version_lines(vid), else: []
 
-    turn_lines(entry, vid, n, version_lines)
+    turn_lines(entry, vid, n, version_lines, opts)
   end
 
   @doc """
@@ -137,7 +137,9 @@ defmodule RockcutApi.Production.BatchCopy do
   `version_lines` (maps from `version_lines/1`) when the batch has no set of
   that version.
   """
-  def turn_lines(entry, nil, n, _version_lines) do
+  def turn_lines(entry, vid, n, version_lines, opts \\ [])
+
+  def turn_lines(entry, nil, n, _version_lines, _opts) do
     # L8 (Stop 3): a recipe-less turn has only the lines added on it.
     lines = entry.copies |> Map.get(nil, []) |> of_turn(n)
 
@@ -150,10 +152,15 @@ defmodule RockcutApi.Production.BatchCopy do
     }
   end
 
-  def turn_lines(entry, vid, n, version_lines) do
+  def turn_lines(entry, vid, n, version_lines, opts) do
     case Map.fetch(entry.copies, vid) do
       {:ok, lines} ->
-        overrides = if n, do: Map.get(entry.overrides, n, %{}), else: %{}
+        # D72 Stop 6b gap 14: `overrides: false` reads the turn's lines as the batch's recipe has them,
+        # without the turn's own changes (a Change… "this turn"): the turn's Recipe expected.
+        overrides =
+          if n && Keyword.get(opts, :overrides, true),
+            do: Map.get(entry.overrides, n, %{}),
+            else: %{}
 
         %{
           version_id: vid,
@@ -430,7 +437,7 @@ defmodule RockcutApi.Production.BatchCopy do
   """
   def view(%Batch{} = batch, opts \\ []) do
     turn = opts[:turn]
-    read = lines_for_turn(batch, turn)
+    read = lines_for_turn(batch, turn, Keyword.take(opts, [:overrides]))
 
     case read.version_id && Recipes.get_version(read.version_id) do
       nil ->

@@ -69,13 +69,21 @@ defmodule RockcutApi.Recipes.BrewLog do
     c = Calc.calculate(input)
     exclude = opts[:target_exclude] || MapSet.new()
 
+    # D72 Stop 6b gap 14: `opts[:recipe]`, the version the targets come from
+    # (a turn's lines without its own changes), when it isn't `v`.
+    tinput =
+      case opts[:recipe] do
+        %Version{} = r -> CalcInput.build(r) |> then(opts[:input] || (& &1))
+        _ -> input
+      end
+
     target =
-      if Enum.empty?(exclude),
+      if Enum.empty?(exclude) and tinput == input,
         do: c,
         else:
           Calc.calculate(%{
-            input
-            | lines: Enum.reject(input.lines, &MapSet.member?(exclude, &1.id))
+            tinput
+            | lines: Enum.reject(tinput.lines, &MapSet.member?(exclude, &1.id))
           })
 
     inputs = Map.new(input.lines, &{&1.id, &1})

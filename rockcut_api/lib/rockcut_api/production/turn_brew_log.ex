@@ -61,6 +61,9 @@ defmodule RockcutApi.Production.TurnBrewLog do
             target_exclude: TurnCalc.added_ids(extras),
             # Local QA gap 12: the lots as recorded.
             input: &TurnCalc.with_recorded(&1, turn),
+            # D72 Stop 6b gap 14: the header's figures (OG, IBU calc, SRM, ABV) are the recipe's,
+            # as the turn's Recipe expected row: not moved by a Change… "this turn".
+            recipe: recipe_view(batch, turn, extras),
             # D72 7093: the weight the Pitch form and the turn screen show. Stop 6b gap 16: named
             # by what will be pitched (the planned source's strain) and where from, as the turn says.
             pitch: pitch_target(TurnPitches.planned(batch, turn))
@@ -292,6 +295,16 @@ defmodule RockcutApi.Production.TurnBrewLog do
   defp step_row(keys, label, split, values) do
     row = %{kind: "reading", label: label, target: nil, split: split, keys: keys}
     if values == %{}, do: row, else: Map.put(row, :values, Enum.map(keys, &values[&1]))
+  end
+
+  defp recipe_view(batch, turn, extras) do
+    overridden? =
+      Enum.any?(Map.values(extras[:lines] || %{}), &(Map.get(&1, :overridden, []) != []))
+
+    case overridden? && BatchCopy.view(batch, turn: turn.turn_number, overrides: false) do
+      {%RockcutApi.Recipes.Version{} = v, _} -> v
+      _ -> nil
+    end
   end
 
   defp pitch_target({:weight, _, %{brink: brink} = info} = planned),

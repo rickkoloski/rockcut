@@ -429,6 +429,58 @@ defmodule RockcutApi.Production.D72CarryInsTest do
     end
   end
 
+  # D72 Stop 6b gap 14 (Matt): "Recipe expected" stays at the recipe. A Change… for this turn (or the remaining
+  # turns) is the turn's own change, an override on the batch's copy: it doesn't move Recipe expected or the Brew
+  # Log's header figures. An edit to the batch's own recipe (scope :batch, the batch recipe editor) does.
+  describe "D72 Stop 6b gap 14: Recipe expected stays at the recipe" do
+    defp targets(batch) do
+      b = reload(batch)
+      t = turn(batch, 1)
+      {_read, lines, _} = BrewDay.turn_lines(b, t)
+      TurnCalc.build(b, t, lines, TurnCalc.readings(t.id)).targets
+    end
+
+    defp log_ibu(batch),
+      do: RockcutApi.Production.TurnBrewLog.build(reload(batch), turn(batch, 1)).sheet.header.ibu
+
+    test "a this-turn Change moves the turn, not Recipe expected; a batch recipe edit moves both",
+         ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      before = targets(batch)
+      ibu_log = log_ibu(batch)
+      whirl = Enum.find(lines(batch, 1), &(&1.use == "whirlpool"))
+
+      call(
+        ctx.user,
+        :patch,
+        "/api/production/batches/#{batch.id}/turns/1/lines/#{whirl.batch_line_id}",
+        %{scope: "turn", amount_text: "0.25"}
+      )
+      |> json_response(200)
+
+      turned = targets(batch)
+      assert turned.ibu_projected < before.ibu_projected
+      assert turned.ibu_recipe == before.ibu_recipe
+      assert turned.og == before.og and turned.recipe == before.recipe
+      assert turned.volume_target == before.volume_target
+      assert log_ibu(batch) == ibu_log
+
+      # The batch's own recipe: the bittering hop edited for the batch moves Recipe expected (and the log's calc).
+      bitter = Enum.find(lines(batch, 1), &(&1.use == "boil"))
+
+      {:ok, _} =
+        BatchCopy.change_line(reload(batch), bitter.batch_line_id, %{"amount_text" => "3"},
+          scope: :batch,
+          actor: ctx.user
+        )
+
+      edited = targets(batch)
+      assert edited.ibu_recipe > before.ibu_recipe
+      refute log_ibu(batch) == ibu_log
+    end
+  end
+
   describe "7095: Make a draft copies the used amounts, unscaled" do
     test "380 lb stays 380 and Whirlfloc 15 stays 15 (knockout 7.5 against a 7.0 yield)", ctx do
       d65 = IngredientFixtures.d65_catalog!()

@@ -245,6 +245,28 @@ defmodule RockcutApi.Production.TurnCalc do
   end
 
   @doc """
+  D72 Stop 6b gap 14 (Matt): "Recipe expected" stays at the recipe. A turn's
+  own changes (Change… "this turn": overrides on the batch's copy) don't move
+  it; the batch's own recipe (Edit on the batch recipe changes the copy
+  itself) is the recipe for that batch. The turn's lines without its
+  overrides, the lines added on brew day left out (`added`) and the lots as
+  recorded, as for `c`; `c` itself when nothing on the turn is overridden.
+  """
+  def recipe_calc(batch, turn, extras, added, c) do
+    overridden? =
+      Enum.any?(Map.values((extras || %{})[:lines] || %{}), &(Map.get(&1, :overridden, []) != []))
+
+    case overridden? && BatchCopy.view(batch, turn: turn.turn_number, overrides: false) do
+      {%Version{} = rview, _} ->
+        input = rview |> CalcInput.build() |> with_recorded(turn)
+        Calc.calculate(%{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))})
+
+      _ ->
+        c
+    end
+  end
+
+  @doc """
   Everything the turn screen shows beyond its lines: `rows` (the reading
   rows, `BrewLog.reading_rows/2`), `targets`, `ledger`, `hops` (line id →
   IBU at its lots), `swap`, `sugar`, `bittering_default` and `batch` (the
@@ -254,8 +276,11 @@ defmodule RockcutApi.Production.TurnCalc do
   """
   def build(%Batch{} = batch, %BrewTurn{} = turn, lines, readings, opts \\ []) do
     case BatchCopy.view(batch, turn: turn.turn_number) do
-      {nil, _} -> recipe_less(readings)
-      {view, _extras} -> with_recipe(batch, turn, lines, readings, view, opts)
+      {nil, _} ->
+        recipe_less(readings)
+
+      {view, extras} ->
+        with_recipe(batch, turn, lines, readings, view, Keyword.put(opts, :extras, extras))
     end
   end
 
@@ -284,6 +309,7 @@ defmodule RockcutApi.Production.TurnCalc do
     target_input = %{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))}
     c = Calc.calculate(target_input)
     c_all = Calc.calculate(input)
+    cr = recipe_calc(batch, turn, opts[:extras], added, c)
 
     by_id = Map.new(lines, &{&1.id, &1})
     lots = drawn_lots(lines)
@@ -320,13 +346,14 @@ defmodule RockcutApi.Production.TurnCalc do
     %{
       rows: rows,
       targets: %{
-        og: c.gravity.og,
-        og_sg: c.gravity.og_sg,
+        # D72 Stop 6b gap 14: the Recipe expected row is the batch's recipe (`recipe_calc/5`).
+        og: cr.gravity.og,
+        og_sg: cr.gravity.og_sg,
         expected_og: ledger.og,
         expected_og_sg: Calc.sg(ledger.og),
         og_measured: r[:og] != nil,
         ibu_target: target_ibu,
-        ibu_recipe: c.ibu.default,
+        ibu_recipe: cr.ibu.default,
         ibu_turn: turn_total,
         ibu_projected: projected,
         ibu_batch: batch_avg,
@@ -338,8 +365,8 @@ defmodule RockcutApi.Production.TurnCalc do
         # (the brand's ABV, IBU and SRM; the recipe's ABV and SRM without the
         # lines added on brew day). Passed through from Calc, no new math.
         brand: %{abv: c.targets.abv, ibu: c.targets.ibu, srm: c.targets.srm},
-        recipe: %{abv: c.abv, srm: c.srm},
-        volume_target: c.volumes.wort_to_fermenter + c.volumes.water_to_fermenter,
+        recipe: %{abv: cr.abv, srm: cr.srm},
+        volume_target: cr.volumes.wort_to_fermenter + cr.volumes.water_to_fermenter,
         volume_expected: ledger.fermenter_volume,
         volume_measured: r[:knockout_volume] != nil,
         fg: ledger.fg,
