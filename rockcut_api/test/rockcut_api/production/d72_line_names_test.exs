@@ -174,7 +174,7 @@ defmodule RockcutApi.Production.D72LineNamesTest do
 
     # The Brew Log.
     %{sheet: sheet} = TurnBrewLog.build(reload(batch), t1)
-    assert Enum.map(sheet.hops, & &1.hop) == ["[TEST] Hop A T90 Pellet"]
+    assert Enum.map(sheet.hops, & &1.hop) == ["[TEST] Hop A T90"]
 
     # Need: every Hop A entry, this batch's and the other's, says Hop A.
     need = Need.compute(NeedInput.build(today: Tasks.today()))

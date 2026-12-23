@@ -26,7 +26,8 @@ defmodule RockcutApi.Recipes.BrewLog do
       aids, spices), `[%{item, unit, amount, when}]` (`when`: "Kettle • 15 min",
       "Ferm • day 6", `addition_when/1`).
     * `hops`: `[%{lot, hop, lb, when, calc_ibu}]` (`lot`: the expected lots and
-      alpha, "H-1 · 12.0% AA"; `when`: "60 min", "Whirlpool", "Hop stand", "DH
+      alpha, "H-1 · 12.0%"; `hop`: the name and the short form, "Citra T90",
+      `hop_name/2`; `when`: "60 min", "Whirlpool", "Hop stand", "DH
       day 7"; `calc_ibu` the line's IBU as calculated, none for dry hops);
       `hop_total_lb`, dry hops included (D72 Stop 6e §4).
     * `kettle_fill`: the bbl rows, 3 to ceil(preboil).
@@ -246,7 +247,7 @@ defmodule RockcutApi.Recipes.BrewLog do
       %{
         line_id: l.id,
         lot: hop_lot(input),
-        hop: "#{l.ingredient && l.ingredient.name} #{l.form}",
+        hop: hop_name(l.ingredient && l.ingredient.name, l.form),
         lb: lb(out.lb, l.amount),
         when: hop_when(l),
         calc_ibu: out.ibu && fixed(out.ibu[key], 1)
@@ -287,6 +288,20 @@ defmodule RockcutApi.Recipes.BrewLog do
         )
   end
 
+  @doc """
+  D72 Stop 6e lead decisions 1 (Matt, 2026-12-23): on the Brew Log only, a
+  hop's form short so a long name fits its cell: "T90 Pellet" → "T90" (T90 is
+  always pellet), "Whole leaf" → "Leaf"; "Cryo" (and "Extract") as they are.
+  The form stays "T90 Pellet" everywhere else.
+  """
+  def short_form("T90 Pellet"), do: "T90"
+  def short_form("Whole leaf"), do: "Leaf"
+  def short_form(form), do: form
+
+  @doc "A hop's name on the Brew Log: \"Hallertau Mittelfrüh T90\" (`short_form/1`)."
+  def hop_name(name, form),
+    do: [name, form && short_form(form)] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" ")
+
   defp hop_when(%{section: "hop_dry", day: d}) when not is_nil(d), do: "DH day #{d}"
   defp hop_when(%{section: "hop_dry"}), do: "DH"
   # Stop 4 fix 2: no minutes yet is a blank When; a real 0 prints "0 min".
@@ -300,7 +315,8 @@ defmodule RockcutApi.Recipes.BrewLog do
 
   defp hop_lot(input) do
     lots = lots(input)
-    alpha = input[:alpha_pct] && "#{fixed(input.alpha_pct, 1)}% AA"
+    # D72 Stop 6e lead decisions 1 (Matt): no "AA", the header says "Lot / AA".
+    alpha = input[:alpha_pct] && "#{fixed(input.alpha_pct, 1)}%"
     short = input[:expected] && input.expected.short && "short"
     [lots, alpha, short] |> Enum.reject(&(&1 in [nil, false, ""])) |> Enum.join(" · ")
   end

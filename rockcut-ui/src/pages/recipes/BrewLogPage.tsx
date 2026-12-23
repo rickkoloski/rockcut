@@ -516,7 +516,7 @@ function Sheet({ log }: { log: BrewLog }) {
         ...log.hops.map((hop, i) => (
           <tr key={i} data-testid={`brew-log-hop-${i}`}>
             <C testId={`brew-log-hop-${i}-lot`}>{lotText(hop.lot, hop.recorded)}</C>
-            <C>{hop.hop}</C>
+            <C testId={`brew-log-hop-${i}-hop`}>{hop.hop}</C>
             <C className="num" testId={`brew-log-hop-${i}-lb`}>
               <Used used={!!hop.recorded}>{usedText(hop.lb, hop.recorded)}</Used>
             </C>

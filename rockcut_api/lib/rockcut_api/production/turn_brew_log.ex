@@ -158,7 +158,7 @@ defmodule RockcutApi.Production.TurnBrewLog do
             do: %{
               line_id: l.id,
               lot: nil,
-              hop: BrewDay.line_name(l),
+              hop: hop_name(l),
               lb: lb.(l),
               when: use_word(l)
             }
@@ -186,6 +186,12 @@ defmodule RockcutApi.Production.TurnBrewLog do
     }
   end
 
+  # D72 Stop 6e lead decisions 1: the short form on the sheet ("Citra T90").
+  defp hop_name(%{ingredient_name: name, form: form}) when is_binary(name),
+    do: BrewLog.hop_name(name, form)
+
+  defp hop_name(l), do: BrewDay.line_name(l)
+
   defp use_word(%{section: "hop_dry"}), do: "DH"
 
   defp use_word(%{use: "boil", minutes: %Decimal{} = m}),
@@ -203,8 +209,9 @@ defmodule RockcutApi.Production.TurnBrewLog do
         used = used(check, line)
         alpha = if hops, do: get_in(hops, [id, :alpha])
 
+        # D72 Stop 6e lead decisions 1: no "AA" (the header says it).
         lot_text =
-          [lot_numbers(check), alpha && "#{fixed(alpha, 1)}% AA"]
+          [lot_numbers(check), alpha && "#{fixed(alpha, 1)}%"]
           |> Enum.reject(&(&1 in [nil, ""]))
           |> Enum.join(" · ")
 

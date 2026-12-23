@@ -425,7 +425,7 @@ defmodule RockcutApi.Production.D66BatchPageTest do
       [grain] = s["grist"]
       assert grain["recorded"]["lot"] == "G-1" and grain["recorded"]["lb"] == "315.0"
       [hop] = s["hops"]
-      assert hop["recorded"]["lot"] == "H-12 · 12.0% AA" and hop["recorded"]["lb"] == "2.0"
+      assert hop["recorded"]["lot"] == "H-12 · 12.0%" and hop["recorded"]["lb"] == "2.0"
       assert String.to_float(hop["recorded"]["ibu"]) > 0
 
       step = fn label -> Enum.find(s["steps"], &(&1["label"] == label)) end

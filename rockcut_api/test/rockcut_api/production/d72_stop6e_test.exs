@@ -10,7 +10,9 @@ defmodule RockcutApi.Production.D72Stop6eTest do
     * §3: `brands.target_eog` (0–40 °P), in `Calc`'s targets, flagged ± 1.0;
     * §4: each hop's Calc and Act IBU, the Totals row;
     * §5 and gap 33: salts and additions as checked; additions' When;
-    * §6: the first rest's pH on the turn screen and the sheet.
+    * §6: the first rest's pH on the turn screen and the sheet;
+    * lead decisions 1: the hop form short on the Brew Log (T90, Cryo,
+      Leaf), no "AA" in the Lot / AA text.
 
   Made-up `[TEST]` recipes and stock only.
   """
@@ -359,6 +361,36 @@ defmodule RockcutApi.Production.D72Stop6eTest do
 
       row = Enum.find(sheet(batch, 1).steps, &(&1[:keys] == ["rest_1_temp", "rest_1_ph"]))
       assert row.values == ["122 °F", "5.35"]
+    end
+  end
+
+  describe "lead decisions 1: the Brew Log's hop form short, no AA in the lot" do
+    test "T90 Pellet → T90, Whole leaf → Leaf, Cryo and Extract as they are" do
+      alias RockcutApi.Recipes.BrewLog
+      assert BrewLog.short_form("T90 Pellet") == "T90"
+      assert BrewLog.short_form("Whole leaf") == "Leaf"
+      assert BrewLog.short_form("Cryo") == "Cryo"
+      assert BrewLog.short_form("Extract") == "Extract"
+      assert BrewLog.hop_name("Hallertau Mittelfrüh", "T90 Pellet") == "Hallertau Mittelfrüh T90"
+      assert BrewLog.hop_name("Mosaic", nil) == "Mosaic"
+    end
+
+    test "the hop row reads \"Citra T90\", the lot \"H-12 · 12.0%\", open and checked; the turn screen keeps the form",
+         ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      s = sheet(batch, 1)
+      assert Enum.map(s.hops, & &1.hop) == ["Citra T90", "Citra T90"]
+
+      assert Enum.map(s.hops, & &1.lot) == ["H-12 · 12.0%", "H-12 · 12.0%"]
+
+      check!(batch, line(batch, "hop_brew_day", 60), "1.1", ctx.h2, ctx.user)
+      [bitter, _] = sheet(batch, 1).hops
+      assert bitter.recorded.lot == "H-15 · 15.0%"
+      refute Enum.any?(sheet(batch, 1).steps, &(&1.label =~ "Pellet"))
+
+      # Everywhere else the form stays "T90 Pellet".
+      assert BrewDay.line_name(line(batch, "hop_brew_day", 60)) =~ "T90 Pellet"
     end
   end
 end

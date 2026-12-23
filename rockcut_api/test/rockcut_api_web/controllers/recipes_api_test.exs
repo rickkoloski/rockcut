@@ -971,7 +971,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
       assert rest_1["split"] and rest_1["target"] == "122 °F"
 
       assert [
-               %{"hop" => "[TEST] Sample Magnum T90 Pellet", "when" => "60 min", "lb" => "1.0"}
+               %{"hop" => "[TEST] Sample Magnum T90", "when" => "60 min", "lb" => "1.0"}
                | _
              ] =
                log["hops"]
@@ -993,7 +993,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
 
       # Stop 2 fixes (3): each grain and hop has a stocked lot.
       magnum = Enum.at(log["hops"], 0)["lot"]
-      assert magnum == "[TEST] Sample Magnum T90 Pellet · 13.0% AA"
+      assert magnum == "[TEST] Sample Magnum T90 Pellet · 13.0%"
 
       assert Enum.map(log["grist"], & &1["lot"]) == [
                "[TEST] Sample Pilsner",
