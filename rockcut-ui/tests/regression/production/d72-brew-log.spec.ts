@@ -8,7 +8,8 @@ import { cleanupIngredients, makeD65Ingredient, makeD65Lot, makeD65Product, make
 // D72 Stop 6e (Matt, 2026-12-23; QA recheck 4 gap 33): a batch turn's Brew Log as checked.
 //   * §1–2 the header: "Calc OG & Effective OG (°P)" on the brand's Effective OG target, no °P after the
 //     numbers; "Calc Color (SRM)" without "calc" in the value;
-//   * §4 the hops: IBU over Calc and Act, a Totals row (lb, the header's calc and actual);
+//   * §4 the hops: IBU over Calc and Act, a Totals row (lb, the header's calc and actual); the form
+//     short ("T90") and no "AA" in the lot (lead decisions 1);
 //   * §5 a ✓ at the left of each amount that went in (grist, salts, additions, hops), the salt as checked
 //     (gap 33), the sugar "22.0 (plan 20.0)", When "Kettle • 15 min";
 //   * §6 no addition rows in the steps, one Temp / pH row per rest, gravity first in the kettle fill;
@@ -156,6 +157,10 @@ test.describe('brewer1', () => {
 
     // §4: Calc is the plan (1.0 lb), Act what went in (1.1 lb); Totals match the header.
     await expect(page.getByTestId('brew-log-hop-0-lb')).toHaveText('✓1.1 (plan 1.0)')
+    // Lead decisions 1 (Matt): the form short on the Brew Log ("T90"), no "AA" in the lot; the turn
+    // screen keeps "T90 Pellet".
+    await expect(page.getByTestId('brew-log-hop-0-hop')).toHaveText(/ T90$/)
+    await expect(page.getByTestId('brew-log-hop-0-lot')).toHaveText(`${s.hopLot.lot_number} · 12.0%`)
     const calc = Number(await page.getByTestId('brew-log-hop-0-calc').textContent())
     const act = Number(await page.getByTestId('brew-log-hop-0-ibu').textContent())
     expect(act / calc).toBeGreaterThan(1.05)

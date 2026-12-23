@@ -26,6 +26,16 @@ async function printsOnePage(page: Page) {
       .map((c) => c.textContent),
   }))
   expect(over).toEqual({ tall: false, cells: [] })
+  // D72 Stop 6e lead decisions 1 (Matt): the Hop cell has the short form ("T90", "Cryo", "Leaf"), the
+  // Lot / AA cell no "AA". The smallest font a hop or lot cell needed, as an annotation for the Runs.
+  const hops = await sheet.getByTestId(/^brew-log-hop-\d+$/).evaluateAll((rows) =>
+    rows.map((r) => {
+      const [lot, hop] = [r.children[0] as HTMLElement, r.children[1] as HTMLElement]
+      return { lot: lot.textContent ?? '', hop: hop.textContent ?? '', px: Math.min(parseFloat(getComputedStyle(lot).fontSize), parseFloat(getComputedStyle(hop).fontSize)) }
+    }),
+  )
+  expect(hops.filter((h) => / (T90 Pellet|Whole leaf)$/.test(h.hop) || /% AA\b/.test(h.lot))).toEqual([])
+  if (hops.length) test.info().annotations.push({ type: 'hop-font-min', description: `${Math.min(...hops.map((h) => h.px))} px` })
   await page.emulateMedia({ media: 'print' })
   // Only the sheet prints: no nav, top bar, or pickers.
   await expect(page.getByTestId('brew-log-controls')).toBeHidden()
