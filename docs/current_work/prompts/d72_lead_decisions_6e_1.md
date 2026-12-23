@@ -15,3 +15,10 @@ Matt's decisions:
 
 Still open with Matt (don't change yet): the brand field label ("Target Effective OG (°P)" kept for now), the turn
 screen's kettle fill order, the sugar top-up effect on Calc OG, and Water (ppm) following the salts checked.
+
+## Settled later the same day (Matt)
+
+- Brand field label stays **"Target Effective OG (°P)"**.
+- The turn screen's kettle fill order stays as it is (pH first); only the Brew Log is gravity first.
+- Calc OG rising after an accepted sugar top-up is fine (it follows the calc rule).
+- Water (ppm) wasn't answered; it stays on the plan for now.
