@@ -1,7 +1,13 @@
-# Session handoff, 2026-12-23 (written ~00:40)
+# Session handoff, 2026-12-23 (written ~08:00 by the lead; builder draft ~00:40)
 
-Replaces `SESSION_HANDOFF_2026-12-22.md`. **D72 Stop 6b (local QA fixes, round 2) is done** and green. Next is
-the lead's call: **a second QA recheck** of the Stop 6b gaps, or the full local run, then DEV.
+Replaces `SESSION_HANDOFF_2026-12-22.md`. **D72 Stop 6b is done, the full local run is green apart from the Gantt
+rollover, and QA recheck 2 FAILED with new gaps 20–25** (3 must-fix). Next: **Stop 6c** (fix round 3), waiting
+on Matt's answer about gap 20 (see "Waiting on Matt").
+
+## Waiting on Matt
+The lead recommended Stop 6c for gaps 21, 22, 23, 24 and 25, then a short recheck 3 on just those. It also
+recommended fixing gap 20 in the same round, with the backlog as the alternative. Matt hadn't answered when this
+was written. Ask: **"Brief the builder on 21–25, and include gap 20 or backlog it?"**
 
 ## D72 (brew turn screen redesign): where it stands
 - **Spec** `specs/d72_turn_screen_redesign_spec.md`. **Plan** `planning/d72_turn_screen_redesign_plan.md`.
@@ -14,9 +20,29 @@ the lead's call: **a second QA recheck** of the Stop 6b gaps, or the full local 
      fixed all 13 (`1a9e2e61`…`551068c4`).
   3. QA recheck 1 (`stepwise_results/d72_local_qa_recheck1_report.md`) found gap 9 still failing at times, gap 12
      only half done (SG), and new gaps 14–19.
-  4. **Stop 6b** (`prompts/d72_builder_brief_qa_fix_2.md`; Matt: fix everything left) fixed gaps 9, 12 and 14–19.
-  These prompt and report files are **untracked**: commit them with the next docs commit or leave them, as the lead
-  decides.
+  4. **Stop 6b** (`prompts/d72_builder_brief_qa_fix_2.md`; Matt: fix everything left, and "Recipe expected
+     stays at the recipe") fixed gaps 9, 12 and 14–19.
+  5. **Lead's full local run** on `19f3790d`, 00:33–01:27, `e2e-results/20261223-003301/`:
+     **1,332 passed, 2 failed, 0 flaky** (3 skipped). The 2 failures were Gantt P49–P51 and P46: the
+     after-midnight rollover (seeded 21:50, run after 00:00), already in task 5911. Both passed after a reseed
+     at ~01:28. **Not yet in the COMPLETE doc's Runs table**: the builder should add both rows in Stop 6c.
+  6. **QA recheck 2** (`~/src/rockcut-d72-qa/BRIEF3.md`, T1–T10, 01:29–02:56;
+     report `stepwise_results/d72_local_qa_recheck2_report.md`): **FAIL**. Gaps 9, 12 and 14–19 are all
+     fixed, and the regression sweep is clean, but it found gaps 20–25 (below).
+  The lead committed those prompt and report files with this handoff.
+
+## QA recheck 2: new gaps (full detail in the report)
+| Gap | Size | What |
+|---|---|---|
+| 20 | minor | The brewhouse tablet's app bar: Open navigation 40×40 (portrait) and SIGN OUT 73×31 (both sizes). It's the global bar, outside the turn screen. |
+| 21 | must-fix | A Change to 1,000 or more is logged as "390 → 1 lb" in the Turn log, History and batch Log. The payload has `after.amount "1,250"`, so the gap 17 grouping comma cuts the logged text. The plan itself saves as 1250. |
+| 22 | must-fix | After Change amount on an open turn, the check field keeps the old amount through live refreshes until a reload, so Check draws the old amount from stock (1.5 instead of 1.7, 20 instead of 25, 390 instead of 1,250). |
+| 23 | minor | Brew Log "Total grist 1,250.0" sums the plan while the Malt row reads "390.0 (plan 1,250.0)". |
+| 24 | should-fix | Bittering Yes after a near-even split (HA1 0.49 + HA2 0.51): 2.05 lb is sized for the blend, but the draft carries HA2 (15%), so it reads 42.6 against 40 ± 2 and suggests 1.87 lb straight away (drafts 9068, 9069). A 0.3/0.7 split lands within (41.9). |
+| 25 | must-fix | Finished-turn Edit → Correct amount, lot, or time added… on a split-lot check, changing only the amount: the Lot field is blank, the PATCH sends only `amount`, and the whole amount moves onto the first lot (0.3 HA1 + 0.7 HA2 → 1.1 HA1). Checks 1318, 1319. |
+
+QA cleanup: 30 checks un-checked, the pitch removed, batches H and I deleted, YB1 dumped, and temp users 8199 and
+8200 deactivated. Diff against the baseline is clean.
 
 ## Stop 6b: what changed (commits)
 | Gap | Commit | In short |
@@ -50,7 +76,7 @@ the lead's call: **a second QA recheck** of the Stop 6b gaps, or the full local 
 - Playwright, run twice from 00:00 to 00:32: every `d66-*` / `d72-*` spec and `d47-qa-fixes` (`production`, 4
   workers) **108 + 108 passed**; `recipes` **79 + 79 passed**. No retries, no flakes.
 - Gap 9 tests at `--repeat-each=10`: **40 / 40**.
-- **Not run:** the full local suite (the lead's).
+- **Lead's full local run:** see Stop 6, item 5 (1,332 / 2 Gantt rollover / 0 flaky).
 
 ## Migrations
 - **New:** `20261222230001` (`brew_turn_readings.typed_unit`, nullable). **Run on the local dev DB by the lead.**
@@ -68,9 +94,15 @@ the lead's call: **a second QA recheck** of the Stop 6b gaps, or the full local 
   is deactivated. Never print trace step params.
 
 ## Next steps, in order
-1. **Lead:** QA recheck 2 of gaps 9, 12 and 14–19, especially gap 9 on two real devices, plus the full local run.
-2. **Matt on the Android tablet:** sound, vibration and the wake lock (unchanged from Stop 6's list).
-3. **DEV, with Matt's OK for each outward step** (as in the 2026-12-22 handoff):
+1. **Stop 6c** once Matt answers: write `prompts/d72_builder_brief_qa_fix_3.md` for gaps 21–25 (+20 if Matt
+   says so), and have the builder add the Stop 6b full run and Gantt rerun to the Runs table. **`/clear` the
+   builder first** (its context is near full). The builder may run short Playwright runs only if they end before
+   midnight; no full run starts 23:00–00:00.
+2. **QA recheck 3** of just the Stop 6c gaps (`BRIEF4.md` in `~/src/rockcut-d72-qa/`, new gaps from 26). Rotate
+   `results/progress.log` to `progress_pass3.log`, reseed, re-mint auth into `auth/`, restart qawatch, and `/clear`
+   the QA agent. Then a full local run if Stop 6c touched shared code.
+3. **Matt on the Android tablet:** sound, vibration and the wake lock (unchanged from Stop 6's list).
+4. **DEV, with Matt's OK for each outward step** (as in the 2026-12-22 handoff):
    1. claim DEV in conv 80;
    2. deploy with the SHA build args;
    3. scale up;
@@ -79,7 +111,13 @@ the lead's call: **a second QA recheck** of the Stop 6b gaps, or the full local 
    6. `pnpm e2e --workers=2`;
    7. DEV QA;
    8. scale down and release the claim.
-4. The PR to `develop`, then **D69 fermentation**. D66, D67, D68, D72 and D69 go to prod together.
+5. The PR to `develop`, then **D69 fermentation**. D66, D67, D68, D72 and D69 go to prod together.
+
+## Herdr state
+- Tab "D72 QA recheck 2": agent `d72-qa` (pane `w1:pA1`, done) + qawatch (`w1:pA2`).
+- Tab "D72 S6b full run" (`w1:pA3`) + pwwatch (`w1:pA4`); old run tabs "D72 S0 full run" and "D72 S0 rerun 3"
+  are still open. Close old tabs only with Matt's OK.
+- The builder (`w1:p9R`) is idle after writing the first draft of this handoff.
 
 ## Carried notes (unchanged)
 - **Overlapping turns:** Matt said no change and not backlogged. Don't raise it.
