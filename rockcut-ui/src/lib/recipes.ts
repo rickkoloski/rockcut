@@ -199,7 +199,7 @@ export interface Calc {
     suggested_lb: number | null
     status: 'within' | 'suggest' | 'still_over' | 'no_target' | 'no_alpha'
   } | null
-  targets: { ibu: number | null; abv: number | null; srm: number | null; off: ('ibu' | 'abv' | 'srm')[] }
+  targets: { ibu: number | null; abv: number | null; srm: number | null; eog?: number | null; off: ('ibu' | 'abv' | 'srm' | 'eog')[] }
   lines: CalcLine[]
 }
 
@@ -215,6 +215,7 @@ export interface Version {
       target_ibu: string | null
       target_abv: string | null
       target_srm: string | null
+      target_eog?: string | null
       attenuation_low_pct: string | null
       attenuation_typical_pct: string | null
       attenuation_high_pct: string | null
@@ -660,6 +661,8 @@ export interface BrewLog {
     efficiency: string | null
     og: string | null
     eog: string | null
+    /** D72 Stop 6e §3: the brand's Effective OG target, °P. */
+    eog_target?: string | null
     ibu: string | null
     ibu_target: string | null
     ibu_equation: string
@@ -672,14 +675,18 @@ export interface BrewLog {
     brewer?: string | null
     ibu_actual?: string | null
   }
-  salts: { name: string; mash: string | null; lauter: string | null; kettle: string | null }[]
+  /** `recorded`: a batch turn's amounts checked, by step (D72 Stop 6e gap 33). */
+  salts: { salt_id?: number; name: string; mash: string | null; lauter: string | null; kettle: string | null; recorded?: Partial<Record<'mash' | 'lauter' | 'kettle', string | null>> }[]
   water: { ion: string; ppm: string | null }[]
   grist: { line_id?: number; malt: string | null; lot: string | null; lb: string | null; extract: string | null; recorded?: BrewLogRecorded | null }[]
   total_grist: string | null
   additions: { line_id?: number; item: string | null; unit: string | null; amount: string | null; when: string; recorded?: BrewLogRecorded | null }[]
-  hops: { line_id?: number; lot: string | null; hop: string; lb: string | null; when: string; recorded?: BrewLogRecorded | null }[]
+  /** `calc_ibu`: the line's IBU as planned (D72 Stop 6e §4); `recorded.ibu` its actual. */
+  hops: { line_id?: number; lot: string | null; hop: string; lb: string | null; when: string; calc_ibu?: string | null; recorded?: BrewLogRecorded | null }[]
+  /** D72 Stop 6e §4: the hops' total weight (used where checked, else the plan). */
+  hop_total_lb?: string | null
   kettle_fill: number[]
-  /** A batch turn's kettle fill readings by bbl: grant pH, grant gravity, kettle pH, kettle gravity. */
+  /** A batch turn's kettle fill readings by bbl: grant gravity, grant pH, kettle gravity, kettle pH (D72 Stop 6e). */
   kettle_fill_values?: Record<string, (string | null)[]>
   steps: { kind: 'time' | 'reading'; label: string; target: string | null; split: boolean; keys?: string[] | null; values?: (string | null)[] }[]
   /** A batch turn's own notes. */

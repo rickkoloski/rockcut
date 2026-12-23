@@ -122,7 +122,7 @@ describe('the filled Brew Log (6712)', () => {
   it("notes add the turn's own; kettle fill rows read by bbl", () => {
     expect(notesText(sheet())).toBe('Whirlfloc at 10')
     expect(notesText(sheet({ turn_notes: 'Stuck sparge' }))).toBe('Whirlfloc at 10\n\nTurn 1: Stuck sparge')
-    expect(fillValues(sheet({ kettle_fill_values: { '3': [null, null, null, '10.0'] } }), 3)).toEqual(['', '', '', '10.0'])
+    expect(fillValues(sheet({ kettle_fill_values: { '3': [null, null, '10.0', null] } }), 3)).toEqual(['', '', '10.0', ''])
     expect(fillValues(sheet(), 4)).toEqual(['', '', '', ''])
   })
 })

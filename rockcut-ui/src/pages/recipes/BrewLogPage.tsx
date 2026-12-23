@@ -8,7 +8,7 @@ import PageHeader from '../../components/PageHeader'
 import ItemNotFound from '../../components/ItemNotFound'
 import { httpStatus, retryUnless404 } from '../../lib/notFound'
 import { basedOnText, getBrewLog, refBasedOn, type BrewLog } from '../../lib/recipes'
-import { fillValues, hopTotal, ibuText, lotText, notesText, stepValues, usedText, yieldText } from '../../lib/brewLogFill'
+import { fillValues, hopTotal, ibuText, lotText, notesText, ogText, saltText, srmText, stepValues, usedText, yieldText } from '../../lib/brewLogFill'
 import { ROW_MIN, domSheet, fitAt, fitSheet, paginate, type FitResult, type Piece } from '../../lib/brewLogFit'
 
 // D68 §7, §2.34–2.37 (Stop 4): the Brew Log, one US Letter page per turn,
@@ -68,6 +68,10 @@ const css = `
 .brewlog-sheet.measure { height: auto; overflow: visible; }
 .brewlog-sheet.measure .notes { flex: none; }
 .brewlog-sheet.measure .notes > div { flex: none; height: ${NOTES_MIN}px; }
+.brewlog-sheet tr.h2 th { height: calc(var(--rh) / 2); line-height: 1; }
+.brewlog-sheet th.ibu-group, .brewlog-sheet th.ibu-sub { font-size: 9px; text-align: center; padding: 0; }
+.brewlog-sheet td.ibu { padding: 0 3px; }
+.brewlog-sheet .ck { float: left; margin-right: 4px; }
 @media print {
   html, body { background: #fff !important; }
   body > *:not(#root) { display: none !important; }
@@ -183,6 +187,20 @@ export default function BrewLogPage() {
   )
 }
 
+/** D72 Stop 6e §5: an amount that went in (checked) gets a ✓ at the left edge of its box. */
+function Used({ used, children }: { used: boolean; children: ReactNode }) {
+  return (
+    <>
+      {used && (
+        <span className="ck" data-testid="brew-log-check">
+          ✓
+        </span>
+      )}
+      {children}
+    </>
+  )
+}
+
 /** A cell whose text shrinks to fit (never wraps). */
 function C({ children, className, testId, th }: { children?: ReactNode; className?: string; testId?: string; th?: boolean }) {
   const Tag = th ? 'th' : 'td'
@@ -193,7 +211,7 @@ function C({ children, className, testId, th }: { children?: ReactNode; classNam
   )
 }
 
-function Table({ head, children, className, testId, widths }: { head?: string[]; children: ReactNode; className?: string; testId?: string; widths?: string[] }) {
+function Table({ head, headRows, children, className, testId, widths }: { head?: string[]; headRows?: ReactNode; children: ReactNode; className?: string; testId?: string; widths?: string[] }) {
   return (
     <table className={className} data-testid={testId}>
       {widths && (
@@ -213,6 +231,7 @@ function Table({ head, children, className, testId, widths }: { head?: string[];
             ))}
           </tr>
         )}
+        {headRows}
         {children}
       </tbody>
     </table>
@@ -222,7 +241,7 @@ function Table({ head, children, className, testId, widths }: { head?: string[];
 /** A column's block: a table whose rows can go on separate pages, or something kept whole. */
 type Block =
   | { key: string; whole: ReactNode; className?: string }
-  | { key: string; title?: string; head?: string[]; widths?: string[]; className?: string; testId: string; rows: ReactElement[] }
+  | { key: string; title?: string; head?: string[]; headRows?: ReactNode; widths?: string[]; className?: string; testId: string; rows: ReactElement[] }
 
 /** Gap 23: each piece's page; `null` while everything is on one. */
 type Placement = { log: BrewLog; epoch: number; pages: number; page: Record<string, number> } | null
@@ -272,7 +291,7 @@ function Column({ blocks, on }: { blocks: Block[]; on: (key: string) => boolean 
         return (
           <div key={b.key} data-block="">
             {b.title && <h3>{continued ? `${b.title} (continued)` : b.title}</h3>}
-            <Table head={b.head} widths={b.widths} className={b.className} testId={b.testId}>
+            <Table head={b.head} headRows={b.headRows} widths={b.widths} className={b.className} testId={b.testId}>
               {rows.map(({ row, i, key }) => cloneElement(row, { 'data-piece': key, 'data-first': i === 0 ? '' : undefined } as object))}
             </Table>
           </div>
@@ -362,9 +381,10 @@ function Sheet({ log }: { log: BrewLog }) {
             <C>Batch yield &amp; Efficiency</C>
             <C testId="brew-log-yield">{yieldText(h)}</C>
           </tr>
+          {/* D72 Stop 6e §1–2 (Matt): the turn as planned, on the brand's Effective OG target. */}
           <tr>
-            <C>Target OG &amp; Effective OG</C>
-            <C testId="brew-log-og">{`${h.og ?? ''}  •  ${h.eog ?? ''}`}</C>
+            <C>Calc OG &amp; Effective OG (°P)</C>
+            <C testId="brew-log-og">{ogText(h)}</C>
           </tr>
           <tr>
             <C>
@@ -373,8 +393,8 @@ function Sheet({ log }: { log: BrewLog }) {
             <C testId="brew-log-ibu">{ibuText(h)}</C>
           </tr>
           <tr>
-            <C>Color (SRM)</C>
-            <C testId="brew-log-srm">{h.srm == null ? '' : h.srm_target ? `${h.srm} calc on ${h.srm_target} brand target` : `${h.srm} calc, no brand target`}</C>
+            <C>Calc Color (SRM)</C>
+            <C testId="brew-log-srm">{srmText(h)}</C>
           </tr>
         </Table>
       ),
@@ -388,11 +408,14 @@ function Sheet({ log }: { log: BrewLog }) {
             <h3>Salts (oz)</h3>
             <Table head={['Salt', 'Mash', 'Lauter', 'Kettle']} widths={['37%', '21%', '21%', '21%']} testId="brew-log-salts">
               {log.salts.map((s, i) => (
-                <tr key={i}>
+                <tr key={i} data-testid={`brew-log-salt-${i}`}>
                   <C>{s.name}</C>
-                  <C className="num">{s.mash}</C>
-                  <C className="num">{s.lauter}</C>
-                  <C className="num">{s.kettle}</C>
+                  {(['mash', 'lauter', 'kettle'] as const).map((part) => (
+                    <C key={part} className="num" testId={`brew-log-salt-${i}-${part}`}>
+                      {/* D72 Stop 6e gap 33: what was checked, with its ✓. */}
+                      <Used used={s.recorded?.[part] != null}>{saltText(s[part], s.recorded?.[part])}</Used>
+                    </C>
+                  ))}
                 </tr>
               ))}
             </Table>
@@ -423,7 +446,7 @@ function Sheet({ log }: { log: BrewLog }) {
             <C>{g.malt}</C>
             <C testId={`brew-log-grist-${i}-lot`}>{lotText(g.lot, g.recorded)}</C>
             <C className="num" testId={`brew-log-grist-${i}-lb`}>
-              {usedText(g.lb, g.recorded)}
+              <Used used={!!g.recorded}>{usedText(g.lb, g.recorded)}</Used>
             </C>
             <C className="num">{g.extract}</C>
           </tr>
@@ -444,69 +467,86 @@ function Sheet({ log }: { log: BrewLog }) {
       key: 'additions',
       title: 'Kettle / fermenter additions',
       head: ['Item', 'Unit', 'Amount', 'When'],
-      widths: ['46%', '14%', '18%', '22%'],
+      widths: ['36%', '14%', '28%', '22%'],
       testId: 'brew-log-additions',
       rows: log.additions.map((a, i) => (
-        <tr key={i}>
+        <tr key={i} data-testid={`brew-log-addition-${i}`}>
           <C>{a.item}</C>
           <C>{a.unit}</C>
           <C className="num" testId={`brew-log-addition-${i}-amount`}>
-            {usedText(a.amount, a.recorded, 'amount')}
+            <Used used={!!a.recorded}>{usedText(a.amount, a.recorded, 'amount')}</Used>
           </C>
-          <C>{a.when}</C>
+          <C testId={`brew-log-addition-${i}-when`}>{a.when}</C>
         </tr>
       )),
     },
-    // D66 Stop 5: a recorded turn adds each hop line's actual IBU and the total.
-    log.recorded
-      ? {
-          key: 'hops',
-          title: 'Hops',
-          head: ['Lot / AA', 'Hop', 'Lb', 'When', 'IBU'],
-          widths: ['32%', '30%', '13%', '15%', '10%'],
-          testId: 'brew-log-hops',
-          rows: [
-            ...log.hops.map((hop, i) => (
-              <tr key={i} data-testid={`brew-log-hop-${i}`}>
-                <C testId={`brew-log-hop-${i}-lot`}>{lotText(hop.lot, hop.recorded)}</C>
-                <C>{hop.hop}</C>
-                <C className="num" testId={`brew-log-hop-${i}-lb`}>
-                  {usedText(hop.lb, hop.recorded)}
-                </C>
-                <C>{hop.when}</C>
-                <C className="num" testId={`brew-log-hop-${i}-ibu`}>
-                  {hop.recorded?.ibu ?? ''}
-                </C>
-              </tr>
-            )),
-            <tr key="total">
-              <C>
-                <b>Total IBU</b>
-              </C>
-              <C />
-              <C />
-              <C />
-              <C className="num" testId="brew-log-hop-total">
-                <b>{hopTotal(log) ?? ''}</b>
-              </C>
-            </tr>,
-          ],
-        }
-      : {
-          key: 'hops',
-          title: 'Hops',
-          head: ['Lot / AA', 'Hop', 'Lb', 'When'],
-          widths: ['38%', '36%', '10%', '16%'],
-          testId: 'brew-log-hops',
-          rows: log.hops.map((hop, i) => (
-            <tr key={i}>
-              <C>{hop.lot}</C>
-              <C>{hop.hop}</C>
-              <C className="num">{hop.lb}</C>
-              <C>{hop.when}</C>
-            </tr>
-          )),
-        },
+    // D72 Stop 6e §4 (Matt): IBU in two columns, Calc (as planned) and Act (once checked), under one
+    // two-row header the height of one row; a Totals row (lb, the header's calc and actual).
+    {
+      key: 'hops',
+      title: 'Hops',
+      headRows: (
+        <>
+          <tr className="h2">
+            <th data-fit-cell="" rowSpan={2}>
+              Lot / AA
+            </th>
+            <th data-fit-cell="" rowSpan={2}>
+              Hop
+            </th>
+            <th data-fit-cell="" rowSpan={2} className="num">
+              Lb
+            </th>
+            <th data-fit-cell="" rowSpan={2}>
+              When
+            </th>
+            <th colSpan={2} className="ibu-group" data-testid="brew-log-hops-ibu-head">
+              IBU
+            </th>
+          </tr>
+          <tr className="h2">
+            <th className="ibu-sub">Calc</th>
+            <th className="ibu-sub">Act</th>
+          </tr>
+        </>
+      ),
+      widths: ['26%', '23%', '20%', '15%', '8%', '8%'],
+      testId: 'brew-log-hops',
+      rows: [
+        ...log.hops.map((hop, i) => (
+          <tr key={i} data-testid={`brew-log-hop-${i}`}>
+            <C testId={`brew-log-hop-${i}-lot`}>{lotText(hop.lot, hop.recorded)}</C>
+            <C>{hop.hop}</C>
+            <C className="num" testId={`brew-log-hop-${i}-lb`}>
+              <Used used={!!hop.recorded}>{usedText(hop.lb, hop.recorded)}</Used>
+            </C>
+            <C>{hop.when}</C>
+            <C className="num ibu" testId={`brew-log-hop-${i}-calc`}>
+              {hop.calc_ibu ?? ''}
+            </C>
+            <C className="num ibu" testId={`brew-log-hop-${i}-ibu`}>
+              {hop.recorded?.ibu ?? ''}
+            </C>
+          </tr>
+        )),
+        <tr key="total">
+          <C>
+            <b>Totals</b>
+          </C>
+          <C />
+          <C className="num" testId="brew-log-hop-total-lb">
+            <b>{log.hop_total_lb ?? ''}</b>
+          </C>
+          <C />
+          <C className="num ibu" testId="brew-log-hop-total-calc">
+            <b>{log.hops.length > 0 ? (h.ibu ?? '') : ''}</b>
+          </C>
+          <C className="num ibu" testId="brew-log-hop-total">
+            <b>{hopTotal(log) ?? ''}</b>
+          </C>
+        </tr>,
+      ],
+    },
     {
       key: 'notes',
       className: 'notes',
@@ -524,7 +564,8 @@ function Sheet({ log }: { log: BrewLog }) {
   const right: Block[] = [
     {
       key: 'fill',
-      head: ['bbl', 'G-pH', 'G-grav', 'K-pH', 'K-grav'],
+      // D72 Stop 6e §6: gravity first, pH second, as every "gravity / pH" row.
+      head: ['bbl', 'G-grav', 'G-pH', 'K-grav', 'K-pH'],
       className: 'bbl',
       widths: ['12%', '22%', '22%', '22%', '22%'],
       testId: 'brew-log-kettle-fill',

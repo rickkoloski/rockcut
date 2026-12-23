@@ -11,6 +11,8 @@ export interface Brand {
   target_abv: number | null
   target_ibu: number | null
   target_srm: number | null
+  /** D72 Stop 6e §3: °P. */
+  target_eog?: number | null
   status: string
   /** D68 §4.5: Ale or Lager (a brand category), attenuation (may pass 100), overrides, default template. */
   category_id?: number
