@@ -420,6 +420,24 @@ for (const [w, hgt, name] of [
         await ok(await me.patch('/api/me', { data: { turn_alarm: 'off' } }))
       }
     })
+
+    // D72 Stop 6c gap 20: on the brewhouse device the app bar is measured too. QA: Open navigation 40 × 40
+    // (portrait) and Sign out 73 × 31. A personal sign-in's bar is unchanged (not measured here).
+    test(`on the brewhouse device the app bar's controls are 48 px or more (${name})`, async ({ browser }) => {
+      const batchId = await setup(`D72 Shell bar ${name}`)
+      const device = await browser.newContext({ storageState: authFile('breweryDevice'), viewport: { width: w, height: hgt }, hasTouch: true })
+      try {
+        const dev = await device.newPage()
+        await dev.goto(turnUrl(batchId))
+        await expect(dev.getByTestId('turn-page')).toHaveAttribute('data-layout', 'tablet')
+        await expect(dev.getByTestId('device-signout')).toBeVisible()
+        if (w < 900) await expect(dev.getByRole('button', { name: 'Open navigation' })).toBeVisible()
+        expect(await smallTargets(dev, 'header.MuiAppBar-root'), 'the app bar').toEqual([])
+        expect(await smallTargets(dev, '[data-testid="turn-page"]'), 'the turn screen').toEqual([])
+      } finally {
+        await device.close()
+      }
+    })
   })
 }
 
