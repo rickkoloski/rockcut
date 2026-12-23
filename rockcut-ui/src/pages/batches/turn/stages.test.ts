@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReadingRow, TurnCheck, TurnLine, TurnReading, TurnSalt, TurnScreen } from '../../../lib/brewDay'
-import { ADD_PRESETS, KETTLE_TEMP_LABEL, buildStages, defaultOpen, openNow, stagesStorageKey, type StageId } from './stages'
+import { ADD_PRESETS, KETTLE_TEMP_LABEL, buildStages, defaultOpen, keptOnMove, openNow, stagesStorageKey, type StageId } from './stages'
 
 // D72 Stop 1 (spec §4.3, L2, L3): which lines and readings go in which stage,
 // the chips, the summaries and the open rules. Made-up data only.
@@ -311,5 +311,18 @@ describe('the open rules', () => {
   it('is kept per person or device and turn', () => {
     expect(stagesStorageKey({ id: 3, device: false }, 9, 2)).toBe('rockcut:turn-stages:user:3:9:2')
     expect(stagesStorageKey({ id: 3, device: true }, 9, 2)).toBe('rockcut:turn-stages:device:3:9:2')
+  })
+})
+
+describe('keptOnMove (D72 Stop 6b gap 9)', () => {
+  it('keeps the stage that was Now open when Now moves on', () => {
+    expect(keptOnMove('boil', 'post_boil', [])).toEqual(['boil'])
+    expect(keptOnMove('mash', 'lauter', ['log'])).toEqual(['log', 'mash'])
+  })
+  it('changes nothing when Now stays, is new, or ends', () => {
+    expect(keptOnMove('boil', 'boil', [])).toEqual([])
+    expect(keptOnMove(null, 'mash', [])).toEqual([])
+    expect(keptOnMove('boil', null, ['mash'])).toEqual(['mash'])
+    expect(keptOnMove('boil', 'post_boil', ['boil'])).toEqual(['boil'])
   })
 })

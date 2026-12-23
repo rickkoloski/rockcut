@@ -19,7 +19,7 @@ import { firstName } from '../../../lib/tasks'
 import { KettleFill, Readings, type ReadingWrite } from './Readings'
 import TargetsTable from './TargetsTable'
 import TurnLog from './TurnLog'
-import { ADD_PRESETS, buildStages, defaultOpen, openNow, stagesStorageKey, type StageBlock, type StageId } from './stages'
+import { ADD_PRESETS, buildStages, defaultOpen, keptOnMove, nowStage, openNow, stagesStorageKey, type StageBlock, type StageId } from './stages'
 import { SugarPrompt, SwapPrompt } from './Prompts'
 import BitteringPrompt from './BitteringPrompt'
 import AddLineDialog, { type AddLinePreset } from './AddLineDialog'
@@ -189,6 +189,10 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const alarm = useAlarm({ ledgerKey: `rockcut:turn-alarm:${batchId}:${n}`, events: timers.events, now: timers.now, enabled: brewing && turnAlarm !== 'off' })
   const wake = useWakeLock(brewing && turnAlarm === 'alarm_wake')
   const countdowns = useMemo(() => (source && brewing ? lineCountdowns(source, timers.now) : {}), [source, brewing, timers.now])
+  // Stop 6b gap 9: a stage open because it was Now stays open when someone's change moves Now (`keptOnMove`).
+  const nowId = useMemo(() => nowStage(screen), [screen])
+  const [carried, setCarried] = useState<{ now: StageId | null; kept: StageId[] }>({ now: nowId, kept: [] })
+  if (carried.now !== nowId) setCarried((c) => ({ now: nowId, kept: nowId == null ? [] : keptOnMove(c.now, nowId, c.kept) }))
 
   // The hold's idle clock (decision 16): a tick forgets it once it's idle too long.
   useEffect(() => {
@@ -647,7 +651,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
 
   const phone = layout === 'phone'
   const stages = buildStages(screen)
-  const open = openNow(defaultOpen(screen, stages), stagePicks)
+  const open = openNow([...defaultOpen(screen, stages), ...carried.kept], stagePicks)
   const toggleStage = (id: StageId, isOpen: boolean) => setStagePicks((picks) => ({ ...picks, [id]: isOpen }))
 
   // D66's section test ids stay on the blocks: Mash's lines are the grist.

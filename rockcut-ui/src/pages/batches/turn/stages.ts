@@ -216,6 +216,24 @@ export function defaultOpen(screen: TurnScreen, stages: TurnStage[]): StageId[] 
   return [now?.id ?? 'mash']
 }
 
+/** The Now stage of a turn in progress (null otherwise). */
+export function nowStage(screen: TurnScreen | undefined): StageId | null {
+  if (!screen || screen.turn.status !== 'in_progress') return null
+  return buildStages(screen).find((s) => s.chip === 'now')?.id ?? null
+}
+
+/**
+ * D72 Stop 6b gap 9: Now is the last stage where something happened, so
+ * someone else's check or reading in a later stage moves it. The stage that
+ * was Now (open by default) stays open while the screen is, so what was being
+ * looked at doesn't close under the person and hide that change. The person's
+ * own close still wins (`openNow`); a reload starts from the defaults again.
+ */
+export function keptOnMove(prev: StageId | null, next: StageId | null, kept: StageId[]): StageId[] {
+  if (prev == null || next == null || prev === next || kept.includes(prev)) return kept
+  return [...kept, prev]
+}
+
 /** The stages open now: the default, with the person's own opens and closes over it (L2). */
 export function openNow(defaults: StageId[], overrides: Partial<Record<StageId, boolean>>): Set<StageId> {
   const open = new Set(defaults)

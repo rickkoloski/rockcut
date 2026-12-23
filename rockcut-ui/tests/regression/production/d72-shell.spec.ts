@@ -5,6 +5,7 @@ import { today, templateId } from './schedule'
 import { NeedRecipes } from './need'
 import { cleanupIngredients, expectNoSidewaysScroll, makeHopLot, makeHopProduct, makeLot, makeProduct } from '../ingredients/helpers'
 import { lineAction, openTurnStages, stage, stageOrder } from './turn'
+import { retireCoded, staffWithCode } from './device'
 
 // D72 Stop 1 (spec §4.1–4.3, §9; L1, L2, L11, L12): the turn screen's shell.
 //   * the layout by width: desktop (1440 × 900), tablet (D72 decision 37:
@@ -100,6 +101,7 @@ async function setup(label: string) {
   return batchId
 }
 
+const hhmm = (ms: number) => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Denver', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms))
 const turnUrl = (batchId: number, n = 1) => `/batches/${batchId}/turns/${n}`
 const base = (batchId: number, n = 1) => `${P}/batches/${batchId}/turns/${n}`
 
@@ -486,4 +488,121 @@ test.describe('phone (360 × 780, brewer2)', () => {
     await expect(page.getByTestId('reading-strike_temp-saved')).toBeVisible()
     await expect(page).toHaveURL(new RegExp(`${turnUrl(batchId)}$`))
   })
+
+  // D72 Stop 6b gap 9 (§9, L11, §4.3): the trigger. Now is the last stage where something happened, so another
+  // person's change in a later stage moves it. The stage the phone had open only because it was Now (Boil, never
+  // tapped) used to close under the person, hiding that person's next check. It stays open now.
+  test('when someone moves Now on, the stage that was Now stays open and their check in it shows', async ({ page }) => {
+    const batchId = await setup('D72 Shell now moves')
+    await start(batchId)
+    await reading(batchId, { key: 'boil', at: hhmm(Date.now() - 70 * 60_000) })
+    const hop = (await screenOf(batchId)).lines.filter((l) => l.id != null)[1]
+    await page.goto(turnUrl(batchId))
+    await expect(stage(page, 'boil')).toHaveAttribute('data-chip', 'now')
+    await expect(stage(page, 'boil')).toHaveAttribute('data-open', 'true')
+    await expect(stage(page, 'post_boil')).toHaveAttribute('data-open', 'false')
+    const ph = page.getByTestId('reading-preboil_ph')
+    await ph.click()
+    await ph.pressSequentially('5.')
+    // brewer1 records flame out (Now → Post Boil), then checks the boil hop.
+    await reading(batchId, { key: 'flame_out', at: hhmm(Date.now() - 2 * 60_000) })
+    await ok(await (await apiAs('brewer1')).post(`${base(batchId)}/checks`, { data: { line_id: hop.id, amount: '2' } }))
+    await expect(stage(page, 'post_boil')).toHaveAttribute('data-chip', 'now', { timeout: 15_000 })
+    await expect(stage(page, 'post_boil')).toHaveAttribute('data-open', 'true')
+    await expect(stage(page, 'boil')).toHaveAttribute('data-open', 'true')
+    await expect(page.getByTestId(`turn-line-${hop.id}-checked`)).toBeVisible({ timeout: 15_000 })
+    await expect(ph).toHaveValue('5.')
+    await expect(ph).toBeFocused()
+    // The person's own close still wins.
+    await page.getByTestId('turn-stage-boil-toggle').tap()
+    await expect(stage(page, 'boil')).toHaveAttribute('data-open', 'false')
+  })
+
+  // D72 Stop 6b gap 9 (§9, L11): QA's failing shape. The brewhouse device holds the turn and checks lines with a staff
+  // code; the phone (another brewer) has Mash, Lauter, Boil and Post Boil open, the turn not yet boiling, with the
+  // boil running, or after flame out. Each change of the device's shows on the phone within 15 s (the next 12 s
+  // re-read) (a) while a reading is focused and half typed, (b) while the phone's own save is held in flight
+  // (Saving), (c) while a reading is Not saved; the typed text, the Saving line and the Not saved line are kept.
+  for (const shape of ['not boiling', 'boil running', 'after flame out'] as const)
+    test(`the device's checks show on the phone within 15 s, all stages open, ${shape}: typing, Saving, Not saved`, async ({ page, browser }) => {
+      const batchId = await setup('D72 Shell live')
+      await start(batchId)
+      if (shape !== 'not boiling') await reading(batchId, { key: 'boil', at: hhmm(Date.now() - (shape === 'boil running' ? 20 : 70) * 60_000) })
+      if (shape === 'after flame out') await reading(batchId, { key: 'flame_out', at: hhmm(Date.now() - 5 * 60_000) })
+      const [grain, hop] = (await screenOf(batchId)).lines.filter((l) => l.id != null)
+      const ana = await staffWithCode('D72 Shell live Ana')
+      const device = await browser.newContext({ storageState: authFile('breweryDevice'), viewport: { width: 800, height: 1154 }, hasTouch: true })
+      try {
+        const dev = await device.newPage()
+        await dev.goto(turnUrl(batchId))
+        await dev.getByTestId('turn-join').click()
+        await dev.getByTestId('turn-staff-code').fill(ana.code)
+        await dev.getByTestId('turn-code-submit').click()
+        await expect(dev.getByTestId('turn-code-dialog')).toHaveCount(0)
+        await expect(dev.getByTestId('turn-brewer')).toContainText(ana.person.name)
+        for (const id of ['mash', 'boil']) if ((await stage(dev, id).getAttribute('data-open')) !== 'true') await dev.getByTestId(`turn-stage-${id}-toggle`).click()
+        const devCheck = async (lineId: number | null) => {
+          await dev.getByTestId(`turn-line-${lineId}-check`).click()
+          await expect(dev.getByTestId(`turn-line-${lineId}-checked`)).toBeVisible()
+        }
+
+        await page.goto(turnUrl(batchId))
+        await expect(page.getByTestId('turn-status')).toHaveText('Brewing')
+        // As QA did: a stage already open (the Now stage) isn't tapped.
+        for (const id of ['mash', 'lauter', 'boil', 'post_boil']) {
+          if ((await stage(page, id).getAttribute('data-open')) !== 'true') await page.getByTestId(`turn-stage-${id}-toggle`).tap()
+          await expect(stage(page, id)).toHaveAttribute('data-open', 'true')
+        }
+
+        // (a) typing: First pH focused with "5." typed; the device checks the grain.
+        const first = page.getByTestId('reading-first_ph')
+        await first.click()
+        await first.pressSequentially('5.')
+        await devCheck(grain.id)
+        await expect(page.getByTestId(`turn-line-${grain.id}-checked`)).toBeVisible({ timeout: 15_000 })
+        await expect(first).toHaveValue('5.')
+        await expect(first).toBeFocused()
+        await first.pressSequentially('4')
+        await first.blur()
+        await expect(page.getByTestId('reading-first_ph-saved')).toBeVisible()
+
+        // (b) Saving: Last pH's POST held until released; the device checks the hop meanwhile (its prompt, if any, stays on the device).
+        let release: () => void = () => {}
+        const held = new Promise<void>((r) => (release = r))
+        await page.route('**/turns/1/readings', async (route) => {
+          if (route.request().method() !== 'POST') return route.continue()
+          await held
+          await route.continue()
+        })
+        const last = page.getByTestId('reading-last_ph')
+        await last.fill('5.5')
+        await last.blur()
+        await expect(page.getByTestId('reading-last_ph-saving')).toBeVisible()
+        await devCheck(hop.id)
+        await expect(page.getByTestId(`turn-line-${hop.id}-checked`)).toBeVisible({ timeout: 15_000 })
+        await expect(page.getByTestId('reading-last_ph-saving')).toBeVisible()
+        await expect(last).toHaveValue('5.5')
+        release()
+        await expect(page.getByTestId('reading-last_ph-saved')).toBeVisible()
+        await page.unrouteAll({ behavior: 'wait' })
+
+        // (c) Not saved: Post-boil pH's POST fails; the grain is un-checked meanwhile.
+        await page.route('**/turns/1/readings', (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()))
+        const post = page.getByTestId('reading-post_boil_ph')
+        await post.fill('5.1')
+        await post.blur()
+        await expect(page.getByTestId('reading-post_boil_ph-not-saved')).toBeVisible()
+        const check = (await screenOf(batchId)).lines.find((l) => l.id === grain.id)!.check!
+        await ok(await (await apiAs('brewer1')).delete(`${P}/turn_checks/${check.id}`, { data: { lock_version: check.lock_version } }))
+        await expect(page.getByTestId(`turn-line-${grain.id}-checked`)).toHaveCount(0, { timeout: 15_000 })
+        await expect(page.getByTestId('reading-post_boil_ph-not-saved')).toBeVisible()
+        await expect(post).toHaveValue('5.1')
+        await page.unrouteAll({ behavior: 'wait' })
+        await page.getByTestId('reading-post_boil_ph-retry').tap()
+        await expect(page.getByTestId('reading-post_boil_ph-saved')).toBeVisible()
+      } finally {
+        await device.close()
+        await retireCoded([ana])
+      }
+    })
 })
