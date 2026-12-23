@@ -172,7 +172,7 @@ test.describe('desktop (brewer1)', () => {
     await expect(page.getByTestId(`${h}-amount-text`)).toHaveText('2 lb')
     await expect(page.getByTestId(`${h}-lot-link`)).toContainText('12.6% AA')
 
-    // Change the hop check to 1.5 lb: the movements are rewritten (one lot now).
+    // Change the hop check to 1.5 lb: the movements are rewritten (D72 Stop 6c gap 25: the split kept, scaled).
     await lineAction(page, h, 'correct')
     await page.getByTestId('turn-correct-amount').fill('1.5')
     await page.getByTestId('turn-correct-save').click()

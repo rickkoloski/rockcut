@@ -194,7 +194,8 @@ defmodule RockcutApi.Production.TurnSentences do
     new_lots = lot_numbers(new["lots"])
 
     cond do
-      amount_changed? and lots_changed? ->
+      # D72 Stop 6c gap 25: a split kept and scaled: "1 lb HA1 + HA2 → 1.1 lb HA1 + HA2".
+      amount_changed? and (lots_changed? or length(List.wrap(new["lots"])) > 1) ->
         "Changed #{line}: #{amount(old["amount"], unit)} #{old_lots} → #{amount(new["amount"], unit)} #{new_lots}"
         |> String.replace(~r/ +/, " ")
 

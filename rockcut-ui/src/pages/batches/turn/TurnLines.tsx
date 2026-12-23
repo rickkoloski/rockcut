@@ -17,7 +17,7 @@ import { checkedText, hopDetail, lineWhen } from './lineText'
 
 export const AUTO = ''
 
-export function LotSelect({ lots, value, onChange, testId, unit }: { lots: ItemLot[]; value: string; onChange: (v: string) => void; testId: string; unit: string | null }) {
+export function LotSelect({ lots, value, onChange, testId, unit, autoLabel = 'Use order' }: { lots: ItemLot[]; value: string; onChange: (v: string) => void; testId: string; unit: string | null; autoLabel?: string }) {
   return (
     <TextField
       select
@@ -28,7 +28,7 @@ export function LotSelect({ lots, value, onChange, testId, unit }: { lots: ItemL
       sx={{ minWidth: 150 }}
       slotProps={{ select: { SelectDisplayProps: { 'data-testid': testId } as object } }}
     >
-      <MenuItem value={AUTO}>Use order</MenuItem>
+      <MenuItem value={AUTO}>{autoLabel}</MenuItem>
       {lots.map((l) => (
         <MenuItem key={l.id} value={String(l.id)}>
           {l.lot_number}

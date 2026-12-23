@@ -214,6 +214,43 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     expect(checked.sort()).toEqual([1.25, 2.5])
   })
 
+  // D72 Stop 6c gap 25: Correct… with only a new amount, on a check split over two lots, keeps the split,
+  // scaled; the dialog shows the lots it will draw; a lot short of its share asks for a pick.
+  test('gap 25: correcting only the amount of a split check keeps the split, scaled; the dialog says so first', async ({ page }) => {
+    const s = await setup('D72 Lines gap25')
+    await start(s.batchId)
+    const api = await apiAs('brewer1')
+    const raw = (await ok(await api.get(base(s.batchId)))).data as { lines: (Line & { item: string; name: string })[]; lots: Record<string, { id: number; lot_number: string }[]> }
+    const hopLine = raw.lines.find((l) => l.use === 'boil' && l.section === 'hop_brew_day')!
+    const [a, b] = raw.lots[hopLine.item]
+    await ok(await api.post(`${base(s.batchId)}/checks`, { data: { line_id: hopLine.id, amount: '1', lots: [{ lot_id: a.id, amount: '0.3' }, { lot_id: b.id, amount: '0.7' }] } }))
+
+    await page.goto(turnUrl(s.batchId))
+    await openStage(page, 'boil')
+    const row = `turn-line-${hopLine.id}`
+    await lineAction(page, row, 'correct')
+    await page.getByTestId('turn-correct-amount').fill('1.1')
+    await expect(page.getByTestId('turn-correct-draws')).toHaveText(`Draws ${a.lot_number} 0.33 lb + ${b.lot_number} 0.77 lb: the same split, scaled.`)
+    await page.getByTestId('turn-correct-save').click()
+    await expect(page.getByTestId('turn-correct-dialog')).toHaveCount(0)
+    await expect(page.getByTestId(`${row}-amount-text`)).toHaveText('1.1 lb')
+    const lotsOf = async () => {
+      const c = (await screenOf(s.batchId)).lines.find((l) => l.id === hopLine.id)!.check as unknown as { lots: { lot_id: number; amount: string }[] }
+      return c.lots.map((l) => [l.lot_id, Number(l.amount)]).sort()
+    }
+    expect(await lotsOf()).toEqual([[a.id, 0.33], [b.id, 0.77]].sort())
+    const history = (await screenOf(s.batchId)).history.filter((e) => e.kind === 'corrected').map((e) => e.text)
+    expect(history).toContain(`Changed ${hopLine.name}: 1 lb ${a.lot_number} + ${b.lot_number} → 1.1 lb ${a.lot_number} + ${b.lot_number}`)
+
+    // 40 lb: the first lot's share (12 lb) is more than its 10 lb. Save waits for a pick.
+    await lineAction(page, row, 'correct')
+    await page.getByTestId('turn-correct-amount').fill('40')
+    await expect(page.getByTestId('turn-correct-short')).toContainText(`Lot ${a.lot_number} has 10 lb, less than its share of the new amount (12 lb). Pick the lot to draw from.`)
+    await expect(page.getByTestId('turn-correct-save')).toBeDisabled()
+    await page.getByTestId('turn-correct-cancel').click()
+    expect(await lotsOf()).toEqual([[a.id, 0.33], [b.id, 0.77]].sort())
+  })
+
   test('the row; the ⋮ items; the lot link opens the picker; + Add addition presets the use; a brew-day line has Remove', async ({ page }) => {
     const s = await setup('D72 Lines row')
     await start(s.batchId)

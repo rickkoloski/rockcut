@@ -594,6 +594,52 @@ export function checkText(c: TurnCheck): string {
   return ['✓ ' + `${num(c.amount)} ${c.unit}`, lots || null, c.time, who].filter(Boolean).join(' · ')
 }
 
+/** A lot's share of a corrected split check (D72 Stop 6c gap 25). */
+export interface SplitShare {
+  lot_id: number
+  lot_number: string
+  amount: number
+}
+
+const COUNTED = ['each', 'tablets', 'bricks', 'pitchables']
+
+/**
+ * D72 Stop 6c gap 25, the API's `BrewDay.scaled_split/2`: a correction that changes only the amount of a check
+ * drawn from several lots keeps the split, each lot's share scaled in proportion and rounded to the line's places
+ * (whole for counted units, else 2), the rest on the lot drawn most (the first such). What was Source needed scales
+ * too. Null for a check of one lot or none, or an amount that isn't a number.
+ */
+export function scaledSplit(check: Pick<TurnCheck, 'amount' | 'unit' | 'lots'>, amount: string | number): SplitShare[] | null {
+  const S = 10000
+  const toUnits = (v: string | number) => Math.round(Number(v) * S)
+  const newAmount = Number(amount)
+  if (!Number.isFinite(newAmount) || newAmount < 0 || Number(check.amount) <= 0) return null
+  const shares: { lot_id: number; lot_number: string; q: number; first: number }[] = []
+  for (const l of check.lots) {
+    const q = toUnits(l.amount)
+    const at = shares.find((x) => x.lot_id === l.lot_id)
+    if (at) {
+      at.q += q
+      at.first = Math.min(at.first, l.movement_id)
+    } else shares.push({ lot_id: l.lot_id, lot_number: l.lot_number, q, first: l.movement_id })
+  }
+  const drawn = shares.filter((x) => x.q > 0).sort((a, b) => a.first - b.first)
+  if (drawn.length < 2) return null
+  const factor = newAmount / Number(check.amount)
+  const target = Math.round((drawn.reduce((t, x) => t + x.q, 0) / S) * factor * S)
+  const most = drawn.reduce((m, x) => (x.q > m.q ? x : m), drawn[0])
+  const step = S / 10 ** (COUNTED.includes(check.unit) ? 0 : 2)
+  const scaled = (round: (n: number) => number) => {
+    const others = new Map(drawn.filter((x) => x !== most).map((x) => [x.lot_id, round((x.q * factor) / step) * step]))
+    return { others, rest: target - [...others.values()].reduce((t, v) => t + v, 0) }
+  }
+  let r = scaled(Math.round)
+  if (r.rest < 0) r = scaled(Math.floor)
+  return drawn
+    .map((x) => ({ lot_id: x.lot_id, lot_number: x.lot_number, amount: (x === most ? r.rest : r.others.get(x.lot_id)!) / S }))
+    .filter((x) => x.amount > 0)
+}
+
 /** "Source needed 1.5 lb", or null when everything was drawn. */
 export function sourceNeededText(c: TurnCheck): string | null {
   return Number(c.source_needed) > 0 ? `Source needed ${num(c.source_needed)} ${c.unit}` : null

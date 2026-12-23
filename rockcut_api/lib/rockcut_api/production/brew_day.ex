@@ -699,16 +699,36 @@ defmodule RockcutApi.Production.BrewDay do
         lot_id =
           RockcutApi.Ids.parse(to_string(spec["lot_id"] || "")) || Repo.rollback(:not_found)
 
-        lot = by_id[lot_id] || invalid!("That lot isn't one of this line's lots.")
+        lot =
+          by_id[lot_id] ||
+            if(spec["share"],
+              do:
+                invalid!(
+                  "A lot this check drew from can't be drawn from now. Pick the lot to draw from."
+                ),
+              else: invalid!("That lot isn't one of this line's lots.")
+            )
+
         want = number!(spec["amount"], "amount from lot #{lot_label(lot)}")
 
         {got, short} = take([lot], want, type_key(line), lot.id)
 
-        if Decimal.gt?(short, 0),
-          do:
+        cond do
+          not Decimal.gt?(short, 0) ->
+            :ok
+
+          # D72 Stop 6c gap 25: a scaled share never spills onto a lot nobody chose.
+          spec["share"] ->
+            invalid!(
+              "Lot #{lot_label(lot)} has #{fmt(Decimal.sub(want, short))} #{line.unit} on hand, " <>
+                "less than its share of the new amount (#{fmt(want)} #{line.unit}). Pick the lot to draw from."
+            )
+
+          true ->
             invalid!(
               "Lot #{lot_label(lot)} has #{fmt(Decimal.sub(want, short))} #{line.unit} on hand."
             )
+        end
 
         {acc ++ got, Decimal.add(total, want)}
       end)
@@ -1005,6 +1025,8 @@ defmodule RockcutApi.Production.BrewDay do
   defp correct_draw!(check, batch, turn, actor, line, old, amount, timing, lots, added_at) do
     not_counted_since!(check, "changed")
     lot_ids = Enum.map(check.movements, & &1.lot_id)
+    # D72 Stop 6c gap 25: without lots given, a split check keeps its split, scaled.
+    lots = lots || scaled_split(check, amount)
     Repo.delete_all(from(m in Movement, where: m.brew_turn_check_id == ^check.id))
     Inventory.sync_status!(Enum.uniq(lot_ids))
 
@@ -1047,6 +1069,74 @@ defmodule RockcutApi.Production.BrewDay do
 
     %{check: load_check(check.id), switched: switched(taken)}
   end
+
+  @doc """
+  D72 Stop 6c gap 25: a correction that gives no lots, of a check drawn from
+  several lots, keeps the split, scaled to `amount`: each lot's share in
+  proportion, rounded to the line's precision (`share_places/1`), the rest on
+  the lot drawn most (the first of those drawn most). The part that was
+  Source needed scales with it. `nil` for a check of one lot or none (it
+  starts from that lot, as before). The shares are drawn as given lots
+  (`share: true`): a lot short of its share is refused, never spilled.
+  """
+  def scaled_split(%BrewTurnCheck{} = check, %Decimal{} = amount) do
+    shares =
+      check.movements
+      |> Enum.group_by(& &1.lot_id)
+      |> Enum.map(fn {lot_id, ms} ->
+        {lot_id, ms |> Enum.map(&Decimal.negate(&1.quantity)) |> Enum.reduce(&Decimal.add/2),
+         ms |> Enum.map(& &1.id) |> Enum.min()}
+      end)
+      |> Enum.filter(fn {_, q, _} -> Decimal.gt?(q, 0) end)
+      |> Enum.sort_by(fn {_, _, first} -> first end)
+
+    if length(shares) < 2 or Decimal.eq?(check.amount, 0),
+      do: nil,
+      else: scale_shares(shares, check, amount)
+  end
+
+  defp scale_shares(shares, check, amount) do
+    places = share_places(check.unit)
+    drawn = shares |> Enum.map(&elem(&1, 1)) |> Enum.reduce(&Decimal.add/2)
+    factor = Decimal.div(amount, check.amount)
+    target = drawn |> Decimal.mult(factor) |> Decimal.round(4)
+    {most, _, _} = Enum.max_by(shares, &elem(&1, 1), &(Decimal.compare(&1, &2) != :lt))
+
+    scaled = fn mode ->
+      others =
+        for {id, q, _} <- shares,
+            id != most,
+            do: {id, q |> Decimal.mult(factor) |> Decimal.round(places, mode)}
+
+      rest =
+        Decimal.sub(
+          target,
+          others |> Enum.map(&elem(&1, 1)) |> Enum.reduce(@zero, &Decimal.add/2)
+        )
+
+      {others, rest}
+    end
+
+    {others, rest} =
+      case scaled.(:half_up) do
+        {_, rest} = r -> if Decimal.lt?(rest, 0), do: scaled.(:floor), else: r
+      end
+
+    for {id, q} <-
+          [{most, rest} | others]
+          |> Enum.sort_by(fn {id, _} -> Enum.find_index(shares, &(elem(&1, 0) == id)) end),
+        Decimal.gt?(q, 0),
+        do: %{
+          "lot_id" => id,
+          "amount" => Decimal.to_string(Decimal.normalize(q), :normal),
+          "share" => true
+        }
+  end
+
+  # The line's precision for a lot's share: whole numbers for counted units, else 2 places
+  # (the screen's `unitDecimals`).
+  defp share_places(unit) when unit in ~w(each tablets bricks pitchables), do: 0
+  defp share_places(_unit), do: 2
 
   # D64's LotPitches rule: a count of the product after the check set the
   # stock from what was there, so the check can't be put back.

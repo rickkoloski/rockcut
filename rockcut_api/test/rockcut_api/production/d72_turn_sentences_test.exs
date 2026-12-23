@@ -300,6 +300,125 @@ defmodule RockcutApi.Production.D72TurnSentencesTest do
       assert Enum.find(log, &(&1.kind == "corrected")).text == S.text(e)
     end
 
+    test "D72 Stop 6c gap 25: an amount-only correction of a split check keeps the split, scaled; a lot short of its share is refused",
+         ctx do
+      {:ok, %{check: c}} =
+        BrewDay.check(
+          reload(ctx.batch),
+          1,
+          %{line_id: hop(ctx.batch).batch_line_id, amount: "1.5"},
+          ctx.user
+        )
+
+      # HA1 had 1 lb: 1 from HA1, 0.5 from HA2.
+      by_lot = fn check ->
+        check.movements
+        |> Enum.map(
+          &{&1.lot.lot_number, Decimal.negate(&1.quantity) |> Decimal.to_string(:normal)}
+        )
+        |> Enum.sort()
+      end
+
+      on_hand = fn lot ->
+        RockcutApi.Ingredients.Locations.on_hand([lot.id])[lot.id]
+        |> Map.values()
+        |> Enum.reduce(&Decimal.add/2)
+      end
+
+      ha2_before = on_hand.(ctx.ha2)
+
+      # 1.5 → 1.1 lb: HA2 0.5 × 1.1/1.5 = 0.3667 → 0.37 (the line's 2 places); HA1, drawn most, the rest.
+      {:ok, %{check: c2}} =
+        BrewDay.correct(c.id, %{"amount" => "1.1", "lock_version" => c.lock_version}, ctx.user)
+
+      assert by_lot.(c2) == [{"HA1", "0.73"}, {"HA2", "0.37"}]
+      assert Decimal.eq?(c2.source_needed, 0)
+      assert Decimal.eq?(on_hand.(ctx.ha2), Decimal.add(ha2_before, Decimal.new("0.13")))
+      [e] = events(ctx.batch, "corrected")
+      assert S.text(e) == "Changed Citra T90 Pellet: 1.5 lb HA1 + HA2 → 1.1 lb HA1 + HA2"
+
+      # 1.1 → 3 lb: HA1's share (3 − HA2's 1.01 = 1.99) is more than its 1 lb. Refused; nothing moves.
+      assert {:error, {:invalid, %{base: [msg]}}} =
+               BrewDay.correct(
+                 c2.id,
+                 %{"amount" => "3", "lock_version" => c2.lock_version},
+                 ctx.user
+               )
+
+      assert msg =~
+               "Lot HA1 has 1 lb on hand, less than its share of the new amount (1.99 lb). Pick the lot to draw from."
+
+      again =
+        Repo.get!(RockcutApi.Production.BrewTurnCheck, c2.id) |> Repo.preload(movements: :lot)
+
+      assert by_lot.(again) == [{"HA1", "0.73"}, {"HA2", "0.37"}]
+
+      # Picking a lot takes it all from that lot, as before.
+      {:ok, %{check: c3}} =
+        BrewDay.correct(
+          c2.id,
+          %{
+            "amount" => "3",
+            "lots" => [%{"lot_id" => ctx.ha2.id, "amount" => "3"}],
+            "lock_version" => c2.lock_version
+          },
+          ctx.user
+        )
+
+      assert by_lot.(c3) == [{"HA2", "3"}]
+    end
+
+    test "D72 Stop 6c gap 25: the scaled shares, pure" do
+      mk = fn amount, unit, parts ->
+        %RockcutApi.Production.BrewTurnCheck{
+          amount: Decimal.new(amount),
+          unit: unit,
+          movements:
+            for(
+              {lot, q, id} <- parts,
+              do: %{lot_id: lot, id: id, quantity: Decimal.negate(Decimal.new(q))}
+            )
+        }
+      end
+
+      shares = fn check, amount ->
+        for s <- BrewDay.scaled_split(check, Decimal.new(amount)), do: {s["lot_id"], s["amount"]}
+      end
+
+      # QA's 0.3 HA1 + 0.7 HA2 → 1.1: 0.33 + 0.77; 0.49 + 0.51 → 1.2: 0.59 + 0.61 (the rest on HA2).
+      assert shares.(mk.("1", "lb", [{1, "0.3", 10}, {2, "0.7", 11}]), "1.1") == [
+               {1, "0.33"},
+               {2, "0.77"}
+             ]
+
+      assert shares.(mk.("1", "lb", [{1, "0.49", 10}, {2, "0.51", 11}]), "1.2") == [
+               {1, "0.59"},
+               {2, "0.61"}
+             ]
+
+      # A third of 1 lb each, to 2 lb: 0.67 + 0.67, the rest (0.66) on the first drawn most.
+      assert shares.(
+               mk.("1", "lb", [{1, "0.3334", 10}, {2, "0.3333", 11}, {3, "0.3333", 12}]),
+               "2"
+             ) ==
+               [{1, "0.66"}, {2, "0.67"}, {3, "0.67"}]
+
+      # Two movements from one lot (two locations) count as one share; counted units are whole.
+      assert shares.(mk.("6", "pitchables", [{1, "2", 10}, {1, "1", 11}, {2, "3", 12}]), "4") == [
+               {1, "2"},
+               {2, "2"}
+             ]
+
+      # Source needed scales too: 1 lb with 0.5 drawn → 2 lb draws 1.
+      assert shares.(mk.("1", "lb", [{1, "0.2", 10}, {2, "0.3", 11}]), "2") == [
+               {1, "0.4"},
+               {2, "0.6"}
+             ]
+
+      # One lot: as before (nil).
+      assert BrewDay.scaled_split(mk.("1", "lb", [{1, "1", 10}]), Decimal.new(2)) == nil
+    end
+
     test "Change… that changes nothing writes no line; a real change keeps before and after",
          ctx do
       l = hop(ctx.batch)
