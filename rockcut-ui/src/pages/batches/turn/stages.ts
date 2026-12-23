@@ -77,7 +77,9 @@ function itemsLeft(blocks: StageBlock[]): { left: number; all: number } {
   return { left: all - done, all }
 }
 
-const leftText = ({ left, all }: { left: number; all: number }, word: string) => (all === 0 ? null : left === 0 ? `all ${all} ${word} in` : `${left} of ${all} ${word} left`)
+// D72 Stop 6a gap 2: one line is "the 1 line in", never "all 1 lines in".
+const leftText = ({ left, all }: { left: number; all: number }, word: string) =>
+  all === 0 ? null : left === 0 ? (all === 1 ? `the 1 ${word.replace(/s$/, '')} in` : `all ${all} ${word} in`) : `${left} of ${all} ${word} left`
 
 const join = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ')
 
@@ -88,20 +90,23 @@ function active(screen: TurnScreen, s: { blocks: StageBlock[]; fill: ReadingRow[
 }
 
 /**
- * The chips (§4.3). Finished: every brewing stage Done. In progress: the Now
- * stage is the last one where something has happened (Mash before anything
- * has); those before it are Done and the one after it Up next. Not started:
- * Mash is Up next.
+ * The chips (§4.3). In progress: the Now stage is the last one where
+ * something has happened (Mash before anything has) and the one after it Up
+ * next. Not started: Mash is Up next. D72 Stop 6a gap 2: a stage before Now
+ * (or any stage of a finished turn) is Done only when its lines, salts and
+ * readings are in (`missingText`: the kettle-fill grid doesn't count);
+ * otherwise it has no chip, and its summary (or tag) says what's left.
  */
 export function chipsFor(screen: TurnScreen, work: Record<string, { blocks: StageBlock[]; fill: ReadingRow[] }>): Partial<Record<StageId, StageChip>> {
   const status = screen.turn.status
-  if (status === 'finished') return Object.fromEntries(WORK.map((id) => [id, 'done']))
+  const done = (id: StageId): StageChip | null => (missingText(screen, work[id]) == null ? 'done' : null)
+  if (status === 'finished') return Object.fromEntries(WORK.map((id) => [id, done(id)]))
   if (status === 'not_started') return { mash: 'next' }
   let now = 0
   WORK.forEach((id, i) => {
     if (active(screen, work[id])) now = i
   })
-  return Object.fromEntries(WORK.map((id, i) => [id, i < now ? 'done' : i === now ? 'now' : i === now + 1 ? 'next' : null]))
+  return Object.fromEntries(WORK.map((id, i) => [id, i < now ? done(id) : i === now ? 'now' : i === now + 1 ? 'next' : null]))
 }
 
 /** The turn's stages, in order, with what each holds. */

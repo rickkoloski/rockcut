@@ -161,14 +161,15 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(page.getByTestId('turn-targets-recipe')).toContainText('Recipe expected')
     await expect(page.getByTestId('turn-targets-current')).toContainText('Current turn')
 
-    // In progress, the boil started: Boil is Now (open, a green border), Mash and Lauter Done, Post Boil Up next.
+    // In progress, the boil started: Boil is Now (open, a green border), Post Boil Up next. Stop 6a gap 2:
+    // Mash and Lauter have their lines and readings left, so they aren't Done (no chip).
     await start(batchId)
     await reading(batchId, { key: 'boil', at: 'now' })
     await page.reload()
     await expectReachable(page, [...HEADER, 'turn-finish'])
     await expect(stage(page, 'boil')).toHaveAttribute('data-chip', 'now')
     expect(await openStages(page)).toEqual(['boil'])
-    for (const [id, chip] of [['mash', 'done'], ['lauter', 'done'], ['post_boil', 'next'], ['log', ''], ['notes', '']]) await expect(stage(page, id), id).toHaveAttribute('data-chip', chip)
+    for (const [id, chip] of [['mash', ''], ['lauter', ''], ['post_boil', 'next'], ['log', ''], ['notes', '']]) await expect(stage(page, id), id).toHaveAttribute('data-chip', chip)
     await expect(stage(page, 'boil').getByTestId('turn-stage-boil-summary')).toContainText('Started')
     await shot(page, 'turn-desktop')
 
@@ -199,14 +200,15 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(rows.first()).toContainText(history[0].text!)
   })
 
-  test('a finished turn: no stage open, every brewing stage Done, no timers', async ({ page }) => {
+  test('a finished turn: no stage open, a stage with nothing in is not Done (it says what is missing), no timers', async ({ page }) => {
     const batchId = await setup('D72 Shell done')
     await start(batchId)
     await finish(batchId)
     await page.goto(turnUrl(batchId))
     await expect(page.getByTestId('turn-status')).toHaveText('Finished')
     expect(await openStages(page)).toEqual([])
-    for (const id of ['mash', 'lauter', 'boil', 'post_boil']) await expect(stage(page, id), id).toHaveAttribute('data-chip', 'done')
+    // Stop 6a gap 2: finished with nothing recorded, no stage is Done.
+    for (const id of ['mash', 'lauter', 'boil', 'post_boil']) await expect(stage(page, id), id).toHaveAttribute('data-chip', '')
     await expect(page.getByTestId('turn-timers')).toHaveCount(0)
   })
 

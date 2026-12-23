@@ -221,9 +221,27 @@ describe('chips and summaries', () => {
     expect([st.mash.chip, st.lauter.chip, st.boil.chip]).toEqual(['now', 'next', null])
   })
 
-  it('in progress during the boil: Mash and Lauter Done, Boil Now, Post Boil Up next', () => {
-    const st = byId(screen({ lines: [line('mash', 'Grain A', { check: check() })], readings: { mash_in: reading('mash_in', '07:02'), lauter_start: reading('lauter_start', '08:15'), boil: reading('boil', '09:48') } }))
+  it('in progress during the boil: Mash and Lauter Done (all in), Boil Now, Post Boil Up next', () => {
+    const all = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, reading(k, '08:00')]))
+    const st = byId(screen({ lines: [line('mash', 'Grain A', { check: check() })], readings: all('mash_in', 'strike_temp', 'vorlauf', 'lauter_start', 'lauter_end', 'kettle_temp', 'boil') }))
     expect([st.mash.chip, st.lauter.chip, st.boil.chip, st.post_boil.chip, st.notes.chip, st.log.chip]).toEqual(['done', 'done', 'now', 'next', null, null])
+  })
+
+  // D72 Stop 6a gap 2: QA saw "Mash … Done" and "Lauter kettle fill 0 of 28 readings · 10 readings not recorded · Done".
+  it('a stage with lines or readings left is not Done, in progress or finished; the kettle-fill grid does not count', () => {
+    const during = byId(screen({ lines: [line('mash', 'Grain A', { check: check() }), line('mash', 'Grain B')], readings: { mash_in: reading('mash_in', '07:02'), lauter_start: reading('lauter_start', '08:15'), boil: reading('boil', '09:48') } }))
+    expect([during.mash.chip, during.lauter.chip, during.boil.chip]).toEqual([null, null, 'now'])
+    const without = (...keys: string[]) => Object.fromEntries(ROWS.filter((r) => !keys.includes(r.key)).map((r) => [r.key, reading(r.key, '09:00')]))
+    const st = byId(screen({ status: 'finished', readings: without('vorlauf', 'fill_3_grant_ph', 'fill_3_kettle_ph'), lines: [line('boil', 'Hop 60', { check: check() }), line('boil', 'Hop 10')] }))
+    expect([st.mash.chip, st.lauter.chip, st.boil.chip, st.post_boil.chip]).toEqual(['done', null, null, 'done'])
+    expect(st.lauter.tag).toBe('1 reading not recorded')
+  })
+
+  it('one line in: "the 1 line in", not "all 1 lines in"', () => {
+    const s = screen({ lines: [line('mash', 'Grain A', { planned: '380', check: check({ amount: '380' }) })] })
+    expect(byId(s).mash.summary).toBe('Grist 380 lb · the 1 line in')
+    const two = screen({ lines: [line('mash', 'Grain A', { check: check() }), line('mash', 'Grain B', { check: check() })] })
+    expect(byId(two).mash.summary).toContain('all 2 lines in')
   })
 
   it('Stop 5 (§4.5): a finished turn tags what a stage is missing; a turn in progress tags nothing', () => {
@@ -240,8 +258,8 @@ describe('chips and summaries', () => {
     expect(byId(screen({ status: 'in_progress', readings: noPitch })).post_boil.tag).toBeNull()
   })
 
-  it('a finished turn: every brewing stage Done', () => {
-    const st = byId(screen({ status: 'finished' }))
+  it('a finished turn with everything in: every brewing stage Done', () => {
+    const st = byId(screen({ status: 'finished', readings: Object.fromEntries(ROWS.map((r) => [r.key, reading(r.key, '09:00')])) }))
     expect([st.mash.chip, st.lauter.chip, st.boil.chip, st.post_boil.chip]).toEqual(['done', 'done', 'done', 'done'])
   })
 
