@@ -7,8 +7,9 @@ defmodule RockcutApi.Production.TurnBrewLog do
 
     * the header's Batch #, Date and Brewer, and the turn's actual IBU;
     * grist and hops: the lots drawn (hops with their weighted alpha), the
-      lb used, each hop line's actual IBU and the turn's total;
-    * additions: the amount used;
+      lb used, each hop line's actual IBU and the turn's total; the hops'
+      Totals weight (D72 Stop 6e §4);
+    * additions: the amount used; salts: the oz checked by step (gap 33);
     * the brew steps: times (Denver) and readings in their boxes, the
       kettle fill readings, end-of-boil gravity and post-boil pH at flame
       out, the knockout volume, and the pitch (strain, brink or lot, lb).
@@ -59,10 +60,14 @@ defmodule RockcutApi.Production.TurnBrewLog do
         sheet =
           BrewLog.build(version, turn.turn_number,
             target_exclude: TurnCalc.added_ids(extras),
-            # Local QA gap 12: the lots as recorded.
-            input: &TurnCalc.with_recorded(&1, turn),
-            # D72 Stop 6b gap 14: the header's figures (OG, IBU calc, SRM, ABV) are the recipe's,
-            # as the turn's Recipe expected row: not moved by a Change… "this turn".
+            # D72 Stop 6e §1 (Matt, 2026-12-23): the header's calc (OG, Effective OG, IBU, SRM,
+            # ABV) and each hop's Calc are the turn as planned: its Changes and added lines, the
+            # lots drawn on a checked line, else the expected lot (open or finished: gap 32).
+            # This replaces Stop 6b's header at the recipe; the turn screen's Recipe expected
+            # row stays the recipe.
+            input: &TurnCalc.with_drawn(&1, turn),
+            # D72 Stop 6b gap 14: the steps' targets, the water and the kettle fill stay the
+            # recipe's: not moved by a Change… "this turn".
             recipe: recipe_view(batch, turn, extras),
             # D72 Stop 6d gap 29: at the recipe's lots, never the lots drawn (finished turns too).
             recipe_input: &TurnCalc.with_recipe_lots(&1, turn),
@@ -88,7 +93,7 @@ defmodule RockcutApi.Production.TurnBrewLog do
   ## Filling in
 
   defp fill(sheet, batch, turn) do
-    {_read, lines, _salts} = BrewDay.turn_lines(batch, turn)
+    {_read, lines, salts} = BrewDay.turn_lines(batch, turn)
     readings = TurnCalc.readings(turn.id)
     by_id = Map.new(lines, &{&1.id, &1})
 
@@ -115,7 +120,9 @@ defmodule RockcutApi.Production.TurnBrewLog do
     |> Map.update!(:grist, fn rows -> Enum.map(rows, &fill_line(&1, by_id, nil)) end)
     |> then(&Map.put(&1, :total_grist, total_grist(&1.grist, by_id, &1.total_grist)))
     |> Map.update!(:hops, fn rows -> Enum.map(rows, &fill_line(&1, by_id, hops)) end)
+    |> then(&Map.put(&1, :hop_total_lb, hop_total(&1.hops, by_id, &1[:hop_total_lb])))
     |> Map.update!(:additions, fn rows -> Enum.map(rows, &fill_addition(&1, by_id)) end)
+    |> Map.update!(:salts, fn rows -> Enum.map(rows, &fill_salt(&1, salts)) end)
     |> Map.put(:kettle_fill, fill_bbls(sheet.kettle_fill, readings))
     |> Map.put(:kettle_fill_values, kettle_fill_values(sheet.kettle_fill, readings, values))
     |> Map.put(:turn_notes, turn.notes)
@@ -165,7 +172,7 @@ defmodule RockcutApi.Production.TurnBrewLog do
               item: BrewDay.line_name(l),
               unit: l.unit,
               amount: amount.(l),
-              when: use_word(l)
+              when: BrewLog.addition_when(l) || use_word(l)
             }
           ),
         total_grist:
@@ -226,7 +233,7 @@ defmodule RockcutApi.Production.TurnBrewLog do
     case by_id[id] do
       %{check: %{} = check} = line ->
         used = used(check, line)
-        Map.put(row, :recorded, %{amount: used && plain(Decimal.to_float(used), 4)})
+        Map.put(row, :recorded, %{amount: used && amount_text(used, line)})
 
       _ ->
         Map.put(row, :recorded, nil)
@@ -235,22 +242,33 @@ defmodule RockcutApi.Production.TurnBrewLog do
 
   defp fill_addition(row, _by_id), do: Map.put(row, :recorded, nil)
 
+  # D72 Stop 6e §5: a sugar's amount used reads as its plan does (lb, at least 1
+  # decimal: "22.0 (plan 20.0)"); every other addition as typed ("16", "0.25").
+  defp amount_text(used, %{section: "sugar"}), do: fixed(Decimal.to_float(used), places(used))
+  defp amount_text(used, _line), do: plain(Decimal.to_float(used), 4)
+
+  defp places(%Decimal{exp: e}), do: max(1, min(4, -e))
+
+  # D72 Stop 6e gap 33: a salt row's amounts checked, by step (`recorded`:
+  # `%{"mash" => "2.5"}`, in oz), as the other tables show what went in.
+  defp fill_salt(%{salt_id: id} = row, salts) do
+    recorded =
+      for s <- salts,
+          s.salt_id == id,
+          %{} = check <- [s.check],
+          into: %{} do
+        oz = NeedInput.convert(check.amount, check.unit || "oz", "oz") || check.amount
+        {s.salt_part, oz && fixed(Decimal.to_float(oz), places(oz))}
+      end
+
+    Map.put(row, :recorded, recorded)
+  end
+
+  defp fill_salt(row, _salts), do: Map.put(row, :recorded, %{})
+
   # A steps row: each key's recorded value; an addition's row the amount used.
   defp fill_step(%{keys: keys} = row, values, _by_id) when is_list(keys),
     do: Map.put(row, :values, Enum.map(keys, &values[&1]))
-
-  defp fill_step(%{line_id: id} = row, _values, by_id) do
-    case by_id[id] do
-      %{check: %{} = check} = line ->
-        used = used(check, line)
-        unit = if line.section in ["hop_brew_day", "sugar"], do: "lb", else: line.unit
-
-        Map.put(row, :values, [used && "✓ #{plain(Decimal.to_float(used), 4)} #{unit}"])
-
-      _ ->
-        Map.put(row, :values, [nil])
-    end
-  end
 
   defp fill_step(row, _values, _by_id), do: Map.put(row, :values, [nil])
 
@@ -277,6 +295,29 @@ defmodule RockcutApi.Production.TurnBrewLog do
     if Enum.any?(lbs, &is_nil/1),
       do: total,
       else: lbs |> Enum.map(&Decimal.to_float/1) |> Enum.sum() |> fixed(1)
+  end
+
+  # D72 Stop 6e §4: the hops' Totals Lb, by the Total grist rule (used where
+  # checked, the plan where not), dry hops included.
+  defp hop_total([], _by_id, total), do: total
+
+  defp hop_total(rows, by_id, total) do
+    lbs =
+      for %{line_id: id} <- rows do
+        case by_id[id] do
+          %{check: %{} = check} = line -> in_lb(used(check, line), "lb")
+          %{planned: %Decimal{} = planned} = line -> in_lb(planned, line.unit)
+          _ -> nil
+        end
+      end
+
+    if Enum.any?(lbs, &is_nil/1),
+      do: total,
+      else:
+        lbs
+        |> Enum.map(&Decimal.to_float/1)
+        |> Enum.sum()
+        |> fixed(BrewLog.text_places(Enum.map(rows, &(get_in(&1, [:recorded, :lb]) || &1.lb))))
   end
 
   defp in_lb(amount, unit), do: NeedInput.convert(amount, unit || "lb", "lb") || amount
@@ -407,7 +448,8 @@ defmodule RockcutApi.Production.TurnBrewLog do
     for b <- fill_bbls(bbls, readings), into: %{} do
       {to_string(b),
        Enum.map(
-         ~w(grant_ph grant_gravity kettle_ph kettle_gravity),
+         # D72 Stop 6e §6: gravity first, pH second (G-grav, G-pH, K-grav, K-pH).
+         ~w(grant_gravity grant_ph kettle_gravity kettle_ph),
          &values["fill_#{b}_#{&1}"]
        )}
     end

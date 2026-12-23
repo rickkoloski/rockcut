@@ -13,7 +13,7 @@ defmodule RockcutApi.Recipes.Calc do
         version: %{target_yield_bbl, fermenter_loss_bbl, water_to_fermenter_bbl,
                    kettle_loss_bbl, mash_efficiency_pct, boil_min,
                    knockout_temp_f, whirlpool_min, hop_stand_min},
-        brand: %{target_ibu, target_abv, target_srm, attenuation_typical_pct,
+        brand: %{target_ibu, target_abv, target_srm, target_eog, attenuation_typical_pct,
                  knockout_temp_f, whirlpool_min, hop_stand_min,
                  category_knockout_temp_f, category_name},
         settings: %{boil_temp_f, evaporation_bbl_per_hr, pellet_factor,
@@ -142,7 +142,7 @@ defmodule RockcutApi.Recipes.Calc do
       hop_stand_rest_min: timeline.hop_stand_rest,
       hop_stand: has_hop_stand,
       bittering: bittering(lines, hop_ibus, ibu, b, s, grav, vol, v, timeline),
-      targets: targets(b, s, ibu.default, abv, srm),
+      targets: targets(b, s, ibu.default, abv, srm, grav.eog),
       lines: Enum.map(lines, &line_out(&1, hop_ibus, grav, vol, s))
     }
   end
@@ -684,17 +684,22 @@ defmodule RockcutApi.Recipes.Calc do
 
   ## Targets (§2.15)
 
-  defp targets(b, s, ibu, abv, srm) do
+  # D72 Stop 6e §3 (Matt): the Effective OG (°P) ± 1.0 too ("eog": equal to
+  # the OG when nothing goes in the fermenter).
+  defp targets(b, s, ibu, abv, srm, eog) do
+    target_eog = Map.get(b, :target_eog)
+
     off =
       for {key, target, value, tolerance} <- [
             {"ibu", b.target_ibu, ibu, s.ibu_tolerance},
             {"abv", b.target_abv, abv, 0.3},
-            {"srm", b.target_srm, srm, 1.0}
+            {"srm", b.target_srm, srm, 1.0},
+            {"eog", target_eog, eog, 1.0}
           ],
           is_number(target) and is_number(value) and abs(value - target) > tolerance + 1.0e-9,
           do: key
 
-    %{ibu: b.target_ibu, abv: b.target_abv, srm: b.target_srm, off: off}
+    %{ibu: b.target_ibu, abv: b.target_abv, srm: b.target_srm, eog: target_eog, off: off}
   end
 
   ## Lines
@@ -766,7 +771,7 @@ defmodule RockcutApi.Recipes.Calc do
 
   defp brand(b) do
     Map.new(
-      ~w(target_ibu target_abv target_srm attenuation_typical_pct knockout_temp_f whirlpool_min
+      ~w(target_ibu target_abv target_srm target_eog attenuation_typical_pct knockout_temp_f whirlpool_min
          hop_stand_min category_knockout_temp_f)a,
       &{&1, opt(Map.get(b, &1))}
     )

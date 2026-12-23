@@ -101,6 +101,7 @@ defmodule RockcutApiWeb.RecipeJSON do
           target_ibu: brand.target_ibu,
           target_abv: brand.target_abv,
           target_srm: brand.target_srm,
+          target_eog: brand.target_eog,
           attenuation_low_pct: brand.attenuation_low_pct,
           attenuation_typical_pct: brand.attenuation_typical_pct,
           attenuation_high_pct: brand.attenuation_high_pct,

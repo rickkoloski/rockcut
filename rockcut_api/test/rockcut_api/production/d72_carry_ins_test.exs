@@ -529,7 +529,10 @@ defmodule RockcutApi.Production.D72CarryInsTest do
       assert turned.ibu_recipe == before.ibu_recipe
       assert turned.og == before.og and turned.recipe == before.recipe
       assert turned.volume_target == before.volume_target
-      assert log_ibu(batch) == ibu_log
+      # D72 Stop 6e §1 (Matt, 2026-12-23): the Brew Log's calc is the turn as planned, so a
+      # this-turn Change moves it (Stop 6b held it at the recipe): the turn screen's projection.
+      refute log_ibu(batch) == ibu_log
+      assert log_ibu(batch) == :erlang.float_to_binary(turned.ibu_projected, decimals: 1)
 
       # The batch's own recipe: the bittering hop edited for the batch moves Recipe expected (and the log's calc).
       bitter = Enum.find(lines(batch, 1), &(&1.use == "boil"))

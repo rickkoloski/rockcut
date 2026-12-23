@@ -435,7 +435,8 @@ defmodule RockcutApi.Production.D66BatchPageTest do
       assert step.("Knockout vol")["values"] == ["7.10 bbl"]
       # Unrecorded blanks stay blank.
       assert step.("Lauter start")["values"] == [nil]
-      assert s["kettle_fill_values"]["3"] == [nil, nil, nil, "10.0"]
+      # D72 Stop 6e §6: grant gravity, grant pH, kettle gravity, kettle pH.
+      assert s["kettle_fill_values"]["3"] == [nil, nil, "10.0", nil]
     end
 
     # Matt (LEAD 3): a recipe-less turn prints the same sheet, its added lines,

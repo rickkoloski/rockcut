@@ -14,22 +14,32 @@ defmodule RockcutApi.Recipes.BrewLog do
       published version; Stop 7 gap 15), `based_on_recipe` and
       `based_on_published_recipe` (Stop 7c gap 28: that base's recipe when
       it's another recipe, as a copy's is), `turn`, `yield` ("7.00 bbl"),
-      `efficiency` ("75.0%"), `og`, `eog` ("12.4 °P"), `ibu`, `ibu_target`,
+      `efficiency` ("75.0%"), `og`, `eog` ("12.4", °P: D72 Stop 6e, the label
+      says it), `eog_target` (the brand's), `ibu`, `ibu_target`,
       `ibu_equation` ("Modified Tinseth"), `srm`, `srm_target`, `abv`,
       `notes` (the version's, for the Notes box; Stop 4).
-    * `salts`: `[%{name, mash, lauter, kettle}]` (oz); `water`:
+    * `salts`: `[%{salt_id, name, mash, lauter, kettle}]` (oz); `water`:
       `[%{ion, ppm}]` (Ca, Mg, Na, CO₃, HCO₃, SO₄, Cl).
     * `grist`: `[%{malt, lot, lb, extract}]` (`extract`: the expected lot's
       extract % FGDB, else the product's); `total_grist` (lb).
     * `additions`: kettle and fermenter additions (sugar and fruit, process
-      aids, spices), `[%{item, unit, amount, when}]`.
-    * `hops`: `[%{lot, hop, lb, when}]` (`lot`: the expected lots and alpha,
-      "H-1 · 12.0% AA"; `when`: "60 min", "Whirlpool", "Hop stand", "DH day 7").
+      aids, spices), `[%{item, unit, amount, when}]` (`when`: "Kettle • 15 min",
+      "Ferm • day 6", `addition_when/1`).
+    * `hops`: `[%{lot, hop, lb, when, calc_ibu}]` (`lot`: the expected lots and
+      alpha, "H-1 · 12.0% AA"; `when`: "60 min", "Whirlpool", "Hop stand", "DH
+      day 7"; `calc_ibu` the line's IBU as calculated, none for dry hops);
+      `hop_total_lb`, dry hops included (D72 Stop 6e §4).
     * `kettle_fill`: the bbl rows, 3 to ceil(preboil).
     * `steps`: in order, each `%{kind: "time" | "reading", label, target,
       split}`. A time row is when something happened (bold, left); a
       reading row a value (indented); `split` true when two readings share
-      the row (gravity / pH). `target` is the printed target or nil.
+      the row (gravity / pH, a rest's Temp / pH: D72 Stop 6e). `target` is
+      the printed target or nil. No addition rows (D72 Stop 6e §6: the
+      left-hand tables hold the amounts).
+
+  The header's figures are `opts[:input]`'s calc (a batch turn's: the turn
+  as planned, D72 Stop 6e §1); the water, the kettle fill and the steps'
+  targets are the targets' (`opts[:recipe]`, `opts[:recipe_input]`).
   """
 
   alias RockcutApi.NumberText
@@ -102,10 +112,14 @@ defmodule RockcutApi.Recipes.BrewLog do
     brand = v.recipe.brand
 
     %{
-      header: header(v, target, brand, turn),
+      # D72 Stop 6e §1 (Matt, 2026-12-23): the header's calc figures are the turn as
+      # planned (`c`: its Changes, its lines added on brew day, the lots of `opts[:input]`),
+      # not the recipe's targets.
+      header: header(v, c, brand, turn),
       salts:
         for salt <- v.salts do
           %{
+            salt_id: salt.id,
             name: salt.ingredient.name,
             mash: oz(salt.mash_oz),
             lauter: oz(salt.lauter_oz),
@@ -117,7 +131,9 @@ defmodule RockcutApi.Recipes.BrewLog do
       total_grist:
         lb(Enum.sum(for {l, _, out} <- lines, l.section == "grist", do: out.lb || 0.0)),
       additions: additions(lines),
-      hops: hops(lines),
+      hops: hops(lines, c),
+      # D72 Stop 6e §4: the hops' weight (dry hops too) for the Totals row.
+      hop_total_lb: hop_total_lb(lines),
       kettle_fill: Enum.to_list(3..max(3, ceil(target.volumes.preboil))),
       steps: steps(v, target, lines, s, opts[:pitch])
     }
@@ -146,8 +162,10 @@ defmodule RockcutApi.Recipes.BrewLog do
       turn: turn,
       yield: "#{fixed(c.volumes.target_yield, 2)} bbl",
       efficiency: "#{fixed(num(v.mash_efficiency_pct), 1)}%",
-      og: plato(c.gravity.og),
-      eog: plato(c.gravity.eog),
+      # D72 Stop 6e §2: the label says °P, so the numbers don't.
+      og: fixed(c.gravity.og, 1),
+      eog: fixed(c.gravity.eog, 1),
+      eog_target: Map.get(brand, :target_eog) && fixed(num(brand.target_eog), 1),
       ibu: fixed(c.ibu.default, 1),
       ibu_target: brand.target_ibu && fixed(num(brand.target_ibu), 1),
       ibu_equation: Map.get(@equations, c.ibu.equation, c.ibu.equation),
@@ -192,18 +210,31 @@ defmodule RockcutApi.Recipes.BrewLog do
     end
   end
 
-  defp addition_when(%{use: "kettle", minutes: m}) when not is_nil(m),
-    do: "#{plain(num(m), 1)} min"
+  @doc """
+  D72 Stop 6e §5 (Matt): an addition's When, where and when together from the
+  recipe's "Min or day": "Kettle • 15 min", "Ferm • day 6"; "Kettle" or
+  "Ferm" with no time; "Flame out", "Whirlpool", "Mash".
+  """
+  def addition_when(%{use: "kettle", minutes: m}) when not is_nil(m),
+    do: "Kettle • #{plain(num(m), 1)} min"
 
-  defp addition_when(%{use: "kettle"}), do: "Kettle"
-  defp addition_when(%{use: "flame_out"}), do: "Flame out"
-  defp addition_when(%{use: "whirlpool"}), do: "Whirlpool"
-  defp addition_when(%{use: "mash"}), do: "Mash"
-  defp addition_when(%{use: "fermenter", day: d}) when not is_nil(d), do: "Day #{d}"
-  defp addition_when(%{use: "fermenter"}), do: "Fermenter"
+  def addition_when(%{use: "kettle"}), do: "Kettle"
+  def addition_when(%{use: "flame_out"}), do: "Flame out"
+  def addition_when(%{use: "whirlpool"}), do: "Whirlpool"
+  def addition_when(%{use: "mash"}), do: "Mash"
+
+  def addition_when(%{use: "fermenter", day: d}) when not is_nil(d),
+    do: "Ferm • day #{plain(num(d), 1)}"
+
+  def addition_when(%{use: "fermenter"}), do: "Ferm"
+  def addition_when(_), do: nil
 
   # D67 §9.1: First Wort rows first, before the boil additions.
-  defp hops(lines) do
+  # D72 Stop 6e §4: `calc_ibu`, the line's IBU as planned (the sheet's calc,
+  # `c`); dry hops have none.
+  defp hops(lines, c) do
+    key = String.to_existing_atom(c.ibu.equation)
+
     {first_wort, rest} =
       lines
       |> Enum.filter(fn {l, _, _} -> l.section in ["hop_brew_day", "hop_dry"] end)
@@ -217,9 +248,43 @@ defmodule RockcutApi.Recipes.BrewLog do
         lot: hop_lot(input),
         hop: "#{l.ingredient && l.ingredient.name} #{l.form}",
         lb: lb(out.lb, l.amount),
-        when: hop_when(l)
+        when: hop_when(l),
+        calc_ibu: out.ibu && fixed(out.ibu[key], 1)
       }
     end
+  end
+
+  @doc """
+  D72 Stop 6e §4: a total's places from its rows as printed ("1.0", "0.25"):
+  the most any row has, at least 1, at most 4.
+  """
+  def text_places(texts) do
+    texts
+    |> Enum.map(fn
+      t when is_binary(t) ->
+        case String.split(t, ".") do
+          [_, frac] -> String.length(frac)
+          _ -> 0
+        end
+
+      _ ->
+        0
+    end)
+    |> Enum.max(fn -> 1 end)
+    |> max(1)
+    |> min(4)
+  end
+
+  defp hop_total_lb(lines) do
+    hops = for {l, _, out} <- lines, l.section in ["hop_brew_day", "hop_dry"], do: {l, out}
+
+    if hops == [],
+      do: nil,
+      else:
+        fixed(
+          Enum.sum(for({_, out} <- hops, do: out.lb || 0.0)),
+          text_places(for {l, out} <- hops, do: lb(out.lb, l.amount))
+        )
   end
 
   defp hop_when(%{section: "hop_dry", day: d}) when not is_nil(d), do: "DH day #{d}"
@@ -255,7 +320,8 @@ defmodule RockcutApi.Recipes.BrewLog do
     lauter = Enum.find(v.steps, &(&1.type == "lauter"))
     last_rest = List.last(mash)
     hop_stand? = c.hop_stand
-    at = fn uses -> additions_at(lines, uses) end
+    # D72 Stop 6e §6 (Matt): no addition rows in the steps (`lines` only names the
+    # yeast); what went in is on the left.
 
     # Stop 4 fix 1: the values the editor and Calc use, never the kept
     # step's whirl + rest sum: the whirl minutes (the hop stand's with a
@@ -270,15 +336,15 @@ defmodule RockcutApi.Recipes.BrewLog do
       Enum.flat_map(Enum.with_index(mash, 1), fn {step, i} ->
         label = if step.type == "mash_step", do: "Mash step", else: "Rest"
 
+        # D72 Stop 6e §6 (Matt): one Temp / pH row per rest, the first rest's too
+        # (D68 §7 had Rest pH after the first only).
         [
           time("rest_#{i}", label, minutes(step.minutes)),
-          reading(["rest_#{i}_temp"], "Temp", temp(step.temp_f))
-        ] ++
-          if(i > 1, do: [reading(["rest_#{i}_ph"], "Rest pH")], else: [])
+          reading(["rest_#{i}_temp", "rest_#{i}_ph"], "Temp / pH", temp(step.temp_f), true)
+        ]
       end) ++
       if(vorlauf, do: [time("vorlauf", "Vorlauf", minutes(vorlauf.minutes))], else: []) ++
       [time("lauter_start", "Lauter start")] ++
-      at.(["first_wort"]) ++
       [
         reading(["mash_temp"], "Mash temp", last_rest && temp(last_rest.temp_f)),
         reading(["first_gravity", "first_ph"], "First gravity / pH", nil, true),
@@ -295,18 +361,15 @@ defmodule RockcutApi.Recipes.BrewLog do
           true
         )
       ] ++
-      at.(["kettle", "boil"]) ++
       [
         time("flame_out", "Flame out"),
         reading(["kettle_volume"], "Kettle vol", bbl_text(c.volumes.end_of_boil))
       ] ++
-      at.(["flame_out"]) ++
       if(hop_stand?,
-        do:
-          [
-            time("hop_stand", "Hop stand", minutes(s.hop_stand_cooling_min)),
-            reading(["hop_stand_temp"], "Hop stand temp", temp(s.hop_stand_temp_f))
-          ] ++ at.(["hop_stand"]),
+        do: [
+          time("hop_stand", "Hop stand", minutes(s.hop_stand_cooling_min)),
+          reading(["hop_stand_temp"], "Hop stand temp", temp(s.hop_stand_temp_f))
+        ],
         else: []
       ) ++
       [
@@ -321,7 +384,6 @@ defmodule RockcutApi.Recipes.BrewLog do
           minutes(if hop_stand?, do: c.hop_stand_rest_min, else: c.whirlpool_rest_min)
         )
       ] ++
-      at.(["whirlpool"]) ++
       [
         time("knockout_start", "Knockout start"),
         reading(["og", "knockout_ph"], "OG / Knockout pH", plato(c.gravity.og), true),
@@ -332,7 +394,6 @@ defmodule RockcutApi.Recipes.BrewLog do
           pitch_text(pitch)
         )
       ] ++
-      at.(["fermenter"]) ++
       [
         reading(["heatx_temp"], "HeatX temp"),
         reading(["ferm_temp"], "Ferm temp", c.knockout_temp_f && temp(c.knockout_temp_f)),
@@ -527,7 +588,12 @@ defmodule RockcutApi.Recipes.BrewLog do
 
     keyed =
       for row <- sheet, row[:keys] != nil, {key, i} <- Enum.with_index(row.keys) do
-        label = split_label(row.label, i, length(row.keys))
+        # D72 Stop 6e §6: a rest's "Temp / pH" row is Temp and Rest pH on the turn screen.
+        label =
+          if String.match?(key, ~r/\Arest_\d+_ph\z/),
+            do: "Rest pH",
+            else: split_label(row.label, i, length(row.keys))
+
         target = if i == 0, do: row.target
         %{key: key, label: label, target: target}
       end
@@ -629,37 +695,12 @@ defmodule RockcutApi.Recipes.BrewLog do
     end
   end
 
-  defp additions_at(lines, uses) do
-    for {l, _input, out} <- lines,
-        l.section in ["sugar", "process_aid", "spice", "hop_brew_day"],
-        l.use in uses do
-      amount =
-        cond do
-          l.auto and out.auto_amount -> "#{plain(out.auto_amount, 2)} #{unit_word(l)}"
-          l.section in ["sugar", "hop_brew_day"] -> with_unit(lb(out.lb, l.amount), "lb")
-          l.amount -> "#{plain(num(l.amount), 4)} #{unit_word(l)}"
-          true -> nil
-        end
-
-      name =
-        if l.section == "hop_brew_day",
-          do: "#{l.ingredient.name} #{l.form}",
-          else: product_name(l)
-
-      name |> reading(amount, false, nil) |> Map.put(:line_id, l.id)
-    end
-  end
-
   # Stop 4 fix 3: an `each` product prints its pack word ("tablets"), as
   # D65's screens do (`Products.unit_label/1`).
   defp unit_word(%{unit: "each", product: %RockcutApi.Ingredients.Product{} = p}),
     do: RockcutApi.Ingredients.Products.unit_label(p)
 
   defp unit_word(%{unit: unit}), do: unit
-
-  # A line with no amount yet prints a blank target, not a bare unit.
-  defp with_unit(nil, _unit), do: nil
-  defp with_unit(n, unit), do: "#{n} #{unit}"
 
   # D72 Stop 6b gap 16: a turn's sheet names the planned source (`%{text, name}`).
   defp pitch_text(%{text: text}), do: text
@@ -676,14 +717,8 @@ defmodule RockcutApi.Recipes.BrewLog do
   defp time(key, label, target \\ nil),
     do: %{kind: "time", label: label, target: target, split: false, keys: [key]}
 
-  defp reading(keys, label, target \\ nil, split \\ false)
-
-  defp reading(keys, label, target, split) when is_list(keys),
+  defp reading(keys, label, target \\ nil, split \\ false) when is_list(keys),
     do: %{kind: "reading", label: label, target: target, split: split, keys: keys}
-
-  # An addition's row (no reading key).
-  defp reading(label, target, split, _) when is_binary(label),
-    do: %{kind: "reading", label: label, target: target, split: split, keys: nil}
 
   defp bbl_text(nil), do: nil
   defp bbl_text(bbl), do: "#{fixed(bbl, 2)} bbl"

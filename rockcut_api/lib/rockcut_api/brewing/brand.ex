@@ -10,6 +10,8 @@ defmodule RockcutApi.Brewing.Brand do
     field :target_abv, :decimal
     field :target_ibu, :decimal
     field :target_srm, :decimal
+    # D72 Stop 6e §3: the Effective OG target, °P.
+    field :target_eog, :decimal
     field :status, :string, default: "active"
     # D68 §4.5: attenuation (may pass 100), overrides, the default template.
     field :attenuation_low_pct, :decimal
@@ -40,6 +42,7 @@ defmodule RockcutApi.Brewing.Brand do
       :target_abv,
       :target_ibu,
       :target_srm,
+      :target_eog,
       :status,
       :category_id,
       :knockout_temp_f,
@@ -53,6 +56,8 @@ defmodule RockcutApi.Brewing.Brand do
     |> validate_range(:target_abv, 0, 100)
     |> validate_range(:target_ibu, 0, 300)
     |> validate_range(:target_srm, 0, 200)
+    # D72 Stop 6e §3: °P; 40 °P (SG 1.179) is past any beer's.
+    |> validate_range(:target_eog, 0, 40)
     |> validate_range(@attenuation, 0, 150)
     |> validate_places(@attenuation, 1)
     |> validate_attenuation_order()

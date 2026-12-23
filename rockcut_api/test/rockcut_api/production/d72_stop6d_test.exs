@@ -269,10 +269,16 @@ defmodule RockcutApi.Production.D72Stop6dTest do
       {:ok, _} = BrewDay.finish_turn(reload(batch), 1, %{"lock_version" => t.lock_version}, user)
     end
 
+    # D72 Stop 6e §1 (Matt, 2026-12-23): Recipe expected is the turn screen's row only; the
+    # Brew Log header's calc is the turn as planned, at the lots drawn (`log_figures/2`).
     defp recipe_figures(batch, n) do
       t = targets(batch, n)
+      {t.ibu_recipe, t.og, t.recipe}
+    end
+
+    defp log_figures(batch, n) do
       h = header(batch, n)
-      {t.ibu_recipe, t.og, t.recipe, h.ibu, h.og, h.srm, h.abv}
+      {h.ibu, h.og, h.srm, h.abv}
     end
 
     test "a lot of other alpha, and a split: the same open and finished, as the open turn 2",
@@ -280,6 +286,7 @@ defmodule RockcutApi.Production.D72Stop6dTest do
       batch = plan(ctx)
       start!(batch, 1, ctx.user)
       before = recipe_figures(batch, 1)
+      log_before = log_figures(batch, 1)
       bitter = Enum.find(lines(batch, 1), &(&1.use == "boil"))
       whirl = Enum.find(lines(batch, 1), &(&1.use == "whirlpool"))
 
@@ -288,9 +295,13 @@ defmodule RockcutApi.Production.D72Stop6dTest do
       check!(batch, whirl, [{ctx.h1, "0.3"}, {ctx.h2, "0.7"}], ctx.user)
       assert recipe_figures(batch, 1) == before
       open_actual = targets(batch, 1).ibu_turn
+      # Stop 6e §1: the Brew Log's IBU calc is at the lots drawn (15 %), open and finished alike.
+      open_log = log_figures(batch, 1)
+      assert String.to_float(elem(open_log, 0)) > String.to_float(elem(log_before, 0))
 
       finish!(batch, ctx.user)
       assert recipe_figures(batch, 1) == before
+      assert log_figures(batch, 1) == open_log
       # The actual follows the lots (15 % against the recipe's 12 %).
       done = targets(batch, 1)
       assert done.ibu_turn > done.ibu_recipe
@@ -317,8 +328,10 @@ defmodule RockcutApi.Production.D72Stop6dTest do
 
       bitter = Enum.find(lines(batch, 1), &(&1.use == "boil"))
       check!(batch, bitter, [{ctx.h2, "1.5"}], ctx.user)
+      open_log = log_figures(batch, 1)
       finish!(batch, ctx.user)
       assert recipe_figures(batch, 1) == before
+      assert log_figures(batch, 1) == open_log
     end
   end
 

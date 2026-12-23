@@ -860,10 +860,17 @@ defmodule RockcutApi.Production.D66ReadingsTest do
         {TurnPitches.need(b).needed, sheet.header.og, pitch, calc(batch, 1).targets.og}
       end
 
+      og_target = fn ->
+        %{sheet: sheet} = TurnBrewLog.build(reload(batch), turn(batch, 1))
+        Enum.find(sheet.steps, &(&1[:keys] == ["og", "knockout_ph"])).target
+      end
+
       {cells, log_og, pitch, screen_og} = seen.()
       assert cells > 0
       assert pitch, "the Brew Log's pitch row"
       assert log_og =~ :erlang.float_to_binary(screen_og * 1.0, decimals: 1)
+      target = og_target.()
+      assert target =~ :erlang.float_to_binary(screen_og * 1.0, decimals: 1)
 
       {:ok, _} =
         BrewDay.add_line(
@@ -887,7 +894,10 @@ defmodule RockcutApi.Production.D66ReadingsTest do
                       "pitch cells #{cells} → #{cells2} after accepting the sugar"
 
       assert pitch2 == pitch, "Brew Log pitch #{inspect(pitch)} → #{inspect(pitch2)}"
-      assert log_og2 == log_og, "Brew Log Target OG #{log_og} → #{log_og2}"
+      # D72 Stop 6e §1 (Matt, 2026-12-23): the header's Calc OG is the turn as planned, its
+      # lines added on brew day included, so it rises; the steps' OG target stays the recipe's.
+      assert String.to_float(log_og2) > String.to_float(log_og)
+      assert og_target.() == target, "Brew Log OG target #{target} → #{og_target.()}"
       # The Brew Log still lists the sugar.
       %{sheet: sheet} = TurnBrewLog.build(reload(batch), turn(batch, 1))
       assert Enum.any?(sheet.additions, &(&1.item =~ "Dextrose"))

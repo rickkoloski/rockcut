@@ -138,6 +138,33 @@ defmodule RockcutApi.Production.TurnCalc do
     end
   end
 
+  @doc """
+  D72 Stop 6e §1 (Matt, 2026-12-23): the lots of a turn **as planned**, open or
+  finished: a checked line takes its drawn lots' specs (weighted by what each
+  gave), an unchecked line the recipe's expected lot (on a finished turn, the
+  specs kept at Finish, as `with_recorded/2`). Amounts are never changed.
+  The Brew Log's calc figures and the gravity behind a turn's hop IBUs, so an
+  open and a finished turn with the same draws read the same (gap 32).
+  """
+  def with_drawn(input, nil), do: input
+  def with_drawn(input, %BrewTurn{id: nil}), do: input
+  def with_drawn(input, %BrewTurn{status: "finished"} = turn), do: with_recorded(input, turn)
+
+  def with_drawn(input, %BrewTurn{} = turn) do
+    checks = BrewDay.checks(turn.id)
+    lots = drawn_lots_of(checks)
+
+    drawn =
+      for c <- checks, c.batch_recipe_line_id, into: %{} do
+        parts =
+          for m <- c.movements, lot = lots[m.lot_id], do: {lot, num(Decimal.negate(m.quantity))}
+
+        {c.batch_recipe_line_id, parts}
+      end
+
+    %{input | lines: Enum.map(input.lines, &recorded_line(&1, drawn, %{}))}
+  end
+
   defp recorded_line(l, drawn, frozen) do
     fields = Map.get(@spec_fields, l.section, [])
 
@@ -369,7 +396,18 @@ defmodule RockcutApi.Production.TurnCalc do
         readings: r
       })
 
-    hops = hop_ibus(input, brewed, c, %{lines: by_id, clock: boil_clock(readings, input)})
+    # D72 Stop 6e gap 32: the hops' IBU at the gravity of the turn as planned with the lots
+    # drawn (`with_drawn/2`), open or finished, so Finish alone moves no number. Their
+    # planned IBU stays the target's.
+    drawn_input = with_drawn(input, turn)
+    cd = if drawn_input == input, do: c_all, else: Calc.calculate(drawn_input)
+
+    hops =
+      hop_ibus(input, brewed, %{c | gravity: cd.gravity, volumes: cd.volumes}, %{
+        lines: by_id,
+        clock: boil_clock(readings, input)
+      })
+
     turn_total = hops |> Map.values() |> Enum.filter(& &1.checked) |> sum(& &1.ibu)
     projected = hops |> Map.values() |> sum(& &1.ibu)
     target_ibu = c.targets.ibu || c.ibu.default
