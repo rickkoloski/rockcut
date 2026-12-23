@@ -172,6 +172,10 @@ non-deterministic test.
 | 2026-12-23 13:24–13:25 | local | `f5288942` + work tree | 4 | `production`: `d72-brew-log` alone, three times | 1 → 2 → 3 of 3 | 1, 1, 0 | 0 | 0 | 0.3 | 0 | 0 | The new spec's own bugs: the brand field's `max` 40 refuses 41 in the browser before the API (now checks `validity.rangeOverflow`; the API's sentence is ExUnit's); the summary prints the brand's decimal as stored ("10"), compared as a number. The first try stopped at the runner's self-check: `brew-log.spec.ts`'s three `KNOWN_FLAKES` lines had moved. |
 | 2026-12-23 13:26 | local | `f5288942` + work tree | 4 (`recipes` 1) | every `d66-*` and `d72-*` spec, `d47-qa-fixes`, `recipes`, `brewery/brand-ranges`, round 1 | 205 | 4 | 0 | 0 | 16.7 | 0 | 0 | `production` 116 / 116 (114 + `d72-brew-log` 2), `chromium` 13 / 13, `recipes` 75 / 79. **The 4: `recipes/brew-log` :54, :152, :162, :211, all at `printsOnePage`'s "no cell overflows":** the hops' Lot / AA (26 %) and Hop (23 %) cells clip at the 6 px floor ("[SEED] Sample Columbus T90 Pellet · 15.0% AA" 35 px over, "[SEED] Sample Columbus T90 Pellet" 16 px over). Matt's widths; for the lead (Stop 6e, "Open for the lead"). |
 | 2026-12-23 13:44 | local | the same | 4 (`recipes` 1) | the same specs, round 2 | 205 | 4 | 0 | 0 | 16.9 | 0 | 0 | The same 4, the same assertion; everything else green twice, no retries, no flakes. |
+| 2026-12-23 14:4x–15:0x | ExUnit / local | work trees (lead decisions 1) | — / 4 | ExUnit `d72_stop6e_test` "lead decisions 1…" (2), `recipes_api_test` (2) before the change; `production` `d66-batch-page`, `d72-brew-log` and `recipes/brew-log` against the API of `6e3329fb`; `d72-brew-log` "the longest real-style lot…" against the same | 6 + 0 | 4 + 6 + 1 | 0 | 0 | — | 0 | 0 | Fail-before / pass-after: `short_form/1` undefined, "Citra T90 Pellet", "[TEST] Sample Magnum T90 Pellet · 13.0%"; the page "… · 12.0% AA". With the form and AA fixed, before the seed change `recipes/brew-log` still failed 4 on the Lot / AA cells (the seed's lot numbers, 12–26 px over at 6 px): asked the lead. |
+| 2026-12-23 14:59 | ExUnit | `8bbe13bb` work tree | — | `mix test` (all) | 3,906 | 1 | 0 | 0 (1 excluded) | 4.6 | 0 | — | `seeds/synthetic_test` "[SEED] recipes…" expected "[SEED] Sample " in the hop lots: changed to the short numbers, then 59 / 59. vitest 860 / 860; `pnpm typecheck` clean; lint 0 errors (692 warnings, the same as `80cd0976`: none in the files changed here). |
+| 2026-12-23 15:00 | local | `7a81e168`, reseeded by the lead | 4 (`recipes` 1) | every `d66-*` and `d72-*` spec, `recipes`, round 1 | 187 | 0 | 0 | 0 | 16.2 | 0 | 0 | `production` 107, `recipes` 79. Annotations: `hop-font-min` 6 px on each printed sheet; `long-lot-font` 7 px (cell 103 px). |
+| 2026-12-23 15:16 | local | the same | 4 (`recipes` 1) | the same specs, round 2 | 187 | 0 | 0 | 0 | 16.3 | 0 | 0 | Both rounds green, no retries, no flakes. |
 
 ---
 
@@ -848,6 +852,35 @@ fit; or accept a cut-off long name (and drop the check for those cells).
 screen's kettle fill order and the brand field's label (the lead is asking Matt). The ABV shows nowhere on the sheet, as
 before (the API carries it).
 
+### Lead decisions 1: the hop columns (Matt, 2026-12-23)
+
+`prompts/d72_lead_decisions_6e_1.md`: keep the widths; the hop form short on the Brew Log only; no "AA" in the lot
+text; then the fit. Asked during the work (the Lot / AA cell still clipped with the seed's lot numbers, which were the
+product names): the lead said give the synthetic seed's hop lots short numbers shaped like real ones, and add a check with
+the longest real lot number on local.
+
+| Item | Cause or decision | Change | Test | Commit |
+|---|---|---|---|---|
+| 1 widths | Matt 2026-12-23: Lot / AA 26 %, Hop 23 %, Lb 20 %, When 15 %, Calc 8 %, Act 8 % | None (as Stop 6e) | `recipes/brew-log` "nothing overflows" | |
+| 2 the hop form short | Matt 2026-12-23: Brew Log only, "T90 Pellet" → "T90", "Whole leaf" → "Leaf", "Cryo" as it is; the form stays "T90 Pellet" everywhere else, no data change | `BrewLog.short_form/1` and `hop_name/2` (public), used by the hop table's rows (`hops/2`) and a recipe-less turn's added hop lines (`TurnBrewLog`). The steps print no hop since Stop 6e §6; the notes are the brewer's own text, untouched. "Extract" stays "Extract". The Hop cell gets the test id `brew-log-hop-<i>-hop`. | `d72_stop6e_test` "lead decisions 1…" (2, failed before: `short_form/1` undefined; "Citra T90 Pellet"); `d72_line_names_test` (the sheet's "Hop A T90"; the turn screen, History, Need and flags keep "T90 Pellet"); `recipes_api_test` B; `d72-brew-log` "a turn part-way…" (`/ T90$/`), `recipes/brew-log` (every seeded sheet: no "T90 Pellet" or "Whole leaf" in a Hop cell) | `f3da0ff4`, `fe58b6c6` |
+| 3 no "AA" | Matt 2026-12-23: "HA2 · 15.0%", the header says "Lot / AA" | `BrewLog.hop_lot/1` (the expected lots) and `TurnBrewLog.fill_line/3` (the lots drawn). The turn screen's lot text keeps "% AA". | `d72_stop6e_test` "lead decisions 1…" (open "H-12 · 12.0%", checked "H-15 · 15.0%"); `d66_batch_page_test`; `recipes_api_test` B; `d66-batch-page`, `d72-brew-log`, `recipes/brew-log` (no "% AA" in a Lot / AA cell) | `f3da0ff4`, `fe58b6c6` |
+| 4 the seed's hop lot numbers | The lead, 2026-12-23 (asked): the sample recipes' hop lots were named after the product ("[SEED] Sample Columbus T90 Pellet · 15.0%" needed 129 px of the 103 px cell at 6 px, 12–26 px over on 4 of 5 recipes) | `Samples` names a hop lot `SMP-<variety>-24<form>` (01 T90 Pellet, 02 Cryo, 03 Whole leaf, 04 Extract): SMP-COL-2401, SMP-CAS-2401, SMP-MAG-2401, SMP-CIT-2401, SMP-CIT-2402, SMP-MOS-2403. No tag in the number: the clean-up finds a lot by its tagged product. Grain lots keep their names (they fit). Synthetic seed only (local and DEV); the lead reseeded local at `8bbe13bb`. | `recipes_api_test` "each line's key stats…" and B (the four hop lots of B, failed before), `seeds/synthetic_test` "[SEED] recipes…" | `8bbe13bb` |
+| 4 the longest real lot | The lead: "ERH.MAG.20241209 · 12.0%" (16 characters, the longest real lot number on local) | None needed: it fits its cell at **7 px** (103 px) | `d72-brew-log` "the longest real-style lot…" (failed before on "… · 12.0% AA"; annotation `long-lot-font`) | `7a81e168` |
+
+**Fit (lead decisions 1).** Measured on local at the new widths, every seeded recipe's turn-1 sheet, before the reseed
+for the Hop cells and after it for the Lot / AA cells. **The smallest font a hop or lot cell needs is 6 px**, the floor:
+the Hop cells "[SEED] Sample Columbus T90", "… Cascade T90" and "… Magnum T90" just fit at 6 px (91 of 91 px); "… Mosaic
+Leaf" 6.5 px; "… Citra T90" and "… Citra Cryo" 7 px. The real hop reference's "Hallertau Mittelfrüh T90" (9 px over as "… T90 Pellet")
+fits the Hop cell at 8 px, the most measured (put in a seeded sheet's Hop cell; no seeded recipe uses it). The Lot / AA cells with the short seed numbers
+("SMP-COL-2401 · 15.0%") and the longest real lot ("ERH.MAG.20241209 · 12.0%", 7 px) fit with room. Every seeded recipe
+is still one Letter page (`data-fits` true on all 5; the row heights as in "Fit" above: the change is in widths, not
+rows), and `recipes/brew-log`'s longest shape too. `recipes/brew-log` records the smallest hop or lot font of each sheet
+it prints as the `hop-font-min` annotation.
+
+**Settled by Matt later the same day** (from the lead's file, nothing to change): the brand field stays "Target
+Effective OG (°P)"; the turn screen's kettle fill stays pH first (only the Brew Log is gravity first); Calc OG rising
+after an accepted sugar top-up follows the calc rule; Water (ppm) unanswered, stays on the plan.
+
 ### Commits
 
 - `a3ddceee` feat: D72 Stop 6e brands.target_eog (migration)
@@ -855,6 +888,12 @@ before (the API carries it).
 - `e336fad6` feat: D72 Stop 6e Brew Log header, hops Calc / Act, ✓ amounts, steps and the brand's Effective OG target
 - `80cd0976` test: D72 Stop 6e d72-brew-log spec, brew-log and d66-batch-page to the new sheet
 - `f5288942` docs: D72 Stop 6e spec text (Brew Log header, hops table, Temp / pH rows, kettle fill order)
+- `f3da0ff4` fix: D72 Stop 6e lead decisions 1, the Brew Log's hop form short (T90, Cryo, Leaf) and no AA in the lot
+- `fe58b6c6` test: D72 Stop 6e lead decisions 1, short hop form and lot text on the Brew Log; KNOWN_FLAKES lines moved
+  (`brew-log.spec.ts` 54 → 64, 152 → 162, 162 → 172, 211 → 221)
+- `8bbe13bb` fix: D72 Stop 6e lead decisions 1, the sample recipes' hop lots get short real-style numbers (SMP-COL-2401)
+- `7a81e168` test: D72 Stop 6e lead decisions 1, the longest real-style lot (ERH.MAG.20241209) fits the hops' Lot / AA
+- lead decisions 1's docs commit: the section above, COVERAGE rows, Runs.
 - this doc's commit: the spec's fixes from its first runs, `tests/impact.ts` (the new spec in three couplings;
   `brew-log.spec.ts`'s three `KNOWN_FLAKES` lines moved 136 → 152, 146 → 162, 194 → 211 with the test edits), COVERAGE
   rows, this section and Runs.
