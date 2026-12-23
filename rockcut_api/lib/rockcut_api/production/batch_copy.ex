@@ -198,7 +198,15 @@ defmodule RockcutApi.Production.BatchCopy do
     line
     |> Map.merge(Map.take(ov, set))
     |> put_override_name(ov, set)
+    |> put_override_auto(set)
     |> Map.put(:overridden, set)
+  end
+
+  # D72 Stop 6d gap 26 (D68 §5.10: an auto process aid "is replaced if the
+  # brewer types one"): a turn's own amount stops the line being auto on that
+  # turn, so the amount typed in Change… is planned, logged and drawn.
+  defp put_override_auto(line, set) do
+    if :amount in set, do: Map.put(line, :auto, false), else: line
   end
 
   # D72 7092: a turn's own hop (ingredient) brings its own name; the copy
