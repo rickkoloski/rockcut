@@ -146,6 +146,12 @@ non-deterministic test.
 | 2026-12-22 23:3x | vitest | `461628d1` | — | `vitest run` | 851 | 0 | 0 | 0 | 0.1 | 0 | — | 846 + 5: `stages` `keptOnMove` 2, `d72Stop6b` 3. |
 | 2026-12-22 23:38 | local | `ae2fef29` + `f45a2920` (the migration file present) | 4 | `production`: gap 9 tests, `--repeat-each=10` | 7 | 33 | 0 | 0 | 2.2 | 0 | 0 | **Not a result:** committing the migration made Phoenix's `CheckRepoStatus` answer every request with the pending-migration page (`<!DOCTYPE html>` in 33 failures). File moved out of the tree at 23:39; the rows the failed clean-ups left were removed by exact id (below). |
 | 2026-12-22 23:41 | local | `ae2fef29` (migration file out of the tree) | 4 | `production`: gap 9 tests (4), `--repeat-each=10` | 40 | 0 | 0 | 0 | 7.5 | 0 | 0 | Gap 9's runs. Then a one-off clean-up by exact id (not committed): batches 33426–33429 (`[TEST-TEMP] D72 Shell live` / `now moves`, Brewing) un-checked, readings cleared, starts undone as breweryMgr, deleted; temp staff 7984, 7987, 8005–8007 (`[TEST-TEMP] D72 Shell live Ana …`) deactivated (two from my 23:08 run, whose `finally` stopped at a failed context close). |
+| 2026-12-22 23:52 | local | work tree on `cd4b29f8` (migration run) | 1 | `production`: `d66-readings` phone "readings in one column…" | 1; 1 (screen reverted) | 1 (the spec's: 1.0577 is what the field already showed, so nothing was sent); 1 (reverted) | 0 | 0 | 0.2 | 0 | 0 | Gap 12: with `gravity.ts` reverted it logged "14.2 °P (1.058) → 15.0 °P (1.061)". |
+| 2026-12-22 23:54 | ExUnit | `d6cb0caf` | — | `mix test` (all) | 3,886 | 0 | 0 | 0 (1 excluded) | 4.4 | 0 | — | After gap 12. vitest 851 / 851; `pnpm typecheck` clean; lint 0 errors (682 warnings, as before). |
+| 2026-12-23 00:00 | local | `d6cb0caf` | 4 | `production` (`--no-deps`): every `d66-*` and `d72-*` spec and `d47-qa-fixes`, round 1 | 108 | 0 | 0 | 0 | 5.9 | 0 | 0 | |
+| 2026-12-23 00:06 | local | `d6cb0caf` | 1 | `recipes` (`--no-deps`), round 1 | 79 | 0 | 0 | 0 | 9.9 | 0 | 0 | |
+| 2026-12-23 00:16 | local | `d6cb0caf` | 4 | `production`: the same specs, round 2 | 108 | 0 | 0 | 0 | 5.9 | 0 | 0 | |
+| 2026-12-23 00:22 | local | `d6cb0caf` | 1 | `recipes`, round 2 | 79 | 0 | 0 | 0 | 10.1 | 0 | 0 | Stop 6b's gate: both rounds green, no retries. |
 
 ---
 
@@ -700,16 +706,15 @@ no longer used by the turn screen; it stays exported for now.
 ## Stop 6b: local QA fixes, round 2
 
 QA recheck 1 (`d72_local_qa_recheck1_report.md`) found gap 9 not fixed reliably and six new gaps (14–19). Matt: fix
-everything left. Each fix has a test that failed with the fix reverted and passes with it. **Gap 12 needs a migration**
-(`20261222230001`, committed alone in `f45a2920`): its code waits until the dev DB is migrated (the file is out of the
-working tree until then, see below).
+everything left. Each fix has a test that failed with the fix reverted and passes with it. Gap 12 needed a migration
+(`20261222230001`, committed alone in `f45a2920`); the lead ran it on the local dev DB before its code (`d6cb0caf`).
 
 ### Local QA fixes
 
 | Gap | Cause | Fix | Test | Commit |
 |---|---|---|---|---|
 | 9 (should) another person's check didn't show on the phone (3 runs of 9) | **The refresh itself applies** (instrumented: `q.data` and the screen both had the check on the first 12 s re-read after it, with a reading focused, a held Saving POST and a Not saved line; the device's checks with a staff code show in all three boil states, 6 of 6 and 30 of 30). **The trigger I could reproduce:** Now is the last stage where anything happened, so another person's check or reading in a later stage moves it, and the stage the viewer had open only because it was Now (open by default, never tapped) closed under them, hiding that person's next change. QA's failing runs had "an auto-opened Post Boil", and QA's `openStage` doesn't tap a stage that is already open, so the old Now (Boil) was open by default only. The (b) timing QA saw (the check appeared when the phone's own save returned) wasn't reproduced. | `keptOnMove` (`stages.ts`): while the screen is open, a stage that was Now stays open when Now moves on (the person's own close still wins; a reload starts from the defaults). | `d72-shell` phone "when someone moves Now on, the stage that was Now stays open…" (failed before: Boil closed); "the device's checks show on the phone within 15 s, all stages open, not boiling / boil running / after flame out" (QA's shape: the device with a code, a focused half-typed reading, a held POST, an aborted one); vitest `stages.test.ts` "keptOnMove" (2) | `81d68b21` |
-| 12 (should) SG typed 1.0577 logged as "14.2 °P (1.058)" | The reading keeps the digits typed (`decimals`) for °P only; nothing records that it was typed in SG | **Pending the migration:** `brew_turn_readings.typed_unit`; the sentences, History, batch Log and Brew Log show an SG reading in SG as typed | (after the migration) | `f45a2920` (migration only) |
+| 12 (should) SG typed 1.0577 logged as "14.2 °P (1.058)" | The screen sent an SG reading as the 6-place SG with no unit (only °P went as typed), and the API kept the digits typed for °P only | The screen sends SG as typed with `unit: "sg"`. The reading keeps `typed_unit` ("plato" / "sg") and, for SG, the digits typed; the event carries `typed_unit` / `old_typed_unit`. The Turn log, History and batch Log (all `TurnSentences`) say "1.0577 (14.2 °P)" (at least 3 places), the Brew Log "1.0577 SG" (its fill rows too). °P as before; a reading sent with no unit, and every reading before the migration, shows in °P. | `d72_turn_sentences_test` "SG typed 1.0577…" (failed before); `d66-readings` phone (switched to SG, 1.0612: failed with the screen reverted, "→ 15.0 °P (1.061)"); vitest `gravityReadingBody` | `f45a2920` (migration), `d6cb0caf` |
 | 14 (minor, Matt: stays at the recipe) a this-turn Change moved Recipe expected (36.4 → 31.5) | Recipe expected and the Brew Log header were calculated from the turn's view, which applies the turn's overrides | `TurnCalc.recipe_calc/5` and the Brew Log's `recipe:` read the turn's lines **without its overrides** (`BatchCopy.view(…, overrides: false)`), the lines added on brew day left out, lots as recorded (as before). Only when the turn has an override; else the same Calc. | `d72_carry_ins_test` "D72 Stop 6b gap 14…" (Recipe expected IBU, OG, ABV/SRM and volume unchanged by a this-turn Change, the Brew Log IBU unchanged; a `:batch` edit moves both; each half failed before) | `ae2fef29` |
 | 15 (should) title link 286 × 23, Turn on 69 × 44 | The link is inline text (only as tall as the font); the banner set 44 px itself | Tablet: the link is an inline-block 48 px tall (clipped with an ellipsis). The banner's Turn on and Dismiss are 48 px everywhere (a shared block). `smallTargets` now measures everything focusable, with an interactive role, or clickable (`cursor: pointer`, not inherited from a clickable parent), with no exceptions; the touch test turns the bell on so the banner is there. | `d72-shell` tablet "every touch target is 48 px or more…" (before: `turn-batch-link 540x23`, `turn-alarm-tap 69x44`, exactly QA's two) | `b188dbf9` |
 | 16 (should) Brew Log "Pitch · QA72r-D · 2 pitchables" for a planned QA72r-L lot | The row's label was the recipe's yeast line; the target the amount only | The planned source (and a pitched one, with none planned) carries its strain (`PlannedPitch.sheet_name/1`, named as the recipe's yeast line is); the row reads "Pitch <that strain>" with "2 pitchables from QA72r-L lot YL1" / "28.0 lb from YB1", as the turn screen says it. The Brew Log's other yeast field, the "Pitched" row, already named the pitch's own strain; no header field names the yeast. | `d72_pitch_weight_test` (the pitchables lot of another strain than the recipe's, the brink, the pitched brink; 3 failed before) | `2710b488` |
@@ -725,8 +730,6 @@ Recipe expected ignores; **Edit on the batch recipe** writes the batch's copy it
 for that batch, so Recipe expected follows it. Not changed: the lots as recorded still feed the recipe figure (as since
 D66 gap 12); the brand row and the sugar offer's target are as before.
 
-**Process note.** The migration file makes Phoenix's `CheckRepoStatus` refuse every request on the running dev server
-until it is run. I committed it, then moved the file out of the working tree
-(`/private/tmp/claude-501/s/082521303128/scratchpad/`) so the dev server and my runs keep working. It shows as deleted
-in `git status`; `git checkout -- rockcut_api/priv/repo/migrations/20261222230001_d72_brew_turn_reading_typed_unit.exs`
-puts it back.
+**Process note.** A committed migration not yet run makes Phoenix's `CheckRepoStatus` refuse every request on the
+running dev server. I moved the file out of the working tree until the lead restored it and ran it (one of my runs
+failed in that minute: Runs, 23:38).
