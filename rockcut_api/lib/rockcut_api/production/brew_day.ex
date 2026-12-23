@@ -1224,7 +1224,7 @@ defmodule RockcutApi.Production.BrewDay do
 
     if Enum.all?(of_day, &(&1.status == "finished")) do
       case Enum.at(brew_steps(batch.id), day - 1) do
-        %Step{done_on: nil} = step -> %{step_id: step.id, name: step.name}
+        %Step{done_on: nil} = step -> %{step_id: step.id, name: RockcutApi.Production.Steps.name(step)}
         _ -> nil
       end
     end
