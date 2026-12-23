@@ -2270,6 +2270,15 @@ Spec `docs/current_work/specs/d72_turn_screen_redesign_spec.md` §15 (and §3, �
 | 11: Make a draft's wording (the turn's amounts, not scaled) | `d66-batch-page` | |
 | 12: °P typed is what's saved and shown (14.2 after 14.22) | `d66-readings` phone (above, 7098) | vitest `gravity.test.ts` (`gravityReadingBody`, `typedNumber`) |
 | 13: Undo start only for the holder or a Brewery manager; others don't see it, the API's 403 says who can | `d66-brew-turn` "another member's turn: no Undo start…" | `authz_parity/brew_turn_test` "undo_start parity"; `d66_brew_day_test`; vitest `turnText.test.ts` |
+| **Stop 6b: local QA fixes, round 2** (`d72_local_qa_recheck1_report.md`, gaps 9, 12, 14–19) | | |
+| 9: another person's change shows within 15 s while a reading is typed, Saving or Not saved; the stage that was Now stays open when their change moves Now | `d72-shell` phone "when someone moves Now on, the stage that was Now stays open…"; "the device's checks show on the phone within 15 s, all stages open, not boiling / boil running / after flame out: typing, Saving, Not saved" (the brewhouse device with a staff code; a held POST; an aborted one); `--repeat-each=10` | vitest `stages.test.ts` "keptOnMove…" |
+| 12: a reading typed in SG shows in SG as typed (1.0577) in the Turn log, History, batch Log and Brew Log | (pending the `typed_unit` migration) | (pending) |
+| 14: Recipe expected (and the Brew Log's figures) stay at the recipe: a this-turn Change moves the turn, an edit to the batch's own recipe moves both | | `d72_carry_ins_test` "D72 Stop 6b gap 14…" |
+| 15: the tablet's title link and "Turn on" are 48 px; the touch test measures every focusable, interactive-role or clickable element, the alarm banner included | `d72-shell` tablet "every touch target is 48 px or more…" (`smallTargets`, no exceptions; the bell on) | |
+| 16: the Brew Log's Pitch row names the planned (or pitched) source's strain and where from | | `d72_pitch_weight_test` (the pitchables lot of another strain, the brink, the pitched brink) |
+| 17: numbers grouped ("2,610 lb on hand") on the turn screen, batch page, Brew Log and Turn log; fields ungrouped | | vitest `d72Stop6b.test.ts`; `number_text_test` (doctest, the sentence) |
+| 18: the bittering Yes draft prefers the lot its weight was sized for; its own calc suggests nothing | | `d72_carry_ins_test` "the Yes draft prefers the lot…" |
+| 19: Finish → Check off now titles the question with the step's name ("Brew day done 3 days late") | | `d66_brew_day_test` "finish lists what's missing…" (the `check_off` name) |
 | **§14 Reseed and clean-up** | | |
 | [SEED] planned sources (a brink with a count, a lot, none); Added at on brewed turns' checks | (every spec runs on the seed) | `seeds/d72_seeds_test` "setup gives the [SEED] batches a brink, a lot and none…", "the setup's Added at heal…" |
 | `cleanup_temp/0`: a `[TEST-TEMP]` batch's brew-day salt, bittering answer, pitch with linked by and planned source go; a `[SEED]` batch that planned a `[TEST-TEMP]` brink or lot keeps its row, the source cleared | | `seeds/d72_seeds_test` "cleanup_temp removes a [TEST-TEMP] batch's D72 rows…" |
