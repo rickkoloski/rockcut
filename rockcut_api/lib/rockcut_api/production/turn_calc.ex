@@ -812,9 +812,14 @@ defmodule RockcutApi.Production.TurnCalc do
       version = Recipes.get_version(version_id)
       vinput = CalcInput.build(version)
       expected = Map.new(vinput.lines, &{&1.id, opt(&1[:alpha_pct])})
+      # D72 Stop 6a gap 10: the suggestion is a change to the recipe, so only
+      # the recipe's own hops count. A line swapped to another hop (or form)
+      # for this turn only (7092) isn't the recipe line's hop at another lot.
+      hops = Map.new(vinput.version.lines, &{&1.id, {&1.ingredient_id, &1.form}})
 
       changed =
         for l <- checked,
+            hops[l.source_line_id] == {l.ingredient_id, l.form},
             alpha = check_alpha(l.check, lots),
             e = expected[l.source_line_id],
             abs(alpha - e) > 0.05,

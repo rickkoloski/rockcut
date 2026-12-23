@@ -265,6 +265,127 @@ defmodule RockcutApi.Production.D72CarryInsTest do
     Repo.one!(from(l in Line, where: l.version_id == ^vid and l.bittering, select: l.id))
   end
 
+  describe "D72 Stop 6a gap 10: the bittering default comes from the recipe's lines" do
+    # QA's repro: the whirlpool hop swapped to Hop A for this turn only and
+    # checked, then the bittering hop drawn from H-20 (20 %) instead of
+    # H-12. The suggestion is a change to the recipe, so the swap (and its
+    # alpha) can't move it: the same weight as a turn with no swap.
+    defp check!(batch, line, lot, amount, user) do
+      {:ok, _} =
+        BrewDay.check(
+          reload(batch),
+          1,
+          %{
+            line_id: line.batch_line_id,
+            amount: amount,
+            lots: [%{lot_id: lot.id, amount: amount}]
+          },
+          user
+        )
+    end
+
+    test "a this-turn-only hop swap doesn't change the suggested weight", ctx do
+      hop_a =
+        Repo.insert!(%RockcutApi.Brewing.Ingredient{
+          name: "[TEST] Hop A",
+          category_id: ctx.c.hops.id
+        })
+
+      hop_a_product =
+        Repo.insert!(%RockcutApi.Ingredients.Product{
+          ingredient_id: hop_a.id,
+          manufacturer_party_id: ctx.h.ych.id,
+          form: "T90 Pellet",
+          origin: "USA"
+        })
+
+      ha = IngredientFixtures.hop_lot!(hop_a_product, ~D[2026-01-05], "20", "18.0", "HA-18")
+      h20 = IngredientFixtures.hop_lot!(ctx.h.hop_product, ~D[2026-03-05], "20", "20.0", "H-20")
+
+      # Batch 1 as written: whirlpool from H-12, bittering from H-20.
+      plain = plan(ctx)
+      start!(plain, 1, ctx.user)
+      bitter = Enum.find(lines(plain, 1), &(&1.use == "boil"))
+      whirl = Enum.find(lines(plain, 1), &(&1.use == "whirlpool"))
+      check!(plain, whirl, ctx.h1, "1", ctx.user)
+      check!(plain, bitter, h20, "1.5", ctx.user)
+      want = offer(plain, 1)
+      assert want, "no bittering-default question"
+
+      # Batch 2: the whirlpool hop swapped to Hop A (18 %) for this turn only.
+      swapped = plan(ctx)
+      start!(swapped, 1, ctx.user)
+      bitter2 = Enum.find(lines(swapped, 1), &(&1.use == "boil"))
+      whirl2 = Enum.find(lines(swapped, 1), &(&1.use == "whirlpool"))
+
+      call(
+        ctx.user,
+        :patch,
+        "/api/production/batches/#{swapped.id}/turns/1/lines/#{whirl2.batch_line_id}",
+        %{
+          scope: "turn",
+          ingredient_id: hop_a.id,
+          preferred_lot_id: nil,
+          form: "T90 Pellet",
+          use: "whirlpool",
+          minutes: "20",
+          amount_text: "2"
+        }
+      )
+      |> json_response(200)
+
+      whirl2 = Enum.find(lines(swapped, 1), &(&1.batch_line_id == whirl2.batch_line_id))
+      check!(swapped, whirl2, ha, "2", ctx.user)
+      check!(swapped, bitter2, h20, "1.5", ctx.user)
+
+      got = offer(swapped, 1)
+      assert got, "no bittering-default question"
+      assert got.suggested_lb == want.suggested_lb
+      assert got.line_id == want.line_id
+    end
+
+    test "the swap alone (no lot change on a recipe hop) doesn't ask", ctx do
+      hop_a =
+        Repo.insert!(%RockcutApi.Brewing.Ingredient{
+          name: "[TEST] Hop A",
+          category_id: ctx.c.hops.id
+        })
+
+      hop_a_product =
+        Repo.insert!(%RockcutApi.Ingredients.Product{
+          ingredient_id: hop_a.id,
+          manufacturer_party_id: ctx.h.ych.id,
+          form: "T90 Pellet",
+          origin: "USA"
+        })
+
+      ha = IngredientFixtures.hop_lot!(hop_a_product, ~D[2026-01-05], "20", "18.0", "HA-18")
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      whirl = Enum.find(lines(batch, 1), &(&1.use == "whirlpool"))
+
+      call(
+        ctx.user,
+        :patch,
+        "/api/production/batches/#{batch.id}/turns/1/lines/#{whirl.batch_line_id}",
+        %{
+          scope: "turn",
+          ingredient_id: hop_a.id,
+          preferred_lot_id: nil,
+          form: "T90 Pellet",
+          use: "whirlpool",
+          minutes: "20",
+          amount_text: "1"
+        }
+      )
+      |> json_response(200)
+
+      whirl = Enum.find(lines(batch, 1), &(&1.batch_line_id == whirl.batch_line_id))
+      check!(batch, whirl, ha, "1", ctx.user)
+      assert offer(batch, 1) == nil
+    end
+  end
+
   describe "7095: Make a draft copies the used amounts, unscaled" do
     test "380 lb stays 380 and Whirlfloc 15 stays 15 (knockout 7.5 against a 7.0 yield)", ctx do
       d65 = IngredientFixtures.d65_catalog!()
