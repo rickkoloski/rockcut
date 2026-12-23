@@ -226,7 +226,7 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(page.getByTestId('turn-targets-table')).toBeVisible()
   })
 
-  test("the refresh doesn't overwrite typing; the other person's change shows after blur", async ({ page }) => {
+  test("the refresh doesn't overwrite typing; the other person's change shows while typing", async ({ page }) => {
     const batchId = await setup('D72 Shell refresh')
     await start(batchId)
     await page.goto(turnUrl(batchId))
@@ -238,10 +238,10 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     // Someone else records a reading; the screen's next 12 s re-read brings it.
     await reading(batchId, { key: 'strike_ph', value: '5.31' }, 'brewer2')
     await page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`${base(batchId)}`) && r.status() === 200, { timeout: 20_000 })
-    // Held while typing: the half-typed text stays, the other reading waits.
+    // Stop 6a gap 9 (§9, L11): only the field being typed in is kept: the half-typed text stays, the other reading shows.
+    await expect(ph).toHaveValue('5.31')
     await expect(strike).toHaveValue('16')
     await expect(strike).toBeFocused()
-    await expect(ph).toHaveValue('')
     await strike.pressSequentially('3')
     await strike.blur()
     await expect(page.getByTestId('reading-strike_temp-saved')).toBeVisible()
@@ -269,6 +269,17 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
       await page2.reload()
       await expect(page2.getByTestId('turn-also-here')).toContainText(two[0].name)
       await expect(page.getByTestId('turn-also-here')).not.toContainText(two[0].name)
+
+      // Stop 6a gap 9 (§15): brewer2 keeps a reading focused, half typed; brewer1 checks the grain. Within
+      // 15 s the phone shows it checked without a reload, and the half-typed reading isn't overwritten.
+      const grain = (await screenOf(batchId)).lines.find((l) => l.id != null && l.check == null)!
+      const strike = page2.getByTestId('reading-strike_temp')
+      await strike.click()
+      await strike.pressSequentially('16')
+      await ok(await (await apiAs('brewer1')).post(`${base(batchId)}/checks`, { data: { line_id: grain.id, amount: '200' } }))
+      await expect(page2.getByTestId(`turn-line-${grain.id}-checked`)).toBeVisible({ timeout: 15_000 })
+      await expect(strike).toHaveValue('16')
+      await expect(strike).toBeFocused()
     } finally {
       await other.close()
     }

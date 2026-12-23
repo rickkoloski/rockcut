@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material'
 import useLayout from '../../../hooks/useLayout'
 import useSessionState from '../../../hooks/useSessionState'
-import { countHeld, holdsGuard, useEditGuard, useLiveInterval } from '../../../hooks/useLiveRefresh'
+import { countHeld, useEditGuard, useLiveInterval } from '../../../hooks/useLiveRefresh'
+import { inDialog, pinsKeyOf, pinsOf, pinTurn, readingOf } from './livePins'
 import Stage from '../../../components/Stage'
 import useAuth from '../../../hooks/useAuth'
 import useTurnHold from '../../../hooks/useTurnHold'
@@ -76,7 +77,8 @@ import {
 // three layouts with the targets table, the stages (`stages.ts`, `Stage`)
 // with the Turn log, and the live refresh: every 12 s while the turn is in
 // progress and the page is visible, never over a field being typed in, an
-// open dialog, or a Saving / Not saved line (`useEditGuard`).
+// open dialog, or a Saving / Not saved line (`useEditGuard`; Stop 6a gap 9:
+// an open dialog holds it all, the field and those lines are pinned, `livePins`).
 
 /** D72 §9: re-read while the turn is in progress, and (Stop 5) on a finished turn while this screen's Edit is on. */
 const liveWhen = (editing: boolean) => (d: TurnScreenData | undefined) => d?.turn.status === 'in_progress' || (editing && d?.turn.status === 'finished')
@@ -132,6 +134,8 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const targetsOpen = targetsPick ?? layout === 'desktop'
   const [stagePicks, setStagePicks] = useSessionState<Partial<Record<StageId, boolean>>>(stagesStorageKey(viewer, batchId, n), {})
   const [focusHeld, setFocusHeld] = useState(false)
+  // Stop 6a gap 9: the reading being typed in (pinned, not held: the rest of the screen still refreshes).
+  const [focusedReading, setFocusedReading] = useState<string | null>(null)
 
   const hold = useTurnHold((s) => s.holds[holdKey] ?? null)
   const holdApi = useTurnHold
@@ -158,9 +162,15 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const unsaved = Object.values(saves).some((s) => s.state !== 'saved')
   const unsavedDialog = useUnsavedWarning(unsaved)
 
-  // The edit guard (L11): a focused field or dialog, an open dialog, or a Saving / Not saved line holds a refetch back.
-  const held = countHeld(focusHeld, unsaved, !!asking, starting, autoStart, !!finishing, !!checkOff, !!changing, !!correcting, history, adding, undoing)
-  const screen = useEditGuard(q.data, held, key).data
+  // The edit guard (L11): focus in a dialog or an open dialog holds a refetch back. Stop 6a gap 9 (§9): the
+  // reading being typed in and each Saving / Not saved line or reading are pinned instead (`pinTurn`): a
+  // refresh applies everything else, so another person's check shows while the typed value is kept.
+  const held = countHeld(focusHeld, !!asking, starting, autoStart, !!finishing, !!checkOff, !!changing, !!correcting, history, adding, undoing)
+  const pins = pinsOf(saves, focusedReading)
+  const pinsRef = useRef(pins)
+  pinsRef.current = pins
+  const merge = useCallback((newest: TurnScreenData, shown: TurnScreenData) => pinTurn(newest, shown, pinsRef.current), [])
+  const screen = useEditGuard(q.data, held, key, merge, pinsKeyOf(pins)).data
 
   // D72 Stop 3 (spec §6): the timers, the alarm and the wake lock, on the signed-in account's bell (a device's own,
   // never its holder's: decision 21).
@@ -772,9 +782,16 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       sx={{ maxWidth: 1280, mx: 'auto' }}
       data-testid="turn-page"
       data-layout={layout}
-      // L11: a focused field or dialog holds the live refresh (dialogs are portals; React's focus events still bubble here).
-      onFocusCapture={(e) => setFocusHeld(holdsGuard(e.target))}
-      onBlurCapture={(e) => setFocusHeld(holdsGuard(e.relatedTarget))}
+      // L11: focus in a dialog holds the live refresh (dialogs are portals; React's focus events still bubble here);
+      // Stop 6a gap 9: a focused reading is pinned, and other fields keep their own typing.
+      onFocusCapture={(e) => {
+        setFocusHeld(inDialog(e.target))
+        setFocusedReading(readingOf(e.target))
+      }}
+      onBlurCapture={(e) => {
+        setFocusHeld(inDialog(e.relatedTarget))
+        setFocusedReading(readingOf(e.relatedTarget))
+      }}
     >
       {unsavedDialog}
       <TurnHeader
