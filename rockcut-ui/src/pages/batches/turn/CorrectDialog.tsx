@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Alert, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from '@mui/material'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
-import { checkText, num, type ItemLot, type TurnCheck } from '../../../lib/brewDay'
+import { checkText, numEntry, type ItemLot, type TurnCheck } from '../../../lib/brewDay'
 import { AUTO, LotSelect } from './TurnLines'
 
 export default function CorrectDialog({ name, unit, check, lots, onClose, onSave }: { name: string; unit: string | null; check: TurnCheck; lots: ItemLot[]; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<string | null> }) {
-  const [amount, setAmount] = useState(num(check.amount, 4))
+  const [amount, setAmount] = useState(numEntry(check.amount, 4))
   const [lot, setLot] = useState(AUTO)
   // D72 §5.1: when it went in ("09:50"); sent only when changed.
   const shownAdded = check.added_time ?? check.time ?? ''

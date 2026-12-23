@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Alert, Autocomplete, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Radio, RadioGroup, TextField } from '@mui/material'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 import useRecipeCatalog from '../../recipes/useRecipeCatalog'
-import { LINE_SECTIONS, lineUseText, num, type ItemLot, type TurnLine } from '../../../lib/brewDay'
+import { LINE_SECTIONS, lineUseText, numEntry, type ItemLot, type TurnLine } from '../../../lib/brewDay'
 import { AUTO, LotSelect } from './TurnLines'
 
 export default function ChangeDialog({
@@ -18,9 +18,9 @@ export default function ChangeDialog({
   onClose: () => void
   onSave: (scope: 'turn' | 'remaining', changes: Record<string, unknown>) => Promise<string | null>
 }) {
-  const [amount, setAmount] = useState(line.amount_text ?? (line.planned != null ? num(line.planned, 4) : ''))
+  const [amount, setAmount] = useState(line.amount_text ?? (line.planned != null ? numEntry(line.planned, 4) : ''))
   const [lot, setLot] = useState(line.preferred_lot_id ? String(line.preferred_lot_id) : AUTO)
-  const [minutes, setMinutes] = useState(line.minutes != null ? num(line.minutes) : '')
+  const [minutes, setMinutes] = useState(line.minutes != null ? numEntry(line.minutes) : '')
   const [scope, setScope] = useState<'turn' | 'remaining'>('turn')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -55,7 +55,7 @@ export default function ChangeDialog({
             changes.preferred_lot_id = null
           } else if (lot !== (line.preferred_lot_id ? String(line.preferred_lot_id) : AUTO)) changes.preferred_lot_id = lot === AUTO ? null : Number(lot)
           if (section && use !== '' && use !== (line.use ?? '')) changes.use = use
-          if (boil && minutes !== (line.minutes != null ? num(line.minutes) : '')) changes.minutes = minutes === '' ? null : minutes
+          if (boil && minutes !== (line.minutes != null ? numEntry(line.minutes) : '')) changes.minutes = minutes === '' ? null : minutes
           if (Object.keys(changes).length === 0) return onClose()
           setBusy(true)
           const err = await onSave(scope, changes)

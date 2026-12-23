@@ -21,7 +21,7 @@ import DecimalInput from '../../../components/DecimalInput'
 import api from '../../../lib/api'
 import { WRAP_ITEM, WRAP_SELECT } from '../../../lib/ingredientFeatures'
 import { readLb } from '../../../lib/yeast'
-import { linkRecordsText, num, pitchBrinkText, pitchStrainDefault, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../../lib/brewDay'
+import { linkRecordsText, num, numEntry, pitchBrinkText, pitchStrainDefault, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../../lib/brewDay'
 import type { YeastBrink } from '../../../lib/types'
 import AddYeastDialog, { type AddYeastLot, type AddYeastStrain } from '../../ingredients/AddYeastDialog'
 import PlannedSourcePicker, { PlannedSourceLine } from '../../../components/PlannedSourcePicker'
@@ -325,7 +325,7 @@ const shortDate = (iso: string) => {
 
 function CorrectPitchDialog({ pitch, onClose, onSave }: { pitch: TurnPitch; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<string | null> }) {
   const byCount = pitch.source === 'lot' || (pitch.lb == null && pitch.quantity != null)
-  const [amount, setAmount] = useState(byCount ? num(pitch.quantity, 0) : num(pitch.lb))
+  const [amount, setAmount] = useState(byCount ? numEntry(pitch.quantity, 0) : numEntry(pitch.lb))
   const [note, setNote] = useState(pitch.note ?? '')
   const [error, setError] = useState<string | null>(null)
   const lb = readLb(amount)

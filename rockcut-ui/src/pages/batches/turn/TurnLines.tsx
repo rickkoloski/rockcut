@@ -3,7 +3,7 @@ import { Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, F
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import LineRow, { type LineRowMenuItem } from '../../../components/LineRow'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
-import { PART_WORDS, lbToSacks, num, sacksToLb, sourceNeededText, weightedAlpha, type ItemLot, type TurnCheck, type TurnLine, type TurnSalt, type TurnScreen } from '../../../lib/brewDay'
+import { PART_WORDS, lbToSacks, num, numEntry, sacksToLb, sourceNeededText, weightedAlpha, type ItemLot, type TurnCheck, type TurnLine, type TurnSalt, type TurnScreen } from '../../../lib/brewDay'
 import { SaveLine, type SaveState } from './common'
 import { checkedText, hopDetail, lineWhen } from './lineText'
 
@@ -153,9 +153,9 @@ export function TurnLineRow(props: TurnLineRowProps) {
   const grain = line.unit === 'lb' && Number(line.pack_size) > 0
   const planned = props.suggested ?? Number(line.planned ?? 0)
   const first = lbToSacks(planned, line.pack_size)
-  const [amount, setAmount] = useState(props.suggested != null ? num(props.suggested, 4) : line.planned != null ? num(line.planned, 4) : '')
+  const [amount, setAmount] = useState(props.suggested != null ? numEntry(props.suggested, 4) : line.planned != null ? numEntry(line.planned, 4) : '')
   const [sacks, setSacks] = useState(String(first.sacks))
-  const [loose, setLoose] = useState(num(first.loose, 2))
+  const [loose, setLoose] = useState(numEntry(first.loose, 2))
   const [pick, setPick] = useState<LotPick>({ lot: line.preferred_lot_id && lots.some((l) => l.id === line.preferred_lot_id) ? String(line.preferred_lot_id) : AUTO, split: false, parts: {} })
   const [addedAt, setAddedAt] = useState('')
   const [picking, setPicking] = useState(false)
@@ -309,7 +309,7 @@ export interface TurnSaltRowProps {
 export function TurnSaltRow(props: TurnSaltRowProps) {
   const { salt, canCheck, save, started } = props
   const testId = `turn-salt-${salt.salt_id}-${salt.salt_part}`
-  const [amount, setAmount] = useState(salt.planned != null ? num(salt.planned, 4) : '')
+  const [amount, setAmount] = useState(salt.planned != null ? numEntry(salt.planned, 4) : '')
   const [timing, setTiming] = useState<'kettle_fill' | 'flame_out'>(salt.kettle_timing ?? 'kettle_fill')
   const [addedAt, setAddedAt] = useState('')
   const [unchecking, setUnchecking] = useState(false)

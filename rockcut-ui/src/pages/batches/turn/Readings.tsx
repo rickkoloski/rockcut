@@ -3,7 +3,7 @@ import { Box, Button, TextField, Typography } from '@mui/material'
 import GravityField from '../../../components/GravityField'
 import useGravityUnit from '../../../hooks/useGravityUnit'
 import { gravityReadingBody, sgText } from '../../../lib/gravity'
-import { num, type ReadingRow, type TurnReading, type TurnScreen } from '../../../lib/brewDay'
+import { numEntry, type ReadingRow, type TurnReading, type TurnScreen } from '../../../lib/brewDay'
 
 // D66 Stop 3 (spec §5.4–5.7, §8; decisions 18–21; L2, L8, L9, L11–L13):
 // the turn screen's readings in Brew Log order with the sheet's targets at
@@ -107,7 +107,7 @@ function ReadingLine({ row, reading, canWrite, save, onWrite, label }: { row: Re
   } else {
     field = (
       <CommitField
-        initial={reading?.value != null ? num(reading.value, 2) : ''}
+        initial={reading?.value != null ? numEntry(reading.value, 2) : ''}
         label={row.kind === 'ph' ? 'pH' : row.kind === 'temp' ? 'Temp' : 'Volume'}
         unit={row.kind === 'ph' ? undefined : UNIT_WORDS[row.unit]}
         testId={testId}

@@ -161,12 +161,12 @@ export function dayText(iso: string | null | undefined): string {
   return `${MONTHS[m - 1]} ${d}`
 }
 
-/** A number without trailing zeros, at most `places`. */
+/** A number without trailing zeros, at most `places`, grouped ("2,610"; D72 Stop 6b gap 17). */
 export function plain(n: number | string | null | undefined, places = 2): string {
   if (n == null || n === '') return ''
   const v = Number(n)
   if (!Number.isFinite(v)) return String(n)
-  return String(Number(v.toFixed(places)))
+  return Number(v.toFixed(places)).toLocaleString('en-US', { maximumFractionDigits: places })
 }
 
 /** "14.5 °P (1.059)", the measured one plain and an expected one "≈". */

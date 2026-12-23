@@ -17,6 +17,8 @@ defmodule RockcutApi.Production.TurnBrewLog do
   Two rows are D66's own (end-of-boil gravity / pH, knockout volume) and a
   "Pitched" row once there's a pitch. Every value is already worded.
   """
+
+  alias RockcutApi.NumberText
   alias RockcutApi.Repo
   alias RockcutApi.Brewing.{Batch, BrewTurn}
   alias RockcutApi.Planning.NeedInput
@@ -396,10 +398,12 @@ defmodule RockcutApi.Production.TurnBrewLog do
   defp name(_), do: nil
 
   defp fixed(nil, _), do: nil
-  defp fixed(n, places), do: :erlang.float_to_binary(n * 1.0, decimals: places)
+  # D72 Stop 6b gap 17: grouped ("2,610").
+  defp fixed(n, places), do: :erlang.float_to_binary(n * 1.0, decimals: places) |> NumberText.group()
 
   defp plain(n, places) do
     t = :erlang.float_to_binary(Float.round(n * 1.0, places), decimals: places)
-    if t =~ ".", do: t |> String.trim_trailing("0") |> String.trim_trailing("."), else: t
+    t = if t =~ ".", do: t |> String.trim_trailing("0") |> String.trim_trailing("."), else: t
+    NumberText.group(t)
   end
 end

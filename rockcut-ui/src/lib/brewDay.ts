@@ -571,8 +571,16 @@ export function boilOrder(a: TurnLine, b: TurnLine): number {
   return Number(b.minutes ?? -1) - Number(a.minutes ?? -1)
 }
 
-/** A number as the screen shows it: up to `places` decimals, no trailing zeros ("2", "0.6", "315"). */
+/** A number as the screen shows it: up to `places` decimals, no trailing zeros, grouped ("2", "0.6", "2,610"; D72 Stop 6b gap 17). */
 export function num(v: string | number | null | undefined, places = 2): string {
+  if (v == null || v === '') return ''
+  const n = typeof v === 'number' ? v : Number(v)
+  if (!Number.isFinite(n)) return String(v)
+  return Number(n.toFixed(places)).toLocaleString('en-US', { maximumFractionDigits: places })
+}
+
+/** A number as a field's text starts: `num` without grouping, so it reads back as typed ("2610"). */
+export function numEntry(v: string | number | null | undefined, places = 2): string {
   if (v == null || v === '') return ''
   const n = typeof v === 'number' ? v : Number(v)
   if (!Number.isFinite(n)) return String(v)

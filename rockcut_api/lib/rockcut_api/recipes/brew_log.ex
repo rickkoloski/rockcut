@@ -31,6 +31,8 @@ defmodule RockcutApi.Recipes.BrewLog do
       reading row a value (indented); `split` true when two readings share
       the row (gravity / pH). `target` is the printed target or nil.
   """
+
+  alias RockcutApi.NumberText
   alias RockcutApi.BrewerySettings
   alias RockcutApi.Recipes.{Calc, CalcInput, Ledger, Version}
 
@@ -708,7 +710,8 @@ defmodule RockcutApi.Recipes.BrewLog do
   defp oz(%Decimal{} = d), do: if(Decimal.eq?(d, 0), do: nil, else: lb(Decimal.to_float(d), d))
 
   defp fixed(nil, _), do: nil
-  defp fixed(n, places), do: :erlang.float_to_binary(n * 1.0, decimals: places)
+  # D72 Stop 6b gap 17: grouped ("2,610.0").
+  defp fixed(n, places), do: :erlang.float_to_binary(n * 1.0, decimals: places) |> NumberText.group()
 
   # No trailing zeros: 60.0 → "60", 0.25 → "0.25".
   defp plain(n, places) do
@@ -719,6 +722,7 @@ defmodule RockcutApi.Recipes.BrewLog do
     |> then(fn t ->
       if t =~ ".", do: t |> String.trim_trailing("0") |> String.trim_trailing("."), else: t
     end)
+    |> NumberText.group()
   end
 
   defp num(%Decimal{} = d), do: Decimal.to_float(d)

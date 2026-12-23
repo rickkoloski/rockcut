@@ -21,6 +21,8 @@ defmodule RockcutApi.Production.TurnSentences do
       of any kind and its time: "Jake Brewer changed this line at 22:00. It
       shows what it is now."
   """
+
+  alias RockcutApi.NumberText
   import Ecto.Query
 
   alias RockcutApi.Repo
@@ -599,6 +601,7 @@ defmodule RockcutApi.Production.TurnSentences do
         |> Decimal.from_float()
         |> Decimal.normalize()
         |> Decimal.to_string(:normal)
+        |> NumberText.group()
     end
   end
 
@@ -619,9 +622,9 @@ defmodule RockcutApi.Production.TurnSentences do
   defp parse(_), do: nil
 
   defp fixed(n, places) when places <= 0,
-    do: n |> Float.round(0) |> trunc() |> Integer.to_string()
+    do: n |> Float.round(0) |> trunc() |> Integer.to_string() |> NumberText.group()
 
-  defp fixed(n, places), do: :erlang.float_to_binary(n * 1.0, decimals: places)
+  defp fixed(n, places), do: :erlang.float_to_binary(n * 1.0, decimals: places) |> NumberText.group()
 
   defp clock(nil), do: "—"
 
