@@ -140,22 +140,30 @@ async function expectReachable(page: Page, ids: string[]) {
  * or menu), each as "test id or text WxH". A field counts by its box (not the bare input), a checkbox or radio by its
  * ripple box; hidden native inputs (MUI Select's) and things not drawn are skipped.
  */
+/**
+ * Stop 6b gap 15: every visible interactive element under `scope` smaller than 48 × 48: anything focusable or with
+ * an interactive role, and anything clickable (cursor: pointer) whose parent isn't (a label's text belongs to its
+ * label). A field is measured by its box. No exceptions.
+ */
 async function smallTargets(page: Page, scope: string): Promise<string[]> {
   return page.locator(scope).evaluateAll((roots) => {
-    const sel = 'button, a[href], input:not([type="hidden"]), textarea, [role="button"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="combobox"], [role="tab"], [role="switch"]'
+    const sel =
+      'button, a[href], input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable="true"], ' +
+      '[role="button"], [role="link"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="combobox"], [role="tab"], [role="switch"], [role="option"], [role="slider"]'
+    const pointer = (el: Element | null) => !!el && getComputedStyle(el).cursor === 'pointer'
     const out: string[] = []
     const seen = new Set<Element>()
     for (const root of roots) {
-      for (const el of Array.from(root.querySelectorAll(sel))) {
+      const all = [root, ...Array.from(root.querySelectorAll('*'))]
+      for (const el of all) {
+        if (!(el.matches(sel) || (pointer(el) && !pointer(el.parentElement)))) continue
         if (el.closest('[aria-hidden="true"]') || el.classList.contains('MuiSelect-nativeInput')) continue
-        // The title's batch link is inline title text; Back (48 px) beside it goes to the same page.
-        if (el.getAttribute('data-testid') === 'turn-batch-link') continue
-        const target = el.matches('input, textarea, [role="combobox"]') ? (el.closest('.MuiInputBase-root, .MuiButtonBase-root') ?? el) : el
+        const target = el.matches('input, textarea, select, [role="combobox"]') ? (el.closest('.MuiInputBase-root, .MuiButtonBase-root') ?? el) : el
         if (seen.has(target)) continue
         seen.add(target)
         const r = target.getBoundingClientRect()
         const style = getComputedStyle(target)
-        if (r.width === 0 || r.height === 0 || style.visibility === 'hidden') continue
+        if (r.width === 0 || r.height === 0 || style.visibility === 'hidden' || style.display === 'none') continue
         if (r.height < 47.5 || r.width < 47.5) {
           const name = el.getAttribute('data-testid') ?? target.getAttribute('data-testid') ?? (el.textContent ?? '').trim().slice(0, 30)
           out.push(`${name || el.tagName} ${Math.round(r.width)}x${Math.round(r.height)}`)
@@ -369,40 +377,48 @@ for (const [w, hgt, name] of [
     test(`every touch target is 48 px or more, in the dialogs and menus too (${name})`, async ({ page }) => {
       const batchId = await setup(`D72 Shell touch ${name}`)
       await start(batchId)
-      await page.goto(turnUrl(batchId))
-      await expect(page.getByTestId('turn-page')).toHaveAttribute('data-layout', 'tablet')
-      await openTurnStages(page)
-      expect(await smallTargets(page, '[data-testid="turn-page"]'), 'the turn screen').toEqual([])
+      // Stop 6b gap 15: the bell on, so "Tap to turn on alarms · Turn on" shows and is measured too (then off, as seeded).
+      const me = await apiAs('brewer1')
+      await ok(await me.patch('/api/me', { data: { turn_alarm: 'alarm' } }))
+      try {
+        await page.goto(turnUrl(batchId))
+        await expect(page.getByTestId('turn-page')).toHaveAttribute('data-layout', 'tablet')
+        await expect(page.getByTestId('turn-alarm-tap')).toBeVisible()
+        await openTurnStages(page)
+        expect(await smallTargets(page, '[data-testid="turn-page"]'), 'the turn screen').toEqual([])
 
-      await page.getByTestId('turn-menu').click()
-      await expect(page.getByTestId('turn-history-open')).toBeVisible()
-      expect(await smallTargets(page, '[role="dialog"]'), 'the turn menu').toEqual([])
-      await page.getByTestId('turn-history-open').click()
-      await expect(page.getByTestId('turn-history')).toBeVisible()
-      expect(await smallTargets(page, '[role="dialog"]'), 'History').toEqual([])
-      await page.getByTestId('turn-history-close').click()
+        await page.getByTestId('turn-menu').click()
+        await expect(page.getByTestId('turn-history-open')).toBeVisible()
+        expect(await smallTargets(page, '[role="dialog"]'), 'the turn menu').toEqual([])
+        await page.getByTestId('turn-history-open').click()
+        await expect(page.getByTestId('turn-history')).toBeVisible()
+        expect(await smallTargets(page, '[role="dialog"]'), 'History').toEqual([])
+        await page.getByTestId('turn-history-close').click()
 
-      const line = (await screenOf(batchId)).lines.find((l) => l.id != null)!
-      await page.getByTestId(`turn-line-${line.id}-menu`).click()
-      // The menu grows open (scaled while it does): measured once it has.
-      await expect.poll(() => smallTargets(page, '[role="menu"]'), { message: 'a line menu' }).toEqual([])
-      await page.keyboard.press('Escape')
-      await lineAction(page, `turn-line-${line.id}`, 'change')
-      await expect(page.getByRole('dialog')).toBeVisible()
-      expect(await smallTargets(page, '[role="dialog"]'), 'Change').toEqual([])
-      await page.keyboard.press('Escape')
-      await expect(page.getByRole('dialog')).toHaveCount(0)
+        const line = (await screenOf(batchId)).lines.find((l) => l.id != null)!
+        await page.getByTestId(`turn-line-${line.id}-menu`).click()
+        // The menu grows open (scaled while it does): measured once it has.
+        await expect.poll(() => smallTargets(page, '[role="menu"]'), { message: 'a line menu' }).toEqual([])
+        await page.keyboard.press('Escape')
+        await lineAction(page, `turn-line-${line.id}`, 'change')
+        await expect(page.getByRole('dialog')).toBeVisible()
+        expect(await smallTargets(page, '[role="dialog"]'), 'Change').toEqual([])
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
 
-      await page.getByTestId('turn-pitch-planned-source-change').click()
-      await expect(page.getByTestId('planned-source-dialog')).toBeVisible()
-      await expect.poll(() => smallTargets(page, '[role="dialog"]'), { message: 'Planned pitch source' }).toEqual([])
-      await page.keyboard.press('Escape')
-      await expect(page.getByRole('dialog')).toHaveCount(0)
+        await page.getByTestId('turn-pitch-planned-source-change').click()
+        await expect(page.getByTestId('planned-source-dialog')).toBeVisible()
+        await expect.poll(() => smallTargets(page, '[role="dialog"]'), { message: 'Planned pitch source' }).toEqual([])
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
 
-      await page.getByTestId('turn-finish').click()
-      await expect(page.getByRole('dialog')).toBeVisible()
-      expect(await smallTargets(page, '[role="dialog"]'), 'Finish').toEqual([])
-      await page.keyboard.press('Escape')
+        await page.getByTestId('turn-finish').click()
+        await expect(page.getByRole('dialog')).toBeVisible()
+        expect(await smallTargets(page, '[role="dialog"]'), 'Finish').toEqual([])
+        await page.keyboard.press('Escape')
+      } finally {
+        await ok(await me.patch('/api/me', { data: { turn_alarm: 'off' } }))
+      }
     })
   })
 }

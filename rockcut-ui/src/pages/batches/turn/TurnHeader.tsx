@@ -229,7 +229,14 @@ export default function TurnHeader(props: TurnHeaderProps) {
       data-testid="turn-title"
     >
       {/* §5.1 (at the gate): the batch number opens the batch page (people and the device). */}
-      <Link component={RouterLink} to={`/batches/${batch.id}`} underline="hover" data-testid="turn-batch-link">
+      {/* Stop 6b gap 15: on the tablet the link is a 48 px tall target (inline text is only as tall as the font). */}
+      <Link
+        component={RouterLink}
+        to={`/batches/${batch.id}`}
+        underline="hover"
+        data-testid="turn-batch-link"
+        sx={tablet ? { display: 'inline-block', lineHeight: '48px', minHeight: 48, maxWidth: '100%', verticalAlign: 'top', ...CLIP } : undefined}
+      >
         {batch.label}
       </Link>{' '}
       · Turn {turn.number}
