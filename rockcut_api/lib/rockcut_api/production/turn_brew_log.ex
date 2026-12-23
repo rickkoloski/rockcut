@@ -64,6 +64,8 @@ defmodule RockcutApi.Production.TurnBrewLog do
             # D72 Stop 6b gap 14: the header's figures (OG, IBU calc, SRM, ABV) are the recipe's,
             # as the turn's Recipe expected row: not moved by a Change… "this turn".
             recipe: recipe_view(batch, turn, extras),
+            # D72 Stop 6d gap 29: at the recipe's lots, never the lots drawn (finished turns too).
+            recipe_input: &TurnCalc.with_recipe_lots(&1, turn),
             # D72 7093: the weight the Pitch form and the turn screen show. Stop 6b gap 16: named
             # by what will be pitched (the planned source's strain) and where from, as the turn says.
             pitch: pitch_target(TurnPitches.planned(batch, turn))

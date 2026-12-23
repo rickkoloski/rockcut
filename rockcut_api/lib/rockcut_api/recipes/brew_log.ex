@@ -71,10 +71,12 @@ defmodule RockcutApi.Recipes.BrewLog do
 
     # D72 Stop 6b gap 14: `opts[:recipe]`, the version the targets come from
     # (a turn's lines without its own changes), when it isn't `v`.
+    # D72 Stop 6d gap 29: `opts[:recipe_input]` adjusts the targets' input
+    # instead of `opts[:input]` (the recipe's lots, not the lots drawn).
     tinput =
-      case opts[:recipe] do
-        %Version{} = r -> CalcInput.build(r) |> then(opts[:input] || (& &1))
-        _ -> input
+      case {opts[:recipe], opts[:recipe_input]} do
+        {nil, nil} -> input
+        {r, f} -> CalcInput.build(r || v) |> then(f || opts[:input] || (& &1))
       end
 
     target =

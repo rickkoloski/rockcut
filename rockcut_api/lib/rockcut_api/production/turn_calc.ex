@@ -200,13 +200,9 @@ defmodule RockcutApi.Production.TurnCalc do
       |> Map.new()
 
     for id <- turn_ids do
-      specs =
-        case Map.get(found, id) do
-          %{"specs" => %{} = specs} -> specs
-          _ -> %{}
-        end
-
-      RockcutApi.ReadMemo.put({:finished_specs, id}, specs)
+      payload = Map.get(found, id)
+      RockcutApi.ReadMemo.put({:finished_specs, id}, specs_of(payload))
+      RockcutApi.ReadMemo.put({:recipe_specs, id}, recipe_specs_of(payload))
     end
 
     :ok
@@ -214,19 +210,54 @@ defmodule RockcutApi.Production.TurnCalc do
 
   defp finished_specs(turn_id) do
     RockcutApi.ReadMemo.fetch({:finished_specs, turn_id}, fn ->
-      Repo.one(
-        from(e in RockcutApi.Production.TurnEvent,
-          where: e.brew_turn_id == ^turn_id and e.kind in ["finished"],
-          order_by: [desc: e.id],
-          limit: 1,
-          select: e.payload
-        )
-      )
-      |> case do
-        %{"specs" => %{} = specs} -> specs
-        _ -> %{}
-      end
+      turn_id |> finished_payload() |> specs_of()
     end)
+  end
+
+  defp recipe_specs(turn_id) do
+    RockcutApi.ReadMemo.fetch({:recipe_specs, turn_id}, fn ->
+      turn_id |> finished_payload() |> recipe_specs_of()
+    end)
+  end
+
+  defp finished_payload(turn_id) do
+    Repo.one(
+      from(e in RockcutApi.Production.TurnEvent,
+        where: e.brew_turn_id == ^turn_id and e.kind in ["finished"],
+        order_by: [desc: e.id],
+        limit: 1,
+        select: e.payload
+      )
+    )
+  end
+
+  defp specs_of(%{"specs" => %{} = specs}), do: specs
+  defp specs_of(_payload), do: %{}
+
+  # D72 Stop 6d gap 29: the recipe's lot specs at Finish; a turn finished
+  # before they were kept falls back to its lines' specs.
+  defp recipe_specs_of(%{"recipe_specs" => %{} = specs}), do: specs
+  defp recipe_specs_of(payload), do: specs_of(payload)
+
+  @doc """
+  D72 Stop 6d gap 29: a turn's **Recipe expected** input (the Targets row,
+  the Brew Log header). The gap 14 rule holds on finished turns too: the
+  recipe's lots, never the lots drawn. While brewing that is `CalcInput`'s
+  expected lot (unchanged); once finished, the recipe's lot specs as they
+  stood at Finish (`recipe_specs` on the `finished` event: the turn's lines
+  without its own changes), so neither the draw nor later stock moves it.
+  Only an edit to the batch's own recipe does (its amounts and lines).
+  """
+  def with_recipe_lots(input, nil), do: input
+  def with_recipe_lots(input, %BrewTurn{id: nil}), do: input
+
+  def with_recipe_lots(input, %BrewTurn{} = turn) do
+    if turn.status == "finished" do
+      frozen = recipe_specs(turn.id)
+      %{input | lines: Enum.map(input.lines, &recorded_line(&1, %{}, frozen))}
+    else
+      input
+    end
   end
 
   @doc """
@@ -249,16 +280,27 @@ defmodule RockcutApi.Production.TurnCalc do
   own changes (Change… "this turn": overrides on the batch's copy) don't move
   it; the batch's own recipe (Edit on the batch recipe changes the copy
   itself) is the recipe for that batch. The turn's lines without its
-  overrides, the lines added on brew day left out (`added`) and the lots as
-  recorded, as for `c`; `c` itself when nothing on the turn is overridden.
+  overrides, the lines added on brew day left out (`added`), at the recipe's
+  lots (Stop 6d gap 29, `with_recipe_lots/2`: never the lots drawn); `c`
+  itself when nothing on an open turn is overridden.
   """
-  def recipe_calc(batch, turn, extras, added, c) do
+  def recipe_calc(batch, turn, view, extras, added, c) do
     overridden? =
       Enum.any?(Map.values((extras || %{})[:lines] || %{}), &(Map.get(&1, :overridden, []) != []))
 
-    case overridden? && BatchCopy.view(batch, turn: turn.turn_number, overrides: false) do
-      {%Version{} = rview, _} ->
-        input = rview |> CalcInput.build() |> with_recorded(turn)
+    # D72 Stop 6d gap 29: a finished turn's recipe at the recipe's lots too (`with_recipe_lots/2`).
+    finished? = turn.id != nil and turn.status == "finished"
+
+    rview =
+      cond do
+        overridden? -> elem(BatchCopy.view(batch, turn: turn.turn_number, overrides: false), 0)
+        finished? -> view
+        true -> nil
+      end
+
+    case rview do
+      %Version{} ->
+        input = rview |> CalcInput.build() |> with_recipe_lots(turn)
         Calc.calculate(%{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))})
 
       _ ->
@@ -309,7 +351,7 @@ defmodule RockcutApi.Production.TurnCalc do
     target_input = %{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))}
     c = Calc.calculate(target_input)
     c_all = Calc.calculate(input)
-    cr = recipe_calc(batch, turn, opts[:extras], added, c)
+    cr = recipe_calc(batch, turn, view, opts[:extras], added, c)
 
     by_id = Map.new(lines, &{&1.id, &1})
     lots = drawn_lots(lines)

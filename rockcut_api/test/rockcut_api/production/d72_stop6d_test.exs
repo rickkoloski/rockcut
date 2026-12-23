@@ -5,6 +5,9 @@ defmodule RockcutApi.Production.D72Stop6dTest do
     * gap 26: a Change on an auto line (Whirlfloc) is planned, logged and
       drawn, for This turn, All remaining turns and the batch's recipe;
       the same for every other line kind the Change dialog is offered on;
+    * gap 29: a finished turn's Recipe expected (the Targets row and the
+      Brew Log header) stays at the recipe's lots, as on an open turn: a
+      lot of other alpha, a split, and a Change of lot this turn;
 
   Made-up `[TEST]` recipes and stock only.
   """
@@ -231,6 +234,90 @@ defmodule RockcutApi.Production.D72Stop6dTest do
         now = Enum.find(lines(batch, 1), &(&1.batch_line_id == l.batch_line_id))
         assert planned(now) == "3", "#{l.section} #{l.use}: planned #{planned(now)}"
       end
+    end
+  end
+
+  describe "gap 29: a finished turn's Recipe expected stays at the recipe" do
+    defp targets(batch, n) do
+      b = reload(batch)
+      t = turn(batch, n)
+      {_read, lines, _} = BrewDay.turn_lines(b, t)
+      TurnCalc.build(b, t, lines, TurnCalc.readings(t.id)).targets
+    end
+
+    defp header(batch, n), do: TurnBrewLog.build(reload(batch), turn(batch, n)).sheet.header
+
+    defp check!(batch, line, parts, user) do
+      total = parts |> Enum.map(&Decimal.new(elem(&1, 1))) |> Enum.reduce(&Decimal.add/2)
+
+      {:ok, _} =
+        BrewDay.check(
+          reload(batch),
+          1,
+          %{
+            line_id: line.batch_line_id,
+            amount: Decimal.to_string(total),
+            lots: for({lot, a} <- parts, do: %{lot_id: lot.id, amount: a})
+          },
+          user
+        )
+    end
+
+    defp finish!(batch, user) do
+      t = turn(batch, 1)
+      {:ok, _} = BrewDay.finish_turn(reload(batch), 1, %{"lock_version" => t.lock_version}, user)
+    end
+
+    defp recipe_figures(batch, n) do
+      t = targets(batch, n)
+      h = header(batch, n)
+      {t.ibu_recipe, t.og, t.recipe, h.ibu, h.og, h.srm, h.abv}
+    end
+
+    test "a lot of other alpha, and a split: the same open and finished, as the open turn 2",
+         ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      before = recipe_figures(batch, 1)
+      bitter = Enum.find(lines(batch, 1), &(&1.use == "boil"))
+      whirl = Enum.find(lines(batch, 1), &(&1.use == "whirlpool"))
+
+      # The bittering hop all from H-15; the whirlpool hop split 0.3 H-12 + 0.7 H-15.
+      check!(batch, bitter, [{ctx.h2, "1.5"}], ctx.user)
+      check!(batch, whirl, [{ctx.h1, "0.3"}, {ctx.h2, "0.7"}], ctx.user)
+      assert recipe_figures(batch, 1) == before
+      open_actual = targets(batch, 1).ibu_turn
+
+      finish!(batch, ctx.user)
+      assert recipe_figures(batch, 1) == before
+      # The actual follows the lots (15 % against the recipe's 12 %).
+      done = targets(batch, 1)
+      assert done.ibu_turn > done.ibu_recipe
+      assert_in_delta done.ibu_turn, open_actual, 0.05
+
+      # The open turn 2 of the same recipe reads the same Recipe expected.
+      start!(batch, 2, ctx.user)
+      assert elem(recipe_figures(batch, 2), 0) == elem(before, 0)
+    end
+
+    test "a Change of lot this turn, then finished: still the recipe's", ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      before = recipe_figures(batch, 1)
+      bitter = Enum.find(lines(batch, 1), &(&1.use == "boil"))
+
+      call(
+        ctx.user,
+        :patch,
+        "/api/production/batches/#{batch.id}/turns/1/lines/#{bitter.batch_line_id}",
+        %{scope: "turn", preferred_lot_id: ctx.h2.id}
+      )
+      |> json_response(200)
+
+      bitter = Enum.find(lines(batch, 1), &(&1.use == "boil"))
+      check!(batch, bitter, [{ctx.h2, "1.5"}], ctx.user)
+      finish!(batch, ctx.user)
+      assert recipe_figures(batch, 1) == before
     end
   end
 end

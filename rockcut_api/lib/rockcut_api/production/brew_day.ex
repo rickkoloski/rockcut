@@ -249,6 +249,19 @@ defmodule RockcutApi.Production.BrewDay do
     {read, lines, salts}
   end
 
+  # Local QA gap 12: the lot specs turn `turn`'s lines have now.
+  defp finish_specs(batch, turn, opts) do
+    case BatchCopy.view(batch, [turn: turn.turn_number] ++ opts) do
+      {nil, _} ->
+        %{}
+
+      {view, _} ->
+        view
+        |> RockcutApi.Recipes.CalcInput.build()
+        |> RockcutApi.Production.TurnCalc.finish_specs()
+    end
+  end
+
   @doc """
   D66 local QA gap 1: the calculated amount of each auto process aid on turn
   `n` (`%{line_id => Decimal}` in the line's unit), from `Recipes.Calc` on
@@ -1281,18 +1294,17 @@ defmodule RockcutApi.Production.BrewDay do
 
           # Local QA gap 12: the lot specs the turn's lines have now, so an
           # unchecked line's targets don't follow later lot changes.
-          specs =
-            case BatchCopy.view(batch, turn: turn.turn_number) do
-              {nil, _} ->
-                %{}
+          specs = finish_specs(batch, turn, [])
 
-              {view, _} ->
-                view
-                |> RockcutApi.Recipes.CalcInput.build()
-                |> RockcutApi.Production.TurnCalc.finish_specs()
-            end
+          # D72 Stop 6d gap 29: the recipe's (the lines without the turn's own changes), for Recipe expected.
+          recipe_specs = finish_specs(batch, turn, overrides: false)
 
-          event!(turn, "finished", actor, %{unchecked: missing_lines, specs: specs})
+          event!(turn, "finished", actor, %{
+            unchecked: missing_lines,
+            specs: specs,
+            recipe_specs: recipe_specs
+          })
+
           BatchHistory.add!(batch.id, ["Turn #{turn.turn_number} finished"], actor)
           Batches.bump_versions!([batch.id])
           %{turn: turn, check_off: check_off(batch, turn)}
