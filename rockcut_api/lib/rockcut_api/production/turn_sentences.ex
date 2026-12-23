@@ -289,22 +289,26 @@ defmodule RockcutApi.Production.TurnSentences do
   defp shown_fields(l) do
     %{
       "item" => Map.get(l, :name),
-      "amount" => num(Map.get(l, :planned) || Map.get(l, :amount)),
+      # D72 Stop 6c gap 21: stored in the event as plain numbers ("1250"),
+      # grouped only when the sentence is written.
+      "amount" => bare(Map.get(l, :planned) || Map.get(l, :amount)),
       "unit" => Map.get(l, :unit),
       "lot" => Map.get(l, :lot_number),
       "use" => Map.get(l, :use),
-      "minutes" => num(Map.get(l, :minutes))
+      "minutes" => bare(Map.get(l, :minutes))
     }
   end
 
   defp change_parts(b, a) do
     [
       a["item"] && "now #{a["item"]}",
-      Map.has_key?(a, "amount") && "#{blank(b["amount"])} → #{amount(a["amount"], a["unit"])}",
+      Map.has_key?(a, "amount") &&
+        "#{blank(num(b["amount"]))} → #{amount(a["amount"], a["unit"])}",
       Map.has_key?(a, "lot") &&
         if(b["lot"], do: "lot #{b["lot"]} → #{a["lot"] || "none"}", else: "lot #{a["lot"]}"),
       Map.has_key?(a, "use") && "#{use_word(b["use"])} → #{use_word(a["use"])}",
-      Map.has_key?(a, "minutes") && "#{blank(b["minutes"])} → #{blank(a["minutes"])} min"
+      Map.has_key?(a, "minutes") &&
+        "#{blank(num(b["minutes"]))} → #{blank(num(a["minutes"]))} min"
     ]
     |> Enum.filter(&is_binary/1)
     |> Enum.join(", ")
@@ -606,6 +610,18 @@ defmodule RockcutApi.Production.TurnSentences do
 
   defp num(v, places) do
     case parse(v) do
+      nil -> to_string(v)
+      _ -> v |> bare(places) |> NumberText.group()
+    end
+  end
+
+  # `num/2` without the grouping: what an event stores (D72 Stop 6c gap 21).
+  defp bare(v, places \\ 2)
+  defp bare(nil, _), do: ""
+  defp bare("", _), do: ""
+
+  defp bare(v, places) do
+    case parse(v) do
       nil ->
         to_string(v)
 
@@ -615,7 +631,6 @@ defmodule RockcutApi.Production.TurnSentences do
         |> Decimal.from_float()
         |> Decimal.normalize()
         |> Decimal.to_string(:normal)
-        |> NumberText.group()
     end
   end
 
@@ -626,8 +641,9 @@ defmodule RockcutApi.Production.TurnSentences do
   defp parse(%Decimal{} = d), do: Decimal.to_float(d)
   defp parse(n) when is_number(n), do: n * 1.0
 
+  # Events written between Stop 6b and 6c stored "1,250": the commas are grouping.
   defp parse(s) when is_binary(s) do
-    case Float.parse(String.trim(s)) do
+    case s |> String.trim() |> String.replace(",", "") |> Float.parse() do
       {n, _} -> n
       :error -> nil
     end

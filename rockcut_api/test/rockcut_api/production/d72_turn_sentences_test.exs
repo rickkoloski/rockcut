@@ -150,6 +150,22 @@ defmodule RockcutApi.Production.D72TurnSentencesTest do
       assert S.change_fields(before, before) == nil
     end
 
+    test "D72 Stop 6c gap 21: an event stored grouped (Stop 6b) still reads whole" do
+      assert S.text("changed", %{
+               line: "Malt",
+               scope: "turn",
+               before: %{amount: "390", unit: "lb"},
+               after: %{amount: "1,250", unit: "lb"}
+             }) == "Changed Malt: 390 → 1,250 lb (this turn)"
+
+      assert S.text("changed", %{
+               line: "Gypsum",
+               scope: "turn",
+               before: %{amount: "1250", unit: "g"},
+               after: %{amount: "12500", unit: "g"}
+             }) == "Changed Gypsum: 1,250 → 12,500 g (this turn)"
+    end
+
     test "7098: °P with the decimals typed; without them, one" do
       sg = fn p -> p |> RockcutApi.Recipes.Calc.sg() |> Float.round(6) |> Float.to_string() end
 
@@ -297,6 +313,31 @@ defmodule RockcutApi.Production.D72TurnSentencesTest do
       assert e.payload["before"] == %{"amount" => "1.5", "unit" => "lb"}
       assert e.payload["after"] == %{"amount" => "2", "unit" => "lb"}
       assert S.text(e) == "Changed Citra T90 Pellet: 1.5 → 2 lb (this turn)"
+    end
+
+    test "D72 Stop 6c gap 21: Change… to 1,250 and 9,500 (12,500 lb is over a line's 10,000) stores plain numbers and logs them grouped",
+         ctx do
+      l = hop(ctx.batch)
+      path = base(ctx.batch) <> "/lines/#{l.batch_line_id}"
+
+      call(ctx.user, :patch, path, %{scope: "turn", amount_text: "1250"}) |> json_response(200)
+      call(ctx.user, :patch, path, %{scope: "turn", amount_text: "9500"}) |> json_response(200)
+      [e1, e2] = events(ctx.batch, "changed")
+
+      assert e1.payload["after"] == %{"amount" => "1250", "unit" => "lb"}
+      assert e2.payload["before"] == %{"amount" => "1250", "unit" => "lb"}
+      assert e2.payload["after"] == %{"amount" => "9500", "unit" => "lb"}
+      assert S.text(e1) == "Changed Citra T90 Pellet: 1.5 → 1,250 lb (this turn)"
+      assert S.text(e2) == "Changed Citra T90 Pellet: 1,250 → 9,500 lb (this turn)"
+
+      # The History (the Turn log reads it) and the batch Log say the same.
+      history =
+        call(ctx.user, :get, base(ctx.batch)) |> json_response(200) |> get_in(["data", "history"])
+
+      texts = for h <- history, h["kind"] == "changed", do: h["text"]
+      assert S.text(e1) in texts and S.text(e2) in texts
+      log = for x <- BatchLog.timeline(ctx.batch.id), x.kind == "changed", do: x.text
+      assert S.text(e1) in log and S.text(e2) in log
     end
 
     test "°P typed 14.22 and 14.2: History, the batch Log and the Brew Log show them as typed",
