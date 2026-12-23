@@ -13,7 +13,9 @@ import type { BrewLog, BrewLogRecorded } from './recipes'
 export function usedText(planned: string | null, recorded: BrewLogRecorded | null | undefined, key: 'lb' | 'amount' = 'lb'): string {
   const used = recorded?.[key] ?? null
   if (used == null || used === '') return planned ?? ''
-  if (planned == null || planned === '' || Number(planned) === Number(used)) return used
+  // D72 Stop 6c: the API's words are grouped ("1,250.0"); the commas aren't part of the number.
+  const n = (t: string) => Number(t.replace(/,/g, ''))
+  if (planned == null || planned === '' || n(planned) === n(used)) return used
   return `${used} (plan ${planned})`
 }
 

@@ -798,4 +798,36 @@ defmodule RockcutApi.Production.D72CarryInsTest do
       assert event["device"] == "Brewhouse"
     end
   end
+
+  # D72 Stop 6c gap 23: the Brew Log's Total grist follows the rows: what went
+  # in where a line is checked, the plan where it isn't.
+  describe "D72 Stop 6c gap 23: Total grist" do
+    test "a Change to 1,250 this turn, 390 checked: the row reads 390.0 (plan 1,250.0), the total 390.0",
+         ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      grain = Enum.find(lines(batch, 1), &(&1.section == "grist"))
+      path = "/api/production/batches/#{batch.id}/turns/1/lines/#{grain.batch_line_id}"
+
+      # Not checked: the plan, both before and after the Change.
+      sheet = fn ->
+        RockcutApi.Production.TurnBrewLog.build(reload(batch), turn(batch, 1)).sheet
+      end
+
+      assert sheet.().total_grist == "380.0"
+      call(ctx.user, :patch, path, %{scope: "turn", amount_text: "1250"}) |> json_response(200)
+      assert sheet.().total_grist == "1,250.0"
+
+      grain = Enum.find(lines(batch, 1), &(&1.section == "grist"))
+
+      {:ok, _} =
+        BrewDay.check(reload(batch), 1, %{line_id: grain.batch_line_id, amount: "390"}, ctx.user)
+
+      s = sheet.()
+      [row] = s.grist
+      assert row.lb == "1,250.0"
+      assert row.recorded.lb == "390.0"
+      assert s.total_grist == "390.0"
+    end
+  end
 end

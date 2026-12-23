@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { scaledSplit } from './brewDay'
+import { usedText } from './brewLogFill'
 
 // D72 Stop 6c: local QA recheck 2 gaps.
 
@@ -28,5 +29,13 @@ describe('gap 25: an amount-only correction keeps the split, scaled (the API’s
   it('one lot, or no number: null', () => {
     expect(scaledSplit(check('1', 'lb', [[1, '1', 10]]), '2')).toBeNull()
     expect(scaledSplit(check('1', 'lb', [[1, '0.5', 10], [2, '0.5', 11]]), 'x')).toBeNull()
+  })
+})
+
+describe('gaps 21 and 23: grouped Brew Log words are compared as numbers', () => {
+  it('a line used as planned at 1,000 or more prints once, without "(plan …)"', () => {
+    expect(usedText('1,250.0', { lb: '1,250.0' } as never)).toBe('1,250.0')
+    expect(usedText('12,500.0', { lb: '12,500.0' } as never)).toBe('12,500.0')
+    expect(usedText('1,250.0', { lb: '390.0' } as never)).toBe('390.0 (plan 1,250.0)')
   })
 })

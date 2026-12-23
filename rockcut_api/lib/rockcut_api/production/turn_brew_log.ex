@@ -111,6 +111,7 @@ defmodule RockcutApi.Production.TurnBrewLog do
       })
     end)
     |> Map.update!(:grist, fn rows -> Enum.map(rows, &fill_line(&1, by_id, nil)) end)
+    |> then(&Map.put(&1, :total_grist, total_grist(&1.grist, by_id, &1.total_grist)))
     |> Map.update!(:hops, fn rows -> Enum.map(rows, &fill_line(&1, by_id, hops)) end)
     |> Map.update!(:additions, fn rows -> Enum.map(rows, &fill_addition(&1, by_id)) end)
     |> Map.put(:kettle_fill, fill_bbls(sheet.kettle_fill, readings))
@@ -250,6 +251,33 @@ defmodule RockcutApi.Production.TurnBrewLog do
   end
 
   defp fill_step(row, _values, _by_id), do: Map.put(row, :values, [nil])
+
+  # D72 Stop 6c gap 23: the total follows the rows: what went in where a line
+  # is checked, the plan where it isn't. A row whose line isn't on the turn
+  # keeps the sheet's own total.
+  defp total_grist([], _by_id, total), do: total
+
+  defp total_grist(rows, by_id, total) do
+    lbs =
+      for %{line_id: id} <- rows do
+        case by_id[id] do
+          %{check: %{} = check} = line ->
+            in_lb(used(check, line), line.unit)
+
+          %{planned: %Decimal{} = planned} = line ->
+            in_lb(planned, line.unit)
+
+          _ ->
+            nil
+        end
+      end
+
+    if Enum.any?(lbs, &is_nil/1),
+      do: total,
+      else: lbs |> Enum.map(&Decimal.to_float/1) |> Enum.sum() |> fixed(1)
+  end
+
+  defp in_lb(amount, unit), do: NeedInput.convert(amount, unit || "lb", "lb") || amount
 
   # The check's amount in the line's unit (hops and sugar in lb).
   defp used(check, line) do

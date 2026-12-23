@@ -204,6 +204,9 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(page.getByTestId(`${whirl}-amount`)).toHaveValue('1.25')
     await expect(page.getByTestId(`${grain}-detail`)).toContainText('planned 1,250 lb', { timeout: 30_000 })
     await expect(page.getByTestId(`${grain}-loose`)).toHaveValue('7')
+    // Gap 21: the Turn log says 1,250, not "1".
+    await openStage(page, 'log')
+    await expect(page.getByTestId('turn-log')).toContainText(/: 200 → 1,250 lb \(this turn\)/)
 
     // Check posts the new amounts.
     await page.getByTestId(`${boil}-check`).click()
