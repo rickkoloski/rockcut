@@ -185,7 +185,9 @@ defmodule RockcutApi.Production.BrewDay do
   lines, salts}`, `read` from `BatchCopy.lines_for_turn/2`. Each line has
   `group`, `item`, `unit` (the product's; hops lb), `planned` (in that unit),
   and `check` (nil or the check). Each salt part is its own line
-  (`salt_part` mash, lauter or kettle, planned oz in the salt's unit).
+  (`salt_part` mash, lauter or kettle): planned in oz, the recipe's unit
+  (D72 Stop 6d gap 27, D66 §5.2 "Salts (oz)"), its check in oz too;
+  `stock_unit` is the salt's product unit (lb), what its lots are drawn in.
   """
   def turn_lines(%Batch{} = batch, %BrewTurn{} = turn) do
     read = BatchCopy.lines_for_turn(batch, turn.turn_number)
@@ -229,16 +231,16 @@ defmodule RockcutApi.Production.BrewDay do
       for s <- read.salts,
           {part, oz} <- [mash: s.mash_oz, lauter: s.lauter_oz, kettle: s.kettle_oz],
           Decimal.gt?(oz || @zero, 0) or by_salt[{s.id, to_string(part)}] != nil do
-        unit = Map.get(salt_units, s.ingredient_id, "oz")
-
         %{
           salt_id: s.id,
           salt_part: to_string(part),
           ingredient_id: s.ingredient_id,
           name: s.ingredient_name,
           item: {:salt, s.ingredient_id},
-          unit: unit,
-          planned: NeedInput.convert(oz, "oz", unit),
+          # D72 Stop 6d gap 27: in oz, as the recipe and the Brew Log; drawn in the product's unit.
+          unit: "oz",
+          stock_unit: Map.get(salt_units, s.ingredient_id, "oz"),
+          planned: oz,
           check: by_salt[{s.id, to_string(part)}],
           # D72 Stop 3: a salt added on this turn, and a kettle salt's planned timing.
           added_on_brew_day: Map.get(s, :brew_turn_number) != nil,
@@ -559,7 +561,7 @@ defmodule RockcutApi.Production.BrewDay do
               line: line_name(line),
               amount: fmt(amount),
               unit: check.unit,
-              lots: lots_text(taken),
+              lots: lots_text(taken, line),
               source_needed: fmt(short)
             })
 
@@ -698,7 +700,50 @@ defmodule RockcutApi.Production.BrewDay do
 
   # {[{lot, location_id, amount}], short} for `amount` of the line's item.
   defp draw!(batch, turn, line, amount, lots) do
-    if Decimal.eq?(amount, 0), do: {[], @zero}, else: do_draw!(batch, turn, line, amount, lots)
+    case stock_unit(line) do
+      nil ->
+        if Decimal.eq?(amount, 0),
+          do: {[], @zero},
+          else: do_draw!(batch, turn, line, amount, lots)
+
+      # D72 Stop 6d gap 27: a salt checked in oz draws its lots in lb.
+      stock ->
+        to_stock = &NeedInput.convert(&1, line.unit, stock)
+
+        lots =
+          if is_list(lots),
+            do:
+              Enum.map(lots, fn spec ->
+                spec = stringify(spec)
+                Map.put(spec, "amount", to_string(to_stock.(number!(spec["amount"], "amount"))))
+              end),
+            else: lots
+
+        {taken, short} = draw!(batch, turn, %{line | unit: stock}, to_stock.(amount), lots)
+        {taken, NeedInput.convert(short, stock, line.unit) |> Decimal.round(4)}
+    end
+  end
+
+  # The unit a line's lots are drawn in when it isn't the line's own (a salt's).
+  defp stock_unit(%{stock_unit: stock, unit: unit}) when is_binary(stock) and stock != unit,
+    do: stock
+
+  defp stock_unit(_line), do: nil
+
+  @doc """
+  D72 Stop 6d gap 27: what movement `m` (its lot preloaded with its product)
+  drew, in `unit` (the check's): a salt checked in oz drew lb.
+  """
+  def drawn(m, unit) do
+    q = Decimal.negate(m.quantity)
+
+    from =
+      case Map.get(m, :lot) do
+        %{product: %{unit: u}} -> u
+        _ -> nil
+      end
+
+    (from && unit && NeedInput.convert(q, from, unit)) || q
   end
 
   defp do_draw!(_batch, _turn, line, amount, lots) when is_list(lots) and lots != [] do
@@ -1061,6 +1106,8 @@ defmodule RockcutApi.Production.BrewDay do
       check
       |> Ecto.Changeset.change(
         amount: amount,
+        # D72 Stop 6d gap 27: a salt checked in lb before is corrected in oz, as its line.
+        unit: line.unit || check.unit,
         source_needed: short,
         salt_timing: timing,
         added_at: added_at,
@@ -1097,7 +1144,8 @@ defmodule RockcutApi.Production.BrewDay do
       check.movements
       |> Enum.group_by(& &1.lot_id)
       |> Enum.map(fn {lot_id, ms} ->
-        {lot_id, ms |> Enum.map(&Decimal.negate(&1.quantity)) |> Enum.reduce(&Decimal.add/2),
+        # D72 Stop 6d gap 27: in the check's unit (the shares are drawn as the line's).
+        {lot_id, ms |> Enum.map(&drawn(&1, check.unit)) |> Enum.reduce(&Decimal.add/2),
          ms |> Enum.map(& &1.id) |> Enum.min()}
       end)
       |> Enum.filter(fn {_, q, _} -> Decimal.gt?(q, 0) end)
@@ -1195,9 +1243,13 @@ defmodule RockcutApi.Production.BrewDay do
     %{
       amount: fmt(check.amount),
       unit: check.unit,
+      # D72 Stop 6d gap 27: in the check's unit (a salt's oz, drawn in lb).
       lots:
         lots_text(
-          Enum.map(check.movements, &{&1.lot, &1.location_id, Decimal.negate(&1.quantity)})
+          Enum.map(
+            check.movements,
+            &{&1.lot, &1.location_id, &1 |> drawn(check.unit) |> Decimal.round(4)}
+          )
         ),
       source_needed: fmt(check.source_needed),
       salt_timing: check.salt_timing,
@@ -2714,6 +2766,21 @@ defmodule RockcutApi.Production.BrewDay do
       amount = Enum.reduce(parts, @zero, fn {_, _, a}, acc -> Decimal.add(acc, a) end)
       %{lot_id: lot.id, lot_number: lot_label(lot), amount: fmt(amount)}
     end)
+  end
+
+  # D72 Stop 6d gap 27: `taken` is in the stock unit; the text in the line's (a salt's oz).
+  defp lots_text(taken, line) do
+    case stock_unit(line) do
+      nil ->
+        lots_text(taken)
+
+      stock ->
+        taken
+        |> Enum.map(fn {lot, loc, a} ->
+          {lot, loc, NeedInput.convert(a, stock, line.unit) |> Decimal.round(4)}
+        end)
+        |> lots_text()
+    end
   end
 
   @doc false

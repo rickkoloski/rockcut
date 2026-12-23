@@ -8,6 +8,7 @@ defmodule RockcutApi.Production.D72Stop6dTest do
     * gap 29: a finished turn's Recipe expected (the Targets row and the
       Brew Log header) stays at the recipe's lots, as on an open turn: a
       lot of other alpha, a split, and a Change of lot this turn;
+    * gap 27: a salt entered in oz is planned in oz.
 
   Made-up `[TEST]` recipes and stock only.
   """
@@ -318,6 +319,89 @@ defmodule RockcutApi.Production.D72Stop6dTest do
       check!(batch, bitter, [{ctx.h2, "1.5"}], ctx.user)
       finish!(batch, ctx.user)
       assert recipe_figures(batch, 1) == before
+    end
+  end
+
+  describe "gap 27: a salt in oz reads in oz" do
+    test "planned 2 oz, checked 2 oz (0.125 lb from the lot), corrected to 3 oz; the batch page in oz",
+         ctx do
+      d65 = ctx.d
+      gypsum = IngredientFixtures.none_product!(d65.gypsum, "Powder", "lb", "[TEST] Gypsum")
+      lot = IngredientFixtures.stocked_lot!(gypsum, ~D[2026-01-05], "10", "GY-1")
+      draft = RecipeFixtures.version!(ctx.v.recipe_id |> then(&Repo.get!(Recipes.Recipe, &1)))
+
+      RecipeFixtures.line!(draft, %{
+        section: "grist",
+        product_id: ctx.c.product.id,
+        amount: 390,
+        amount_text: "390",
+        unit: "lb",
+        use: "mash"
+      })
+
+      RecipeFixtures.salt!(draft, %{
+        ingredient_id: d65.gypsum.id,
+        mash_oz: Decimal.new("2"),
+        lauter_oz: Decimal.new(0),
+        kettle_oz: Decimal.new(0)
+      })
+
+      {:ok, v} = Recipes.publish(draft.id, "minor", ctx.p["owner"])
+      batch = plan(%{ctx | v: v})
+      start!(batch, 1, ctx.user)
+      base = "/api/production/batches/#{batch.id}/turns/1"
+
+      [salt] = call(ctx.user, :get, base) |> json_response(200) |> get_in(["data", "salts"])
+      assert salt["unit"] == "oz"
+      assert Decimal.eq?(Decimal.new(to_string(salt["planned"])), 2)
+
+      body =
+        call(ctx.user, :post, base <> "/checks", %{
+          salt_id: salt["salt_id"],
+          salt_part: "mash",
+          amount: "2"
+        })
+        |> json_response(200)
+
+      [salt] = get_in(body, ["data", "salts"])
+      assert salt["check"]["unit"] == "oz"
+      [part] = salt["check"]["lots"]
+      assert Decimal.eq?(Decimal.new(to_string(part["amount"])), 2)
+
+      on_hand = fn -> RockcutApi.Ingredients.Inventory.on_hand_by_lot([lot.id])[lot.id] end
+      assert Decimal.eq?(on_hand.(), Decimal.new("9.875"))
+
+      [checked] =
+        Repo.all(
+          from(e in TurnEvent,
+            where: e.brew_turn_id == ^turn(batch, 1).id and e.kind == "checked",
+            select: e.payload
+          )
+        )
+
+      assert checked["unit"] == "oz" and checked["amount"] == "2"
+      assert [%{"amount" => "2"}] = checked["lots"]
+
+      call(ctx.user, :patch, "/api/production/turn_checks/#{salt["check"]["id"]}", %{
+        amount: "3",
+        lock_version: salt["check"]["lock_version"]
+      })
+      |> json_response(200)
+
+      assert Decimal.eq?(on_hand.(), Decimal.new("9.8125"))
+
+      row =
+        call(ctx.user, :get, "/api/production/batches/#{batch.id}/page")
+        |> json_response(200)
+        |> get_in(["data", "recipe", "lines"])
+        |> Enum.find(&(&1["section"] == "salt"))
+
+      assert row["unit"] == "oz"
+      [t1 | _] = row["turns"]
+      assert Decimal.eq?(Decimal.new(to_string(t1["planned"])), 2)
+      assert Decimal.eq?(Decimal.new(to_string(t1["used"])), 3)
+      assert [%{"amount" => a}] = t1["lots"]
+      assert Decimal.eq?(Decimal.new(to_string(a)), 3)
     end
   end
 end

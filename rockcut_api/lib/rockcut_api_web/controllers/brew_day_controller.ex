@@ -653,7 +653,8 @@ defmodule RockcutApiWeb.BrewDayController do
             lot_id: m.lot_id,
             lot_number: BrewDay.lot_label(m.lot),
             location_id: m.location_id,
-            amount: Decimal.negate(m.quantity)
+            # D72 Stop 6d gap 27: in the check's unit (a salt's oz, drawn in lb).
+            amount: m |> BrewDay.drawn(c.unit) |> Decimal.round(4)
           }
         end)
     }

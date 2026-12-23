@@ -285,7 +285,12 @@ defmodule RockcutApi.Production.BatchPage do
 
   defp lots(check) do
     for m <- check.movements, m.lot do
-      %{lot_id: m.lot_id, lot_number: m.lot.lot_number, amount: Decimal.negate(m.quantity)}
+      # D72 Stop 6d gap 27: in the check's unit (a salt's oz, drawn in lb).
+      %{
+        lot_id: m.lot_id,
+        lot_number: m.lot.lot_number,
+        amount: m |> BrewDay.drawn(check.unit) |> Decimal.round(4)
+      }
     end
   end
 
