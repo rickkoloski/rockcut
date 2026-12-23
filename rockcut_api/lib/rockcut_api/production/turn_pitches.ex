@@ -184,7 +184,9 @@ defmodule RockcutApi.Production.TurnPitches do
           brink: p.yeast_brink && p.yeast_brink.name,
           count: count && count.viable_millions_per_ml,
           counted_on: count && count.counted_on,
-          density: BrewerySettings.get().slurry_density_lb_per_gal
+          density: BrewerySettings.get().slurry_density_lb_per_gal,
+          # D72 Stop 6b gap 16: the Brew Log's Pitch row names what was pitched.
+          strain: pitch_strain(p.product_id)
         }
 
       %BrewTurnPitch{source: "lot", lot: lot} ->
@@ -194,8 +196,18 @@ defmodule RockcutApi.Production.TurnPitches do
           lot: BrewDay.lot_label(lot),
           product: Products.display_name(lot.product),
           pitch_bbl: pitch_bbl(lot),
-          unit: Products.unit_label(lot.product)
+          unit: Products.unit_label(lot.product),
+          strain: lot.product && PlannedPitch.sheet_name(lot.product)
         }
+    end
+  end
+
+  defp pitch_strain(nil), do: nil
+
+  defp pitch_strain(id) do
+    case Repo.get(RockcutApi.Ingredients.Product, id) do
+      nil -> nil
+      p -> PlannedPitch.sheet_name(p)
     end
   end
 

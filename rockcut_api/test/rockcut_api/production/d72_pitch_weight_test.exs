@@ -18,7 +18,7 @@ defmodule RockcutApi.Production.D72PitchWeightTest do
   alias RockcutApi.{AccountsFixtures, IngredientFixtures, RecipeFixtures, Recipes, Repo}
   alias RockcutApi.{StaffCodes, Tasks}
   alias RockcutApi.Brewing.BrewTurn
-  alias RockcutApi.Production.{BrewDay, TurnBrewLog}
+  alias RockcutApi.Production.{BrewDay, PlannedPitch, TurnBrewLog}
   alias RockcutApi.Recipes.{Calc, CalcInput, Ledger}
   alias RockcutApi.Yeast.{Counts, Harvests}
 
@@ -108,7 +108,9 @@ defmodule RockcutApi.Production.D72PitchWeightTest do
       whole = Ledger.slurry_lb(before["yeast"]["need"]["needed"], 1500, 8.8)
       want = :erlang.float_to_binary(whole * 1.0, decimals: 1) <> " lb"
       assert target_row(s) == want
-      assert sheet_row(ctx) == want
+      # Stop 6b gap 16: the sheet names what was pitched and where from.
+      assert sheet_row(ctx) == "#{want} from [TEST] YB4"
+      assert sheet_label(ctx) == "Pitch #{PlannedPitch.sheet_name(ctx.us05)}"
       assert %{"state" => "weight", "brink" => "[TEST] YB4"} = s["yeast"]["planned"]
       # Post Boil: what was pitched and what's still needed, at YB4's count.
       left = Ledger.slurry_lb(s["yeast"]["need"]["left"], 1500, 8.8)
@@ -181,7 +183,9 @@ defmodule RockcutApi.Production.D72PitchWeightTest do
       {:ok, {_turn, _}} = BrewDay.start_turn(reload(ctx.batch), 1, %{}, ctx.user)
       s = screen(ctx)
       assert target_row(s) == text
-      assert sheet_row(ctx) == text
+      # Stop 6b gap 16: the sheet names the brink's strain and the brink, as the turn does.
+      assert sheet_row(ctx) == "#{text} from [TEST] YB4"
+      assert sheet_label(ctx) == "Pitch #{PlannedPitch.sheet_name(ctx.us05)}"
       assert s["yeast"]["planned_source"]["detail"] == page["detail"]
       # The Pitch form opens with it chosen and this weight filled in.
       assert Enum.find(s["yeast"]["brinks"], &(&1["id"] == yb4.id))["lb"] == lb
@@ -243,7 +247,11 @@ defmodule RockcutApi.Production.D72PitchWeightTest do
 
       {:ok, {_turn, _}} = BrewDay.start_turn(reload(ctx.batch), 1, %{}, ctx.user)
       assert target_row(screen(ctx)) == "#{n} pitchables"
-      assert sheet_row(ctx) == "#{n} pitchables"
+      # Stop 6b gap 16: a lot of another strain than the recipe's (US-05): the sheet names the lot's strain.
+      assert sheet_row(ctx) == "#{n} pitchables from [TEST] WLP001 lot Y-7"
+      assert sheet_label(ctx) == "Pitch #{PlannedPitch.sheet_name(Repo.preload(lot, :product).product)}"
+      assert sheet_label(ctx) =~ "[TEST] WLP001"
+      refute sheet_label(ctx) =~ "US-05"
     end
 
     test "none: Selection needed, with the cells", ctx do
@@ -481,8 +489,11 @@ defmodule RockcutApi.Production.D72PitchWeightTest do
 
   defp target_row(screen), do: Enum.find(screen["rows"], &(&1["key"] == "pitch"))["target"]
 
-  defp sheet_row(ctx) do
+  defp sheet_row(ctx), do: sheet_pitch(ctx).target
+  defp sheet_label(ctx), do: sheet_pitch(ctx).label
+
+  defp sheet_pitch(ctx) do
     %{sheet: sheet} = TurnBrewLog.build(reload(ctx.batch), turn(ctx.batch, 1))
-    Enum.find(sheet.steps, &(&1[:keys] == ["pitch"])).target
+    Enum.find(sheet.steps, &(&1[:keys] == ["pitch"]))
   end
 end

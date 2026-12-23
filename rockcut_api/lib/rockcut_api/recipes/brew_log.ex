@@ -318,8 +318,8 @@ defmodule RockcutApi.Recipes.BrewLog do
         time("knockout_end", "Knockout end"),
         time(
           "pitch",
-          "Pitch #{yeast_name(lines)}",
-          pitch || Ledger.pitch_text(:selection_needed)
+          "Pitch #{(is_map(pitch) && pitch[:name]) || yeast_name(lines)}",
+          pitch_text(pitch)
         )
       ] ++
       at.(["fermenter"]) ++
@@ -651,6 +651,11 @@ defmodule RockcutApi.Recipes.BrewLog do
   defp with_unit(nil, _unit), do: nil
   defp with_unit(n, unit), do: "#{n} #{unit}"
 
+  # D72 Stop 6b gap 16: a turn's sheet names the planned source (`%{text, name}`).
+  defp pitch_text(%{text: text}), do: text
+  defp pitch_text(nil), do: Ledger.pitch_text(:selection_needed)
+  defp pitch_text(text), do: text
+
   defp yeast_name(lines) do
     case Enum.find(lines, fn {l, _, _} -> l.section == "yeast" end) do
       {l, _, _} -> product_name(l)
@@ -711,7 +716,8 @@ defmodule RockcutApi.Recipes.BrewLog do
 
   defp fixed(nil, _), do: nil
   # D72 Stop 6b gap 17: grouped ("2,610.0").
-  defp fixed(n, places), do: :erlang.float_to_binary(n * 1.0, decimals: places) |> NumberText.group()
+  defp fixed(n, places),
+    do: :erlang.float_to_binary(n * 1.0, decimals: places) |> NumberText.group()
 
   # No trailing zeros: 60.0 → "60", 0.25 → "0.25".
   defp plain(n, places) do

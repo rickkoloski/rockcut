@@ -50,7 +50,8 @@ defmodule RockcutApi.Production.PlannedPitch do
           count: count && count.viable_millions_per_ml,
           counted_on: count && count.counted_on,
           density: BrewerySettings.get().slurry_density_lb_per_gal,
-          empty: is_nil(record)
+          empty: is_nil(record),
+          strain: record && brink_strain(record.id)
         }
     end
   end
@@ -72,7 +73,8 @@ defmodule RockcutApi.Production.PlannedPitch do
           product: Products.display_name(lot.product),
           pitch_bbl: TurnPitches.pitch_bbl(lot),
           unit: Products.unit_label(lot.product),
-          empty: not Decimal.gt?(on_hand, 0)
+          empty: not Decimal.gt?(on_hand, 0),
+          strain: lot.product && sheet_name(lot.product)
         }
     end
   end
@@ -411,6 +413,39 @@ defmodule RockcutApi.Production.PlannedPitch do
   end
 
   defp strain_name(id), do: strain_names([id])[id]
+
+  @doc """
+  D72 Stop 6b gap 16: a yeast product as the Brew Log's Pitch row names it,
+  as it names a recipe's yeast line (ingredient and product: "Ale Yeast
+  WLP001"); a brink's record by its strains joined with " + ".
+  """
+  def sheet_name(%RockcutApi.Ingredients.Product{} = p) do
+    p = Repo.preload(p, :ingredient)
+    Enum.join(Enum.reject([p.ingredient && p.ingredient.name, p.name], &is_nil/1), " ")
+  end
+
+  defp brink_strain(harvest_id) do
+    ids =
+      Repo.all(
+        from(l in HarvestProduct,
+          where: l.harvest_id == ^harvest_id,
+          order_by: l.product_id,
+          select: l.product_id
+        )
+      )
+
+    case Repo.all(
+           from(p in RockcutApi.Ingredients.Product, where: p.id in ^ids, preload: :ingredient)
+         ) do
+      [] ->
+        nil
+
+      products ->
+        products
+        |> Enum.sort_by(&Enum.find_index(ids, fn id -> id == &1.id end))
+        |> Enum.map_join(" + ", &sheet_name/1)
+    end
+  end
 
   defp strain_names(ids) do
     ids = Enum.uniq(ids)

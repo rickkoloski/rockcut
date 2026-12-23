@@ -61,8 +61,9 @@ defmodule RockcutApi.Production.TurnBrewLog do
             target_exclude: TurnCalc.added_ids(extras),
             # Local QA gap 12: the lots as recorded.
             input: &TurnCalc.with_recorded(&1, turn),
-            # D72 7093: the weight the Pitch form and the turn screen show.
-            pitch: Ledger.pitch_text(TurnPitches.planned(batch, turn))
+            # D72 7093: the weight the Pitch form and the turn screen show. Stop 6b gap 16: named
+            # by what will be pitched (the planned source's strain) and where from, as the turn says.
+            pitch: pitch_target(TurnPitches.planned(batch, turn))
           )
 
         sheet =
@@ -293,6 +294,14 @@ defmodule RockcutApi.Production.TurnBrewLog do
     if values == %{}, do: row, else: Map.put(row, :values, Enum.map(keys, &values[&1]))
   end
 
+  defp pitch_target({:weight, _, %{brink: brink} = info} = planned),
+    do: %{text: "#{Ledger.pitch_text(planned)} from #{brink}", name: info[:strain]}
+
+  defp pitch_target({:units, _, %{lot: lot} = info} = planned),
+    do: %{text: "#{Ledger.pitch_text(planned)} from #{lot}", name: info[:strain]}
+
+  defp pitch_target(planned), do: %{text: Ledger.pitch_text(planned), name: nil}
+
   defp add_pitch(steps, []), do: steps
 
   defp add_pitch(steps, pitches) do
@@ -399,7 +408,8 @@ defmodule RockcutApi.Production.TurnBrewLog do
 
   defp fixed(nil, _), do: nil
   # D72 Stop 6b gap 17: grouped ("2,610").
-  defp fixed(n, places), do: :erlang.float_to_binary(n * 1.0, decimals: places) |> NumberText.group()
+  defp fixed(n, places),
+    do: :erlang.float_to_binary(n * 1.0, decimals: places) |> NumberText.group()
 
   defp plain(n, places) do
     t = :erlang.float_to_binary(Float.round(n * 1.0, places), decimals: places)

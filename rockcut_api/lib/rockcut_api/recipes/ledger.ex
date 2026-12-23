@@ -259,12 +259,22 @@ defmodule RockcutApi.Recipes.Ledger do
 
   def pitch_for_planned(need, %{brink: name, count: count} = b) do
     {:weight, slurry_lb(need.left, count, b.density),
-     %{brink: name, count: count, counted_on: Map.get(b, :counted_on)}}
+     %{
+       brink: name,
+       count: count,
+       counted_on: Map.get(b, :counted_on),
+       strain: Map.get(b, :strain)
+     }}
   end
 
   def pitch_for_planned(need, %{lot: lot} = l) do
     {:units, pitchables(need, l.pitch_bbl),
-     %{lot: lot, product: Map.get(l, :product), unit: Map.get(l, :unit)}}
+     %{
+       lot: lot,
+       product: Map.get(l, :product),
+       unit: Map.get(l, :unit),
+       strain: Map.get(l, :strain)
+     }}
   end
 
   @doc """

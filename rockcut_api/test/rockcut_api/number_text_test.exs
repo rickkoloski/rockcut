@@ -14,7 +14,11 @@ defmodule RockcutApi.NumberTextTest do
   end
 
   test "the Turn log and History group amounts" do
-    assert S.text("corrected", %{line: "Pilsner", old: %{amount: "2600"}, new: %{amount: "2610", unit: "lb"}}) ==
+    assert S.text("corrected", %{
+             line: "Pilsner",
+             old: %{amount: "2600"},
+             new: %{amount: "2610", unit: "lb"}
+           }) ==
              "Changed Pilsner: 2,600 → 2,610 lb"
   end
 end
