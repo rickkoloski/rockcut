@@ -355,4 +355,51 @@ test.describe('phone (360 × 780, brewer2)', () => {
     expect(await grid.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
     await expectNoSidewaysScroll(page)
   })
+
+  // D72 Stop 6a gap 5: Back with the turn menu open closes it and stays, as for Change and History.
+  test('Back with the turn menu (⋮) open closes it and stays on the turn', async ({ page }) => {
+    const batchId = await setup('D72 Shell menu back')
+    await start(batchId)
+    await page.goto(`/batches/${batchId}`)
+    await page.getByTestId('batch-page-turn-brew-1').tap()
+    await expect(page.getByTestId('turn-page')).toBeVisible()
+    await page.getByTestId('turn-menu').tap()
+    await expect(page.getByTestId('turn-history-open')).toBeVisible()
+    await page.goBack()
+    await expect(page.getByTestId('turn-history-open')).toHaveCount(0)
+    await expect(page).toHaveURL(new RegExp(`${turnUrl(batchId)}$`))
+    await expect(page.getByTestId('turn-page')).toBeVisible()
+    // The next Back leaves for the batch page, in one press.
+    await page.goBack()
+    await expect(page).toHaveURL(new RegExp(`/batches/${batchId}$`))
+  })
+
+  // D72 Stop 6a gap 6: a reading not saved, Back → "Not saved" → Stay keeps the turn's URL (as on desktop).
+  test('Back with a reading not saved: Not saved → Stay keeps the turn and its URL', async ({ page }) => {
+    const batchId = await setup('D72 Shell stay')
+    await start(batchId)
+    await page.goto(`/batches/${batchId}`)
+    await page.getByTestId('batch-page-turn-brew-1').tap()
+    await expect(page.getByTestId('turn-page')).toBeVisible()
+    let release: () => void = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    await page.route('**/turns/1/readings', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await held
+      await route.continue()
+    })
+    const field = page.getByTestId('reading-strike_temp')
+    await field.fill('163')
+    await field.press('Enter')
+    await page.goBack()
+    const ask = page.getByTestId('unsaved-warning')
+    await expect(ask).toBeVisible()
+    await ask.getByRole('button', { name: 'Stay' }).tap()
+    await expect(ask).toBeHidden()
+    await expect(page).toHaveURL(new RegExp(`${turnUrl(batchId)}$`))
+    await expect(field).toHaveValue('163')
+    release()
+    await expect(page.getByTestId('reading-strike_temp-saved')).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`${turnUrl(batchId)}$`))
+  })
 })
