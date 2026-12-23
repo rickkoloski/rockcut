@@ -88,8 +88,10 @@ describe('gravityReadingBody', () => {
     expect(gravityReadingBody(1.05777, { text: '14.22', unit: 'plato' })).toEqual({ value: '14.22', unit: 'plato' })
     expect(gravityReadingBody(1.0577, { text: '14.2', unit: 'plato' })).toEqual({ value: '14.2', unit: 'plato' })
   })
-  it('SG goes as SG; empty clears', () => {
-    expect(gravityReadingBody(1.059, { text: '1.059', unit: 'sg' })).toEqual({ value: '1.059000' })
+  it('SG goes as typed, with its unit (Stop 6b gap 12); nothing typed: the SG; empty clears', () => {
+    expect(gravityReadingBody(1.0577, { text: '1.0577', unit: 'sg' })).toEqual({ value: '1.0577', unit: 'sg' })
+    expect(gravityReadingBody(1.059, { text: '1.059', unit: 'sg' })).toEqual({ value: '1.059', unit: 'sg' })
+    expect(gravityReadingBody(1.059)).toEqual({ value: '1.059000' })
     expect(gravityReadingBody(null)).toBeNull()
   })
 })

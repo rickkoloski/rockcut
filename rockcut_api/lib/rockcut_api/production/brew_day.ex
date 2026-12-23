@@ -1224,8 +1224,11 @@ defmodule RockcutApi.Production.BrewDay do
 
     if Enum.all?(of_day, &(&1.status == "finished")) do
       case Enum.at(brew_steps(batch.id), day - 1) do
-        %Step{done_on: nil} = step -> %{step_id: step.id, name: RockcutApi.Production.Steps.name(step)}
-        _ -> nil
+        %Step{done_on: nil} = step ->
+          %{step_id: step.id, name: RockcutApi.Production.Steps.name(step)}
+
+        _ ->
+          nil
       end
     end
   end
@@ -1608,6 +1611,7 @@ defmodule RockcutApi.Production.BrewDay do
           old = existing && reading_text(existing)
           now = now()
           decimals = typed_decimals(spec, attrs)
+          typed_unit = typed_unit(spec, attrs)
 
           reading =
             (existing || %BrewTurnReading{brew_turn_id: turn.id, key: key, lock_version: 0})
@@ -1620,6 +1624,7 @@ defmodule RockcutApi.Production.BrewDay do
               entered_at: now,
               client_id: client_id,
               decimals: decimals,
+              typed_unit: typed_unit,
               lock_version: ((existing && existing.lock_version) || 0) + 1
             )
             |> Repo.insert_or_update!()
@@ -1628,8 +1633,10 @@ defmodule RockcutApi.Production.BrewDay do
             key: key,
             old: old,
             old_decimals: existing && existing.decimals,
+            old_typed_unit: existing && existing.typed_unit,
             new: reading_text(reading),
             decimals: decimals,
+            typed_unit: typed_unit,
             unit: spec.unit
           })
 
@@ -1669,6 +1676,7 @@ defmodule RockcutApi.Production.BrewDay do
               key: key,
               old: reading_text(reading),
               old_decimals: reading.decimals,
+              old_typed_unit: reading.typed_unit,
               unit: spec.unit
             })
 
@@ -1711,16 +1719,27 @@ defmodule RockcutApi.Production.BrewDay do
   @sg_refusal "Enter SG from 0.950 to 1.200. For °P like 14.5, switch to °P."
 
   # D72 7098 (L10): the digits typed after the point, kept for showing the
-  # value as typed. A gravity typed in SG keeps none (its °P is worked out).
+  # value as typed. Stop 6b gap 12: a gravity sent with `unit: "sg"` (the
+  # screen's SG mode) keeps its digits too, and its unit (`typed_unit/2`); one
+  # sent with no unit (an API caller, the 6-place value) keeps none, as before.
   defp typed_decimals(%{kind: :time}, _attrs), do: nil
 
-  defp typed_decimals(%{kind: :gravity}, attrs) do
-    if to_string(attrs["unit"] || "sg") == "plato",
+  defp typed_decimals(%{kind: :gravity} = spec, attrs) do
+    if typed_unit(spec, attrs),
       do: TurnSentences.decimals(attrs["value"]),
       else: nil
   end
 
   defp typed_decimals(_spec, attrs), do: TurnSentences.decimals(attrs["value"])
+
+  defp typed_unit(%{kind: :gravity}, attrs) do
+    case to_string(attrs["unit"] || "") do
+      u when u in ["plato", "sg"] -> u
+      _ -> nil
+    end
+  end
+
+  defp typed_unit(_spec, _attrs), do: nil
 
   defp reading_value!(%{kind: :time}, attrs, turn), do: {nil, time!(attrs["at"], turn)}
 

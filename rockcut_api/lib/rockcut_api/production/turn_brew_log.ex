@@ -393,12 +393,24 @@ defmodule RockcutApi.Production.TurnBrewLog do
 
       {:ok, %{kind: kind}} ->
         reading.value &&
-          number_text(kind, Decimal.to_float(reading.value), key, Map.get(reading, :decimals))
+          number_text(
+            kind,
+            Decimal.to_float(reading.value),
+            key,
+            Map.get(reading, :decimals),
+            Map.get(reading, :typed_unit)
+          )
 
       _ ->
         nil
     end
   end
+
+  # D72 Stop 6b gap 12: typed in SG, it prints in SG as typed ("1.0577 SG"), in the fill rows too.
+  defp number_text(:gravity, v, _key, decimals, "sg"),
+    do: "#{fixed(v, if(is_integer(decimals), do: max(decimals, 3), else: 3))} SG"
+
+  defp number_text(kind, v, key, decimals, _typed), do: number_text(kind, v, key, decimals)
 
   # D72 7098: °P with the decimals typed (else one, as before).
   defp number_text(kind, v, key, decimals) when kind == :gravity do

@@ -14,7 +14,7 @@ import { numEntry, type ReadingRow, type TurnReading, type TurnScreen } from '..
 
 export type ReadingSave = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void }
 /** null clears the reading. */
-export type ReadingWrite = (row: ReadingRow, attrs: { value?: string; at?: string; unit?: 'plato' } | null) => void
+export type ReadingWrite = (row: ReadingRow, attrs: { value?: string; at?: string; unit?: 'plato' | 'sg' } | null) => void
 
 const UNIT_WORDS: Record<string, string> = { f: '°F', bbl: 'bbl', ph: 'pH' }
 

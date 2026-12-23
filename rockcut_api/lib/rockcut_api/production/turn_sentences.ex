@@ -89,15 +89,15 @@ defmodule RockcutApi.Production.TurnSentences do
   defp sentence("reading", p) do
     old =
       if p["old"] not in [nil, ""],
-        do: "#{reading_word(p["old"], p["unit"], p["old_decimals"])} → ",
+        do: "#{reading_word(p["old"], p["unit"], p["old_decimals"], p["old_typed_unit"])} → ",
         else: ""
 
-    "#{reading_name(p["key"])}: #{old}#{reading_word(p["new"], p["unit"], p["decimals"])}"
+    "#{reading_name(p["key"])}: #{old}#{reading_word(p["new"], p["unit"], p["decimals"], p["typed_unit"])}"
   end
 
   defp sentence("reading_cleared", p),
     do:
-      "Cleared #{reading_name(p["key"])} (was #{reading_word(p["old"], p["unit"], p["old_decimals"])})"
+      "Cleared #{reading_name(p["key"])} (was #{reading_word(p["old"], p["unit"], p["old_decimals"], p["old_typed_unit"])})"
 
   defp sentence("line_added", p), do: "Added #{p["line"]}: #{amount(p["amount"], p["unit"])}"
   defp sentence("line_removed", p), do: "Removed #{p["line"]}"
@@ -398,11 +398,25 @@ defmodule RockcutApi.Production.TurnSentences do
 
   @doc """
   A reading's value in words: gravity as °P (with the decimals typed, else
-  one) and SG ("14.22 °P (1.058)"), °F, bbl; others as typed.
+  one) and SG ("14.22 °P (1.058)"), °F, bbl; others as typed. D72 Stop 6b
+  gap 12: a gravity typed in SG (`typed_unit` "sg") shows in SG as typed,
+  its °P after it ("1.0577 (14.2 °P)").
   """
-  def reading_word(v, _unit, _decimals) when v in [nil, ""], do: "—"
+  def reading_word(v, unit, decimals, typed_unit \\ nil)
+  def reading_word(v, _unit, _decimals, _typed) when v in [nil, ""], do: "—"
 
-  def reading_word(v, "sg", decimals) do
+  def reading_word(v, "sg", decimals, "sg") do
+    case Float.parse(to_string(v)) do
+      {sg, _} ->
+        places = if is_integer(decimals), do: max(decimals, 3), else: 3
+        "#{fixed(sg, places)} (#{fixed(Calc.plato(sg), 1)} °P)"
+
+      :error ->
+        to_string(v)
+    end
+  end
+
+  def reading_word(v, "sg", decimals, _typed) do
     case Float.parse(to_string(v)) do
       {sg, _} ->
         places = if is_integer(decimals), do: decimals, else: 1
@@ -413,7 +427,7 @@ defmodule RockcutApi.Production.TurnSentences do
     end
   end
 
-  def reading_word(v, unit, decimals) do
+  def reading_word(v, unit, decimals, _typed) do
     text = as_typed(v, decimals)
 
     case unit do
@@ -624,7 +638,8 @@ defmodule RockcutApi.Production.TurnSentences do
   defp fixed(n, places) when places <= 0,
     do: n |> Float.round(0) |> trunc() |> Integer.to_string() |> NumberText.group()
 
-  defp fixed(n, places), do: :erlang.float_to_binary(n * 1.0, decimals: places) |> NumberText.group()
+  defp fixed(n, places),
+    do: :erlang.float_to_binary(n * 1.0, decimals: places) |> NumberText.group()
 
   defp clock(nil), do: "—"
 

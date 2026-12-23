@@ -18,6 +18,9 @@ defmodule RockcutApi.Production.BrewTurnReading do
     # D72 7098 (L10): the digits typed after the point (nil: as stored).
     field :decimals, :integer
 
+    # D72 Stop 6b gap 12: a gravity's unit as typed ("plato" or "sg"; nil: before it, shown in °P).
+    field :typed_unit, :string
+
     belongs_to :brew_turn, RockcutApi.Brewing.BrewTurn
     belongs_to :entered_by, RockcutApi.Accounts.User
     belongs_to :device, RockcutApi.Accounts.User

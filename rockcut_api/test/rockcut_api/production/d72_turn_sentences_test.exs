@@ -339,6 +339,63 @@ defmodule RockcutApi.Production.D72TurnSentencesTest do
                "14.2 °P"
     end
 
+    # D72 Stop 6b gap 12: SG typed is SG shown, as typed, everywhere it is written down.
+    test "SG typed 1.0577: History, the batch Log and the Brew Log show 1.0577; °P then SG; no unit as before",
+         ctx do
+      {:ok, _} =
+        BrewDay.set_reading(
+          reload(ctx.batch),
+          1,
+          %{key: "og", value: "14.22", unit: "plato"},
+          ctx.user
+        )
+
+      r = Repo.get_by!(BrewTurnReading, brew_turn_id: turn(ctx.batch, 1).id, key: "og")
+      assert r.typed_unit == "plato"
+
+      {:ok, _} =
+        BrewDay.set_reading(
+          reload(ctx.batch),
+          1,
+          %{key: "og", value: "1.0577", unit: "sg", lock_version: r.lock_version},
+          ctx.user
+        )
+
+      r = Repo.get_by!(BrewTurnReading, brew_turn_id: turn(ctx.batch, 1).id, key: "og")
+      assert {r.typed_unit, r.decimals} == {"sg", 4}
+
+      [_, e] = events(ctx.batch, "reading")
+      assert S.text(e) == "OG: 14.22 °P (1.058) → 1.0577 (14.2 °P)"
+
+      assert Enum.find(BatchLog.timeline(ctx.batch.id), &(&1.text =~ "→ 1.0577")).text =~
+               "1.0577 (14.2 °P)"
+
+      %{sheet: sheet} = TurnBrewLog.build(reload(ctx.batch), turn(ctx.batch, 1))
+
+      assert Enum.find(sheet.steps, &(&1[:keys] == ["og", "knockout_ph"]))[:values] |> hd() ==
+               "1.0577 SG"
+
+      # Cleared: "was" in SG as typed.
+      {:ok, _} =
+        BrewDay.set_reading(
+          reload(ctx.batch),
+          1,
+          %{key: "og", value: "", lock_version: r.lock_version},
+          ctx.user
+        )
+
+      [c] = events(ctx.batch, "reading_cleared")
+      assert S.text(c) == "Cleared OG (was 1.0577 (14.2 °P))"
+
+      # No unit sent (an API caller's 6 places): °P, as before.
+      {:ok, _} =
+        BrewDay.set_reading(reload(ctx.batch), 1, %{key: "og", value: "1.057700"}, ctx.user)
+
+      r = Repo.get_by!(BrewTurnReading, brew_turn_id: turn(ctx.batch, 1).id, key: "og")
+      assert {r.typed_unit, r.decimals} == {nil, nil}
+      assert S.text(List.last(events(ctx.batch, "reading"))) == "OG: 14.2 °P (1.058)"
+    end
+
     test "the stale sentence names the line's newest event: after a check, after a correction",
          ctx do
       l = hop(ctx.batch)

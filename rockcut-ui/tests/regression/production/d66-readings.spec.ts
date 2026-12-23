@@ -284,6 +284,13 @@ test.describe('phone (360 px)', () => {
         .filter((e) => e.kind === 'reading' && e.payload.key === 'og')
         .map((e) => e.text)
     await expect.poll(ogTexts).toEqual(expect.arrayContaining([expect.stringContaining('14.22 °P (1.058)'), expect.stringMatching(/14\.22 °P \(1\.058\) → 14\.2 °P \(1\.058\)/)]))
+    // D72 Stop 6b gap 12: switched to SG (the field shows 14.2 °P as 1.0577), 1.0612 is sent as typed and logged
+    // in SG as typed, four places.
+    await page.getByTestId('reading-og-unit').click()
+    await expect(page.getByTestId('reading-og-unit')).toHaveText('SG')
+    await expect(page.getByTestId('reading-og')).toHaveValue('1.0577')
+    await enterReading(page, 'og', '1.0612')
+    await expect.poll(ogTexts).toEqual(expect.arrayContaining([expect.stringMatching(/14\.2 °P \(1\.058\) → 1\.0612 \(15\.\d °P\)$/)]))
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.getByTestId('reading-mash_in-now').tap()
     await expect(page.getByTestId('reading-mash_in-saved')).toBeVisible()
