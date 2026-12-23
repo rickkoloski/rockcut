@@ -186,9 +186,12 @@ test.describe('brewer1', () => {
     await page.getByTestId('brand-edit-button').click()
     const field = page.getByTestId('brand-target-eog')
     await expect(field).toHaveValue('10.8')
+    // Past 40 °P the field itself refuses (max 40, as the other targets' max); the API's own
+    // refusal ("must be between 0 and 40") is ExUnit's (d72_stop6e_test).
     await field.fill('41')
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('dialog')).toContainText('between 0 and 40')
+    expect(await field.evaluate((el) => (el as HTMLInputElement).validity.rangeOverflow)).toBe(true)
+    await expect(page.getByRole('dialog')).toBeVisible()
     await field.fill('12.5')
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByRole('dialog')).toBeHidden()
@@ -209,6 +212,6 @@ test.describe('brewer1', () => {
     await setEog(s.brand.id, (og + 1.5).toFixed(1))
     await page.reload()
     await expect(page.getByTestId('summary-recipe-og')).toHaveAttribute('data-off', 'true')
-    await expect(page.getByTestId('summary-brand-og')).toHaveText((og + 1.5).toFixed(1))
+    expect(Number(await page.getByTestId('summary-brand-og').textContent())).toBe(Number((og + 1.5).toFixed(1)))
   })
 })

@@ -167,6 +167,11 @@ non-deterministic test.
 | 2026-12-23 10:36 | local | `812dd1b0` | 4 | `production`: the same specs, round 2 | 114 | 0 | 0 | 0 | 6.3 | 0 | 0 | |
 | 2026-12-23 10:42 | local | `812dd1b0` | 1 | `recipes` (`--no-deps`), round 1 | 79 | 0 | 0 | 0 | 10.0 | 0 | 0 | |
 | 2026-12-23 10:52 | local | `812dd1b0` | 1 | `recipes`, round 2 | 79 | 0 | 0 | 0 | 10.1 | 0 | 0 | Stop 6d's gate: both rounds green, no retries. |
+| 2026-12-23 13:0x–13:2x | ExUnit / local | work trees (Stop 6e) | — / 4 | ExUnit `d72_stop6e_test` gap 32 (2) with `with_drawn/2` reverted; `production` `d72-brew-log` "a turn part-way…" against the old `BrewLogPage.tsx` and `brewLogFill.ts` | 0 + 0 | 2 + 1 (reverted) | 0 | 0 | — | 0 | 0 | Fail-before / pass-after. Gap 32: open IBU 13.78 at the recipe's lot (below a turn at the drawn lot); % extract 81.5 %. The page: "8.5  •  8.5" for the new header. |
+| 2026-12-23 13:1x | ExUnit | `f5288942` | — | `mix test` (all) | 3,905 | 0 | 0 | 0 (1 excluded) | 4.7 | 0 | — | 3,898 + 7 (`d72_stop6e_test`). vitest 860 / 860; `pnpm typecheck` clean; lint 0 errors (682 warnings; the new spec has none). |
+| 2026-12-23 13:24–13:25 | local | `f5288942` + work tree | 4 | `production`: `d72-brew-log` alone, three times | 1 → 2 → 3 of 3 | 1, 1, 0 | 0 | 0 | 0.3 | 0 | 0 | The new spec's own bugs: the brand field's `max` 40 refuses 41 in the browser before the API (now checks `validity.rangeOverflow`; the API's sentence is ExUnit's); the summary prints the brand's decimal as stored ("10"), compared as a number. The first try stopped at the runner's self-check: `brew-log.spec.ts`'s three `KNOWN_FLAKES` lines had moved. |
+| 2026-12-23 13:26 | local | `f5288942` + work tree | 4 (`recipes` 1) | every `d66-*` and `d72-*` spec, `d47-qa-fixes`, `recipes`, `brewery/brand-ranges`, round 1 | 205 | 4 | 0 | 0 | 16.7 | 0 | 0 | `production` 116 / 116 (114 + `d72-brew-log` 2), `chromium` 13 / 13, `recipes` 75 / 79. **The 4: `recipes/brew-log` :54, :152, :162, :211, all at `printsOnePage`'s "no cell overflows":** the hops' Lot / AA (26 %) and Hop (23 %) cells clip at the 6 px floor ("[SEED] Sample Columbus T90 Pellet · 15.0% AA" 35 px over, "[SEED] Sample Columbus T90 Pellet" 16 px over). Matt's widths; for the lead (Stop 6e, "Open for the lead"). |
+| 2026-12-23 13:44 | local | the same | 4 (`recipes` 1) | the same specs, round 2 | 205 | 4 | 0 | 0 | 16.9 | 0 | 0 | The same 4, the same assertion; everything else green twice, no retries, no flakes. |
 
 ---
 
@@ -221,6 +226,10 @@ Both ran, rolled back, and ran again on the test DB. The lead ran both on the lo
 The repair dry run on the local dev DB (lead, 2026-12-22): "Dry run: would change 0 History line(s)." (`[]`). The real run wasn't needed.
 
 ---
+
+- `20261223140001_d72_brand_target_eog.exs` (Stop 6e §3): `brands.target_eog` (decimal, nullable; °P). The range
+  (0–40 °P) is the changeset's (`Brewing.Ranges`). Down drops the column. The lead ran it on the local dev DB
+  (2026-12-23).
 
 ## Lead decisions (Stop 0)
 
@@ -791,3 +800,62 @@ with it. No migration (the gap 29 specs ride on the existing `finished` event's 
 
 **Not changed.** Gap 30 (backlog 7165). The pitch weight's target OG (`TurnPitches`, `TurnCalc.target_input/3`) still
 reads the recorded lots on a finished turn; it isn't part of Recipe expected and QA didn't raise it.
+
+---
+
+## Stop 6e: local QA fixes, round 5, and the Brew Log changes
+
+QA recheck 4 (`d72_local_qa_recheck4_report.md`) held gaps 26–29 and 31 and found gap 32 (must-fix) and gap 33 (minor).
+Matt then decided the Brew Log changes below (2026-12-23, in chat with the lead; the mock
+`reference/d72_brewlog_full_page_mock.html`, "Proposed"). Brief: `prompts/d72_builder_brief_qa_fix_5.md`. Each change has
+a test that fails before it (the gap 32 tests with the fix reverted: open IBU 13.78 at the recipe's lot against the
+finished turn's, % extract 81.5 %; the new Playwright spec against the old page: "8.5  •  8.5"). One migration,
+committed alone; the lead ran it.
+
+### Gaps and decisions
+
+| Item | Cause or decision | Change | Test | Commit |
+|---|---|---|---|---|
+| 32 (must) an open turn's actual IBU and % extract ignore the grist lot drawn until Finish | The hop IBUs (`TurnCalc.hop_ibus`) ran at `c.gravity`, from the Calc input through `with_recorded/2`, which puts the drawn lots' specs on checked lines **only once the turn is finished** (D66 gap 12, decision 8). An open turn's OG already followed the draw (`Ledger`), its IBU and the Brew Log's extract didn't. | `TurnCalc.with_drawn/2`: the lots of the turn as planned, open or finished (a checked line's drawn lots, weighted; an unchecked line's expected lot; on a finished turn, as `with_recorded/2`). The hops' IBU runs at that input's gravity (all lines, the brew-day ones included, as the Brew Log's calc), so Calc and Act agree when nothing differs; their planned IBU stays the target's. The Brew Log's input is `with_drawn/2` too (extract, header). Finish changes no number. | `d72_stop6e_test` "gap 32…" (2 tests) | `7e591b2e` |
+| §1 Calc vs actual | Matt 2026-12-23: Calc = the turn as planned (its Changes, its lines added on brew day; the recipe's expected lot on an unchecked line, the lots drawn on a checked one; a lot pick not yet checked doesn't count). Act = what went in. The turn screen's Recipe expected row stays the batch's recipe. Replaces Stop 6b's choice to hold the Brew Log header at the recipe. | `BrewLog.build/3`'s header from `c` (the sheet's input), not the targets; the steps' targets, the water and the kettle fill stay the recipe's (`opts[:recipe]`, `opts[:recipe_input]`). | `d72_stop6e_test` "§1–2…"; updated: `d72_stop6d_test` gap 29 (the log figures now follow the draw, the same open and finished; Recipe expected unchanged), `d72_carry_ins_test` gap 14 (the log's calc = the turn's projection after a this-turn Change), `d66_readings_test` gap 15 (the header's Calc OG rises with the accepted sugar; the steps' OG target and the pitch don't) | `7e591b2e` |
+| §2 the header | Matt 2026-12-23 | "Calc OG & Effective OG (°P)" `9.9  •  9.9 on 10.8 brand target` / ", no brand target" (`og`, `eog` without °P; `eog_target`); IBU unchanged; "Calc Color (SRM)" `3.1 on 5.0 brand target` / ", no brand target". ABV from the same calc (no ABV row on the sheet, as before). | vitest `d72Stop6e.test.ts`; `recipes_api_test` B; `d72-brew-log`, `recipes/brew-log` | `7e591b2e`, `e336fad6` |
+| §3 Effective OG target | Matt 2026-12-23. **Range 0–40 °P** (40 °P = SG 1.179, past any beer; no decimals rule, as the other targets). | Migration `brands.target_eog`; `Brand` changeset; in `CalcInput`, `NeedInput` and `Calc`'s brand map; `Calc` targets `eog` and the flag `off: "eog"` beyond ± 1.0 °P of the recipe's Effective OG; brand JSON; Brand dialog and page "Target Effective OG (°P)" (the lead keeps this label for now, asking Matt); `SummaryBar`: on the Effective OG row when it shows, else on OG, gold when off. | `d72_stop6e_test` "§3…"; `d72-brew-log` "the brand's Effective OG target…" | `a3ddceee`, `7e591b2e`, `e336fad6` |
+| §4 hops table | Matt 2026-12-23 | Two-row header (IBU over Calc and Act, 9 px, together one row); widths 26/23/20/15/8/8 %; `calc_ibu` per line from the sheet's calc (dry hops none); Act = `recorded.ibu`; Totals: `hop_total_lb` (used where checked, else the plan, dry hops in; places from the rows), Calc = the header's calc, Act = the header's actual. Also on a recipe's own sheet (Act blank). | `d72_stop6e_test` "§4…"; `recipes_api_test` B; `d72-brew-log`, `recipes/brew-log`, `d66-batch-page` | `7e591b2e`, `e336fad6` |
+| §5 ✓ marks, additions | Matt 2026-12-23 | A ✓ at the left edge of each checked amount (grist Lb, salts by step, additions Amount, hops Lb), the number right-aligned; none on totals. A sugar's amount used formatted as its plan (`22.0 (plan 20.0)`). Additions 36/14/28/22 %. When: `Kettle • 15 min`, `Ferm • day 6`, `Kettle`, `Ferm`, `Flame out`, `Whirlpool`, `Mash` (`BrewLog.addition_when/1`, public; a recipe-less turn's added lines use it too). | `d72_stop6e_test` "§5 and gap 33…"; `recipes_api_test` B; `d72-brew-log` | `7e591b2e`, `e336fad6` |
+| 33 (minor) the salts table shows the plan, not the amount checked | `TurnBrewLog.fill/3` filled grist, hops and additions but not salts | Each salt row carries `salt_id`; `fill_salt/2` puts the checked oz by step (`recorded: %{"mash" => "2.5"}`); the cell reads `2.5 (plan 2.0)` with its ✓. | `d72_stop6e_test` "§5 and gap 33…"; vitest `saltText`; `d72-brew-log` | `7e591b2e`, `e336fad6` |
+| §6 steps | Matt 2026-12-23 (changes D68 §7 "Rest pH after the first") | No addition rows in the steps (`additions_at/2` removed). Each rest or mash step: one "Temp / pH" split row (`rest_<n>_temp`, `rest_<n>_ph`), the temp target at the right; the first rest has a pH. **The turn screen** needed only the row: `reading_spec/1`, the reading validation and the log words already took `rest_1_ph` (rests 1–20); `reading_rows/4` now gives Rest pH after Temp for every rest (label "Rest pH", as before for rests 2+). Kettle fill: G-grav, G-pH, K-grav, K-pH, the values moved with them. **The turn screen's fill is pH first** (Grant pH, Grant gravity, Kettle pH, Kettle gravity): not changed; the lead is asking Matt. | `d72_stop6e_test` "§6…"; `recipes_api_test` B; `d67_recipe_additions_test`; `d66_batch_page_test`; `recipes/brew-log`, `d72-brew-log` | `7e591b2e`, `e336fad6` |
+| §7 fit | | See "Fit" below. | `recipes/brew-log` (A, B, the longest shape: one page), `recipes/stop7` (the 37-line and 2-page shapes), `d66-batch-page`, `d72-brew-log`, `d72-pitch-flow` (`data-fits`) | |
+
+**Fit.** Every seeded recipe's sheet is one Letter page (measured on local, turns 1 and 3, recipe sheets): the tallest,
+[SEED] Sample Bramble IPA, Enos and Oktoberfest (32 step rows, 7 kettle fill rows, 4 hops, 2 grains, 3 additions), fit at
+23 px rows; Altruism and Sample Trail Pale at 24 px. The right column lost the addition rows (6 on Bramble IPA) and a
+row per rest after the first (2 on a three-rest mash) and the left column gained the hops' Totals row, so no sheet that
+fitted before stops fitting: the right column was the tall one. `recipes/brew-log` "the longest shape" (6 grains, 10
+hops, 4 additions, three rests) still fits one page; `recipes/stop7`'s 37-line shape is one page and its longer shapes
+still go onto 2 pages (Runs). Height only: the hop cells clip at their new widths (below).
+
+**Open for the lead: the hop columns clip.** At Matt's widths (Lot / AA 26 %, Hop 23 %, was 32 % and 30 %) a long hop
+line doesn't fit its cell even at the 6 px floor, so it is cut off, and `recipes/brew-log`'s "nothing overflows" check
+fails on all five seeded recipes (4 tests, both rounds). Measured at 6 px: the Hop cell is 91 px and "[SEED] Sample
+Columbus T90 Pellet" needs 107 (16 over; Mosaic Whole leaf 9 over); the Lot / AA cell is 103 px and "[SEED] Sample Columbus
+T90 Pellet · 15.0% AA" needs 138 (the seed's lot numbers are the product names). Not only the seed's prefix: the hop
+reference's "Hallertau Mittelfrüh T90 Pellet" is as long as "[SEED] Sample Mosaic Whole leaf" (31 characters, 9 px over).
+I kept the widths and the check as they are. Ways out, for Matt: widen Hop and Lot / AA again from Lb (20 %: "✓1.1 (plan
+1.0)" needs about 15 %) and When (15 %), e.g. 30 / 27 / 16 / 11 / 8 / 8; or let the Hop cell drop the form when it can't
+fit; or accept a cut-off long name (and drop the check for those cells).
+
+**Not changed.** The Water (ppm) block still follows the plan (QA noted it under gap 33; not in the brief). The turn
+screen's kettle fill order and the brand field's label (the lead is asking Matt). The ABV shows nowhere on the sheet, as
+before (the API carries it).
+
+### Commits
+
+- `a3ddceee` feat: D72 Stop 6e brands.target_eog (migration)
+- `7e591b2e` fix: D72 Stop 6e gap 32, gap 33 and the Brew Log calc rule on the API
+- `e336fad6` feat: D72 Stop 6e Brew Log header, hops Calc / Act, ✓ amounts, steps and the brand's Effective OG target
+- `80cd0976` test: D72 Stop 6e d72-brew-log spec, brew-log and d66-batch-page to the new sheet
+- `f5288942` docs: D72 Stop 6e spec text (Brew Log header, hops table, Temp / pH rows, kettle fill order)
+- this doc's commit: the spec's fixes from its first runs, `tests/impact.ts` (the new spec in three couplings;
+  `brew-log.spec.ts`'s three `KNOWN_FLAKES` lines moved 136 → 152, 146 → 162, 194 → 211 with the test edits), COVERAGE
+  rows, this section and Runs.
+
