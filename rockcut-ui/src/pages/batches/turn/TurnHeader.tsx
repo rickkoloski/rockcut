@@ -11,6 +11,7 @@ import { projectionsText } from './targetsText'
 import type { TimerNext, TimerStep } from '../../../lib/timers'
 import { nextBox, stepBox, type BoxText } from './turnTimers'
 import { clockTime } from '../../../lib/timers'
+import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 
 // D72 Stop 1 (spec §4.2, decisions 6–9, 16–17): the turn screen's sticky
 // header in three layouts, picked by width (`useLayout`):
@@ -154,6 +155,8 @@ function TimerBox({ text, phone, wide, bell, testId }: { text: BoxText; phone: b
 
 function TurnMenu({ screen, onHistory, onUndoStart, size }: { screen: TurnScreen; onHistory: () => void; onUndoStart: (() => void) | null; size: number }) {
   const [menu, setMenu] = useState(false)
+  // D72 Stop 6a gap 5: phone Back closes the menu and stays, as for Change and History.
+  usePhoneBackCloses(menu, () => setMenu(false))
   const { batch, turn } = screen
   const turnsLinks = turn.of && turn.of > 1 ? Array.from({ length: turn.of }, (_, i) => i + 1) : []
   return (
