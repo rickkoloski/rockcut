@@ -69,12 +69,12 @@ async function setEog(brandId: number, eog: string | null) {
 }
 
 /** A recipe: 300 lb malt, a 1.0 lb boil hop, 20.0 lb sugar at 15 min, gypsum 2 oz (mash) + 1.35 oz (kettle). */
-async function setup(label: string) {
+async function setup(label: string, hopLotNumber?: string) {
   const api = await apiAs('brewer1')
   const grain = await makeProduct(`${label} malt`)
   await makeLot(grain, 12, 30)
   const hop = await makeHopProduct(`${label} hop`)
-  const hopLot = await makeHopLot(hop, '10', 30, '12')
+  const hopLot = await makeHopLot(hop, '10', 30, '12', hopLotNumber)
   const sugar = await makeD65Product((await makeD65Ingredient(`${label} dextrose`, 'sugars')).id, 'Dry', 'lb')
   await makeD65Lot(sugar, '200')
   const salt = await makeD65Ingredient(`${label} gypsum`, 'Water Salts')
@@ -218,5 +218,24 @@ test.describe('brewer1', () => {
     await page.reload()
     await expect(page.getByTestId('summary-recipe-og')).toHaveAttribute('data-off', 'true')
     expect(Number(await page.getByTestId('summary-brand-og').textContent())).toBe(Number((og + 1.5).toFixed(1)))
+  })
+  // Lead decisions 1: the longest real lot number on local (16 characters) fits the Lot / AA cell
+  // (26 %) at the fit's 6 px floor or above. The font it needs goes in an annotation for the Runs.
+  test('the longest real-style lot, "ERH.MAG.20241209 · 12.0%", is not cut off in the hops’ Lot / AA', async ({ page }) => {
+    const s = await setup('D72 lot', 'ERH.MAG.20241209')
+    const api = await apiAs('brewer1')
+    const base = `${P}/batches/${s.batchId}/turns/1`
+    await ok(await api.post(`${base}/start`, { data: {} }))
+    const hopLine = (await screenOf(s.batchId)).lines.find((l) => l.section === 'hop_brew_day')!
+    await ok(await api.post(`${base}/checks`, { data: { line_id: hopLine.id, amount: '1.0', lots: [{ lot_id: s.hopLot.id, amount: '1.0' }] } }))
+
+    await page.goto(`/batches/${s.batchId}/turns/1/brew-log`)
+    await expect(page.getByTestId('brew-log-sheet')).toHaveAttribute('data-fits', 'true')
+    const lot = page.getByTestId('brew-log-hop-0-lot')
+    await expect(lot).toHaveText('ERH.MAG.20241209 · 12.0%')
+    const m = await lot.evaluate((el) => ({ over: el.scrollWidth - el.clientWidth, px: parseFloat(getComputedStyle(el).fontSize) }))
+    expect(m.over).toBeLessThanOrEqual(0)
+    expect(m.px).toBeGreaterThanOrEqual(6)
+    test.info().annotations.push({ type: 'long-lot-font', description: `${m.px} px (cell ${await lot.evaluate((el) => el.clientWidth)} px)` })
   })
 })
