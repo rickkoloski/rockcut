@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PLATO_REFUSAL, SG_REFUSAL, gravityText, parseGravity, plato, platoEntry, sg, sgEntry, sgToSend } from './gravity'
+import { PLATO_REFUSAL, SG_REFUSAL, gravityReadingBody, gravityText, parseGravity, plato, platoEntry, sg, sgEntry, sgToSend } from './gravity'
 import { weightedAlpha, type ItemLot, type TurnCheck } from './brewDay'
 import gravityTable from '../../../rockcut_api/test/fixtures/d66/gravity_table.json'
 import alphaFixture from '../../../rockcut_api/test/fixtures/d66/weighted_alpha.json'
@@ -79,5 +79,17 @@ describe('weightedAlpha agrees with the API on the fixture', () => {
       lots: f.check.map((c, i) => ({ movement_id: i, lot_id: c.lot_id, lot_number: '', location_id: 1, amount: c.amount })),
     } as unknown as TurnCheck
     expect(weightedAlpha(check, lots)).toBe(f.weighted_alpha)
+  })
+})
+
+// D72 Stop 6a gap 12: the turn's gravity readings send °P as typed.
+describe('gravityReadingBody', () => {
+  it('°P goes as typed, with its unit', () => {
+    expect(gravityReadingBody(1.05777, { text: '14.22', unit: 'plato' })).toEqual({ value: '14.22', unit: 'plato' })
+    expect(gravityReadingBody(1.0577, { text: '14.2', unit: 'plato' })).toEqual({ value: '14.2', unit: 'plato' })
+  })
+  it('SG goes as SG; empty clears', () => {
+    expect(gravityReadingBody(1.059, { text: '1.059', unit: 'sg' })).toEqual({ value: '1.059000' })
+    expect(gravityReadingBody(null)).toBeNull()
   })
 })

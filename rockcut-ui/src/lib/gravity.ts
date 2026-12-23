@@ -89,3 +89,15 @@ export function parseGravity(text: string, unit: GravityUnit): { sg: number } | 
   if (!(n >= 0.95 && n <= 1.2)) return { error: SG_REFUSAL }
   return { sg: roundSg(n) }
 }
+
+/**
+ * D72 Stop 6a gap 12 (7098, L10): a turn reading's body from a gravity
+ * field's commit. °P goes as typed with `unit: 'plato'` (the API converts
+ * it and keeps the decimals typed, so 14.22 stays 14.22 and 14.2 stays
+ * 14.2 in every log); SG goes as SG. Null clears the reading.
+ */
+export function gravityReadingBody(sgValue: number | null, typed?: { text: string; unit: GravityUnit }): { value: string; unit?: 'plato' } | null {
+  if (sgValue == null) return null
+  if (typed?.unit === 'plato') return { value: typed.text, unit: 'plato' }
+  return { value: sgToSend(sgValue) }
+}

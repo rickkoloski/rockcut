@@ -10,14 +10,22 @@ import { parseGravity, plato, platoEntry, platoText, sgEntry, sgText, type Gravi
  * typed, so it then reads as SG). `onCommit` gets the SG to store (6 places:
  * `SG_PLACES`, so °P typed to 2 decimals comes back the same), or
  * null when the field was emptied; it runs on Enter and on leaving the field
- * when the text changed.
+ * when the text changed. D72 Stop 6a gap 12: it also gets what was typed and
+ * the field's unit, so a caller that keeps °P as typed (7098, the turn's
+ * readings) can send the °P itself.
  */
+/** "14.22" as typed; ".5" → "0.5" and "-.5" → "-0.5" (a whole number before the point). */
+export function typedNumber(text: string): string {
+  const t = text.trim()
+  return t.replace(/^(-?)\./, '$10.')
+}
+
 export default function GravityField(props: {
   /** The saved SG, or null. */
   value: string | number | null
   unit: GravityUnit
   onUnitChange: (u: GravityUnit) => void
-  onCommit: (sg: number | null) => void
+  onCommit: (sg: number | null, typed?: { text: string; unit: GravityUnit }) => void
   label: string
   testId: string
   disabled?: boolean
@@ -43,7 +51,7 @@ export default function GravityField(props: {
       return
     }
     setError(null)
-    props.onCommit(parsed.sg)
+    props.onCommit(parsed.sg, { text: typedNumber(text), unit: fieldUnit })
   }
 
   const switchUnit = () => {

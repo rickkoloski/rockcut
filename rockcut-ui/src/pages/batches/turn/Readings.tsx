@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Box, Button, TextField, Typography } from '@mui/material'
 import GravityField from '../../../components/GravityField'
 import useGravityUnit from '../../../hooks/useGravityUnit'
-import { sgText, sgToSend } from '../../../lib/gravity'
+import { gravityReadingBody, sgText } from '../../../lib/gravity'
 import { num, type ReadingRow, type TurnReading, type TurnScreen } from '../../../lib/brewDay'
 
 // D66 Stop 3 (spec §5.4–5.7, §8; decisions 18–21; L2, L8, L9, L11–L13):
@@ -14,7 +14,7 @@ import { num, type ReadingRow, type TurnReading, type TurnScreen } from '../../.
 
 export type ReadingSave = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void }
 /** null clears the reading. */
-export type ReadingWrite = (row: ReadingRow, attrs: { value?: string; at?: string } | null) => void
+export type ReadingWrite = (row: ReadingRow, attrs: { value?: string; at?: string; unit?: 'plato' } | null) => void
 
 const UNIT_WORDS: Record<string, string> = { f: '°F', bbl: 'bbl', ph: 'pH' }
 
@@ -97,7 +97,8 @@ function ReadingLine({ row, reading, canWrite, save, onWrite, label }: { row: Re
         value={reading?.value ?? null}
         unit={gravity.unit}
         onUnitChange={gravity.setUnit}
-        onCommit={(sg) => onWrite(row, sg == null ? null : { value: sgToSend(sg) })}
+        // D72 Stop 6a gap 12 (7098, L10): °P goes as typed, with its unit, so the API keeps its decimals.
+        onCommit={(sg, typed) => onWrite(row, gravityReadingBody(sg, typed))}
         label="Gravity"
         testId={testId}
         disabled={!canWrite}

@@ -276,6 +276,14 @@ test.describe('phone (360 px)', () => {
     // D72 Stop 1: OG is a Post Boil reading, so Post Boil is Now and Mash (open only by default before Start) closes.
     await openTurnStages(page)
     await expect(page.getByTestId('reading-og')).toHaveValue('14.22')
+    // D72 Stop 6a gap 12 (7098): typed in the field, °P keeps its decimals in the
+    // logs: 14.22 stays 14.22, then 14.2 stays 14.2 ("14.22 → 14.2", not "14.2 → 14.2").
+    await enterReading(page, 'og', '14.2')
+    const ogTexts = async () =>
+      ((await screenOf(s.batchId)) as unknown as { history: { kind: string; payload: { key?: string }; text: string }[] }).history
+        .filter((e) => e.kind === 'reading' && e.payload.key === 'og')
+        .map((e) => e.text)
+    await expect.poll(ogTexts).toEqual(expect.arrayContaining([expect.stringContaining('14.22 °P (1.058)'), expect.stringMatching(/14\.22 °P \(1\.058\) → 14\.2 °P \(1\.058\)/)]))
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.getByTestId('reading-mash_in-now').tap()
     await expect(page.getByTestId('reading-mash_in-saved')).toBeVisible()
