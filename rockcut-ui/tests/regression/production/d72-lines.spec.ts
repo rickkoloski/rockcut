@@ -275,6 +275,38 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(page.getByTestId('turn-change-lot')).toHaveText('Use order')
   })
 
+  // D72 Stop 6d gap 31: typing in Change…'s Hop field searches the list (it snapped back to the line's hop
+  // and the list narrowed to it); picking from the filtered list swaps the hop.
+  test('gap 31: the Hop field in Change… can be searched; picking a match swaps the hop', async ({ page }) => {
+    const s = await setup('D72 Lines gap31')
+    const other = await makeHopProduct('D72 Lines gap31 Zeta')
+    await makeHopLot(other, '10', 10, '13')
+    await start(s.batchId)
+    await page.goto(turnUrl(s.batchId))
+    await openStage(page, 'boil')
+    const row = await rowOf(s.batchId, 'boil')
+    await lineAction(page, row, 'change')
+    const field = page.getByTestId('turn-change-product')
+    await expect(field).toHaveValue(`${s.hop.ingredient!.name} T90 Pellet`)
+    await field.click()
+    await field.fill('')
+    // It snapped back when the screen re-rendered: wait for the live refresh to come in, then a frame.
+    const refreshed = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === base(s.batchId), { timeout: 30_000 })
+    await field.pressSequentially('gap31 Zeta', { delay: 30 })
+    await refreshed
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))))
+    await expect(field).toHaveValue('gap31 Zeta')
+    const options = page.getByRole('listbox').getByRole('option')
+    await expect(options).toHaveCount(1)
+    await expect(options.first()).toContainText(`${other.ingredient!.name} T90 Pellet`)
+    await options.first().click()
+    await expect(field).toHaveValue(`${other.ingredient!.name} T90 Pellet`)
+    await page.getByTestId('turn-change-save').click()
+    await expect(page.getByTestId('turn-change-dialog')).toBeHidden()
+    const swapped = (await screenOf(s.batchId)).history.find((e) => e.kind === 'changed')
+    expect(swapped?.text).toContain(`now ${other.ingredient!.name} T90 Pellet`)
+  })
+
   test('the row; the ⋮ items; the lot link opens the picker; + Add addition presets the use; a brew-day line has Remove', async ({ page }) => {
     const s = await setup('D72 Lines row')
     await start(s.batchId)

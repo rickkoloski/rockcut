@@ -4,6 +4,7 @@ import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 import useRecipeCatalog, { type CatalogOption } from '../../recipes/useRecipeCatalog'
 import { LINE_SECTIONS, lineUseText } from '../../../lib/brewDay'
 import type { SaltTiming } from './stages'
+import useOptionInput from './useOptionInput'
 
 // --- Add line (L8) --------------------------------------------------------------
 
@@ -42,6 +43,7 @@ export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () 
     ? catalog.salts.map((x) => ({ key: `salt:${x.id}`, label: x.name, ingredientId: x.id }))
     : (catalog.options[section] ?? [])
   const chosen = options.find((o) => o.key === pick) ?? null
+  const search = useOptionInput(chosen?.label ?? '')
   const hop = section === 'hop_brew_day'
   const needsMinutes = hop && use !== 'first_wort'
 
@@ -101,6 +103,7 @@ export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () 
           <Autocomplete
             options={options}
             value={chosen}
+            {...search}
             loading={catalog.loading}
             onChange={(_, o) => setPick(o?.key ?? null)}
             getOptionLabel={(o) => o.label}

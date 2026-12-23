@@ -4,6 +4,7 @@ import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 import useRecipeCatalog from '../../recipes/useRecipeCatalog'
 import { LINE_SECTIONS, lineUseText, numEntry, type ItemLot, type TurnLine } from '../../../lib/brewDay'
 import { AUTO, LotSelect } from './TurnLines'
+import useOptionInput from './useOptionInput'
 
 export default function ChangeDialog({
   line,
@@ -32,6 +33,7 @@ export default function ChangeDialog({
   const [pick, setPick] = useState<string | null>(null)
   const chosen = pick == null ? current : (options.find((o) => o.key === pick) ?? null)
   const productChanged = pick != null && chosen != null && chosen.key !== current?.key
+  const search = useOptionInput(chosen?.label ?? '')
   const [use, setUse] = useState(line.use ?? '')
   const hop = line.section === 'hop_brew_day'
   const boil = hop ? use !== 'first_wort' : line.group === 'boil' || line.group === 'whirlpool'
@@ -75,6 +77,7 @@ export default function ChangeDialog({
             <Autocomplete
               options={options}
               value={chosen}
+              {...search}
               loading={catalog.loading}
               disableClearable={chosen != null}
               onChange={(_, o) => setPick(o?.key ?? null)}
