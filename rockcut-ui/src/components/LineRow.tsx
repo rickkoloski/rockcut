@@ -165,7 +165,7 @@ export default function LineRow(props: LineRowProps) {
   ) : null
   const lot = props.lot ? (
     props.lot.onClick ? (
-      <Link component="button" type="button" onClick={props.lot.onClick} underline="always" sx={{ textAlign: 'left', fontSize: 13, minHeight: phone || tablet ? 32 : 24, textDecorationStyle: 'dotted', textUnderlineOffset: 3 }} data-testid={`${testId}-lot-link`}>
+      <Link component="button" type="button" onClick={props.lot.onClick} underline="always" sx={{ textAlign: 'left', fontSize: 13, minHeight: tablet ? 48 : phone ? 32 : 24, textDecorationStyle: 'dotted', textUnderlineOffset: 3 }} data-testid={`${testId}-lot-link`}>
         {props.lot.text}
       </Link>
     ) : (

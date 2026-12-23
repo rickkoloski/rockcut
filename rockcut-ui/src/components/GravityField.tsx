@@ -85,7 +85,7 @@ export default function GravityField(props: {
         sx={{ width: 110 }}
         slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': testId } }}
       />
-      <Button size="small" variant="outlined" onClick={switchUnit} disabled={props.disabled} sx={{ minWidth: 44, px: 1 }} aria-label={`Gravity in ${fieldUnit === 'sg' ? 'SG' : '°P'}; switch`} data-testid={`${testId}-unit`}>
+      <Button size="small" variant="outlined" onClick={switchUnit} disabled={props.disabled} sx={{ minWidth: 48, px: 1 }} aria-label={`Gravity in ${fieldUnit === 'sg' ? 'SG' : '°P'}; switch`} data-testid={`${testId}-unit`}>
         {fieldUnit === 'sg' ? 'SG' : '°P'}
       </Button>
       <Typography variant="caption" color="text.secondary" data-testid={`${testId}-other`}>

@@ -4,7 +4,7 @@ import { apiAs } from './helpers'
 import { today, templateId } from './schedule'
 import { NeedRecipes } from './need'
 import { cleanupIngredients, expectNoSidewaysScroll, makeHopLot, makeHopProduct, makeLot, makeProduct } from '../ingredients/helpers'
-import { stage, stageOrder } from './turn'
+import { lineAction, openTurnStages, stage, stageOrder } from './turn'
 
 // D72 Stop 1 (spec §4.1–4.3, §9; L1, L2, L11, L12): the turn screen's shell.
 //   * the layout by width: desktop (1440 × 900), tablet (D72 decision 37:
@@ -131,6 +131,37 @@ async function expectReachable(page: Page, ids: string[]) {
   }
   const link = (await page.getByTestId('turn-batch-link').boundingBox())!
   expect(link.x, 'the batch link starts on screen').toBeLessThan(width - 40)
+}
+
+/**
+ * D72 Stop 6a gap 4 (decision 37, §4.1): the touch targets under 48 px in `scope` (the turn page, or an open dialog
+ * or menu), each as "test id or text WxH". A field counts by its box (not the bare input), a checkbox or radio by its
+ * ripple box; hidden native inputs (MUI Select's) and things not drawn are skipped.
+ */
+async function smallTargets(page: Page, scope: string): Promise<string[]> {
+  return page.locator(scope).evaluateAll((roots) => {
+    const sel = 'button, a[href], input:not([type="hidden"]), textarea, [role="button"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="combobox"], [role="tab"], [role="switch"]'
+    const out: string[] = []
+    const seen = new Set<Element>()
+    for (const root of roots) {
+      for (const el of Array.from(root.querySelectorAll(sel))) {
+        if (el.closest('[aria-hidden="true"]') || el.classList.contains('MuiSelect-nativeInput')) continue
+        // The title's batch link is inline title text; Back (48 px) beside it goes to the same page.
+        if (el.getAttribute('data-testid') === 'turn-batch-link') continue
+        const target = el.matches('input, textarea, [role="combobox"]') ? (el.closest('.MuiInputBase-root, .MuiButtonBase-root') ?? el) : el
+        if (seen.has(target)) continue
+        seen.add(target)
+        const r = target.getBoundingClientRect()
+        const style = getComputedStyle(target)
+        if (r.width === 0 || r.height === 0 || style.visibility === 'hidden') continue
+        if (r.height < 47.5 || r.width < 47.5) {
+          const name = el.getAttribute('data-testid') ?? target.getAttribute('data-testid') ?? (el.textContent ?? '').trim().slice(0, 30)
+          out.push(`${name || el.tagName} ${Math.round(r.width)}x${Math.round(r.height)}`)
+        }
+      }
+    }
+    return out
+  })
 }
 
 // The title (with the batch link) ends in "…" on a phone when the label is long, as in the mock: its box is checked, and the link's start.
@@ -301,8 +332,8 @@ for (const [w, hgt, name] of [
       await expect(page.getByTestId('turn-page')).toHaveAttribute('data-layout', 'tablet')
       await expect(page.getByTestId('turn-header')).toHaveAttribute('data-layout', 'tablet')
       await expectReachable(page, [...HEADER, 'turn-finish'])
-      for (const id of ['turn-finish', 'turn-menu', 'turn-back']) expect((await page.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(39.5)
-      for (const id of ['turn-finish', 'turn-menu']) expect((await page.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(47.5)
+      // Stop 6a gap 4: Back too (it was 40).
+      for (const id of ['turn-finish', 'turn-menu', 'turn-back']) expect((await page.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(47.5)
       // Row 1: back · title and the Brewing line · ⋮. Row 2: the two timers, wide, and the chip over Finish.
       const row1 = page.getByTestId('turn-header-row-1')
       const row2 = page.getByTestId('turn-header-row-2')
@@ -328,6 +359,48 @@ for (const [w, hgt, name] of [
       await page.reload()
       await expect(page.getByTestId('turn-targets')).toHaveAttribute('data-open', 'true')
       await expectNoSidewaysScroll(page)
+    })
+
+    // D72 Stop 6a gap 4 (decision 37, §4.1): every touch target on the tablet layout is 48 px or more, the
+    // dialogs and menus opened from the turn screen too. QA measured Back 40, bell 44, Targets 32, menu items
+    // 36, dialog buttons 36, inputs 40 and the lot link 32.
+    test(`every touch target is 48 px or more, in the dialogs and menus too (${name})`, async ({ page }) => {
+      const batchId = await setup(`D72 Shell touch ${name}`)
+      await start(batchId)
+      await page.goto(turnUrl(batchId))
+      await expect(page.getByTestId('turn-page')).toHaveAttribute('data-layout', 'tablet')
+      await openTurnStages(page)
+      expect(await smallTargets(page, '[data-testid="turn-page"]'), 'the turn screen').toEqual([])
+
+      await page.getByTestId('turn-menu').click()
+      await expect(page.getByTestId('turn-history-open')).toBeVisible()
+      expect(await smallTargets(page, '[role="dialog"]'), 'the turn menu').toEqual([])
+      await page.getByTestId('turn-history-open').click()
+      await expect(page.getByTestId('turn-history')).toBeVisible()
+      expect(await smallTargets(page, '[role="dialog"]'), 'History').toEqual([])
+      await page.getByTestId('turn-history-close').click()
+
+      const line = (await screenOf(batchId)).lines.find((l) => l.id != null)!
+      await page.getByTestId(`turn-line-${line.id}-menu`).click()
+      // The menu grows open (scaled while it does): measured once it has.
+      await expect.poll(() => smallTargets(page, '[role="menu"]'), { message: 'a line menu' }).toEqual([])
+      await page.keyboard.press('Escape')
+      await lineAction(page, `turn-line-${line.id}`, 'change')
+      await expect(page.getByRole('dialog')).toBeVisible()
+      expect(await smallTargets(page, '[role="dialog"]'), 'Change').toEqual([])
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
+      await page.getByTestId('turn-pitch-planned-source-change').click()
+      await expect(page.getByTestId('planned-source-dialog')).toBeVisible()
+      await expect.poll(() => smallTargets(page, '[role="dialog"]'), { message: 'Planned pitch source' }).toEqual([])
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
+      await page.getByTestId('turn-finish').click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      expect(await smallTargets(page, '[role="dialog"]'), 'Finish').toEqual([])
+      await page.keyboard.press('Escape')
     })
   })
 }

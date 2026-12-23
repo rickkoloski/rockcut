@@ -163,6 +163,7 @@ export default function TargetsTable({
   recipe,
   bare = false,
   pitch = null,
+  touch = false,
 }: {
   targets: TurnTargets | null
   recipeLess: boolean
@@ -175,6 +176,8 @@ export default function TargetsTable({
   bare?: boolean
   /** D72 Stop 4 (§7.2): the one pitch weight ("To pitch: 36.5 lb from YB2"), under the table. */
   pitch?: string | null
+  /** Stop 6a gap 4 (decision 37): the tablet's 48 px touch size for the caret. */
+  touch?: boolean
 }) {
   if (!targets) {
     return (
@@ -197,7 +200,7 @@ export default function TargetsTable({
   return (
     <Box data-testid="turn-targets" data-open={open ? 'true' : 'false'}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-        <ButtonBase onClick={onToggle} aria-expanded={open} data-testid="turn-targets-toggle" sx={{ minHeight: 32, gap: 0.5, fontWeight: 700, fontSize: 13, borderRadius: 1, pr: 0.5 }}>
+        <ButtonBase onClick={onToggle} aria-expanded={open} data-testid="turn-targets-toggle" sx={{ minHeight: touch ? 48 : 32, gap: 0.5, fontWeight: 700, fontSize: 13, borderRadius: 1, pr: 0.5 }}>
           <ChevronRightIcon aria-hidden fontSize="small" sx={{ color: 'text.secondary', transform: open ? 'rotate(90deg)' : 'none' }} />
           Targets
         </ButtonBase>

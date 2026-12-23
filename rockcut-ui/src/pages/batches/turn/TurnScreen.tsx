@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material'
+import { Alert, Box, Button, CircularProgress, ThemeProvider, Typography, type Theme } from '@mui/material'
 import useLayout from '../../../hooks/useLayout'
 import useSessionState from '../../../hooks/useSessionState'
 import { countHeld, useEditGuard, useLiveInterval } from '../../../hooks/useLiveRefresh'
 import { inDialog, pinsKeyOf, pinsOf, pinTurn, readingOf } from './livePins'
+import { touchTheme } from './touchTheme'
 import Stage from '../../../components/Stage'
 import useAuth from '../../../hooks/useAuth'
 import useTurnHold from '../../../hooks/useTurnHold'
@@ -101,12 +102,18 @@ export default function TurnScreen() {
   )
   // Stop 5: a fresh screen per turn (Edit, the dialogs and the hold's prompts never carry to the next turn).
   const params = useParams()
+  // Stop 6a gap 4 (decision 37): 48 px touch targets on the tablet, its dialogs and the code dialogs too.
+  const layout = useLayout()
   return (
-    <FlowsProvider run={run}>
-      <TurnScreenBody key={`${params.id}:${params.n}`} runRef={runRef} />
-    </FlowsProvider>
+    <ThemeProvider theme={layout === 'tablet' ? touchTheme : sameTheme}>
+      <FlowsProvider run={run}>
+        <TurnScreenBody key={`${params.id}:${params.n}`} runRef={runRef} />
+      </FlowsProvider>
+    </ThemeProvider>
   )
 }
+
+const sameTheme = (outer: Theme) => outer
 
 // A staff code given for a check-off is kept this long, so its preview, the write and an Undo ask once.
 const FLOW_CODE_MS = 2 * 60_000
@@ -803,6 +810,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         editing={editing}
         targets={
           <TargetsTable
+            touch={layout === 'tablet'}
             targets={screen.targets}
             recipeLess={turn.recipe_less}
             open={targetsOpen}
