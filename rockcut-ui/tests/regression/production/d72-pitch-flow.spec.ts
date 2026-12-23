@@ -258,6 +258,21 @@ test.describe('desktop (brewer1)', () => {
     await shot(page, 'gantt-batch-dialog-loaded')
   })
 
+  // D72 Stop 6a gap 7: a lot of another strain (picked from "Other strains…") is planned:
+  // the Pitch form opens on it, as it does for the recipe strain's lot.
+  test('a planned lot of another strain: the Pitch form opens on it', async ({ page }) => {
+    const { product: recipeStrain } = await strain('D72 OtherRec')
+    const { lot } = await strain('D72 OtherLot', { liquid: true, pitchables: 6 })
+    const { id } = await batchWith('D72 OtherPlan', recipeStrain.id)
+    await plan(id, `lot:${lot!.id}`)
+    await start(id)
+    await page.goto(`/batches/${id}/turns/1`)
+    await openTurnStages(page)
+    const section = page.getByTestId('turn-section-pitch')
+    await expect(section.getByTestId('turn-pitch-planned-source')).toContainText(lot!.lot_number)
+    await expect(section.getByTestId(`turn-pitch-lot-${lot!.id}`).getByRole('radio')).toBeChecked()
+  })
+
   test('a brink with no count: Count needed; none: Selection needed', async ({ page }) => {
     const { product } = await strain('D72 Nocount')
     const b = await yeast.brink('YB-nocount')

@@ -324,6 +324,25 @@ export type PlannedPitch =
   | { state: 'count_needed' | 'selection_needed'; text: string }
 
 /** "To pitch: 49.0 lb from YB4", "To pitch: 3 pitchables from Y-3", "To pitch: Selection needed". */
+/**
+ * D72 Stop 6a gap 7: the Pitch form's strain before one is picked. The
+ * recipe's strain, unless the planned source holds another (a lot or brink
+ * picked from "Other strains…"): then that source's strain, so the form
+ * opens on the planned source whatever list it came from.
+ */
+export function pitchStrainDefault(yeast: Pick<TurnYeast, 'strain_id' | 'brinks' | 'lots' | 'planned_source'>): number | '' {
+  const recipe = yeast.strain_id ?? ''
+  const p = yeast.planned_source
+  if (!p?.kind || p.id == null) return recipe
+  if (p.kind === 'lot') {
+    const l = yeast.lots.find((x) => x.id === p.id)
+    return l && l.product_id !== recipe ? l.product_id : recipe
+  }
+  const b = yeast.brinks.find((x) => x.id === p.id)
+  if (!b || recipe === '' || b.product_ids.includes(recipe)) return recipe
+  return b.product_ids[0] ?? recipe
+}
+
 export function plannedPitchText(p: PlannedPitch): string {
   if (p.state === 'weight' && p.brink) return `To pitch: ${p.text} from ${p.brink}`
   if (p.state === 'units') return `To pitch: ${p.text} from ${p.lot}`

@@ -21,7 +21,7 @@ import DecimalInput from '../../../components/DecimalInput'
 import api from '../../../lib/api'
 import { WRAP_ITEM, WRAP_SELECT } from '../../../lib/ingredientFeatures'
 import { readLb } from '../../../lib/yeast'
-import { linkRecordsText, num, pitchBrinkText, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../../lib/brewDay'
+import { linkRecordsText, num, pitchBrinkText, pitchStrainDefault, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../../lib/brewDay'
 import type { YeastBrink } from '../../../lib/types'
 import AddYeastDialog, { type AddYeastLot, type AddYeastStrain } from '../../ingredients/AddYeastDialog'
 import PlannedSourcePicker, { PlannedSourceLine } from '../../../components/PlannedSourcePicker'
@@ -67,9 +67,9 @@ export function PitchSection(props: {
   const { screen, canWrite } = props
   const yeast = screen.yeast
   const n = screen.turn.number
-  // The recipe's strain until one is picked.
+  // The recipe's strain until one is picked; Stop 6a gap 7: the planned source's strain when it holds another.
   const [strainPick, setStrainId] = useState<number | '' | null>(null)
-  const strainId: number | '' = strainPick ?? yeast?.strain_id ?? ''
+  const strainId: number | '' = strainPick ?? (yeast ? pitchStrainDefault(yeast) : '')
   // D72 Stop 4 (§7.2): the form opens with the planned source chosen and its weight or count filled in.
   const prefill = plannedPrefill(yeast, strainId)
   const [sourcePick, setSource] = useState<Source | null | undefined>(undefined)
