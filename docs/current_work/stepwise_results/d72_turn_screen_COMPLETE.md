@@ -189,6 +189,10 @@ non-deterministic test.
 | 2026-12-23 22:28 | local (lead) | the same | default | the 4 failures alone (`ingredients`, `--no-deps`; `d63-fix-1:70` runs every page) | 12 | 0 | 0 | 0 | 0.5 | 0 | 0 | All passed. The local gate is green. |
 | 2026-12-23 22:51–23:47 | DEV (lead) | `3bc56e52` (API health sha checked; UI release v131), reseeded, API shared-cpu-2x / 2 GB | 2 | full `E2E_TARGET=dev pnpm e2e --workers=2`, **stopped by the lead at 23:47 in stage 3** (Matt: no Brewery-board stages across midnight; the seed is day-relative) | 791 | 8 | 4 | 0 (2 skipped; 543 not run) | 56.6 | 0 | — | Results `rockcut-ui/e2e-results/20261223-225111/`, log `/tmp/claude-501/pwlogs/d72-devgate-full-2251.log`. Stage 1 `production` 40.7 min: failed `d66-batch-form:18` (`page.goto` `ERR_ABORTED` on `/batches`), `d72-lines` :177, :222, :425, `d72-shell:561` (×2, phone), `d72-timers` :220, :242; flaky `d72-lines` :280, :310, :377, `d72-timers:317`. All but `d66-batch-form` are 5 s waits, first DEV run of the D72 specs. Stage 2 342 / 0. Stage 3 stopped at 101 passed. 7092 repair dry run on DEV: 0 History lines, so no real run. |
 | 2026-12-24 00:01–00:45 | DEV (lead) | the same, reseeded at 00:01, fresh DEV logins | 2 (last row 1, `--retries=0`) | stages 3–7 one project at a time in the runner's order (`brewery-board`, `board-replace`, `ingredients`, `ingredients-solo`, `recipes`, `d58`, `production-solo`, `brewery-solo`), then stage 1's 8 failures and 4 flakes alone | 644 + 12 | 0 + 1 | 0 | 0 | 44 | 0 | — | Script `devpart2.sh`, log `/tmp/claude-501/pwlogs/d72-devgate-part2.log`, results `rockcut-ui/e2e-results/20261224-dev-part2/`. Stages 3–7 all green (230, 2, 249, 33, 79, 47, 1, 3). Alone: every `d72-*` test passed (DEV timing under 2-worker load); **`d66-batch-form:18` failed again** (`page.goto('/batches')` right after Cancel: `ERR_ABORTED`), so it is a real DEV failure (test race or the page), for the builder. DEV API scaled back to shared-cpu-1x / 512 MB at 00:45; the DEV claim stays (DEV QA next). |
+| 2026-12-24 00:5x | DEV (builder) | `3bc56e52` (as deployed), fresh DEV logins | 1, `--retries=0` | Stop 7a before: `production` `d66-batch-form:18` unchanged, `--repeat-each=5` | 0 | 5 | 0 | 0 | 0.7 | 0 | — | All 5 `page.goto: net::ERR_ABORTED at …/batches` right after Edit Batch's Cancel. Results `rockcut-ui/e2e-results/20261224-stop7a-before/`. |
+| 2026-12-24 00:5x | DEV (builder) | `3bc56e52` app + `438a671e` spec | 1, `--retries=0` | Stop 7a after: `production` `d66-batch-form.spec.ts` (3 tests), `--repeat-each=5` | 15 | 0 | 0 | 0 | 0.7 | 0 | — | Test-only fix, no deploy needed. Results `rockcut-ui/e2e-results/20261224-stop7a-after/`. Local logins re-minted afterwards. |
+| 2026-12-24 00:52 | local | `438a671e` | 4 (layout c) | `pnpm e2e --changed HEAD~1..HEAD` (the spec, its `impact.ts` couplings, `@smoke`), round 1 | 324 | 0 | 0 | 0 (3 skipped) | 13 | 0 | 0 | Results `rockcut-ui/e2e-results/20261224-005246/`. |
+| 2026-12-24 01:05 | local | the same | 4 (layout c) | the same selection, round 2 | 324 | 0 | 0 | 0 (3 skipped) | 13 | 0 | 0 | Both rounds green, no retries, no flakes. Results `rockcut-ui/e2e-results/20261224-010546/`. `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged). No `src/` or API change, so no vitest or ExUnit. |
 
 ---
 
@@ -953,3 +957,27 @@ weight moving at Finish; gap 39: the started batch's task still "P1" after Start
 - `976a03f1` fix: D72 Stop 6g gap 39, Start and Undo start re-sync the Brewery board's linked tasks (every batch renumbered)
 - this doc's commit: this section, COVERAGE rows and Runs.
 
+## Stop 7a: DEV Playwright fix 1
+
+Brief: `prompts/d72_builder_brief_dev_fix_1.md`. The one DEV failure, `production/d66-batch-form:18` "5203…"
+(`page.goto('/batches')` right after Edit Batch's Cancel: `net::ERR_ABORTED`), is a **test race, not an app bug**.
+
+**Cause.** Task 7100 (`607c388a`, D72) gave Edit Batch `phone={!!batch}` on `FormDialog`, so the dialog pushes its own
+history entry while open (`useBackCloses`, at every width, not phone only). Closed by Cancel, the entry comes off with
+a `history.back()` one tick later (`useBackCloses` cleanup, `setTimeout`). The test's `goto` started before that
+`back()` ran, and a history traversal from the page cancels a pending navigation: `ERR_ABORTED`. D66's DEV runs passed
+because Edit Batch had no Back entry then. **Evidence:** the DEV trace has Cancel's click done at 2673 ms, the goto
+started at 2675 ms and aborted at 2684 ms (the `/batches` document request status −1), with no other navigation and no
+`beforeunload`. Unchanged, the test failed 5 of 5 on DEV. With a wait for the entry to come off, it passed 15 of 15 (the
+whole file × 5). Why it passes locally is not shown: presumably the `back()` runs before the navigation starts on the
+dev server, and on the release build it runs after.
+A person can't hit this: the `back()` runs a tick after the close, and in-app moves right after a close already go
+through `afterBackCloses` (D63). So the app is unchanged.
+
+**Fix.** After Cancel the test calls `expectPhoneDialogClosed` (`ingredients/helpers`, D60/D63): the dialog gone and
+`history.state.rockcutBackCloses` cleared, then the `goto`. No other spec does a `goto` right after closing Edit Batch.
+
+### Commits
+
+- `438a671e` fix: D72 Stop 7a d66-batch-form 5203 waits for Edit Batch's Back entry to come off before leaving (DEV ERR_ABORTED)
+- this doc's commit: this section, Runs rows and the COVERAGE note.

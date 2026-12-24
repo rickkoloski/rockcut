@@ -2154,7 +2154,7 @@ Spec `docs/current_work/specs/d66_brew_day_spec.md` §15 and §3; plan `docs/cur
 | D70's 3 `react-hooks` lint errors; 4084 | `pnpm lint`: 0 errors, none in `src/` (Stop 5) |
 | Maker search loses typing | `ingredients/d65-fix-3` (the D70 carry-in test; the retry removed) |
 | 4986 log time in Denver | `d66-batch-page` "Add note in Denver time…"; `d66_batch_page_test` (winter and summer) |
-| 5203 labelled selects | `production/d66-batch-form` "5203…" |
+| 5203 labelled selects | `production/d66-batch-form` "5203…" (D72 Stop 7a: waits for Edit Batch's Back entry to come off before the `goto`) |
 | 4989 batch form checks | `d66-batch-form` "4989: /batches/new…", "4989: Rating refuses 0 and 2.5…" |
 | D63 carry-in, 6302 deleted batch | `production/d66-deleted-batch` |
 | 6303 missing ingredient on a yeast product | `ingredients/d63-fix-2` "6303…"; `rockcut_api_web/controllers/d66_stop0_test` |
