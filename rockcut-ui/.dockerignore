@@ -12,3 +12,4 @@ dist
 tests/.playwright-auth
 test-results
 playwright-report
+e2e-results
