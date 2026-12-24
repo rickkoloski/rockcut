@@ -1,7 +1,7 @@
-# Session handoff — 2026-12-24 (early hours)
+# Session handoff — 2026-12-24 (morning)
 
-Replaces `SESSION_HANDOFF_2026-12-23.md`. **D72 is through its local gate and the DEV Playwright gate. Next: DEV QA.**
-Branch `d72-turn-screen`, local only, **nothing pushed**. Head `5c0015bd` (plus this handoff).
+Replaces `SESSION_HANDOFF_2026-12-23.md`. **D72: DEV QA failed; Stop 7b brief written, waiting for Matt's "go".**
+Branch `d72-turn-screen`, local only, **nothing pushed**. Head `cbc80cbe` (plus this handoff).
 
 ## D72 status
 
@@ -34,19 +34,44 @@ Branch `d72-turn-screen`, local only, **nothing pushed**. Head `5c0015bd` (plus 
   scaled down** to 1x / 512 MB at 00:45. **The DEV claim is still open** (DEV QA next).
 - UI `.dockerignore` now skips `e2e-results` (`06809739`; the UI deploy had uploaded 2.1 GB).
 
+## DEV QA (2026-12-24 01:38–03:57)
+
+- Folder `~/src/rockcut-d72-devqa/` (BRIEF.md, scripts pointed at DEV, `results/`). Ran on `3bc56e52`. **Fail**:
+  3 must-fix, 4 should-fix, 5 minor. Report `stepwise_results/d72_dev_qa_report.md`, brief
+  `prompts/d72_dev_qa_brief.md` (`8854c28d`). Cleanup and the diff against its baseline were clean.
+- **Matt: gaps 1–3 are not gaps.** Hop "(plan …)" IBU, reading targets and the sugar target stay at the turn's plan
+  at its expected lots (as Stop 6f built them); the Current turn row is the live estimate from measurements, not the
+  Brew Log's Calc. The DEV QA brief's item 9 overstated the calc rule. Docs wording only.
+- **Fix the rest (4–12):** salts missing before Start (4), °P clipped to "°F" on the Brew Log (5), 6 px hop names
+  (6), same-person Link a source not recorded (7), reload drops the staff code (8), "1 pitchables" (9), phone title
+  hides "#45 · Turn 1 of 1" (10), the holder not updated by a new code after the hold (11), the bittering prompt
+  7094 never appeared (12, cause first). **Stop 7b brief: `prompts/d72_builder_brief_dev_fix_2.md`
+  (`cbc80cbe`), NOT sent. Matt said "wait till I say go".**
+- DEV API scaled down to 1x / 512 MB at ~04:00. **The DEV claim in conv 80 is still open**; nothing posted there
+  since the claim.
+
 ## Next
 
-1. **DEV QA** (independent agent, short pass, as D66's `~/src/rockcut-d66-devqa/`): scale DEV up first
-   (`fly scale vm shared-cpu-2x --vm-memory 2048 -a rockcut-api-dev`), reseed, brief from D72's local QA briefs
-   (DEV rules: synthetic personas, `[TEST-TEMP]` only, destructive by exact id). Matt's OK for the outward steps.
-2. **Matt:** sound, vibration and the wake lock on the Samsung tablet.
-3. Then scale DEV down, release the claim in conv 80, the PR to `develop` (`--no-ff`), redeploy `develop` to DEV.
-4. **D69.** Matt's scoping is done for now: `docs/current_work/reference/d69_scoping_notes.md` (314 lines, local only,
-   git-excluded) and the mock `reference/d69_fermentation_screen_mock.html`. Five open questions with
-   recommendations in the notes. **Split decided: brite additions → D73** (after the release), so the **next new ID
-   is D74**. The lead writes the D69 spec after D72 merges (move the notes into `planning/` and commit then). The
-   `d69-scope` agent (tab "D69 scoping") is done; its screenshots sit in the gitignored `.playwright-mcp/`.
+1. On Matt's **go**: `herdr agent prompt builder "/clear"`, then prompt it to read and run
+   `docs/current_work/prompts/d72_builder_brief_dev_fix_2.md`; watch it (`watch_agent.sh builder <seq>`).
+2. After Stop 7b: Matt's OK → redeploy both apps to DEV at the new HEAD (scale up, reseed), the DEV `--changed`
+   specs, then a DEV QA recheck of gaps 4–12 in the same tab ("D72 DEV QA"; rotate `results/progress.log`, re-mint
+   DEV auth with `E2E_TARGET=dev npx playwright test --project=setup` and copy into `auth/`, then re-mint local).
+3. **Matt:** sound, vibration and the wake lock on the Samsung tablet (headless couldn't settle the wake lock).
+4. Then scale DEV down, release the claim in conv 80, the PR to `develop` (`--no-ff`), redeploy `develop` to DEV.
+   All outward steps need Matt's OK.
+5. **D69 (fermentation): scoping round done, spec not started.**
+   - Notes: `docs/current_work/reference/d69_scoping_notes.md` (314 lines) and the mock
+     `reference/d69_fermentation_screen_mock.html`, both local only and git-excluded. Brief that started it:
+     `reference/d69_scoping_brief.md`.
+   - Five open questions with recommendations are in the notes; ask Matt before the spec.
+   - Split decided: **brite additions → D73** (after the release). **Next new ID: D74.**
+   - Matt chose: the lead writes the D69 spec **after D72 merges**; then move the notes into `planning/` and commit.
+   - The `d69-scope` agent (tab "D69 scoping", pane `w1:pA5`) is done and idle; it serves the mock on port 8799.
+     When Matt's ready: close the tab and delete its screenshots in the gitignored `.playwright-mcp/`.
 
 ## Herdr
 
-Tabs: lead, build (`builder`, idle, cleared at Stop 7a), "D72 QA (idle)" (`d72-qa` + qawatch), "D69 scoping".
+Tabs: lead; build (`builder`, idle; clear before Stop 7b); "D72 QA (idle)" (`d72-qa` + qawatch, local, done);
+"D69 scoping" (`d69-scope`, idle); "D72 DEV QA (done, fail)" (`devqa72` in `w1:pAA` + qawatch `w1:pAB`; reuse for
+the recheck).
