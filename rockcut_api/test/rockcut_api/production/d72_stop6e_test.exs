@@ -393,4 +393,89 @@ defmodule RockcutApi.Production.D72Stop6eTest do
       assert BrewDay.line_name(line(batch, "hop_brew_day", 60)) =~ "T90 Pellet"
     end
   end
+
+  # Stop 6f gap 34: the whole of what the turn screen shows (but the clock), floats
+  # rounded so a sum's order can't tell an open turn from a finished one.
+  defp screen_numbers(batch) do
+    b = reload(batch)
+    t = turn(batch, 1)
+    {_read, lines, _} = BrewDay.turn_lines(b, t)
+
+    TurnCalc.build(b, t, lines, TurnCalc.readings(t.id), summary: true)
+    |> Map.drop([:clock])
+    |> rounded()
+  end
+
+  defp rounded(f) when is_float(f), do: Float.round(f, 6)
+  defp rounded(%Decimal{} = d), do: d
+  defp rounded(%_{} = s), do: s
+  defp rounded(%{} = m), do: Map.new(m, fn {k, v} -> {k, rounded(v)} end)
+  defp rounded(l) when is_list(l), do: Enum.map(l, &rounded/1)
+  defp rounded(v), do: v
+
+  describe "Stop 6f gap 34: the turn screen's Current turn follows the lots drawn" do
+    test "SRM from the malt drawn (G-2, 6 °L) while open, as the Brew Log's Color", ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      before = targets(batch, 1).srm
+      check!(batch, line(batch, "grist"), "390", ctx.g2, ctx.user)
+
+      t = targets(batch, 1)
+      assert t.srm > before + 1.0
+      assert :erlang.float_to_binary(t.srm, decimals: 1) == sheet(batch, 1).header.srm
+      # Recipe expected stays the recipe's.
+      assert_in_delta t.recipe.srm, before, 1.0e-9
+    end
+
+    test "every number on the screen is the same open and finished", ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      check!(batch, line(batch, "grist"), "390", ctx.g2, ctx.user)
+      check!(batch, line(batch, "hop_brew_day", 60), "1.0", ctx.h2, ctx.user)
+
+      open = screen_numbers(batch)
+      finish!(batch, ctx.user)
+      finished = screen_numbers(batch)
+
+      for key <- Map.keys(open), do: assert({key, finished[key]} == {key, open[key]})
+    end
+  end
+
+  describe "Stop 6f gap 35 (Matt, not a gap): a saved Change's lot counts before the check" do
+    test "Change… This turn with lot H-15 moves the Calc; the line's own pick doesn't", ctx do
+      batch = plan(ctx)
+      start!(batch, 1, ctx.user)
+      hop = line(batch, "hop_brew_day", 60)
+      before = sheet(batch, 1)
+      before_ibu = targets(batch, 1).ibu_projected
+
+      # A pick in Change lot or split lots… is the screen's only: nothing is sent, so
+      # nothing on the API moves until the line is checked.
+      assert sheet(batch, 1).header == before.header
+
+      {:ok, _} =
+        RockcutApi.Production.BatchCopy.change_line(
+          reload(batch),
+          hop.batch_line_id,
+          %{"preferred_lot_id" => ctx.h2.id},
+          scope: :turn,
+          turn: 1,
+          actor: ctx.user
+        )
+
+      after_change = sheet(batch, 1)
+      refute line(batch, "hop_brew_day", 60).check
+      [hop_row | _] = after_change.hops
+      assert hop_row.recorded == nil
+      # 12 % → 15 %: the line's Calc and the header's calc go up, by 15/12 on the line.
+      assert String.to_float(after_change.header.ibu) > String.to_float(before.header.ibu)
+      [before_row | _] = before.hops
+
+      assert_in_delta String.to_float(hop_row.calc_ibu),
+                      String.to_float(before_row.calc_ibu) * 15 / 12,
+                      0.06
+
+      assert targets(batch, 1).ibu_projected > before_ibu
+    end
+  end
 end

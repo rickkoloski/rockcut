@@ -165,6 +165,24 @@ defmodule RockcutApi.Production.TurnCalc do
     %{input | lines: Enum.map(input.lines, &recorded_line(&1, drawn, %{}))}
   end
 
+  @doc """
+  D72 Stop 6f gap 34: a turn's plan at its **expected** lots, open or
+  finished: while brewing `CalcInput`'s expected lot (unchanged); once
+  finished, every line's specs as kept at Finish (`finish_specs/1`, the
+  expected lots then), never the lots drawn. The turn screen's targets and
+  each line's plan start from it, so Finish moves none of them; the lots
+  drawn are added the same way on both (`with_drawn/2`, the `brewed` lines).
+  """
+  def with_expected(input, nil), do: input
+  def with_expected(input, %BrewTurn{id: nil}), do: input
+
+  def with_expected(input, %BrewTurn{status: "finished"} = turn) do
+    frozen = finished_specs(turn.id)
+    %{input | lines: Enum.map(input.lines, &recorded_line(&1, %{}, frozen))}
+  end
+
+  def with_expected(input, %BrewTurn{}), do: input
+
   defp recorded_line(l, drawn, frozen) do
     fields = Map.get(@spec_fields, l.section, [])
 
@@ -371,7 +389,11 @@ defmodule RockcutApi.Production.TurnCalc do
   end
 
   defp with_recipe(batch, turn, lines, readings, view, opts) do
-    input = view |> CalcInput.build() |> with_recorded(turn)
+    # D72 Stop 6f gap 34: the turn's plan at its expected lots, open or finished (a
+    # finished turn's as kept at Finish, `with_expected/2`), so the targets and each
+    # line's plan don't move at Finish; the lots drawn come in below (`brewed`,
+    # `with_drawn/2`), the same way open or finished.
+    input = view |> CalcInput.build() |> with_expected(turn)
     added = for l <- lines, l.added_on_brew_day, l.batch_line_id, into: MapSet.new(), do: l.id
 
     # The recipe's targets: the turn's lines without those added on brew day.
@@ -439,7 +461,9 @@ defmodule RockcutApi.Production.TurnCalc do
         ibu_batch: batch_avg,
         ibu_equation: c.ibu.equation,
         ibu_tolerance: input.settings.ibu_tolerance && num(input.settings.ibu_tolerance),
-        srm: c_all.srm,
+        # D72 Stop 6f gap 34: the Current turn's SRM at the lots drawn, as the Brew
+        # Log's Color (the turn as planned), open or finished.
+        srm: cd.srm,
         srm_target: c.targets.srm,
         # D72 Stop 1: the targets table's Brand target and Recipe expected rows
         # (the brand's ABV, IBU and SRM; the recipe's ABV and SRM without the
