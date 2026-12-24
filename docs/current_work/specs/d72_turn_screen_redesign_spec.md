@@ -114,6 +114,13 @@ row with its ⋮ menu and "Added at", the live refresh, the timer and the alarm.
     Open"; **No** hides it for good (kept on the server, not lost on reload).
 26. Both answers write a **Turn log** line with time and person: "Bittering default: made draft v1.3 (Hop A
     2 lb, was 1.5 lb)" or "Bittering default: kept 1.5 lb". People only, as in D66 (§11).
+    **When it is asked (D72 Stop 7b, gap 12):** it offers a change to the **recipe's** bittering default, so it
+    needs all of these: the turn's recipe version (not the batch's own copy) has a hop ticked **Bittering**; a
+    hop line from that recipe (same hop and form, not a this-turn swap) is **checked** with stock drawn from a lot
+    whose alpha differs from the recipe's expected lot by more than 0.05 %; the brand has a **target IBU**; at
+    the drawn lot's alpha the recipe misses that target by more than the Brewery settings' IBU tolerance; and the
+    suggested weight differs from the recipe's by 0.05 lb or more. Bittering ticked only on the batch's own
+    recipe asks nothing. A lot picked in Change lot or split lots… counts only once the line is checked.
 
 **Log wording (2026-12-21; 7097, 7098, 7101)**
 27. **Say only what changed:** lot only "Changed Hop A lot: HA1 + HA2 → HA2 (1.5 lb)"; amount only "Changed
@@ -422,7 +429,9 @@ Written as shared components with their own tests, so D69's fermentation screens
   still say what they said before (7092).
 - Plan a batch with YB4 (count 1,500 M/mL) as its planned source: the header targets, Post Boil and the Brew
   Log show the same weight as the Pitch form (7093). Clear the planned source: "Selection needed" in all three.
-- Change a bittering hop's lot to one of another alpha and check it: the prompt under the line; Yes twice
+- On a recipe whose hop is ticked Bittering (on the recipe, not the batch's own recipe), on a brand with a
+  target IBU: change a hop's lot to one far enough from the recipe's lot to miss the target and check it (decision
+  26's conditions): the prompt under the line; Yes twice
   quickly: one draft; the prompt becomes "Draft v… made · Open"; the Turn log has one line. On another turn,
   No: reload, the prompt stays gone; the Turn log says "kept" (7094, decision 26).
 - Make a draft from a turn that hit its volume: the draft's amounts equal the turn's used amounts; Whirlfloc
