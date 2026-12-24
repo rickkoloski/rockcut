@@ -185,6 +185,8 @@ non-deterministic test.
 | 2026-12-23 19:1x | ExUnit | work tree = `976a03f1` | — | `mix test` (all) | 3,915 | 0 | 0 | 0 (1 excluded) | 4.5 | 0 | — | 3,913 + 2. vitest 860 / 860; `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged; no UI change). |
 | 2026-12-23 19:21 | local | `976a03f1` | 4 (`recipes` 1) | every `d66-*` and `d72-*` spec, `d47-qa-fixes`, `recipes`, `task-board-linked`, round 1 | 228 | 0 | 0 | 0 | 17.4 | 0 | 0 | `production` 120, `chromium` 12, `brewery-board` 17, `recipes` 79. Results `rockcut-ui/e2e-results/20261223-192141/`. |
 | 2026-12-23 19:39 | local | the same | 4 (`recipes` 1) | the same specs, round 2 | 228 | 0 | 0 | 0 | 17.8 | 0 | 0 | Both rounds green, no retries, no flakes. Results `rockcut-ui/e2e-results/20261223-193912/`. |
+| 2026-12-23 21:26 | local (lead) | `31a64649` (after QA recheck 7 passed), reseeded | 4 | **full** Playwright (`pnpm e2e`), the local gate | 1,341 | 4 | 0 | 0 (3 skipped) | 61.5 | 0 | 0 | Results `rockcut-ui/e2e-results/20261223-212638/`. All 4 in `ingredients`: `d63-fix-1:70` 360 px Back after deleting (product, batch) (`reads` length 0 / not-found page not visible; the known 4-worker flake, row of 2026-12-22 21:33), `d64-local-qa:323` (30 s timeout; failed in the D66 gate and the Stop 6a run too) and `d64-scenarios:231` (`page.goto` `net::ERR_ABORTED` on `/ingredients/brinks`). No D72 code in these pages. |
+| 2026-12-23 22:28 | local (lead) | the same | default | the 4 failures alone (`ingredients`, `--no-deps`; `d63-fix-1:70` runs every page) | 12 | 0 | 0 | 0 | 0.5 | 0 | 0 | All passed. The local gate is green. |
 
 ---
 
