@@ -541,6 +541,8 @@ defmodule RockcutApiWeb.BrewDayController do
         # D72 Stop 4 (§10, L15): the day's Brew day step for Check off now and
         # "Brew day not checked off · Check off".
         brew_day_step: if(turn.id, do: BrewDay.brew_day_step(batch, turn)),
+        # D72 Stop 6f gap 37: Undo start's refusal once Brew day is checked off.
+        undo_start_refused: BrewDay.undo_start_refused(batch, turn),
         history: if(turn.id, do: Enum.map(BrewDay.events(turn.id), &event_json/1), else: []),
         # D72 7094: the drafts a Yes made on this turn ("Draft 2 made · Open").
         bittering_drafts: BitteringAnswers.drafts(turn.id),

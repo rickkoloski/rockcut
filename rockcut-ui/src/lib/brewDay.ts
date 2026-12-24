@@ -151,6 +151,8 @@ export interface TurnScreen {
   check_off: { step_id: number; name: string } | null
   /** D72 Stop 4 (§10, L15): the day's Brew day step; `day_finished`: every turn of that day is finished. */
   brew_day_step?: { id: number; name: string; checked: boolean; day_finished: boolean } | null
+  /** D72 Stop 6f gap 37: why Undo start is refused once the turn's Brew day is checked off (else null). */
+  undo_start_refused?: string | null
   history: TurnEvent[]
   /** D72 Stop 6a gap 13: `can_undo_start`, LEAD 4's holder or a Brewery manager (always on the brewhouse device: the code decides). */
   viewer: { id: number; device: boolean; can_undo_start?: boolean }

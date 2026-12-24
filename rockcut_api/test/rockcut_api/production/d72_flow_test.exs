@@ -296,6 +296,101 @@ defmodule RockcutApi.Production.D72FlowTest do
     end
   end
 
+  describe "Stop 6f gap 37: no Undo start once Brew day is checked off" do
+    defp check_off!(ctx, batch) do
+      step_id =
+        (call(ctx.user, :get, base(batch)) |> json_response(200))["data"]["brew_day_step"]["id"]
+
+      call(ctx.user, :post, "/api/production/steps/#{step_id}/complete", %{
+        done_on: Date.to_iso8601(Tasks.today())
+      })
+      |> json_response(200)
+
+      step_id
+    end
+
+    defp undo(user, batch, n) do
+      t = Repo.get_by!(RockcutApi.Brewing.BrewTurn, batch_id: batch.id, turn_number: n)
+      call(user, :post, base(batch, n) <> "/undo_start", %{lock_version: t.lock_version})
+    end
+
+    defp refused(n),
+      do:
+        "Brew day is checked off, so turn #{n}'s start can't be undone. " <>
+          "Mark Brew day not done on Brewery → Production first."
+
+    test "1 turn: refused with a sentence, the menu says so; after Mark not done, allowed",
+         ctx do
+      batch = plan(ctx, Tasks.today())
+      brewed!(ctx, batch)
+      step_id = check_off!(ctx, batch)
+
+      s = call(ctx.p["breweryMgr"], :get, base(batch)) |> json_response(200)
+      assert s["data"]["undo_start_refused"] == refused(1)
+
+      body = undo(ctx.p["breweryMgr"], batch, 1) |> json_response(422)
+      assert body["errors"]["base"] == [refused(1)]
+      assert Repo.get!(Batch, batch.id).status == "fermenting"
+
+      # Marked not done: the batch is brewing again and the start can be undone.
+      call(ctx.p["breweryMgr"], :post, "/api/production/steps/#{step_id}/uncomplete", %{})
+      |> json_response(200)
+
+      s = call(ctx.p["breweryMgr"], :get, base(batch)) |> json_response(200)
+      assert s["data"]["undo_start_refused"] == nil
+      undo(ctx.p["breweryMgr"], batch, 1) |> json_response(200)
+      assert Repo.get!(Batch, batch.id).status == "planned"
+    end
+
+    test "2 turns: the day's last turn refused after the check-off, allowed before", ctx do
+      batch = plan(ctx, Tasks.today(), "2")
+      brewed!(ctx, batch, 1)
+      brewed!(ctx, batch, 2)
+
+      # Finished, Brew day not checked off yet: as before.
+      s = call(ctx.p["breweryMgr"], :get, base(batch, 2)) |> json_response(200)
+      assert s["data"]["undo_start_refused"] == nil
+
+      check_off!(ctx, batch)
+
+      for n <- [1, 2] do
+        body = undo(ctx.p["breweryMgr"], batch, n) |> json_response(422)
+        assert body["errors"]["base"] == [refused(n)]
+      end
+
+      assert Repo.get!(Batch, batch.id).status == "fermenting"
+
+      assert Enum.all?(
+               RockcutApi.Production.BrewTurns.list(batch.id),
+               &(&1.status == "finished")
+             )
+    end
+
+    test "the brewhouse device: refused with a Brewery manager's code, on screen too", ctx do
+      {:ok, _} = StaffCodes.set(ctx.p["breweryMgr"], "3333", ctx.p["breweryMgr"])
+      device = AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
+      token = AccountsFixtures.device_token_fixture(device, "Brewhouse Tab")
+      batch = plan(ctx, Tasks.today())
+      brewed!(ctx, batch)
+      check_off!(ctx, batch)
+
+      s = call_device(token, :get, base(batch)) |> json_response(200)
+      assert s["data"]["undo_start_refused"] == refused(1)
+
+      t = Repo.get_by!(RockcutApi.Brewing.BrewTurn, batch_id: batch.id, turn_number: 1)
+
+      body =
+        call_device(token, :post, base(batch) <> "/undo_start", %{
+          staff_code: "3333",
+          lock_version: t.lock_version
+        })
+        |> json_response(422)
+
+      assert body["errors"]["base"] == [refused(1)]
+      assert Repo.get!(Batch, batch.id).status == "fermenting"
+    end
+  end
+
   defp batch_history(ctx, batch) do
     call(ctx.user, :get, "/api/production/batches/#{batch.id}/history")
     |> json_response(200)

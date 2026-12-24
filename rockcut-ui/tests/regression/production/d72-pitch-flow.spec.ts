@@ -55,6 +55,7 @@ interface Screen {
   batch: { lock_version: number; label: string }
   turn: { status: string; lock_version: number }
   brew_day_step: { id: number; checked: boolean; day_finished: boolean } | null
+  undo_start_refused?: string | null
   salts: { check: { id: number; lock_version: number } | null }[]
   yeast: { pitches: Pitch[]; planned: Planned; planned_source: Planned; pitched_text: string | null }
 }
@@ -64,9 +65,14 @@ test.afterEach(async () => {
   const api = await apiAs('brewer1')
   const mgr = await apiAs('breweryMgr')
   for (const id of batches) {
-    // Starts are undone first, then a checked Brew day is un-checked. Since Stop 5 either order
-    // leaves the batch Planned (Undo start restores a No brew record's marks); this one is kept as
-    // the path a brewer takes.
+    // A checked Brew day is un-checked first, then the starts are undone: since Stop 6f (gap 37) a
+    // start can't be undone while its Brew day is checked off (but for a start that cleared a No
+    // brew record approval, whose Undo start puts it back).
+    const day = stepOf(await batchOf(id), 'Brew day')
+    if (day?.done_on) {
+      const un = await mgr.post(`${P}/steps/${day.id}/uncomplete`, { data: {} })
+      expect(un.status(), await un.text()).toBe(200)
+    }
     for (const n of [2, 1]) {
       const res = await api.get(`${P}/batches/${id}/turns/${n}`)
       if (res.status() !== 200) continue
@@ -83,11 +89,6 @@ test.afterEach(async () => {
       const again = ((await (await api.get(`${P}/batches/${id}/turns/${n}`)).json()).data as Screen).turn
       const undo = await mgr.post(`${P}/batches/${id}/turns/${n}/undo_start`, { data: { lock_version: again.lock_version } })
       expect(undo.status(), await undo.text()).toBe(200)
-    }
-    const day = stepOf(await batchOf(id), 'Brew day')
-    if (day?.done_on) {
-      const un = await mgr.post(`${P}/steps/${day.id}/uncomplete`, { data: {} })
-      expect(un.status(), await un.text()).toBe(200)
     }
   }
   await yeast.cleanup()
@@ -166,6 +167,24 @@ async function start(batchId: number, n = 1) {
   const res = await (await apiAs('brewer1')).post(`${P}/batches/${batchId}/turns/${n}/start`, { data: {} })
   expect(res.status(), await res.text()).toBe(200)
 }
+
+/** Start and finish turn `n` as brewer1 (nothing checked: Finish anyway). */
+async function brewed(batchId: number, n = 1) {
+  await start(batchId, n)
+  const res = await (await apiAs('brewer1')).post(`${P}/batches/${batchId}/turns/${n}/finish`, { data: {} })
+  expect(res.status(), await res.text()).toBe(200)
+}
+
+/** Check the batch's Brew day off as done today; its step id. */
+async function checkOff(batchId: number) {
+  const step = (await screenOf(batchId)).brew_day_step!
+  const res = await (await apiAs('brewer1')).post(`${P}/steps/${step.id}/complete`, { data: { done_on: today() } })
+  expect(res.status(), await res.text()).toBe(200)
+  return step.id
+}
+
+/** D72 Stop 6f gap 37: Undo start's refusal once Brew day is checked off. */
+const refused = (n: number) => `Brew day is checked off, so turn ${n}'s start can't be undone. Mark Brew day not done on Brewery → Production first.`
 
 /** Plan the source through the batch update (Edit Batch's route). */
 async function plan(batchId: number, key: string) {
@@ -400,6 +419,46 @@ test.describe('desktop (brewer1)', () => {
   })
 })
 
+// D72 Stop 6f gap 37: once Brew day is checked off, no Undo start (menu and API); before the
+// check-off, and after Mark not done, a Brewery manager still has it.
+test.describe('Undo start after Brew day is checked off (breweryMgr)', () => {
+  test.use({ storageState: authFile('breweryMgr'), viewport: { width: 1440, height: 1100 } })
+
+  test("2 turns: Undo start before the check-off; none after it, the API's refusal a sentence; back after Mark not done", async ({ page }) => {
+    const { product } = await strain('D72 Undoday')
+    const { id } = await batchWith('D72 Undoday', product.id, 2)
+    await brewed(id, 1)
+    await brewed(id, 2)
+    await page.goto(`/batches/${id}/turns/2`)
+    await expect(page.getByTestId('turn-status')).toHaveText('Finished')
+    await page.getByTestId('turn-menu').click()
+    await expect(page.getByTestId('turn-undo-start')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    const stepId = await checkOff(id)
+    await page.reload()
+    await page.getByTestId('turn-menu').click()
+    await expect(page.getByTestId('turn-history-open')).toBeVisible()
+    await expect(page.getByTestId('turn-undo-start')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    const mgr = await apiAs('breweryMgr')
+    for (const n of [2, 1]) {
+      const lock = (await screenOf(id, n)).turn.lock_version
+      const res = await mgr.post(`${P}/batches/${id}/turns/${n}/undo_start`, { data: { lock_version: lock } })
+      expect(res.status()).toBe(422)
+      expect(await res.text()).toContain(refused(n))
+    }
+    const b = (await (await mgr.get(`/api/batches/${id}`)).json()).data as { status: string }
+    expect(b.status).toBe('fermenting')
+
+    const un = await mgr.post(`${P}/steps/${stepId}/uncomplete`, { data: {} })
+    expect(un.status(), await un.text()).toBe(200)
+    await page.reload()
+    await page.getByTestId('turn-menu').click()
+    await expect(page.getByTestId('turn-undo-start')).toBeVisible()
+  })
+})
+
 test.describe('the brewhouse device, with a staff code', () => {
   test.use({ storageState: authFile('breweryDevice'), viewport: { width: 1280, height: 800 } })
   let ana: Coded | null = null
@@ -433,6 +492,25 @@ test.describe('the brewhouse device, with a staff code', () => {
     // The change is the person's, on the device, in the turn's History.
     const hist = ((await (await (await apiAs('brewer1')).get(`${P}/batches/${id}/turns/1`)).json()).data as { history: { text: string }[] }).history
     expect(hist.map((h) => h.text)).toContainEqual(expect.stringContaining(`${ana!.person.name} changed the planned pitch source: none → `))
+  })
+
+  // D72 Stop 6f gap 37: the device's menu has no Undo start once Brew day is checked off (1 turn).
+  test('1 turn, Brew day checked off: no Undo start in the menu', async ({ page }) => {
+    const { product } = await strain('D72 DevUndo')
+    const { id } = await batchWith('D72 DevUndo', product.id)
+    await brewed(id)
+    await page.goto(`/batches/${id}/turns/1`)
+    await expect(page.getByTestId('turn-status')).toHaveText('Finished')
+    await page.getByTestId('turn-menu').click()
+    await expect(page.getByTestId('turn-undo-start')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await checkOff(id)
+    await page.reload()
+    await page.getByTestId('turn-menu').click()
+    await expect(page.getByTestId('turn-history-open')).toBeVisible()
+    await expect(page.getByTestId('turn-undo-start')).toHaveCount(0)
+    expect((await screenOf(id)).undo_start_refused).toBe(refused(1))
   })
 })
 

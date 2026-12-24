@@ -1517,6 +1517,9 @@ defmodule RockcutApi.Production.BrewDay do
 
         if turn.status == "not_started", do: invalid!("#{label} hasn't started.")
 
+        # D72 Stop 6f gap 37: not once the turn's Brew day is checked off.
+        if refused = undo_start_refused(batch, turn), do: invalid!(refused)
+
         if Repo.exists?(from(c in BrewTurnCheck, where: c.brew_turn_id == ^turn.id)),
           do:
             invalid!(
@@ -1624,6 +1627,44 @@ defmodule RockcutApi.Production.BrewDay do
       end,
       mode: :immediate
     )
+  end
+
+  @doc """
+  D72 Stop 6f gap 37: why turn `turn`'s start can't be undone because its
+  day's Brew day step is checked off, as a sentence, else nil. A turn started
+  after a No brew record check-off, whose start cleared that step's approval,
+  is the exception: its Undo start puts the approval back (Stop 5, lead
+  decision 3). The turn screen hides Undo start when it's not nil.
+  """
+  def undo_start_refused(%Batch{} = batch, %BrewTurn{id: id} = turn) when not is_nil(id) do
+    with true <- turn.status != "not_started",
+         %{checked: true, id: step_id, name: name} <- brew_day_step(batch, turn),
+         false <- cleared_approval?(turn, step_id) do
+      "#{name} is checked off, so turn #{turn.turn_number}'s start " <>
+        "can't be undone. Mark #{name} not done on Brewery → Production first."
+    else
+      _ -> nil
+    end
+  end
+
+  def undo_start_refused(_batch, _turn), do: nil
+
+  # The No brew record approval on `step_id` that this turn's latest start cleared.
+  defp cleared_approval?(%BrewTurn{} = turn, step_id) do
+    after_id =
+      case started_event(turn.id) do
+        %{id: id} -> id
+        _ -> 0
+      end
+
+    Repo.all(
+      from(e in TurnEvent,
+        # authz-boundary: data invariant
+        where: e.brew_turn_id == ^turn.id and e.kind == "no_record_cleared" and e.id > ^after_id,
+        select: e.payload
+      )
+    )
+    |> Enum.any?(&(&1["step_id"] == step_id))
   end
 
   # The steps `started`'s start cleared (its `no_record_cleared` events, after
