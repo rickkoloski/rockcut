@@ -564,6 +564,8 @@ export const ENTRIES: Entry[] = [
         // Shared building blocks (D69 reuses them). Stop 5: useLayout is here since the `?w=1`
         // readout is gone (only the turn screen and LineRow import it).
         `${UI}/hooks/{useLiveRefresh,useSessionState,useLayout}.ts`,
+        // D72 Stop 7b gap 8: the device's held staff code (sessionStorage; only the turn screen imports it).
+        `${UI}/hooks/useTurnHold.ts`,
         `${UI}/components/Stage.tsx`,
         `${UI}/components/stageChip.ts`,
         // Stop 2: the line row (only turn/ imports it; D69's fermentation lines will too).
@@ -576,11 +578,25 @@ export const ENTRIES: Entry[] = [
     },
     run: {
       specs: [
-        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished}.spec.ts`,
+        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b}.spec.ts`,
       ],
     },
     why: 'the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it',
     source: 'D72',
+  },
+  {
+    id: 'turn-hold-salts-and-brew-log-fit',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/lib/brewLogFit.ts`,
+        `${UI}/pages/recipes/BrewLogPage.tsx`,
+        `${API}/production/{batch_copy,turn_pitches}.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/d72-stop7b.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    why: "a not-started turn's salts read from the version, Link a source's linked by, and the Brew Log's split boxes and Hop cells (the name shortens, never the form); the device's held code is under the turn screen's coupling",
+    source: 'D72 Stop 7b',
   },
   {
     id: 'added-at-and-ibu-by-minutes',
