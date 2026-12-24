@@ -23,7 +23,8 @@ defmodule RockcutApi.Production.D72Stop6eTest do
 
   alias RockcutApi.{IngredientFixtures, RecipeFixtures, Recipes, Repo, Tasks}
   alias RockcutApi.Brewing.{Brand, BrewTurn}
-  alias RockcutApi.Production.{BrewDay, TurnBrewLog, TurnCalc}
+  alias RockcutApi.Production.{BrewDay, PlannedPitch, TurnBrewLog, TurnCalc, TurnPitches}
+  alias RockcutApi.Yeast.{Counts, Harvests}
   alias RockcutApi.Recipes.{Calc, CalcInput}
 
   setup do
@@ -39,6 +40,8 @@ defmodule RockcutApi.Production.D72Stop6eTest do
     maker = IngredientFixtures.party!("[TEST] 6e Sugar Co", ~w(manufacturer))
     dextrose = IngredientFixtures.product!(d.dextrose, maker, extract_fgdb: "91.3")
     IngredientFixtures.stocked_lot!(dextrose, ~D[2026-01-05], "500", "DX-1")
+    y = IngredientFixtures.yeast_catalog!()
+    us05 = IngredientFixtures.yeast_product!(y.chico, y.fermentis, "[TEST] 6e US-05")
     gypsum = IngredientFixtures.none_product!(d.gypsum, "Powder", "lb", "[TEST] 6e Gypsum")
     IngredientFixtures.stocked_lot!(gypsum, ~D[2026-01-05], "10", "GY-1")
 
@@ -110,6 +113,14 @@ defmodule RockcutApi.Production.D72Stop6eTest do
       minutes: 15
     })
 
+    # Stop 6g gap 38: a yeast line, so the batch has a need to pitch.
+    RecipeFixtures.line!(draft, %{
+      section: "yeast",
+      product_id: us05.id,
+      use: "pitch",
+      pitch_rate: Decimal.new("1.5")
+    })
+
     RecipeFixtures.salt!(draft, %{
       ingredient_id: d.gypsum.id,
       mash_oz: Decimal.new("2"),
@@ -127,6 +138,7 @@ defmodule RockcutApi.Production.D72Stop6eTest do
       h1: h1,
       h2: h2,
       brand: brand,
+      us05: us05,
       v: v,
       template: ale_template!()
     }
@@ -476,6 +488,104 @@ defmodule RockcutApi.Production.D72Stop6eTest do
                       0.06
 
       assert targets(batch, 1).ibu_projected > before_ibu
+    end
+  end
+
+  # Stop 6g gap 38: a brink with yeast and a count, planned as the batch's source.
+  defp planned_brink!(ctx, batch) do
+    brink = IngredientFixtures.brink!("[TEST] 6g YB")
+    source = IngredientFixtures.batch!("T#{System.unique_integer([:positive])}", "completed")
+    today = Tasks.today()
+
+    {:ok, _} =
+      Harvests.harvest(
+        %{
+          "brink_id" => brink.id,
+          "lb" => "200",
+          "occurred_on" => Date.to_iso8601(Date.add(today, -6)),
+          "batch_id" => source.id,
+          "product_ids" => [ctx.us05.id],
+          "generation" => 2
+        },
+        ctx.user
+      )
+
+    {:ok, _} =
+      Counts.create(
+        %{
+          "brink_id" => brink.id,
+          "counted_on" => Date.to_iso8601(Date.add(today, -2)),
+          "viable_millions_per_ml" => "1410",
+          "viability_pct" => "95"
+        },
+        ctx.user
+      )
+
+    batch |> reload() |> Ecto.Changeset.change(planned_yeast_brink_id: brink.id) |> Repo.update!()
+  end
+
+  # Every yeast figure: the need, the Pitch section (its need, brink weights,
+  # lots, planned weight), the planned source's sentence, the targets' and the
+  # Brew Log's pitch row.
+  defp yeast_figures(batch) do
+    b = reload(batch)
+    t = turn(batch, 1)
+    {read, _lines, _} = BrewDay.turn_lines(b, t)
+    screen = TurnPitches.screen(b, t, read.lines)
+
+    %{
+      need: rounded(TurnPitches.need(b)),
+      screen_need: rounded(screen.need),
+      brinks: Enum.map(screen.brinks, &{&1.name, &1.lb}),
+      lots: Enum.map(screen.lots, &{&1.lot_number, &1.quantity}),
+      planned: screen.planned,
+      source: PlannedPitch.json(b),
+      # The targets rows' Pitch target: "52.0 lb".
+      rows: texts(TurnCalc.build(b, t, read_lines(b, t), TurnCalc.readings(t.id)).rows),
+      sheet: pitch_texts(sheet(batch, 1))
+    }
+  end
+
+  defp read_lines(b, t) do
+    {_read, lines, _} = BrewDay.turn_lines(b, t)
+    lines
+  end
+
+  # Every text that names the planned brink (the pitch weight "… lb from …").
+  defp pitch_texts(term) do
+    term
+    |> texts()
+    |> Enum.filter(&String.contains?(&1, "6g YB"))
+  end
+
+  defp texts(s) when is_binary(s), do: [s]
+  defp texts(%Decimal{}), do: []
+  defp texts(%_{} = s), do: s |> Map.from_struct() |> texts()
+  defp texts(%{} = m), do: m |> Map.values() |> Enum.flat_map(&texts/1)
+  defp texts(l) when is_list(l), do: Enum.flat_map(l, &texts/1)
+  defp texts(t) when is_tuple(t), do: t |> Tuple.to_list() |> texts()
+  defp texts(_), do: []
+
+  describe "Stop 6g gap 38: the yeast need follows the lots drawn, open or finished" do
+    test "the malt from G-2 lowers the need while open; Finish moves no yeast figure", ctx do
+      batch = plan(ctx)
+      planned_brink!(ctx, batch)
+      before = TurnPitches.need(reload(batch)).needed
+      start!(batch, 1, ctx.user)
+      check!(batch, line(batch, "grist"), "390", ctx.g2, ctx.user)
+
+      open = yeast_figures(batch)
+      # 76 % against the recipe's lot: turn 1's OG is lower, so fewer cells.
+      assert open.need.needed < before - 1.0
+      assert [{"[TEST] 6g YB", lb}] = open.brinks
+      assert is_number(lb)
+      assert open.sheet == ["#{open.planned.text} from [TEST] 6g YB"]
+      assert open.planned.text in open.rows
+
+      finish!(batch, ctx.user)
+      finished = yeast_figures(batch)
+
+      for key <- Map.keys(open), do: assert({key, finished[key]} == {key, open[key]})
     end
   end
 end

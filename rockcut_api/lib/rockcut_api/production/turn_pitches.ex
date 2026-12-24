@@ -134,7 +134,8 @@ defmodule RockcutApi.Production.TurnPitches do
   pitch's source once one is pitched (Stop 4 lead decision 2), else
   `:selection_needed`. The
   need is the batch's whole need (nothing pitched taken off): a target, as
-  the OG target, stays put while the turn is brewed; before any pitch it is
+  the OG target, moves only with the turn as planned (the lots drawn, never
+  at Finish: Stop 6g gap 38); before any pitch it is
   the Pitch form's weight.
   """
   def planned(%Batch{} = batch, %BrewTurn{} = turn) do
@@ -266,7 +267,8 @@ defmodule RockcutApi.Production.TurnPitches do
   @doc """
   The batch's need (`Ledger.pitch_needed/2` without a brink): each turn's own
   recipe target OG (`TurnCalc.target_input/2`: no line added on brew day,
-  such as an accepted sugar) × its knockout volume (recorded) or planned volume into
+  such as an accepted sugar; the turn as planned, the lots drawn on a
+  checked line, open or finished: D72 Stop 6g gap 38) × its knockout volume (recorded) or planned volume into
   the fermenter, at the recipe's pitch rate; less the cells pitched on any
   turn.
   """

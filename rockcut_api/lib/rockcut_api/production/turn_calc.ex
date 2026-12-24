@@ -80,12 +80,14 @@ defmodule RockcutApi.Production.TurnCalc do
   def added_ids(_extras), do: MapSet.new()
 
   @doc """
-  The turn's targets as `Recipes.Calc` input: its view without the lines
-  added on brew day, with the lot specs as recorded (`with_recorded/2`) when
-  `turn` is given.
+  The turn's targets as `Recipes.Calc` input (the batch's yeast need): its
+  view without the lines added on brew day, with the turn as planned
+  (`with_drawn/2`: the lots drawn on a checked line, open or finished) when
+  `turn` is given. D72 Stop 6g gap 38: it took the lots drawn only once the
+  turn was finished (`with_recorded/2`), so the need moved at Finish.
   """
   def target_input(view, extras, turn \\ nil) do
-    input = view |> CalcInput.build() |> with_recorded(turn)
+    input = view |> CalcInput.build() |> with_drawn(turn)
     added = added_ids(extras)
     %{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))}
   end
