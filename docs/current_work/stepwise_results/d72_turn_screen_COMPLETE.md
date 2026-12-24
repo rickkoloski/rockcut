@@ -181,6 +181,10 @@ non-deterministic test.
 | 2026-12-23 16:5x | ExUnit | work tree = `9ad2572a` | — | `mix test` (all) | 3,913 | 0 | 0 | 0 (1 excluded) | 4.7 | 0 | — | 3,907 + 6 (`d72_stop6e_test` 3, `d72_flow_test` 3). vitest 860 / 860; `pnpm typecheck` clean; lint 0 errors (692 warnings; the new tests add none). |
 | 2026-12-23 17:00 | local | `9ad2572a` | 4 (`recipes` 1) | every `d66-*` and `d72-*` spec, `d47-qa-fixes`, `recipes`, round 1 | 199 | 0 | 0 | 0 | 17.0 | 0 | 0 | `production` 119, `recipes` 79. Results `rockcut-ui/e2e-results/20261223-170017/`. |
 | 2026-12-23 17:17 | local | the same | 4 (`recipes` 1) | the same specs, round 2 | 199 | 0 | 0 | 0 | 17.0 | 0 | 0 | Both rounds green, no retries, no flakes. Results `rockcut-ui/e2e-results/20261223-171727/`. |
+| 2026-12-23 19:0x | ExUnit | work trees (Stop 6g) | — | before the fixes: `d72_stop6e_test` "Stop 6g gap 38…" (with and without its need assert), `d72_flow_test` "Stop 6g gap 39…" | 0 | 1 + 1 + 1 | 0 | 0 | — | 0 | — | Each failed as expected: the need 32,427.1 with and without the G-2 draw while open; the targets rows' Pitch weight moved at Finish; the started batch's task still "No tank · [TEST] Flow brand P1 · Brew day". |
+| 2026-12-23 19:1x | ExUnit | work tree = `976a03f1` | — | `mix test` (all) | 3,915 | 0 | 0 | 0 (1 excluded) | 4.5 | 0 | — | 3,913 + 2. vitest 860 / 860; `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged; no UI change). |
+| 2026-12-23 19:21 | local | `976a03f1` | 4 (`recipes` 1) | every `d66-*` and `d72-*` spec, `d47-qa-fixes`, `recipes`, `task-board-linked`, round 1 | 228 | 0 | 0 | 0 | 17.4 | 0 | 0 | `production` 120, `chromium` 12, `brewery-board` 17, `recipes` 79. Results `rockcut-ui/e2e-results/20261223-192141/`. |
+| 2026-12-23 19:39 | local | the same | 4 (`recipes` 1) | the same specs, round 2 | 228 | 0 | 0 | 0 | 17.8 | 0 | 0 | Both rounds green, no retries, no flakes. Results `rockcut-ui/e2e-results/20261223-193912/`. |
 
 ---
 
@@ -923,5 +927,25 @@ UNDO START, the Playwright tests run against the new API with the old screen). N
 
 - `ab31bbad` fix: D72 Stop 6f gap 34, the turn screen's Current turn SRM at the lots drawn; a finished turn's plan at its expected lots
 - `9ad2572a` fix: D72 Stop 6f gap 37, no Undo start once the turn's Brew day is checked off (menu and API, device too)
+- this doc's commit: this section, COVERAGE rows and Runs.
+
+## Stop 6g: local QA fixes, round 7
+
+QA recheck 6 (`d72_local_qa_recheck6_report.md`) found gaps 34 and 37 fixed and the sweep clean, and found gaps 38
+(must-fix) and 39 (minor). Brief: `prompts/d72_builder_brief_qa_fix_7.md`. **Matt 2026-12-23: fix both.** Each fix
+has a test that fails before it (gap 38: the need unchanged by the G-2 draw while open, and the targets rows' Pitch
+weight moving at Finish; gap 39: the started batch's task still "P1" after Start). No migration, no UI change.
+
+### Gaps and decisions
+
+| Item | Cause or decision | Change | Test | Commit |
+|---|---|---|---|---|
+| 38 (must) the batch's yeast need ignores an open turn's grist lot and moves at Finish | `TurnPitches.need/2` worked out each turn's OG through `TurnCalc.target_input/3`, which took the lot specs through `with_recorded/2`: the lots drawn **only once the turn is finished** (D66 gap 12), the same finished-only input gaps 32 and 34 had. So an open turn's need read at the recipe's lot (A1: 16,774 billion cells) and Finish switched it to the lots drawn (16,228). | `target_input/3` takes the turn as planned through `with_drawn/2` (the calc rule: the lots drawn on a checked line, else the lot the turn plans), the same open or finished; lines added on brew day stay out (local QA gap 5, unchanged). **Every figure on `TurnPitches.need/2`, all now the same open and finished:** the cells needed (turn screen's Pitch line and Post Boil "Selection needed: Needs … billion cells", the batch page's Yeast section, the API `yeast.need`, the D64 yeast record's pitched-against-needed), the Pitch form's brink weights and lot counts, the planned weight or count (`TurnPitches.planned/2`: the targets rows' Pitch, the Brew Log's Pitch row) and the planned source's §7.2 sentence (`PlannedPitch.json/2`). A purchased lot's pitchables count is volume × left ÷ needed ÷ pitch size, so before any pitch it doesn't depend on the OG; after a part pitch it now follows the draw too. **Not affected:** the D67 planned need leaves yeast out and its amounts don't depend on lots (a finished turn's need is "all used"); the turn screen's other figures were done in Stop 6f. | `d72_stop6e_test` "Stop 6g gap 38…" (failed before, both halves: the need unchanged by the draw; with that assert off, the targets rows differed at Finish): the Stop 6e recipe gets a yeast line and a planned brink with a count; G-2 (76 %) lowers the need while open; the need, the Pitch section's need, brinks and lots, the planned weight, the planned source, the targets rows and the Brew Log's pitch text are the same open and finished | `2d215fdc` |
+| 39 (minor) after Undo start frees a batch number, the Brewery task list keeps the old label | **D66 code.** Every schedule write runs through `Undo.track/4`, which ends with `TaskLink.sync!/1` (D49 §3.12), but `BrewDay.start_turn/4` (D66 `998c3854`) and `BrewDay.undo_start/4` (D66 LEAD 4, `4d4ac464`) give or free a batch number and renumber the planned batches' P-numbers outside it, so the linked tasks' stored titles stayed until the next tracked write anywhere (any schedule write re-syncs every unfinished step's title: QA's "caught up only after another batch's Brew day step changed"). Start had the same miss: a started batch's task kept its P-number until some tracked write; QA saw "#46" because writes like that came between its Start and its Undo start. | Both now end with `sync_tasks!/2` in their own transaction: `TaskLink.sync!/1` over every unfinished step plus every step of this batch, the batches renumbered and their split parts (a done pre-brew step's title carries the label too). The device's Start and Undo start go through the same functions. | `d72_flow_test` "Stop 6g gap 39…" (failed before at Start: "No tank · [TEST] Flow brand P1 · Brew day"): two planned batches (P1, P2) → Start A → A's task "#N", B's "P1"; Undo start → A "P1", B "P2"; every linked task's stored title as `TaskLink.want/1` makes it after each | `976a03f1` |
+
+### Commits
+
+- `2d215fdc` fix: D72 Stop 6g gap 38, the batch's yeast need at the turn as planned (lots drawn), open or finished
+- `976a03f1` fix: D72 Stop 6g gap 39, Start and Undo start re-sync the Brewery board's linked tasks (every batch renumbered)
 - this doc's commit: this section, COVERAGE rows and Runs.
 
