@@ -127,13 +127,14 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const isDevice = useAuth((s) => s.user?.kind === 'device')
   const [aim, setAim] = useState<Aim>('recipe')
   const key = turnKey(batchId, n, aim)
-  const holdKey = `${batchId}:${n}`
   // Stop 5 (§4.5, decision 15): Edit on a finished turn, for this screen only (not saved, not shared).
   const [editing, setEditing] = useState(false)
   const isLive = useMemo(() => liveWhen(editing), [editing])
   const refetchInterval = useLiveInterval<TurnScreenData>(isLive)
   const q = useQuery({ queryKey: key, queryFn: () => fetchTurn(batchId, n, aim), enabled: Number.isInteger(batchId) && Number.isInteger(n), placeholderData: (prev) => prev, refetchInterval })
   const userId = useAuth((s) => s.user?.id ?? 0)
+  // Stop 7b gap 8: the hold is kept in this tab's sessionStorage, so it names the account it belongs to.
+  const holdKey = `${userId}:${batchId}:${n}`
   const layout = useLayout()
   const viewer = { id: userId, device: isDevice }
   // L2: Targets open or closed per person (and layout), and the stages per turn, for the browser session.
@@ -223,6 +224,9 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       const finishedTurn = q.data?.turn.status === 'finished'
       const once = opts.once || oneShot || finishedTurn
       let code = once || opts.becomesHolder ? null : (holdApi.getState().get(holdKey)?.code ?? null)
+      // Stop 7b gap 11: no hold (30 idle minutes, a new tab): the code asked for becomes the brewer's, here and on the
+      // server, as a Join does (the holder and the Turn log's "joined" line), so every screen names the same brewer.
+      const newHolder = !once && !opts.becomesHolder && !code
       let error: string | null = null
       const helper = finishedTurn
         ? 'Records this correction as yours. Each correction asks for a code.'
@@ -239,8 +243,17 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
           setAsking(null)
           if (once) setOneShot(false)
           else holdApi.getState().hold(holdKey, code, recordedAs(res) ?? '')
-          qc.setQueryData(key, res.data.data)
-          return res.data.data
+          let data = res.data.data
+          if (newHolder && data.turn.status === 'in_progress') {
+            // The same person on this device already holding it changes nothing (the API's own rule).
+            try {
+              data = (await turnApi(code, aim).handOver(batchId, n, data.turn.lock_version, true)).data.data
+            } catch {
+              // The write is saved; the next refresh shows the holder as it is.
+            }
+          }
+          qc.setQueryData(key, data)
+          return data
         } catch (err) {
           const f = staffCodeFailure(err)
           if (!f) {
@@ -254,7 +267,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         }
       }
     },
-    [isDevice, oneShot, holdKey, holdApi, askCode, qc, key, q.data?.turn.status],
+    [isDevice, oneShot, holdKey, holdApi, askCode, qc, key, q.data?.turn.status, aim, batchId, n],
   )
 
   // D72 Stop 4: the schedule flows' runner (Check off now and its Undo). People: as themselves. The

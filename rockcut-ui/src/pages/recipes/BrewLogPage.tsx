@@ -9,7 +9,7 @@ import ItemNotFound from '../../components/ItemNotFound'
 import { httpStatus, retryUnless404 } from '../../lib/notFound'
 import { basedOnText, getBrewLog, refBasedOn, type BrewLog } from '../../lib/recipes'
 import { fillValues, hopTotal, ibuText, lotText, notesText, ogText, saltText, srmText, stepValues, usedText, yieldText } from '../../lib/brewLogFill'
-import { ROW_MIN, domSheet, fitAt, fitSheet, paginate, type FitResult, type Piece } from '../../lib/brewLogFit'
+import { HOP_FONT_MIN, ROW_MIN, domSheet, fitAt, fitSheet, paginate, type FitResult, type Piece } from '../../lib/brewLogFit'
 
 // D68 §7, §2.34–2.37 (Stop 4): the Brew Log, one US Letter page per turn,
 // layout B: left 57 % the recipe (header, salts with Water ppm beside them,
@@ -59,9 +59,10 @@ const css = `
 .brewlog-sheet .steps td:nth-child(3) { width: 22%; text-align: right; color: #333; }
 .brewlog-sheet .steps tr.time td:first-child { font-weight: 700; }
 .brewlog-sheet .steps tr.reading td:first-child { padding-left: 16px; }
-.brewlog-sheet .steps td.split { background: linear-gradient(to right, transparent calc(50% - .5px), #999 calc(50% - .5px), #999 calc(50% + .5px), transparent calc(50% + .5px)); }
-.brewlog-sheet .halves { display: grid; grid-template-columns: 1fr 1fr; }
-.brewlog-sheet .halves > span { text-align: center; overflow: hidden; }
+/* D72 Stop 7b gap 5: the gravity (or temp) half is the wide one: "16.25 °P" and "1.0577 SG" fit; the pH half "5.25". */
+.brewlog-sheet .steps td.split { padding: 0; background: linear-gradient(to right, transparent calc(66% - .5px), #999 calc(66% - .5px), #999 calc(66% + .5px), transparent calc(66% + .5px)); }
+.brewlog-sheet .halves { display: grid; grid-template-columns: minmax(0, 66fr) minmax(0, 34fr); }
+.brewlog-sheet .halves > span { text-align: center; overflow: hidden; padding: 0 2px; }
 .brewlog-sheet .notes { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .brewlog-sheet .notes > div { flex: 1; border: 1px solid #999; padding: 2px 4px; font-size: 11px; white-space: pre-wrap; overflow: hidden; }
 .brewlog-sheet + .brewlog-sheet { margin-top: 0.5in; }
@@ -72,6 +73,11 @@ const css = `
 .brewlog-sheet th.ibu-group, .brewlog-sheet th.ibu-sub { font-size: 9px; text-align: center; padding: 0; }
 .brewlog-sheet td.ibu { padding: 0 3px; }
 .brewlog-sheet .ck { float: left; margin-right: 4px; }
+.brewlog-sheet .hopline { display: inline-flex; }
+.brewlog-sheet .hopname, .brewlog-sheet .hopform { white-space: pre; }
+.brewlog-sheet .hopform { flex-shrink: 0; }
+.brewlog-sheet td.fit-clip .hopline { display: flex; }
+.brewlog-sheet td.fit-clip .hopname { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media print {
   html, body { background: #fff !important; }
   body > *:not(#root) { display: none !important; }
@@ -198,6 +204,20 @@ function Used({ used, children }: { used: boolean; children: ReactNode }) {
       )}
       {children}
     </>
+  )
+}
+
+/** Stop 7b gap 6: a hop's name and its form ("Citra T90"); only the name may be shortened. */
+function HopName({ hop, form }: { hop: string; form?: string | null }) {
+  const name = form && hop.endsWith(` ${form}`) ? hop.slice(0, -form.length - 1) : null
+  if (name == null) return <>{hop}</>
+  return (
+    <span className="hopline">
+      <span className="hopname" data-testid="brew-log-hop-name">
+        {name}
+      </span>
+      <span className="hopform" data-testid="brew-log-hop-form">{` ${form}`}</span>
+    </span>
   )
 }
 
@@ -516,7 +536,10 @@ function Sheet({ log }: { log: BrewLog }) {
         ...log.hops.map((hop, i) => (
           <tr key={i} data-testid={`brew-log-hop-${i}`}>
             <C testId={`brew-log-hop-${i}-lot`}>{lotText(hop.lot, hop.recorded)}</C>
-            <C testId={`brew-log-hop-${i}-hop`}>{hop.hop}</C>
+            {/* Stop 7b gap 6: down to 7 px, then a long name is shortened (…); the form always shows. */}
+            <td data-fit-cell="" data-fit-min={HOP_FONT_MIN} data-fit-clip="" data-testid={`brew-log-hop-${i}-hop`}>
+              <HopName hop={hop.hop} form={hop.hop_form} />
+            </td>
             <C className="num" testId={`brew-log-hop-${i}-lb`}>
               <Used used={!!hop.recorded}>{usedText(hop.lb, hop.recorded)}</Used>
             </C>

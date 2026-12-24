@@ -682,7 +682,7 @@ export interface BrewLog {
   total_grist: string | null
   additions: { line_id?: number; item: string | null; unit: string | null; amount: string | null; when: string; recorded?: BrewLogRecorded | null }[]
   /** `calc_ibu`: the line's IBU as planned (D72 Stop 6e §4); `recorded.ibu` its actual. */
-  hops: { line_id?: number; lot: string | null; hop: string; lb: string | null; when: string; calc_ibu?: string | null; recorded?: BrewLogRecorded | null }[]
+  hops: { line_id?: number; lot: string | null; hop: string; hop_form?: string | null; lb: string | null; when: string; calc_ibu?: string | null; recorded?: BrewLogRecorded | null }[]
   /** D72 Stop 6e §4: the hops' total weight (used where checked, else the plan). */
   hop_total_lb?: string | null
   kettle_fill: number[]

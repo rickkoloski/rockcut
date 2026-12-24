@@ -222,10 +222,14 @@ export default function TurnHeader(props: TurnHeaderProps) {
     </IconButton>
   )
 
+  // Stop 7b gap 10: the batch number and "Turn 1 of 2" always show; a long brand name is what shortens (…).
+  const number = batch.number
+  const brandPart = number && batch.label.endsWith(number) ? batch.label.slice(0, -number.length).trimEnd() : batch.label
+  const keep = { flexShrink: 0, whiteSpace: 'pre' } as const
   const title = (
     <Typography
       variant="h5"
-      sx={{ fontSize: phone ? 17 : tablet ? 20 : 22, fontWeight: 700, ...CLIP }}
+      sx={{ fontSize: phone ? 17 : tablet ? 20 : 22, fontWeight: 700, display: 'flex', alignItems: 'baseline', minWidth: 0, whiteSpace: 'nowrap' }}
       data-testid="turn-title"
     >
       {/* §5.1 (at the gate): the batch number opens the batch page (people and the device). */}
@@ -235,12 +239,20 @@ export default function TurnHeader(props: TurnHeaderProps) {
         to={`/batches/${batch.id}`}
         underline="hover"
         data-testid="turn-batch-link"
-        sx={tablet ? { display: 'inline-block', lineHeight: '48px', minHeight: 48, maxWidth: '100%', verticalAlign: 'top', ...CLIP } : undefined}
+        sx={{ display: 'inline-flex', alignItems: 'baseline', minWidth: 0, ...(tablet ? { lineHeight: '48px', minHeight: 48 } : {}) }}
       >
-        {batch.label}
-      </Link>{' '}
-      · Turn {turn.number}
-      {turn.of ? ` of ${turn.of}` : ''}
+        <Box component="span" sx={CLIP} data-testid="turn-title-brand">
+          {brandPart}
+        </Box>
+        {number && (
+          <Box component="span" sx={keep} data-testid="turn-title-number">
+            {` ${number}`}
+          </Box>
+        )}
+      </Link>
+      <Box component="span" sx={keep} data-testid="turn-title-turn">
+        {` · Turn ${turn.number}${turn.of ? ` of ${turn.of}` : ''}`}
+      </Box>
     </Typography>
   )
 

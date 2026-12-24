@@ -5,6 +5,10 @@
 
 import api from './api'
 import { withCode } from './acting'
+import { COUNT_WORDS } from './brewingUnits'
+
+/** D72 Stop 7b gap 9: a count word after its number, singular for exactly 1: "1 pitchable", "2 pitchables". */
+export const countUnit = (qty: number | string | null | undefined, unit: string) => (Number(qty) === 1 && COUNT_WORDS[unit]) || unit
 
 export type LineGroup = 'mash' | 'boil' | 'flame_out' | 'whirlpool' | 'later' | 'pitch'
 export type SaltPart = 'mash' | 'lauter' | 'kettle'
@@ -362,7 +366,7 @@ export function pitchBrinkText(b: PitchBrink): string {
 
 /** "30 lb US-05 from YB2", "2 pouches WLP001 from Y-3", "25 lb US-05 · Yeast source needed". */
 export function pitchText(p: TurnPitch): string {
-  const amount = p.source === 'lot' || (p.lb == null && p.quantity != null) ? `${num(p.quantity, 0)} ${p.unit ?? 'each'}` : `${num(p.lb)} lb`
+  const amount = p.source === 'lot' || (p.lb == null && p.quantity != null) ? `${num(p.quantity, 0)} ${countUnit(num(p.quantity, 0), p.unit ?? 'each')}` : `${num(p.lb)} lb`
   const strain = p.strain ?? p.product ?? 'yeast'
   const from = p.source === 'brink' ? ` from ${p.brink}` : p.source === 'lot' ? ` from ${p.lot_number}` : ''
   return `${amount} ${strain}${from}`

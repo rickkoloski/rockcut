@@ -21,7 +21,7 @@ import DecimalInput from '../../../components/DecimalInput'
 import api from '../../../lib/api'
 import { WRAP_ITEM, WRAP_SELECT } from '../../../lib/ingredientFeatures'
 import { readLb } from '../../../lib/yeast'
-import { linkRecordsText, num, numEntry, pitchBrinkText, pitchStrainDefault, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../../lib/brewDay'
+import { countUnit, linkRecordsText, num, numEntry, pitchBrinkText, pitchStrainDefault, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../../lib/brewDay'
 import type { YeastBrink } from '../../../lib/types'
 import AddYeastDialog, { type AddYeastLot, type AddYeastStrain } from '../../ingredients/AddYeastDialog'
 import PlannedSourcePicker, { PlannedSourceLine } from '../../../components/PlannedSourcePicker'
@@ -229,7 +229,7 @@ export function PitchSection(props: {
                 key={`l${l.id}`}
                 value={`lot:${l.id}`}
                 control={<Radio size="small" />}
-                label={<Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{`${l.lot_number} · ${l.product ?? ''} · ${num(l.on_hand, 0)} ${l.unit ?? ''} on hand`}</Typography>}
+                label={<Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{`${l.lot_number} · ${l.product ?? ''} · ${num(l.on_hand, 0)} ${countUnit(num(l.on_hand, 0), l.unit ?? '')} on hand`}</Typography>}
                 data-testid={`turn-pitch-lot-${l.id}`}
               />
             ))}
@@ -416,7 +416,7 @@ function LinkSourceDialog({ screen, pitch, onClose, onLink }: { screen: TurnScre
             <FormControlLabel key={`b${b.id}`} value={`brink:${b.id}`} control={<Radio size="small" />} label={<Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{pitchBrinkText(b)}</Typography>} data-testid={`turn-pitch-link-brink-${b.id}`} />
           ))}
           {lots.map((l) => (
-            <FormControlLabel key={`l${l.id}`} value={`lot:${l.id}`} control={<Radio size="small" />} label={<Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{`${l.lot_number} · ${l.product ?? ''} · ${num(l.on_hand, 0)} ${l.unit ?? ''} on hand`}</Typography>} data-testid={`turn-pitch-link-lot-${l.id}`} />
+            <FormControlLabel key={`l${l.id}`} value={`lot:${l.id}`} control={<Radio size="small" />} label={<Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{`${l.lot_number} · ${l.product ?? ''} · ${num(l.on_hand, 0)} ${countUnit(num(l.on_hand, 0), l.unit ?? '')} on hand`}</Typography>} data-testid={`turn-pitch-link-lot-${l.id}`} />
           ))}
         </RadioGroup>
         {brinks.length === 0 && lots.length === 0 && (
