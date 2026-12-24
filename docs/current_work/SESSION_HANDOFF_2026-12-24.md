@@ -67,11 +67,10 @@ Branch `d72-turn-screen`, local only, **nothing pushed**. Head `cbc80cbe` (plus 
    - Five open questions with recommendations are in the notes; ask Matt before the spec.
    - Split decided: **brite additions → D73** (after the release). **Next new ID: D74.**
    - Matt chose: the lead writes the D69 spec **after D72 merges**; then move the notes into `planning/` and commit.
-   - The `d69-scope` agent (tab "D69 scoping", pane `w1:pA5`) is done and idle; it serves the mock on port 8799.
-     When Matt's ready: close the tab and delete its screenshots in the gitignored `.playwright-mcp/`.
+   - The `d69-scope` agent's tab is closed (its mock server on 8799 with it). The gitignored `.playwright-mcp/` also
+     holds older runs' files, so it wasn't cleared.
 
 ## Herdr
 
-Tabs: lead; build (`builder`, idle; clear before Stop 7b); "D72 QA (idle)" (`d72-qa` + qawatch, local, done);
-"D69 scoping" (`d69-scope`, idle); "D72 DEV QA (done, fail)" (`devqa72` in `w1:pAA` + qawatch `w1:pAB`; reuse for
+Tabs: lead; build (`builder`, idle; clear before Stop 7b); "D72 DEV QA (done, fail)" (`devqa72` in `w1:pAA` + qawatch `w1:pAB`; reuse for
 the recheck).
