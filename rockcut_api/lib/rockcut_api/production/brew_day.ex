@@ -384,6 +384,7 @@ defmodule RockcutApi.Production.BrewDay do
 
           BatchHistory.add!(batch.id, ["Turn #{turn.turn_number} started"], actor)
           clear_no_record!(batch, turn, actor)
+          sync_tasks!(batch.id, renumbered)
           Batches.bump_versions!([batch.id])
           {turn, renumbered}
         end
@@ -1622,11 +1623,34 @@ defmodule RockcutApi.Production.BrewDay do
           actor
         )
 
+        sync_tasks!(batch.id, renumbered)
         Batches.bump_versions!([batch.id])
         {turn, renumbered}
       end,
       mode: :immediate
     )
+  end
+
+  # D72 Stop 6g gap 39: Start and Undo start give or free a batch number (and
+  # renumber the planned batches' P-numbers) outside `Undo.track/4`, so the
+  # Brewery board's linked tasks are made to match here, in the same
+  # transaction: every unfinished step's, plus the done steps of this batch,
+  # the batches renumbered and their split parts (a done pre-brew step's
+  # title carries the label too).
+  defp sync_tasks!(batch_id, renumbered) do
+    ids = [batch_id | Enum.map(renumbered, & &1.batch_id)]
+
+    touched =
+      Repo.all(
+        from(s in Step,
+          join: b in Batch,
+          on: b.id == s.batch_id,
+          where: b.id in ^ids or b.split_parent_id in ^ids,
+          select: s.id
+        )
+      )
+
+    RockcutApi.Production.TaskLink.sync!(touched)
   end
 
   @doc """

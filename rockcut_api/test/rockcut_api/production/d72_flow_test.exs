@@ -391,6 +391,53 @@ defmodule RockcutApi.Production.D72FlowTest do
     end
   end
 
+  describe "Stop 6g gap 39: the Brewery task list follows Start and Undo start's numbers" do
+    # Every linked task whose stored title isn't what `TaskLink` would make now.
+    defp stale_tasks do
+      import Ecto.Query, only: [from: 2]
+
+      for t <- Repo.all(from(t in RockcutApi.Tasks.Task, where: not is_nil(t.production_step_id))),
+          want = RockcutApi.Production.TaskLink.want(Repo.get!(Step, t.production_step_id)),
+          want == nil or t.title != want.title,
+          do: {t.title, want && want.title}
+    end
+
+    defp brew_day_title(batch) do
+      import Ecto.Query, only: [from: 2]
+
+      Repo.one!(
+        from(t in RockcutApi.Tasks.Task,
+          join: s in Step,
+          on: s.id == t.production_step_id,
+          join: st in assoc(s, :step_type),
+          where: s.batch_id == ^batch.id and st.behavior == "brew",
+          select: t.title
+        )
+      )
+    end
+
+    test "Start numbers the batch and Undo start frees it: every batch's task at once", ctx do
+      a = plan(ctx, Tasks.today())
+      b = plan(ctx, Date.add(Tasks.today(), 1))
+      RockcutApi.Production.TaskLink.sync!()
+      assert brew_day_title(a) =~ "[TEST] Flow brand P1 · "
+      assert brew_day_title(b) =~ "[TEST] Flow brand P2 · "
+
+      call(ctx.user, :post, base(a) <> "/start", %{}) |> json_response(200)
+      n = Repo.get!(Batch, a.id).batch_number
+      assert brew_day_title(a) =~ "[TEST] Flow brand ##{n} · "
+      # B is renumbered P2 → P1 by A's start.
+      assert brew_day_title(b) =~ "[TEST] Flow brand P1 · "
+      assert stale_tasks() == []
+
+      undo(ctx.user, a, 1) |> json_response(200)
+      assert Repo.get!(Batch, a.id).batch_number == nil
+      assert brew_day_title(a) =~ "[TEST] Flow brand P1 · "
+      assert brew_day_title(b) =~ "[TEST] Flow brand P2 · "
+      assert stale_tasks() == []
+    end
+  end
+
   defp batch_history(ctx, batch) do
     call(ctx.user, :get, "/api/production/batches/#{batch.id}/history")
     |> json_response(200)
