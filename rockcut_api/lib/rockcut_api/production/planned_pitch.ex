@@ -256,7 +256,8 @@ defmodule RockcutApi.Production.PlannedPitch do
         key: "lot:#{l.id}",
         kind: "lot",
         id: l.id,
-        label: "#{name} · #{plain(l.on_hand)} #{l.unit} left",
+        label:
+          "#{name} · #{plain(l.on_hand)} #{RockcutApi.Ingredients.Catalog.count_unit(plain(l.on_hand), l.unit)} left",
         strains: [strain],
         product_ids: [l.product_id]
       }

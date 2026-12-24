@@ -128,7 +128,39 @@ defmodule RockcutApi.Production.BatchCopy do
     version_lines =
       if vid && not Map.has_key?(entry.copies, vid), do: version_lines(vid), else: []
 
-    turn_lines(entry, vid, n, version_lines, opts)
+    case turn_lines(entry, vid, n, version_lines, opts) do
+      # D72 Stop 7b gap 4: a turn with no copy yet (not started, no saved
+      # Change) reads its salts from the version too, as its lines.
+      %{source: :version} = read -> %{read | salts: version_salts(vid)}
+      read -> read
+    end
+  end
+
+  @doc "A version's salts in the shape of a copy set's (`lines_for_turn/3`, no copy yet)."
+  def version_salts(vid) do
+    RockcutApi.ReadMemo.fetch({:version_salts, vid}, fn ->
+      Repo.all(
+        from(s in Salt,
+          join: i in assoc(s, :ingredient),
+          where: s.version_id == ^vid,
+          order_by: s.id,
+          select: {s, i.name}
+        )
+      )
+      |> Enum.map(fn {s, iname} ->
+        %{
+          id: s.id,
+          version_id: s.version_id,
+          ingredient_id: s.ingredient_id,
+          ingredient_name: iname,
+          mash_oz: s.mash_oz,
+          lauter_oz: s.lauter_oz,
+          kettle_oz: s.kettle_oz,
+          brew_turn_number: nil,
+          kettle_timing: nil
+        }
+      end)
+    end)
   end
 
   @doc """

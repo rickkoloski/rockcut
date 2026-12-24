@@ -233,10 +233,15 @@ defmodule RockcutApi.Production.TurnPitches do
 
             true ->
               case Ledger.pitch_for_planned(need, planned_source(batch, day, list)) do
-                {:weight, lb, _} when not is_nil(lb) -> "#{one_place(lb)} lb more needed"
-                {:units, n, info} when not is_nil(n) -> "#{n} #{info.unit || "each"} more needed"
+                {:weight, lb, _} when not is_nil(lb) ->
+                  "#{one_place(lb)} lb more needed"
+
+                {:units, n, info} when not is_nil(n) ->
+                  "#{n} #{Catalog.count_unit(n, info.unit || "each")} more needed"
+
                 # D72 Stop 6a gap 8: "9,095 billion", grouped like the rest.
-                _ -> "#{PlannedPitch.thousands(need.left)} billion cells more needed"
+                _ ->
+                  "#{PlannedPitch.thousands(need.left)} billion cells more needed"
               end
           end
 
@@ -249,9 +254,14 @@ defmodule RockcutApi.Production.TurnPitches do
 
     amount =
       cond do
-        p.lb -> "#{fmt(p.lb)} lb"
-        p.quantity -> String.trim("#{fmt(p.quantity)} #{j.unit || ""}")
-        true -> "yeast"
+        p.lb ->
+          "#{fmt(p.lb)} lb"
+
+        p.quantity ->
+          String.trim("#{fmt(p.quantity)} #{Catalog.count_unit(p.quantity, j.unit || "")}")
+
+        true ->
+          "yeast"
       end
 
     from = j.brink || j.lot_number
@@ -809,18 +819,18 @@ defmodule RockcutApi.Production.TurnPitches do
             invalid!("Pick a brink or a lot.")
         end
 
-      # D72 Stop 4 (decision 36): the pitcher stays; someone else's link is named.
+      # D72 Stop 4 (decision 36): the pitcher stays; someone else's link is
+      # named in the Turn log. D72 Stop 7b gap 7: who linked it, when and on
+      # which device are recorded either way (the pitcher's own link too).
       other? = linked.pitched_by_id != actor.id
 
-      if other? do
-        linked
-        |> Ecto.Changeset.change(
-          linked_by_id: actor.id,
-          linked_by_device_id: actor.on_device_id,
-          linked_at: DateTime.utc_now(:second)
-        )
-        |> Repo.update!()
-      end
+      linked
+      |> Ecto.Changeset.change(
+        linked_by_id: actor.id,
+        linked_by_device_id: actor.on_device_id,
+        linked_at: DateTime.utc_now(:second)
+      )
+      |> Repo.update!()
 
       linked = load(linked.id)
 

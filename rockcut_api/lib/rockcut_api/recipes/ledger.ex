@@ -284,7 +284,10 @@ defmodule RockcutApi.Recipes.Ledger do
   def pitch_text({:weight, nil, _}), do: "0 lb"
   def pitch_text({:weight, lb, _}), do: :erlang.float_to_binary(lb * 1.0, decimals: 1) <> " lb"
   def pitch_text({:units, nil, _}), do: "Pitch size needed"
-  def pitch_text({:units, n, info}), do: "#{n} #{info.unit || "each"}"
+
+  def pitch_text({:units, n, info}),
+    do: "#{n} #{RockcutApi.Ingredients.Catalog.count_unit(n, info.unit || "each")}"
+
   def pitch_text(:count_needed), do: "Count needed"
   def pitch_text(:selection_needed), do: "Selection needed"
 

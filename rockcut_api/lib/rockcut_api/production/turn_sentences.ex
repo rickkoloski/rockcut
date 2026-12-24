@@ -561,7 +561,8 @@ defmodule RockcutApi.Production.TurnSentences do
 
     amount =
       if p["quantity"] != nil and p["lb"] == nil,
-        do: "#{num(p["quantity"], 0)} #{p["unit"] || "each"}",
+        do:
+          "#{num(p["quantity"], 0)} #{RockcutApi.Ingredients.Catalog.count_unit(num(p["quantity"], 0), p["unit"] || "each")}",
         else: "#{num(p["lb"])} lb"
 
     from =

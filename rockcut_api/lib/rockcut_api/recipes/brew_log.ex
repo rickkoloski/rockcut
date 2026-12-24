@@ -248,6 +248,8 @@ defmodule RockcutApi.Recipes.BrewLog do
         line_id: l.id,
         lot: hop_lot(input),
         hop: hop_name(l.ingredient && l.ingredient.name, l.form),
+        # D72 Stop 7b gap 6: the form at the end of `hop`, so the sheet shortens the name, never the form.
+        hop_form: l.form && short_form(l.form),
         lb: lb(out.lb, l.amount),
         when: hop_when(l),
         calc_ibu: out.ibu && fixed(out.ibu[key], 1)

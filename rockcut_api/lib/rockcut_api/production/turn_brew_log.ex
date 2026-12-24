@@ -159,6 +159,7 @@ defmodule RockcutApi.Production.TurnBrewLog do
               line_id: l.id,
               lot: nil,
               hop: hop_name(l),
+              hop_form: Map.get(l, :form) && BrewLog.short_form(l.form),
               lb: lb.(l),
               when: use_word(l)
             }
@@ -418,9 +419,14 @@ defmodule RockcutApi.Production.TurnBrewLog do
 
     amount =
       cond do
-        j.lb -> "#{plain(Decimal.to_float(j.lb), 1)} lb"
-        j.quantity -> "#{j.quantity} #{j.unit || "each"}"
-        true -> nil
+        j.lb ->
+          "#{plain(Decimal.to_float(j.lb), 1)} lb"
+
+        j.quantity ->
+          "#{j.quantity} #{RockcutApi.Ingredients.Catalog.count_unit(j.quantity, j.unit || "each")}"
+
+        true ->
+          nil
       end
 
     from =

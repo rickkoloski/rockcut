@@ -760,14 +760,15 @@ defmodule RockcutApi.Production.D72CarryInsTest do
       assert "#{ctx.p["brewer2"].name} linked the source: [TEST] YB-K (20 lb)" in log
     end
 
-    test "the same person links: nothing extra", ctx do
+    # D72 Stop 7b gap 7 (Matt): who linked it is recorded either way; the Turn log line stays plain.
+    test "the same person links: recorded, the Turn log line unchanged", ctx do
       p = none_pitch!(ctx, ctx.p["brewer1"])
 
       {:ok, %{pitch: linked}} =
         TurnPitches.link(p.id, %{source: "brink", brink_id: ctx.brink.id}, ctx.p["brewer1"])
 
       json = TurnPitches.pitch_json(linked)
-      assert json.linked_by == nil and json.linked_at == nil
+      assert json.linked_by.id == ctx.p["brewer1"].id and json.linked_at
       linked_texts = Enum.filter(history_texts(ctx), &(&1 =~ "inked"))
       assert [only] = linked_texts
       assert String.starts_with?(only, "Linked a source: ")

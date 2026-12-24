@@ -283,6 +283,23 @@ defmodule RockcutApi.Ingredients.Catalog do
   def count_words, do: %{"tablets" => "tablet", "bricks" => "brick", "pitchables" => "pitchable"}
 
   @doc """
+  D72 Stop 7b gap 9: a count word after its number, singular for exactly 1
+  ("1 pitchable", "2 pitchables", "1 brick"); any other unit as it is.
+  `qty` is the number as it prints.
+  """
+  def count_unit(qty, unit) do
+    one? =
+      case qty do
+        %Decimal{} = d -> Decimal.eq?(d, 1)
+        n when is_number(n) -> n == 1
+        s when is_binary(s) -> String.trim(String.replace(s, ",", "")) in ["1", "1.0", "1.00"]
+        _ -> false
+      end
+
+    if one?, do: Map.get(count_words(), unit, unit), else: unit
+  end
+
+  @doc """
   Everything the screens need about a category (with its parent loaded):
   its key, the forms, units (per form, for sugars) and packs its products
   take, and whether it takes a manufacturer, children and fields.
