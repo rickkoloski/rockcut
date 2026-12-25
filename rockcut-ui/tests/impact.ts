@@ -594,6 +594,25 @@ export const ENTRIES: Entry[] = [
     source: 'D69',
   },
   {
+    id: 'fermentation-batch-page',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/{BatchDetail,BatchPageSections,BatchFermentationSection,BatchFormDialog}.tsx`,
+        `${UI}/pages/batches/batchFerm.ts`,
+        `${UI}/lib/batchPage.ts`,
+        `${UI}/pages/batches/fermentation/{FermLog,FermentationScreen,OgLedgerTable}.tsx`,
+        `${API}/fermentation/{batch_section,screen,og,og_input,fg}.ex`,
+        `${API}/production/{batch_page,batch_log,turn_sentences}.ex`,
+        `${API}/brewing/batch.ex`,
+        `${CTL}/batch_page_controller.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/{d69-batch-page,d66-batch-page,d66-batch-form,d66-batch-dialog,d69-ferm-screen,d69-og}.spec.ts`] },
+    why: "D69 Stop 6: the batch page's Summary (the OG ledger, Phase, eOG, FG / ABV, Attenuation, Next) and Fermentation section come from the Fermentation screen's reads; Edit Batch lost the seven typed fields (the Batch changeset refuses them); + Add note on the Log stage is the batch page's Add note; the Log stage and the batch page's Log say the same sentences (L19)",
+    source: 'D69',
+  },
+  {
     id: 'fermentation-og',
     kind: 'coupling',
     when: {
