@@ -1,9 +1,9 @@
-# D72: Brew turn screen redesign — Complete (ready for the gate)
+# D72: Brew turn screen redesign — Complete
 
 **Fallback point:** tag `pre-d72-2026-12-22` → `b2c3edca` (before any D72 code).
 **Spec:** `d72_turn_screen_spec.md`
 **Branch:** `d72-turn-screen` (from `develop`)
-**Completed:** Stops 0–5 done 2026-12-22 (`b2c3edca`…the Stop 5 record); ready for the Stop 6 gate (the lead)
+**Completed:** 2026-12-24. Stops 0–5 built 2026-12-22; gate and fix Stops 6a–7b through 2026-12-24; DEV Playwright and the DEV QA recheck passed on `5c787033`; merged to `develop` (Matt: close out, 2026-12-24)
 
 ---
 
