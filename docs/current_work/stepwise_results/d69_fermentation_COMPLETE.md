@@ -61,6 +61,10 @@ non-deterministic test.
 | 2026-12-25 08:13 | local | the same | default | the same | 30 | 0 | 0 | 0 | 1.8 | 0 | — | Run 10: twice green on the final code. |
 | 2026-12-25 08:15 | ExUnit | the same | — | `mix test` (all) | 3,974 | 4 | 0 | 0 (1 excluded) | 4.7 | 0 | — | 3,978 = 3,965 + 13 (`d69_readings_test`). The 4: `authz_boundary_test` (three `kind ==` data filters in `added.ex` / `links.ex`, marked `# authz-boundary: data invariant`) and 3 `need_input_test` query-count caps (+1: the added lines are one more fixed query, not one per batch; caps 21 / 22 / 23). |
 | 2026-12-25 08:2x | ExUnit | `69136401` | — | `need_input_test`, `authz_boundary_test`, `fermentation/` | 43 | 0 | 0 | 0 | 0.1 | 1 | — | The 4 green. Full count 3,978 / 3,978. `mix compile --warnings-as-errors` clean; vitest 905 / 905 (93 files; 887 + 18); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged); `pnpm e2e --changed --dry-run` self-check clean. |
+| 2026-12-25 08:3x | local | work tree = `2cd69323` + decisions 3_2 | default | `production` (`--no-deps`): `d69-readings`, `d69-ferm-screen` | 14 | 1 | 0 | 0 | 0.8 | 0 | — | Lead decisions 3_2 run 1. The 1: the new phone label check; two staggered rows 0.3 px apart at 360 (the SVG scales up a little); rows now 11 apart. |
+| 2026-12-25 08:4x | local | the final work tree | default | the same | 15 | 0 | 0 | 0 | 0.8 | 0 | — | Run 2. Screenshots checked (tablet table fits; phone labels staggered) and saved to the lead's `d69s3-shots/`. |
+| 2026-12-25 08:4x | local | the same | default | the same | 15 | 0 | 0 | 0 | 0.8 | 0 | — | Run 3: twice green on the final code. |
+| 2026-12-25 08:5x | ExUnit | the same | — | `mix test` (all) | 3,978 | 0 | 0 | 0 (1 excluded) | 4.7 | 0 | — | One full run (no API change in 3_2). vitest 908 / 908 (93 files; 905 + 3 label tests); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged). |
 
 ---
 
@@ -224,7 +228,7 @@ lines checks off from its row).
 
 ## Stop 3: readings, FG and + Add addition
 
-Brief `prompts/d69_builder_brief_stop3.md`, lead decisions `prompts/d69_lead_decisions_3_1.md`. Two migrations
+Brief `prompts/d69_builder_brief_stop3.md`, lead decisions `prompts/d69_lead_decisions_3_1.md` and `…_3_2.md`. Two migrations
 (`20261225100005_d69_fermentation_readings`, `…100006_d69_fermentation_added_lines`), run on the dev DB by the lead.
 
 0. **The Log's Gantt check-offs** (lead decision 2_1 #2): `Fermentation.Screen.log/3` merges the batch's own done
@@ -254,7 +258,11 @@ Brief `prompts/d69_builder_brief_stop3.md`, lead decisions `prompts/d69_lead_dec
    is a dual axis). The gravity panel has the ABV on its left grid (each gridline's ABV on the eOG), the expected
    FG dashed and the latest value labelled; the Gantt's steps are marked through the crash, with labels only
    where they fit; today is shaded, knockouts are hollow dots, and hover / tap shows a day. Gravity is in the
-   viewer's unit only. Widths 640 / 740 / 330. The series colors are the dataviz default slots 1 and 2.
+   viewer's unit only. Widths 640 / 740 / 330. The series colors are the dataviz default slots 1 and 2. Step labels (lead decisions
+   3_2 #2, `placeStepLabels`): right of the mark (left near the right edge), in the first of two rows where no
+   placed label collides, else skipped; the dashed marks always; the same rule at every width. The tablet's table
+   (3_2 #1) fits the stage: By as the first name · the device's first word (the full one on hover), the knockout
+   note on one line without its chip, "Att.", tighter cells.
 4. **Set FG…** (`SetFgDialog`, panel 1): the last three readings, "The last two readings differ by …", the latest
    (or an FG check's) filled in, "Typed by you." once changed, a note, the ABV it saves. The FG box: "FG not set ·
    expected 2.4 °P" or "FG 2.5 °P · 6.9 % ABV · Ana 12/21", Change… and History (the fg events, newest first).
@@ -322,9 +330,11 @@ replaces `Og.ledger/2` and `Og.eog_at/2`; the screen's `eog` and each reading's 
   (decision 43).
 - Stop 3: FermChart is two stacked panels (gravity, temperature) on one day axis, not the mock's one panel with
   temperature on a right-hand axis (a dual axis). ABV stays on the gravity panel's left grid, as in the mock.
-- Stop 3: the Log shows Gantt step check-offs but not un-checks (nothing records an un-check). For the lead.
+- Stop 3: the Log shows Gantt step check-offs but not un-checks (nothing records an un-check). **Kept** (lead
+  decisions 3_2 #3).
 - Stop 3: a Gravity check un-checked on the Gantt leaves its reading on the batch (it's a reading like any other;
-  remove it from the table).
+  remove it from the table). **Kept** (lead decisions 3_2 #4): the reading keeps its step tag; checking the step
+  off again asks for a reading as usual.
 
 ---
 
@@ -337,6 +347,10 @@ replaces `Og.ledger/2` and `Og.eog_at/2`; the screen's `eog` and each reading's 
 - [x] Stop 2: Playwright for the links on screen and the Gantt's lines prompt (`d69-ferm-screen`). The move
   snackbar's "FDH's 3 hops move to day 9" stays vitest only.
 - [ ] Stop 7: Playwright for a linked task's ⋮ Open Fermentation (with the board cards).
+- [ ] Un-checks of fermentation steps aren't in the Log (no event row records them; lead decisions 3_2 #3). If
+  wanted later, `Steps.uncomplete` would need to write one.
+- [ ] Stop 8: the three Stop 3 browser GAPs (an SG viewer; Set FG's "differ" with Change… history; FG check Fail
+  → retest and Pass → Set FG filled in), in `tests/COVERAGE.md` (lead decisions 3_2 #5).
 
 ---
 
