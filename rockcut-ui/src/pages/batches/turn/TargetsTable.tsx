@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Box, ButtonBase, Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Box, ButtonBase, Paper, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import { platoText, sgText } from '../../../lib/gravity'
 import type { TurnTargets } from '../../../lib/brewDay'
@@ -232,6 +232,8 @@ export function TargetsFrame({ open, onToggle, bare = false, touch = false, line
 export interface TargetCell {
   text: string
   note?: string | null
+  /** D69 Stop 5: a hover / tap note on the value (the OG cell's ledger). */
+  tip?: ReactNode
 }
 
 /**
@@ -244,9 +246,28 @@ export function TargetsGrid({ cols, rows, form, testId }: { cols: { key: string;
   const last = rows[rows.length - 1]?.key
   const cell = (c: TargetCell | undefined, strong: boolean) => (
     <>
-      <Typography component="span" variant="body2" sx={{ fontWeight: strong ? 700 : 600, fontVariantNumeric: 'tabular-nums', fontSize: form === 'wide' ? undefined : 12 }} color={!c || c.text === dash ? 'text.secondary' : undefined}>
-        {c?.text ?? dash}
-      </Typography>
+      {c?.tip ? (
+        <Tooltip
+          title={c.tip}
+          enterTouchDelay={0}
+          leaveTouchDelay={8000}
+          slotProps={{ tooltip: { sx: { bgcolor: 'background.paper', color: 'text.primary', boxShadow: 4, maxWidth: 'none', p: 1.5, border: 1, borderColor: 'divider' } } }}
+        >
+          <Typography
+            component="span"
+            variant="body2"
+            tabIndex={0}
+            data-testid={`${testId}-tip`}
+            sx={{ fontWeight: strong ? 700 : 600, fontVariantNumeric: 'tabular-nums', fontSize: form === 'wide' ? undefined : 12, textDecoration: 'underline dotted', textUnderlineOffset: 3, cursor: 'help' }}
+          >
+            {c.text}
+          </Typography>
+        </Tooltip>
+      ) : (
+        <Typography component="span" variant="body2" sx={{ fontWeight: strong ? 700 : 600, fontVariantNumeric: 'tabular-nums', fontSize: form === 'wide' ? undefined : 12 }} color={!c || c.text === dash ? 'text.secondary' : undefined}>
+          {c?.text ?? dash}
+        </Typography>
+      )}
       {c?.note && (
         <Typography component="div" variant="caption" color="text.secondary" sx={{ fontSize: form === 'wide' ? undefined : 10, lineHeight: 1.3 }}>
           {c.note}

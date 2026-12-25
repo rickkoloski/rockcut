@@ -8,6 +8,8 @@ import {
   fgBoxText,
   gravityNumber,
   gravityShown,
+  knockoutDay,
+  knockoutWhen,
   labelWidth,
   liveLine,
   niceRange,
@@ -273,5 +275,19 @@ describe('the chart step labels (lead decisions 3_2 #2)', () => {
       [0, 0, 'start'],
       [1, 0, 'start'],
     ])
+  })
+})
+
+describe('knockouts by their time (D69 Stop 5, Dialogs panel 9)', () => {
+  it('#61: turn 3 knocked out the next day sits between the readings; Day 1, "12/16 10:40"', () => {
+    const k = (turn: number, date: string, time: string) => ({ turn, brew_date: date, date, time, og: 15, og_measured: true, volume: 15 })
+    const rows = tableRows(
+      [reading({ id: 1, date: '2026-12-16', time: '08:00' }), reading({ id: 2, date: '2026-12-16', time: '16:00' })],
+      [k(1, '2026-12-15', '09:05'), k(2, '2026-12-15', '11:52'), k(3, '2026-12-16', '10:40')],
+    )
+    expect(rows.map((r) => (r.kind === 'reading' ? `r${r.reading.id}` : `k${r.knockout.turn}`))).toEqual(['r2', 'k3', 'r1', 'k2', 'k1'])
+    const t3 = k(3, '2026-12-16', '10:40')
+    expect([knockoutDay(t3, '2026-12-15'), knockoutWhen(t3)]).toEqual([1, '12/16 10:40'])
+    expect(knockoutWhen({ ...t3, date: null, time: null })).toBe('12/16')
   })
 })

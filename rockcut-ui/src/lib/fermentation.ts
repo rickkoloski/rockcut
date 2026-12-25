@@ -138,6 +138,59 @@ export interface FermTargetRow {
   volume: number | null
 }
 
+/** D69 Stop 5 (§4.2, §7): This batch's row: OG, eOG and volume from the `Og` ledger; FG and ABV from Set FG or the latest reading. */
+export interface FermBatchTargets extends FermTargetRow {
+  og_measured: boolean
+  /** The turns blended into the OG. */
+  og_turns?: number[]
+  /** The checked fermentable additions in the eOG. */
+  eog_additions?: FermOgAddition[]
+  /** FG and ABV are the latest reading's (FG not set). */
+  fg_latest?: boolean
+}
+
+export interface FermOgAddition {
+  name: string
+  day: number | null
+  amount: string | number | null
+  unit: string | null
+}
+
+/** One row of the OG ledger: a turn's knockout or a checked addition (°P, bbl, lb). */
+export interface FermOgRow {
+  kind: 'turn' | 'addition'
+  at: string | null
+  date: string | null
+  time: string | null
+  extract: number | null
+  turn?: number
+  plato?: number | null
+  typed_unit?: 'plato' | 'sg' | null
+  volume?: number | null
+  gravity_measured?: boolean
+  volume_measured?: boolean
+  check_id?: number
+  name?: string
+  day?: number | null
+  amount?: string | number | null
+  unit?: string | null
+  lb?: number | null
+}
+
+/** D69 Stop 5 (§7): the OG / eOG ledger; the Targets' OG note and (Stop 6) the batch page's Summary → OG. */
+export interface FermOgLedger {
+  og: number | null
+  eog: number | null
+  volume: number | null
+  turns: number[]
+  measured: boolean
+  additions: FermOgAddition[]
+  rows: FermOgRow[]
+  blend: { plato: number; volume: number; extract: number; turns: number } | null
+  eog_row: { plato: number; extract: number; added_extract: number; added_lb: number } | null
+  timeline: { at: string; og: number | null; eog: number | null; volume: number | null; cause: { kind: 'turn'; turn: number } | { kind: 'addition'; name: string; day: number | null; check_id: number } }[]
+}
+
 export interface FermLogEntry {
   source: 'note' | 'batch' | 'step'
   id: number
@@ -232,8 +285,11 @@ export interface FermScreen {
   steps?: FermStep[]
   lines?: FermLine[]
   lots?: Record<string, ItemLot[]>
-  targets?: { brand: FermTargetRow; recipe: FermTargetRow | null; batch: FermTargetRow & { og_measured: boolean } }
-  knockouts?: { turn: number; brew_date: string | null; og: number | null; og_measured: boolean; volume: number | null; volume_measured: boolean }[]
+  targets?: { brand: FermTargetRow; recipe: FermTargetRow | null; batch: FermBatchTargets }
+  /** D69 Stop 5 (§7): the OG / eOG ledger (`Fermentation.Og.json/1`). */
+  og_ledger?: FermOgLedger
+  /** Each turn's knockout; `date` and `time` (Stop 5) the ledger's knockout time. */
+  knockouts?: { turn: number; brew_date: string | null; date?: string | null; time?: string | null; og: number | null; og_measured: boolean; volume: number | null; volume_measured: boolean }[]
   pitches?: FermPitch[]
   /** D69 Stop 4 (§8). */
   yeast?: FermYeast

@@ -594,6 +594,23 @@ export const ENTRIES: Entry[] = [
     source: 'D69',
   },
   {
+    id: 'fermentation-og',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/fermentation/{og,og_input}.ex`,
+        `${API}/recipes/{calc,calc_input,ledger}.ex`,
+        `${API}/production/{batch_page,turn_calc,brew_turn_reading}.ex`,
+        `${UI}/pages/batches/fermentation/fermTargets.ts`,
+        `${UI}/pages/batches/fermentation/{OgLedgerTable,FermHeader}.tsx`,
+        `${UI}/pages/batches/turn/TargetsTable.tsx`,
+      ],
+    },
+    run: { specs: [`${T}/production/{d69-og,d69-readings}.spec.ts`, `${T}/recipes/{editor,carry-ins}.spec.ts`] },
+    why: "D69 Stop 5: the OG / eOG ledger (each turn's knockout and the checked sugars and fruit, Calc's extract) sets every reading's ABV and attenuation, Set FG's ABV and Targets This batch; Calc's math is the recipe editor's too",
+    source: 'D69',
+  },
+  {
     id: 'fermentation-yeast',
     kind: 'coupling',
     when: {

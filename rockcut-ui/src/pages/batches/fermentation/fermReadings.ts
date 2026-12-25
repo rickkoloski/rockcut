@@ -138,9 +138,24 @@ export function stepMark(r: Pick<FermReading, 'step'>): string | null {
 export interface Knockout {
   turn: number
   brew_date: string | null
+  /** D69 Stop 5: the knockout's Colorado date and time (the OG ledger's); nil before it. */
+  date?: string | null
+  time?: string | null
   og: number | null
   og_measured: boolean
   volume: number | null
+}
+
+/** A knockout's date: the ledger's, else its brew date. */
+export const knockoutDate = (k: Knockout) => k.date ?? k.brew_date
+
+/** "12/16 10:40" (or "12/15" with no time). */
+export const knockoutWhen = (k: Knockout) => `${md(knockoutDate(k))}${k.time ? ` ${k.time}` : ''}`
+
+/** The knockout's day from the first brew day (0 on brew day, 1 for a turn brewed the next day); nil unknown. */
+export const knockoutDay = (k: Knockout, brewedOn: string | null) => {
+  const d = knockoutDate(k)
+  return brewedOn && d ? dayDiff(brewedOn, d) : null
 }
 
 export type TableRow = { kind: 'reading'; reading: FermReading; sort: string } | { kind: 'knockout'; knockout: Knockout; sort: string }
@@ -149,7 +164,8 @@ export type TableRow = { kind: 'reading'; reading: FermReading; sort: string } |
 export function tableRows(readings: FermReading[], knockouts: Knockout[]): TableRow[] {
   const rows: TableRow[] = [
     ...readings.map((r) => ({ kind: 'reading' as const, reading: r, sort: `${r.date}T${r.time}:${String(r.id).padStart(9, '0')}` })),
-    ...knockouts.filter((k) => k.og != null).map((k) => ({ kind: 'knockout' as const, knockout: k, sort: `${k.brew_date ?? '0000-00-00'}T00:00:${String(k.turn).padStart(9, '0')}` })),
+    // D69 Stop 5: a knockout sorts by its time among the readings (a turn added later sits after the readings before it).
+    ...knockouts.filter((k) => k.og != null).map((k) => ({ kind: 'knockout' as const, knockout: k, sort: `${knockoutDate(k) ?? '0000-00-00'}T${k.time ?? '00:00'}:${String(k.turn).padStart(9, '0')}` })),
   ]
   return rows.sort((a, b) => (a.sort < b.sort ? 1 : a.sort > b.sort ? -1 : 0))
 }
@@ -203,7 +219,7 @@ export function chartData(args: {
   const points: ChartPoint[] = [
     ...knockouts
       .filter((k) => k.og != null)
-      .map((k) => ({ x: dayOf(k.brew_date), gravity: inUnit(k.og!, unit), temp: null, abv: null, label: `Turn ${k.turn} knockout`, knockout: true })),
+      .map((k) => ({ x: dayOf(knockoutDate(k), k.time ?? '00:00'), gravity: inUnit(k.og!, unit), temp: null, abv: null, label: `Turn ${k.turn} knockout`, knockout: true })),
     ...readings.map((r) => ({
       x: dayOf(r.date, r.time),
       gravity: r.gravity_plato != null ? Number(gravityNumber(readingGravity(r), unit)) : null,

@@ -7,7 +7,7 @@ import type { FermReading, FermScreen } from '../../../lib/fermentation'
 import { firstName } from '../../../lib/tasks'
 import FermChart from './FermChart'
 import FermLog from './FermLog'
-import { chartData, fgBoxText, gravityShown, md, platoShown, readingGravity, stepMark, tableRows, type Knockout } from './fermReadings'
+import { chartData, fgBoxText, gravityShown, knockoutDay, knockoutWhen, md, platoShown, readingGravity, stepMark, tableRows, type Knockout } from './fermReadings'
 
 // D69 Stop 3 (spec §6.2–6.3; decisions 11–15, 19, L20): the Readings
 // stage's body: the chart and the FG box side by side (stacked on the phone
@@ -28,7 +28,7 @@ const CHART_W: Record<Layout, number> = { phone: 330, tablet: 740, desktop: 640 
 export default function ReadingsStage({ screen, unit, layout, handlers }: { screen: FermScreen; unit: GravityUnit; layout: Layout; handlers: ReadingsHandlers }) {
   const phone = layout === 'phone'
   const readings = screen.readings ?? []
-  const knockouts: Knockout[] = (screen.knockouts ?? []).map((k) => ({ turn: k.turn, brew_date: k.brew_date, og: k.og, og_measured: k.og_measured, volume: k.volume }))
+  const knockouts: Knockout[] = (screen.knockouts ?? []).map((k) => ({ turn: k.turn, brew_date: k.brew_date, date: k.date, time: k.time, og: k.og, og_measured: k.og_measured, volume: k.volume }))
   const [menu, setMenu] = useState<{ el: HTMLElement; r: FermReading } | null>(null)
   const [history, setHistory] = useState(false)
   const data = chartData({ readings, knockouts, steps: screen.steps ?? [], brewedOn: screen.batch.brewed_on, today: screen.today, expectedFg: screen.expected_fg, eog: screen.eog, unit })
@@ -111,10 +111,10 @@ export default function ReadingsStage({ screen, unit, layout, handlers }: { scre
         ) : (
           <Paper key={`k${row.knockout.turn}`} variant="outlined" sx={{ p: 1 }} data-testid={`ferm-knockout-${row.knockout.turn}`}>
             <Typography variant="body2" sx={{ fontWeight: 700 }}>
-              Brew · {platoShown(row.knockout.og, unit)}
+              Day {dayText(knockoutDay(row.knockout, screen.batch.brewed_on) ?? 0)} · {platoShown(row.knockout.og, unit)}
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              Turn {row.knockout.turn} knockout{row.knockout.og_measured ? '' : ' (expected)'} · from the turns
+              Turn {row.knockout.turn} knockout{row.knockout.og_measured ? '' : ' (expected)'} · {knockoutWhen(row.knockout)} · from the turns
             </Typography>
           </Paper>
         ),
@@ -164,8 +164,8 @@ export default function ReadingsStage({ screen, unit, layout, handlers }: { scre
               </TableRow>
             ) : (
               <TableRow key={`k${row.knockout.turn}`} data-testid={`ferm-knockout-${row.knockout.turn}`}>
-                <TableCell sx={{ fontWeight: 700 }}>Brew</TableCell>
-                <TableCell>{md(row.knockout.brew_date)}</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>{dayText(knockoutDay(row.knockout, screen.batch.brewed_on) ?? 0)}</TableCell>
+                <TableCell>{knockoutWhen(row.knockout)}</TableCell>
                 <TableCell align="right" sx={{ fontWeight: 700 }}>
                   {platoShown(row.knockout.og, unit)}
                 </TableCell>

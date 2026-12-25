@@ -10,6 +10,7 @@ import { TimerBox } from '../turn/TurnHeader'
 import { TargetsFrame, TargetsGrid } from '../turn/TargetsTable'
 import { dateText, nextBox, todayBox } from './fermStages'
 import { FERM_TARGET_COLS, fermTargetRows, fermTargetsLine } from './fermTargets'
+import OgLedgerTable from './OgLedgerTable'
 
 // D69 Stop 2 (spec §4.1–4.2): the Fermentation screen's fixed header, in
 // the turn screen's three layouts (D72): desktop one row; the tablet's two
@@ -121,7 +122,14 @@ export default function FermHeader({ screen, layout, unit, targetsOpen, onTarget
     </Box>
   )
 
-  const grid = <TargetsGrid cols={FERM_TARGET_COLS} rows={fermTargetRows(screen, unit)} form={phone ? 'sideways' : 'wide'} testId="ferm-targets" />
+  // D69 Stop 5 (§7): the OG ledger as the This batch OG cell's hover / tap note.
+  const rows = fermTargetRows(screen, unit)
+  const ledger = screen.og_ledger
+  const batchRow = rows.find((r) => r.key === 'batch')
+  if (ledger && ledger.rows.length > 0 && batchRow) {
+    batchRow.cells.og = { ...batchRow.cells.og, tip: <OgLedgerTable ledger={ledger} unit={unit} tank={batch.tank?.name ?? null} /> }
+  }
+  const grid = <TargetsGrid cols={FERM_TARGET_COLS} rows={rows} form={phone ? 'sideways' : 'wide'} testId="ferm-targets" />
   const line = fermTargetsLine(screen, unit)
 
   if (phone) {
