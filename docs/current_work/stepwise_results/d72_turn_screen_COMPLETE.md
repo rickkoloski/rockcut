@@ -1052,3 +1052,24 @@ four kinds of figure, and only the first is the Calc:
 - `1cfbcb2b` test: D72 Stop 7b d72-stop7b spec (gaps 4, 5, 6, 8, 10, 11) and its impact.ts coupling
   (`turn-hold-salts-and-brew-log-fit`; `useTurnHold.ts` and `d72-stop7b` joined the turn screen's coupling)
 - this doc's commit: this section, the spec's decision 26 condition and §15 line, COVERAGE rows and Runs.
+
+## DEV QA recheck 1 (2026-12-24 15:52–17:10)
+
+On DEV `5c787033` (API health sha and UI bundle checked; UI v132), after the DEV Playwright gate above. Brief
+`prompts/d72_dev_qa_brief2.md`, report `stepwise_results/d72_dev_qa_recheck1_report.md`. **Pass with gaps:** pass 1's
+gaps 4–12 all fixed; one new minor gap (13). Regression sweep clean (the calc rule's four kinds on one turn, Undo start
+after check-off, 7092, phone Back). Cleanup by id; the diff against the fresh baseline shows no seeded or shared row
+changed (brewer1's °P / SG is now stored explicitly, same value). Not tried: gap 8's Forget (no control on the device),
+a refused code (would mean guessing one), unpairing (the seeded device is off limits).
+
+### Matt's decisions (2026-12-24)
+
+| Item | Decision |
+|---|---|
+| Gap 13 (minor): after Yes on the bittering prompt the line reads "Draft Draft 1 made · Open" (decision 25: "Draft v1.3 made · Open") | **Carried to D69 Stop 0.** Not fixed in D72 (D72 and D69 go to prod together). |
+| A checked boil hop shows "(plan …)" only once the hop's boil minutes are known (the boil has a start time); before that the line reads "Boil · 60 min · planned 1.5 lb · 21 IBU" with no target (`turn/lineText.ts` `hopDetail`) | **Change in D69 Stop 0 (option B):** show the target whenever the line is checked. Before the boil time is known: "Boil · 60 min · 21 IBU (plan 16.8)" on the scheduled minutes; then the full form ("Added 16:21 · 58.7 min to flame out · 21 IBU (plan 16.8)"). |
+| The Turn log says "Took over from <name> on <device>"; COVERAGE (gap 11) said "joined" | **The app's wording is right.** COVERAGE wording only. |
+| A fresh-tab code sends one `hand_over` even when the same person holds the turn (writes nothing) | Fine as is. |
+| °P / SG stored per person on the server (`board_settings.ingredients.gravity_unit`) | Fine as is. |
+
+**D69 Stop 0 carry-ins from D72:** gap 13 and the "(plan …)" change above.
