@@ -561,6 +561,8 @@ export const ENTRIES: Entry[] = [
       paths: [
         `${UI}/pages/batches/fermentation/**`,
         `${UI}/lib/fermentationApi.ts`,
+        // D69 Stop 4: the Yeast stage shows the planned pitch source (also under planned-pitch-source).
+        `${UI}/components/PlannedSourcePicker.tsx`,
         // D72's blocks the screen reuses (also under turn-screen-shell).
         `${UI}/components/{Stage,LineRow}.tsx`,
         `${UI}/hooks/{useLayout,useLiveRefresh,useSessionState,useCheckOff}.ts`,
@@ -569,8 +571,8 @@ export const ENTRIES: Entry[] = [
         `${API}/fermentation/screen.ex`,
       ],
     },
-    run: { specs: [`${T}/production/{d69-ferm-screen,d69-readings}.spec.ts`] },
-    why: "D69 Stop 2: the Fermentation screen's one read, its stages and groups, the Gantt's Open the Fermentation screen and the board task's Open Fermentation. Stop 3: the Readings stage, Set FG, the chart and + Add addition on the same screen",
+    run: { specs: [`${T}/production/{d69-ferm-screen,d69-readings,d69-yeast}.spec.ts`] },
+    why: "D69 Stop 2: the Fermentation screen's one read, its stages and groups, the Gantt's Open the Fermentation screen and the board task's Open Fermentation. Stop 3: the Readings stage, Set FG, the chart and + Add addition on the same screen. Stop 4: the Yeast stage",
     source: 'D69',
   },
   {
@@ -589,6 +591,26 @@ export const ENTRIES: Entry[] = [
     },
     run: { specs: [`${T}/production/d69-readings.spec.ts`] },
     why: "D69 Stop 3: readings, Set FG, the Gravity check / FG check check-off (flows.tsx's reading prompt), the Crash reminder, the Log's step check-offs and + Add addition (AddLineDialog's fermentation mode)",
+    source: 'D69',
+  },
+  {
+    id: 'fermentation-yeast',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/fermentation/yeast.ex`,
+        `${API}/production/{turn_pitches,brew_turn_pitch,turn_sentences}.ex`,
+        `${API}/yeast/**`,
+        `${API}/production/batch_changes.ex`,
+        `${CTL}/fermentation_controller.ex`,
+        `${UI}/pages/batches/turn/{TurnPitch,usePitchForm,PitchStrainSelect}.tsx`,
+        `${UI}/lib/pitchSource.ts`,
+        `${UI}/pages/production/HarvestDialog.tsx`,
+        `${UI}/pages/production/Gantt/flows.tsx`,
+      ],
+    },
+    run: { specs: [`${T}/production/{d69-yeast,d66-yeast,d72-pitch-flow,d64-harvest,d64-harvest-touch}.spec.ts`] },
+    why: "D69 Stop 4: Add to pitch reuses D66's Pitch form and pitch writer (pitches saved on the batch), the Yeast stage's harvests open D64's Harvest dialog through the shared check-off, and + Plug dump / + Yeast harvest use D48's add step",
     source: 'D69',
   },
   {
@@ -706,7 +728,7 @@ export const ENTRIES: Entry[] = [
       ],
     },
     // Stop 5: d47-qa-fixes M1 clicks a step date in the Gantt batch dialog; the field's height moved it (lead decision 4).
-    run: { specs: [`${T}/production/{d72-pitch-flow,d66-yeast,d66-batch-page,d66-batch-form,d66-batch-dialog,d47-qa-fixes}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    run: { specs: [`${T}/production/{d72-pitch-flow,d66-yeast,d66-batch-page,d66-batch-form,d66-batch-dialog,d47-qa-fixes,d69-yeast}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
     why: "one planned pitch source, picked in one picker on the batch page, Edit Batch, the Gantt batch dialog and the Post Boil line, gives the one pitch weight everywhere; the dialog's layout must not move under a click",
     source: 'D72',
   },
