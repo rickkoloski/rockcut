@@ -70,6 +70,16 @@ defmodule RockcutApi.Fermentation.D69ReadingsTest do
 
     for n <- 1..brewed do
       {:ok, _} = BrewDay.start_turn(reload(batch), n, %{}, ctx.user)
+
+      # D69 Stop 5 (§7): the OG needs each turn's knockout gravity.
+      {:ok, _} =
+        BrewDay.set_reading(
+          reload(batch),
+          n,
+          %{"key" => "og", "value" => "1.059", "unit" => "sg"},
+          ctx.user
+        )
+
       {:ok, _} = BrewDay.finish_turn(reload(batch), n, %{}, ctx.user)
     end
 

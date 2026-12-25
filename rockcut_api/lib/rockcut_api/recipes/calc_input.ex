@@ -124,18 +124,10 @@ defmodule RockcutApi.Recipes.CalcInput do
   defp by_section(%Line{section: "sugar", product: %Product{} = p} = l) do
     expected = product_lots(p.id, l.preferred_lot_id)
     lot = first_lot(expected)
-    fruit? = Catalog.product_key(p.id) == "fruits"
-    lot_brix = lot_value(lot, "brix")
-    {brix, typical?} = if lot_brix, do: {lot_brix, false}, else: {typical(p, "brix"), fruit?}
 
-    %{
-      kind: if(fruit?, do: "fruit", else: "sugar"),
-      extract_pct: spec(lot, p, "extract_fgdb"),
-      color_lovibond: spec(lot, p, "color_lovibond"),
-      brix: brix,
-      brix_typical: typical? and not is_nil(brix),
-      expected: public(expected)
-    }
+    p
+    |> sugar_specs(lot)
+    |> Map.merge(%{color_lovibond: spec(lot, p, "color_lovibond"), expected: public(expected)})
   end
 
   defp by_section(%Line{section: section, ingredient_id: id, form: form} = l)
@@ -148,6 +140,26 @@ defmodule RockcutApi.Recipes.CalcInput do
     do: %{aid: aid(i && i.name)}
 
   defp by_section(_line), do: %{}
+
+  @doc """
+  A sugar or fruit product's specs as Calc counts its extract (§5.2):
+  `kind` ("fruit" or "sugar"), `extract_pct` (FGDB), `brix` (the lot's,
+  else the product's typical) and `brix_typical`, on `lot` (nil: the
+  product's own). `product` and `lot` need `feature_values: :feature_type`.
+  D69 Stop 5's `Fermentation.Og` reads a checked addition's extract with it.
+  """
+  def sugar_specs(%Product{} = p, lot) do
+    fruit? = Catalog.product_key(p.id) == "fruits"
+    lot_brix = lot_value(lot, "brix")
+    {brix, typical?} = if lot_brix, do: {lot_brix, false}, else: {typical(p, "brix"), fruit?}
+
+    %{
+      kind: if(fruit?, do: "fruit", else: "sugar"),
+      extract_pct: spec(lot, p, "extract_fgdb"),
+      brix: brix,
+      brix_typical: typical? and not is_nil(brix)
+    }
+  end
 
   @doc """
   §5.10: which rate a process aid follows, by its ingredient's name (any

@@ -21,8 +21,9 @@ defmodule RockcutApi.Fermentation.Screen do
       (`attached` false: "Not on the Gantt", L5), per-turn amounts, the draw
       it would make as planned, its check, and `state`.
     * `lots`: each line item's lots for the lot picker.
-    * `targets`: Brand target, Recipe expected and This batch (OG from the
-      turns' knockouts, volume, IBU; eOG, FG and ABV wait for Stop 5).
+    * `targets`: Brand target, Recipe expected and This batch (OG, eOG and
+      volume from `Fermentation.Og`'s ledger, Stop 5; FG and ABV from Set FG
+      or the latest reading, Stop 3), and `og_ledger` (`Og.json/1`).
     * `log` (notes and the batch's fermentation events, newest first),
       `knockouts` (each turn's knockout, the Readings stage's summary until
       Stop 3) and `pitches` (the brew-day pitches, the Yeast stage's).
@@ -92,7 +93,7 @@ defmodule RockcutApi.Fermentation.Screen do
     page = BatchPage.build(root)
     ledger = Og.ledger(batch, page)
     readings = readings_json(batch, ledger, brew_on)
-    targets = batch |> targets(root, page) |> with_fg(batch, readings)
+    targets = batch |> targets(root, page, ledger) |> with_fg(batch, readings)
     crash_id = RockcutApi.Production.default_crash_phase_id()
 
     %{
@@ -114,9 +115,11 @@ defmodule RockcutApi.Fermentation.Screen do
       # D69 Stop 3 (§6): readings with ABV and attenuation, the FG, the expected FG.
       readings: readings,
       eog: Og.eog_at(ledger, DateTime.utc_now()),
+      # D69 Stop 5 (§7): the OG / eOG ledger (the Targets OG note; the batch page's in Stop 6).
+      og_ledger: Og.json(ledger),
       fg: fg_json(batch),
       expected_fg: targets.recipe && targets.recipe.fg,
-      knockouts: knockouts(page),
+      knockouts: knockouts(page, ledger),
       pitches: Enum.map(TurnPitches.for_batch(root.id), &pitch_json/1),
       # D69 Stop 4 (§8): the Yeast stage.
       yeast: Yeast.section(batch, root, own, brew_on, today),
@@ -604,9 +607,9 @@ defmodule RockcutApi.Fermentation.Screen do
   def item_key({:hop, id, form}), do: "hop:#{id}:#{form}"
   def item_key(_), do: nil
 
-  ## Targets (spec §4.2; Stop 5 fills in eOG, FG and ABV)
+  ## Targets (spec §4.2, §7)
 
-  defp targets(batch, root, page) do
+  defp targets(batch, root, page, ledger) do
     brand = batch.brand
     turns = length(Lines.counted_turns(batch))
 
@@ -628,14 +631,17 @@ defmodule RockcutApi.Fermentation.Screen do
         volume: nil
       },
       recipe: recipe,
+      # D69 Stop 5 (§7): OG, eOG and the volume from the `Og` ledger.
       batch: %{
-        og: summary.og,
-        og_measured: summary.og != nil,
-        eog: nil,
+        og: ledger.og,
+        og_measured: ledger.og != nil and ledger.measured,
+        og_turns: ledger.turns,
+        eog: ledger.eog,
+        eog_additions: ledger.additions,
         fg: nil,
         abv: nil,
         ibu: summary.ibu,
-        volume: summary.volume && summary.volume * share
+        volume: ledger.volume
       }
     }
   end
@@ -696,13 +702,22 @@ defmodule RockcutApi.Fermentation.Screen do
     _ -> nil
   end
 
-  ## Readings and Yeast summaries (until Stops 3 and 4)
+  ## The knockouts and pitches
 
-  defp knockouts(page) do
+  # D69 Stop 5: each knockout's time is the `Og` ledger's (D72's Knockout
+  # end, else when the OG was entered), so it sorts among the readings.
+  defp knockouts(page, ledger) do
+    zone = RockcutApi.Scheduling.Recurrence.zone()
+    at = for r <- ledger.rows, r.kind == "turn", r.at, into: %{}, do: {r.turn, r.at}
+
     for t <- page.turns, t.status != "not_started" do
+      local = at[t.number] && DateTime.shift_zone!(at[t.number], zone)
+
       %{
         turn: t.number,
         brew_date: t.brew_date,
+        date: local && DateTime.to_date(local),
+        time: local && Calendar.strftime(local, "%H:%M"),
         og: t.og,
         og_measured: t.og_measured,
         volume: t.volume,
