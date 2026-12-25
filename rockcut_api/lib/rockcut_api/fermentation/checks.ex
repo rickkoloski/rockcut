@@ -33,7 +33,18 @@ defmodule RockcutApi.Fermentation.Checks do
   alias RockcutApi.Brewing.Batch
   alias RockcutApi.Fermentation.{Check, Lines, Links}
   alias RockcutApi.Ingredients.Movement
-  alias RockcutApi.Production.{BatchEvent, Batches, Draw, Step, Steps, TaskLink}
+
+  alias RockcutApi.Production.{
+    BatchCopy,
+    BatchEvent,
+    BatchRecipe,
+    Batches,
+    Draw,
+    Step,
+    Steps,
+    TaskLink
+  }
+
   alias RockcutApi.Scheduling.Recurrence
 
   @open ~w(fermenting conditioning)
@@ -70,7 +81,7 @@ defmodule RockcutApi.Fermentation.Checks do
     step = Repo.preload(step, :step_type)
     batch = Repo.get!(Batch, step.batch_id)
 
-    if Steps.behavior(step) == "addition" and batch.status in @open do
+    if Steps.behavior(step) == "addition" and status(batch) in @open do
       batch
       |> lines()
       |> Enum.filter(&(&1.step_id == step.id and is_nil(&1.check)))
@@ -144,7 +155,8 @@ defmodule RockcutApi.Fermentation.Checks do
     end
   end
 
-  defp with_planned_draw(line) do
+  @doc "A line with the draw it would make as planned (`draws`, `short`). Reads only."
+  def with_planned_draw(line) do
     amount = line.amount || Decimal.new(0)
     lots = Draw.item_lots(line.item)
     {taken, short} = Draw.take(lots, amount, Draw.type_key(line), line.preferred_lot_id)
@@ -392,15 +404,69 @@ defmodule RockcutApi.Fermentation.Checks do
           step -> Steps.name(step)
         end
 
-      # TODO(D69 Stop 2): "un-check them on the Fermentation screen".
       case length(ls) do
-        1 -> "#{name}'s checked line stays checked; un-check it from the batch."
-        n -> "#{name}'s #{n} checked lines stay checked; un-check them from the batch."
+        1 ->
+          "#{name}'s checked line stays checked; un-check it on the Fermentation screen."
+
+        n ->
+          "#{name}'s #{n} checked lines stay checked; un-check them on the Fermentation screen."
       end
     end)
     |> case do
       [] -> nil
       sentences -> Enum.join(sentences, " ")
+    end
+  end
+
+  ## Remove from this batch (spec §5.1–5.2, Stop 2)
+
+  @doc """
+  ⋮ → **Remove from this batch** on the Fermentation screen: the summed line
+  `key` (not checked) is skipped in the batch's own recipe (every recipe
+  line it sums, `BatchCopy.skip_line/3`; the recipe itself is unchanged),
+  so it stops counting as need. An open step whose other lines are all
+  checked then checks itself off (L7, as `check/3` does; a refusal leaves it
+  open, in `held`). `{:ok, %{removed, stepped, held}}`.
+  """
+  def remove(%Batch{} = batch, key, %User{} = actor) do
+    Repo.transaction(
+      fn ->
+        batch = writable!(batch)
+        if batch.split_parent_id, do: invalid!(BatchRecipe.part_sentence())
+
+        line =
+          Enum.find(lines(batch), &(&1.key == key)) ||
+            invalid!("That line isn't on this batch any more.")
+
+        if line.check, do: invalid!("#{line.name} is checked. Un-check it first.")
+
+        for ref <- line.refs do
+          opts = [actor: actor] ++ if(ref.of, do: [of: ref.of], else: [])
+
+          case BatchCopy.skip_line(batch, ref.id, opts) do
+            {:ok, _} -> :ok
+            {:error, reason} -> Repo.rollback(reason)
+          end
+        end
+
+        event!(batch, "ferm_removed", actor, %{
+          line: line.name,
+          amount: fmt(line.amount),
+          unit: line.unit,
+          day: line.recipe_day
+        })
+
+        %{line: line, due: if(line.step_id, do: due_steps(batch, [line]), else: [])}
+      end,
+      mode: :immediate
+    )
+    |> case do
+      {:ok, %{line: line, due: due}} ->
+        {stepped, held} = auto_check_off(batch, due, actor)
+        {:ok, %{removed: line.key, stepped: stepped, held: held}}
+
+      other ->
+        other
     end
   end
 
@@ -512,6 +578,23 @@ defmodule RockcutApi.Fermentation.Checks do
 
   ## Helpers
 
+  @doc """
+  D69 Stop 2 (L13): the status the batch's fermentation goes by. A split
+  part is `planned` until its parent's Split is checked off (D48 Z1), but
+  its lines are its share of a brew already fermenting: until then it goes
+  by its parent's status.
+  """
+  def status(%Batch{split_parent_id: nil, status: s}), do: s
+
+  def status(%Batch{status: "planned", split_parent_id: parent_id}) do
+    case Repo.get(Batch, parent_id) do
+      %Batch{status: s} when s in @open -> s
+      _ -> "planned"
+    end
+  end
+
+  def status(%Batch{status: s}), do: s
+
   defp writable!(%Batch{} = batch) do
     batch = Repo.get(Batch, batch.id) || Repo.rollback(:not_found)
 
@@ -519,7 +602,7 @@ defmodule RockcutApi.Fermentation.Checks do
       batch.status in ["completed", "dumped"] ->
         invalid!("This batch is packaged, so its additions can't change.")
 
-      batch.status not in @open ->
+      status(batch) not in @open ->
         invalid!("Check these off after Brew day is checked off.")
 
       true ->

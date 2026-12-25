@@ -23,7 +23,10 @@ defmodule RockcutApi.Fermentation.Lines do
   Each summed line: `key` ("dry_hop:7:hop-12-T90", the line's id in the
   API), `recipe_day`, `kind`, `item`, `section`, `use`, `product_id`,
   `ingredient_id`, `form`, `name`, `unit`, `amount` (nil when no turn has
-  one), `per_turn` (`[%{turn, amount}]`), `preferred_lot_id`. Read-only.
+  one), `per_turn` (`[%{turn, amount}]`), `preferred_lot_id`, and (D69
+  Stop 2) `refs`: the recipe lines it sums, `[%{id, of}]` (`of` "version"
+  for a version's line not copied yet), for Remove from this batch.
+  Read-only.
   """
   import Ecto.Query
 
@@ -186,8 +189,21 @@ defmodule RockcutApi.Fermentation.Lines do
       unit: unit || first.unit,
       amount: total,
       per_turn: per_turn,
-      preferred_lot_id: Map.get(first, :preferred_lot_id)
+      preferred_lot_id: Map.get(first, :preferred_lot_id),
+      refs: refs(rows)
     }
+  end
+
+  # The batch's copy lines (or a version's lines not copied yet) the summed line comes from.
+  defp refs(rows) do
+    rows
+    |> Enum.map(fn {_, _, _, line, _} ->
+      case Map.get(line, :batch_line_id) do
+        nil -> %{id: line.id, of: "version"}
+        id -> %{id: id, of: nil}
+      end
+    end)
+    |> Enum.uniq()
   end
 
   defp elem_product({:product, p}), do: p

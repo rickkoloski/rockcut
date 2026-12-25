@@ -268,7 +268,7 @@ defmodule RockcutApi.Fermentation.D69ChecksTest do
         Checks.check(batch, %{"lines" => [%{"key" => hop.key}]}, ctx.user)
 
       {:ok, %{message: msg}} = Steps.uncomplete(step_id, ctx.user)
-      assert msg == "FDH's checked line stays checked; un-check it from the batch."
+      assert msg == "FDH's checked line stays checked; un-check it on the Fermentation screen."
       assert line(batch, "dry_hop").check != nil and fdh(batch).done_on == nil
       assert Decimal.eq?(on_hand(ctx.h1), d(1))
 

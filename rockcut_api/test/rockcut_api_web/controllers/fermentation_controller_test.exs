@@ -141,7 +141,7 @@ defmodule RockcutApiWeb.FermentationControllerTest do
     undone = call(me, :post, "/api/production/undo/#{done["undo_token"]}") |> json_response(200)
 
     assert undone["data"]["message"] ==
-             "FDH's checked line stays checked; un-check it from the batch."
+             "FDH's checked line stays checked; un-check it on the Fermentation screen."
   end
 
   # Lead decision 1.1 #3: the reply carries the refusal's sentence.

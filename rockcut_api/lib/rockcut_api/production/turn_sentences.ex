@@ -178,6 +178,12 @@ defmodule RockcutApi.Production.TurnSentences do
   defp sentence("ferm_unchecked", p),
     do: "Un-checked #{p["line"]} (was #{amount(p["amount"], p["unit"])})"
 
+  # D69 Stop 2 (§5.2): ⋮ → Remove from this batch on the Fermentation screen.
+  defp sentence("ferm_removed", p) do
+    what = if p["amount"], do: " #{amount(p["amount"], p["unit"])}", else: ""
+    "Removed #{p["line"]}#{what} from this batch (day #{p["day"]})"
+  end
+
   defp sentence(kind, _p), do: to_string(kind)
 
   defp ferm_line(l) do

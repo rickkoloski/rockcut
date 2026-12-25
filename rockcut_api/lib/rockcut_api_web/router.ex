@@ -521,6 +521,10 @@ defmodule RockcutApiWeb.Router do
     # with their stock (the brewhouse device with a staff code; `Authz`
     # `:fermentation`).
     get "/batches/:id/fermentation/lines", FermentationController, :lines
+    # D69 Stop 2 (§4, §5): the Fermentation screen in one read, and ⋮ → Remove
+    # from this batch (a staff code on the brewhouse device).
+    get "/batches/:id/fermentation", FermentationController, :screen
+    delete "/batches/:id/fermentation/lines/:key", FermentationController, :remove_line
     post "/batches/:id/fermentation/checks", FermentationController, :check
     patch "/fermentation_checks/:id", FermentationController, :correct
     delete "/fermentation_checks/:id", FermentationController, :uncheck

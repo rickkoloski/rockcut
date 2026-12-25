@@ -1,0 +1,512 @@
+defmodule RockcutApi.Fermentation.Screen do
+  @moduledoc """
+  D69 Stop 2 (spec §4, §5, L1, L2, L13): the **Fermentation screen** of a
+  batch in one read (`GET /api/production/batches/:id/fermentation`).
+
+    * `batch`: number, label, brand, recipe, tank (the one the beer is in
+      now), status, first brew day, packaged; a split part names its parent
+      and a parent its parts (each part has its own screen, L13).
+    * `available` (Brew day checked off: fermenting or later, L1) and
+      `read_only` (packaged).
+    * `day` (Day N from the first brew day, L2; day 0 is brew day), the
+      Gantt's `phase` (`TankStatus.phase_on/3`, decision 29), `set_temp`
+      (the latest Set temp done, else Brew day's), `next` (the next Gantt
+      step not done after today).
+    * `steps`: the batch's Gantt steps after brew day, but plug dumps and
+      harvests (they're the Yeast stage's, decision 25) and phase markers,
+      each with its day and `state` (`done`, `due`, `overdue`, `later`).
+    * `lines`: the summed dry hop and fermenter lines (`Fermentation.Checks`
+      over the brewed turns, decision 7), each with its effective day, its
+      group (`dry_hop`, `fermentables`, `spices`, `process_aid`), its step
+      (`attached` false: "Not on the Gantt", L5), per-turn amounts, the draw
+      it would make as planned, its check, and `state`.
+    * `lots`: each line item's lots for the lot picker.
+    * `targets`: Brand target, Recipe expected and This batch (OG from the
+      turns' knockouts, volume, IBU; eOG, FG and ABV wait for Stop 5).
+    * `log` (notes and the batch's fermentation events, newest first),
+      `knockouts` (each turn's knockout, the Readings stage's summary until
+      Stop 3) and `pitches` (the brew-day pitches, the Yeast stage's).
+    * `add_types`: the step types + Add to the Gantt adds (`dry_hop`: Dry
+      hop, `other`: Addition).
+  """
+  import Ecto.Query
+
+  alias RockcutApi.{Repo, Tasks}
+  alias RockcutApi.Brewing.{Batch, IngredientLot}
+  alias RockcutApi.Fermentation.{Checks, Lines, Links}
+  alias RockcutApi.Ingredients.{Inventory, Products}
+  alias RockcutApi.Production.{BatchCopy, BatchLog, BatchPage, BatchRecipe, BatchVessel, Batches}
+
+  alias RockcutApi.Production.{
+    Draw,
+    Step,
+    StepLink,
+    Steps,
+    StepType,
+    Tank,
+    TankStatus,
+    TurnPitches
+  }
+
+  alias RockcutApi.Recipes.{Calc, CalcInput}
+
+  @fermenting ~w(fermenting conditioning)
+  @packaged ~w(completed dumped)
+  @yeast_stage ~w(plug_dump yeast_harvest)
+
+  @doc "The screen's payload for `batch` on `today` (Colorado)."
+  def build(%Batch{} = batch, today \\ Tasks.today()) do
+    batch = Repo.preload(batch, [:brand, :split_parent], force: true)
+    root = Lines.root(batch)
+    pnums = Batches.p_numbers()
+    brew_on = Links.first_brew_on(batch)
+    status = Checks.status(batch)
+    available = status in @fermenting or status in @packaged
+    steps = steps(batch)
+    own = Enum.filter(steps, &(&1.batch_id == batch.id))
+    links = step_links(steps)
+
+    base = %{
+      batch: batch_json(batch, root, pnums, brew_on, own),
+      available: available,
+      read_only: batch.status in @packaged,
+      today: today,
+      day: brew_on && Date.diff(today, brew_on),
+      add_types: add_types()
+    }
+
+    if available and brew_on do
+      Map.merge(base, details(batch, root, today, brew_on, steps, own, links))
+    else
+      base
+    end
+  end
+
+  defp details(batch, root, today, brew_on, steps, own, links) do
+    phase_id = TankStatus.phase_on(steps, links, today)
+    phases = Map.new(Repo.all(RockcutApi.Production.Phase), &{&1.id, &1.name})
+    lines = Checks.lines(batch)
+    lines = if Checks.status(batch) in @fermenting, do: Enum.map(lines, &planned/1), else: lines
+    ferm_links = Map.get(Links.by_batch([batch.id]), batch.id, %{})
+    stage_steps = Enum.filter(own, &stage_step?(&1, brew_on))
+    page = BatchPage.build(root)
+
+    %{
+      phase: phase_id && %{id: phase_id, name: phases[phase_id]},
+      set_temp: set_temp(steps),
+      next: next_step(stage_steps, today, brew_on, phases),
+      steps: Enum.map(stage_steps, &step_json(&1, today, brew_on, phases)),
+      lines: Enum.map(lines, &line_json(&1, ferm_links, brew_on, today)),
+      lots: lots_json(lines),
+      targets: targets(batch, root, page),
+      knockouts: knockouts(page),
+      pitches: Enum.map(TurnPitches.for_batch(root.id), &pitch_json/1),
+      log:
+        batch.id
+        |> BatchLog.timeline()
+        |> Enum.filter(&(&1.source in ["note", "batch"]))
+        |> Enum.reverse()
+    }
+  end
+
+  ## The batch
+
+  defp batch_json(batch, root, pnums, brew_on, own) do
+    parts =
+      if is_nil(batch.split_parent_id),
+        do:
+          Repo.all(
+            from(b in Batch,
+              where: b.split_parent_id == ^batch.id,
+              order_by: b.part_number,
+              preload: [:brand, :split_parent]
+            )
+          ),
+        else: []
+
+    %{
+      id: batch.id,
+      number: Batches.number_label(batch, pnums),
+      label: Batches.label(batch, pnums),
+      brand: batch.brand && batch.brand.name,
+      recipe: recipe_label(root),
+      status: batch.status,
+      packaged: batch.status in @packaged,
+      brewed_on: brew_on,
+      tank: tank(batch.id, own),
+      lock_version: batch.lock_version,
+      part:
+        batch.split_parent_id &&
+          %{
+            parent_id: batch.split_parent_id,
+            parent_label: Batches.label(batch.split_parent, pnums),
+            share: share(batch, root)
+          },
+      parts: Enum.map(parts, &%{id: &1.id, label: Batches.label(&1, pnums), status: &1.status})
+    }
+  end
+
+  defp recipe_label(%Batch{recipe_version_id: nil}), do: nil
+
+  defp recipe_label(root) do
+    case Repo.get(RockcutApi.Recipes.Version, root.recipe_version_id) do
+      nil -> nil
+      v -> BatchRecipe.label(v)
+    end
+  end
+
+  defp share(batch, root) do
+    case BatchRecipe.share(batch.volume_bbl, root.volume_bbl) do
+      nil -> nil
+      s -> s |> Decimal.round(4) |> fmt()
+    end
+  end
+
+  # The tank the beer is in now: the highest vessel a done step is in (a
+  # Transfer/Filter starts the next one), else the first.
+  defp tank(batch_id, own) do
+    index =
+      own
+      |> Enum.filter(&(&1.done_on && Steps.behavior(&1) != "cip"))
+      |> Enum.map(& &1.vessel_index)
+      |> Enum.max(fn -> 0 end)
+
+    Repo.one(
+      from(v in BatchVessel,
+        join: t in Tank,
+        on: t.id == v.tank_id,
+        where: v.batch_id == ^batch_id and v.vessel_index <= ^index,
+        order_by: [desc: v.vessel_index],
+        limit: 1,
+        select: %{id: t.id, name: t.name, abbreviation: t.abbreviation}
+      )
+    )
+  end
+
+  ## Steps
+
+  # The batch's steps (a part's with its parent's, for the phase before the split).
+  defp steps(%Batch{} = batch) do
+    ids = Enum.reject([batch.id, batch.split_parent_id], &is_nil/1)
+
+    Repo.all(
+      from(s in Step,
+        where: s.batch_id in ^ids,
+        order_by: [s.due_on, s.position, s.id],
+        preload: [:step_type, :phase, :done_by, :done_on_device]
+      )
+    )
+  end
+
+  defp step_links(steps) do
+    ids = Enum.map(steps, & &1.id)
+
+    Repo.all(
+      from(l in StepLink,
+        where: l.from_step_id in ^ids or l.to_step_id in ^ids,
+        select: %{from_step_id: l.from_step_id, to_step_id: l.to_step_id}
+      )
+    )
+  end
+
+  # A day stage's steps: from brew day on (a step done early on brew day stays), typed (or a custom step), not Brew
+  # day, and not the Yeast stage's plug dumps and harvests.
+  defp stage_step?(%Step{} = s, brew_on) do
+    behavior = Steps.behavior(s)
+
+    not Step.marker?(s) and behavior != "brew" and behavior not in @yeast_stage and
+      Date.compare(s.due_on, brew_on) != :lt
+  end
+
+  defp set_temp(steps) do
+    case steps
+         |> Enum.filter(&((Steps.behavior(&1) == "set_temp" and &1.done_on) && &1.temperature))
+         |> Enum.max_by(&{Date.to_gregorian_days(&1.done_on), &1.id}, fn -> nil end) do
+      nil ->
+        brew = Enum.find(steps, &(Steps.behavior(&1) == "brew" and &1.temperature))
+        brew && brew.temperature
+
+      s ->
+        s.temperature
+    end
+  end
+
+  defp next_step(stage_steps, today, brew_on, phases) do
+    stage_steps
+    |> Enum.filter(&(is_nil(&1.done_on) and Date.compare(&1.due_on, today) == :gt))
+    |> Enum.min_by(&{Date.to_gregorian_days(&1.due_on), &1.position, &1.id}, fn -> nil end)
+    |> case do
+      nil -> nil
+      s -> step_json(s, today, brew_on, phases)
+    end
+  end
+
+  defp step_json(%Step{} = s, today, brew_on, phases) do
+    %{
+      id: s.id,
+      name: Steps.name(s),
+      type: s.step_type && s.step_type.name,
+      full_name: s.step_type && s.step_type.full_name,
+      behavior: Steps.behavior(s),
+      phase: s.phase_id && phases[s.phase_id],
+      temperature: s.temperature,
+      due_on: s.due_on,
+      done_on: s.done_on,
+      day: Date.diff(s.due_on, brew_on),
+      in_days: Date.diff(s.due_on, today),
+      state: state(s.done_on != nil, s.due_on, today),
+      done_by: s.done_by && %{id: s.done_by.id, name: s.done_by.name},
+      done_device: s.done_on_device && s.done_on_device.name,
+      batch_id: s.batch_id
+    }
+  end
+
+  defp state(true, _on, _today), do: "done"
+  defp state(false, nil, _today), do: "later"
+
+  defp state(false, on, today) do
+    case Date.compare(on, today) do
+      :lt -> "overdue"
+      :eq -> "due"
+      :gt -> "later"
+    end
+  end
+
+  ## Lines
+
+  defp planned(%{check: nil} = line), do: Checks.with_planned_draw(line)
+  defp planned(line), do: line
+
+  @doc "A line's group on its day (spec §5.2, decision 6)."
+  def group(%{kind: "dry_hop"}), do: "dry_hop"
+  def group(%{section: "process_aid"}), do: "process_aid"
+  def group(%{section: "spice"}), do: "spices"
+  def group(_line), do: "fermentables"
+
+  defp line_json(l, links, brew_on, today) do
+    on = Links.effective_on(links, brew_on, l.recipe_day, l.kind)
+
+    %{
+      key: l.key,
+      recipe_day: l.recipe_day,
+      day: Links.effective_day(links, brew_on, l.recipe_day, l.kind),
+      on: on,
+      kind: l.kind,
+      group: group(l),
+      section: l.section,
+      use: l.use,
+      name: l.name,
+      item: item_key(l.item),
+      amount: fmt(l.amount),
+      unit: l.unit,
+      per_turn: Enum.map(l.per_turn, &%{turn: &1.turn, amount: fmt(&1.amount)}),
+      step_id: l.step_id,
+      attached: l.step_id != nil,
+      preferred_lot_id: l.preferred_lot_id,
+      state: state(l.check != nil, on, today),
+      short: fmt(Map.get(l, :short)),
+      draws:
+        Enum.map(
+          Map.get(l, :draws, []),
+          &%{
+            lot_id: &1.lot_id,
+            lot_number: &1.lot_number,
+            location: &1.location,
+            ready: &1.ready,
+            amount: fmt(&1.amount)
+          }
+        ),
+      check: l.check && check_json(l.check)
+    }
+  end
+
+  @doc "A fermentation check as the screen shows it (the turn screen's check shape)."
+  def check_json(c) do
+    added =
+      c.added_at && DateTime.shift_zone!(c.added_at, RockcutApi.Scheduling.Recurrence.zone())
+
+    %{
+      id: c.id,
+      amount: fmt(c.amount),
+      unit: c.unit,
+      source_needed: fmt(c.source_needed),
+      salt_timing: nil,
+      added_at: c.added_at,
+      added_time: added && Calendar.strftime(added, "%H:%M"),
+      added_on: added && DateTime.to_date(added),
+      checked_at: c.checked_at,
+      time: added && Calendar.strftime(added, "%H:%M"),
+      by: c.checked_by && %{id: c.checked_by.id, name: c.checked_by.name},
+      device: c.device && c.device.name,
+      lock_version: c.lock_version,
+      group_key: c.group_key,
+      lots:
+        Enum.map(c.movements, fn m ->
+          %{
+            movement_id: m.id,
+            lot_id: m.lot_id,
+            lot_number: Draw.lot_label(m.lot),
+            location_id: m.location_id,
+            amount: m |> Draw.drawn(c.unit) |> Decimal.round(4) |> fmt()
+          }
+        end)
+    }
+  end
+
+  defp lots_json(lines) do
+    items = lines |> Enum.map(& &1.item) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    by_item = Map.new(items, &{&1, Draw.item_lots(&1)})
+    ids = by_item |> Map.values() |> List.flatten() |> Enum.map(& &1.id) |> Enum.uniq()
+
+    loaded =
+      Repo.all(
+        from(l in IngredientLot,
+          where: l.id in ^ids,
+          preload: [product: [:ingredient, :manufacturer], feature_values: :feature_type]
+        )
+      )
+      |> Inventory.put_on_hand()
+      |> Map.new(&{&1.id, &1})
+
+    Map.new(by_item, fn {item, ls} ->
+      {item_key(item), for(l <- ls, lot = loaded[l.id], do: lot_json(lot))}
+    end)
+  end
+
+  defp lot_json(lot) do
+    %{
+      id: lot.id,
+      lot_number: Draw.lot_label(lot),
+      on_hand: fmt(lot.on_hand),
+      product_id: lot.product_id,
+      product: lot.product && Products.display_name(lot.product),
+      pack_size: fmt(lot.pack_size),
+      pack_name: lot.pack_name,
+      alpha: fmt(alpha(lot))
+    }
+  end
+
+  defp alpha(%IngredientLot{feature_values: values}) when is_list(values) do
+    Enum.find_value(values, fn v ->
+      v.feature_type && v.feature_type.key == "alpha_acid_pct" && v.value
+    end)
+  end
+
+  defp alpha(_), do: nil
+
+  @doc "The lots map's key for a line item (the turn screen's)."
+  def item_key({:product, id}), do: "product:#{id}"
+  def item_key({:hop, id, form}), do: "hop:#{id}:#{form}"
+  def item_key(_), do: nil
+
+  ## Targets (spec §4.2; Stop 5 fills in eOG, FG and ABV)
+
+  defp targets(batch, root, page) do
+    brand = batch.brand
+    turns = length(Lines.counted_turns(batch))
+
+    share =
+      if batch.split_parent_id,
+        do: to_f(BatchRecipe.share(batch.volume_bbl, root.volume_bbl)) || 1.0,
+        else: 1.0
+
+    recipe = recipe_targets(root, turns, share)
+    summary = page.summary
+
+    %{
+      brand: %{
+        og: nil,
+        eog: brand && to_f(brand.target_eog),
+        fg: nil,
+        abv: brand && to_f(brand.target_abv),
+        ibu: brand && to_f(brand.target_ibu),
+        volume: nil
+      },
+      recipe: recipe,
+      batch: %{
+        og: summary.og,
+        og_measured: summary.og != nil,
+        eog: nil,
+        fg: nil,
+        abv: nil,
+        ibu: summary.ibu,
+        volume: summary.volume && summary.volume * share
+      }
+    }
+  end
+
+  defp recipe_targets(root, turns, share) do
+    case BatchCopy.view(root, turn: 1) do
+      {nil, _} ->
+        nil
+
+      {view, _} ->
+        c = view |> CalcInput.build() |> Calc.calculate()
+        per_turn = c.volumes.wort_to_fermenter + c.volumes.water_to_fermenter
+
+        %{
+          og: c.gravity.og,
+          eog: c.gravity.eog,
+          fg: c.gravity.fg,
+          abv: c.abv,
+          ibu: c.ibu.default,
+          volume: per_turn * max(turns, 1) * share
+        }
+    end
+  rescue
+    _ -> nil
+  end
+
+  ## Readings and Yeast summaries (until Stops 3 and 4)
+
+  defp knockouts(page) do
+    for t <- page.turns, t.status != "not_started" do
+      %{
+        turn: t.number,
+        brew_date: t.brew_date,
+        og: t.og,
+        og_measured: t.og_measured,
+        volume: t.volume,
+        volume_measured: t.volume_measured
+      }
+    end
+  end
+
+  defp pitch_json(p) do
+    j = TurnPitches.pitch_json(p)
+    Map.merge(j, %{lb: fmt(j.lb), quantity: fmt(j.quantity)})
+  end
+
+  ## + Add to the Gantt (L5)
+
+  defp add_types do
+    types =
+      Repo.all(
+        from(t in StepType,
+          where: t.behavior == "addition" and is_nil(t.retired_at),
+          order_by: [t.position, t.id]
+        )
+      )
+
+    pick = fn names ->
+      Enum.find(types, &(String.downcase(&1.name) in names)) || List.first(types)
+    end
+
+    %{
+      dry_hop: id_of(pick.(["dry hop"])),
+      other: id_of(pick.(["addition"]))
+    }
+  end
+
+  defp id_of(nil), do: nil
+  defp id_of(t), do: t.id
+
+  defp to_f(nil), do: nil
+  defp to_f(%Decimal{} = d), do: Decimal.to_float(d)
+  defp to_f(n) when is_number(n), do: n / 1
+
+  defp fmt(nil), do: nil
+  defp fmt(%Decimal{} = d), do: d |> Decimal.normalize() |> Decimal.to_string(:normal)
+  defp fmt(n) when is_number(n), do: fmt(Decimal.from_float(n / 1))
+  defp fmt(other), do: other
+end

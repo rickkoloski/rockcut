@@ -395,6 +395,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/production/batches/:id/page"},
     # D69 Stop 1: a batch's fermentation lines.
     {:get, "/api/production/batches/:id/fermentation/lines"},
+    # D69 Stop 2: the Fermentation screen in one read.
+    {:get, "/api/production/batches/:id/fermentation"},
     # D66 §5.1 (at the gate, Matt): Brewery → Batches, the Brew buttons' turn
     # and the Dashboard's Brew card, view only.
     {:get, "/api/batches"},
@@ -533,7 +535,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     # D69 Stop 1 (§11): checking fermentation lines off, correcting, un-checking.
     {:post, "/api/production/batches/:id/fermentation/checks"},
     {:patch, "/api/production/fermentation_checks/:id"},
-    {:delete, "/api/production/fermentation_checks/:id"}
+    {:delete, "/api/production/fermentation_checks/:id"},
+    # D69 Stop 2: ⋮ → Remove from this batch.
+    {:delete, "/api/production/batches/:id/fermentation/lines/:key"}
   ]
 
   defp app_routes do

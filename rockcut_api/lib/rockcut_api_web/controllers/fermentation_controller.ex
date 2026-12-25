@@ -15,6 +15,17 @@ defmodule RockcutApiWeb.FermentationController do
       added_at, lock_version}` (a correction) and `DELETE` (un-check,
       `lock_version` in the body); both answer the lines.
 
+  D69 Stop 2 (spec §4, §5):
+
+    * `GET /api/production/batches/:id/fermentation`: the Fermentation
+      screen in one read (`Fermentation.Screen`);
+    * `DELETE /api/production/batches/:id/fermentation/lines/:key`: ⋮ →
+      Remove from this batch (`Checks.remove/3`); answers `stepped` and
+      `held` as a check does.
+
+  A device write's reply names the person it was recorded as
+  (`recorded_as`, the acting window's "Acting as …").
+
   Brewery members and owners (`Authz` `:fermentation`); the brewhouse
   device reads, and writes with a person's staff code (`Authz.Device`,
   `StaffCodeActing`, decided for the code's person with the same action). A
@@ -24,12 +35,35 @@ defmodule RockcutApiWeb.FermentationController do
 
   alias RockcutApi.{Authz, Repo}
   alias RockcutApi.Brewing.Batch
-  alias RockcutApi.Fermentation.{Check, Checks, Links}
+  alias RockcutApi.Fermentation.{Check, Checks, Links, Screen}
   alias RockcutApi.Production.Draw
   alias RockcutApi.Scheduling.Recurrence
   alias RockcutApiWeb.{ProductionErrors, StaffCodeActing}
 
   action_fallback RockcutApiWeb.FallbackController
+
+  def screen(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch(id) do
+      json(conn, %{data: Screen.build(batch)})
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  def remove_line(conn, %{"id" => id, "key" => key}) do
+    with :ok <- allow(conn, :remove),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :remove),
+         {:ok, batch} <- fetch(id),
+         {:ok, result} <- Checks.remove(batch, key, actor) do
+      reply(conn, actor, %{
+        data: lines_json(Repo.get!(Batch, batch.id)),
+        removed: result.removed,
+        stepped: result.stepped,
+        held: held_json(result.held)
+      })
+    end
+    |> errors(conn)
+  end
 
   def lines(conn, %{"id" => id}) do
     with :ok <- allow(conn, :read),
@@ -44,17 +78,13 @@ defmodule RockcutApiWeb.FermentationController do
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :check),
          {:ok, batch} <- fetch(id),
          {:ok, result} <- Checks.check(batch, params, actor) do
-      json(conn, %{
+      reply(conn, actor, %{
         data: lines_json(batch),
         checks: Enum.map(result.checks, &check_json/1),
         stepped: result.stepped,
         # Lead decision 1.1 #3: a step that couldn't check itself off stays
         # open; the lines are checked. "FDH stays open: <the sentence>".
-        held:
-          Enum.map(
-            result.held,
-            &%{step_id: &1.step_id, name: &1.name, message: ProductionErrors.sentence(&1.reason)}
-          ),
+        held: held_json(result.held),
         repeat: result.repeat
       })
     end
@@ -65,7 +95,7 @@ defmodule RockcutApiWeb.FermentationController do
     with :ok <- allow(conn, :correct),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :correct),
          {:ok, result} <- Checks.correct(check_id, params, actor) do
-      json(conn, %{
+      reply(conn, actor, %{
         data: lines_json(Repo.get!(Batch, result.check.batch_id)),
         check: check_json(result.check),
         switched: Enum.map(result.switched, &%{&1 | amount: fmt(&1.amount)})
@@ -78,7 +108,7 @@ defmodule RockcutApiWeb.FermentationController do
     with :ok <- allow(conn, :uncheck),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :uncheck),
          {:ok, result} <- Checks.uncheck(check_id, params, actor) do
-      json(conn, %{
+      reply(conn, actor, %{
         data: lines_json(Repo.get!(Batch, result.batch_id)),
         reopened: result.reopened
       })
@@ -138,6 +168,19 @@ defmodule RockcutApiWeb.FermentationController do
   end
 
   ## Helpers
+
+  defp held_json(held),
+    do:
+      Enum.map(
+        held,
+        &%{step_id: &1.step_id, name: &1.name, message: ProductionErrors.sentence(&1.reason)}
+      )
+
+  # D40's `recorded_as` on a device write (the acting window names the person).
+  defp reply(conn, actor, body) do
+    body = if actor.on_device_id, do: Map.put(body, :recorded_as, actor.name), else: body
+    json(conn, body)
+  end
 
   defp allow(conn, action) do
     if Authz.can?(conn.assigns.current_user, action, :fermentation),
