@@ -240,8 +240,19 @@ All five §3 questions are answered; nothing is open.
       "Has a result" on and locked). A Pass offers **Set FG…** with that reading filled in; it never sets FG on its
       own (decision 8).
     - Templates use FG check for the last check before Crash; prod's templates are changed by hand at the release.
+    - **The reading is optional on FG check** (Matt: "can it be noted as pass without taking a reading. If prior
+      readings had already shown terminal can a brewer pass the check but skip the reading?"; "yes, add it to
+      decision 41"). Pass or Fail with no new reading: the dialog shows the latest reading as context; the Log and
+      History say "FG check · Pass · no new reading (latest 2.5 °P, 12/21)"; Set FG… on a Pass fills in the latest
+      reading (empty when the batch has none). A Fail may skip the reading too; the retest is still offered.
+      Gravity check still requires a reading.
     - Decision 38 still holds for Gravity check (old Pass / Fail results stay in History and the Log).
     - Matt approved the spec's other assumptions (L1–L13, L15–L20) as written: "good with everything except L14".
+42. **+ Add note on the Fermentation screen.** Matt: "We previously used the grav check table on our ferm log to add
+    other notes about a ferment but didn't always record a reading. Is there any other way to insert a comment or log
+    something about a beer without taking a reading?" D66's batch-page Add note already does this; the lead proposed
+    the same button on the Fermentation screen's Log stage (same batch Log, never a reading). Matt: "yes, add the
+    note button to the spec".
 
 ## 4. Smaller choices I made while mocking (unchallenged; list them as assumptions in the spec)
 

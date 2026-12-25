@@ -2,7 +2,7 @@
 
 **Status:** APPROVED (Matt, 2026-12-24). Scoping was done in chat with `d69-scope` on 2026-12-23; the five open
 questions were answered on 2026-12-24, and the spec review added decision 41 (FG check). Section 2 points to Matt's
-decisions (1–41, recorded with his words in the scoping notes); section 15 lists the lead's assumptions L1–L20,
+decisions (1–42, recorded with his words in the scoping notes); section 15 lists the lead's assumptions L1–L20,
 approved (L14 as amended by decision 41).
 **Series:** D66 brew day, D67 planned need, D68 recipes, D70 QA gate, D71 per-worker test users and D72 turn screen
 redesign are complete on `develop` → **D69 fermentation**. **D66, D67, D68, D72 and D69 go to prod together, after
@@ -61,7 +61,8 @@ All in `planning/d69_fermentation_scoping_notes.md` §2, numbered there; this sp
 | 35 | Fermentation timers and server push are dropped | §13 |
 | 39 | "Set FG…" keeps its ellipsis | §6.3 |
 | 40 | Staff codes on the brewhouse tablet use the 5-minute acting window | §11 |
-| 41 | Two step types: Gravity check (reading only) and FG check (reading + Pass / Fail; a Pass offers Set FG…) | §6.4 |
+| 41 | Two step types: Gravity check (reading only) and FG check (Pass / Fail, reading optional; a Pass offers Set FG…) | §6.4 |
+| 42 | **+ Add note** on the Fermentation screen's Log stage: a note with no reading | §4.3 |
 
 Already decided before scoping (Matt, 2026-12-21): one pitch per batch; one pitch from several brinks; another
 pitch after a slow start (Add to pitch); a source is a brink or a Mother lot; one planned source per batch (D72).
@@ -119,6 +120,10 @@ per day with a Gantt step or recipe additions, in day order (plug dumps and harv
 - **Log** (newest first): readings, check-offs (with lots and Added at), corrections, Add to pitch, plug dumps,
   harvests, Set FG and its changes, eOG changes ("eOG 15.2 → 15.6 °P"), notes; written by D72's sentence writer
   (`Production.TurnSentences`), the same sentences in History and the batch page's Log.
+  - **+ Add note** (decision 42) at the top of the Log stage, on every layout: a note about the beer with no
+    reading (what the old ferm log's gravity check rows were often used for). It's D66's batch-page Add note: the
+    same batch Log entry, so it shows on both screens; never in the Readings table or chart. On the brewhouse
+    device it asks for a staff code (5-minute window).
 
 ### 4.4 Live refresh
 D72's 12 s refresh with its rules (never over a field being typed, an open dialog, or a Saving / Not saved line;
@@ -204,11 +209,16 @@ Two step types. Many Gravity checks happen over a ferment; Pass / Fail matters o
   saving the reading checks the step off (Dialogs panel 2). It no longer has Pass / Fail or retests. A new
   `gravity_check` behavior on the seeded type; its "Has a result" is **off and locked** in Production setup (§12,
   L14).
-- **FG check** (new seeded type, short name "FG check") **takes a reading and Pass / Fail**: the same Add reading
-  form plus D56's Pass / Fail, required, with "Retest after [2] days" and the retest on a Fail, as Diacetyl test
+- **FG check** (new seeded type, short name "FG check") **takes Pass / Fail and, optionally, a reading**: the same
+  Add reading form plus D56's Pass / Fail, required, with "Retest after [2] days" and the retest on a Fail, as Diacetyl test
   does. A new `fg_check` behavior; its "Has a result" is **on and locked**. On a **Pass**, the dialog offers **Set
   FG…** with that reading filled in (Set FG or Not now); it never sets FG on its own (decision 8). Its Fails count
   in D56's "N failed …" flag.
+- **FG check without a new reading** (decision 41): when earlier readings already show terminal, the brewer leaves
+  the reading empty and picks Pass (or Fail). The dialog shows the latest reading as context ("Latest: 2.5 °P · Tue
+  12/21 08:12 · Ana"); the Log and History say "FG check · Pass · no new reading (latest 2.5 °P, 12/21)"; on a
+  Pass, Set FG… fills in the latest reading (empty when the batch has no readings). Gravity check always needs a
+  reading.
 - Both are readings: they appear in the Readings table and chart, marked with their step ("Gravity check", "FG
   check · Pass"). Both are day stages' steps, like any other step with no lines.
 - **Templates:** the synthetic seed's templates get an FG check as the last check before Crash. **Prod's
@@ -280,7 +290,7 @@ Fermentation writes follow D66 §11's turn writes:
 | Action | Brewery member | Brewery manager | Owner | Others | Brewhouse device | Other devices |
 |---|---|---|---|---|---|---|
 | See the Fermentation screen | ✓ | ✓ | ✓ | – | ✓ | – |
-| Check off and correct additions; Add reading; change a reading | ✓ | ✓ | ✓ | – | ✓ with a staff code | – |
+| Check off and correct additions; Add reading; change a reading; Add note | ✓ | ✓ | ✓ | – | ✓ with a staff code | – |
 | Set FG / change it | ✓ | ✓ | ✓ | – | ✓ with a staff code | – |
 | Add to pitch; Plug dump; Yeast harvest; + Plug dump / + Yeast harvest | ✓ | ✓ | ✓ | – | ✓ with a staff code | – |
 | + Add to the Gantt (an unattached line) | ✓ | ✓ | ✓ | – | ✓ with a staff code | – |
@@ -386,6 +396,8 @@ new specs in `tests/impact.ts`.
   Gravity check with "Pass" still shows it in History.
 - Check off an FG check: the reading form plus Pass / Fail (required). Fail with Retest after 2 days: a retest FG
   check 2 days later. Pass: "Set FG…" offered with the reading filled in; Not now leaves FG not set.
+- FG check with the reading left empty → Pass: the dialog showed "Latest: 2.5 °P · 12/21"; the Log says "no new
+  reading (latest 2.5 °P, 12/21)"; Set FG… offers 2.5 °P. On a batch with no readings, Set FG… opens empty.
 - Production → Lists: Gravity check's and FG check's "Has a result" boxes are disabled; Diacetyl test's still
   toggles.
 - Diacetyl test still asks Pass / Fail.
@@ -419,6 +431,10 @@ new specs in `tests/impact.ts`.
 - Thu: "⚠ #58 brews tomorrow / Citra short 4 lb" with Order… and Substitute…; tap the card: the batch opens.
 - The Taproom board has no cards.
 
+**Notes**
+- As `breweryDevice` with Staff 1's code: Fermentation screen → Log → + Add note "Krausen fell, smells clean" → it
+  shows in the Log stage and on the batch page's Log; the Readings table and chart are unchanged.
+
 **Two people**
 - `breweryDevice` and `brewer2` (phone) on #57: the device checks the FDH group; within 15 s the phone shows it
   checked; brewer2's half-typed reading isn't overwritten.
@@ -442,7 +458,8 @@ From the notes §4 (the scoping agent's mock choices, unchallenged) and the spec
   wasn't brewed stops counting.
 - **L10** A reading's time: not in the future (2 minutes' grace) and not before the first brew day; any earlier
   time after that is fine (a reading written down and typed in later).
-- **L11** A reading needs a gravity or a temperature; pH alone isn't a reading.
+- **L11** A reading needs a gravity or a temperature; pH alone isn't a reading. Anything else is a note (+ Add
+  note, decision 42).
 - **L12** Set FG's ABV uses the eOG in force at the reading it came from; a typed FG uses the latest eOG.
 - **L13** A split part has its own Fermentation screen, its share of the lines (D67 already splits them) and its
   own readings, FG and pitches.
