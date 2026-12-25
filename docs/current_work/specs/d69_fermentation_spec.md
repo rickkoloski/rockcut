@@ -1,8 +1,9 @@
 # D69: Fermentation — Spec
 
-**Status:** DRAFT for Matt's review (lead, 2026-12-24). Scoping was done in chat with `d69-scope` on 2026-12-23;
-the five open questions were answered on 2026-12-24. Section 2 points to Matt's decisions (1–40, recorded with his
-words in the scoping notes); section 15 lists the lead's assumptions L1–L20 for Matt to approve.
+**Status:** APPROVED (Matt, 2026-12-24). Scoping was done in chat with `d69-scope` on 2026-12-23; the five open
+questions were answered on 2026-12-24, and the spec review added decision 41 (FG check). Section 2 points to Matt's
+decisions (1–41, recorded with his words in the scoping notes); section 15 lists the lead's assumptions L1–L20,
+approved (L14 as amended by decision 41).
 **Series:** D66 brew day, D67 planned need, D68 recipes, D70 QA gate, D71 per-worker test users and D72 turn screen
 redesign are complete on `develop` → **D69 fermentation**. **D66, D67, D68, D72 and D69 go to prod together, after
 D69** (from a tag on `main`, on Matt's go). D73 = brite additions (after the release). Next new ID: **D74**.
@@ -45,7 +46,7 @@ All in `planning/d69_fermentation_scoping_notes.md` §2, numbered there; this sp
 | 6 | Up to three groups a day (dry hops, fermentables, spices); each process aid its own check | §5.2 |
 | 7 | One summed line per item and day across turns; brewed turns only | §5.3 |
 | 8–9 | FG is the brewer's call: Set FG…, changeable until packaged, Crash reminder never blocks, a small chart | §6.3 |
-| 10, 38 | No Pass / Fail on Gravity check; it takes a reading. Diacetyl test keeps Pass / Fail | §6.4 |
+| 10, 38, 41 | Gravity check takes a reading, no Pass / Fail; the new **FG check** takes a reading and Pass / Fail (the last check before Crash). Diacetyl test keeps Pass / Fail | §6.4 |
 | 11–16 | ABV per reading on the eOG in force then; ABV column ABV only; % attenuation; "FG"; no FG explainer; ABV stated, no "≈" | §6.1–6.2 |
 | 17 | Gravity in the viewer's unit only, everywhere; no Brewery default | §6.1 |
 | 18 | Add reading dialog (gravity, temperature, pH, time, note, live ABV · attenuation) | §6.1 |
@@ -60,6 +61,7 @@ All in `planning/d69_fermentation_scoping_notes.md` §2, numbered there; this sp
 | 35 | Fermentation timers and server push are dropped | §13 |
 | 39 | "Set FG…" keeps its ellipsis | §6.3 |
 | 40 | Staff codes on the brewhouse tablet use the 5-minute acting window | §11 |
+| 41 | Two step types: Gravity check (reading only) and FG check (reading + Pass / Fail; a Pass offers Set FG…) | §6.4 |
 
 Already decided before scoping (Matt, 2026-12-21): one pitch per batch; one pitch from several brinks; another
 pitch after a slow start (Add to pitch); a source is a brink or a Mother lot; one planned source per batch (D72).
@@ -196,11 +198,22 @@ digits typed (D72 gap 12 rule).
 - The expected FG (recipe, from the brand's attenuation) shows for reference only; it never judges a reading.
 - Nothing is explained in the FG box (decision 15): "FG not set · expected 2.4 °P · Set FG…".
 
-### 6.4 Gravity check (decisions 10, 38)
-- The Gravity check step **takes a reading**: its check-off (Gantt, board, screen) opens the Add reading form, and
-  saving the reading checks the step off (Dialogs panel 2). It no longer has Pass / Fail or retests.
-- Done through a new `gravity_check` behavior on the seeded Gravity check type, with `has_result` off and locked
-  for that behavior in Production setup (§12, L14).
+### 6.4 Gravity check and FG check (decisions 10, 38, 41)
+Two step types. Many Gravity checks happen over a ferment; Pass / Fail matters only on the last one.
+- **Gravity check** **takes a reading**: its check-off (Gantt, board, screen) opens the Add reading form, and
+  saving the reading checks the step off (Dialogs panel 2). It no longer has Pass / Fail or retests. A new
+  `gravity_check` behavior on the seeded type; its "Has a result" is **off and locked** in Production setup (§12,
+  L14).
+- **FG check** (new seeded type, short name "FG check") **takes a reading and Pass / Fail**: the same Add reading
+  form plus D56's Pass / Fail, required, with "Retest after [2] days" and the retest on a Fail, as Diacetyl test
+  does. A new `fg_check` behavior; its "Has a result" is **on and locked**. On a **Pass**, the dialog offers **Set
+  FG…** with that reading filled in (Set FG or Not now); it never sets FG on its own (decision 8). Its Fails count
+  in D56's "N failed …" flag.
+- Both are readings: they appear in the Readings table and chart, marked with their step ("Gravity check", "FG
+  check · Pass"). Both are day stages' steps, like any other step with no lines.
+- **Templates:** the synthetic seed's templates get an FG check as the last check before Crash. **Prod's
+  templates** are edited by hand at the release (§12, release step): the last Gravity check in each becomes an FG
+  check. Batches already scheduled keep their steps; an FG check can be added with D48's add step.
 - **Diacetyl test keeps Pass / Fail** and retests (D56), unchanged.
 - **Results already saved** stay in History and the batch Log as they were recorded ("Gravity check: Pass"); the
   step shows "checked" with no result. Retest steps already made stay as plain Gravity check steps. The "3 failed
@@ -283,7 +296,9 @@ Fermentation writes follow D66 §11's turn writes:
 **Migrations (outline; the plan fixes names and shapes):**
 - Step type behaviors: add `addition`, `gravity_check`, `plug_dump` to `StepType` behaviors; set them on the seeded
   PDH, FDH, Dry hop, Addition, Amylo, Fining (addition), Gravity check (gravity_check, `has_result` false), Plug dump
-  (plug_dump). By the seeded rows' ids, not names, where prod has renamed none (the plan checks prod's names on a
+  (plug_dump); add `fg_check` and seed the **FG check** type (`has_result` true, built in, the Fermentation phase's
+  step list order after Gravity check). `gravity_check` and `fg_check` lock `has_result` (the changeset refuses a
+  change, the Lists dialog shows the checkbox disabled with "Takes a reading" / "Takes a reading and Pass / Fail"). By the seeded rows' ids, not names, where prod has renamed none (the plan checks prod's names on a
   snapshot first).
 - The line ↔ step link and the line's moved day for a batch (on the batch's lines or a link table).
 - Fermentation checks: a check not on a turn (batch, line, lot movements, added at, who, device).
@@ -292,8 +307,10 @@ Fermentation writes follow D66 §11's turn writes:
 - FG: the batch's FG, ABV, who, when, note, with history.
 - Pitches without a turn (`brew_turn_pitches.turn_id` nullable plus a batch id, or a batch pitch table).
 - Edit Batch's seven fields stay as columns (read-only); nothing is dropped.
-- Prod: no brew turns exist, so no fermentation data to move; the only prod data change is the step type behaviors
-  and Gravity check's `has_result`.
+- Prod: no brew turns exist, so no fermentation data to move; the only prod data changes are the step type
+  behaviors, Gravity check's `has_result`, and the new FG check type.
+- **Release step (Matt, on prod after the deploy):** in Brewery → Production → Templates, change the last Gravity
+  check in each template to FG check. The release brief lists the templates that have a Gravity check.
 
 **Reseed:** synthetic batches in fermentation with readings, a dry hop group done and one due today, a process aid,
 a sugar addition (eOG change), an Add to pitch, plug dumps, a harvest due, one double-brew batch (turn added the
@@ -301,7 +318,7 @@ next day), one unattached line, one set FG and one not; warning cards on the Bre
 
 **Tests:** ExUnit for the line ↔ step tie and moves, group checks and corrections (stock), brewed-turns-only need,
 OG/eOG blends and ABV/attenuation per reading, Set FG and its history, the Crash reminder, Gravity check readings
-and old results, Add to pitch without a turn, + Plug dump / + Yeast harvest, the warning card days, the seven Edit
+and old results, FG check results and retests, the locked `has_result`, Add to pitch without a turn, + Plug dump / + Yeast harvest, the warning card days, the seven Edit
 Batch fields refused, permissions parity rows (device with codes); vitest for the screen's derivations; Playwright
 per scenario group (§14) at desktop 1440, tablet 800 × 1154 and phone 360 × 780; `[TEST-TEMP]` names and cleanup;
 new specs in `tests/impact.ts`.
@@ -312,7 +329,7 @@ new specs in `tests/impact.ts`.
    pitches; the Gantt's check-off dialog (panel 3) and move (panel 5).
 2. **The screen and the groups:** layouts, header, Targets, stages, Log, live refresh, group checks, process aids,
    corrections, summed lines, need.
-3. **Readings, FG and the chart:** Add reading, the table, the chart, Set FG, the Crash reminder, Gravity check.
+3. **Readings, FG and the chart:** Add reading, the table, the chart, Set FG, the Crash reminder, Gravity check and FG check.
 4. **Yeast:** Add to pitch, plug dumps, harvests, + Plug dump / + Yeast harvest.
 5. **OG and eOG:** the blend, turns added later, ABV per reading.
 6. **The batch page and Edit Batch.**
@@ -367,6 +384,10 @@ new specs in `tests/impact.ts`.
 - Check off Crash with no FG: "No FG yet · Set it"; Check off anyway works.
 - Check off a Gravity check from the Gantt: the reading form, no Pass / Fail; saving checks the step. An old
   Gravity check with "Pass" still shows it in History.
+- Check off an FG check: the reading form plus Pass / Fail (required). Fail with Retest after 2 days: a retest FG
+  check 2 days later. Pass: "Set FG…" offered with the reading filled in; Not now leaves FG not set.
+- Production → Lists: Gravity check's and FG check's "Has a result" boxes are disabled; Diacetyl test's still
+  toggles.
 - Diacetyl test still asks Pass / Fail.
 
 **OG and eOG**
@@ -425,8 +446,9 @@ From the notes §4 (the scoping agent's mock choices, unchallenged) and the spec
 - **L12** Set FG's ABV uses the eOG in force at the reading it came from; a typed FG uses the latest eOG.
 - **L13** A split part has its own Fermentation screen, its share of the lines (D67 already splits them) and its
   own readings, FG and pitches.
-- **L14** Gravity check's `has_result` is turned off and locked for its new behavior; a manager can't turn it back
-  on in Production setup.
+- **L14** (amended by decision 41) Gravity check's "Has a result" is off and locked, and FG check's is on and
+  locked; no one can change either in Production setup. Diacetyl test and every other type keep the checkbox as
+  today (any Brewery member can change it).
 - **L15** Add to pitch is saved on the batch, not a turn.
 - **L16** Edit Batch's old typed values on a batch show read-only on the batch page, "typed before D69"; batches
   made after D69 never have them.

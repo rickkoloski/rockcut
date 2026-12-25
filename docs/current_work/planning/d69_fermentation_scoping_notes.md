@@ -229,6 +229,20 @@ Words Matt asked for (use them in the spec and the UI): **FG** (never "final FG"
 
 All five §3 questions are answered; nothing is open.
 
+### Spec review (Matt, 2026-12-24, to the lead)
+
+41. **Two step types: Gravity check and "FG check".** Reviewing L14, Matt learned that D56 put Pass / Fail on
+    Gravity check (a result is required at every check-off, a Fail offers a retest). Matt: "I see why we had
+    pass/fail on gravity checks now am ok keeping them. But I'm really only looking for it on the last check and we
+    do many over the course of a ferment." Lead's option B, Matt: "two step types, call the new one 'FG check'".
+    - **Gravity check** takes a reading only, never Pass / Fail (its "Has a result" off and locked).
+    - **FG check** (new) takes a reading **and** Pass / Fail with D56's retest on a Fail, like Diacetyl test (its
+      "Has a result" on and locked). A Pass offers **Set FG…** with that reading filled in; it never sets FG on its
+      own (decision 8).
+    - Templates use FG check for the last check before Crash; prod's templates are changed by hand at the release.
+    - Decision 38 still holds for Gravity check (old Pass / Fail results stay in History and the Log).
+    - Matt approved the spec's other assumptions (L1–L13, L15–L20) as written: "good with everything except L14".
+
 ## 4. Smaller choices I made while mocking (unchallenged; list them as assumptions in the spec)
 
 - **A day stage** appears for every day that has a Gantt step or recipe additions (Day 9 · Rouse, step only, too),
