@@ -149,7 +149,10 @@ defmodule RockcutApi.Fermentation.D69ScreenTest do
 
     # L5: no addition step on day 3: Not on the Gantt, overdue on day 7.
     sugar = line(s, "other")
-    assert {sugar.group, sugar.attached, sugar.day, sugar.state} == {"fermentables", false, 3, "overdue"}
+
+    assert {sugar.group, sugar.attached, sugar.day, sugar.state} ==
+             {"fermentables", false, 3, "overdue"}
+
     assert s.add_types.dry_hop != nil and s.add_types.other != nil
 
     # Checked: done, with its check.

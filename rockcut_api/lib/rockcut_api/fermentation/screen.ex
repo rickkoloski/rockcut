@@ -296,6 +296,7 @@ defmodule RockcutApi.Fermentation.Screen do
       section: l.section,
       use: l.use,
       name: l.name,
+      form: l.form,
       item: item_key(l.item),
       amount: fmt(l.amount),
       unit: l.unit,
