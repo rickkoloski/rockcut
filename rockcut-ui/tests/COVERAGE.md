@@ -2332,3 +2332,13 @@ Spec `docs/current_work/specs/d72_turn_screen_redesign_spec.md` §15 (and §3, �
 - **Two real devices on one turn:** the brewhouse tablet (a code held) and a phone: "also here" on each, a check on one showing on the other within 15 s, a half-typed reading on the phone kept; one person in Edit on a finished turn while the other's screen refreshes.
 - **The brewhouse device on a 1440 px laptop window:** the desktop layout with Hand over and staff codes (decision 17).
 - **Screen steps with no spec:** the bittering prompt's Yes tapped twice quickly (one draft), the late brew's question from Check off now, and Make a draft from a batch (unscaled, Whirlfloc whole).
+
+## D69: Fermentation
+
+Spec `docs/current_work/specs/d69_fermentation_spec.md`; plan `docs/current_work/planning/d69_fermentation_plan.md`; record `docs/current_work/stepwise_results/d69_fermentation_COMPLETE.md`. Playwright paths are under `regression/production/`; ExUnit under `rockcut_api/test/rockcut_api/production/`. Each spec makes its own `[TEST-TEMP]` products, lots, brands, recipes and batches.
+
+| Scenario | Playwright | ExUnit / vitest |
+|---|---|---|
+| **Stop 0 carry-ins (D72)** | | |
+| Gap 13: Yes on the bittering prompt (the bittering hop drawn from a 20 % lot, the recipe's expected lot 12 %, the brand's target the recipe's own IBU) reads "Draft n made · Open", never "Draft Draft n"; the same after a reload; Open goes to the draft | `d72-carry-ins` "D72 gap 13: Yes on the bittering prompt…" (Yes tapped once; twice quickly is still ExUnit only) | `d72_carry_ins_test` "Yes twice at once makes one draft…" (the screen's `bittering_drafts`: label "Draft n", `status` "draft"); vitest `turnText.test` "bitteringMadeText" (a default draft, a renamed one, published since) |
+| Option B: a checked boil hop before the boil has a time: "Boil · 60 min · … IBU (plan …)" on the scheduled minutes; once the boil has a time: "Added HH:MM · … min to flame out · … IBU (plan …)"; unchecked unchanged | `d72-lines` "option B: a boil hop checked before the boil starts…" | vitest `lineText.test` "D69 Stop 0 (option B)…" (boil, First Wort, the full form, unchecked) |
