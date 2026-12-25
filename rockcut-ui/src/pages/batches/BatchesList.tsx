@@ -21,8 +21,10 @@ import PageHeader from '../../components/PageHeader';
 import StatusChip from '../../components/StatusChip';
 import BatchFormDialog from './BatchFormDialog';
 import { BATCH_STATUSES, filterBatches, parseBatchFilter } from '../../lib/batchFilter';
+import { listColumns, listTexts } from '../../lib/batchListValues';
+import useGravityUnit from '../../hooks/useGravityUnit';
 
-const columns: GridColDef[] = [
+const baseColumns: GridColDef[] = [
   // D67 QA gap 2: "#40", "P3", "X1" or "#40.1" (a planned batch has no number yet).
   { field: 'batch_number', headerName: 'Batch #', flex: 1, valueGetter: (_value: unknown, row: Batch) => row.label || row.batch_number || '' },
   {
@@ -37,10 +39,6 @@ const columns: GridColDef[] = [
     width: 130,
     renderCell: (params) => <StatusChip status={params.value} domain="batch" />,
   },
-  { field: 'actual_og', headerName: 'OG', width: 90 },
-  { field: 'actual_fg', headerName: 'FG', width: 90 },
-  { field: 'actual_abv', headerName: 'ABV', width: 90 },
-  { field: 'ferm_start_date', headerName: 'Ferm Start', width: 120 },
 ];
 
 export default function BatchesList() {
@@ -62,6 +60,9 @@ export default function BatchesList() {
   // D66 local QA gap 9: the brewhouse device views batches; it can't add one (the API answers 403).
   const isDevice = useAuth((s) => s.user?.kind === 'device');
   const [search, setSearch] = useState('');
+  // D69 lead decisions 6_1 #1: OG, FG, ABV and Ferm Start from the ledger and Set FG, in the viewer's unit.
+  const { unit } = useGravityUnit();
+  const columns = useMemo(() => [...baseColumns, ...listColumns(['og', 'fg', 'abv', 'ferm_start'], unit)], [unit]);
 
   // Every batch, filtered here (the Dashboard's counts use the same rule).
   const { data: batches = [] } = useApiQuery<Batch[]>(['batches'], '/api/batches');
@@ -71,14 +72,14 @@ export default function BatchesList() {
     if (!search) return shown;
     const term = search.toLowerCase();
     return shown.filter((b) =>
-      [b.label, b.batch_number, b.brand?.name, b.status, b.actual_og, b.actual_fg, b.actual_abv, b.ferm_start_date]
+      [b.label, b.batch_number, b.brand?.name, b.status, ...Object.values(listTexts(b, unit))]
         .filter(Boolean)
         .map(String)
         .join(' ')
         .toLowerCase()
         .includes(term),
     );
-  }, [batches, statusFilter, search]);
+  }, [batches, statusFilter, search, unit]);
 
   return (
     <>

@@ -685,6 +685,8 @@ export interface Batch extends Partial<import('./batchRecipe').BatchRecipeFields
   rating: number | null
   tasting_notes: string | null
   notes: string | null
+  /** D69 lead decisions 6_1 #1: the list's OG, FG, ABV and Ferm Start (`GET /api/batches` only). */
+  list_values?: BatchListValues
   /** D67 §4: the volume beside the turns, and whether it's brewed over two days. */
   volume_bbl?: number | null
   brew_two_days?: boolean
@@ -1548,4 +1550,14 @@ export interface YeastHistoryRecord {
     can_remove?: boolean
   }[]
   counts: { id: number; counted_on: string; viable_millions_per_ml: string; viability_pct: string; note: string | null; lock_version: number; entered_by: { id: number; name: string } | null; can_change?: boolean }[]
+}
+
+/** D69 lead decisions 6_1 #1: a batch's OG, FG, ABV and Ferm Start in the Batches list and the Dashboard (the typed values from before D69 as the fallback). */
+export interface BatchListValues {
+  og_plato: number | null
+  og_sg: number | null
+  fg_plato: number | null
+  fg_sg: number | null
+  abv: number | null
+  ferm_start: string | null
 }

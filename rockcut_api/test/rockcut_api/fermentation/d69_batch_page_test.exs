@@ -332,11 +332,12 @@ defmodule RockcutApi.Fermentation.D69BatchPageTest do
             Enum.any?(keys, &String.contains?(text, &1)) or text =~ ~r/[^_"]ferm_temp:/,
             do: Path.relative_to(f, root)
 
-      # The schema (its refusal) and the batch JSON (read only) name them; nothing else.
+      # The schema (its refusal), the batch JSON and the list's fallback (6_1 #1; read only) name them; nothing else.
       assert Enum.sort(writers) == [
                "lib/rockcut_api/brewing/batch.ex",
                "lib/rockcut_api/brewing/brew_turn.ex",
                "lib/rockcut_api/fermentation/batch_section.ex",
+               "lib/rockcut_api/fermentation/list_values.ex",
                "lib/rockcut_api_web/controllers/json_helpers.ex"
              ]
 
@@ -443,5 +444,26 @@ defmodule RockcutApi.Fermentation.D69BatchPageTest do
       # Newest first on the stage, oldest first on the page (the page lists it newest first).
       assert stage == Enum.sort_by(stage, &DateTime.to_unix(&1.at), :desc)
     end
+  end
+
+  # Lead decisions 6_1 #3: no "· None" (the library's no-manufacturer label) in a sentence.
+  test "a product with no manufacturer: the sentence names it without \"· None\"" do
+    alias RockcutApi.Production.TurnSentences
+
+    line = %{"line" => "Dextrose Dry · None", "amount" => "40", "unit" => "lb", "lots" => []}
+
+    assert TurnSentences.text("ferm_checked", %{"lines" => [line]}) =~
+             ~r/^Checked Dextrose Dry: 40 lb/
+
+    assert TurnSentences.text("ferm_checked", %{"group" => "Day 0", "lines" => [line, line]}) =~
+             ~r/^Checked Day 0: Dextrose Dry 40 lb.*, Dextrose Dry 40 lb/
+
+    assert TurnSentences.text("ferm_added", Map.merge(line, %{"day" => 0})) ==
+             "Added Dextrose Dry 40 lb to this batch (day 0)"
+
+    assert TurnSentences.text("checked", line) =~ ~r/^Checked Dextrose Dry: 40 lb/
+    # A maker's name stays.
+    assert TurnSentences.text("ferm_unchecked", %{line | "line" => "Briess 2-Row"}) =~
+             "Briess 2-Row"
   end
 end

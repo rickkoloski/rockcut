@@ -19,8 +19,17 @@ defmodule RockcutApiWeb.BatchController do
     # D67 QA gap 2: "#40", "P3", "X1" or "#40.1", as the batch page shows it.
     pnums = Batches.p_numbers()
 
+    # D69 lead decisions 6_1 #1: OG, FG, ABV and Ferm Start from the ledger and Set FG (typed before D69 as the fallback), two queries a page.
+    values = RockcutApi.Fermentation.ListValues.for_batches(batches)
+
     json(conn, %{
-      data: Enum.map(batches, &Map.put(batch(&1), :label, Batches.number_label(&1, pnums)))
+      data:
+        Enum.map(batches, fn b ->
+          b
+          |> batch()
+          |> Map.put(:label, Batches.number_label(b, pnums))
+          |> Map.put(:list_values, values[b.id])
+        end)
     })
   end
 
