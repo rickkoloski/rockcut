@@ -708,6 +708,7 @@ defmodule RockcutApi.Fermentation.Screen do
   # end, else when the OG was entered), so it sorts among the readings.
   defp knockouts(page, ledger) do
     zone = RockcutApi.Scheduling.Recurrence.zone()
+    # authz-boundary: data invariant
     at = for r <- ledger.rows, r.kind == "turn", r.at, into: %{}, do: {r.turn, r.at}
 
     for t <- page.turns, t.status != "not_started" do

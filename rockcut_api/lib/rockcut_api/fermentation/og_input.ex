@@ -114,6 +114,7 @@ defmodule RockcutApi.Fermentation.OgInput do
     checks =
       Repo.all(
         from(c in Check,
+          # authz-boundary: data invariant
           where: c.batch_id == ^batch.id and c.kind == "other" and not is_nil(c.product_id),
           order_by: [c.added_at, c.id],
           preload: [
