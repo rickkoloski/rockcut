@@ -47,6 +47,8 @@ import { FlowsContext, type StepRef } from './flowsContext'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import HarvestDialog, { type HarvestSendResult } from '../HarvestDialog'
 import { harvestDoneText, type HarvestForm, type HarvestPreview } from '../../../lib/harvest'
+import { linesMovingText, type LinesMoving, type OpenLine } from '../../../lib/fermentation'
+import FermLinesPrompt, { type LinesAnswer } from './FermLinesPrompt'
 import { fitAbove, isUndoShortcut, snackAutoHide, undoHint } from '../../../lib/undoSnack'
 
 // D47 §3.7: every schedule write goes through here. It refetches the
@@ -78,6 +80,8 @@ export interface MovePreview {
   refused?: Record<Answer, { error: string; message: string } | null>
   out_of_order: Record<Answer, { from_name: string; to_name: string }[]>
   renumbered: Record<Answer, Renumber[]>
+  /** D69 §5.1 (L6): the linked lines a moved addition step takes along. */
+  lines_moving?: LinesMoving[]
 }
 
 interface CompletePreview extends ResultPreview {
@@ -90,6 +94,8 @@ interface CompletePreview extends ResultPreview {
   /** D64 §5: a Yeast harvest step; `yeast` is what the Harvest dialog shows. */
   needs_yeast?: boolean
   yeast?: HarvestPreview | null
+  /** D69 §5.1 (Dialogs panel 3): an addition step's open lines, drawn as planned. */
+  lines?: OpenLine[]
 }
 
 export type Failure = { ok: false; error: string; code?: string; body?: Record<string, unknown>; /** The HTTP status (D66 6896: a 409 resets a dialog's choice). */ status?: number }
@@ -98,6 +104,10 @@ export type Result<T = Record<string, unknown>> = { ok: true; data: T } | Failur
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const daysWord = (days: number) => `${plural(Math.abs(days), 'day')} ${days > 0 ? 'later' : 'earlier'}`
 const andList = (items: string[]) => (items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`)
+
+/** D69 §5.1 (L6): "FDH's 3 hops move to day 9" for the steps `answer` moves, or null. */
+const movingText = (pre: MovePreview, answer: Answer) =>
+  linesMovingText(pre.lines_moving, [...pre.moved, ...(pre.carried ?? []), ...(answer === 'move_all' ? pre.following : [])])
 
 /** The parts a moved Split takes along ("Galactic P5.1 and Galactic P5.2"), or null. */
 const carriedLabels = (pre: MovePreview) => {
@@ -148,6 +158,7 @@ type Prompt =
   | { kind: 'number'; label: string; value: string; error: string | null; suggestion: string; note?: string | null; resolve: (n: string | null) => void }
   | { kind: 'result'; name: string; question: ResultQuestion; failOnly: boolean; resolve: (o: Outcome | null) => void }
   | { kind: 'confirm'; title: string; message: string; confirmLabel: string; resolve: (ok: boolean) => void }
+  | { kind: 'lines'; name: string; lines: OpenLine[]; resolve: (a: LinesAnswer | null) => void }
   | {
       kind: 'harvest'
       name: string
@@ -277,6 +288,8 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
   const askResult = (name: string, question: ResultQuestion, failOnly = false) =>
     new Promise<Outcome | null>((resolve) => setPrompt({ kind: 'result', name, question, failOnly, resolve }))
 
+  const askLines = (name: string, lines: OpenLine[]) =>
+    new Promise<LinesAnswer | null>((resolve) => setPrompt({ kind: 'lines', name, lines, resolve }))
   const askConfirm = (title: string, message: string, confirmLabel: string) =>
     new Promise<boolean>((resolve) => setPrompt({ kind: 'confirm', title, message, confirmLabel, resolve }))
 
@@ -307,7 +320,9 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
             carriedText(pre),
             preBrew.length > 0 && andList(preBrew),
           ].filter(Boolean)
-          return withParts.length ? `${title}, with ${andList(withParts as string[])}.` : `${title}.`
+          const lines = movingText(pre, answer ?? 'move_only')
+          const said = withParts.length ? `${title}, with ${andList(withParts as string[])}.` : `${title}.`
+          return lines ? `${said} ${lines}.` : said
         },
       )
       if (!r.ok) notify(r.error)
@@ -373,6 +388,14 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
         number = n
       } else if (noRecord && !(await askConfirm('No brew record', noRecord, 'Check off anyway'))) return null
       const recordBody = noRecord ? { no_brew_record: true } : {}
+      // D69 §5.1 (Dialogs panel 3): an addition step with lines still to do.
+      let linesBody: { lines?: 'all' } = {}
+      if (pre.lines?.length) {
+        const a = await askLines(step.name, pre.lines)
+        if (!a) return null
+        if (a === 'all') linesBody = { lines: 'all' }
+      }
+      const linesText = linesBody.lines ? ` · ${pre.lines!.length === 1 ? '1 line' : `${pre.lines!.length} lines`} checked as planned` : ''
       let answer: Answer | undefined
       let move = pre.move
       if (needsMovePrompt(pre.move)) {
@@ -394,7 +417,7 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
           return `${step.name} done, ${plural(Math.abs(off), 'day')} ${off > 0 ? 'late' : 'early'}. ${andList(moved)} moved with it`
         }
         const result = outcome ? ` · ${outcomeWords(outcome, retestOn)}` : ''
-        return following ? `${step.name} done${result} · ${following} moved ${daysWord(move!.days)}` : `${step.name} done${result}`
+        return following ? `${step.name} done${result}${linesText} · ${following} moved ${daysWord(move!.days)}` : `${step.name} done${result}${linesText}`
       }
       // D64 §5.2: a Yeast harvest step saves from the Harvest dialog, which
       // asks its own questions and resends; it closes when the write is done.
@@ -417,7 +440,7 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
       }
       for (;;) {
         const r = await write<Record<string, unknown>>(
-          (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome), ...recordBody }),
+          (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome), ...recordBody, ...linesBody }),
           () => (number ? `${doneText()}. ${batchLabel?.replace(/ P\d+$/, '') ?? 'The batch'} is #${plainBatchNumber(number)}.` : `${doneText()}.`),
         )
         if (r.ok) return r
@@ -537,6 +560,7 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
     if (!prompt) return
     if (prompt.kind === 'move') prompt.resolve(value)
     else if (prompt.kind === 'schedule' || prompt.kind === 'confirm') prompt.resolve(false)
+    else if (prompt.kind === 'lines') prompt.resolve(null)
     else prompt.resolve(value)
     setPrompt(null)
   }
@@ -615,6 +639,17 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
           onCancel={() => close(null)}
           onDone={() => {
             prompt.resolve({ ok: true, data: {} })
+            setPrompt(null)
+          }}
+        />
+      )}
+      {prompt?.kind === 'lines' && (
+        <FermLinesPrompt
+          name={prompt.name}
+          lines={prompt.lines}
+          onCancel={() => close(null)}
+          onAnswer={(a) => {
+            prompt.resolve(a)
             setPrompt(null)
           }}
         />
@@ -715,6 +750,7 @@ function MovePrompt({
     preview.default_answer === a ? <Chip label="Default" size="small" color="primary" variant="outlined" sx={{ ml: 1, height: 20 }} data-testid={`move-default-${a}`} /> : null
   const renum = renumberText(preview.renumbered[answer] ?? [])
   const carried = carriedText(preview)
+  const moving = movingText(preview, answer)
   // Steps in several batches: say how many, and list what follows under each batch (QA minor 10).
   const batches = preview.batches ?? []
   const many = batches.length > 1
@@ -747,6 +783,11 @@ function MovePrompt({
         {carried && (
           <Typography variant="body2" sx={{ mb: 1 }} data-testid="move-carried">
             {carried} move{carried.includes(' and ') ? '' : 's'} with it either way.
+          </Typography>
+        )}
+        {moving && (
+          <Typography variant="body2" sx={{ mb: 1 }} data-testid="move-ferm-lines">
+            {moving}.
           </Typography>
         )}
         {preBrew.length > 0 && (
