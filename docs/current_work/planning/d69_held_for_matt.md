@@ -1,0 +1,9 @@
+# D69: decisions held for Matt
+
+Matt was away 2026-12-25 from about 12:30 Denver ("keep going … holding questions if possible"). The lead made these
+calls to keep going; each is easy to change. Confirm or change each when back.
+
+| # | Stop | Question | Lead's default | Where |
+|---|---|---|---|---|
+| 1 | 4 | Add to pitch: a day or a time? | A day, as brew-day pitches (D66 `pitched_on`); the save time shows when saved that day | `prompts/d69_lead_decisions_4_1.md` #2 |
+| 2 | 4 | Does Add to pitch lower the turn screen's "more needed"? | No: that's brew day's pitch against its target; Add to pitch is extra yeast later | `prompts/d69_lead_decisions_4_1.md` #3 |
