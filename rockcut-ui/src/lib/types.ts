@@ -2,6 +2,7 @@
 
 import type { ColorMode } from './colorMode'
 import type { PlannedNeed } from './plannedNeed'
+import type { NotReadyFix, ShortFix } from './production'
 
 export interface Brand {
   id: number
@@ -1330,6 +1331,34 @@ export interface TaskBoardData {
   future: TaskCardData[]
   /** D59: the owners the assignee picker offers too, on an owners-only board only (else empty). */
   owners?: { id: number; name: string }[]
+  /** D69 Stop 7: the Brewery board's warning cards (empty on every other board). */
+  warnings?: BoardWarning[]
+}
+
+/**
+ * D69 Stop 7 (spec §10): a warning card on the Brewery board, from D67's
+ * Short or Not ready to use flag (`fix` is the Gantt flag's own).
+ */
+export interface BoardWarning {
+  key: string
+  kind: 'ingredient_short' | 'not_ready_to_use'
+  /** The day it shows on: the day before the use day, or today once that's passed. */
+  day: string
+  use_day: string
+  /** The day it first showed, when it moved since (else null). */
+  since: string | null
+  batch_id: number
+  /** "#57", "P3" (null when unscheduled). */
+  number: string | null
+  brand: string | null
+  use: 'brew_day' | 'dry_hop' | 'fermenter'
+  /** The second line: "Citra T90 Pellet short 4 lb", "Mosaic T90 Pellet not On-site". */
+  text: string
+  /** The flag's full sentence (the hover note). */
+  note: string
+  fix: ShortFix | NotReadyFix
+  /** A planned batch's (the board's Show planned batches). */
+  planned: boolean
 }
 
 /** D41 §3.6: a card on the All departments view, with its board's key. */

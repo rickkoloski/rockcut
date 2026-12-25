@@ -22,6 +22,7 @@ import { dayLabel, daysBetween, firstBrew } from "../../../lib/gantt";
 import {
   prodPath,
   SCHEDULE_KEY,
+  substituteLines,
   type Flag,
   type NotReadyFix,
   type ShortFix,
@@ -83,10 +84,7 @@ function ShortFixes({
   const [open, setOpen] = useState<"order" | "substitute" | "move" | null>(
     null,
   );
-  const grainLines =
-    fix.type_key === "grains"
-      ? fix.lines.filter((l) => l.product_id != null)
-      : [];
+  const grainLines = substituteLines(fix);
   return (
     <>
       {!isDevice && fix.product_id != null && (
@@ -178,14 +176,17 @@ interface OrderTarget {
  * packs, or a new order when it has none or more than one. Saving doesn't
  * clear the flag (it says "on order"); receiving does.
  */
-function AddToOrder({
+export function AddToOrder({
   productId,
   quantity,
   onClose,
+  onDone,
 }: {
   productId: number;
   quantity: string;
   onClose: () => void;
+  /** D69 Stop 7: after saving (the board's warning card refreshes the board). */
+  onDone?: () => void;
 }) {
   const qc = useQueryClient();
   const flows = useFlows();
@@ -248,6 +249,7 @@ function AddToOrder({
       }
       onSaved={() => {
         void qc.invalidateQueries({ queryKey: SCHEDULE_KEY });
+        onDone?.();
         flows.notify(
           "Added to the order. The flag says “on order” until it’s received.",
         );
@@ -258,7 +260,7 @@ function AddToOrder({
 
 // ── Use a substitute (§6.2 item 2, L10) ──
 
-function SubstituteDialog({
+export function SubstituteDialog({
   title,
   batchId,
   productId,
@@ -519,12 +521,15 @@ function NotReadyFixes({ fix }: { fix: NotReadyFix }) {
   );
 }
 
-function LotMove({
+export function LotMove({
   move,
   onClose,
+  onDone,
 }: {
   move: NotReadyFix["moves"][number];
   onClose: () => void;
+  /** D69 Stop 7: after the move (the board's warning card refreshes the board). */
+  onDone?: () => void;
 }) {
   const qc = useQueryClient();
   const product = useApiQuery<IngredientProduct>(
@@ -547,7 +552,10 @@ function LotMove({
       fromId={move.from_location_id}
       toId={move.to_location_id}
       amount={Number(move.amount)}
-      onMoved={() => void qc.invalidateQueries({ queryKey: SCHEDULE_KEY })}
+      onMoved={() => {
+        void qc.invalidateQueries({ queryKey: SCHEDULE_KEY });
+        onDone?.();
+      }}
     />
   );
 }

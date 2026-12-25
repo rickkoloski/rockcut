@@ -289,6 +289,15 @@ export interface ShortFix {
   lines: { line_id: number; product_id: number | null }[]
 }
 
+/**
+ * D67 Stop 5: the grain lines Use a substitute changes (substitutes are
+ * listed on a grain product only); none when the shortage isn't a grain's.
+ * D69 Stop 7: the board's warning cards offer it by the same rule.
+ */
+export function substituteLines(fix: ShortFix): ShortFix['lines'] {
+  return fix.type_key === 'grains' ? fix.lines.filter((l) => l.product_id != null) : []
+}
+
 /** D67 Stop 5: a Not ready to use flag's lots, each a Move to the first available location. */
 export interface NotReadyFix {
   type: 'not_ready'

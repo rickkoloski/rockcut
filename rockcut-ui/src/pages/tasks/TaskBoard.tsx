@@ -52,6 +52,8 @@ import { scrollToStop, useBoardView } from './useBoardView'
 import { FlowsProvider } from '../production/Gantt/flows'
 import { useFlows } from '../production/Gantt/flowsContext'
 import { daysBetween } from '../../lib/gantt'
+import { warningsOn } from '../../lib/boardWarnings'
+import WarningCard from './WarningCard'
 
 
 interface Props {
@@ -522,6 +524,8 @@ function BoardScreen({ board: boardEntry, boards }: Props) {
         />
       )
     const day = board!.days.find((d) => d.date === container.id)!
+    // D69 Stop 7: Hide shifts, Hide completed and My tasks don't hide them; Show planned batches does.
+    const warnings = warningsOn(board!.warnings, day.date, showPlanned)
     return (
       <DayColumn
         day={day}
@@ -532,6 +536,15 @@ function BoardScreen({ board: boardEntry, boards }: Props) {
         onAdd={(date) => setDialog({ mode: { kind: 'add', dueOn: date }, n: Date.now() })}
         onDailyToggle={toggleDaily}
         onEditDailyItems={canManage && dailyItems ? () => setEditingDaily(true) : undefined}
+        warnings={
+          warnings.length > 0 ? (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }} data-testid={`day-warnings-${day.date}`}>
+              {warnings.map((w) => (
+                <WarningCard key={w.key} warning={w} onFixed={refresh} />
+              ))}
+            </Box>
+          ) : undefined
+        }
       />
     )
   }
