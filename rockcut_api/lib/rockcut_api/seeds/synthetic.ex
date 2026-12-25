@@ -597,8 +597,9 @@ defmodule RockcutApi.Seeds.Synthetic do
       from(m in Movement,
         where:
           m.brew_turn_pitch_id in subquery(
+            # D69 Stop 4: and an Add to pitch's (no turn, the batch's own).
             from(p in RockcutApi.Production.BrewTurnPitch,
-              where: p.brew_turn_id in subquery(turn_ids),
+              where: p.brew_turn_id in subquery(turn_ids) or p.batch_id in subquery(batch_ids),
               select: p.id
             )
           )

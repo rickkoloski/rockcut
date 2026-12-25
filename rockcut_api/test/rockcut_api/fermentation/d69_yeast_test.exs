@@ -338,6 +338,27 @@ defmodule RockcutApi.Fermentation.D69YeastTest do
     end
   end
 
+  describe "the synthetic clean-up" do
+    test "a [TEST-TEMP] batch with an Add to pitch from a lot goes; the lot gets its stock back",
+         ctx do
+      # The setup's brand, renamed: cleanup_temp takes a [TEST-TEMP] brand's batches.
+      ctx.brand
+      |> Ecto.Changeset.change(name: "[TEST-TEMP] D69 Add to pitch clean-up")
+      |> Repo.update!()
+
+      batch = brewed!(ctx, nil)
+      lot = IngredientFixtures.stocked_lot!(ctx.us05, ~D[2026-01-05], "6", "Y-CLEAN")
+      p = add!(batch, %{"source" => "lot", "lot_id" => lot.id, "quantity" => "2"}, ctx.user)
+      assert Repo.exists?(from(m in Movement, where: m.brew_turn_pitch_id == ^p.id))
+
+      :ok = RockcutApi.Seeds.Synthetic.cleanup_temp()
+
+      refute Repo.get(Batch, batch.id)
+      refute Repo.get(BrewTurnPitch, p.id)
+      assert Inventory.on_hand_by_lot([lot.id])[lot.id] |> Decimal.equal?(6)
+    end
+  end
+
   describe "plug dumps and harvests (§8, decisions 23–26, 37)" do
     test "+ Plug dump: a step added today and checked off, in one write; one Undo takes both back",
          ctx do
