@@ -1362,6 +1362,7 @@ defmodule RockcutApi.Production.BrewDay do
       )
 
     RockcutApi.Production.TaskLink.sync!(touched)
+    RockcutApi.Fermentation.Links.sync!(ids)
   end
 
   @doc """

@@ -2509,6 +2509,11 @@ defmodule RockcutApi.Seeds.Synthetic do
     # D49 §3.12: every seeded step's task on the Brewery board, the done
     # ones too (as if they'd been on the board all along).
     TaskLink.sync!(Repo.all(from(s in Step, select: s.id)))
+    # D69 Stop 1: every seeded batch's later lines find their addition steps.
+    RockcutApi.Fermentation.Links.sync!(
+      Repo.all(from(s in Step, where: not is_nil(s.batch_id), distinct: true, select: s.batch_id))
+    )
+
     # The last setup's linked tasks went with their batches (a cascade, so
     # their days didn't close up): the same positions every setup.
     Tasks.compact_lists(Repo.get_by!(Department, key: "brewery"))

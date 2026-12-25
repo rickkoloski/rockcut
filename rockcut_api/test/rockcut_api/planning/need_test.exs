@@ -512,7 +512,7 @@ defmodule RockcutApi.Planning.NeedTest do
       assert result.batches[1].counted == false
     end
 
-    test "L5 interim: a brewed batch's dry hop counts before its day, not after, and not once packaged" do
+    test "D69 (replaces L5 interim): a brewed batch's dry hop counts until checked, past its day too, never once packaged" do
       versions = %{
         1 => [
           line(1, @citra, 2),
@@ -522,25 +522,73 @@ defmodule RockcutApi.Planning.NeedTest do
 
       lots = [hop_lot(1, [{@wh, 100}])]
 
-      # Brewed Feb 25: the boil hop was used (D66 replaces this half); dry hop Mar 4 counts.
+      # Brewed Feb 25: the boil hop was used; the dry hop (Mar 4) counts.
       brewing = run([batch(1, ~D[2027-02-25], status: "fermenting")], versions, lots)
       [boil, dry] = entries(brewing, 1)
       assert {boil.counted, boil.reason} == {false, "brewed"}
       assert {dry.counted, dry.use_day} == {true, ~D[2027-03-04]}
       assert eq(brewing.items[@citra].total, 3)
 
-      # Brewed Feb 20: the dry hop day (Feb 27) has passed.
+      # Brewed Feb 20: the dry hop day (Feb 27) has passed, unchecked: it still counts.
       passed = run([batch(1, ~D[2027-02-20], status: "fermenting")], versions, lots)
-      assert Enum.map(entries(passed, 1), & &1.reason) == ["brewed", "used"]
-      assert passed.items == %{}
+      assert Enum.map(entries(passed, 1), & &1.reason) == ["brewed", nil]
+      assert eq(passed.items[@citra].total, 3)
 
-      # On its day it still counts.
-      today = run([batch(1, ~D[2027-02-22], status: "conditioning")], versions, lots)
-      assert Enum.map(entries(today, 1), & &1.counted) == [false, true]
+      # Checked off: it stops counting.
+      checked =
+        run(
+          [
+            batch(1, ~D[2027-02-20],
+              status: "fermenting",
+              ferm_checked: MapSet.new([{7, "dry_hop", @citra}])
+            )
+          ],
+          versions,
+          lots
+        )
+
+      assert Enum.map(entries(checked, 1), & &1.reason) == ["brewed", "checked"]
+      assert checked.items == %{}
 
       packaged = run([batch(1, ~D[2027-02-25], status: "completed")], versions, lots)
       assert Enum.map(entries(packaged, 1), & &1.reason) == ["packaged", "packaged"]
       assert packaged.items == %{}
+    end
+
+    test "D69: a linked line goes on its step's day; after Brew day only the brewed turns count" do
+      versions = %{1 => [line(2, @citra, 3, section: "hop_dry", use: nil, day: 7)]}
+      lots = [hop_lot(1, [{@wh, 100}])]
+
+      moved =
+        run(
+          [
+            batch(1, ~D[2027-02-25],
+              status: "fermenting",
+              ferm_links: %{{7, "dry_hop"} => %{step_id: 55, due_on: ~D[2027-03-06]}}
+            )
+          ],
+          versions,
+          lots
+        )
+
+      [dry] = entries(moved, 1)
+
+      assert {dry.use_day, dry.step_id, dry.recipe_day, dry.ferm_kind} ==
+               {~D[2027-03-06], 55, 7, "dry_hop"}
+
+      # A 3-turn plan with 2 brewed: 2 × 3 lb.
+      two =
+        run(
+          [batch(1, ~D[2027-02-25], status: "fermenting", turns: 3, brewed_turns: [1, 2])],
+          versions,
+          lots
+        )
+
+      assert eq(one(two, 1).amount, 6)
+
+      # Planned (NeedInput gives brewed turns only once Brew day is checked off): all 3.
+      planned = run([batch(1, ~D[2027-03-25], turns: 3)], versions, lots)
+      assert eq(one(planned, 1).amount, 9)
     end
 
     test "no recipe: nothing counted, the summary says so" do

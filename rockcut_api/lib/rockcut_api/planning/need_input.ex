@@ -99,12 +99,18 @@ defmodule RockcutApi.Planning.NeedInput do
         sets
       )
 
+    # D69 Stop 1 (§5.1, §5.3, L9): where each later line goes (its link's
+    # step), the later lines checked off, and the turns actually brewed.
+    ids = Enum.map(batches, & &1.id)
+    ferm = ferm(ids, batches)
+
     input = %{
       today: today,
       batches:
         batch_maps(batches, by_id, brew_days, pnums, versions, subs_by_batch)
         |> Enum.map(&put_turn_sets(&1, turn_sets))
-        |> Enum.map(&put_brewed(&1, no_record, done)),
+        |> Enum.map(&put_brewed(&1, no_record, done))
+        |> Enum.map(&put_ferm(&1, ferm)),
       versions:
         resolved
         |> Map.new(fn {id, {lines, _}} -> {id, lines} end)
@@ -251,6 +257,62 @@ defmodule RockcutApi.Planning.NeedInput do
 
       Map.update(acc, b, %{n => value}, &Map.put(&1, n, value))
     end)
+  end
+
+  # D69: `%{links, checked, brewed}` per batch (three queries).
+  defp ferm(ids, batches) do
+    links = RockcutApi.Fermentation.Links.by_batch(ids)
+
+    checked =
+      Repo.all(
+        from(c in RockcutApi.Fermentation.Check,
+          where: c.batch_id in ^ids,
+          select: {c.batch_id, c.recipe_day, c.kind, c.product_id, c.ingredient_id, c.form}
+        )
+      )
+      |> Enum.reduce(%{}, fn {b, day, kind, pid, iid, form}, acc ->
+        item = if kind == "dry_hop", do: {:hop, iid, form}, else: {:product, pid}
+        Map.update(acc, b, MapSet.new([{day, kind, item}]), &MapSet.put(&1, {day, kind, item}))
+      end)
+
+    # L9: a root whose Brew day is checked off counts the turns brewed; one
+    # with no turn started (No brew record) its planned turns.
+    brewed_roots =
+      for b <- batches,
+          is_nil(b.split_parent_id),
+          b.status in ~w(fermenting conditioning completed dumped),
+          do: b.id
+
+    turns =
+      if brewed_roots == [],
+        do: %{},
+        else:
+          Repo.all(
+            from(t in RockcutApi.Brewing.BrewTurn,
+              where: t.batch_id in ^brewed_roots,
+              select: {t.batch_id, t.turn_number, t.status}
+            )
+          )
+          |> Enum.group_by(&elem(&1, 0))
+          |> Enum.flat_map(fn {b, rows} ->
+            case for({_, n, st} <- rows, st != "not_started", do: n) do
+              # No turn brewed on the screen (No brew record): the planned turns.
+              [] -> []
+              brewed -> [{b, Enum.sort(brewed)}]
+            end
+          end)
+          |> Map.new()
+
+    %{links: links, checked: checked, brewed: turns}
+  end
+
+  defp put_ferm(batch, ferm) do
+    root = batch.parent_id || batch.id
+
+    batch
+    |> Map.put(:ferm_links, Map.get(ferm.links, batch.id, %{}))
+    |> Map.put(:ferm_checked, Map.get(ferm.checked, batch.id, MapSet.new()))
+    |> Map.put(:brewed_turns, Map.get(ferm.brewed, root))
   end
 
   defp put_brewed(batch, no_record, done) do
