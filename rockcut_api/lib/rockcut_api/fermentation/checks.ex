@@ -105,12 +105,15 @@ defmodule RockcutApi.Fermentation.Checks do
         %{
           step_id: step_id,
           count: length(ls),
-          noun: if(Enum.all?(ls, &(&1.kind == "dry_hop")), do: "hop", else: "addition"),
+          noun: if(Enum.all?(ls, &dry_hop?/1), do: "hop", else: "addition"),
           brew_on: brew_on
         }
       end)
     end)
   end
+
+  defp dry_hop?(%{kind: "dry_hop"}), do: true
+  defp dry_hop?(_line), do: false
 
   @doc """
   `open_lines/1` as the check-off preview sends it (Dialogs panel 3):
