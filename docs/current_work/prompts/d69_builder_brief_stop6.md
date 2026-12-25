@@ -16,6 +16,9 @@
 
 Stop after Stop 6 and report. Stop 7 comes as its own brief.
 
+**Carry-ins from Stop 5:** `prompts/d69_lead_decisions_5_2.md` items 1 (Summary from the ledger, "—" with the reason), 2
+(the FG box's "ABV now …" line), and 4 (a split part's eOG from the parent's at the split). Do them first.
+
 ## Where and how
 
 The same rules as Stops 0–5 (`prompts/d69_builder_brief_stop0.md`, "Where and how"; migrations: write them, stop, and
