@@ -8,8 +8,10 @@ import {
   fgBoxText,
   gravityNumber,
   gravityShown,
+  labelWidth,
   liveLine,
   niceRange,
+  placeStepLabels,
   readingsSummary,
   stepMark,
   tableRows,
@@ -219,5 +221,57 @@ describe('an added line (lead decision 3_1 #2)', () => {
     expect(removeLabel(line)).toBe('Remove the 1 lb added')
     expect(removeLabel({ ...line, recipe: false })).toBe('Remove from this batch')
     expect(removeLabel({ ...line, added: null })).toBe('Remove from this batch')
+  })
+})
+
+describe('the chart step labels (lead decisions 3_2 #2)', () => {
+  const plot = { left: 40, right: 296 }
+  const extent = (l: { x: number; anchor: 'start' | 'end' }, name: string) => (l.anchor === 'start' ? [l.x, l.x + labelWidth(name)] : [l.x - labelWidth(name), l.x])
+
+  it('never overlaps two labels in a row, at any width', () => {
+    const names = ['FDH', 'Set temp - 48°', 'Gravity check', 'Crash', 'Set temp - 34°']
+    for (const right of [296, 646, 696]) {
+      for (const gap of [4, 12, 30, 60]) {
+        const marks = names.map((name, i) => ({ x: 60 + i * gap, name }))
+        const out = placeStepLabels(marks, { left: 40, right })
+        for (const a of out)
+          for (const b of out) {
+            if (a === b || a.row !== b.row) continue
+            const [al, ar] = extent(a, names[a.index])
+            const [bl, br] = extent(b, names[b.index])
+            expect(al < br && ar > bl).toBe(false)
+          }
+      }
+    }
+  })
+
+  it('puts a near-edge label left of its mark, and staggers then skips crowded ones', () => {
+    // The 360 px case: FDH just left of a Set temp near the right edge.
+    const out = placeStepLabels(
+      [
+        { x: 250, name: 'FDH' },
+        { x: 262, name: 'Set temp - 48°' },
+      ],
+      plot,
+    )
+    expect(out).toHaveLength(2)
+    expect(out.find((l) => l.index === 1)!.anchor).toBe('end')
+    expect(new Set(out.map((l) => l.row)).size).toBe(2)
+    const crowded = placeStepLabels([0, 1, 2, 3].map((i) => ({ x: 100 + i, name: 'Set temp - 48°' })), plot)
+    expect(crowded.map((l) => l.index)).toEqual([0, 1])
+  })
+
+  it('labels every step when there is room', () => {
+    const out = placeStepLabels(
+      [
+        { x: 100, name: 'FDH' },
+        { x: 300, name: 'Crash' },
+      ],
+      { left: 46, right: 596 },
+    )
+    expect(out.map((l) => [l.index, l.row, l.anchor])).toEqual([
+      [0, 0, 'start'],
+      [1, 0, 'start'],
+    ])
   })
 })

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Box, Typography, useTheme } from '@mui/material'
 import type { GravityUnit } from '../../../lib/gravity'
-import { abv, ticks, type ChartData, type ChartPoint } from './fermReadings'
+import { abv, placeStepLabels, ticks, type ChartData, type ChartPoint } from './fermReadings'
 import { plato as toPlato } from '../../../lib/gravity'
 
 // D69 Stop 3 (spec §6.2, decisions 9c, 11, 17, L20): the Readings chart, a
@@ -46,15 +46,8 @@ export default function FermChart({ data, unit, width, testId = 'ferm-chart' }: 
   for (let d = 0; d <= data.xMax; d += dayStep) days.push(d)
   const gPts = data.points.filter((p) => p.gravity != null)
   const tPts = data.points.filter((p) => p.temp != null)
-  // A step's name only where it fits: two staggered rows, ~56 px apart within a row (a ramp's Set temps share one).
-  const labelled = new Map<number, number>()
-  const lastX = [-Infinity, -Infinity]
-  data.steps.forEach((s, i) => {
-    const row = lastX[0] <= lastX[1] ? 0 : 1
-    if (x(s.x) - lastX[row] < 56) return
-    labelled.set(i, row)
-    lastX[row] = x(s.x)
-  })
+  // A step's name only where it fits (two rows, never overlapping; the dashed mark always).
+  const labelled = new Map(placeStepLabels(data.steps.map((st) => ({ x: x(st.x), name: st.name })), { left: padL, right: width - padR }).map((l) => [l.index, l]))
   const gFmt = (g: number) => (unit === 'sg' ? g.toFixed(3) : String(Math.round(g * 10) / 10))
   const toP = (g: number) => (unit === 'sg' ? toPlato(g) : g)
 
@@ -122,13 +115,7 @@ export default function FermChart({ data, unit, width, testId = 'ferm-chart' }: 
           <g key={`s${i}`} data-testid={`${testId}-step`}>
             <line x1={x(s.x)} x2={x(s.x)} y1={top} y2={height - bottom} stroke={grid} strokeDasharray="2 3" />
             {labelled.has(i) && (
-              <text
-                x={x(s.x) > width - padR - 70 ? x(s.x) - 3 : x(s.x) + 3}
-                textAnchor={x(s.x) > width - padR - 70 ? 'end' : 'start'}
-                y={top + 9 + (labelled.get(i)! % 2) * 10}
-                fontSize={9}
-                fill={text}
-              >
+              <text x={labelled.get(i)!.x} textAnchor={labelled.get(i)!.anchor} y={top + 9 + labelled.get(i)!.row * 11} fontSize={9} fill={text} data-testid={`${testId}-step-label`}>
                 {s.name}
               </text>
             )}

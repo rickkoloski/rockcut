@@ -245,3 +245,45 @@ export function ticks([lo, hi]: [number, number], step: number): number[] {
   for (let v = lo; v <= hi + 1e-9; v += step) out.push(round(v))
   return out
 }
+
+// ── The chart's step labels (lead decisions 3_2 #2) ────────────────────────
+
+export interface StepLabel {
+  /** The step's index in the list given. */
+  index: number
+  row: 0 | 1
+  anchor: 'start' | 'end'
+  /** Where the text starts (start) or ends (end). */
+  x: number
+}
+
+/** A label's width at `fontSize`, estimated (no DOM): wide enough for the app's sans at 9–10 px. */
+export const labelWidth = (name: string, fontSize = 9) => Math.ceil(name.length * fontSize * 0.58)
+
+/**
+ * Which step labels to draw, and where: each label sits right of its mark
+ * (left of it near the right edge), in the first of two rows where it
+ * collides with no label already placed (4 px apart); a label that fits in
+ * neither row is skipped (its dashed mark stays). The same rule at every width.
+ */
+export function placeStepLabels(marks: { x: number; name: string }[], plot: { left: number; right: number }, fontSize = 9): StepLabel[] {
+  const placed: { row: 0 | 1; l: number; r: number }[] = []
+  const out: StepLabel[] = []
+  marks
+    .map((m, index) => ({ ...m, index }))
+    .sort((a, b) => a.x - b.x)
+    .forEach((m) => {
+      const w = labelWidth(m.name, fontSize)
+      const end = m.x + 3 + w > plot.right
+      const l = end ? m.x - 3 - w : m.x + 3
+      const r = end ? m.x - 3 : m.x + 3 + w
+      if (l < plot.left - 2 && end) return
+      for (const row of [0, 1] as const) {
+        if (placed.some((p) => p.row === row && l < p.r + 4 && r > p.l - 4)) continue
+        placed.push({ row, l, r })
+        out.push({ index: m.index, row, anchor: end ? 'end' : 'start', x: end ? m.x - 3 : m.x + 3 })
+        return
+      }
+    })
+  return out
+}

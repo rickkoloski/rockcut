@@ -4,6 +4,7 @@ import MoreVertIcon from '@mui/icons-material/MoreVert'
 import type { Layout } from '../../../hooks/useLayout'
 import type { GravityUnit } from '../../../lib/gravity'
 import type { FermReading, FermScreen } from '../../../lib/fermentation'
+import { firstName } from '../../../lib/tasks'
 import FermChart from './FermChart'
 import FermLog from './FermLog'
 import { chartData, fgBoxText, gravityShown, md, platoShown, readingGravity, stepMark, tableRows, type Knockout } from './fermReadings'
@@ -79,6 +80,12 @@ export default function ReadingsStage({ screen, unit, layout, handlers }: { scre
       </IconButton>
     ) : null
 
+  // The tablet's table fits its width (lead decisions 3_2 #1): By shortened to
+  // the first name and the device's first word (the full one on hover), the
+  // knockout note on one line without its chip, tighter cells.
+  const tablet = layout === 'tablet'
+  const byText = (r: FermReading) =>
+    tablet ? [firstName((r.by?.name ?? '').replace(/^\[[^\]]*\]\s*/, '')) || null, r.device?.split(/\s+/)[0]].filter(Boolean).join(' · ') : [r.by?.name, r.device ? `on ${r.device}` : null].filter(Boolean).join(' ')
   const note = (r: FermReading) => [stepMark(r), r.note].filter(Boolean).join(' · ')
   const temp = (t: string | null) => (t == null ? '—' : `${Number(t)}°F`)
 
@@ -115,14 +122,14 @@ export default function ReadingsStage({ screen, unit, layout, handlers }: { scre
     </Box>
   ) : (
     <Box sx={{ overflowX: 'auto' }}>
-      <Table size="small" data-testid="ferm-readings-table" sx={{ '& td, & th': { whiteSpace: 'nowrap' }, '& td.wrap': { whiteSpace: 'normal' } }}>
+      <Table size="small" data-testid="ferm-readings-table" sx={{ '& td, & th': { whiteSpace: 'nowrap', ...(tablet ? { px: 0.75 } : {}) }, '& td.wrap': { whiteSpace: 'normal' } }}>
         <TableHead>
           <TableRow>
             <TableCell>Day</TableCell>
             <TableCell>When</TableCell>
             <TableCell align="right">Gravity</TableCell>
             <TableCell align="right">ABV</TableCell>
-            <TableCell align="right">Atten.</TableCell>
+            <TableCell align="right">{tablet ? 'Att.' : 'Atten.'}</TableCell>
             <TableCell align="right">Temp</TableCell>
             <TableCell align="right">pH</TableCell>
             <TableCell>By</TableCell>
@@ -147,10 +154,10 @@ export default function ReadingsStage({ screen, unit, layout, handlers }: { scre
                 <TableCell align="right">{row.reading.attenuation != null ? `${row.reading.attenuation} %` : '—'}</TableCell>
                 <TableCell align="right">{temp(row.reading.temp_f)}</TableCell>
                 <TableCell align="right">{row.reading.ph ?? '—'}</TableCell>
-                <TableCell className="wrap" sx={{ minWidth: 120 }}>
-                  {[row.reading.by?.name, row.reading.device ? `on ${row.reading.device}` : null].filter(Boolean).join(' ')}
+                <TableCell className="wrap" sx={{ minWidth: tablet ? 0 : 120 }} title={tablet ? [row.reading.by?.name, row.reading.device ? `on ${row.reading.device}` : null].filter(Boolean).join(' ') : undefined}>
+                  {byText(row.reading)}
                 </TableCell>
-                <TableCell className="wrap" sx={{ minWidth: 160, maxWidth: 280, overflowWrap: 'anywhere' }}>
+                <TableCell className="wrap" sx={{ minWidth: tablet ? 120 : 160, maxWidth: 280, overflowWrap: 'anywhere' }}>
                   {note(row.reading)}
                 </TableCell>
                 <TableCell padding="checkbox">{menuButton(row.reading)}</TableCell>
@@ -167,8 +174,9 @@ export default function ReadingsStage({ screen, unit, layout, handlers }: { scre
                 <TableCell align="right">—</TableCell>
                 <TableCell align="right">—</TableCell>
                 <TableCell />
-                <TableCell className="wrap">
-                  Turn {row.knockout.turn} knockout{row.knockout.og_measured ? '' : ' (expected)'} <Chip size="small" label="from the turns" sx={{ height: 20, ml: 0.5 }} />
+                <TableCell className={tablet ? undefined : 'wrap'} data-testid={`ferm-knockout-${row.knockout.turn}-note`}>
+                  Turn {row.knockout.turn} knockout{row.knockout.og_measured ? '' : ' (expected)'}
+                  {!tablet && <Chip size="small" label="from the turns" sx={{ height: 20, ml: 0.5 }} />}
                 </TableCell>
                 <TableCell padding="checkbox" />
               </TableRow>
