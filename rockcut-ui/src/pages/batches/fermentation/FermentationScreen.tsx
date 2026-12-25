@@ -28,7 +28,7 @@ import { apiError } from '../turn/turnText'
 import CorrectDialog from '../turn/CorrectDialog'
 import type { SaveState } from '../turn/common'
 import FermHeader from './FermHeader'
-import FermLog from './FermLog'
+import FermLog, { AddNoteButton, FermNoteDialog } from './FermLog'
 import { AdditionGroup, ProcessAidRow, type GroupHandlers, type LineEdit } from './AdditionGroup'
 import ReadingsStage from './ReadingsStage'
 import ReadingDialog from './ReadingDialog'
@@ -104,6 +104,8 @@ function FermBody() {
   const [reading, setReading] = useState<{ edit: FermReading | null } | null>(null)
   const [removingReading, setRemovingReading] = useState<FermReading | null>(null)
   const [settingFg, setSettingFg] = useState(false)
+  // D69 Stop 6 (decision 42): + Add note on the Log stage.
+  const [noting, setNoting] = useState(false)
   const [addingLine, setAddingLine] = useState<{ day: number; dry: boolean } | null>(null)
   // D69 Stop 4 (§8): Add to pitch and its ⋮, a plug dump's confirmation, + Plug dump's.
   const [addingPitch, setAddingPitch] = useState(false)
@@ -123,7 +125,7 @@ function FermBody() {
   // A group's own dialog (⋮ Change amount or lot…) counts too.
   const [groupDialogs, setGroupDialogs] = useState(0)
   const onDialog = useCallback((isOpen: boolean) => setGroupDialogs((n) => Math.max(0, n + (isOpen ? 1 : -1))), [])
-  const dialogs = countHeld(focusHeld, !!correcting, !!removing, !!unchecking, !!adding, groupDialogs > 0, !!reading, !!removingReading, settingFg, !!addingLine, addingPitch, !!correctingPitch, !!removingPitch, !!linkingPitch, !!plugDump, addingPlugDump, yeastBusy)
+  const dialogs = countHeld(focusHeld, !!correcting, !!removing, !!unchecking, !!adding, groupDialogs > 0, !!reading, !!removingReading, settingFg, !!addingLine, addingPitch, !!correctingPitch, !!removingPitch, !!linkingPitch, !!plugDump, addingPlugDump, yeastBusy, noting)
   const screen = useEditGuard(q.data, dialogs, key).data
 
   const stages = useMemo(() => (screen?.available ? buildFermStages(screen) : []), [screen])
@@ -298,7 +300,13 @@ function FermBody() {
   const crashStage = (s: FermStage) => noFg && s.steps.some((st) => st.starts_crash && st.state !== 'done')
 
   const stageBody = (s: FermStage) => {
-    if (s.id === 'log') return <FermLog entries={screen.log ?? []} unit={unit} />
+    if (s.id === 'log')
+      return (
+        <>
+          {!readOnly && <AddNoteButton onClick={() => setNoting(true)} tablet={layout === 'tablet'} />}
+          <FermLog entries={screen.log ?? []} unit={unit} />
+        </>
+      )
     if (s.id === 'readings')
       return (
         <ReadingsStage
@@ -419,6 +427,21 @@ function FermBody() {
               ? await write((api) => api.changeReading(edit.id, { ...(body ?? {}), lock_version: edit.lock_version }))
               : await write((api) => api.addReading(batchId, { ...(body ?? {}), client_id: newClientId() }))
             if (!r.error) setReading(null)
+            return r.error
+          }}
+        />
+      )}
+      {noting && (
+        <FermNoteDialog
+          title={`Add note · ${screen.batch.label}`}
+          phone={phone}
+          onClose={() => setNoting(false)}
+          onSave={async (notes, at) => {
+            const r = await write((api) => api.addNote(batchId, { notes, at }))
+            if (!r.error) {
+              setNoting(false)
+              void qc.invalidateQueries({ queryKey: ['batch', batchId] })
+            }
             return r.error
           }}
         />

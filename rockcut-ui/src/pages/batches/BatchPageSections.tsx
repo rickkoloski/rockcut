@@ -9,6 +9,9 @@ import parseApiError from '../../lib/parseApiError'
 import { staffCodeFailure } from '../../lib/acting'
 import { NO_RECIPE } from '../../lib/batchRecipe'
 import { drawText, needAmount, needDayText, notCountedText, shortText } from '../../lib/plannedNeed'
+import useGravityUnit from '../../hooks/useGravityUnit'
+import { OgSummaryCell, TypedBefore } from './BatchFermentationSection'
+import { eogCell, fgCell, nextText, ogLabel, onLatestCell, phaseText } from './batchFerm'
 import {
   addNote,
   amountText,
@@ -19,7 +22,6 @@ import {
   lineTurnText,
   logMeta,
   logText,
-  ogText,
   volumeText,
   type BatchPage,
   type PageLine,
@@ -83,9 +85,28 @@ function BrewDayUnchecked({ page }: { page: BatchPage }) {
   )
 }
 
-/** Summary: number, brand, status, tanks, brew dates, recipe, turns, the blended OG and volume (L13), IBU, flags. */
+function Note({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <Typography component="span" variant="body2" color="text.secondary" data-testid={testId}>
+      {' '}
+      {children}
+    </Typography>
+  )
+}
+
+/**
+ * Summary: number, brand, status, D69's Phase, tanks, brew dates, recipe,
+ * turns, then OG (the ledger's; a tap opens it), eOG, volume, IBU, FG and
+ * ABV (Set FG, else the latest reading's), Attenuation and Next (D69 Stop 6,
+ * spec §9), in the viewer's gravity unit; flags; Edit Batch's old typed values.
+ */
 export function SummarySection({ page }: { page: BatchPage }) {
   const { batch, summary, recipe, turns } = page
+  const { unit } = useGravityUnit()
+  const eog = eogCell(summary, unit)
+  const fg = fgCell(summary, unit)
+  const abv = onLatestCell(summary.abv, summary.fg_latest)
+  const att = onLatestCell(summary.attenuation, summary.fg_latest)
   const rb = recipe.batch
   const recipeText = rb.recipe_version_id == null ? 'No recipe yet' : rb.own_recipe ? (rb.own_recipe_label ?? 'Own recipe') : (rb.recipe_label ?? '—')
   const finished = turns.filter((t) => t.status === 'finished').length
@@ -109,6 +130,9 @@ export function SummarySection({ page }: { page: BatchPage }) {
         <Field label="Status" testId="batch-summary-status">
           {batch.status}
         </Field>
+        <Field label="Phase" testId="batch-summary-phase">
+          {phaseText(summary.phase, summary.day)}
+        </Field>
         <Field label="Tanks" testId="batch-summary-tanks">
           {summary.tanks.length ? summary.tanks.map((t) => t.abbreviation || t.name).join(', ') : '—'}
         </Field>
@@ -121,8 +145,12 @@ export function SummarySection({ page }: { page: BatchPage }) {
         <Field label="Turns" testId="batch-summary-turns">
           {turns.length ? `${finished} of ${turns.length} brewed` : '—'}
         </Field>
-        <Field label={summary.blended_turns > 1 ? `OG (${summary.blended_turns} turns blended)` : 'OG'} testId="batch-summary-og">
-          {ogText(summary.og, summary.og_sg)}
+        <Field label={ogLabel(summary)} testId="batch-summary-og">
+          <OgSummaryCell page={page} unit={unit} />
+        </Field>
+        <Field label="eOG" testId="batch-summary-eog">
+          {eog.value}
+          {eog.note && <Note testId="batch-summary-eog-note">{eog.note}</Note>}
         </Field>
         <Field label="Volume" testId="batch-summary-volume">
           {volumeText(summary.volume)}
@@ -131,19 +159,24 @@ export function SummarySection({ page }: { page: BatchPage }) {
           {ibuText(summary.ibu)}
         </Field>
         <Field label="FG" testId="batch-summary-fg">
-          {batch.actual_fg != null ? ogText(platoOf(batch.actual_fg), Number(batch.actual_fg)) : '—'}
+          {fg.value}
+          {fg.note && <Note testId="batch-summary-fg-note">{fg.note}</Note>}
         </Field>
         <Field label="ABV" testId="batch-summary-abv">
-          {batch.actual_abv != null ? `${batch.actual_abv} %` : '—'}
+          {abv.value}
+          {abv.note && <Note testId="batch-summary-abv-note">{abv.note}</Note>}
+        </Field>
+        <Field label="Attenuation" testId="batch-summary-attenuation">
+          {att.value}
+          {att.note && <Note testId="batch-summary-attenuation-note">{att.note}</Note>}
+        </Field>
+        <Field label="Next" testId="batch-summary-next">
+          {nextText(summary.next)}
         </Field>
       </Box>
+      <TypedBefore page={page} />
     </Paper>
   )
-}
-
-function platoOf(sgValue: number | string): number {
-  const s = Number(sgValue)
-  return -616.868 + 1111.14 * s - 630.272 * s * s + 135.997 * s * s * s
 }
 
 /** Recipe: each line planned against used; turn by turn on expand. Skipped and added marked. */
@@ -207,9 +240,15 @@ export function RecipeLinesSection({ lines }: { lines: PageLine[] }) {
   )
 }
 
-/** Log: notes and the turns' events in time order (Denver wall clock, 4986), and Add note. */
+/**
+ * Log: notes, the turns' events and (D69) the fermentation entries in time
+ * order (Denver wall clock, 4986), newest first, and Add note. The same
+ * sentences as the Fermentation screen's Log stage (L19), gravities in the
+ * viewer's unit.
+ */
 export function LogSection({ page }: { page: BatchPage }) {
   const [adding, setAdding] = useState(false)
+  const { unit } = useGravityUnit()
   const log = [...page.log].reverse()
   return (
     <Box sx={{ mb: 3 }} data-testid="batch-page-log">
@@ -230,7 +269,7 @@ export function LogSection({ page }: { page: BatchPage }) {
         {log.map((e) => (
           <Box key={`${e.source}-${e.id}`} data-testid="batch-log-entry" data-source={e.source} sx={{ borderBottom: 1, borderColor: 'divider', pb: 0.5 }}>
             <Typography variant="body2" sx={WRAP} data-testid="batch-log-text">
-              {logText(e)}
+              {logText(e, unit)}
             </Typography>
             <Typography variant="caption" color="text.secondary" data-testid="batch-log-meta">
               {logMeta(e)}

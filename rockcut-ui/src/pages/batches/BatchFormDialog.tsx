@@ -21,9 +21,6 @@ import RecipeFields, { RecipeReadOnly } from '../production/Gantt/RecipeFields';
 import { choiceOf, recipePayload, type RecipeChoice } from '../production/Gantt/recipeChoice';
 import { REPLACE_OWN_RECIPE, currentVersionOf, replaceOwnRecipe } from '../../lib/batchRecipe';
 import ConfirmDialog from '../../components/ConfirmDialog';
-import GravityField from '../../components/GravityField';
-import { sgToSend } from '../../lib/gravity';
-import useGravityUnit from '../../hooks/useGravityUnit';
 
 interface BatchFormDialogProps {
   open: boolean;
@@ -62,13 +59,6 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
   const [brandId, setBrandId] = useState<number | ''>(batch?.brand_id ?? '');
   const [batchNumber, setBatchNumber] = useState(batch?.batch_number ?? '');
   const [status, setStatus] = useState(batch?.status ?? 'planned');
-  const [actualOg, setActualOg] = useState(batch?.actual_og?.toString() ?? '');
-  const [actualFg, setActualFg] = useState(batch?.actual_fg?.toString() ?? '');
-  const [actualAbv, setActualAbv] = useState(batch?.actual_abv?.toString() ?? '');
-  const [actualVolume, setActualVolume] = useState(batch?.actual_volume?.toString() ?? '');
-  const [fermStartDate, setFermStartDate] = useState(batch?.ferm_start_date ?? '');
-  const [fermEndDate, setFermEndDate] = useState(batch?.ferm_end_date ?? '');
-  const [fermTemp, setFermTemp] = useState(batch?.ferm_temp?.toString() ?? '');
   const [packageDate, setPackageDate] = useState(batch?.package_date ?? '');
   const [packageType, setPackageType] = useState(batch?.package_type ?? '');
   const [rating, setRating] = useState(batch?.rating?.toString() ?? '');
@@ -85,7 +75,6 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
     batch ? choiceOf({ recipe_version_id: batch.recipe_version_id ?? null, turns: batch.turns ?? null, day_one_turns: batch.day_one_turns ?? null }) : null,
   );
   const recipeEditable = !!batch?.recipe_editable;
-  const gravity = useGravityUnit();
   const qc = useQueryClient();
 
   const createMutation = useApiCreate<Batch>('/api/batches', {
@@ -137,13 +126,6 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
         brand_id: brandId || null,
         ...(numberShown ? {} : { batch_number: batchNumber.trim() || null }),
         status,
-        actual_og: actualOg ? Number(actualOg) : null,
-        actual_fg: actualFg ? Number(actualFg) : null,
-        actual_abv: actualAbv ? Number(actualAbv) : null,
-        actual_volume: actualVolume ? Number(actualVolume) : null,
-        ferm_start_date: fermStartDate || null,
-        ferm_end_date: fermEndDate || null,
-        ferm_temp: fermTemp ? Number(fermTemp) : null,
         package_date: packageDate || null,
         package_type: packageType || null,
         rating: rating ? Number(rating) : null,
@@ -275,77 +257,10 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
         </Select>
       </FormControl>
 
-      <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Actuals</Typography>
-      {/* D66 Stop 5 (§8, 4987): the batch's OG and FG in °P or SG, stored as SG. */}
-      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
-        <GravityField
-          value={actualOg || null}
-          unit={gravity.unit}
-          onUnitChange={gravity.setUnit}
-          onCommit={(sg) => setActualOg(sg == null ? '' : sgToSend(sg))}
-          label="Actual OG"
-          testId="batch-form-actual-og"
-        />
-        <GravityField
-          value={actualFg || null}
-          unit={gravity.unit}
-          onUnitChange={gravity.setUnit}
-          onCommit={(sg) => setActualFg(sg == null ? '' : sgToSend(sg))}
-          label="Actual FG"
-          testId="batch-form-actual-fg"
-        />
-      </Box>
-      <Box sx={{ display: 'flex', gap: 1 }}>
-        <TextField
-          fullWidth
-          margin="dense"
-          label="Actual ABV"
-          type="number"
-          slotProps={{ htmlInput: { min: 0, max: 100, step: 'any' } }}
-          value={actualAbv}
-          onChange={(e) => setActualAbv(e.target.value)}
-        />
-        <TextField
-          fullWidth
-          margin="dense"
-          label="Actual Volume"
-          type="number"
-          slotProps={{ htmlInput: { min: 0, max: 10000, step: 'any' } }}
-          value={actualVolume}
-          onChange={(e) => setActualVolume(e.target.value)}
-        />
-      </Box>
-
-      <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Fermentation</Typography>
-      <Box sx={{ display: 'flex', gap: 1 }}>
-        <TextField
-          fullWidth
-          margin="dense"
-          label="Ferm Start Date"
-          type="date"
-          value={fermStartDate}
-          onChange={(e) => setFermStartDate(e.target.value)}
-          slotProps={{ inputLabel: { shrink: true } }}
-        />
-        <TextField
-          fullWidth
-          margin="dense"
-          label="Ferm End Date"
-          type="date"
-          value={fermEndDate}
-          onChange={(e) => setFermEndDate(e.target.value)}
-          slotProps={{ inputLabel: { shrink: true } }}
-        />
-      </Box>
-      <TextField
-        fullWidth
-        margin="dense"
-        label="Ferm Temp"
-        type="number"
-        slotProps={{ htmlInput: { min: 25, max: 110, step: 'any' } }}
-        value={fermTemp}
-        onChange={(e) => setFermTemp(e.target.value)}
-      />
+      {/* D69 Stop 6 (§9, decision 34): the seven typed fields are gone; older values show read-only on the batch page (L16). */}
+      <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 2 }} data-testid="batch-form-from-elsewhere">
+        OG and volume come from the turns, FG and ABV from Set FG on the Fermentation screen, and the fermentation dates and temperature from the Gantt.
+      </Typography>
 
       <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Packaging</Typography>
       <Box sx={{ display: 'flex', gap: 1 }}>

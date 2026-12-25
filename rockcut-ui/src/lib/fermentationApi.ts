@@ -56,6 +56,8 @@ export const fermApi = (code: string | undefined) => {
     changeReading: (readingId: number, body: ReadingBody) => a.patch<FermWrite>(prodPath('fermentation_readings', readingId), body),
     removeReading: (readingId: number, lockVersion: number) =>
       api.delete<FermWrite>(prodPath('fermentation_readings', readingId), { data: { lock_version: lockVersion, ...(code ? { staff_code: code } : {}) } }),
+    /** D69 Stop 6 (decision 42): + Add note is D66's batch Add note (the same Log entry on both screens). */
+    addNote: (batchId: number, body: { notes: string; at: string }) => a.post<FermWrite>(prodPath('batches', batchId, 'log_entries'), body),
     setFg: (batchId: number, body: { reading_id?: number; gravity?: string; gravity_unit?: 'plato' | 'sg'; note?: string }) =>
       a.post<FermWrite>(prodPath('batches', batchId, 'fermentation', 'fg'), body),
     addLine: (batchId: number, body: Record<string, unknown>) => a.post<FermWrite & { key: string }>(prodPath('batches', batchId, 'fermentation', 'added_lines'), body),

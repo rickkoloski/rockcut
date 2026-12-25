@@ -143,6 +143,8 @@ export interface FermBatchTargets extends FermTargetRow {
   og_measured: boolean
   /** The turns blended into the OG. */
   og_turns?: number[]
+  /** Lead decisions 5_2 #1: why the OG is "—" ("Turn 2 has no knockout gravity"). */
+  og_reason?: string | null
   /** The checked fermentable additions in the eOG. */
   eog_additions?: FermOgAddition[]
   /** FG and ABV are the latest reading's (FG not set). */
@@ -175,6 +177,8 @@ export interface FermOgRow {
   amount?: string | number | null
   unit?: string | null
   lb?: number | null
+  /** Lead decisions 5_2 #4: on a split part, its parent's addition from before the split. */
+  before_split?: boolean
 }
 
 /** D69 Stop 5 (§7): the OG / eOG ledger; the Targets' OG note and (Stop 6) the batch page's Summary → OG. */
@@ -192,7 +196,8 @@ export interface FermOgLedger {
 }
 
 export interface FermLogEntry {
-  source: 'note' | 'batch' | 'step'
+  /** D69 Stop 6: `ledger` is an eOG change from the OG ledger. */
+  source: 'note' | 'batch' | 'step' | 'ledger'
   id: number
   at: string
   date: string | null
@@ -336,6 +341,8 @@ export interface FermFg {
   time: string | null
   by: Person | null
   device: string | null
+  /** Lead decisions 5_2 #2: the ABV the FG's reading shows now, when it differs from the stored one (null: the same). */
+  abv_now?: number | null
   history: FermLogEntry[]
 }
 
