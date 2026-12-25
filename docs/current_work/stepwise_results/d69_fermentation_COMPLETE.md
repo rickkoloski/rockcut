@@ -34,6 +34,8 @@ non-deterministic test.
 | 2026-12-25 00:01 | local | the same | 4 | the same | 4 | 0 | 0 | 0 | 0.1 | 0 | — | Stop 1 run 2. |
 | 2026-12-25 00:01 | ExUnit | the same | — | `mix test` (all) | 3,952 | 2 | 0 | 0 (1 excluded) | 4.7 | 0 | — | 3,954 = 3,920 + 34 (Stop 1's new and changed tests). The 2: `authz_boundary_test` (a `&1.kind ==` in `fermentation/checks.ex`, fixed in `7f612bf4`; rerun green), and `d72_added_at_test` "HH:MM is the turn's day…", **clock-dependent**: it fails 00:00–00:10 Denver (10 minutes ago as HH:MM is read as today, in the future); the run reached it at 00:05. Not D69 code; rerun after 00:10 below. `mix compile --warnings-as-errors` clean (test and dev). vitest 874 / 874 (91 files; 872 + 2); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged). |
 | 2026-12-25 00:10 | ExUnit | `7f612bf4` | — | `authz_boundary_test` + `d72_added_at_test` | 22 | 0 | 0 | 0 | 0.1 | 1 | — | The two above, green (00:08 still failed the clock test, as expected inside the window). Full count with both: 3,954 / 3,954. |
+| 2026-12-25 00:13 | ExUnit | work tree = `b9f9a0a9` + lead decisions 1.1 | — | the touched suites (production, planning, fermentation, authz_parity, authz_boundary, web controllers, device matrix) | 2,626 | 0 | 0 | 0 | 1.9 | 0 | — | Lead decisions 1.1 (`prompts/d69_lead_decisions_1_1.md`). |
+| 2026-12-25 00:16 | ExUnit | the same | — | `mix test` (all) | 3,958 | 0 | 0 | 0 (1 excluded) | 4.6 | 0 | — | 3,954 + 4 (decisions 2 and 3). `mix compile --warnings-as-errors` clean; vitest 874 / 874; `pnpm typecheck` clean; lint 0 errors (692 warnings). |
 
 ---
 
@@ -139,9 +141,12 @@ below. Migrations (the lead ran all four on the dev DB, 2026-12-24):
 
 - Gap 13's wording: "Draft 1 made · Open", not decision 25's "Draft v1.3 made · Open" (see Carry-ins). For the lead.
 - Stop 1: one `batch_events` row per group check (its lines in the payload), not one per line; correct and
-  un-check are one row each. For the lead.
+  un-check are one row each. **Kept** (lead decisions 1.1 #1).
 - Stop 1: un-checking an addition step on the Gantt leaves its line checks as they are (the stock stays drawn);
-  only un-checking a line re-opens the step. For the lead.
+  only un-checking a line re-opens the step. **Kept** (lead decisions 1.1 #2), and the Gantt's un-check and the
+  Undo of a check-off say so: "FDH's 3 checked lines stay checked; un-check them from the batch."
+  (`Checks.stay_checked/1`; `TODO(D69 Stop 2)`: "…on the Fermentation screen"). Checking the step off again with
+  every line checked asks nothing.
 - Stop 1: the brief's `ingredient_movements` is the existing `inventory_movements` table.
 
 ---
@@ -158,6 +163,9 @@ below. Migrations (the lead ran all four on the dev DB, 2026-12-24):
 
 ## Notes
 
-- Stop 1: a step's own check-off from its last line uses `move_only` (a step done early or late moves alone) and
-  a refusal there (e.g. order rules) rolls back the whole check. Stop 2's screen should say so.
+- Stop 1: a step's own check-off from its last line uses `move_only` (a step done early or late moves alone).
+  Lead decisions 1.1 #3 (Matt: what was done is always saved): it runs in its own transaction **after** the lines
+  are saved, so a refusal (the order rules) leaves the lines checked, the stock drawn and the event written; the
+  step stays open and the reply's `held` carries `{step_id, name, message}` (the refusal's own sentence,
+  `ProductionErrors.sentence/1`) for Stop 2's "Checked. FDH stays open: <sentence>".
 - Stop 2 onwards: to come.

@@ -48,6 +48,13 @@ defmodule RockcutApiWeb.FermentationController do
         data: lines_json(batch),
         checks: Enum.map(result.checks, &check_json/1),
         stepped: result.stepped,
+        # Lead decision 1.1 #3: a step that couldn't check itself off stays
+        # open; the lines are checked. "FDH stays open: <the sentence>".
+        held:
+          Enum.map(
+            result.held,
+            &%{step_id: &1.step_id, name: &1.name, message: ProductionErrors.sentence(&1.reason)}
+          ),
         repeat: result.repeat
       })
     end

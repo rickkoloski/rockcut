@@ -238,6 +238,52 @@ defmodule RockcutApi.Fermentation.D69ChecksTest do
     end
   end
 
+  describe "lead decisions 1.1" do
+    test "#3: a step that can't check itself off stays open; the line check stands", ctx do
+      batch = brewed!(ctx, 1, 1)
+      # The order rules refuse FDH (brew day not done any more, the batch still fermenting).
+      brew = hd(BrewDay.brew_steps(batch.id))
+      Repo.update_all(from(s in Step, where: s.id == ^brew.id), set: [done_on: nil])
+
+      hop = line(batch, "dry_hop")
+      {:ok, r} = Checks.check(batch, %{"lines" => [%{"key" => hop.key}]}, ctx.user)
+
+      assert r.stepped == []
+      assert [%{step_id: id, name: "FDH", reason: {:brew_first, _} = reason}] = r.held
+      assert id == fdh(batch).id and fdh(batch).done_on == nil
+      assert line(batch, "dry_hop").check != nil
+      assert Decimal.eq?(on_hand(ctx.h1), d(1))
+      assert [_] = Repo.all(from(e in BatchEvent, where: e.batch_id == ^batch.id))
+
+      assert RockcutApiWeb.ProductionErrors.sentence(reason) ==
+               "Brew day comes first. FDH can't be done before it."
+    end
+
+    test "#2: the Gantt's un-check leaves the lines and says so; checking off again asks nothing",
+         ctx do
+      batch = brewed!(ctx, 1, 1)
+      hop = line(batch, "dry_hop")
+
+      {:ok, %{stepped: [step_id]}} =
+        Checks.check(batch, %{"lines" => [%{"key" => hop.key}]}, ctx.user)
+
+      {:ok, %{message: msg}} = Steps.uncomplete(step_id, ctx.user)
+      assert msg == "FDH's checked line stays checked; un-check it from the batch."
+      assert line(batch, "dry_hop").check != nil and fdh(batch).done_on == nil
+      assert Decimal.eq?(on_hand(ctx.h1), d(1))
+
+      {:ok, {:preview, pre}} = Steps.complete(step_id, %{}, ctx.user, preview: true)
+      assert pre.lines == []
+      {:ok, _} = Steps.complete(step_id, %{"answer" => "move_only"}, ctx.user)
+      assert fdh(batch).done_on != nil
+
+      # A step with nothing checked: no sentence.
+      other = brewed!(ctx, 1, 1)
+      {:ok, _} = Steps.complete(fdh(other).id, %{"answer" => "move_only"}, ctx.user)
+      {:ok, %{message: nil}} = Steps.uncomplete(fdh(other).id, ctx.user)
+    end
+  end
+
   describe "the Gantt's check-off (§5.1, panel 3)" do
     test "the preview lists open lines; Check all checks them; step only leaves them", ctx do
       batch = brewed!(ctx, 1, 1)

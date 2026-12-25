@@ -186,11 +186,30 @@ defmodule RockcutApi.Fermentation.Checks do
   "HH:MM" today or "YYYY-MM-DDTHH:MM", Denver; not in the future, not before
   the first brew day), as `actor`. `client_id` makes a repeat answer the
   first. `group` names the group in the event (default: the step's name,
-  else the first line's). `{:ok, %{checks, stepped: [step_id], repeat}}`.
+  else the first line's).
+
+  Lead decision 1.1 #3 (Matt's rule: what was done is always saved): the
+  lines are checked, their stock drawn and the event written in one
+  transaction; then each step whose last line that was checks itself off in
+  a transaction of its own. A refusal there (the order rules) leaves the
+  lines checked and the step open: it's in `held` as `%{step_id, name,
+  reason}` (the controller says the reason's sentence).
+  `{:ok, %{checks, stepped: [step_id], held, repeat}}`.
   """
   def check(%Batch{} = batch, attrs, %User{} = actor) do
     attrs = stringify(attrs)
 
+    with {:ok, result} <- check_lines(batch, attrs, actor) do
+      {stepped, held} = auto_check_off(batch, result.due, actor)
+
+      {:ok,
+       result
+       |> Map.delete(:due)
+       |> Map.merge(%{stepped: stepped, held: held})}
+    end
+  end
+
+  defp check_lines(batch, attrs, actor) do
     Repo.transaction(
       fn ->
         batch = writable!(batch)
@@ -201,7 +220,7 @@ defmodule RockcutApi.Fermentation.Checks do
                  from(c in Check, where: c.batch_id == ^batch.id and c.client_id == ^client_id)
                ) do
           [_ | _] = done ->
-            %{checks: done, stepped: [], repeat: true}
+            %{checks: done, due: [], repeat: true}
 
           _ ->
             requested = requested!(attrs["lines"])
@@ -227,8 +246,11 @@ defmodule RockcutApi.Fermentation.Checks do
               lines: Enum.map(checks, &check_values/1)
             })
 
-            stepped = auto_check_off!(batch, Enum.map(picked, &elem(&1, 0)), actor)
-            %{checks: Enum.map(checks, &load!(&1.id)), stepped: stepped, repeat: false}
+            %{
+              checks: Enum.map(checks, &load!(&1.id)),
+              due: due_steps(batch, Enum.map(picked, &elem(&1, 0))),
+              repeat: false
+            }
         end
       end,
       mode: :immediate
@@ -301,8 +323,8 @@ defmodule RockcutApi.Fermentation.Checks do
     check |> Ecto.Changeset.change(source_needed: short) |> Repo.update!() |> then(&load!(&1.id))
   end
 
-  # L7: a step whose every linked line is checked checks itself off.
-  defp auto_check_off!(batch, lines, actor) do
+  # L7: the open steps whose every linked line is now checked.
+  defp due_steps(batch, lines) do
     links = Map.get(Links.by_batch([batch.id]), batch.id, %{})
     all = lines(batch)
 
@@ -314,22 +336,72 @@ defmodule RockcutApi.Fermentation.Checks do
       is_nil(link.done_on) and
         Enum.all?(Enum.filter(all, &(&1.step_id == link.step_id)), &(&1.check != nil))
     end)
-    |> Enum.map(fn link ->
-      today = Tasks.today()
+  end
 
-      case Steps.complete(
-             link.step_id,
-             %{"done_on" => Date.to_iso8601(today), "answer" => "move_only"},
-             actor,
-             today: today
-           ) do
-        {:ok, _} -> :ok
-        {:error, reason} -> Repo.rollback(reason)
+  # Each due step checks itself off today (`move_only`), in its own
+  # transaction, after the lines are saved: a refusal leaves it open.
+  defp auto_check_off(batch, due, actor) do
+    today = Tasks.today()
+
+    Enum.reduce(due, {[], []}, fn link, {stepped, held} ->
+      Repo.transaction(
+        fn ->
+          case Steps.complete(
+                 link.step_id,
+                 %{"done_on" => Date.to_iso8601(today), "answer" => "move_only"},
+                 actor,
+                 today: today
+               ) do
+            {:ok, _} -> synced!(batch, link.step_id)
+            {:error, reason} -> Repo.rollback(reason)
+          end
+        end,
+        mode: :immediate
+      )
+      |> case do
+        {:ok, _} ->
+          {stepped ++ [link.step_id], held}
+
+        {:error, reason} ->
+          {stepped, held ++ [%{step_id: link.step_id, name: link.name, reason: reason}]}
       end
-
-      synced!(batch, link.step_id)
-      link.step_id
     end)
+  end
+
+  @doc """
+  Lead decision 1.1 #2: what un-checking or undoing addition steps
+  `step_ids` leaves: "FDH's 3 checked lines stay checked; un-check them from
+  the batch." for each with checked lines, or nil.
+  """
+  def stay_checked(step_ids) do
+    step_ids = Enum.uniq(step_ids)
+
+    Links.of_steps(step_ids)
+    |> Enum.map(& &1.batch_id)
+    |> Enum.uniq()
+    |> Enum.flat_map(fn batch_id ->
+      Repo.get!(Batch, batch_id)
+      |> lines()
+      |> Enum.filter(&(&1.step_id in step_ids and &1.check != nil))
+    end)
+    |> Enum.group_by(& &1.step_id)
+    |> Enum.map(fn {step_id, ls} ->
+      name =
+        case Repo.get(Step, step_id) |> Repo.preload([:step_type, :phase]) do
+          nil -> "The step"
+          step -> Steps.name(step)
+        end
+
+      # TODO(D69 Stop 2): "un-check them on the Fermentation screen".
+      case length(ls) do
+        1 -> "#{name}'s checked line stays checked; un-check it from the batch."
+        n -> "#{name}'s #{n} checked lines stay checked; un-check them from the batch."
+      end
+    end)
+    |> case do
+      [] -> nil
+      sentences -> Enum.join(sentences, " ")
+    end
   end
 
   ## Correct and un-check (L8)

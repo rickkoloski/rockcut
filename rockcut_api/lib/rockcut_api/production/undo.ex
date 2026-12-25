@@ -214,7 +214,18 @@ defmodule RockcutApi.Production.Undo do
 
       Repo.delete!(record)
 
+      # Lead decision 1.1 #2 (D69): a check-off undone leaves the step's
+      # checked lines (checked on their own) as they are; say so.
+      reopened =
+        for e <- entries,
+            e["table"] == "production_steps",
+            e["before"] && is_nil(e["before"]["done_on"]),
+            row = row("production_steps", e["id"]),
+            row && is_nil(row["done_on"]),
+            do: e["id"]
+
       %{
+        message: RockcutApi.Fermentation.Checks.stay_checked(reopened),
         batch_ids:
           entries
           |> Enum.flat_map(fn e ->

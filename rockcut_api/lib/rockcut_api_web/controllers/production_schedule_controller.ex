@@ -733,8 +733,9 @@ defmodule RockcutApiWeb.ProductionScheduleController do
   """
   def undo(conn, %{"token" => token}) do
     with {:ok, conn} <- writer(conn),
-         {:ok, %{batch_ids: ids}} <- Undo.undo(actor(conn), token) do
-      render_write(conn, existing_batches(ids), %{renumbered: []}, nil)
+         {:ok, %{batch_ids: ids} = done} <- Undo.undo(actor(conn), token) do
+      # D69 lead decision 1.1 #2: "FDH's 3 checked lines stay checked; …", or nil.
+      render_write(conn, existing_batches(ids), %{renumbered: [], message: done[:message]}, nil)
     end
     |> ProductionErrors.handle(conn)
   end

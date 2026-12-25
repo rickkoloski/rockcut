@@ -928,6 +928,14 @@ defmodule RockcutApi.Production.Steps do
           |> tap(fn _ -> unfill_parts(graph, batch, step) end)
         end)
 
+      # Lead decision 1.1 #2 (D69): an addition step's checked lines stay checked.
+      message =
+        case behavior(step) == "addition" &&
+               RockcutApi.Fermentation.Checks.stay_checked([step.id]) do
+          stays when is_binary(stays) -> if message, do: "#{message} #{stays}", else: stays
+          _ -> message
+        end
+
       %{batch_ids: batch_ids([step.id], graph), renumbered: renumbered, message: message}
     end)
   end

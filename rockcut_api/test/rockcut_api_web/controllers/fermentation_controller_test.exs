@@ -8,6 +8,8 @@ defmodule RockcutApiWeb.FermentationControllerTest do
   """
   use RockcutApiWeb.ConnCase, async: false
 
+  import Ecto.Query, only: [from: 2]
+
   import RockcutApi.PersonaFixtures, except: [reload: 1]
   import RockcutApi.ProductionFixtures
 
@@ -112,5 +114,59 @@ defmodule RockcutApiWeb.FermentationControllerTest do
 
     assert [%{"check" => nil}] = done["data"]
     assert is_integer(done["reopened"])
+  end
+
+  # Lead decision 1.1 #2: the Gantt check-off undone, lines checked on their own stay.
+  test "Undo of a step check-off says the checked lines stay", %{p: p, batch: batch, token: token} do
+    base = "/api/production/batches/#{batch.id}/fermentation"
+
+    [line] =
+      call_device(token, :get, base <> "/lines") |> json_response(200) |> Map.fetch!("data")
+
+    me = p["brewer1"]
+
+    %{"stepped" => [step_id], "held" => []} =
+      call(me, :post, base <> "/checks", %{lines: [%{key: line["key"]}]}) |> json_response(200)
+
+    open = call(me, :post, "/api/production/steps/#{step_id}/uncomplete") |> json_response(200)
+    assert open["data"]["message"] =~ "stays checked"
+
+    done =
+      call(me, :post, "/api/production/steps/#{step_id}/complete", %{
+        done_on: Date.to_iso8601(Tasks.today()),
+        answer: "move_only"
+      })
+      |> json_response(200)
+
+    undone = call(me, :post, "/api/production/undo/#{done["undo_token"]}") |> json_response(200)
+
+    assert undone["data"]["message"] ==
+             "FDH's checked line stays checked; un-check it from the batch."
+  end
+
+  # Lead decision 1.1 #3: the reply carries the refusal's sentence.
+  test "a held step's sentence is in the reply", %{p: p, batch: batch} do
+    brew = hd(BrewDay.brew_steps(batch.id))
+
+    RockcutApi.Repo.update_all(
+      from(s in RockcutApi.Production.Step, where: s.id == ^brew.id),
+      set: [done_on: nil]
+    )
+
+    base = "/api/production/batches/#{batch.id}/fermentation"
+
+    [line] =
+      call(p["brewer1"], :get, base <> "/lines") |> json_response(200) |> Map.fetch!("data")
+
+    body =
+      call(p["brewer1"], :post, base <> "/checks", %{lines: [%{key: line["key"]}]})
+      |> json_response(200)
+
+    assert body["stepped"] == []
+
+    assert [%{"name" => "FDH", "message" => "Brew day comes first. FDH can't be done before it."}] =
+             body["held"]
+
+    assert [%{"check" => %{}}] = body["data"]
   end
 end

@@ -519,8 +519,10 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
     setUndoing(true)
     try {
       // D50: on the device, the person whose change it was (their code; another's is refused).
-      await coded(runRef.current, (a) => a.post(prodPath('undo', token)))
-      notify('Undone.')
+      const res = await coded(runRef.current, (a) => a.post<{ data?: { message?: string | null } }>(prodPath('undo', token)))
+      // D69 lead decision 1.1 #2: "FDH's 3 checked lines stay checked; …" when a check-off undone leaves them.
+      const stays = res.data?.data?.message
+      notify(stays ? `Undone. ${stays}` : 'Undone.')
       await refresh()
     } catch (err) {
       // A cancelled staff-code dialog: the Undo is still there to press.

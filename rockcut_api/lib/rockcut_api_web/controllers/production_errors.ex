@@ -104,6 +104,29 @@ defmodule RockcutApiWeb.ProductionErrors do
   @doc "The sentence of a refusal code."
   def message(code), do: Map.fetch!(@messages, code)
 
+  @doc """
+  D69 lead decision 1.1 #3: the sentence `handle/2` would answer for a
+  refusal `reason`, for a reply that succeeded otherwise (a line checked
+  whose step stays open). Falls back to a plain sentence.
+  """
+  def sentence(reason) do
+    conn = Plug.Adapters.Test.Conn.conn(%Plug.Conn{}, :post, "/", nil)
+
+    case handle({:error, reason}, conn) do
+      %Plug.Conn{resp_body: body} when is_binary(body) ->
+        case Jason.decode(body) do
+          {:ok, %{"message" => m}} when is_binary(m) -> m
+          _ -> "It can't be checked off yet."
+        end
+
+      {:error, {:invalid, %{base: [m | _]}}} ->
+        m
+
+      _ ->
+        "It can't be checked off yet."
+    end
+  end
+
   def handle(%Plug.Conn{} = conn, _conn), do: conn
   def handle({:error, %Ecto.Changeset{}} = error, _conn), do: error
 
