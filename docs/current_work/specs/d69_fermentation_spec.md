@@ -73,7 +73,7 @@ From `stepwise_results/d72_turn_screen_COMPLETE.md`, "DEV QA recheck 1", and the
 
 | # | Size | What D69 does |
 |---|---|---|
-| 1 | minor (gap 13) | After Yes on the bittering prompt the line reads "Draft Draft 1 made · Open"; make it "Draft v1.3 made · Open" (D72 decision 25): the draft's version label, not its name. |
+| 1 | minor (gap 13) | After Yes on the bittering prompt the line reads "Draft Draft 1 made · Open". **Matt, 2026-12-24 (replaces D72 decision 25's "Draft v1.3"):** the draft's own label, "Draft 1 made · Open" ("that wording is fine, keep Draft 1"); a renamed draft "Draft Citra short made · Open"; one published since "Draft published as v1.3 · Open". A draft has no version number until it is published. |
 | 2 | minor (option B) | A checked boil hop always shows its plan figure in brackets. Before the boil time is known: "Boil · 60 min · 21 IBU (plan 16.8)" on the scheduled minutes; after, the full form (`turn/lineText.ts` `hopDetail`). |
 | 3 | check | Matt, on a Samsung tablet on DEV during D69's gate: the turn screen's alarm sound, vibration and screen wake lock. Result recorded in the COMPLETE doc. |
 
