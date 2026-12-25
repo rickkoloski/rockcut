@@ -2,7 +2,7 @@
 
 **Status:** APPROVED (Matt, 2026-12-24). Scoping was done in chat with `d69-scope` on 2026-12-23; the five open
 questions were answered on 2026-12-24, and the spec review added decision 41 (FG check). Section 2 points to Matt's
-decisions (1–42, recorded with his words in the scoping notes); section 15 lists the lead's assumptions L1–L20,
+decisions (1–43, recorded with his words in the scoping notes); section 15 lists the lead's assumptions L1–L20,
 approved (L14 as amended by decision 41).
 **Series:** D66 brew day, D67 planned need, D68 recipes, D70 QA gate, D71 per-worker test users and D72 turn screen
 redesign are complete on `develop` → **D69 fermentation**. **D66, D67, D68, D72 and D69 go to prod together, after
@@ -63,6 +63,7 @@ All in `planning/d69_fermentation_scoping_notes.md` §2, numbered there; this sp
 | 40 | Staff codes on the brewhouse tablet use the 5-minute acting window | §11 |
 | 41 | Two step types: Gravity check (reading only) and FG check (Pass / Fail, reading optional; a Pass offers Set FG…) | §6.4 |
 | 42 | **+ Add note** on the Fermentation screen's Log stage: a note with no reading | §4.3 |
+| 43 | **+ Add addition** in each day stage: an unplanned line on this batch only | §5.2 |
 
 Already decided before scoping (Matt, 2026-12-21): one pitch per batch; one pitch from several brinks; another
 pitch after a slow start (Add to pitch); a source is a brink or a Mother lot; one planned source per batch (D72).
@@ -161,6 +162,11 @@ On a day, up to three **groups**, each with one Check, plus one check per **proc
 - **A process aid** (Amylo, finings) is one line row with its own Check.
 - Stock: each checked line draws from its lot(s) in one transaction, with D66's spill to the next lot and **Source
   needed** when stock runs out; never blocks the check (D66 rule: the record is always saved).
+- **+ Add addition** (decision 43) at the bottom of each day stage, as on the turn screen (D72 decision 11): D66's
+  Add line dialog, preset to that day and to Dry hop (a hop) or the fermenter use (anything else). The amount is
+  the batch's total. It adds a line to this batch only (the recipe is unchanged), joins its group on that day,
+  attaches to the day's addition step (or shows "Not on the Gantt"), counts as planned need until checked, and is
+  checked, corrected and removed like any other line. Not once packaged (L1).
 
 ### 5.3 Several turns (decision 7)
 - One **summed line** per item and day across the batch's turns: "Citra T90 · 4 lb · 2 turns × 2 lb"; turns with
@@ -293,7 +299,7 @@ Fermentation writes follow D66 §11's turn writes:
 | Check off and correct additions; Add reading; change a reading; Add note | ✓ | ✓ | ✓ | – | ✓ with a staff code | – |
 | Set FG / change it | ✓ | ✓ | ✓ | – | ✓ with a staff code | – |
 | Add to pitch; Plug dump; Yeast harvest; + Plug dump / + Yeast harvest | ✓ | ✓ | ✓ | – | ✓ with a staff code | – |
-| + Add to the Gantt (an unattached line) | ✓ | ✓ | ✓ | – | ✓ with a staff code | – |
+| + Add to the Gantt (an unattached line); + Add addition | ✓ | ✓ | ✓ | – | ✓ with a staff code | – |
 | See warning cards; their fix buttons | ✓ (fix as the fix's own rule) | ✓ | ✓ | – | ✓ with a staff code | – |
 
 - **Staff codes** (decision 40): the 5-minute acting window (`lib/acting.ts`, `ACTING_IDLE_MS`), as on the boards and

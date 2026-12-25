@@ -253,6 +253,9 @@ All five §3 questions are answered; nothing is open.
     something about a beer without taking a reading?" D66's batch-page Add note already does this; the lead proposed
     the same button on the Fermentation screen's Log stage (same batch Log, never a reading). Matt: "yes, add the
     note button to the spec".
+43. **+ Add addition in each day stage.** The approved mock shows it; the spec didn't. The lead asked (2026-12-25)
+    whether to include it, as D72's turn-screen "+ Add addition": an unplanned line on this batch only (an extra dry
+    hop on day 9), checked off and drawn from stock like any other. Matt: "yes, put add addition in each stage".
 
 ## 4. Smaller choices I made while mocking (unchallenged; list them as assumptions in the spec)
 
