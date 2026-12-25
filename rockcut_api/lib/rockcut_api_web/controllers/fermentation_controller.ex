@@ -1,0 +1,175 @@
+defmodule RockcutApiWeb.FermentationController do
+  @moduledoc """
+  D69 Stop 1 (spec §5, §11): a batch's dry hop and fermenter lines after
+  brew day, and checking them off (`Fermentation.Checks`). API only in
+  Stop 1; the Fermentation screen (Stop 2) reads and writes through these.
+
+    * `GET /api/production/batches/:id/fermentation/lines`: the summed lines
+      (`key`, `recipe_day`, effective `day`, `kind`, `name`, `amount`,
+      `unit`, `per_turn`, `step_id`) with each one's `check` (nil: to do);
+    * `POST /api/production/batches/:id/fermentation/checks` `{lines: [{key,
+      amount, lots}], added_at, client_id, group}`: one line or a group, in
+      one transaction; answers the lines, the new `checks`, `stepped` (the
+      steps that checked themselves off) and `repeat`;
+    * `PATCH /api/production/fermentation_checks/:id` `{amount, lots,
+      added_at, lock_version}` (a correction) and `DELETE` (un-check,
+      `lock_version` in the body); both answer the lines.
+
+  Brewery members and owners (`Authz` `:fermentation`); the brewhouse
+  device reads, and writes with a person's staff code (`Authz.Device`,
+  `StaffCodeActing`, decided for the code's person with the same action). A
+  check changed since is 409 `stale_ferm_check` with a sentence.
+  """
+  use RockcutApiWeb, :controller
+
+  alias RockcutApi.{Authz, Repo}
+  alias RockcutApi.Brewing.Batch
+  alias RockcutApi.Fermentation.{Check, Checks, Links}
+  alias RockcutApi.Production.Draw
+  alias RockcutApi.Scheduling.Recurrence
+  alias RockcutApiWeb.{ProductionErrors, StaffCodeActing}
+
+  action_fallback RockcutApiWeb.FallbackController
+
+  def lines(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch(id) do
+      json(conn, %{data: lines_json(batch)})
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  def check(conn, %{"id" => id} = params) do
+    with :ok <- allow(conn, :check),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :check),
+         {:ok, batch} <- fetch(id),
+         {:ok, result} <- Checks.check(batch, params, actor) do
+      json(conn, %{
+        data: lines_json(batch),
+        checks: Enum.map(result.checks, &check_json/1),
+        stepped: result.stepped,
+        repeat: result.repeat
+      })
+    end
+    |> errors(conn)
+  end
+
+  def correct(conn, %{"id" => check_id} = params) do
+    with :ok <- allow(conn, :correct),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :correct),
+         {:ok, result} <- Checks.correct(check_id, params, actor) do
+      json(conn, %{
+        data: lines_json(Repo.get!(Batch, result.check.batch_id)),
+        check: check_json(result.check),
+        switched: Enum.map(result.switched, &%{&1 | amount: fmt(&1.amount)})
+      })
+    end
+    |> errors(conn)
+  end
+
+  def uncheck(conn, %{"id" => check_id} = params) do
+    with :ok <- allow(conn, :uncheck),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :uncheck),
+         {:ok, result} <- Checks.uncheck(check_id, params, actor) do
+      json(conn, %{
+        data: lines_json(Repo.get!(Batch, result.batch_id)),
+        reopened: result.reopened
+      })
+    end
+    |> errors(conn)
+  end
+
+  ## JSON
+
+  defp lines_json(%Batch{} = batch) do
+    brew_on = Links.first_brew_on(batch)
+    links = Map.get(Links.by_batch([batch.id]), batch.id, %{})
+
+    for l <- Checks.lines(batch) do
+      %{
+        key: l.key,
+        recipe_day: l.recipe_day,
+        day: Links.effective_day(links, brew_on, l.recipe_day, l.kind),
+        on: Links.effective_on(links, brew_on, l.recipe_day, l.kind),
+        kind: l.kind,
+        section: l.section,
+        use: l.use,
+        name: l.name,
+        amount: fmt(l.amount),
+        unit: l.unit,
+        per_turn: Enum.map(l.per_turn, &%{turn: &1.turn, amount: fmt(&1.amount)}),
+        step_id: l.step_id,
+        check: l.check && check_json(l.check)
+      }
+    end
+  end
+
+  defp check_json(%Check{} = c) do
+    %{
+      id: c.id,
+      amount: fmt(c.amount),
+      unit: c.unit,
+      source_needed: fmt(c.source_needed),
+      added_at: c.added_at,
+      added_time: clock(c.added_at),
+      checked_at: c.checked_at,
+      by: c.checked_by && %{id: c.checked_by.id, name: c.checked_by.name},
+      device: c.device && c.device.name,
+      lock_version: c.lock_version,
+      group_key: c.group_key,
+      lots:
+        Enum.map(c.movements, fn m ->
+          %{
+            movement_id: m.id,
+            lot_id: m.lot_id,
+            lot_number: Draw.lot_label(m.lot),
+            location_id: m.location_id,
+            amount: m |> Draw.drawn(c.unit) |> Decimal.round(4) |> fmt()
+          }
+        end)
+    }
+  end
+
+  ## Helpers
+
+  defp allow(conn, action) do
+    if Authz.can?(conn.assigns.current_user, action, :fermentation),
+      do: :ok,
+      else: {:error, :forbidden}
+  end
+
+  defp fetch(id) do
+    case RockcutApi.Ids.parse(to_string(id)) &&
+           Repo.get(Batch, RockcutApi.Ids.parse(to_string(id))) do
+      %Batch{} = b -> {:ok, b}
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp errors(result, conn) do
+    case result do
+      {:error, {:stale_ferm_check, check}} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{error: "stale_ferm_check", message: stale_message(check)})
+
+      other ->
+        ProductionErrors.handle(other, conn)
+    end
+  end
+
+  defp stale_message(%Check{} = c) do
+    c = Repo.preload(c, :checked_by)
+    who = (c.checked_by && c.checked_by.name) || "Someone"
+    "#{who} checked this line at #{clock(c.checked_at)}. It shows what it is now."
+  end
+
+  defp stale_message(_),
+    do: "Someone changed this line since you opened it. It shows what it is now."
+
+  defp clock(nil), do: nil
+  defp clock(at), do: at |> DateTime.shift_zone!(Recurrence.zone()) |> Calendar.strftime("%H:%M")
+
+  defp fmt(nil), do: nil
+  defp fmt(%Decimal{} = d), do: d |> Decimal.normalize() |> Decimal.to_string(:normal)
+end

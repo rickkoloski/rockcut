@@ -518,6 +518,11 @@ defmodule RockcutApi.Production.Steps do
            |> Enum.map(&brief(&1, plan))}
         end),
       default_answer: plan.default,
+      # D69 §5.1 (L6): the linked lines a moved addition step takes along.
+      lines_moving:
+        RockcutApi.Fermentation.Checks.lines_moving(
+          Enum.map(plan.moved ++ plan.carried ++ plan.following, & &1.id)
+        ),
       # D56: why an answer can't be used (nil when it can).
       refused: per_answer.(&refusal(brew_refusal(graph, &1, done))),
       out_of_order: per_answer.(&preview_out_of_order(graph, plan, &1, done)),
@@ -620,7 +625,7 @@ defmodule RockcutApi.Production.Steps do
       ~w(done_on batch_number answer result fail_action retest_days) ++
         ~w(yeast_outcome yeast_brink_id yeast_lb yeast_product_ids yeast_generation) ++
         ~w(yeast_brink_answer yeast_record_id yeast_lock_version yeast_dirty_ok yeast_note) ++
-        ~w(no_brew_record)
+        ~w(no_brew_record lines)
 
   @doc """
   Check off `step` (§3.7) as `actor`: `done_on` (default today; not in the
@@ -715,7 +720,9 @@ defmodule RockcutApi.Production.Steps do
            retest_on: retest_on,
            needs_yeast: yeast != nil,
            yeast: yeast && yeast_preview(step),
-           needs_no_record: no_record?
+           needs_no_record: no_record?,
+           # D69 §5.1 (panel 3): an addition step's open lines, drawn as planned.
+           lines: RockcutApi.Fermentation.Checks.preview_lines(step)
          }}
       else
         number =
@@ -739,6 +746,10 @@ defmodule RockcutApi.Production.Steps do
         changes = if plan, do: changes(graph, plan, answer || "move_only"), else: %{}
 
         if reason = plan && brew_refusal(graph, changes, [step.id]), do: Repo.rollback(reason)
+
+        # D69 §5.1 (panel 3): "Check all N as planned" checks its open lines
+        # in this transaction; "Check off the step only" (or none) leaves them.
+        if attrs["lines"] == "all", do: RockcutApi.Fermentation.Checks.step_lines!(step, actor)
 
         {_, renumbered} =
           Batches.with_renumbering(fn ->

@@ -170,6 +170,12 @@ defmodule RockcutApi.Authz.Device do
            ],
       do: home_key(device) == "brewery"
 
+  # D69 §11 (Stop 1): a batch's fermentation lines; checking them off,
+  # correcting and un-checking them with a person's staff code.
+  def can?(%User{} = device, action, :fermentation)
+      when action in [:read, :check, :correct, :uncheck],
+      do: home_key(device) == "brewery"
+
   # D66 §11 (Stop 5): the batch page, and Add note with a person's staff code.
   def can?(%User{} = device, action, :batch_page) when action in [:read, :add_note],
     do: home_key(device) == "brewery"

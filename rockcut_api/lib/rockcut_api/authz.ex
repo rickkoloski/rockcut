@@ -578,6 +578,16 @@ defmodule RockcutApi.Authz do
            ],
       do: member_of?(user, "brewery")
 
+  # D69 §11 (Stop 1): a batch's dry hop and fermenter lines after brew day:
+  # see them, check them off (one or a group), correct and un-check them.
+  # Any Brewery member, of any role; owners pass above. The brewhouse device
+  # does each with a staff code (`Authz.Device`; `StaffCodeActing` decides
+  # for the code's person with the same action). The batch's own rules
+  # (brewed, not packaged) are `Fermentation.Checks`'.
+  def can?(%User{} = user, action, :fermentation)
+      when action in [:read, :check, :correct, :uncheck],
+      do: member_of?(user, "brewery")
+
   # D66 §11 (Stop 5): the batch page (see it, in one read) and Add note to
   # its log: any Brewery member, of any role; owners pass above. The
   # brewhouse device with a staff code for the note (`Authz.Device`).

@@ -31,8 +31,11 @@ defmodule RockcutApi.Production.TurnSentences do
   alias RockcutApi.Recipes.Calc
   alias RockcutApi.Scheduling.Recurrence
 
-  @doc "A turn event's sentence (`%TurnEvent{}`, or its kind and payload)."
+  @doc "A turn event's sentence (`%TurnEvent{}`, or its kind and payload); D69: a batch event's too."
   def text(%TurnEvent{kind: kind, payload: payload}), do: text(kind, payload)
+
+  def text(%RockcutApi.Production.BatchEvent{kind: kind, payload: payload}),
+    do: text(kind, payload)
 
   def text(kind, payload) when is_map(payload), do: sentence(kind, stringify(payload))
   def text(kind, _), do: sentence(kind, %{})
@@ -154,7 +157,40 @@ defmodule RockcutApi.Production.TurnSentences do
 
   defp sentence("bittering", p), do: "Bittering default: kept #{p["was"]} lb"
 
+  # D69 Stop 1 (§5.2): fermentation checks, on the batch. One line:
+  # "Checked Citra T90: 6 lb (CT-24-02)"; a group: "Checked FDH: Citra T90
+  # 6 lb (CT-24-02), Mosaic T90 4 lb (MO-24-03)".
+  defp sentence("ferm_checked", %{"lines" => [one]} = p) when is_map(one) do
+    one = stringify(one)
+    "Checked #{one["line"] || p["group"]}: #{ferm_line(one)}"
+  end
+
+  defp sentence("ferm_checked", %{"lines" => lines} = p) when is_list(lines) do
+    "Checked #{p["group"] || "additions"}: " <>
+      Enum.map_join(lines, ", ", fn l ->
+        l = stringify(l)
+        "#{l["line"]} #{ferm_line(l)}"
+      end)
+  end
+
+  defp sentence("ferm_corrected", p), do: corrected(p["line"], p["old"] || %{}, p["new"] || %{})
+
+  defp sentence("ferm_unchecked", p),
+    do: "Un-checked #{p["line"]} (was #{amount(p["amount"], p["unit"])})"
+
   defp sentence(kind, _p), do: to_string(kind)
+
+  defp ferm_line(l) do
+    lots = lots_with_amounts(l["lots"])
+    lots = if lots == "no lot", do: "", else: " (#{lots})"
+
+    short =
+      if positive?(l["source_needed"]),
+        do: ", Source needed #{amount(l["source_needed"], l["unit"])}",
+        else: ""
+
+    amount(l["amount"], l["unit"]) <> lots <> short
+  end
 
   ## Corrections (decision 27)
 

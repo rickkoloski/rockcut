@@ -3,7 +3,8 @@ defmodule RockcutApi.Production.BatchLog do
   D66 Stop 5 (spec decision 26, §9 "Log", §11; task 4986): a batch's log
   timeline. `batch_log_entries` stay the batch's own log (notes now, D69's
   readings later); the turns' `turn_events` (brew-day events, corrections,
-  hand-overs, readings, pitches) are merged in, oldest first.
+  hand-overs, readings, pitches) and (D69) the batch's `batch_events`
+  (fermentation checks, `source: "batch"`) are merged in, oldest first.
 
   Times are Denver wall-clock on the way in and out (L2, 4986): a note's
   `at` is `"now"` (the default), `"YYYY-MM-DDTHH:MM"` or `"HH:MM"` (today)
@@ -21,9 +22,9 @@ defmodule RockcutApi.Production.BatchLog do
   alias RockcutApi.Scheduling.Recurrence
 
   @doc """
-  The batch's timeline, oldest first: `[%{source: "note" | "turn", id, at,
+  The batch's timeline, oldest first: `[%{source: "note" | "turn" | "batch", id, at,
   date, time, turn, kind, payload, text, gravity, temperature, ph, by,
-  device}]`. Two queries, whatever the number of turns.
+  device}]`. Three queries, whatever the number of turns.
   """
   def timeline(batch_id) do
     entries =
@@ -49,7 +50,18 @@ defmodule RockcutApi.Production.BatchLog do
       )
       |> Enum.map(fn {e, n} -> event(e, n) end)
 
-    (entries ++ events)
+    # D69 Stop 1: the batch's own events (fermentation checks), one query.
+    batch_events =
+      Repo.all(
+        from(e in RockcutApi.Production.BatchEvent,
+          where: e.batch_id == ^batch_id,
+          order_by: [e.at, e.id],
+          preload: [:by, :device]
+        )
+      )
+      |> Enum.map(&batch_event/1)
+
+    (entries ++ events ++ batch_events)
     |> Enum.sort_by(&{DateTime.to_unix(&1.at), &1.order})
     |> Enum.map(&Map.delete(&1, :order))
   end
@@ -169,6 +181,25 @@ defmodule RockcutApi.Production.BatchLog do
       kind: e.kind,
       payload: e.payload,
       # D72 (decision 30): the turn History's sentence.
+      text: RockcutApi.Production.TurnSentences.text(e),
+      gravity: nil,
+      temperature: nil,
+      ph: nil,
+      by: person(e.by),
+      device: name(e.device)
+    }
+    |> with_clock()
+  end
+
+  defp batch_event(%RockcutApi.Production.BatchEvent{} = e) do
+    %{
+      source: "batch",
+      id: e.id,
+      order: 2,
+      at: e.at,
+      turn: nil,
+      kind: e.kind,
+      payload: e.payload,
       text: RockcutApi.Production.TurnSentences.text(e),
       gravity: nil,
       temperature: nil,

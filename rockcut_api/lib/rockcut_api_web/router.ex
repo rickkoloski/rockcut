@@ -517,6 +517,13 @@ defmodule RockcutApiWeb.Router do
     # D72 Stop 4 (§7.1): the planned pitch source from the turn screen (the
     # brewhouse device with a staff code).
     put "/batches/:id/turns/:number/planned_pitch_source", BrewDayController, :planned_source
+    # D69 Stop 1 (§5, §11): a batch's dry hop and fermenter lines, checked off
+    # with their stock (the brewhouse device with a staff code; `Authz`
+    # `:fermentation`).
+    get "/batches/:id/fermentation/lines", FermentationController, :lines
+    post "/batches/:id/fermentation/checks", FermentationController, :check
+    patch "/fermentation_checks/:id", FermentationController, :correct
+    delete "/fermentation_checks/:id", FermentationController, :uncheck
     post "/yeast/add", YeastBrinkController, :add_yeast
     # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
     post "/batches/:id/substitutions", ProductionScheduleController, :use_substitute
