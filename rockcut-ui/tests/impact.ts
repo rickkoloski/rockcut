@@ -569,8 +569,26 @@ export const ENTRIES: Entry[] = [
         `${API}/fermentation/screen.ex`,
       ],
     },
-    run: { specs: [`${T}/production/d69-ferm-screen.spec.ts`] },
-    why: "D69 Stop 2: the Fermentation screen's one read, its stages and groups, the Gantt's Open the Fermentation screen and the board task's Open Fermentation",
+    run: { specs: [`${T}/production/{d69-ferm-screen,d69-readings}.spec.ts`] },
+    why: "D69 Stop 2: the Fermentation screen's one read, its stages and groups, the Gantt's Open the Fermentation screen and the board task's Open Fermentation. Stop 3: the Readings stage, Set FG, the chart and + Add addition on the same screen",
+    source: 'D69',
+  },
+  {
+    id: 'fermentation-readings',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/fermentation/{readings,reading,fg,og,added,added_line,lines,links}.ex`,
+        `${API}/production/{steps,turn_sentences,batch_log}.ex`,
+        `${API}_web/controllers/fermentation_controller.ex`,
+        `${UI}/pages/production/Gantt/flows.tsx`,
+        `${UI}/pages/batches/turn/AddLineDialog.tsx`,
+        // An area file of fermentation-screen; flows.tsx imports it for the reading prompt (fetchReadings).
+        `${UI}/lib/fermentationApi.ts`,
+      ],
+    },
+    run: { specs: [`${T}/production/d69-readings.spec.ts`] },
+    why: "D69 Stop 3: readings, Set FG, the Gravity check / FG check check-off (flows.tsx's reading prompt), the Crash reminder, the Log's step check-offs and + Add addition (AddLineDialog's fermentation mode)",
     source: 'D69',
   },
   {
