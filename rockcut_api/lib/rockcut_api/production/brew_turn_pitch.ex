@@ -28,6 +28,11 @@ defmodule RockcutApi.Production.BrewTurnPitch do
     belongs_to :lot, RockcutApi.Brewing.IngredientLot
     belongs_to :pitched_by, RockcutApi.Accounts.User
     belongs_to :device, RockcutApi.Accounts.User
+    # D72 Stop 4 (decision 36, 7113): who linked the source (and on which
+    # device, and when), when someone other than the pitcher did.
+    belongs_to :linked_by, RockcutApi.Accounts.User
+    belongs_to :linked_by_device, RockcutApi.Accounts.User
+    field :linked_at, :utc_datetime
 
     has_many :movements, RockcutApi.Ingredients.Movement, foreign_key: :brew_turn_pitch_id
 

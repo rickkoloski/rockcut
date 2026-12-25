@@ -43,7 +43,9 @@ defmodule RockcutApiWeb.BatchController do
         label: label,
         yeast_source_needed:
           MapSet.member?(RockcutApi.Production.TurnPitches.source_needed_ids([b.id]), b.id),
-        no_brew_record: RockcutApi.Production.BrewDay.no_record?(b.id)
+        no_brew_record: RockcutApi.Production.BrewDay.no_record?(b.id),
+        # D72 §7.1: Edit Batch's "Planned pitch source".
+        planned_pitch_source: RockcutApi.Production.PlannedPitch.json(b)
       })
 
     json(conn, %{data: data})

@@ -3,9 +3,12 @@
 // :id/turns/:n`); the writes go through `turnApi(code)` so the brewhouse
 // device sends its holder's staff code with each one (never the URL).
 
-import { gravityText } from './gravity'
 import api from './api'
 import { withCode } from './acting'
+import { COUNT_WORDS } from './brewingUnits'
+
+/** D72 Stop 7b gap 9: a count word after its number, singular for exactly 1: "1 pitchable", "2 pitchables". */
+export const countUnit = (qty: number | string | null | undefined, unit: string) => (Number(qty) === 1 && COUNT_WORDS[unit]) || unit
 
 export type LineGroup = 'mash' | 'boil' | 'flame_out' | 'whirlpool' | 'later' | 'pitch'
 export type SaltPart = 'mash' | 'lauter' | 'kettle'
@@ -32,6 +35,9 @@ export interface TurnCheck {
   checked_at: string
   /** Denver wall clock, "14:32". */
   time: string | null
+  /** D72 §5.1: when it went in (default: when it was checked); "09:50" in Denver. */
+  added_at?: string | null
+  added_time?: string | null
   by: Person | null
   device: string | null
   lock_version: number
@@ -76,6 +82,10 @@ export interface TurnSalt {
   item: string
   unit: string
   planned: string | null
+  /** D72 Stop 3: added on this turn (Add line → Salt). */
+  added_on_brew_day?: boolean
+  /** D72 Stop 3 (L3): a kettle salt's planned timing; the check's `salt_timing` wins once checked. */
+  kettle_timing?: 'kettle_fill' | 'flame_out' | null
   check: TurnCheck | null
 }
 
@@ -94,6 +104,8 @@ export interface TurnEvent {
   id: number
   kind: string
   payload: Record<string, unknown>
+  /** D72 (decision 30): the sentence, from the API's one writer (`TurnSentences`). */
+  text?: string | null
   at: string
   /** The Denver date ("2026-12-16"), beside `time` (local QA gap 10: `at` is UTC). */
   date?: string | null
@@ -126,6 +138,8 @@ export interface TurnScreen {
     finished_at: string | null
     finished_by: Person | null
     holder: Person | null
+    /** D72 Stop 2 (decision 6): the device the holder holds the turn on ("Brewing: Ana on Brewhouse"). */
+    holder_device?: { id: number; name: string } | null
     lock_version: number
     recipe_version_id: number | null
     recipe_label: string | null
@@ -139,17 +153,33 @@ export interface TurnScreen {
   salts: TurnSalt[]
   lots: Record<string, ItemLot[]>
   check_off: { step_id: number; name: string } | null
+  /** D72 Stop 4 (§10, L15): the day's Brew day step; `day_finished`: every turn of that day is finished. */
+  brew_day_step?: { id: number; name: string; checked: boolean; day_finished: boolean } | null
+  /** D72 Stop 6f gap 37: why Undo start is refused once the turn's Brew day is checked off (else null). */
+  undo_start_refused?: string | null
   history: TurnEvent[]
-  viewer: { id: number; device: boolean }
+  /** D72 Stop 6a gap 13: `can_undo_start`, LEAD 4's holder or a Brewery manager (always on the brewhouse device: the code decides). */
+  viewer: { id: number; device: boolean; can_undo_start?: boolean }
+  /** D72 Stop 1 (L12): the others who read this turn in the last 60 s (never the reader). */
+  also_here?: { id: number; name: string; kind: 'person' | 'device' }[]
   // Stop 3: readings, the sheet's rows, the targets and the prompts.
   readings: Record<string, TurnReading>
+  /** D72 Stop 3 (§6.1): the timed steps' minutes (the recipe's, else Brewery settings) and `boil_clock`'s start and end. */
+  clock?: {
+    minutes: Partial<Record<'mash' | 'vorlauf' | 'lauter' | 'boil' | 'whirlpool' | 'whirl_rest', number | null>>
+    boil_start: string | null
+    boil_end: string | null
+  } | null
   rows: ReadingRow[]
   targets: TurnTargets | null
   ledger: unknown
-  hops: Record<string, { ibu: number; alpha: number | null; per_lb: number; planned_ibu: number; checked: boolean }> | null
+  /** D72 §5.2: `minutes_actual` from Added at and the boil's clock (null: the recipe's minutes); `flame_out` recorded. */
+  hops: Record<string, { ibu: number; alpha: number | null; per_lb: number; planned_ibu: number; checked: boolean; minutes_actual?: number | null; flame_out?: boolean }> | null
   swap: HopSwap | null
   sugar: SugarOffer | null
   bittering_default: BitteringDefault | null
+  /** D72 7094: the drafts a Yes made on this turn (the question isn't asked again). */
+  bittering_drafts?: BitteringDraft[]
   batch_ibu: { ibu_average: number | null } | null
   // Stop 4: the Pitch section and the turn's notes.
   yeast?: TurnYeast
@@ -184,6 +214,10 @@ export interface TurnPitch {
   pitched_on: string
   by: Person | null
   device: string | null
+  /** D72 Stop 4 (decision 36): who linked the source, when someone other than the pitcher did. */
+  linked_by?: Person | null
+  linked_device?: string | null
+  linked_at?: string | null
   note: string | null
   lock_version: number
 }
@@ -228,6 +262,97 @@ export interface TurnYeast {
   lots: PitchLot[]
   /** Every pitch on the batch, all turns. */
   pitches: TurnPitch[]
+  /** D72 7093: the weight (or count) to pitch, as the target row and the Brew Log say it. */
+  planned?: PlannedPitch
+  /** D72 Stop 4 (§7.1): the batch's planned source and its §7.2 sentence. */
+  planned_source?: PlannedSource
+  /** D72 Stop 4 (§7.2, D66 L10): "Pitched 24.5 lb from YB2 · 12.5 lb more needed"; null before any pitch. */
+  pitched_text?: string | null
+}
+
+/**
+ * D72 Stop 4 (§7.1): a batch's planned pitch source and what it gives
+ * (§7.2): `key` "brink:3" / "lot:7" (null: none planned); `empty`: a dumped
+ * brink or a used-up lot, still named; `detail`: "36.5 lb from YB2 · 1,410
+ * M/mL counted 12/12", "Count needed: …", "Selection needed: …".
+ */
+export type PlannedSource = PlannedPitch & {
+  kind: 'brink' | 'lot' | null
+  id: number | null
+  name: string | null
+  key: string | null
+  empty: boolean
+  detail: string
+}
+
+/** The one picker's options (L9): the recipe's strain first, the rest under "Other strains…". */
+export interface PitchSourceOption {
+  key: string
+  kind: 'brink' | 'lot'
+  id: number
+  label: string
+  strains: (string | null)[]
+}
+
+export interface PitchSources {
+  planned: PlannedSource
+  options: { strain_id: number | null; strain: string | null; matching: PitchSourceOption[]; others: PitchSourceOption[] }
+}
+
+/** The picker's query key (`GET /api/production/batches/:id/pitch_sources`). */
+export const pitchSourcesKey = (batchId: number) => ['pitch_sources', batchId] as const
+export const getPitchSources = async (batchId: number) => (await api.get<{ data: PitchSources }>(`/api/production/batches/${batchId}/pitch_sources`)).data.data
+
+/** "Planned source: YB2", "Planned source: none", "YB2 is empty". */
+export function plannedSourceText(p: Pick<PlannedSource, 'name' | 'empty'> | null | undefined): string {
+  if (!p?.name) return 'Planned source: none'
+  return p.empty ? `${p.name} is empty` : `Planned source: ${p.name}`
+}
+
+/**
+ * D72 7096 (spec L13): what Link will record, said before it does: "Records
+ * 20 lb from YB2. Keeps the 8,603 billion cells recorded." / "Records the
+ * bricks you enter below from DQ-Y1. …"
+ */
+export function linkRecordsText(pitch: Pick<TurnPitch, 'lb' | 'cells_billions'>, name: string, kind: 'brink' | 'lot', unit: string | null, sourceCells: boolean): string {
+  const what = kind === 'brink' ? `Records ${pitch.lb != null ? `${num(pitch.lb)} lb` : 'the lb recorded'} from ${name}` : `Records the ${unit ?? 'count'} you enter below from ${name}`
+  const cells =
+    pitch.cells_billions == null || sourceCells
+      ? `The cells are counted from ${name}.`
+      : `Keeps the ${Math.round(Number(pitch.cells_billions)).toLocaleString('en-US')} billion cells recorded.`
+  return `${what}, drawn on the pitch day. ${cells}`
+}
+
+/** D72 7093 (spec §7.2): `Ledger.pitch_for_planned/2`'s answer. */
+export type PlannedPitch =
+  | { state: 'weight'; text: string; lb: number | null; brink: string | null; count: string | null; counted_on: string | null }
+  | { state: 'units'; text: string; quantity: number | null; lot: string; product: string | null; unit: string | null }
+  | { state: 'count_needed' | 'selection_needed'; text: string }
+
+/** "To pitch: 49.0 lb from YB4", "To pitch: 3 pitchables from Y-3", "To pitch: Selection needed". */
+/**
+ * D72 Stop 6a gap 7: the Pitch form's strain before one is picked. The
+ * recipe's strain, unless the planned source holds another (a lot or brink
+ * picked from "Other strains…"): then that source's strain, so the form
+ * opens on the planned source whatever list it came from.
+ */
+export function pitchStrainDefault(yeast: Pick<TurnYeast, 'strain_id' | 'brinks' | 'lots' | 'planned_source'>): number | '' {
+  const recipe = yeast.strain_id ?? ''
+  const p = yeast.planned_source
+  if (!p?.kind || p.id == null) return recipe
+  if (p.kind === 'lot') {
+    const l = yeast.lots.find((x) => x.id === p.id)
+    return l && l.product_id !== recipe ? l.product_id : recipe
+  }
+  const b = yeast.brinks.find((x) => x.id === p.id)
+  if (!b || recipe === '' || b.product_ids.includes(recipe)) return recipe
+  return b.product_ids[0] ?? recipe
+}
+
+export function plannedPitchText(p: PlannedPitch): string {
+  if (p.state === 'weight' && p.brink) return `To pitch: ${p.text} from ${p.brink}`
+  if (p.state === 'units') return `To pitch: ${p.text} from ${p.lot}`
+  return `To pitch: ${p.text}`
 }
 
 /** "YB2 · 1,410 M/mL · counted 12/12 · 38 lb on hand" (§7.1). */
@@ -241,7 +366,7 @@ export function pitchBrinkText(b: PitchBrink): string {
 
 /** "30 lb US-05 from YB2", "2 pouches WLP001 from Y-3", "25 lb US-05 · Yeast source needed". */
 export function pitchText(p: TurnPitch): string {
-  const amount = p.source === 'lot' || (p.lb == null && p.quantity != null) ? `${num(p.quantity, 0)} ${p.unit ?? 'each'}` : `${num(p.lb)} lb`
+  const amount = p.source === 'lot' || (p.lb == null && p.quantity != null) ? `${num(p.quantity, 0)} ${countUnit(num(p.quantity, 0), p.unit ?? 'each')}` : `${num(p.lb)} lb`
   const strain = p.strain ?? p.product ?? 'yeast'
   const from = p.source === 'brink' ? ` from ${p.brink}` : p.source === 'lot' ? ` from ${p.lot_number}` : ''
   return `${amount} ${strain}${from}`
@@ -299,6 +424,10 @@ export interface TurnTargets {
   volume_measured: boolean
   fg: number | null
   abv: number | null
+  /** D72 Stop 1: the brand's targets (the targets table's Brand target row). */
+  brand?: { abv: number | null; ibu: number | null; srm: number | null }
+  /** D72 Stop 1: the recipe's ABV and SRM, without the lines added on brew day (Recipe expected). */
+  recipe?: { abv: number | null; srm: number | null }
 }
 
 export interface SwapSuggestion {
@@ -376,7 +505,8 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   finish: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/finish`, send({ lock_version: lockVersion })),
   /** LEAD 4: take back the start (its holder or a manager; nothing recorded on the turn). */
   undoStart: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/undo_start`, send({ lock_version: lockVersion })),
-  handOver: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/hand_over`, send({ lock_version: lockVersion })),
+  handOver: (batchId: number, n: number, lockVersion: number, join = false) =>
+    api.post<Answer>(`${turnPath(batchId, n)}/hand_over`, send(join ? { lock_version: lockVersion, join: true } : { lock_version: lockVersion })),
   changeLine: (batchId: number, n: number, lineId: number, body: Record<string, unknown>) =>
     api.patch<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, send(body)),
   /** §5.4: one reading (`value`, or `at`: "now" / "HH:MM"); `lock_version` as the screen had it. */
@@ -386,6 +516,11 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   /** L8, decision 18: a line added on brew day (this turn only). */
   addLine: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/lines`, send(body)),
   removeLine: (batchId: number, n: number, lineId: number) => api.delete<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, { data: send({}) }),
+  /** D72 Stop 4: a water salt added on brew day, taken back while unchecked. */
+  /** D72 Stop 4 (§7.1): the planned pitch source from the turn screen ("brink:3", "lot:7", "" for none). */
+  plannedSource: (batchId: number, n: number, key: string, lockVersion: number) =>
+    api.put<Answer>(`${turnPath(batchId, n)}/planned_pitch_source`, send({ planned_pitch_source: key, lock_version: lockVersion })),
+  removeSalt: (batchId: number, n: number, saltId: number) => api.delete<Answer>(`${turnPath(batchId, n)}/salts/${saltId}`, { data: send({}) }),
   /** Stop 4 (§7.1): a pitch from a brink, a lot, or no record (Yeast source needed). */
   pitch: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/pitches`, send(body)),
   correctPitch: (pitchId: number, body: Record<string, unknown>) => api.patch<Answer>(`/api/production/turn_pitches/${pitchId}`, send(body)),
@@ -396,8 +531,19 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
 }
 
 /** Decision 20: the bittering default's Yes makes a new draft (people only; never the published version). */
+export interface BitteringDraft {
+  line_id: number
+  version_id: number
+  recipe_id: number
+  label: string
+}
+
+/** D72 7094 (decisions 25–26): the turn's answer, once. Yes makes one draft (a repeat answers it); No is kept. */
 export const bitteringDraft = (batchId: number, n: number, lb: number) =>
-  api.post<{ data: { version_id: number; recipe_id: number } }>(`/api/batches/${batchId}/turns/${n}/bittering_draft`, { lb })
+  api.post<{ data: { answer: 'yes'; version_id: number; recipe_id: number; label: string; repeat: boolean } }>(`/api/batches/${batchId}/turns/${n}/bittering_draft`, { lb, answer: 'yes' })
+
+export const bitteringNo = (batchId: number, n: number) =>
+  api.post<{ data: { answer: 'no' } }>(`/api/batches/${batchId}/turns/${n}/bittering_draft`, { answer: 'no' })
 
 // --- Pure helpers -----------------------------------------------------------
 
@@ -431,8 +577,16 @@ export function boilOrder(a: TurnLine, b: TurnLine): number {
   return Number(b.minutes ?? -1) - Number(a.minutes ?? -1)
 }
 
-/** A number as the screen shows it: up to `places` decimals, no trailing zeros ("2", "0.6", "315"). */
+/** A number as the screen shows it: up to `places` decimals, no trailing zeros, grouped ("2", "0.6", "2,610"; D72 Stop 6b gap 17). */
 export function num(v: string | number | null | undefined, places = 2): string {
+  if (v == null || v === '') return ''
+  const n = typeof v === 'number' ? v : Number(v)
+  if (!Number.isFinite(n)) return String(v)
+  return Number(n.toFixed(places)).toLocaleString('en-US', { maximumFractionDigits: places })
+}
+
+/** A number as a field's text starts: `num` without grouping, so it reads back as typed ("2610"). */
+export function numEntry(v: string | number | null | undefined, places = 2): string {
   if (v == null || v === '') return ''
   const n = typeof v === 'number' ? v : Number(v)
   if (!Number.isFinite(n)) return String(v)
@@ -444,6 +598,52 @@ export function checkText(c: TurnCheck): string {
   const lots = [...new Set(c.lots.map((l) => l.lot_number))].join(' + ')
   const who = c.by?.name?.split(/\s+/)[0]
   return ['✓ ' + `${num(c.amount)} ${c.unit}`, lots || null, c.time, who].filter(Boolean).join(' · ')
+}
+
+/** A lot's share of a corrected split check (D72 Stop 6c gap 25). */
+export interface SplitShare {
+  lot_id: number
+  lot_number: string
+  amount: number
+}
+
+const COUNTED = ['each', 'tablets', 'bricks', 'pitchables']
+
+/**
+ * D72 Stop 6c gap 25, the API's `BrewDay.scaled_split/2`: a correction that changes only the amount of a check
+ * drawn from several lots keeps the split, each lot's share scaled in proportion and rounded to the line's places
+ * (whole for counted units, else 2), the rest on the lot drawn most (the first such). What was Source needed scales
+ * too. Null for a check of one lot or none, or an amount that isn't a number.
+ */
+export function scaledSplit(check: Pick<TurnCheck, 'amount' | 'unit' | 'lots'>, amount: string | number): SplitShare[] | null {
+  const S = 10000
+  const toUnits = (v: string | number) => Math.round(Number(v) * S)
+  const newAmount = Number(amount)
+  if (!Number.isFinite(newAmount) || newAmount < 0 || Number(check.amount) <= 0) return null
+  const shares: { lot_id: number; lot_number: string; q: number; first: number }[] = []
+  for (const l of check.lots) {
+    const q = toUnits(l.amount)
+    const at = shares.find((x) => x.lot_id === l.lot_id)
+    if (at) {
+      at.q += q
+      at.first = Math.min(at.first, l.movement_id)
+    } else shares.push({ lot_id: l.lot_id, lot_number: l.lot_number, q, first: l.movement_id })
+  }
+  const drawn = shares.filter((x) => x.q > 0).sort((a, b) => a.first - b.first)
+  if (drawn.length < 2) return null
+  const factor = newAmount / Number(check.amount)
+  const target = Math.round((drawn.reduce((t, x) => t + x.q, 0) / S) * factor * S)
+  const most = drawn.reduce((m, x) => (x.q > m.q ? x : m), drawn[0])
+  const step = S / 10 ** (COUNTED.includes(check.unit) ? 0 : 2)
+  const scaled = (round: (n: number) => number) => {
+    const others = new Map(drawn.filter((x) => x !== most).map((x) => [x.lot_id, round((x.q * factor) / step) * step]))
+    return { others, rest: target - [...others.values()].reduce((t, v) => t + v, 0) }
+  }
+  let r = scaled(Math.round)
+  if (r.rest < 0) r = scaled(Math.floor)
+  return drawn
+    .map((x) => ({ lot_id: x.lot_id, lot_number: x.lot_number, amount: (x === most ? r.rest : r.others.get(x.lot_id)!) / S }))
+    .filter((x) => x.amount > 0)
 }
 
 /** "Source needed 1.5 lb", or null when everything was drawn. */
@@ -494,72 +694,6 @@ export function weightedAlpha(c: TurnCheck, lots: ItemLot[]): number | null {
  * say them (`BrewLog.reading_rows/3`). Local QA gap 14: every key has one
  * (the Log showed "strike_ph", "rest_1" and "fill_6_grant_gravity").
  */
-const READING_WORDS: Record<string, string> = {
-  mash_in: 'Mash-in',
-  strike_temp: 'Strike temp',
-  strike_ph: 'Strike pH',
-  vorlauf: 'Vorlauf',
-  lauter_start: 'Lauter start',
-  mash_temp: 'Mash temp',
-  first_gravity: 'First gravity',
-  first_ph: 'First pH',
-  lauter_end: 'Lauter end',
-  max_temp: 'Max temp',
-  last_gravity: 'Last gravity',
-  last_ph: 'Last pH',
-  kettle_temp: 'Kettle temp',
-  boil: 'Boil',
-  preboil_volume: 'Pre-boil volume',
-  preboil_gravity: 'Pre-boil gravity',
-  preboil_ph: 'Pre-boil pH',
-  flame_out: 'Flame out',
-  kettle_volume: 'Kettle volume',
-  flame_out_gravity: 'End-of-boil gravity',
-  post_boil_ph: 'Post-boil pH',
-  hop_stand: 'Hop stand',
-  hop_stand_temp: 'Hop stand temp',
-  whirlpool: 'Whirlpool',
-  whirl_rest: 'Whirl rest',
-  knockout_start: 'Knockout start',
-  og: 'OG',
-  knockout_ph: 'Knockout pH',
-  knockout_end: 'Knockout end',
-  knockout_volume: 'Knockout volume',
-  pitch: 'Pitch',
-  heatx_temp: 'HeatX temp',
-  ferm_temp: 'Ferm temp',
-  set_temp: 'Set temp',
-}
-
-const FILL_PART_WORDS: Record<string, string> = { grant_ph: 'Grant pH', grant_gravity: 'Grant gravity', kettle_ph: 'Kettle pH', kettle_gravity: 'Kettle gravity' }
-
-/** A reading key in words: "Strike pH", "Rest 2 temp", "6 bbl · Grant gravity". */
-export function readingName(key: string): string {
-  if (READING_WORDS[key]) return READING_WORDS[key]
-  const rest = /^rest_(\d+)(_temp|_ph)?$/.exec(key)
-  if (rest) return `Rest ${rest[1]}${rest[2] === '_temp' ? ' temp' : rest[2] === '_ph' ? ' pH' : ''}`
-  const fill = /^fill_(\d+)_(.+)$/.exec(key)
-  if (fill && FILL_PART_WORDS[fill[2]]) return `${fill[1]} bbl · ${FILL_PART_WORDS[fill[2]]}`
-  return key.replace(/_/g, ' ')
-}
-
-function readingWord(v: unknown, unit: unknown): string {
-  if (v == null || v === '') return '—'
-  const s = String(v)
-  if (unit === 'sg') return gravityText(s)
-  if (unit === 'f') return `${s} °F`
-  if (unit === 'bbl') return `${s} bbl`
-  return s
-}
-
-/** A pitch event's payload: "30 lb US-05 from YB2", "25 lb US-05 (Yeast source needed)". */
-function pitchEventText(p: Record<string, unknown> | undefined): string {
-  if (!p) return ''
-  const amount = p.quantity != null && p.lb == null ? `${num(p.quantity as string, 0)} ${p.unit ?? 'each'}` : `${num(p.lb as string)} lb`
-  const from = p.source === 'brink' ? ` from ${p.brink}` : p.source === 'lot' ? ` from ${p.lot}` : ' (Yeast source needed)'
-  return `${amount} ${p.strain ?? 'yeast'}${from}`
-}
-
 /**
  * The brew-day sections a turn's Add line and Change… offer, with the Uses
  * each takes (the recipe editor's, brew-day uses only).
@@ -577,55 +711,13 @@ export function lineShown(l: Pick<TurnLine, 'amount_text' | 'preferred_lot_id' |
   return { amount_text: l.amount_text, preferred_lot_id: l.preferred_lot_id, minutes: l.minutes, product_id: l.product_id, ingredient_id: l.ingredient_id, form: l.form, use: l.use }
 }
 
-/** A History line in plain words. */
-export function eventText(e: TurnEvent): string {
-  const p = e.payload as Record<string, unknown>
-  const lots = (v: unknown) =>
-    Array.isArray(v) ? (v as { lot_number: string; amount: string }[]).map((l) => `${num(l.amount)} from ${l.lot_number}`).join(', ') : ''
-  switch (e.kind) {
-    case 'started':
-      return `Started turn${p.recipe ? ` on ${p.recipe}` : ''}`
-    case 'checked':
-      return `Checked ${p.line}: ${num(p.amount as string)} ${p.unit ?? ''}${lots(p.lots) ? ` (${lots(p.lots)})` : ''}${Number(p.source_needed) > 0 ? `, Source needed ${num(p.source_needed as string)}` : ''}`
-    case 'unchecked':
-      return `Un-checked ${p.line} (was ${num(p.amount as string)} ${p.unit ?? ''})`
-    case 'corrected': {
-      const o = p.old as Record<string, unknown> | undefined
-      const n = p.new as Record<string, unknown> | undefined
-      return `Changed ${p.line}: ${num(o?.amount as string)} → ${num(n?.amount as string)} ${n?.unit ?? ''}`
-    }
-    case 'changed': {
-      // Local QA gap 14: the line and what changed (events before it have neither).
-      const scope = p.scope === 'remaining' ? 'all remaining turns' : 'this turn'
-      return p.line ? `Changed ${p.line}${p.text ? `: ${p.text}` : ''} (${scope})` : `Changed a line (${scope})`
-    }
-    case 'finished':
-      return 'Finished the turn'
-    case 'start_undone':
-      return 'Undid the start'
-    case 'reading':
-      return `${readingName(p.key as string)}: ${p.old ? `${readingWord(p.old, p.unit)} → ` : ''}${readingWord(p.new, p.unit)}`
-    case 'reading_cleared':
-      return `Cleared ${readingName(p.key as string)} (was ${readingWord(p.old, p.unit)})`
-    case 'line_added':
-      return `Added ${p.line}: ${num(p.amount as string)} ${p.unit ?? ''}`
-    case 'line_removed':
-      return `Removed ${p.line}`
-    case 'handed_over':
-      return `Handed over${p.from ? ` from ${p.from}` : ''} to ${p.to}`
-    case 'pitched':
-      return `Pitched ${pitchEventText(p)}`
-    case 'pitch_removed':
-      return `Removed the pitch: ${pitchEventText(p)}`
-    case 'pitch_corrected':
-      return `Changed the pitch: ${pitchEventText(p.old as Record<string, unknown>)} → ${pitchEventText(p.new as Record<string, unknown>)}`
-    case 'source_linked':
-      return `Linked a source: ${pitchEventText(p)}`
-    case 'notes':
-      return p.new ? `Notes: ${p.new}` : 'Cleared the notes'
-    default:
-      return e.kind
-  }
+/**
+ * A History line in plain words. D72 (decisions 27–30): the API writes every
+ * turn event's sentence (`Production.TurnSentences`); the turn's History, the
+ * batch page's Log and (Stop 1) the Turn log show it as given.
+ */
+export function eventText(e: Pick<TurnEvent, 'text' | 'kind'>): string {
+  return e.text ?? e.kind
 }
 
 /** A client id for one check (a Retry sends the same one; the API keeps the first). */

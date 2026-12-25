@@ -20,6 +20,8 @@ defmodule RockcutApi.Production.BrewTurnCheck do
     field :source_needed, :decimal, default: Decimal.new(0)
     field :salt_timing, :string
     field :checked_at, :utc_datetime
+    # D72 §5.1: when it went in (default: when it was checked). Hops' IBU follows it.
+    field :added_at, :utc_datetime
     field :client_id, :string
     field :lock_version, :integer, default: 1
 

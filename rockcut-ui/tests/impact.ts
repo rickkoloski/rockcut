@@ -470,7 +470,7 @@ export const ENTRIES: Entry[] = [
         `${UI}/pages/tasks/TaskMenu.tsx`,
         `${CTL}/brew_day_controller.ex`,
         `${API}/planning/**`,
-        // Stop 3: the readings, the ledger, IBU per lot and the swap (the gravity field follows TurnReadings' imports).
+        // Stop 3: the readings, the ledger, IBU per lot and the swap (the gravity field follows turn/Readings.tsx's imports).
         `${API}/production/turn_calc.ex`,
         `${API}/production/brew_turn_reading.ex`,
         `${API}/recipes/ledger.ex`,
@@ -487,7 +487,7 @@ export const ENTRIES: Entry[] = [
     kind: 'coupling',
     when: {
       paths: [
-        `${UI}/pages/batches/{TurnPitch,BatchYeastSection,BatchDetail}.tsx`,
+        `${UI}/pages/batches/{turn/TurnPitch,BatchYeastSection,BatchDetail}.tsx`,
         `${UI}/pages/ingredients/{AddYeastDialog,BrinksPage}.tsx`,
         `${API}/production/{turn_pitches,brew_turn_pitch}.ex`,
         `${API}/yeast/**`,
@@ -517,6 +517,8 @@ export const ENTRIES: Entry[] = [
     run: {
       specs: [
         `${T}/production/d66-batch-page.spec.ts`,
+        // D72 Stop 6e: a turn's Brew Log as checked (header calc, ✓ marks, salts, hops Calc / Act, steps).
+        `${T}/production/d72-brew-log.spec.ts`,
         `${T}/production/d66-deleted-batch.spec.ts`,
         `${T}/production/d66-batch-form.spec.ts`,
         // d63-fix-1: Back after deleting a batch counts the page's one read.
@@ -529,6 +531,151 @@ export const ENTRIES: Entry[] = [
   },
 
   {
+    id: 'turn-sentences',
+    kind: 'coupling',
+    when: { paths: [`${API}/production/{turn_sentences,turn_event}.ex`] },
+    run: { specs: [`${T}/production/{d66-batch-page,d66-brew-turn,d66-readings,d72-carry-ins}.spec.ts`] },
+    why: "one writer of every turn event's sentence, read by the turn's History and the batch page's Log",
+    source: 'D72',
+  },
+  {
+    id: 'pitch-weight',
+    kind: 'coupling',
+    when: { paths: [`${API}/recipes/{ledger,brew_log}.ex`, `${API}/production/{turn_pitches,turn_brew_log}.ex`] },
+    run: { specs: [`${T}/production/{d66-yeast,d66-brew-turn,d66-batch-page,d72-pitch-flow}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    why: 'one pitch weight (Ledger.pitch_for_planned) for the Pitch form, the turn screen target row and the Brew Log',
+    source: 'D72',
+  },
+  {
+    id: 'batch-copy-names',
+    kind: 'coupling',
+    when: { paths: [`${API}/production/{batch_copy,batch_turn_override,repair_line_names}.ex`, `${API}/planning/need_input.ex`] },
+    run: { specs: [`${T}/production/{d72-carry-ins,d66-own-recipe,d66-brew-turn,d66-batch-page}.spec.ts`, `${T}/ingredients/d67-planned-need.spec.ts`] },
+    why: "a turn's swapped hop is named by its id on the turn, the batch page, planned need and the Gantt's flags (7092)",
+    source: 'D72',
+  },
+
+  {
+    id: 'turn-screen-shell',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/turn/**`,
+        // Shared building blocks (D69 reuses them). Stop 5: useLayout is here since the `?w=1`
+        // readout is gone (only the turn screen and LineRow import it).
+        `${UI}/hooks/{useLiveRefresh,useSessionState,useLayout}.ts`,
+        // D72 Stop 7b gap 8: the device's held staff code (sessionStorage; only the turn screen imports it).
+        `${UI}/hooks/useTurnHold.ts`,
+        `${UI}/components/Stage.tsx`,
+        `${UI}/components/stageChip.ts`,
+        // Stop 2: the line row (only turn/ imports it; D69's fermentation lines will too).
+        `${UI}/components/LineRow.tsx`,
+        // Stop 3: the timers, the alarm, the bell and the wake lock (D69's fermentation screen reuses them).
+        `${UI}/lib/{timers,alarmBell}.ts`,
+        `${UI}/hooks/{useTurnTimers,useAlarm}.ts`,
+        `${UI}/components/{AlarmBell,AlarmBanner}.tsx`,
+      ],
+    },
+    run: {
+      specs: [
+        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b}.spec.ts`,
+      ],
+    },
+    why: 'the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it',
+    source: 'D72',
+  },
+  {
+    id: 'turn-hold-salts-and-brew-log-fit',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/lib/brewLogFit.ts`,
+        `${UI}/pages/recipes/BrewLogPage.tsx`,
+        `${API}/production/{batch_copy,turn_pitches}.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/d72-stop7b.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    why: "a not-started turn's salts read from the version, Link a source's linked by, and the Brew Log's split boxes and Hop cells (the name shortens, never the form); the device's held code is under the turn screen's coupling",
+    source: 'D72 Stop 7b',
+  },
+  {
+    id: 'added-at-and-ibu-by-minutes',
+    kind: 'coupling',
+    when: { paths: [`${API}/production/{turn_calc,brew_day,brew_turn_check}.ex`] },
+    run: { specs: [`${T}/production/{d72-lines,d72-timers,d66-brew-turn,d66-readings,d66-batch-page,d72-brew-log}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    why: "a check's Added at sets a boil hop's minutes, so its IBU on the turn's lines and targets, the batch page and the Brew Log",
+    source: 'D72',
+  },
+  {
+    id: 'brew-day-check-off',
+    kind: 'coupling',
+    when: {
+      paths: [
+        // The one check-off (hooks/useCheckOff.ts, an area file of these importers) and the flows it runs.
+        `${UI}/hooks/useCheckOff.ts`,
+        `${UI}/pages/production/Gantt/{flows,StepDialog}.tsx`,
+        `${UI}/pages/production/Gantt/flowsContext.ts`,
+        `${UI}/pages/batches/{BatchPageSections,turn/TurnScreen,turn/TurnHeader}.tsx`,
+      ],
+    },
+    run: {
+      specs: [
+        `${T}/production/{d72-pitch-flow,steps,batches,d49-undo-retry,d50-brewhouse-device,pre-brew,d66-brew-turn,d66-batch-page}.spec.ts`,
+        `${T}/tasks/task-board-linked.spec.ts`,
+      ],
+    },
+    why: "the Gantt's brew-day check-off (early or late question, move prompt, Undo) is one hook the step dialog, the board, the turn screen's Check off now and the batch page all run",
+    source: 'D72',
+  },
+  {
+    id: 'planned-pitch-source',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/components/PlannedSourcePicker.tsx`,
+        `${UI}/pages/batches/{BatchDetail,BatchFormDialog,BatchYeastSection,turn/TurnPitch}.tsx`,
+        `${UI}/pages/production/Gantt/BatchDialog.tsx`,
+        `${API}/production/planned_pitch.ex`,
+      ],
+    },
+    // Stop 5: d47-qa-fixes M1 clicks a step date in the Gantt batch dialog; the field's height moved it (lead decision 4).
+    run: { specs: [`${T}/production/{d72-pitch-flow,d66-yeast,d66-batch-page,d66-batch-form,d66-batch-dialog,d47-qa-fixes}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    why: "one planned pitch source, picked in one picker on the batch page, Edit Batch, the Gantt batch dialog and the Post Boil line, gives the one pitch weight everywhere; the dialog's layout must not move under a click",
+    source: 'D72',
+  },
+  {
+    id: 'finished-turn-edit',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/turn/{TurnHeader,TurnScreen}.tsx`,
+        `${UI}/pages/batches/turn/stages.ts`,
+        `${UI}/components/Stage.tsx`,
+        `${API}/production/brew_day.ex`,
+        `${CTL}/brew_day_controller.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/{d72-finished,d66-brew-turn,d66-readings}.spec.ts`] },
+    why: "the finished turn (Brewed …, stage tags, Turn 2 → / Batch page) and Edit, whose corrections go through D66's correct route (a staff code per correction on the device)",
+    source: 'D72',
+  },
+  {
+    id: 'undo-start-no-record',
+    kind: 'coupling',
+    when: { paths: [`${API}/production/{brew_day,turn_sentences}.ex`] },
+    run: { specs: [`${T}/production/{d72-pitch-flow,d66-brew-turn,d50-brewhouse-device}.spec.ts`] },
+    why: "Undo start puts back the No brew record marks its Start cleared, so a batch's clean-up (un-check Brew day, delete) works in either order",
+    source: 'D72',
+  },
+  {
+    id: 'turn-also-here',
+    kind: 'coupling',
+    when: { paths: [`${API}/production/turn_presence.ex`] },
+    run: { specs: [`${T}/production/d72-shell.spec.ts`] },
+    why: '"also here" on the turn screen: the turn GET records each reader for 60 s',
+    source: 'D72',
+  },
+  {
     id: 'brew-entry-points',
     kind: 'coupling',
     when: {
@@ -537,7 +684,7 @@ export const ENTRIES: Entry[] = [
         `${UI}/pages/brewery/{BrewCard,BreweryDashboard}.tsx`,
         `${UI}/pages/tasks/TaskCard.tsx`,
         `${UI}/pages/production/Gantt/BatchDialog.tsx`,
-        `${UI}/pages/batches/{BatchesList,TurnPage}.tsx`,
+        `${UI}/pages/batches/{BatchesList,turn/TurnScreen}.tsx`,
         `${API}/production/brew_queue.ex`,
         `${CTL}/{brew_day,batch}_controller.ex`,
       ],
@@ -611,7 +758,8 @@ export const ENTRIES: Entry[] = [
     },
     run: {
       projects: ['production', 'ingredients', 'recipes'],
-      specs: [`${T}/brewery/{brand-ranges,route_gating}.spec.ts`],
+      // D72 Stop 6e: the brand's Effective OG target (dialog, page, recipe summary).
+      specs: [`${T}/brewery/{brand-ranges,route_gating}.spec.ts`, `${T}/production/d72-brew-log.spec.ts`],
     },
     why: 'brands and batches: production batches, recipes (brand categories and targets) and the yeast/ingredient batch pages use them; range checks on every brewing number',
     source: 'D47, D51, D64, D68 (the specs that read /brands and /batches)',
@@ -888,28 +1036,28 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/recipes/brew-log.spec.ts`,
-    line: 54,
+    line: 64,
     dependsOn: 'DEV load',
     source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
     note: 'failed twice: recipe_versions 3.4 s, then the Brew Log chain past 5 s; passed alone (run 1b) and in run 2',
   },
   {
     spec: `${T}/recipes/brew-log.spec.ts`,
-    line: 136,
+    line: 162,
     dependsOn: 'DEV load',
     source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
     note: 'the Brew Log chain (/api/me 1.5 s, recipe 1.4 s, brew_log) past 5 s; passed on retry',
   },
   {
     spec: `${T}/recipes/brew-log.spec.ts`,
-    line: 146,
+    line: 172,
     dependsOn: 'DEV load',
     source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
     note: 'failed twice: adding a line took 7.4 s, past the 5 s "Saved" wait; passed alone (run 1b) and in run 2',
   },
   {
     spec: `${T}/recipes/brew-log.spec.ts`,
-    line: 194,
+    line: 221,
     dependsOn: 'DEV load',
     source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
     note: 'the Brew Log chain (/api/me 2.8 s, then the recipe) past 5 s; passed on retry',
@@ -1190,11 +1338,16 @@ export const SHARED_STATE: SharedState[] = [
   },
 ]
 
-/** The KNOWN_FLAKES entry for a test, if any. */
-export function knownFlake(spec: string, line: number, titlePath: string[]): Flake | undefined {
+/**
+ * The KNOWN_FLAKES entry for a test, if any. D72: a 'DEV load' entry only
+ * matches on a DEV run (`target`, E2E_TARGET), so a real local failure isn't
+ * labelled a flake.
+ */
+export function knownFlake(spec: string, line: number, titlePath: string[], target = 'local'): Flake | undefined {
   return KNOWN_FLAKES.find(
     (f) =>
       f.spec === spec &&
+      (f.dependsOn !== 'DEV load' || target === 'dev') &&
       (f.line !== undefined ? f.line === line : f.title !== undefined ? titlePath.some((t) => t.startsWith(f.title as string)) : true),
   )
 }

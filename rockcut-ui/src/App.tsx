@@ -114,7 +114,7 @@ const BatchDetail = lazyPage(() => import('./pages/batches/BatchDetail'))
 // D66 Stop 1: a batch's own recipe.
 const BatchRecipeEditorPage = lazyPage(() => import('./pages/batches/BatchRecipeEditorPage'))
 // D66 Stop 2: a batch's turn screen (brew day check-off).
-const TurnPage = lazyPage(() => import('./pages/batches/TurnPage'))
+const TurnPage = lazyPage(() => import('./pages/batches/turn/TurnScreen'))
 const SettingsPage = lazyPage(() => import('./pages/settings/SettingsPage'))
 const CategoryDetail = lazyPage(() => import('./pages/settings/CategoryDetail'))
 const BeerBoard = lazyPage(() => import('./pages/taproom/BeerBoard'))
@@ -492,6 +492,8 @@ function App() {
 
   // D33: a shared tablet account (read-only schedule + its channels).
   const isDevice = user.kind === 'device'
+  // D72 Stop 6c gap 20: a shared device's app-bar controls are touch targets of 48 px or more.
+  const deviceTarget = isDevice ? { minWidth: 48, minHeight: 48 } : {}
   const modules = capabilities.modules
   const hasBrewery = modules.includes('brewery')
   // D37: Taproom members and owners; a Taproom tablet (its home module).
@@ -879,7 +881,7 @@ function App() {
               edge="start"
               aria-label="Open navigation"
               onClick={() => setMobileOpen(true)}
-              sx={{ display: { md: 'none' }, mr: 1 }}
+              sx={{ display: { md: 'none' }, mr: 1, ...deviceTarget }}
             >
               {/* DEV fix cycle 1, G5 (Matt): pending time off, while the drawer is closed. */}
               <Badge variant="dot" color="error" invisible={pendingTimeOff === 0 || mobileOpen} data-testid="nav-menu-dot">
@@ -892,7 +894,7 @@ function App() {
                 edge="start"
                 aria-label="Expand navigation"
                 onClick={() => setCollapsed(false)}
-                sx={{ display: { xs: 'none', md: 'flex' }, mr: 1 }}
+                sx={{ display: { xs: 'none', md: 'flex' }, mr: 1, ...deviceTarget }}
               >
                 <MenuIcon />
               </IconButton>
@@ -943,7 +945,7 @@ function App() {
                       setDeviceSignOutError(null)
                       setConfirmDeviceSignOut(true)
                     }}
-                    sx={{ color: 'text.secondary', flexShrink: 0 }}
+                    sx={{ color: 'text.secondary', flexShrink: 0, ...deviceTarget }}
                   >
                     <LogoutIcon fontSize="small" />
                   </IconButton>
@@ -956,7 +958,7 @@ function App() {
                       setDeviceSignOutError(null)
                       setConfirmDeviceSignOut(true)
                     }}
-                    sx={{ color: 'text.secondary' }}
+                    sx={{ color: 'text.secondary', ...deviceTarget }}
                   >
                     Sign out
                   </Button>

@@ -6,6 +6,7 @@ import { NeedRecipes } from './need'
 import { plato } from '../../../src/lib/gravity'
 import { retireCoded, staffWithCode, type Coded } from './device'
 import { cleanupIngredients, makeD65Ingredient, makeD65Lot, makeD65Product, makeHopLot, makeHopProduct, makeLot, makeProduct, movementsOf } from '../ingredients/helpers'
+import { openTurnStages } from './turn'
 
 // D66 Stop 3, spec §15 "Brewing a turn" (readings, gravity, IBU; §5.4–5.7,
 // §8; decisions 18–21; L2, L8, L9), on the turn screen:
@@ -149,6 +150,7 @@ test.describe('desktop (brewer1)', () => {
   test('pre-boil 13.2 °P at 8.3 bbl → sugar offer → accept → check → expected OG up; 1.059 SG shows 14.5 °P', async ({ page }) => {
     const s = await setup('D66 Sugar')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     await expect(page.getByTestId('turn-targets-og')).toContainText('°P')
     await expect(page.getByTestId('turn-sugar-offer')).toHaveCount(0)
@@ -199,16 +201,18 @@ test.describe('desktop (brewer1)', () => {
   test('turn 2: Aim for the recipe target or bring the batch average back', async ({ page }) => {
     const s = await setup('D66 Aim')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     const one = await screenOf(s.batchId)
     const hop = lineTestId(one, (l) => l.ingredient_id === s.hop.ingredient_id)
     // Turn 1 runs hot: 3 lb instead of 2.
     await page.getByTestId(`${hop}-amount`).fill('3')
     await page.getByTestId(`${hop}-check`).click()
-    await expect(page.getByTestId(`${hop}-checked`)).toContainText('✓ 3 lb')
+    await expect(page.getByTestId(`${hop}-amount-text`)).toHaveText('3 lb')
     await expect(page.getByTestId('turn-aim')).toHaveCount(0)
 
     await page.goto(`/batches/${s.batchId}/turns/2`)
+    await openTurnStages(page)
     await startTurn(page, false)
     await expect(page.getByTestId('turn-aim')).toBeVisible()
     const recipeAim = await page.getByTestId('turn-aim-target').textContent()
@@ -225,6 +229,7 @@ test.describe('desktop (brewer1)', () => {
     const brand = await recipes.brand('D66 NoRecipe')
     const batchId = await plan(brand.id, null)
     await page.goto(`/batches/${batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     await expect(page.getByTestId('turn-targets')).toContainText('No recipe on this turn')
 
@@ -246,7 +251,7 @@ test.describe('desktop (brewer1)', () => {
     const line = lineTestId(s, (l) => l.product_id === grain.id)
     await expect(page.getByTestId(`${line}-added`)).toBeVisible()
     await page.getByTestId(`${line}-check`).click()
-    await expect(page.getByTestId(`${line}-checked`)).toContainText('110 lb')
+    await expect(page.getByTestId(`${line}-amount-text`)).toHaveText('110 lb')
     await expect.poll(async () => (await movementsOf(grain.id)).filter((m) => m.kind === 'used').reduce((t, m) => t + Number(m.quantity), 0)).toBe(-110)
   })
 })
@@ -257,6 +262,7 @@ test.describe('phone (360 px)', () => {
   test('readings in one column, no sideways scroll; a reading saved', async ({ page }) => {
     const s = await setup('D66 PhoneReadings')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await startTurn(page)
     await expect(page.getByTestId('turn-section-knockout')).toBeVisible()
     await page.getByTestId('reading-og').scrollIntoViewIfNeeded()
@@ -267,7 +273,24 @@ test.describe('phone (360 px)', () => {
     expect(og.unit).toBe('sg')
     expect(Math.round(plato(Number(og.value)) * 100) / 100).toBe(14.22)
     await page.reload()
+    // D72 Stop 1: OG is a Post Boil reading, so Post Boil is Now and Mash (open only by default before Start) closes.
+    await openTurnStages(page)
     await expect(page.getByTestId('reading-og')).toHaveValue('14.22')
+    // D72 Stop 6a gap 12 (7098): typed in the field, °P keeps its decimals in the
+    // logs: 14.22 stays 14.22, then 14.2 stays 14.2 ("14.22 → 14.2", not "14.2 → 14.2").
+    await enterReading(page, 'og', '14.2')
+    const ogTexts = async () =>
+      ((await screenOf(s.batchId)) as unknown as { history: { kind: string; payload: { key?: string }; text: string }[] }).history
+        .filter((e) => e.kind === 'reading' && e.payload.key === 'og')
+        .map((e) => e.text)
+    await expect.poll(ogTexts).toEqual(expect.arrayContaining([expect.stringContaining('14.22 °P (1.058)'), expect.stringMatching(/14\.22 °P \(1\.058\) → 14\.2 °P \(1\.058\)/)]))
+    // D72 Stop 6b gap 12: switched to SG (the field shows 14.2 °P as 1.0577), 1.0612 is sent as typed and logged
+    // in SG as typed, four places.
+    await page.getByTestId('reading-og-unit').click()
+    await expect(page.getByTestId('reading-og-unit')).toHaveText('SG')
+    await expect(page.getByTestId('reading-og')).toHaveValue('1.0577')
+    await enterReading(page, 'og', '1.0612')
+    await expect.poll(ogTexts).toEqual(expect.arrayContaining([expect.stringMatching(/14\.2 °P \(1\.058\) → 1\.0612 \(15\.\d °P\)$/)]))
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.getByTestId('reading-mash_in-now').tap()
     await expect(page.getByTestId('reading-mash_in-saved')).toBeVisible()
@@ -286,13 +309,14 @@ test.describe('the brewhouse device, with a staff code', () => {
   test('a reading with the held code: entered as Ana, on the device', async ({ page }) => {
     const s = await setup('D66 DeviceReading')
     await page.goto(`/batches/${s.batchId}/turns/1`)
+    await openTurnStages(page)
     await page.getByTestId('turn-start').click()
     await page.getByTestId('turn-start-number').fill('')
     await page.getByTestId('turn-start-save').click()
     await expect(page.getByTestId('turn-code-dialog')).toBeVisible()
     await page.getByTestId('turn-staff-code').fill(ana!.code)
     await page.getByTestId('turn-code-submit').click()
-    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name}`)
+    await expect(page.getByTestId('turn-brewer')).toHaveText(`Brewing: ${ana!.person.name} on Brewhouse tablet`)
 
     // The device's own unit: °P until it switches.
     await expect(page.getByTestId('reading-og-unit')).toHaveText('°P')

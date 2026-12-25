@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { useBlocker } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useBlocker, useLocation, type Location } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
 
 // D66 Stop 1 (task 6503): while a recipe editor (a version's, or a batch's own
@@ -28,9 +28,32 @@ export default function useUnsavedWarning(unsaved: boolean) {
     if (blocker.state === 'blocked' && !unsaved) blocker.proceed()
   }, [blocker, unsaved])
 
+  // D72 Stop 6a gap 6: a blocked Back is undone by the router with an async
+  // `history.go`. On a phone the dialog pushes its own Back entry
+  // (useBackCloses); pushed before that undo lands, it took the page's place
+  // and Stay left the previous page's URL in the address bar. So the dialog
+  // opens once the address is the page's own again.
+  const location = useLocation()
+  const [backAt, setBackAt] = useState<Location | null>(null)
+  const blocked = blocker.state === 'blocked' ? blocker.location : null
+  useEffect(() => {
+    if (!blocked) return
+    const onPop = () => {
+      if (window.location.pathname === location.pathname) setBackAt(blocked)
+    }
+    window.addEventListener('popstate', onPop)
+    // The undo may have landed before this listener: look once more.
+    const t = setTimeout(onPop)
+    return () => {
+      clearTimeout(t)
+      window.removeEventListener('popstate', onPop)
+    }
+  }, [blocked, location.pathname])
+  const home = blocked != null && (backAt === blocked || window.location.pathname === location.pathname)
+
   return (
     <ConfirmDialog
-      open={blocker.state === 'blocked'}
+      open={blocker.state === 'blocked' && home}
       onClose={() => blocker.reset?.()}
       onConfirm={() => blocker.proceed?.()}
       title="Not saved"

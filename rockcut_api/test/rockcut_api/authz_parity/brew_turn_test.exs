@@ -6,7 +6,8 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
   it over, Changes a line from the turn screen, approves "No brew record",
   enters readings and adds a line on brew day (Stop 3), pitches yeast,
   corrects, removes and links a pitch's source, writes the turn's notes and
-  adds yeast to a brink by hand (Stop 4, `:add_yeast` on `:yeast_brinks`);
+  adds yeast to a brink by hand (Stop 4, `:add_yeast` on `:yeast_brinks`),
+  and (D72 Stop 4) changes the planned pitch source from the turn screen;
   everyone else is 403. Undo start (LEAD 4): the turn's holder or a Brewery
   manager. The brewhouse device does each with a staff code
   (`Authz.Device`); another device gets the `:brewery` plug's 403
@@ -35,7 +36,8 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
     :pitch,
     :remove_pitch,
     :link_source,
-    :notes
+    :notes,
+    :planned_source
   ]
 
   setup do
@@ -152,6 +154,14 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
       assert status(user, :delete, pitch_path, %{}) == unquote(code)
       assert status(user, :post, base <> "/notes", %{notes: "x"}) == unquote(code)
 
+      # D72 Stop 4: the planned pitch source from the turn screen, and a
+      # brew-day salt taken back (a member gets past the gate to the 404).
+      assert status(user, :put, base <> "/planned_pitch_source", %{planned_pitch_source: ""}) ==
+               unquote(code)
+
+      assert status(user, :delete, base <> "/salts/999999", %{}) ==
+               if(unquote(code) == 200, do: 404, else: 403)
+
       assert status(user, :post, "/api/production/yeast/add", %{}) ==
                if(unquote(code) == 200, do: 422, else: 403)
 
@@ -216,5 +226,58 @@ defmodule RockcutApi.AuthzParity.BrewTurnTest do
 
     for {who, ok} <- [{"floater", true}, {"brewer1", true}, {"barMgr", false}, {"noDept", false}],
         do: assert(Authz.can?(ctx.p[who], :undo_start, {:brew_turn, :any}) == ok, who)
+  end
+
+  # D72 Stop 6a gap 13: UI/API parity for Undo start. The screen's
+  # `viewer.can_undo_start` says what the route answers for each person on a
+  # turn brewer1 holds; a refusal is a sentence, never a bare "Forbidden".
+  # The brewhouse device always shows it (the staff code's person decides).
+  test "undo_start parity: the screen offers it to whom the route allows; refused with a sentence",
+       ctx do
+    template = ale_template!()
+
+    plan = fn ->
+      plan!(ctx.brand, template, RockcutApi.Tasks.today(), %{
+        "recipe_version_id" => ctx.v.id,
+        "turns" => "1",
+        "volume_bbl" => "14"
+      })
+    end
+
+    for {who, shown} <- [
+          {"brewer1", true},
+          {"breweryMgr", true},
+          {"owner", true},
+          {"floater", false},
+          {"splitRole", false}
+        ] do
+      batch = plan.()
+      base = "/api/production/batches/#{batch.id}/turns/1"
+      body = call(ctx.p["brewer1"], :post, base <> "/start", %{}) |> json_response(200)
+      lock = body["data"]["turn"]["lock_version"]
+
+      screen = call(ctx.p[who], :get, base) |> json_response(200)
+      assert screen["data"]["viewer"]["can_undo_start"] == shown, who
+
+      res = call(ctx.p[who], :post, base <> "/undo_start", %{lock_version: lock})
+
+      if shown do
+        assert res.status == 200, who
+      else
+        assert %{"error" => "undo_start_not_yours", "message" => message} =
+                 json_response(res, 403)
+
+        assert message =~ "who is brewing this turn, or a Brewery manager can undo its start."
+        assert message =~ ctx.p["brewer1"].name
+      end
+    end
+
+    brewhouse = AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
+    token = AccountsFixtures.device_token_fixture(brewhouse, "Brewhouse Tab")
+    batch = plan.()
+    base = "/api/production/batches/#{batch.id}/turns/1"
+    call(ctx.p["brewer1"], :post, base <> "/start", %{}) |> json_response(200)
+    screen = call_device(token, :get, base) |> json_response(200)
+    assert screen["data"]["viewer"]["can_undo_start"] == true
   end
 end

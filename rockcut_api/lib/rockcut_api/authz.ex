@@ -438,6 +438,10 @@ defmodule RockcutApi.Authz do
   # D41 §3.6: the All departments view is owners' only (they pass above).
   def can?(%User{}, :read, {:tasks, :all}), do: false
 
+  # D72 §6.4 (decision 21): a person's own turn alarm, whoever they are.
+  # A device's own is `Authz.Device`'s.
+  def can?(%User{id: id}, :set_turn_alarm, %User{id: id}), do: true
+
   # D58 §3.1: a person saves their own settings for any board they can read
   # (All departments: owners, who pass above). A device's are `Authz.Device`'s.
   # D56 decision 18: the production Gantt's view, for anyone who reads the
@@ -541,7 +545,8 @@ defmodule RockcutApi.Authz do
   # and the bittering default's draft (`:bittering_draft`, decision 20: a
   # draft on the recipe; people only, as Make a draft is).
   # Stop 4: the yeast pitch (`:pitch`, `:remove_pitch`, `:link_source`) and
-  # the turn's notes (`:notes`).
+  # the turn's notes (`:notes`). D72 Stop 4 (§11): the planned pitch source
+  # from the turn screen (`:planned_source`).
   # LEAD 4 (Matt): Undo start, by the turn's holder or a Brewery manager.
   # `{:brew_turn, :any}` is the route's gate before the turn is read (any
   # member); `BrewDay.undo_start/4` asks again with the turn.
@@ -568,7 +573,8 @@ defmodule RockcutApi.Authz do
              :pitch,
              :remove_pitch,
              :link_source,
-             :notes
+             :notes,
+             :planned_source
            ],
       do: member_of?(user, "brewery")
 

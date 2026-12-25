@@ -75,7 +75,7 @@ defmodule RockcutApi.Recipes.CalcInput do
   defp brand(brand) do
     brand
     |> Map.take(
-      ~w(target_ibu target_abv target_srm attenuation_typical_pct knockout_temp_f whirlpool_min
+      ~w(target_ibu target_abv target_srm target_eog attenuation_typical_pct knockout_temp_f whirlpool_min
          hop_stand_min)a
     )
     |> Map.put(:category_knockout_temp_f, brand.category && brand.category.knockout_temp_f)

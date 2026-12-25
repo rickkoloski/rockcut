@@ -493,8 +493,10 @@ defmodule RockcutApi.Production.D66BrewDayTest do
       assert {:error, {:stale_turn, _}} =
                BrewDay.finish_turn(batch, 2, %{lock_version: 99}, ctx.user)
 
-      {:ok, %{check_off: %{step_id: step_id}}} = BrewDay.finish_turn(batch, 2, %{}, ctx.user)
+      {:ok, %{check_off: %{step_id: step_id, name: name}}} = BrewDay.finish_turn(batch, 2, %{}, ctx.user)
       assert step_id == brew_step(batch).id
+      # D72 Stop 6b gap 19: the step's name as the header's Check off gives it (the type's when the step has none).
+      assert is_binary(name) and name == BrewDay.brew_day_step(reload(batch), turn(batch, 2)).name
 
       # L15: the step doesn't number the batch again; it becomes fermenting.
       number = reload(batch).batch_number
@@ -966,7 +968,7 @@ defmodule RockcutApi.Production.D66BrewDayTest do
     test "its holder or a Brewery manager; another brewer is forbidden", ctx do
       batch = plan(ctx)
       start!(batch, 1, ctx.user)
-      assert {:error, :forbidden} = undo(batch, 1, ctx.p["brewer2"])
+      assert {:error, {:undo_start_not_yours, _}} = undo(batch, 1, ctx.p["brewer2"])
       assert {:ok, _} = undo(batch, 1, ctx.p["breweryMgr"])
 
       start!(batch, 1, ctx.p["brewer2"])

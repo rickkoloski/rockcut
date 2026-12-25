@@ -72,6 +72,9 @@ defmodule RockcutApiWeb.Router do
     get "/session", SessionController, :show
     delete "/session", SessionController, :delete
     get "/me", MeController, :show
+    # D72 §6.4 (L8): the account's own turn alarm. A device: its own, no
+    # staff code, the brewhouse device only (`Authz.Device` `:set_turn_alarm`).
+    patch "/me", MeController, :update
     # D58: the account's own board settings (a device: its home board only).
     put "/me/board_settings/:board", MeController, :update_board_settings
     get "/departments", DepartmentController, :index
@@ -474,6 +477,8 @@ defmodule RockcutApiWeb.Router do
     get "/batches/:id/history", ProductionScheduleController, :batch_history
     # D67 §5.3: a batch's Need tab.
     get "/batches/:id/need", ProductionScheduleController, :batch_need
+    # D72 Stop 4 (§7.1, L9): the planned pitch source and the picker's options.
+    get "/batches/:id/pitch_sources", ProductionScheduleController, :pitch_sources
     # D66 Stop 5: the batch page in one read, and Add note to its log (the
     # brewhouse device with a staff code; `Authz` `:batch_page`).
     get "/batches/:id/page", BatchPageController, :show
@@ -498,6 +503,8 @@ defmodule RockcutApiWeb.Router do
     delete "/batches/:id/turns/:number/readings/:key", BrewDayController, :clear_reading
     post "/batches/:id/turns/:number/lines", BrewDayController, :add_line
     delete "/batches/:id/turns/:number/lines/:line_id", BrewDayController, :remove_line
+    # D72 Stop 4: a brew-day salt taken back while unchecked.
+    delete "/batches/:id/turns/:number/salts/:salt_id", BrewDayController, :remove_salt
     patch "/turn_checks/:id", BrewDayController, :correct
     delete "/turn_checks/:id", BrewDayController, :uncheck
     # D66 Stop 4: the yeast pitch (§7.1), Link a source, the turn's notes, and
@@ -507,6 +514,9 @@ defmodule RockcutApiWeb.Router do
     delete "/turn_pitches/:id", BrewDayController, :remove_pitch
     post "/turn_pitches/:id/link", BrewDayController, :link_source
     post "/batches/:id/turns/:number/notes", BrewDayController, :notes
+    # D72 Stop 4 (§7.1): the planned pitch source from the turn screen (the
+    # brewhouse device with a staff code).
+    put "/batches/:id/turns/:number/planned_pitch_source", BrewDayController, :planned_source
     post "/yeast/add", YeastBrinkController, :add_yeast
     # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
     post "/batches/:id/substitutions", ProductionScheduleController, :use_substitute

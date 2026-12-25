@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Box, Button, Chip, Collapse, IconButton, Paper, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
+import useCheckOff from '../../hooks/useCheckOff'
+import { Box, Button, Chip, Collapse, IconButton, Link, Paper, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
 import { ExpandLess, ExpandMore } from '@mui/icons-material'
 import FormDialog from '../../components/FormDialog'
 import StaffCodeField from '../../components/StaffCodeField'
@@ -43,6 +44,45 @@ function Field({ label, children, testId }: { label: string; children: React.Rea
   )
 }
 
+/**
+ * D72 Stop 4 (§10, L15): "Brew day not checked off · Check off" until the
+ * step is checked, through the Gantt's check-off (`useCheckOff`; the page
+ * sits in a `FlowsProvider`). The device checks off with a staff code.
+ */
+function BrewDayUnchecked({ page }: { page: BatchPage }) {
+  const { checkOffNow } = useCheckOff()
+  const qc = useQueryClient()
+  const steps = page.batch.brew_day_unchecked ?? []
+  if (steps.length === 0) return null
+  return (
+    <Box sx={{ mb: 1.5 }}>
+      {steps.map((s) => (
+        <Typography key={s.step_id} variant="body2" sx={{ color: 'warning.main', fontWeight: 600 }} data-testid="batch-brew-day-unchecked">
+          {`${s.name} not checked off`}
+          {page.can.check_off && (
+            <>
+              {' · '}
+              <Link
+                component="button"
+                type="button"
+                variant="body2"
+                sx={{ fontWeight: 600, verticalAlign: 'baseline' }}
+                onClick={async () => {
+                  const r = await checkOffNow({ id: s.step_id, name: s.name, batch_id: page.batch.id }, page.batch.label)
+                  if (r?.ok) void qc.invalidateQueries({ queryKey: batchPageKey(page.batch.id) })
+                }}
+                data-testid="batch-brew-day-check-off"
+              >
+                Check off
+              </Link>
+            </>
+          )}
+        </Typography>
+      ))}
+    </Box>
+  )
+}
+
 /** Summary: number, brand, status, tanks, brew dates, recipe, turns, the blended OG and volume (L13), IBU, flags. */
 export function SummarySection({ page }: { page: BatchPage }) {
   const { batch, summary, recipe, turns } = page
@@ -51,6 +91,7 @@ export function SummarySection({ page }: { page: BatchPage }) {
   const finished = turns.filter((t) => t.status === 'finished').length
   return (
     <Paper sx={{ p: 2, mb: 3 }} data-testid="batch-page-summary">
+      <BrewDayUnchecked page={page} />
       {(batch.source_needed || batch.yeast_source_needed || batch.no_brew_record) && (
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1.5 }} data-testid="batch-flags">
           {batch.source_needed && <Chip size="small" color="warning" label="Source needed" data-testid="batch-flag-source" />}

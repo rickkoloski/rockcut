@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import PlannedSourcePicker, { PlannedSourceLine } from '../../components/PlannedSourcePicker';
+import { getPitchSources, pitchSourcesKey, type PitchSources } from '../../lib/brewDay';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   TextField,
@@ -71,6 +74,10 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
   const [rating, setRating] = useState(batch?.rating?.toString() ?? '');
   const [tastingNotes, setTastingNotes] = useState(batch?.tasting_notes ?? '');
   const [notes, setNotes] = useState(batch?.notes ?? '');
+  // D72 Stop 4 (§7.1): the planned pitch source; undefined until one is picked here.
+  const [plannedKey, setPlannedKey] = useState<string | undefined>(undefined);
+  const [pickingSource, setPickingSource] = useState(false);
+  const sourcesQ = useQuery({ queryKey: pitchSourcesKey(batch?.id ?? 0), queryFn: () => getPitchSources(batch!.id), enabled: open && !!batch && batch.split_parent_id == null });
   // D67 QA gap 8: a stale save's sentence stays while the batch is read again (the remount).
   const [error, setError] = useState<string | null>(stale);
   // D67 §4.2: a planned batch's recipe (a new brand starts over at its default).
@@ -143,6 +150,7 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
         tasting_notes: tastingNotes || null,
         notes: notes || null,
         ...(recipeEditable && recipe ? recipePayload(recipe, !!batch?.brew_two_days) : {}),
+        ...(plannedKey !== undefined ? { planned_pitch_source: plannedKey } : {}),
         // D67 QA gap 8: the version this dialog shows.
         ...(batch?.lock_version != null ? { lock_version: batch.lock_version } : {}),
       };
@@ -179,6 +187,8 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
       loading={loading}
       error={error}
       testId="batch-form"
+      // D72 7100: phone and browser Back close Edit Batch and stay on the batch page, as Add note does.
+      phone={!!batch}
     >
       <Typography variant="subtitle2" sx={{ mt: 1, mb: 1 }}>General</Typography>
       <FormControl fullWidth margin="dense">
@@ -365,6 +375,37 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
         </FormControl>
       </Box>
 
+      {/* Stop 5 (lead decision 4): the heading and one line show while the sources load, so nothing moves. */}
+      {batch && batch.split_parent_id == null && (
+        <Box data-testid="batch-form-planned-source">
+          <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Planned pitch source</Typography>
+          {!sourcesQ.data ? (
+            <Typography variant="body2" color="text.secondary" data-testid="batch-form-planned-loading">
+              …
+            </Typography>
+          ) : plannedKey === undefined ? (
+            <PlannedSourceLine planned={sourcesQ.data.planned} onChange={() => setPickingSource(true)} testId="batch-form-planned" />
+          ) : (
+            <PlannedSourceLine
+              planned={{ ...sourcesQ.data.planned, name: plannedLabel(sourcesQ.data, plannedKey), empty: false }}
+              onChange={() => setPickingSource(true)}
+              testId="batch-form-planned"
+            />
+          )}
+          {pickingSource && sourcesQ.data && (
+            <PlannedSourcePicker
+              batchId={batch.id}
+              current={plannedKey ?? sourcesQ.data.planned.key}
+              onClose={() => setPickingSource(false)}
+              onPick={async (key) => {
+                setPlannedKey(key);
+                return null;
+              }}
+            />
+          )}
+        </Box>
+      )}
+
       <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>Tasting</Typography>
       <TextField
         fullWidth
@@ -396,4 +437,11 @@ function BatchForm({ open, onClose, batch, stale, onStale }: BatchFormDialogProp
       {replaceQuestion}
     </FormDialog>
   );
+}
+
+/** The name of a source picked in Edit Batch, from the picker's options (null for none). */
+function plannedLabel(sources: PitchSources, key: string): string | null {
+  if (!key) return null;
+  const o = [...sources.options.matching, ...sources.options.others].find((x) => x.key === key);
+  return o ? o.label.split(' · ')[0] : key;
 }

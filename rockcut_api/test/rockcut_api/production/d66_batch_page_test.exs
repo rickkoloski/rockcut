@@ -294,7 +294,8 @@ defmodule RockcutApi.Production.D66BatchPageTest do
       log = BatchLog.timeline(batch.id)
       kinds = Enum.map(log, &{&1.source, &1.text || &1.kind})
       assert Enum.take(kinds, 2) == [{"note", "Early note"}, {"note", "Summer"}]
-      assert {"turn", "started"} in kinds
+      # D72: a turn event carries its sentence (TurnSentences).
+      assert {"turn", "Started turn on [TEST] Page A 1.0"} in kinds
       assert List.last(kinds) == {"note", "Now"} or Enum.member?(kinds, {"note", "Now"})
 
       assert Enum.sort_by(log, &DateTime.to_unix(&1.at)) |> Enum.map(& &1.id) ==
@@ -424,7 +425,7 @@ defmodule RockcutApi.Production.D66BatchPageTest do
       [grain] = s["grist"]
       assert grain["recorded"]["lot"] == "G-1" and grain["recorded"]["lb"] == "315.0"
       [hop] = s["hops"]
-      assert hop["recorded"]["lot"] == "H-12 · 12.0% AA" and hop["recorded"]["lb"] == "2.0"
+      assert hop["recorded"]["lot"] == "H-12 · 12.0%" and hop["recorded"]["lb"] == "2.0"
       assert String.to_float(hop["recorded"]["ibu"]) > 0
 
       step = fn label -> Enum.find(s["steps"], &(&1["label"] == label)) end
@@ -434,7 +435,8 @@ defmodule RockcutApi.Production.D66BatchPageTest do
       assert step.("Knockout vol")["values"] == ["7.10 bbl"]
       # Unrecorded blanks stay blank.
       assert step.("Lauter start")["values"] == [nil]
-      assert s["kettle_fill_values"]["3"] == [nil, nil, nil, "10.0"]
+      # D72 Stop 6e §6: grant gravity, grant pH, kettle gravity, kettle pH.
+      assert s["kettle_fill_values"]["3"] == [nil, nil, "10.0", nil]
     end
 
     # Matt (LEAD 3): a recipe-less turn prints the same sheet, its added lines,

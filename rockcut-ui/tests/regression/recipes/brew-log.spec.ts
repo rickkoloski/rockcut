@@ -26,6 +26,16 @@ async function printsOnePage(page: Page) {
       .map((c) => c.textContent),
   }))
   expect(over).toEqual({ tall: false, cells: [] })
+  // D72 Stop 6e lead decisions 1 (Matt): the Hop cell has the short form ("T90", "Cryo", "Leaf"), the
+  // Lot / AA cell no "AA". The smallest font a hop or lot cell needed, as an annotation for the Runs.
+  const hops = await sheet.getByTestId(/^brew-log-hop-\d+$/).evaluateAll((rows) =>
+    rows.map((r) => {
+      const [lot, hop] = [r.children[0] as HTMLElement, r.children[1] as HTMLElement]
+      return { lot: lot.textContent ?? '', hop: hop.textContent ?? '', px: Math.min(parseFloat(getComputedStyle(lot).fontSize), parseFloat(getComputedStyle(hop).fontSize)) }
+    }),
+  )
+  expect(hops.filter((h) => / (T90 Pellet|Whole leaf)$/.test(h.hop) || /% AA\b/.test(h.lot))).toEqual([])
+  if (hops.length) test.info().annotations.push({ type: 'hop-font-min', description: `${Math.min(...hops.map((h) => h.px))} px` })
   await page.emulateMedia({ media: 'print' })
   // Only the sheet prints: no nav, top bar, or pickers.
   await expect(page.getByTestId('brew-log-controls')).toBeHidden()
@@ -60,9 +70,13 @@ test.describe('brewer1', () => {
     await expect(page.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')
     // §7 header lines, as the server words them.
     await expect(page.getByTestId('brew-log-yield')).toHaveText(/^\d+\.\d{2} bbl {2}• {2}\d+\.\d%$/)
-    await expect(page.getByTestId('brew-log-og')).toHaveText(/^\d+\.\d °P {2}• {2}\d+\.\d °P$/)
+    // D72 Stop 6e §2 (Matt): the labels say °P and "Calc"; the numbers don't.
+    const label = (testId: string) => page.getByTestId('brew-log-header').locator('tr', { has: page.getByTestId(testId) }).locator('td').first()
+    await expect(label('brew-log-og')).toHaveText('Calc OG & Effective OG (°P)')
+    await expect(label('brew-log-srm')).toHaveText('Calc Color (SRM)')
+    await expect(page.getByTestId('brew-log-og')).toHaveText(/^\d+\.\d {2}• {2}\d+\.\d(, no brand target| on \d+\.\d brand target)$/)
     await expect(page.getByTestId('brew-log-ibu')).toHaveText(/^\d+\.\d calc (on \d+\.\d brand target|, no brand target)$/)
-    await expect(page.getByTestId('brew-log-srm')).toHaveText(/^\d+\.\d calc(, no brand target| on \d+\.\d brand target)$/)
+    await expect(page.getByTestId('brew-log-srm')).toHaveText(/^\d+\.\d(, no brand target| on \d+\.\d brand target)$/)
     // Batch #, Date, Brewer: blank boxes.
     for (const label of ['Batch #', 'Date', 'Brewer']) await expect(page.getByTestId('brew-log-header').locator('tr', { hasText: label }).locator('td').nth(1)).toHaveText('')
 
@@ -71,7 +85,7 @@ test.describe('brewer1', () => {
       ['time', 'Mash-in', '', 'false'],
       ['reading', 'Strike temp / pH', '', 'true'],
       ['time', 'Rest', '60 min', 'false'],
-      ['reading', 'Temp', '152 °F', 'false'],
+      ['reading', 'Temp / pH', '152 °F', 'true'], // D72 Stop 6e §6: the first rest has a pH too
       ['time', 'Vorlauf', '15 min', 'false'],
       ['time', 'Lauter start', '', 'false'],
       ['reading', 'Mash temp', '152 °F', 'false'],
@@ -83,9 +97,7 @@ test.describe('brewer1', () => {
       ['time', 'Boil', '60 min', 'false'],
       ['reading', 'Kettle vol', expect.stringMatching(/^\d+\.\d{2} bbl$/), 'false'],
       ['reading', 'Preboil gravity / pH', expect.stringMatching(/^\d+\.\d °P$/), 'true'],
-      ['reading', '[SEED] Sample Dextrose', '20.0 lb', 'false'],
-      ['reading', '[SEED] Sample Columbus T90 Pellet', '1.5 lb', 'false'],
-      ['reading', '[SEED] Sample Cascade T90 Pellet', '2.0 lb', 'false'],
+      // D72 Stop 6e §6: no addition rows in the steps.
       ['time', 'Flame out', '', 'false'],
       ['reading', 'Kettle vol', expect.stringMatching(/^\d+\.\d{2} bbl$/), 'false'],
       // Stop 4 fix 1: the whirl minutes and the rest in effect (settings 20 and 20), never their sum.
@@ -94,7 +106,7 @@ test.describe('brewer1', () => {
       ['time', 'Knockout start', '', 'false'],
       ['reading', 'OG / Knockout pH', expect.stringMatching(/^\d+\.\d °P$/), 'true'],
       ['time', 'Knockout end', '', 'false'],
-      ['time', 'Pitch [SEED] Sample Ale Yeast', expect.stringMatching(/^\d+\.\d lb$/), 'false'],
+      ['time', 'Pitch [SEED] Sample Ale Yeast', 'Selection needed', 'false'], // D72 7093: no batch, no weight to pitch
       ['reading', 'HeatX temp', '', 'false'],
       ['reading', 'Ferm temp', '68 °F', 'false'],
       ['reading', 'Set temp', '66 °F', 'false'],
@@ -107,10 +119,24 @@ test.describe('brewer1', () => {
     await expect(page.getByTestId('brew-log-steps').locator('th')).toHaveCount(0)
     // Kettle fill: bbl 3 up, four equal reading columns, blank.
     const fill = page.getByTestId('brew-log-kettle-fill')
-    await expect(fill.locator('tr').first()).toHaveText('bblG-pHG-gravK-pHK-grav')
+    await expect(fill.locator('tr').first()).toHaveText('bblG-gravG-pHK-gravK-pH') // D72 Stop 6e: gravity first
     await expect(fill.locator('tr').nth(1).locator('td').first()).toHaveText('3')
     const widths = await fill.locator('tr').nth(1).locator('td').evaluateAll((tds) => tds.slice(1).map((td) => Math.round(td.getBoundingClientRect().width)))
     expect(new Set(widths).size).toBe(1)
+    // D72 Stop 6e §4: IBU over Calc and Act, the two header rows one row tall; Calc filled from the start, Act blank.
+    const hops = page.getByTestId('brew-log-hops')
+    await expect(page.getByTestId('brew-log-hops-ibu-head')).toHaveText('IBU')
+    await expect(hops.locator('tr.h2').nth(1)).toHaveText('CalcAct')
+    const [head, row] = await Promise.all([
+      hops.locator('tr.h2').evaluateAll((trs) => trs.reduce((h, tr) => h + tr.getBoundingClientRect().height, 0)),
+      page.getByTestId('brew-log-hop-0').evaluate((tr) => tr.getBoundingClientRect().height),
+    ])
+    expect(Math.abs(head - row)).toBeLessThanOrEqual(3)
+    await expect(page.getByTestId('brew-log-hop-0-calc')).toHaveText(/^\d+\.\d$/)
+    await expect(page.getByTestId('brew-log-hop-0-ibu')).toHaveText('')
+    await expect(hops.locator('tr').last().locator('td').first()).toHaveText('Totals')
+    await expect(page.getByTestId('brew-log-hop-total-calc')).toHaveText((await page.getByTestId('brew-log-ibu').textContent())!.split(' ')[0])
+    await expect(page.getByTestId('brew-log-hop-total-lb')).toHaveText(/^\d+\.\d+$/)
 
     const pdf = await printsOnePage(page)
     await info.attach('A brew log', { body: pdf, contentType: 'application/pdf' })
@@ -164,7 +190,8 @@ test.describe('brewer1', () => {
       await expect(page.getByTestId('brew-log-recipe')).toHaveText(c.name)
       await expect(page.getByTestId('brew-log-title')).toHaveText(`Draft 1 · based on "${B}" 1.0 · Turn 1`)
       await expect(page.getByTestId('brew-log-grist').locator('tr')).toHaveCount(1 + 6 + 1)
-      await expect(page.getByTestId('brew-log-hops').locator('tr')).toHaveCount(1 + 10)
+      // D72 Stop 6e §4: two header rows, the 10 hops and Totals.
+      await expect(page.getByTestId('brew-log-hops').locator('tr')).toHaveCount(2 + 10 + 1)
       await expect(page.getByTestId('brew-log-additions').locator('tr')).toHaveCount(1 + 4)
       const all = await steps(page)
       const labels = all.map((s) => s[1])
@@ -172,11 +199,11 @@ test.describe('brewer1', () => {
       // With a hop stand (Stop 4 fix 1): the cooling minutes, then the hop stand's whirl and rest.
       const target = (label: string) => all.find((s) => s[1] === label)![2]
       expect([target('Hop stand'), target('Whirlpool'), target('Whirl rest')]).toEqual(['15 min', '20 min', '20 min'])
-      // Fix 3: an `each` product prints its pack word, in the additions and the steps.
+      // Fix 3: an `each` product prints its pack word in the additions (D72 Stop 6e §6: no longer in the steps).
       await expect(page.getByTestId('brew-log-additions').locator('tr', { hasText: 'Whirlfloc' }).locator('td').nth(1)).toHaveText('tablets')
-      expect(target('[SEED] Sample Whirlfloc')).toBe('16 tablets')
+      expect(labels).not.toContain('[SEED] Sample Whirlfloc')
       // Fix 2: the hops added without minutes have a blank When, never "0 min".
-      const whens = await page.getByTestId('brew-log-hops').locator('tr td:nth-child(4)').allTextContents()
+      const whens = await page.getByTestId('brew-log-hops').locator('tr[data-testid^="brew-log-hop-"] td:nth-child(4)').allTextContents()
       expect(whens.filter((w) => w === '')).toHaveLength(6)
       expect(whens).not.toContain('0 min')
       const pdf = await printsOnePage(page)

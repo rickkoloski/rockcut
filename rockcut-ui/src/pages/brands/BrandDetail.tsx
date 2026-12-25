@@ -79,6 +79,7 @@ export default function BrandDetail() {
     { label: 'Target ABV', value: brand.target_abv },
     { label: 'Target IBU', value: brand.target_ibu },
     { label: 'Target SRM', value: brand.target_srm },
+    { label: 'Target Effective OG (°P)', value: brand.target_eog },
     { label: 'Status', value: brand.status },
   ];
 

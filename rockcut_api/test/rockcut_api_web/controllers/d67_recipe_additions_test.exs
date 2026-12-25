@@ -182,9 +182,11 @@ defmodule RockcutApiWeb.D67RecipeAdditionsTest do
       refute Enum.any?(rest, &(&1["when"] =~ "First Wort"))
       assert rest != []
 
+      # D72 Stop 6e §6 (Matt): no addition rows in the steps; the hop is on the left only.
       labels = Enum.map(log["steps"], & &1["label"])
       lauter = Enum.find_index(labels, &(&1 == "Lauter start"))
-      assert Enum.at(labels, lauter + 1) =~ "T90 Pellet"
+      assert Enum.at(labels, lauter + 1) == "Mash temp"
+      refute Enum.any?(labels, &(&1 =~ "T90 Pellet"))
     end
   end
 

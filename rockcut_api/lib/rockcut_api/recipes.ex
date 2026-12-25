@@ -401,8 +401,11 @@ defmodule RockcutApi.Recipes do
   D66 decision 20: a new draft of version `id` (as `new_draft/3`) with its
   bittering hop at `lb` (in the line's unit). The source version doesn't
   change. Refused with a sentence when the version has no bittering hop.
+  D72 Stop 6b gap 18: `lots` (`%{line id of version id => lot id}`) are the
+  lots the weight was sized for; the draft's copies of those lines prefer
+  them, so its own calc reads on target.
   """
-  def bittering_draft(id, lb, %User{} = user) do
+  def bittering_draft(id, lb, %User{} = user, lots \\ %{}) do
     Repo.transaction(
       fn ->
         lb =
@@ -442,10 +445,26 @@ defmodule RockcutApi.Recipes do
         )
         |> Repo.update!()
 
+        prefer_lots!(id, draft.id, lots)
         draft
       end,
       mode: :immediate
     )
+  end
+
+  # The draft's lines are copied in the source's id order (`copy_version!`).
+  defp prefer_lots!(_source_id, _draft_id, lots) when map_size(lots) == 0, do: :ok
+
+  defp prefer_lots!(source_id, draft_id, lots) do
+    ids = fn vid ->
+      Repo.all(from(l in Line, where: l.version_id == ^vid, order_by: l.id, select: l.id))
+    end
+
+    for {from, to} <- Enum.zip(ids.(source_id), ids.(draft_id)), lot = lots[from] do
+      from(l in Line, where: l.id == ^to) |> Repo.update_all(set: [preferred_lot_id: lot])
+    end
+
+    :ok
   end
 
   @doc "The first \"Draft n\" (n from 1) no version of the recipe has (D67: names span published ones)."
@@ -557,8 +576,13 @@ defmodule RockcutApi.Recipes do
       if entries != [], do: Repo.insert_all(schema, entries)
     end
 
-    copy.(source.lines, Line, ~w(section position product_id ingredient_id form amount unit
-      amount_text use minutes day note bittering auto pitch_rate preferred_lot_id)a)
+    # Copied in id order: `prefer_lots!/3` pairs the copies with their sources by it.
+    copy.(
+      Enum.sort_by(source.lines, &(Map.get(&1, :id) || 0)),
+      Line,
+      ~w(section position product_id ingredient_id form amount unit
+      amount_text use minutes day note bittering auto pitch_rate preferred_lot_id)a
+    )
 
     copy.(source.steps, Step, ~w(position type temp_f minutes note)a)
     copy.(source.salts, Salt, ~w(ingredient_id mash_oz lauter_oz kettle_oz)a)

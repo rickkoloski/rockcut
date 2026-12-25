@@ -67,12 +67,16 @@ defmodule RockcutApiWeb.BrewDayController do
     BatchCopy,
     BatchRecipe,
     Batches,
+    BitteringAnswers,
     BrewDay,
     BrewTurnCheck,
     BrewTurnReading,
     BrewTurns,
+    PlannedPitch,
     TurnCalc,
-    TurnPitches
+    TurnPitches,
+    TurnPresence,
+    TurnSentences
   }
 
   alias RockcutApi.Recipes.Version
@@ -271,6 +275,25 @@ defmodule RockcutApiWeb.BrewDayController do
     |> errors(conn)
   end
 
+  @doc """
+  PUT …/turns/:number/planned_pitch_source `{planned_pitch_source,
+  lock_version?}` (D72 Stop 4, §7.1): change the batch's planned pitch
+  source from the turn screen's Post Boil pitch line ("brink:3", "lot:7",
+  or blank for none). Any Brewery member; the brewhouse device with a staff
+  code (`Authz` `:planned_source`), logged with the person and "on <device>".
+  Answers the turn screen.
+  """
+  def planned_source(conn, %{"id" => id, "number" => number} = params) do
+    with :ok <- allow(conn, :planned_source),
+         {:ok, actor} <- actor(conn, :planned_source),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- fetch_turn(batch, number),
+         {:ok, batch} <- PlannedPitch.set_from_turn(batch, number, params, actor) do
+      reply(conn, batch, turn, actor, %{})
+    end
+    |> errors(conn)
+  end
+
   @doc "POST …/turns/:number/notes `{notes, previous}` (saved like a reading)."
   def notes(conn, %{"id" => id, "number" => number} = params) do
     with :ok <- allow(conn, :notes),
@@ -314,7 +337,13 @@ defmodule RockcutApiWeb.BrewDayController do
          {:ok, batch} <- fetch(id),
          {:ok, line} <- BrewDay.add_line(batch, number, params, actor),
          {:ok, turn} <- fetch_turn(batch, number) do
-      reply(conn, batch, turn, actor, %{added_line_id: line.id})
+      added =
+        case line do
+          %RockcutApi.Production.BatchRecipeSalt{id: id} -> %{added_salt_id: id}
+          %{id: id} -> %{added_line_id: id}
+        end
+
+      reply(conn, batch, turn, actor, added)
     end
     |> errors(conn)
   end
@@ -330,20 +359,49 @@ defmodule RockcutApiWeb.BrewDayController do
   end
 
   @doc """
-  POST …/turns/:number/bittering_draft `{lb}` (decision 20): a new draft of
-  the turn's recipe version with its bittering hop at `lb`; the published
+  DELETE …/turns/:number/salts/:salt_id (D72 Stop 4): take back a water salt
+  added on brew day, while unchecked (`BrewDay.remove_added_salt/4`; the
+  same permission as Add line).
+  """
+  def remove_salt(conn, %{"id" => id, "number" => number, "salt_id" => salt_id}) do
+    with :ok <- allow(conn, :add_line),
+         {:ok, actor} <- actor(conn, :add_line),
+         {:ok, batch} <- fetch(id),
+         {:ok, turn} <- BrewDay.remove_added_salt(batch, number, salt_id, actor) do
+      reply(conn, batch, turn, actor, %{})
+    end
+    |> errors(conn)
+  end
+
+  @doc """
+  POST …/turns/:number/bittering_draft `{lb, answer}` (decision 20; D72
+  7094, decisions 25–26): the turn's answer to the bittering default's
+  question. `answer` `"yes"` (default): a new draft of the turn's recipe
+  version with its bittering hop at `lb`, once per turn and line (a repeat
+  answers the first draft); `"no"`: kept, not asked again. The published
   version never changes. People only (`Authz` `:bittering_draft`). Answers
-  `{data: {version_id, recipe_id, name}}`.
+  `{data: {answer, version_id, recipe_id, name, label, repeat}}`.
   """
   def bittering_draft(conn, %{"id" => id, "number" => number} = params) do
     with :ok <- allow(conn, :bittering_draft),
          {:ok, batch} <- fetch(id),
-         {:ok, turn} <- fetch_turn(batch, number),
-         vid when is_integer(vid) <-
-           BatchCopy.turn_version(batch, turn.turn_number) || {:error, :not_found},
-         {:ok, draft} <-
-           RockcutApi.Recipes.bittering_draft(vid, params["lb"], conn.assigns.current_user) do
-      json(conn, %{data: %{version_id: draft.id, recipe_id: draft.recipe_id, name: draft.name}})
+         {:ok, %{answer: answer, draft: draft, repeat: repeat}} <-
+           BitteringAnswers.answer(
+             batch,
+             number,
+             Map.take(params, ["lb", "answer"]),
+             conn.assigns.current_user
+           ) do
+      json(conn, %{
+        data: %{
+          answer: answer,
+          version_id: draft && draft.id,
+          recipe_id: draft && draft.recipe_id,
+          name: draft && draft.name,
+          label: draft && Version.display_label(draft),
+          repeat: repeat
+        }
+      })
     end
     |> errors(conn)
   end
@@ -366,7 +424,8 @@ defmodule RockcutApiWeb.BrewDayController do
          {:ok, batch} <- fetch(id),
          {:ok, turn} <- fetch_turn(batch, number),
          :ok <- not_checked(turn, line_id, params["of"]),
-         shown = BrewTurn.started?(turn) && shown_line(batch, turn, line_id, params["of"]),
+         # D72 Stop 2 (decision 12): a change before Start is logged on the turn too.
+         shown = turn.id != nil && shown_line(batch, turn, line_id, params["of"]),
          {:ok, _} <-
            BatchCopy.change_line(batch, line_id, Map.take(params, @change_keys),
              scope: scope(params["scope"]),
@@ -375,18 +434,29 @@ defmodule RockcutApiWeb.BrewDayController do
              of: params["of"],
              previous: params["previous"]
            ) do
-      if BrewTurn.started?(turn) do
+      if turn.id != nil do
         changes = Map.take(params, @change_keys)
+        after_ = shown_line(Repo.get!(Batch, batch.id), turn, line_id, params["of"])
 
         # D66 local QA gap 14: the History and the batch Log name the line and
-        # say what changed ("Cascade T90: 2 → 3 lb, Whirlpool").
-        BrewDay.event!(turn, "changed", actor, %{
-          line_id: line_id,
-          scope: params["scope"] || "turn",
-          changes: changes,
-          line: shown && BrewDay.line_name(shown),
-          text: shown && BrewDay.change_text(shown, changes)
-        })
+        # say what changed. D72 7097 (decision 27): each changed field's
+        # before and after; a save that changes nothing writes no line.
+        case shown && TurnSentences.change_fields(with_lot(shown), with_lot(after_)) do
+          {before, after_fields} ->
+            BrewDay.event!(turn, "changed", actor, %{
+              line_id:
+                (after_ && after_.batch_line_id) || RockcutApi.Ids.parse(to_string(line_id)),
+              scope: params["scope"] || "turn",
+              changes: changes,
+              line: BrewDay.line_name(shown),
+              text: BrewDay.change_text(shown, changes),
+              before: before,
+              after: after_fields
+            })
+
+          _ ->
+            :ok
+        end
       end
 
       reply(conn, batch, Repo.get!(BrewTurn, turn.id), actor, %{})
@@ -443,6 +513,8 @@ defmodule RockcutApiWeb.BrewDayController do
           finished_at: turn.finished_at,
           finished_by: person(turn.finished_by),
           holder: person(turn.holder),
+          # D72 Stop 2: "Brewing: Ana on Brewhouse".
+          holder_device: BrewDay.holder_device(turn),
           lock_version: turn.lock_version,
           recipe_version_id: read.version_id,
           recipe_label: version && BatchRecipe.label(version),
@@ -463,12 +535,32 @@ defmodule RockcutApiWeb.BrewDayController do
         sugar: calc.sugar,
         bittering_default: calc.bittering_default,
         batch_ibu: calc.batch,
+        # D72 Stop 3: the timers' step minutes and the boil clock.
+        clock: calc.clock,
         check_off: if(turn.status == "finished", do: BrewDay.check_off(batch, turn)),
+        # D72 Stop 4 (§10, L15): the day's Brew day step for Check off now and
+        # "Brew day not checked off · Check off".
+        brew_day_step: if(turn.id, do: BrewDay.brew_day_step(batch, turn)),
+        # D72 Stop 6f gap 37: Undo start's refusal once Brew day is checked off.
+        undo_start_refused: BrewDay.undo_start_refused(batch, turn),
         history: if(turn.id, do: Enum.map(BrewDay.events(turn.id), &event_json/1), else: []),
+        # D72 7094: the drafts a Yes made on this turn ("Draft 2 made · Open").
+        bittering_drafts: BitteringAnswers.drafts(turn.id),
         # Stop 4: the Pitch section and the turn's notes.
         yeast: TurnPitches.screen(batch, turn, read.lines),
         notes: turn.notes,
-        viewer: %{id: viewer.id, device: Authz.device?(viewer)}
+        viewer: %{
+          id: viewer.id,
+          device: Authz.device?(viewer),
+          # D72 Stop 6a gap 13 (LEAD 4): Undo start shows only for whom the API
+          # allows it (the holder or a Brewery manager); on the brewhouse
+          # device the staff code's person decides, so it shows there.
+          can_undo_start:
+            Authz.device?(viewer) or
+              (turn.id != nil and Authz.can?(viewer, :undo_start, {:brew_turn, turn}))
+        },
+        # D72 Stop 1 (L12): the others who read this turn in the last 60 s.
+        also_here: TurnPresence.seen({batch.id, turn.turn_number}, viewer)
       }
     }
   end
@@ -532,6 +624,9 @@ defmodule RockcutApiWeb.BrewDayController do
       item: item_key(s.item),
       unit: s.unit,
       planned: s.planned,
+      # D72 Stop 3: added on this turn; a kettle salt's planned timing (L3).
+      added_on_brew_day: Map.get(s, :added_on_brew_day, false),
+      kettle_timing: Map.get(s, :kettle_timing),
       check: s.check && check_json(s.check, s)
     }
   end
@@ -545,6 +640,9 @@ defmodule RockcutApiWeb.BrewDayController do
       salt_timing: c.salt_timing,
       checked_at: c.checked_at,
       time: clock(c.checked_at),
+      # D72 §5.1: when it went in ("Added 09:50").
+      added_at: c.added_at || c.checked_at,
+      added_time: clock(c.added_at || c.checked_at),
       by: person(c.checked_by),
       device: c.device && c.device.name,
       lock_version: c.lock_version,
@@ -557,7 +655,8 @@ defmodule RockcutApiWeb.BrewDayController do
             lot_id: m.lot_id,
             lot_number: BrewDay.lot_label(m.lot),
             location_id: m.location_id,
-            amount: Decimal.negate(m.quantity)
+            # D72 Stop 6d gap 27: in the check's unit (a salt's oz, drawn in lb).
+            amount: m |> BrewDay.drawn(c.unit) |> Decimal.round(4)
           }
         end)
     }
@@ -585,6 +684,8 @@ defmodule RockcutApiWeb.BrewDayController do
       id: e.id,
       kind: e.kind,
       payload: e.payload,
+      # D72 (decision 30): the one sentence (`TurnSentences`).
+      text: TurnSentences.text(e),
       at: e.at,
       # Local QA gap 10: the Denver date beside the Denver time (`at` is UTC).
       date: e.at && e.at |> DateTime.shift_zone!(Recurrence.zone()) |> DateTime.to_date(),
@@ -741,13 +842,30 @@ defmodule RockcutApiWeb.BrewDayController do
     end
   end
 
+  # D72 7097: the line with its name and preferred lot's number, for the change's before/after.
+  defp with_lot(nil), do: nil
+
+  defp with_lot(line) do
+    lot =
+      line.preferred_lot_id &&
+        Repo.get(RockcutApi.Brewing.IngredientLot, line.preferred_lot_id)
+
+    line
+    |> Map.put(:name, BrewDay.line_name(line))
+    |> Map.put(:lot_number, lot && BrewDay.lot_label(lot))
+  end
+
   # The line as this turn shows it before a change (gap 14's History words).
   defp shown_line(batch, turn, line_id, of) do
     lid = RockcutApi.Ids.parse(to_string(line_id))
     {_read, lines, _salts} = BrewDay.turn_lines(batch, turn)
 
+    # D72 Stop 2: a version's line before the copy; once copied (a change
+    # before Start makes the copy), the copy line made from it.
     if of == "version",
-      do: Enum.find(lines, &(&1.id == lid and is_nil(&1.batch_line_id))),
+      do:
+        Enum.find(lines, &(&1.id == lid and is_nil(&1.batch_line_id))) ||
+          Enum.find(lines, &(&1.batch_line_id != nil and &1[:source_line_id] == lid)),
       else: Enum.find(lines, &(&1.batch_line_id == lid))
   end
 
@@ -817,6 +935,11 @@ defmodule RockcutApiWeb.BrewDayController do
           message: "Someone changed this turn since you opened it. It shows what it is now."
         })
 
+      {:error, {:undo_start_not_yours, turn}} ->
+        conn
+        |> put_status(:forbidden)
+        |> json(%{error: "undo_start_not_yours", message: undo_start_message(turn)})
+
       {:error, {:stale, _batch_id}} ->
         conn
         |> put_status(:conflict)
@@ -824,6 +947,17 @@ defmodule RockcutApiWeb.BrewDayController do
 
       other ->
         ProductionErrors.handle(other, conn)
+    end
+  end
+
+  # D72 Stop 6a gap 13 (LEAD 4): who may undo a start, in a sentence.
+  defp undo_start_message(%BrewTurn{} = turn) do
+    case Repo.preload(turn, :holder).holder do
+      %{name: name} when is_binary(name) ->
+        "Only #{name}, who is brewing this turn, or a Brewery manager can undo its start."
+
+      _ ->
+        "Only the person brewing this turn or a Brewery manager can undo its start."
     end
   end
 
@@ -835,41 +969,11 @@ defmodule RockcutApiWeb.BrewDayController do
   defp stale_reading_message(_),
     do: "Someone cleared this reading since you opened it. It shows what it is now."
 
-  # Local QA gap 6: who changed the line last (its newest "changed" event on
-  # any of the batch's turns), as the reading and check sentences say it.
-  defp stale_line_message(line_id) do
-    line = Repo.get(RockcutApi.Production.BatchRecipeLine, line_id)
-
-    event =
-      line &&
-        Repo.one(
-          from(e in RockcutApi.Production.TurnEvent,
-            join: t in BrewTurn,
-            on: t.id == e.brew_turn_id,
-            where:
-              t.batch_id == ^line.batch_id and e.kind in ["changed"] and
-                (fragment("json_extract(?, '$.line_id') = ?", e.payload, ^to_string(line_id)) or
-                   fragment("json_extract(?, '$.line_id') = ?", e.payload, ^line_id)),
-            order_by: [desc: e.inserted_at, desc: e.id],
-            limit: 1,
-            preload: [:by]
-          )
-        )
-
-    case event do
-      %{by: %{name: name}} = e ->
-        "#{name} changed this line at #{clock(e.inserted_at)}. It shows what it is now."
-
-      _ ->
-        "Someone changed this line since you opened it. It shows what it is now."
-    end
-  end
+  # D72 7101 (decision 29): the line's newest event of any kind and its time.
+  defp stale_line_message(line_id), do: TurnSentences.stale(line_id)
 
   defp stale_check_message(nil),
     do: "That line changed since you opened it. It shows what it is now."
 
-  defp stale_check_message(%BrewTurnCheck{} = c) do
-    who = (c.checked_by && c.checked_by.name) || "Someone"
-    "#{who} checked this line at #{clock(c.checked_at)}. It shows what it is now."
-  end
+  defp stale_check_message(%BrewTurnCheck{} = c), do: TurnSentences.stale(c)
 end

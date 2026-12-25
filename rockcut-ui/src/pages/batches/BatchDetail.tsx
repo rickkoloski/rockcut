@@ -10,6 +10,10 @@ import PageHeader from '../../components/PageHeader';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import BatchFormDialog from './BatchFormDialog';
 import BatchYeastSection from './BatchYeastSection';
+import { FlowsProvider } from '../production/Gantt/flows';
+import PlannedSourcePicker from '../../components/PlannedSourcePicker';
+import api from '../../lib/api';
+import { pitchSourcesKey } from '../../lib/brewDay';
 import { BatchRecipeSummary, BatchTurnsSection } from './BatchRecipeSection';
 import { LogSection, NeedListSection, RecipeLinesSection, SummarySection } from './BatchPageSections';
 import ItemNotFound from '../../components/ItemNotFound';
@@ -47,6 +51,8 @@ export default function BatchDetail() {
   );
 
   const [editOpen, setEditOpen] = useState(false);
+  // D72 Stop 4 (§7.1): the Yeast section's planned source picker.
+  const [pickingSource, setPickingSource] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   // D64 Stop 4: a refused delete (yeast pitched into the batch or harvested from it) says why.
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -121,18 +127,27 @@ export default function BatchDetail() {
       />
 
       <Box sx={{ maxWidth: '100%', minWidth: 0 }}>
-        <SummarySection page={page} />
+        {/* D72 Stop 4: the Summary's "Brew day not checked off · Check off" is the Gantt's check-off. */}
+        <FlowsProvider>
+          <SummarySection page={page} />
+        </FlowsProvider>
 
         <Typography variant="h5" sx={{ mb: 1 }}>Recipe</Typography>
         {/* D66 Stop 1: the batch's recipe (its own copy, Mixed recipes, Make a draft). */}
-        <BatchRecipeSummary batchId={batch.id} canDraft={can.make_draft} />
+        <BatchRecipeSummary batchId={batch.id} canDraft={can.make_draft} canOpen={!can.device} />
         <RecipeLinesSection lines={page.recipe.lines} />
 
         {/* D66 Stop 1, Stop 5: a row per turn: status, date, brewer, OG, volume, IBU. */}
         <BatchTurnsSection batchId={batch.id} rows={page.turns} canPick={can.pick_turn_recipe} canBrew={can.brew} />
 
         {/* D64 §6.6, D66 Stop 4: what was pitched into the batch and harvested from it. */}
-        <BatchYeastSection batchId={batch.id} data={page.yeast} canRemove={!can.device} />
+        <BatchYeastSection
+          batchId={batch.id}
+          data={page.yeast}
+          canRemove={!can.device}
+          planned={batch.planned_pitch_source}
+          onChangePlanned={can.planned_source && !batch.packaged ? () => setPickingSource(true) : null}
+        />
 
         <LogSection page={page} />
         <NeedListSection page={page} />
@@ -145,8 +160,28 @@ export default function BatchDetail() {
           onClose={() => {
             setEditOpen(false);
             void qc.invalidateQueries({ queryKey: batchPageKey(batch.id) });
+            void qc.invalidateQueries({ queryKey: pitchSourcesKey(batch.id) });
           }}
           batch={batch}
+        />
+      )}
+
+      {pickingSource && (
+        <PlannedSourcePicker
+          batchId={batch.id}
+          current={batch.planned_pitch_source?.key ?? null}
+          onClose={() => setPickingSource(false)}
+          onPick={async (key) => {
+            try {
+              await api.patch(`/api/production/batches/${batch.id}`, { planned_pitch_source: key, lock_version: batch.lock_version });
+              await qc.invalidateQueries({ queryKey: batchPageKey(batch.id) });
+              void qc.invalidateQueries({ queryKey: pitchSourcesKey(batch.id) });
+              return null;
+            } catch (err) {
+              if (httpStatus(err) === 409) void qc.invalidateQueries({ queryKey: batchPageKey(batch.id) });
+              return parseApiError(err);
+            }
+          }}
         />
       )}
 

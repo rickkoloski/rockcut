@@ -36,6 +36,10 @@ defmodule RockcutApi.Authz.Device do
       turn screen's Change, "No brew record" and Undo start, each write with
       a staff code (Undo start: the code's person holds the turn or manages
       the Brewery).
+    * if it's the brewhouse device, set its own turn alarm (D72 §6.4, L8),
+      with no staff code;
+    * if it's the brewhouse device, change a batch's planned pitch source
+      from the turn screen (D72 §7.1), with a staff code.
 
   When roles become data (RBAC roadmap Phases 2–6), this list becomes the
   system role for device accounts; `authz_device_test.exs` pins it.
@@ -90,6 +94,13 @@ defmodule RockcutApi.Authz.Device do
   def can?(%User{} = device, :save, {:board_settings, :production}),
     do: can?(device, :read, :production)
 
+  # D72 §6.4 (L8): the brewhouse device sets its own turn alarm from the bell,
+  # with no staff code (a screen setting, not a turn write). Another account's
+  # falls through to the catch-all; so does the Taproom tablet's own, as its
+  # theme (no turn screen there; a manager sets a tablet's theme).
+  def can?(%User{id: id} = device, :set_turn_alarm, %User{id: id}),
+    do: home_key(device) == "brewery"
+
   # D53 Part 2 §4.2: a tablet reads its home department's Idea Board and the
   # Company board, view only. Every write, Watch, History and every other
   # board fall through to the catch-all.
@@ -135,6 +146,8 @@ defmodule RockcutApi.Authz.Device do
   # code (`StaffCodeActing`). Any other device: the catch-all. Stop 3:
   # readings and Add line too; the bittering default's draft is people only.
   # Stop 4: the pitch, Remove and Link a source, and the turn's notes.
+  # D72 Stop 4 (§11): the planned pitch source, from the turn screen only
+  # (its own route; the batch dialogs' writes refuse it from a device).
   def can?(%User{} = device, action, {:brew_turn, _})
       when action in [
              :read,
@@ -152,7 +165,8 @@ defmodule RockcutApi.Authz.Device do
              :pitch,
              :remove_pitch,
              :link_source,
-             :notes
+             :notes,
+             :planned_source
            ],
       do: home_key(device) == "brewery"
 

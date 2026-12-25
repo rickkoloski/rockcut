@@ -80,11 +80,20 @@ export function isDeviceToken(token: string | null | undefined): boolean {
   return !!token && token.startsWith('dev_')
 }
 
+/** D72 Stop 7b gap 8: the turn screen's held staff codes, kept in this tab's sessionStorage (`useTurnHold`). */
+export const TURN_HOLDS_KEY = 'rockcut:turn-holds'
+
 /**
  * Forget a tablet whose pairing ended and remember why, so the login screen
  * opens on "Set up as a shared device" with an explanation (DEV G7).
  */
 export function markUnpaired(): void {
+  // The held codes go with the pairing (every unpairing reloads the page, which reads them again).
+  try {
+    sessionStorage.removeItem(TURN_HOLDS_KEY)
+  } catch {
+    // Storage blocked: nothing kept.
+  }
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem('rockcut_email')
   localStorage.setItem(UNPAIRED_KEY, '1')

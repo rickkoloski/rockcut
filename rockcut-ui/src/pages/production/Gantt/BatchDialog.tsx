@@ -32,12 +32,14 @@ import { useFlows } from './flowsContext'
 import DateField from '../DateField'
 import { BatchHistory, BatchRecipeSection } from './BatchRecipeSection'
 import { useBatchSave, type BatchSave } from './batchSave'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import useIsDevice from '../../../hooks/useIsDevice'
+import PlannedSourcePicker, { PlannedSourceLine } from '../../../components/PlannedSourcePicker'
 import { markDeleted } from '../../../lib/deletedRows'
 import { dropWhenLeft } from '../../../lib/dropWhenLeft'
 import { BatchNeedSection } from './BatchNeedSection'
 import { Link as RouterLink } from 'react-router-dom'
-import { brewOffered } from '../../../lib/brewDay'
+import { brewOffered, getPitchSources, pitchSourcesKey } from '../../../lib/brewDay'
 import useOpenBrew from '../../../hooks/useOpenBrew'
 
 interface Props {
@@ -277,6 +279,63 @@ function BrandTemplate({ batch, locked, run, save }: { batch: SchedBatch; locked
  * pencilled one; Pencil in on a scheduled planned one while nothing in its
  * split is done.
  */
+/**
+ * D72 Stop 4 (§7.1, §11): "Planned pitch source" in the batch dialog, through
+ * the one picker; saved with the batch dialog's write (its `lock_version`).
+ * The brewhouse device sees it and changes it on the turn screen only.
+ */
+function PlannedSourceField({ batch, run, save }: { batch: SchedBatch; run: (call: () => Promise<{ ok: boolean; error?: string }>) => Promise<boolean>; save: BatchSave }) {
+  const isDevice = useIsDevice()
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: pitchSourcesKey(batch.id), queryFn: () => getPitchSources(batch.id) })
+  const [picking, setPicking] = useState(false)
+  return (
+    <Box sx={{ gridColumn: '1 / -1', minWidth: 0 }} data-testid="batch-planned-source">
+      <Typography variant="caption" color="text.secondary" component="div">
+        Planned pitch source
+      </Typography>
+      {/* Stop 5 (lead decision 4): the field is two lines tall while loading and once loaded (the
+          detail stays on one line, the whole of it in a tooltip), so nothing under it moves. */}
+      {q.data ? (
+        <>
+          <PlannedSourceLine planned={q.data.planned} onChange={isDevice ? null : () => setPicking(true)} testId="batch-dialog-planned-source" />
+          <Tooltip title={q.data.planned.detail || ''} enterTouchDelay={0} placement="bottom-start">
+            <Typography variant="caption" color="text.secondary" component="div" noWrap data-testid="batch-dialog-planned-detail">
+              {q.data.planned.detail || '\u00a0'}
+            </Typography>
+          </Tooltip>
+        </>
+      ) : (
+        <Box data-testid="batch-dialog-planned-loading" aria-busy="true">
+          <Typography variant="body2" color="text.secondary">
+            …
+          </Typography>
+          <Typography variant="caption" component="div">
+            {'\u00a0'}
+          </Typography>
+        </Box>
+      )}
+      {picking && (
+        <PlannedSourcePicker
+          batchId={batch.id}
+          current={q.data?.planned.key ?? null}
+          onClose={() => setPicking(false)}
+          onPick={async (key) => {
+            let refusal: string | null = null
+            await run(async () => {
+              const r = await save({ planned_pitch_source: key }, 'Planned pitch source saved.')
+              if (!r.ok) refusal = r.error || 'Not saved.'
+              return r
+            })
+            await qc.invalidateQueries({ queryKey: pitchSourcesKey(batch.id) })
+            return refusal
+          }}
+        />
+      )}
+    </Box>
+  )
+}
+
 export default function BatchDialog({ batch, tanks, flags, today, types, phases, brewers, parts: splitParts = [], batches = [], focusFlags, focus, onOpenStep, onClose }: Props) {
   const flows = useFlows()
   const save = useBatchSave(batch)
@@ -369,13 +428,14 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             // A part's number is its parent's plus ".2" (QA minor 8).
             <Typography variant="body2" data-testid="batch-dialog-pnumber">
               {/* A part stays planned until its Split is done; its label has the parent's number once that's brewed (DEV QA N2). */}
-              {partNumber} · {partNumber?.startsWith('#') ? 'the parent’s number' : 'the real number is set when the parent’s brew day is checked off'}
+              {/* D72: D66 numbers a batch when its turn 1 starts, not at check-off. */}
+              {partNumber} · {partNumber?.startsWith('#') ? 'the parent’s number' : 'it gets the parent’s number when the parent’s turn 1 starts'}
             </Typography>
           ) : planned ? (
             <Typography variant="body2" data-testid="batch-dialog-pnumber">
               {batch.pencilled
                 ? `${batch.p_number} · pencilled in: it gets a P-number when it’s scheduled`
-                : `${batch.p_number} · the real number is set when brew day is checked off`}
+                : `${batch.p_number} · the real number is set when turn 1 starts`}
             </Typography>
           ) : (
             <Box sx={{ display: 'flex', gap: 1 }}>
@@ -424,6 +484,8 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
               Save
             </Button>
           </Box>
+          {/* D72 Stop 4 (§7.1): the batch's planned pitch source (a split's part brews with its parent). */}
+          {!part && <PlannedSourceField batch={batch} run={run} save={save} />}
           {parts.map((p) => (
             <TankSelect
               key={p.key}

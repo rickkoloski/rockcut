@@ -467,7 +467,7 @@ function resultsPerProject(json) {
       }
       const where = `${path.relative(ROOT, path.join(rootDir, spec.file))}:${spec.line}`
       // A test in tests/impact.ts KNOWN_FLAKES says so; it still counts as failed.
-      const known = knownFlake(path.relative(path.resolve(ROOT, '..'), path.join(rootDir, spec.file)), spec.line, titlePath)
+      const known = knownFlake(path.relative(path.resolve(ROOT, '..'), path.join(rootDir, spec.file)), spec.line, titlePath, process.env.E2E_TARGET || 'local')
       const line = `${where}  ${titlePath.filter(Boolean).join(' › ')}  [${test.projectName}]${known ? `  known flake: ${known.dependsOn}` : ''}`
       if (test.status === 'expected') p.passed++
       else if (test.status === 'flaky') {

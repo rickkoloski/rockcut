@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { eventText, pitchBrinkText, pitchText, type PitchBrink, type TurnEvent, type TurnPitch } from './brewDay'
+import { pitchBrinkText, pitchText, type PitchBrink, type TurnPitch } from './brewDay'
 
 // D66 Stop 4 (§7.1): the Pitch section's words and the History lines.
 
@@ -42,7 +42,6 @@ const pitch = (over: Partial<TurnPitch> = {}): TurnPitch => ({
   ...over,
 })
 
-const event = (kind: string, payload: Record<string, unknown>): TurnEvent => ({ id: 1, kind, payload, at: '', time: null, by: null, device: null })
 
 describe('the Pitch section', () => {
   it('names a brink with its count, the day it was counted, and what is on hand', () => {
@@ -57,14 +56,4 @@ describe('the Pitch section', () => {
   })
 })
 
-describe('History', () => {
-  it('reads pitches, changes, links and notes', () => {
-    const p = { source: 'brink', strain: 'US-05', lb: '30', brink: 'YB2' }
-    expect(eventText(event('pitched', p))).toBe('Pitched 30 lb US-05 from YB2')
-    expect(eventText(event('pitch_removed', { ...p, source: 'none' }))).toBe('Removed the pitch: 30 lb US-05 (Yeast source needed)')
-    expect(eventText(event('pitch_corrected', { old: p, new: { ...p, lb: '25' } }))).toBe('Changed the pitch: 30 lb US-05 from YB2 → 25 lb US-05 from YB2')
-    expect(eventText(event('source_linked', { source: 'lot', strain: 'WLP001', quantity: '2', unit: 'pouches', lot: 'Y-3' }))).toBe('Linked a source: 2 pouches WLP001 from Y-3')
-    expect(eventText(event('notes', { old: null, new: 'Slow lauter' }))).toBe('Notes: Slow lauter')
-    expect(eventText(event('notes', { old: 'x', new: null }))).toBe('Cleared the notes')
-  })
-})
+// D72: History's sentences are the API's now (`TurnSentences`, d72_turn_sentences_test.exs).

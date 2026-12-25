@@ -168,7 +168,8 @@ defmodule RockcutApi.Production.BatchLog do
       turn: n,
       kind: e.kind,
       payload: e.payload,
-      text: nil,
+      # D72 (decision 30): the turn History's sentence.
+      text: RockcutApi.Production.TurnSentences.text(e),
       gravity: nil,
       temperature: nil,
       ph: nil,

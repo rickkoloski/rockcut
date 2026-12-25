@@ -15,6 +15,10 @@ export const ROW_MAX = 24
 export const ROW_MIN = 14
 export const FONT_MIN = 6
 export const FONT_STEP = 0.5
+/** D72 Stop 7b gap 6: a hop's Hop cell keeps its form readable: it stops at 7 px, then its name is shortened (…). */
+export const HOP_FONT_MIN = 7
+/** The class a `[data-fit-clip]` cell gets when it is still too wide at its floor. */
+export const FIT_CLIP = 'fit-clip'
 
 /** The tallest row height from `max` down to `min` at which nothing overflows; `min` and `fits: false` if none. */
 export function fitRowHeight(overflows: (rowHeight: number) => boolean, max = ROW_MAX, min = ROW_MIN): { rowHeight: number; fits: boolean } {
@@ -34,6 +38,10 @@ export interface FitCell {
   start: number
   setFontSize: (px: number | null) => void
   overflows: () => boolean
+  /** D72 Stop 7b gap 6: this cell's own floor (else FONT_MIN). */
+  min?: number
+  /** D72 Stop 7b gap 6: still too wide at its floor: shorten the part that may be shortened (a hop's name, not its form). */
+  clip?: () => void
 }
 
 export interface FitSheet {
@@ -101,8 +109,9 @@ function shrinkCells(cells: FitCell[]): number {
     const px = fitFontSize((size) => {
       c.setFontSize(size)
       return c.overflows()
-    }, c.start - FONT_STEP)
+    }, c.start - FONT_STEP, c.min ?? FONT_MIN)
     c.setFontSize(px)
+    if (c.clip && c.overflows()) c.clip()
     shrunk++
   }
   return shrunk
@@ -136,13 +145,17 @@ export function domSheet(el: HTMLElement, notesMin = 40): FitSheet {
     cells: () =>
       Array.from(el.querySelectorAll<HTMLElement>('[data-fit-cell]')).map((cell) => {
         cell.style.fontSize = ''
+        cell.classList.remove(FIT_CLIP)
         const start = parseFloat(getComputedStyle(cell).fontSize) || 12
+        const min = Number(cell.dataset.fitMin) || undefined
         return {
           start,
+          min,
           setFontSize: (px) => {
             cell.style.fontSize = px == null ? '' : `${px}px`
           },
           overflows: () => cell.scrollWidth > cell.clientWidth,
+          clip: cell.hasAttribute('data-fit-clip') ? () => cell.classList.add(FIT_CLIP) : undefined,
         }
       }),
   }

@@ -1,6 +1,7 @@
 defmodule RockcutApi.Brewing.Batch do
   use Ecto.Schema
   import Ecto.Changeset
+  require Ecto.Query
   import RockcutApi.Brewing.Ranges
 
   schema "batches" do
@@ -52,6 +53,11 @@ defmodule RockcutApi.Brewing.Batch do
     belongs_to :template, RockcutApi.Production.Template
     belongs_to :split_parent, RockcutApi.Brewing.Batch
     belongs_to :recipe_version, RockcutApi.Recipes.Version
+    # D72 §7.1 (decisions 22–24): the one planned pitch source, a brink or a
+    # yeast lot, or none (`batches_one_planned_source`: at most one). Set
+    # through `planned_source_changeset/2` only (`Production.PlannedPitch`).
+    belongs_to :planned_yeast_brink, RockcutApi.Yeast.Brink
+    belongs_to :planned_yeast_lot, RockcutApi.Brewing.IngredientLot
     has_many :vessels, RockcutApi.Production.BatchVessel
     has_many :steps, RockcutApi.Production.Step
     has_many :brew_turns, RockcutApi.Brewing.BrewTurn
@@ -112,6 +118,50 @@ defmodule RockcutApi.Brewing.Batch do
     |> unique_constraint(:batch_number, name: :batches_lower_batch_number_index)
     |> foreign_key_constraint(:brand_id)
     |> RockcutApi.Changeset.validate_parents([:brand_id])
+  end
+
+  @both_sources "Pick a brink or a lot as the planned pitch source, not both."
+  @not_yeast "Pick a yeast lot (bricks or pitchables) as the planned pitch source."
+
+  @doc """
+  D72 §7.1: the planned pitch source, `planned_yeast_brink_id` or
+  `planned_yeast_lot_id` (or neither). Both given is a 422 sentence; a lot
+  must be a yeast lot (bricks or pitchables); a missing brink or lot is
+  "does not exist".
+  """
+  def planned_source_changeset(batch, attrs) do
+    batch
+    |> cast(attrs, [:planned_yeast_brink_id, :planned_yeast_lot_id])
+    |> then(fn cs ->
+      if get_field(cs, :planned_yeast_brink_id) && get_field(cs, :planned_yeast_lot_id),
+        do: add_error(cs, :base, @both_sources),
+        else: cs
+    end)
+    |> RockcutApi.Changeset.validate_parents([:planned_yeast_brink_id, :planned_yeast_lot_id])
+    |> validate_yeast_lot()
+    |> check_constraint(:base, name: :batches_one_planned_source, message: @both_sources)
+    |> foreign_key_constraint(:planned_yeast_brink_id)
+    |> foreign_key_constraint(:planned_yeast_lot_id)
+  end
+
+  defp validate_yeast_lot(cs) do
+    with {:ok, id} when not is_nil(id) <- fetch_change(cs, :planned_yeast_lot_id),
+         false <- Keyword.has_key?(cs.errors, :planned_yeast_lot_id) do
+      yeast = RockcutApi.Ingredients.Catalog.category_ids(["yeast"])
+
+      ok? =
+        RockcutApi.Repo.exists?(
+          Ecto.Query.from(l in RockcutApi.Brewing.IngredientLot,
+            join: p in assoc(l, :product),
+            join: i in assoc(p, :ingredient),
+            where: l.id == ^id and i.category_id in ^yeast
+          )
+        )
+
+      if ok?, do: cs, else: add_error(cs, :planned_yeast_lot_id, @not_yeast)
+    else
+      _ -> cs
+    end
   end
 
   defp range_messages(changeset) do

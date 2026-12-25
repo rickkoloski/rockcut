@@ -597,7 +597,7 @@ defmodule RockcutApi.Production.D66BatchCopyTest do
   end
 
   describe "Make a draft recipe from this batch (§4.2, L14)" do
-    test "the turn's lines (its own values, skipped left out), on the turn's recipe, scaled to the yield",
+    test "the turn's lines (its own values, skipped left out), on the turn's recipe, not scaled",
          ctx do
       batch = plan(ctx)
       hop = version_line(ctx.a10, "hop_brew_day")
@@ -632,7 +632,7 @@ defmodule RockcutApi.Production.D66BatchCopyTest do
       {:ok, d1} = BatchCopy.make_draft(reload(batch), 1, ctx.user)
       assert Enum.map(Repo.preload(d1, :lines).lines, & &1.section) == ["hop_brew_day"]
 
-      # Scaled: a 3.5 bbl knockout on a 7 bbl recipe doubles the amounts.
+      # D72 7095: no scaling. A 3.5 bbl knockout on a 7 bbl recipe keeps the amounts.
       # Stop 5: the turn's knockout volume reading (the old column is gone).
       t2 = Repo.get_by!(BrewTurn, batch_id: batch.id, turn_number: 2)
 
@@ -646,11 +646,11 @@ defmodule RockcutApi.Production.D66BatchCopyTest do
 
       {:ok, d2} = BatchCopy.make_draft(reload(batch), 2, ctx.user, name: "Scaled")
 
-      scaled =
+      unscaled =
         Repo.preload(d2, :lines).lines |> Map.new(&{&1.section, Decimal.normalize(&1.amount)})
 
-      assert Decimal.eq?(scaled["grist"], 110)
-      assert Decimal.eq?(scaled["hop_brew_day"], 5)
+      assert Decimal.eq?(unscaled["grist"], 55)
+      assert Decimal.eq?(unscaled["hop_brew_day"], "2.5")
       assert Repo.get!(Version, d2.id).name == "Scaled"
     end
   end

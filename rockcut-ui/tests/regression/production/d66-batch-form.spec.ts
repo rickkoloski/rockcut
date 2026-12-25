@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, Made, today } from './schedule'
+import { expectPhoneDialogClosed } from '../ingredients/helpers'
 
 // D66 Stop 0: Edit Batch (`BatchFormDialog`, kept until Stop 5 rebuilds the
 // batch page): 5203 (Brand, Status and Package Type tied to their labels, and
@@ -25,6 +26,10 @@ test('5203: the batch form and the list filter: each select is named by its labe
   await expect(d.getByRole('combobox', { name: 'Status' })).toHaveText('Planned')
   await expect(d.getByRole('combobox', { name: 'Package Type' })).toBeVisible()
   await d.getByRole('button', { name: 'Cancel' }).click()
+  // D72 Stop 7a: since 7100 Edit Batch has its own Back entry, taken off by a
+  // `history.back()` a tick after it closes. A goto before that lands is
+  // aborted by it (net::ERR_ABORTED on DEV's release build), so wait it out.
+  await expectPhoneDialogClosed(page, d)
   await page.goto('/batches')
   await expect(page.getByRole('combobox', { name: 'Status Filter' })).toBeVisible()
 })

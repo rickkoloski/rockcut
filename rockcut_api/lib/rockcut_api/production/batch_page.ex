@@ -227,7 +227,9 @@ defmodule RockcutApi.Production.BatchPage do
     unit = l.unit
 
     %{
-      key: "line:#{l.batch_line_id || "v#{l.id}"}",
+      # D72 7092: by the line and what it draws, so a turn that swapped the
+      # line's hop or product is its own row, named and counted by its item.
+      key: "line:#{l.batch_line_id || "v#{l.id}"}#{item_key(l.item)}",
       name: BrewDay.line_name(l),
       section: l.section,
       group: to_string(l.group),
@@ -275,11 +277,20 @@ defmodule RockcutApi.Production.BatchPage do
     }
   end
 
+  defp item_key({:hop, iid, form}), do: ":hop:#{iid}:#{form}"
+  defp item_key({:product, pid}), do: ":product:#{pid}"
+  defp item_key(_), do: ""
+
   defp lots(nil), do: []
 
   defp lots(check) do
     for m <- check.movements, m.lot do
-      %{lot_id: m.lot_id, lot_number: m.lot.lot_number, amount: Decimal.negate(m.quantity)}
+      # D72 Stop 6d gap 27: in the check's unit (a salt's oz, drawn in lb).
+      %{
+        lot_id: m.lot_id,
+        lot_number: m.lot.lot_number,
+        amount: m |> BrewDay.drawn(check.unit) |> Decimal.round(4)
+      }
     end
   end
 

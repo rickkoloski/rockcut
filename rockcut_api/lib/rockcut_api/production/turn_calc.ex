@@ -28,7 +28,7 @@ defmodule RockcutApi.Production.TurnCalc do
   alias RockcutApi.Repo
   alias RockcutApi.Brewing.{Batch, BrewTurn, IngredientLot}
   alias RockcutApi.Ingredients.{Catalog, Product}
-  alias RockcutApi.Production.{BatchCopy, BrewDay, BrewTurnReading}
+  alias RockcutApi.Production.{BatchCopy, BitteringAnswers, BrewDay, BrewTurnReading, TurnPitches}
   alias RockcutApi.Recipes
   alias RockcutApi.Recipes.{BrewLog, Calc, CalcInput, HopSwap, Ledger, Version}
 
@@ -80,12 +80,14 @@ defmodule RockcutApi.Production.TurnCalc do
   def added_ids(_extras), do: MapSet.new()
 
   @doc """
-  The turn's targets as `Recipes.Calc` input: its view without the lines
-  added on brew day, with the lot specs as recorded (`with_recorded/2`) when
-  `turn` is given.
+  The turn's targets as `Recipes.Calc` input (the batch's yeast need): its
+  view without the lines added on brew day, with the turn as planned
+  (`with_drawn/2`: the lots drawn on a checked line, open or finished) when
+  `turn` is given. D72 Stop 6g gap 38: it took the lots drawn only once the
+  turn was finished (`with_recorded/2`), so the need moved at Finish.
   """
   def target_input(view, extras, turn \\ nil) do
-    input = view |> CalcInput.build() |> with_recorded(turn)
+    input = view |> CalcInput.build() |> with_drawn(turn)
     added = added_ids(extras)
     %{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))}
   end
@@ -137,6 +139,51 @@ defmodule RockcutApi.Production.TurnCalc do
       input
     end
   end
+
+  @doc """
+  D72 Stop 6e §1 (Matt, 2026-12-23): the lots of a turn **as planned**, open or
+  finished: a checked line takes its drawn lots' specs (weighted by what each
+  gave), an unchecked line the recipe's expected lot (on a finished turn, the
+  specs kept at Finish, as `with_recorded/2`). Amounts are never changed.
+  The Brew Log's calc figures and the gravity behind a turn's hop IBUs, so an
+  open and a finished turn with the same draws read the same (gap 32).
+  """
+  def with_drawn(input, nil), do: input
+  def with_drawn(input, %BrewTurn{id: nil}), do: input
+  def with_drawn(input, %BrewTurn{status: "finished"} = turn), do: with_recorded(input, turn)
+
+  def with_drawn(input, %BrewTurn{} = turn) do
+    checks = BrewDay.checks(turn.id)
+    lots = drawn_lots_of(checks)
+
+    drawn =
+      for c <- checks, c.batch_recipe_line_id, into: %{} do
+        parts =
+          for m <- c.movements, lot = lots[m.lot_id], do: {lot, num(Decimal.negate(m.quantity))}
+
+        {c.batch_recipe_line_id, parts}
+      end
+
+    %{input | lines: Enum.map(input.lines, &recorded_line(&1, drawn, %{}))}
+  end
+
+  @doc """
+  D72 Stop 6f gap 34: a turn's plan at its **expected** lots, open or
+  finished: while brewing `CalcInput`'s expected lot (unchanged); once
+  finished, every line's specs as kept at Finish (`finish_specs/1`, the
+  expected lots then), never the lots drawn. The turn screen's targets and
+  each line's plan start from it, so Finish moves none of them; the lots
+  drawn are added the same way on both (`with_drawn/2`, the `brewed` lines).
+  """
+  def with_expected(input, nil), do: input
+  def with_expected(input, %BrewTurn{id: nil}), do: input
+
+  def with_expected(input, %BrewTurn{status: "finished"} = turn) do
+    frozen = finished_specs(turn.id)
+    %{input | lines: Enum.map(input.lines, &recorded_line(&1, %{}, frozen))}
+  end
+
+  def with_expected(input, %BrewTurn{}), do: input
 
   defp recorded_line(l, drawn, frozen) do
     fields = Map.get(@spec_fields, l.section, [])
@@ -200,13 +247,9 @@ defmodule RockcutApi.Production.TurnCalc do
       |> Map.new()
 
     for id <- turn_ids do
-      specs =
-        case Map.get(found, id) do
-          %{"specs" => %{} = specs} -> specs
-          _ -> %{}
-        end
-
-      RockcutApi.ReadMemo.put({:finished_specs, id}, specs)
+      payload = Map.get(found, id)
+      RockcutApi.ReadMemo.put({:finished_specs, id}, specs_of(payload))
+      RockcutApi.ReadMemo.put({:recipe_specs, id}, recipe_specs_of(payload))
     end
 
     :ok
@@ -214,19 +257,54 @@ defmodule RockcutApi.Production.TurnCalc do
 
   defp finished_specs(turn_id) do
     RockcutApi.ReadMemo.fetch({:finished_specs, turn_id}, fn ->
-      Repo.one(
-        from(e in RockcutApi.Production.TurnEvent,
-          where: e.brew_turn_id == ^turn_id and e.kind in ["finished"],
-          order_by: [desc: e.id],
-          limit: 1,
-          select: e.payload
-        )
-      )
-      |> case do
-        %{"specs" => %{} = specs} -> specs
-        _ -> %{}
-      end
+      turn_id |> finished_payload() |> specs_of()
     end)
+  end
+
+  defp recipe_specs(turn_id) do
+    RockcutApi.ReadMemo.fetch({:recipe_specs, turn_id}, fn ->
+      turn_id |> finished_payload() |> recipe_specs_of()
+    end)
+  end
+
+  defp finished_payload(turn_id) do
+    Repo.one(
+      from(e in RockcutApi.Production.TurnEvent,
+        where: e.brew_turn_id == ^turn_id and e.kind in ["finished"],
+        order_by: [desc: e.id],
+        limit: 1,
+        select: e.payload
+      )
+    )
+  end
+
+  defp specs_of(%{"specs" => %{} = specs}), do: specs
+  defp specs_of(_payload), do: %{}
+
+  # D72 Stop 6d gap 29: the recipe's lot specs at Finish; a turn finished
+  # before they were kept falls back to its lines' specs.
+  defp recipe_specs_of(%{"recipe_specs" => %{} = specs}), do: specs
+  defp recipe_specs_of(payload), do: specs_of(payload)
+
+  @doc """
+  D72 Stop 6d gap 29: a turn's **Recipe expected** input (the Targets row,
+  the Brew Log header). The gap 14 rule holds on finished turns too: the
+  recipe's lots, never the lots drawn. While brewing that is `CalcInput`'s
+  expected lot (unchanged); once finished, the recipe's lot specs as they
+  stood at Finish (`recipe_specs` on the `finished` event: the turn's lines
+  without its own changes), so neither the draw nor later stock moves it.
+  Only an edit to the batch's own recipe does (its amounts and lines).
+  """
+  def with_recipe_lots(input, nil), do: input
+  def with_recipe_lots(input, %BrewTurn{id: nil}), do: input
+
+  def with_recipe_lots(input, %BrewTurn{} = turn) do
+    if turn.status == "finished" do
+      frozen = recipe_specs(turn.id)
+      %{input | lines: Enum.map(input.lines, &recorded_line(&1, %{}, frozen))}
+    else
+      input
+    end
   end
 
   @doc """
@@ -245,6 +323,39 @@ defmodule RockcutApi.Production.TurnCalc do
   end
 
   @doc """
+  D72 Stop 6b gap 14 (Matt): "Recipe expected" stays at the recipe. A turn's
+  own changes (Change… "this turn": overrides on the batch's copy) don't move
+  it; the batch's own recipe (Edit on the batch recipe changes the copy
+  itself) is the recipe for that batch. The turn's lines without its
+  overrides, the lines added on brew day left out (`added`), at the recipe's
+  lots (Stop 6d gap 29, `with_recipe_lots/2`: never the lots drawn); `c`
+  itself when nothing on an open turn is overridden.
+  """
+  def recipe_calc(batch, turn, view, extras, added, c) do
+    overridden? =
+      Enum.any?(Map.values((extras || %{})[:lines] || %{}), &(Map.get(&1, :overridden, []) != []))
+
+    # D72 Stop 6d gap 29: a finished turn's recipe at the recipe's lots too (`with_recipe_lots/2`).
+    finished? = turn.id != nil and turn.status == "finished"
+
+    rview =
+      cond do
+        overridden? -> elem(BatchCopy.view(batch, turn: turn.turn_number, overrides: false), 0)
+        finished? -> view
+        true -> nil
+      end
+
+    case rview do
+      %Version{} ->
+        input = rview |> CalcInput.build() |> with_recipe_lots(turn)
+        Calc.calculate(%{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))})
+
+      _ ->
+        c
+    end
+  end
+
+  @doc """
   Everything the turn screen shows beyond its lines: `rows` (the reading
   rows, `BrewLog.reading_rows/2`), `targets`, `ledger`, `hops` (line id →
   IBU at its lots), `swap`, `sugar`, `bittering_default` and `batch` (the
@@ -254,8 +365,11 @@ defmodule RockcutApi.Production.TurnCalc do
   """
   def build(%Batch{} = batch, %BrewTurn{} = turn, lines, readings, opts \\ []) do
     case BatchCopy.view(batch, turn: turn.turn_number) do
-      {nil, _} -> recipe_less(readings)
-      {view, _extras} -> with_recipe(batch, turn, lines, readings, view, opts)
+      {nil, _} ->
+        recipe_less(readings)
+
+      {view, extras} ->
+        with_recipe(batch, turn, lines, readings, view, Keyword.put(opts, :extras, extras))
     end
   end
 
@@ -271,18 +385,24 @@ defmodule RockcutApi.Production.TurnCalc do
       swap: nil,
       sugar: nil,
       bittering_default: nil,
-      batch: nil
+      batch: nil,
+      clock: clock(nil, nil, readings)
     }
   end
 
   defp with_recipe(batch, turn, lines, readings, view, opts) do
-    input = view |> CalcInput.build() |> with_recorded(turn)
+    # D72 Stop 6f gap 34: the turn's plan at its expected lots, open or finished (a
+    # finished turn's as kept at Finish, `with_expected/2`), so the targets and each
+    # line's plan don't move at Finish; the lots drawn come in below (`brewed`,
+    # `with_drawn/2`), the same way open or finished.
+    input = view |> CalcInput.build() |> with_expected(turn)
     added = for l <- lines, l.added_on_brew_day, l.batch_line_id, into: MapSet.new(), do: l.id
 
     # The recipe's targets: the turn's lines without those added on brew day.
     target_input = %{input | lines: Enum.reject(input.lines, &MapSet.member?(added, &1.id))}
     c = Calc.calculate(target_input)
     c_all = Calc.calculate(input)
+    cr = recipe_calc(batch, turn, view, opts[:extras], added, c)
 
     by_id = Map.new(lines, &{&1.id, &1})
     lots = drawn_lots(lines)
@@ -300,7 +420,18 @@ defmodule RockcutApi.Production.TurnCalc do
         readings: r
       })
 
-    hops = hop_ibus(input, brewed, c, by_id)
+    # D72 Stop 6e gap 32: the hops' IBU at the gravity of the turn as planned with the lots
+    # drawn (`with_drawn/2`), open or finished, so Finish alone moves no number. Their
+    # planned IBU stays the target's.
+    drawn_input = with_drawn(input, turn)
+    cd = if drawn_input == input, do: c_all, else: Calc.calculate(drawn_input)
+
+    hops =
+      hop_ibus(input, brewed, %{c | gravity: cd.gravity, volumes: cd.volumes}, %{
+        lines: by_id,
+        clock: boil_clock(readings, input)
+      })
+
     turn_total = hops |> Map.values() |> Enum.filter(& &1.checked) |> sum(& &1.ibu)
     projected = hops |> Map.values() |> sum(& &1.ibu)
     target_ibu = c.targets.ibu || c.ibu.default
@@ -311,27 +442,37 @@ defmodule RockcutApi.Production.TurnCalc do
       BrewLog.reading_rows(
         view,
         c,
-        max_volume(c.volumes.preboil, value(readings["preboil_volume"]))
+        max_volume(c.volumes.preboil, value(readings["preboil_volume"])),
+        # D72 7093: the Pitch form's weight, never the recipe's nominal count.
+        Ledger.pitch_text(TurnPitches.planned(batch, turn))
       )
 
     %{
       rows: rows,
       targets: %{
-        og: c.gravity.og,
-        og_sg: c.gravity.og_sg,
+        # D72 Stop 6b gap 14: the Recipe expected row is the batch's recipe (`recipe_calc/5`).
+        og: cr.gravity.og,
+        og_sg: cr.gravity.og_sg,
         expected_og: ledger.og,
         expected_og_sg: Calc.sg(ledger.og),
         og_measured: r[:og] != nil,
         ibu_target: target_ibu,
-        ibu_recipe: c.ibu.default,
+        ibu_recipe: cr.ibu.default,
         ibu_turn: turn_total,
         ibu_projected: projected,
         ibu_batch: batch_avg,
         ibu_equation: c.ibu.equation,
         ibu_tolerance: input.settings.ibu_tolerance && num(input.settings.ibu_tolerance),
-        srm: c_all.srm,
+        # D72 Stop 6f gap 34: the Current turn's SRM at the lots drawn, as the Brew
+        # Log's Color (the turn as planned), open or finished.
+        srm: cd.srm,
         srm_target: c.targets.srm,
-        volume_target: c.volumes.wort_to_fermenter + c.volumes.water_to_fermenter,
+        # D72 Stop 1: the targets table's Brand target and Recipe expected rows
+        # (the brand's ABV, IBU and SRM; the recipe's ABV and SRM without the
+        # lines added on brew day). Passed through from Calc, no new math.
+        brand: %{abv: c.targets.abv, ibu: c.targets.ibu, srm: c.targets.srm},
+        recipe: %{abv: cr.abv, srm: cr.srm},
+        volume_target: cr.volumes.wort_to_fermenter + cr.volumes.water_to_fermenter,
         volume_expected: ledger.fermenter_volume,
         volume_measured: r[:knockout_volume] != nil,
         fg: ledger.fg,
@@ -340,14 +481,62 @@ defmodule RockcutApi.Production.TurnCalc do
       ledger: ledger_json(ledger),
       hops:
         Map.new(hops, fn {id, h} ->
-          {id, Map.take(h, [:ibu, :alpha, :per_lb, :planned_ibu, :checked])}
+          {id,
+           Map.take(h, [
+             :ibu,
+             :alpha,
+             :per_lb,
+             :planned_ibu,
+             :checked,
+             :minutes_actual,
+             :flame_out
+           ])}
         end),
       # D66 Stop 5: the batch page's summary (`summary: true`) needs none of the prompts.
       swap: unless(opts[:summary], do: swap(hops, lines, target_ibu, input, turn, others, opts)),
       sugar: unless(opts[:summary], do: sugar(ledger, r, c.gravity.og)),
       bittering_default:
-        unless(opts[:summary], do: bittering_default(view.id, lines, lots, input)),
-      batch: %{ibu_average: batch_avg, turns: others}
+        unless(opts[:summary], do: bittering_default(view.id, lines, lots, turn)),
+      batch: %{ibu_average: batch_avg, turns: others},
+      # D72 Stop 3 (§6.1): the timed steps' minutes and the boil clock.
+      clock: clock(view, input, readings)
+    }
+  end
+
+  @doc """
+  D72 Stop 3 (spec §6.1, §6.2): what the turn screen's timers need. Each
+  timed step's planned minutes, from the turn's recipe, else the Brewery
+  settings' defaults (D68): `mash` (the mash rests' minutes together, else
+  Mash rest), `vorlauf`, `lauter`, `boil` (the version's), `whirlpool` (the
+  whirl) and `whirl_rest` (the version's, the brand's, else Whirlpool rest,
+  as `Calc`'s timeline). `boil_start` and `boil_end` are `boil_clock/2`'s, so
+  the screen's boil end and the IBU's agree. A recipe-less turn has no boil
+  minutes (nil).
+  """
+  def clock(view, input, readings) do
+    s = RockcutApi.BrewerySettings.get()
+    steps = (view && view.steps) || []
+
+    minutes_of = fn types ->
+      found = for st <- steps, st.type in types, st.minutes, do: num(st.minutes)
+      if found == [], do: nil, else: Enum.sum(found)
+    end
+
+    v = (input && input.version) || %{}
+    b = (input && input.brand) || %{}
+    boil = if input, do: boil_clock(readings, input), else: %{start: nil, end: nil}
+
+    %{
+      minutes: %{
+        mash: minutes_of.(~w(infusion_rest mash_step)) || num(s.mash_rest_min),
+        vorlauf: minutes_of.(~w(vorlauf)) || num(s.vorlauf_min),
+        lauter: minutes_of.(~w(lauter)) || num(s.lauter_min),
+        boil: v[:boil_min] && num(v[:boil_min]),
+        whirlpool: num(s.whirlpool_whirl_min),
+        whirl_rest: num(v[:whirlpool_min] || b[:whirlpool_min] || s.whirlpool_rest_min)
+      },
+      boil_start: boil[:start],
+      boil_end: boil[:end]
     }
   end
 
@@ -407,7 +596,12 @@ defmodule RockcutApi.Production.TurnCalc do
 
     input_line
     |> Map.merge(drawn)
-    |> Map.merge(%{amount: check.amount, unit: line.unit || check.unit, checked: true})
+    |> Map.merge(%{
+      amount: check.amount,
+      unit: line.unit || check.unit,
+      checked: true,
+      added_at: check.added_at || check.checked_at
+    })
   end
 
   defp weighted(parts, key) do
@@ -448,11 +642,22 @@ defmodule RockcutApi.Production.TurnCalc do
     end
   end
 
-  ## IBU (§5.6)
+  ## IBU (§5.6; D72 §5.2, L5)
 
-  # Each brew-day hop line (not skipped): its IBU now (checked: at what was
-  # drawn), the IBU of 1 lb of it, and its IBU in the recipe's plan.
-  defp hop_ibus(input, brewed, c, by_id) do
+  @doc """
+  Each brew-day hop line (not skipped): its IBU now (checked: at what was
+  drawn), the IBU of 1 lb of it, and its IBU in the recipe's plan. `at` is
+  `%{lines: by_id, clock: boil_clock/2}`.
+
+  D72 §5.2: a **checked boil hop**'s minutes are the boil's end (flame out
+  as recorded, else the boil's start + its planned minutes) − its Added at,
+  at least 0 (`minutes_actual`); a **First Wort** hop's are the boil's
+  length (start to flame out, or the planned minutes) × the First Wort
+  factor. Whirlpool and hop stand hops, and every unchecked hop, keep the
+  recipe's minutes (L5). With no boil start or flame out recorded, the
+  recipe's minutes stand.
+  """
+  def hop_ibus(input, brewed, c, %{lines: by_id, clock: clock}) do
     key = String.to_existing_atom(c.ibu.equation)
     planned = Map.new(c.lines, &{&1.id, &1.ibu && &1.ibu[key]})
 
@@ -461,8 +666,14 @@ defmodule RockcutApi.Production.TurnCalc do
         line = by_id[l.id],
         line && not line.skipped,
         into: %{} do
-      ibu = Calc.line_ibu(input, l, c.gravity, c.volumes)[key]
-      per_lb = Calc.line_ibu(input, %{l | amount: 1, unit: "lb"}, c.gravity, c.volumes)[key]
+      actual = minutes_actual(l, clock)
+      {calc_input, calc_line} = actual_input(input, l, actual, clock)
+      ibu = Calc.line_ibu(calc_input, calc_line, c.gravity, c.volumes)[key]
+
+      per_lb =
+        Calc.line_ibu(calc_input, %{calc_line | amount: 1, unit: "lb"}, c.gravity, c.volumes)[
+          key
+        ]
 
       {l.id,
        %{
@@ -475,10 +686,84 @@ defmodule RockcutApi.Production.TurnCalc do
          bittering: line.bittering == true,
          name: BrewDay.line_name(line),
          use: line.use,
-         minutes: line.minutes
+         minutes: line.minutes,
+         minutes_actual: actual,
+         flame_out: clock.flame_out != nil
        }}
     end
   end
+
+  @doc """
+  D72 §5.2: the boil's clock from a turn's readings: `%{start, flame_out,
+  end, length}` (`end` is flame out, else start + the planned minutes;
+  `length` in minutes, nil without a start or a flame out).
+  """
+  def boil_clock(readings, input) do
+    start = reading_at(readings["boil"])
+    flame_out = reading_at(readings["flame_out"])
+    planned = num(input.version[:boil_min])
+
+    finish =
+      cond do
+        flame_out -> flame_out
+        start -> DateTime.add(start, round(planned * 60), :second)
+        true -> nil
+      end
+
+    length =
+      cond do
+        start && finish -> max(DateTime.diff(finish, start, :second), 0) / 60
+        true -> nil
+      end
+
+    %{start: start, flame_out: flame_out, end: finish, length: length, planned: planned}
+  end
+
+  defp reading_at(%BrewTurnReading{at: %DateTime{} = at}), do: at
+  defp reading_at(_), do: nil
+
+  @doc """
+  D72 §5.2: a hop line's minutes from the times recorded, or nil when the
+  recipe's minutes stand (unchecked, whirlpool or hop stand, no boil clock).
+  Boil: the boil's end − Added at, at least 0 and at most the boil's length
+  (in before the boil started: the whole boil), to one decimal. First Wort:
+  the boil's length.
+  """
+  def minutes_actual(%{checked: true, use: "boil"} = l, %{end: %DateTime{} = finish} = clock) do
+    case l[:added_at] do
+      %DateTime{} = added ->
+        minutes = max(DateTime.diff(finish, added, :second), 0) / 60
+        # In before the boil started: the whole boil.
+        minutes = if clock.length, do: min(minutes, clock.length), else: minutes
+        Float.round(minutes * 1.0, 1)
+
+      _ ->
+        nil
+    end
+  end
+
+  def minutes_actual(%{checked: true, use: "first_wort"}, %{length: length})
+      when is_number(length),
+      do: Float.round(length * 1.0, 1)
+
+  def minutes_actual(_line, _clock), do: nil
+
+  # The Calc input and line for a hop at its actual minutes. A boil hop's
+  # minutes are capped by the boil's length in Calc, so the boil's length is
+  # the actual one (at least the hop's own minutes); First Wort is the whole
+  # boil, so its length is the boil's.
+  defp actual_input(input, l, nil, _clock), do: {input, l}
+
+  defp actual_input(input, %{use: "first_wort"} = l, actual, _clock),
+    do: {put_boil_min(input, actual), l}
+
+  defp actual_input(input, l, actual, clock) do
+    length = max(clock.length || clock.planned, actual)
+    {put_boil_min(input, length), Map.put(l, :minutes, actual)}
+  end
+
+  defp put_boil_min(input, minutes),
+    do: %{input | version: Map.put(input.version, :boil_min, minutes)}
 
   # The batch's other started turns, each with its IBU so far and volume.
   defp other_turns(_batch, _turn, opts) when is_list(opts) do
@@ -641,7 +926,32 @@ defmodule RockcutApi.Production.TurnCalc do
   # is with the version's expected lots (`CalcInput.build/1` of the
   # version), not the turn's: a lot picked with Change… is the turn's
   # expected lot, so comparing with the turn's never asked.
-  defp bittering_default(version_id, lines, lots, _input) do
+  # D72 7094: not asked again once the turn answered it for that line.
+  defp bittering_default(version_id, lines, lots, turn) do
+    case offered_bittering(version_id, lines, lots) do
+      %{line_id: line_id} = offer ->
+        unless BitteringAnswers.answered?(turn.id, line_id), do: offer
+
+      other ->
+        other
+    end
+  end
+
+  defp offered_bittering(version_id, lines, lots) do
+    case changed_hops(version_id, lines, lots) do
+      nil ->
+        nil
+
+      {version, vinput, changed} ->
+        alphas = Map.new(changed, fn {id, {alpha, _lot}} -> {id, alpha} end)
+        if map_size(alphas) > 0, do: bittering_offer(version, vinput, alphas)
+    end
+  end
+
+  # The recipe's own hop lines checked at another alpha than the recipe
+  # expects: `{version, vinput, %{recipe line id => {alpha, lot id}}}` (the
+  # lot: the one the check drew most from), or nil when no hop is checked.
+  defp changed_hops(version_id, lines, lots) do
     checked =
       for l <- lines, l.section == "hop_brew_day", l.check, l.source_line_id, do: l
 
@@ -649,16 +959,45 @@ defmodule RockcutApi.Production.TurnCalc do
       version = Recipes.get_version(version_id)
       vinput = CalcInput.build(version)
       expected = Map.new(vinput.lines, &{&1.id, opt(&1[:alpha_pct])})
+      # D72 Stop 6a gap 10: the suggestion is a change to the recipe, so only
+      # the recipe's own hops count. A line swapped to another hop (or form)
+      # for this turn only (7092) isn't the recipe line's hop at another lot.
+      hops = Map.new(vinput.version.lines, &{&1.id, {&1.ingredient_id, &1.form}})
 
+      # D72 Stop 6c gap 24: the weight is sized at the alpha of the lot the
+      # draft will carry (the one drawn most), not the split's blend, so the
+      # draft reads on target with that lot.
       changed =
         for l <- checked,
-            alpha = check_alpha(l.check, lots),
+            hops[l.source_line_id] == {l.ingredient_id, l.form},
+            main = main_lot(l.check),
+            alpha = lot_alpha(main, lots) || check_alpha(l.check, lots),
             e = expected[l.source_line_id],
             abs(alpha - e) > 0.05,
             into: %{},
-            do: {l.source_line_id, alpha}
+            do: {l.source_line_id, {alpha, main}}
 
-      if map_size(changed) > 0, do: bittering_offer(version, vinput, changed)
+      {version, vinput, changed}
+    end
+  end
+
+  defp main_lot(check) do
+    check.movements
+    |> Enum.filter(& &1.lot_id)
+    |> Enum.group_by(& &1.lot_id, &num(Decimal.negate(&1.quantity)))
+    |> Enum.max_by(fn {_id, qs} -> Enum.sum(qs) end, fn -> {nil, []} end)
+    |> elem(0)
+  end
+
+  @doc """
+  D72 Stop 6b gap 18: the lots the bittering suggestion was sized for, for
+  the draft a Yes makes: each recipe hop line (of `version_id`) the turn
+  checked at another alpha, with the lot its check drew most from.
+  """
+  def bittering_lots(version_id, lines) do
+    case changed_hops(version_id, lines, drawn_lots(lines)) do
+      nil -> %{}
+      {_v, _vi, changed} -> for {id, {_a, lot}} <- changed, lot, into: %{}, do: {id, lot}
     end
   end
 
@@ -689,6 +1028,15 @@ defmodule RockcutApi.Production.TurnCalc do
 
       _ ->
         nil
+    end
+  end
+
+  defp lot_alpha(nil, _lots), do: nil
+
+  defp lot_alpha(lot_id, lots) do
+    case lots[lot_id] do
+      nil -> nil
+      lot -> feature(lot, "alpha_acid_pct")
     end
   end
 

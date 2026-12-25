@@ -86,7 +86,12 @@ defmodule RockcutApiWeb.BatchPageController do
         no_brew_record: BrewDay.no_record?(b.id),
         source_needed: built.summary.source_needed,
         packaged: b.status in ["completed", "dumped"],
-        part: not is_nil(b.split_parent_id)
+        part: not is_nil(b.split_parent_id),
+        # D72 Stop 4 (§10, L15): "Brew day not checked off · Check off".
+        brew_day_unchecked: BrewDay.unchecked_brew_days(b),
+        # D72 §7.1: the Yeast section's "Planned source: YB2 · Change".
+        planned_pitch_source:
+          if(is_nil(b.split_parent_id), do: RockcutApi.Production.PlannedPitch.json(b))
       })
 
     %{
@@ -108,6 +113,10 @@ defmodule RockcutApiWeb.BatchPageController do
         pick_turn_recipe: not device? and Authz.can?(viewer, :pick_turn_recipe, :batch_recipe),
         add_note: Authz.can?(viewer, :add_note, :batch_page),
         brew: Authz.can?(viewer, :read, {:brew_turn, :any}),
+        # D72 §11: set the planned pitch source here (people; the device on the turn screen).
+        planned_source: not device? and Authz.can?(viewer, :write, :production),
+        # D72 Stop 4 (L15): "Brew day not checked off · Check off" (the step route's own rule; the device with a code).
+        check_off: Authz.can?(viewer, :write, :production),
         device: device?
       }
     }

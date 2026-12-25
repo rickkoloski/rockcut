@@ -97,12 +97,14 @@ defmodule RockcutApi.Production.BrewDay do
     BatchRecipe,
     Batches,
     BatchRecipeLine,
+    BatchRecipeSalt,
     BrewTurnCheck,
     BrewTurnReading,
     BrewTurns,
     Step,
     StepType,
-    TurnEvent
+    TurnEvent,
+    TurnSentences
   }
 
   alias RockcutApi.Recipes.{BrewLog, Calc, Version}
@@ -123,6 +125,8 @@ defmodule RockcutApi.Production.BrewDay do
   def group(%{section: "hop_dry"}), do: :later
   def group(%{use: "fermenter"}), do: :later
   def group(%{use: "mash"}), do: :mash
+  # D72 Stop 2: grist is always the mash's, with or without a use (recipe grist lines carry none).
+  def group(%{section: "grist"}), do: :mash
   def group(%{use: use}) when use in ["first_wort", "boil", "kettle"], do: :boil
   def group(%{use: "flame_out"}), do: :flame_out
   def group(%{use: use}) when use in ["whirlpool", "hop_stand"], do: :whirlpool
@@ -181,7 +185,9 @@ defmodule RockcutApi.Production.BrewDay do
   lines, salts}`, `read` from `BatchCopy.lines_for_turn/2`. Each line has
   `group`, `item`, `unit` (the product's; hops lb), `planned` (in that unit),
   and `check` (nil or the check). Each salt part is its own line
-  (`salt_part` mash, lauter or kettle, planned oz in the salt's unit).
+  (`salt_part` mash, lauter or kettle): planned in oz, the recipe's unit
+  (D72 Stop 6d gap 27, D66 §5.2 "Salts (oz)"), its check in oz too;
+  `stock_unit` is the salt's product unit (lb), what its lots are drawn in.
   """
   def turn_lines(%Batch{} = batch, %BrewTurn{} = turn) do
     read = BatchCopy.lines_for_turn(batch, turn.turn_number)
@@ -225,21 +231,37 @@ defmodule RockcutApi.Production.BrewDay do
       for s <- read.salts,
           {part, oz} <- [mash: s.mash_oz, lauter: s.lauter_oz, kettle: s.kettle_oz],
           Decimal.gt?(oz || @zero, 0) or by_salt[{s.id, to_string(part)}] != nil do
-        unit = Map.get(salt_units, s.ingredient_id, "oz")
-
         %{
           salt_id: s.id,
           salt_part: to_string(part),
           ingredient_id: s.ingredient_id,
           name: s.ingredient_name,
           item: {:salt, s.ingredient_id},
-          unit: unit,
-          planned: NeedInput.convert(oz, "oz", unit),
-          check: by_salt[{s.id, to_string(part)}]
+          # D72 Stop 6d gap 27: in oz, as the recipe and the Brew Log; drawn in the product's unit.
+          unit: "oz",
+          stock_unit: Map.get(salt_units, s.ingredient_id, "oz"),
+          planned: oz,
+          check: by_salt[{s.id, to_string(part)}],
+          # D72 Stop 3: a salt added on this turn, and a kettle salt's planned timing.
+          added_on_brew_day: Map.get(s, :brew_turn_number) != nil,
+          kettle_timing: Map.get(s, :kettle_timing)
         }
       end
 
     {read, lines, salts}
+  end
+
+  # Local QA gap 12: the lot specs turn `turn`'s lines have now.
+  defp finish_specs(batch, turn, opts) do
+    case BatchCopy.view(batch, [turn: turn.turn_number] ++ opts) do
+      {nil, _} ->
+        %{}
+
+      {view, _} ->
+        view
+        |> RockcutApi.Recipes.CalcInput.build()
+        |> RockcutApi.Production.TurnCalc.finish_specs()
+    end
   end
 
   @doc """
@@ -361,6 +383,8 @@ defmodule RockcutApi.Production.BrewDay do
           })
 
           BatchHistory.add!(batch.id, ["Turn #{turn.turn_number} started"], actor)
+          clear_no_record!(batch, turn, actor)
+          sync_tasks!(batch.id, renumbered)
           Batches.bump_versions!([batch.id])
           {turn, renumbered}
         end
@@ -496,7 +520,12 @@ defmodule RockcutApi.Production.BrewDay do
               do: Repo.rollback({:stale_check, load_check(line.check.id)})
 
             amount = amount!(line, attrs)
-            timing = salt_timing!(line, attrs["salt_timing"])
+
+            timing =
+              salt_timing!(line, attrs["salt_timing"] || Map.get(line, :kettle_timing))
+
+            checked_at = now()
+            added_at = added_at!(attrs["added_at"], turn, checked_at)
 
             check =
               %BrewTurnCheck{
@@ -509,7 +538,8 @@ defmodule RockcutApi.Production.BrewDay do
                 salt_timing: timing,
                 checked_by_id: actor.id,
                 device_id: actor.on_device_id,
-                checked_at: now(),
+                checked_at: checked_at,
+                added_at: added_at,
                 client_id: client_id
               }
               |> Repo.insert!()
@@ -525,10 +555,14 @@ defmodule RockcutApi.Production.BrewDay do
             switched = switched(taken)
 
             event!(turn, "checked", actor, %{
+              # D72 7101: the line (or salt part) the event is about.
+              line_id: Map.get(line, :batch_line_id),
+              salt_id: Map.get(line, :salt_id),
+              salt_part: Map.get(line, :salt_part),
               line: line_name(line),
               amount: fmt(amount),
               unit: check.unit,
-              lots: lots_text(taken),
+              lots: lots_text(taken, line),
               source_needed: fmt(short)
             })
 
@@ -667,7 +701,50 @@ defmodule RockcutApi.Production.BrewDay do
 
   # {[{lot, location_id, amount}], short} for `amount` of the line's item.
   defp draw!(batch, turn, line, amount, lots) do
-    if Decimal.eq?(amount, 0), do: {[], @zero}, else: do_draw!(batch, turn, line, amount, lots)
+    case stock_unit(line) do
+      nil ->
+        if Decimal.eq?(amount, 0),
+          do: {[], @zero},
+          else: do_draw!(batch, turn, line, amount, lots)
+
+      # D72 Stop 6d gap 27: a salt checked in oz draws its lots in lb.
+      stock ->
+        to_stock = &NeedInput.convert(&1, line.unit, stock)
+
+        lots =
+          if is_list(lots),
+            do:
+              Enum.map(lots, fn spec ->
+                spec = stringify(spec)
+                Map.put(spec, "amount", to_string(to_stock.(number!(spec["amount"], "amount"))))
+              end),
+            else: lots
+
+        {taken, short} = draw!(batch, turn, %{line | unit: stock}, to_stock.(amount), lots)
+        {taken, NeedInput.convert(short, stock, line.unit) |> Decimal.round(4)}
+    end
+  end
+
+  # The unit a line's lots are drawn in when it isn't the line's own (a salt's).
+  defp stock_unit(%{stock_unit: stock, unit: unit}) when is_binary(stock) and stock != unit,
+    do: stock
+
+  defp stock_unit(_line), do: nil
+
+  @doc """
+  D72 Stop 6d gap 27: what movement `m` (its lot preloaded with its product)
+  drew, in `unit` (the check's): a salt checked in oz drew lb.
+  """
+  def drawn(m, unit) do
+    q = Decimal.negate(m.quantity)
+
+    from =
+      case Map.get(m, :lot) do
+        %{product: %{unit: u}} -> u
+        _ -> nil
+      end
+
+    (from && unit && NeedInput.convert(q, from, unit)) || q
   end
 
   defp do_draw!(_batch, _turn, line, amount, lots) when is_list(lots) and lots != [] do
@@ -681,16 +758,36 @@ defmodule RockcutApi.Production.BrewDay do
         lot_id =
           RockcutApi.Ids.parse(to_string(spec["lot_id"] || "")) || Repo.rollback(:not_found)
 
-        lot = by_id[lot_id] || invalid!("That lot isn't one of this line's lots.")
+        lot =
+          by_id[lot_id] ||
+            if(spec["share"],
+              do:
+                invalid!(
+                  "A lot this check drew from can't be drawn from now. Pick the lot to draw from."
+                ),
+              else: invalid!("That lot isn't one of this line's lots.")
+            )
+
         want = number!(spec["amount"], "amount from lot #{lot_label(lot)}")
 
         {got, short} = take([lot], want, type_key(line), lot.id)
 
-        if Decimal.gt?(short, 0),
-          do:
+        cond do
+          not Decimal.gt?(short, 0) ->
+            :ok
+
+          # D72 Stop 6c gap 25: a scaled share never spills onto a lot nobody chose.
+          spec["share"] ->
+            invalid!(
+              "Lot #{lot_label(lot)} has #{fmt(Decimal.sub(want, short))} #{line.unit} on hand, " <>
+                "less than its share of the new amount (#{fmt(want)} #{line.unit}). Pick the lot to draw from."
+            )
+
+          true ->
             invalid!(
               "Lot #{lot_label(lot)} has #{fmt(Decimal.sub(want, short))} #{line.unit} on hand."
             )
+        end
 
         {acc ++ got, Decimal.add(total, want)}
       end)
@@ -878,7 +975,15 @@ defmodule RockcutApi.Production.BrewDay do
         Inventory.sync_status!(Enum.uniq(lot_ids))
         Repo.delete!(check)
 
-        event!(turn, "unchecked", actor, Map.put(old, :line, check_line_name(check, batch, turn)))
+        event!(
+          turn,
+          "unchecked",
+          actor,
+          old
+          |> Map.put(:line, check_line_name(check, batch, turn))
+          |> Map.merge(check_ref(check))
+        )
+
         %{turn_id: turn.id}
       end,
       mode: :immediate
@@ -897,8 +1002,12 @@ defmodule RockcutApi.Production.BrewDay do
       fn ->
         {check, batch, turn} = writable_check!(check_id)
         check_lock!(check, attrs["lock_version"])
-        not_counted_since!(check, "changed")
         old = check_values(check)
+
+        added_at =
+          if blank(attrs["added_at"]),
+            do: added_at!(attrs["added_at"], turn, now()),
+            else: check.added_at || check.checked_at
 
         {_read, lines, salts} = turn_lines(batch, turn)
 
@@ -912,54 +1021,184 @@ defmodule RockcutApi.Production.BrewDay do
               )
 
         line = line || invalid!("That line isn't on this turn any more.")
-        amount = amount!(line, attrs)
+
+        # D72 §5.1: without an amount, the amount stays (a change of Added at only).
+        amount =
+          if Enum.any?(~w(amount sacks loose), &blank(attrs[&1])),
+            do: amount!(line, attrs),
+            else: check.amount
 
         timing =
           if Map.has_key?(attrs, "salt_timing"),
             do: salt_timing!(line, attrs["salt_timing"]),
             else: check.salt_timing
 
-        lot_ids = Enum.map(check.movements, & &1.lot_id)
-        Repo.delete_all(from(m in Movement, where: m.brew_turn_check_id == ^check.id))
-        Inventory.sync_status!(Enum.uniq(lot_ids))
-
-        # Without lots given, the correction starts from the lot the check drew first.
-        lots =
+        given_lots =
           case attrs["lots"] do
             l when is_list(l) and l != [] -> l
             _ -> nil
           end
 
-        line =
-          case {lots, check.movements} do
-            {nil, [first | _]} ->
-              Map.put(line, :preferred_lot_id, first.lot_id)
-              |> Map.put(:overridden, [:preferred_lot_id])
-
-            _ ->
-              line
-          end
-
-        {taken, short} = draw!(batch, turn, line, amount, lots)
-        write_movements!(check, batch, turn, taken, actor)
-
-        check =
-          check
-          |> Ecto.Changeset.change(
-            amount: amount,
-            source_needed: short,
-            salt_timing: timing,
-            lock_version: check.lock_version + 1
-          )
-          |> Repo.update!()
-
-        new = check_values(load_check(check.id))
-        event!(turn, "corrected", actor, %{line: line_name(line), old: old, new: new})
-        %{check: load_check(check.id), switched: switched(taken)}
+        if is_nil(given_lots) and Decimal.eq?(amount, check.amount) and
+             timing == check.salt_timing,
+           do: correct_time!(check, turn, actor, line, old, added_at),
+           else:
+             correct_draw!(
+               check,
+               batch,
+               turn,
+               actor,
+               line,
+               old,
+               amount,
+               timing,
+               given_lots,
+               added_at
+             )
       end,
       mode: :immediate
     )
   end
+
+  # D72 §5.1: only Added at changes: the check's movements stay as they are.
+  defp correct_time!(check, turn, actor, line, old, added_at) do
+    check =
+      check
+      |> Ecto.Changeset.change(added_at: added_at, lock_version: check.lock_version + 1)
+      |> Repo.update!()
+
+    new = check_values(load_check(check.id))
+
+    if TurnSentences.changed?(old, new),
+      do:
+        event!(
+          turn,
+          "corrected",
+          actor,
+          Map.merge(%{line: line_name(line), old: old, new: new}, check_ref(check))
+        )
+
+    %{check: load_check(check.id), switched: []}
+  end
+
+  defp correct_draw!(check, batch, turn, actor, line, old, amount, timing, lots, added_at) do
+    not_counted_since!(check, "changed")
+    lot_ids = Enum.map(check.movements, & &1.lot_id)
+    # D72 Stop 6c gap 25: without lots given, a split check keeps its split, scaled.
+    lots = lots || scaled_split(check, amount)
+    Repo.delete_all(from(m in Movement, where: m.brew_turn_check_id == ^check.id))
+    Inventory.sync_status!(Enum.uniq(lot_ids))
+
+    # Without lots given, the correction starts from the lot the check drew first.
+    line =
+      case {lots, check.movements} do
+        {nil, [first | _]} ->
+          Map.put(line, :preferred_lot_id, first.lot_id)
+          |> Map.put(:overridden, [:preferred_lot_id])
+
+        _ ->
+          line
+      end
+
+    {taken, short} = draw!(batch, turn, line, amount, lots)
+    write_movements!(check, batch, turn, taken, actor)
+
+    check =
+      check
+      |> Ecto.Changeset.change(
+        amount: amount,
+        # D72 Stop 6d gap 27: a salt checked in lb before is corrected in oz, as its line.
+        unit: line.unit || check.unit,
+        source_needed: short,
+        salt_timing: timing,
+        added_at: added_at,
+        lock_version: check.lock_version + 1
+      )
+      |> Repo.update!()
+
+    new = check_values(load_check(check.id))
+
+    # D72 7097 (decision 27): a correction that changes nothing writes no line.
+    if TurnSentences.changed?(old, new),
+      do:
+        event!(
+          turn,
+          "corrected",
+          actor,
+          Map.merge(%{line: line_name(line), old: old, new: new}, check_ref(check))
+        )
+
+    %{check: load_check(check.id), switched: switched(taken)}
+  end
+
+  @doc """
+  D72 Stop 6c gap 25: a correction that gives no lots, of a check drawn from
+  several lots, keeps the split, scaled to `amount`: each lot's share in
+  proportion, rounded to the line's precision (`share_places/1`), the rest on
+  the lot drawn most (the first of those drawn most). The part that was
+  Source needed scales with it. `nil` for a check of one lot or none (it
+  starts from that lot, as before). The shares are drawn as given lots
+  (`share: true`): a lot short of its share is refused, never spilled.
+  """
+  def scaled_split(%BrewTurnCheck{} = check, %Decimal{} = amount) do
+    shares =
+      check.movements
+      |> Enum.group_by(& &1.lot_id)
+      |> Enum.map(fn {lot_id, ms} ->
+        # D72 Stop 6d gap 27: in the check's unit (the shares are drawn as the line's).
+        {lot_id, ms |> Enum.map(&drawn(&1, check.unit)) |> Enum.reduce(&Decimal.add/2),
+         ms |> Enum.map(& &1.id) |> Enum.min()}
+      end)
+      |> Enum.filter(fn {_, q, _} -> Decimal.gt?(q, 0) end)
+      |> Enum.sort_by(fn {_, _, first} -> first end)
+
+    if length(shares) < 2 or Decimal.eq?(check.amount, 0),
+      do: nil,
+      else: scale_shares(shares, check, amount)
+  end
+
+  defp scale_shares(shares, check, amount) do
+    places = share_places(check.unit)
+    drawn = shares |> Enum.map(&elem(&1, 1)) |> Enum.reduce(&Decimal.add/2)
+    factor = Decimal.div(amount, check.amount)
+    target = drawn |> Decimal.mult(factor) |> Decimal.round(4)
+    {most, _, _} = Enum.max_by(shares, &elem(&1, 1), &(Decimal.compare(&1, &2) != :lt))
+
+    scaled = fn mode ->
+      others =
+        for {id, q, _} <- shares,
+            id != most,
+            do: {id, q |> Decimal.mult(factor) |> Decimal.round(places, mode)}
+
+      rest =
+        Decimal.sub(
+          target,
+          others |> Enum.map(&elem(&1, 1)) |> Enum.reduce(@zero, &Decimal.add/2)
+        )
+
+      {others, rest}
+    end
+
+    {others, rest} =
+      case scaled.(:half_up) do
+        {_, rest} = r -> if Decimal.lt?(rest, 0), do: scaled.(:floor), else: r
+      end
+
+    for {id, q} <-
+          [{most, rest} | others]
+          |> Enum.sort_by(fn {id, _} -> Enum.find_index(shares, &(elem(&1, 0) == id)) end),
+        Decimal.gt?(q, 0),
+        do: %{
+          "lot_id" => id,
+          "amount" => Decimal.to_string(Decimal.normalize(q), :normal),
+          "share" => true
+        }
+  end
+
+  # The line's precision for a lot's share: whole numbers for counted units, else 2 places
+  # (the screen's `unitDecimals`).
+  defp share_places(unit) when unit in ~w(each tablets bricks pitchables), do: 0
+  defp share_places(_unit), do: 2
 
   # D64's LotPitches rule: a count of the product after the check set the
   # stock from what was there, so the check can't be put back.
@@ -993,17 +1232,67 @@ defmodule RockcutApi.Production.BrewDay do
     :ok
   end
 
+  # D72 7101: which line (or salt part) a check event is about.
+  defp check_ref(%BrewTurnCheck{} = c),
+    do: %{
+      line_id: c.batch_recipe_line_id,
+      salt_id: c.batch_recipe_salt_id,
+      salt_part: c.salt_part
+    }
+
   defp check_values(check) do
     %{
       amount: fmt(check.amount),
       unit: check.unit,
+      # D72 Stop 6d gap 27: in the check's unit (a salt's oz, drawn in lb).
       lots:
         lots_text(
-          Enum.map(check.movements, &{&1.lot, &1.location_id, Decimal.negate(&1.quantity)})
+          Enum.map(
+            check.movements,
+            &{&1.lot, &1.location_id, &1 |> drawn(check.unit) |> Decimal.round(4)}
+          )
         ),
       source_needed: fmt(check.source_needed),
-      salt_timing: check.salt_timing
+      salt_timing: check.salt_timing,
+      # D72 §5.1 (decision 27): "Changed Columbus added at: 09:50 → 09:55".
+      added_at:
+        (check.added_at || check.checked_at) && clock_text(check.added_at || check.checked_at)
     }
+  end
+
+  # D72 §5.1 (L4): when the line went in. Blank or "now": `default`; else
+  # "HH:MM" (Denver, on the turn's brew date; the day after when that's before
+  # the start, for a turn past midnight) or ISO 8601. Not in the future (2
+  # minutes' grace), not before the turn's start, not more than 24 hours after.
+  @added_grace 120
+  @added_max_hours 24
+
+  defp added_at!(value, _turn, default) when value in [nil, "", "now"], do: default
+
+  defp added_at!(value, %BrewTurn{} = turn, _default) do
+    at = time!(to_string(value), turn)
+    start = turn.started_at
+
+    at =
+      if (start && DateTime.compare(at, start) == :lt) and
+           Regex.match?(~r/\A\s*\d{1,2}:\d{2}\s*\z/, to_string(value)) and
+           DateTime.compare(DateTime.add(at, 1, :day), DateTime.add(now(), @added_grace)) != :gt,
+         do: DateTime.add(at, 1, :day),
+         else: at
+
+    cond do
+      DateTime.compare(at, DateTime.add(now(), @added_grace)) == :gt ->
+        invalid!("Added at can't be in the future. It's #{clock_text(now())} now.")
+
+      start && DateTime.compare(at, start) == :lt ->
+        invalid!("Added at can't be before the turn started (#{clock_text(start)}).")
+
+      start && DateTime.compare(at, DateTime.add(start, @added_max_hours, :hour)) == :gt ->
+        invalid!("Added at can't be more than 24 hours after the turn started.")
+
+      true ->
+        at
+    end
   end
 
   ## Finish (§5.8, L12)
@@ -1058,18 +1347,17 @@ defmodule RockcutApi.Production.BrewDay do
 
           # Local QA gap 12: the lot specs the turn's lines have now, so an
           # unchecked line's targets don't follow later lot changes.
-          specs =
-            case BatchCopy.view(batch, turn: turn.turn_number) do
-              {nil, _} ->
-                %{}
+          specs = finish_specs(batch, turn, [])
 
-              {view, _} ->
-                view
-                |> RockcutApi.Recipes.CalcInput.build()
-                |> RockcutApi.Production.TurnCalc.finish_specs()
-            end
+          # D72 Stop 6d gap 29: the recipe's (the lines without the turn's own changes), for Recipe expected.
+          recipe_specs = finish_specs(batch, turn, overrides: false)
 
-          event!(turn, "finished", actor, %{unchecked: missing_lines, specs: specs})
+          event!(turn, "finished", actor, %{
+            unchecked: missing_lines,
+            specs: specs,
+            recipe_specs: recipe_specs
+          })
+
           BatchHistory.add!(batch.id, ["Turn #{turn.turn_number} finished"], actor)
           Batches.bump_versions!([batch.id])
           %{turn: turn, check_off: check_off(batch, turn)}
@@ -1091,10 +1379,65 @@ defmodule RockcutApi.Production.BrewDay do
 
     if Enum.all?(of_day, &(&1.status == "finished")) do
       case Enum.at(brew_steps(batch.id), day - 1) do
-        %Step{done_on: nil} = step -> %{step_id: step.id, name: step.name}
-        _ -> nil
+        %Step{done_on: nil} = step ->
+          %{step_id: step.id, name: RockcutApi.Production.Steps.name(step)}
+
+        _ ->
+          nil
       end
     end
+  end
+
+  @doc """
+  D72 Stop 4 (§10, L15): the brew-day step of `turn`'s day for the turn
+  screen: `%{id, name, checked, day_finished}` (`day_finished`: every turn of
+  that day is finished); nil when the batch has no such step (a split's
+  part, a batch with no Brew day step).
+  """
+  def brew_day_step(%Batch{split_parent_id: p}, _turn) when not is_nil(p), do: nil
+
+  def brew_day_step(%Batch{} = batch, %BrewTurn{} = turn) do
+    day = turn_day(batch, turn.turn_number)
+
+    case Enum.at(brew_steps(batch.id), day - 1) do
+      nil ->
+        nil
+
+      %Step{} = step ->
+        of_day =
+          batch.id
+          |> BrewTurns.list()
+          |> Enum.filter(&(turn_day(batch, &1.turn_number) == day))
+
+        %{
+          id: step.id,
+          name: RockcutApi.Production.Steps.name(step),
+          checked: not is_nil(step.done_on),
+          day_finished: of_day != [] and Enum.all?(of_day, &(&1.status == "finished"))
+        }
+    end
+  end
+
+  @doc """
+  D72 Stop 4 (§10, L15): the batch page's "Brew day not checked off · Check
+  off": each Brew day step whose day's turns are all finished and which
+  isn't checked, `[%{step_id, name}]` in order.
+  """
+  def unchecked_brew_days(%Batch{split_parent_id: p}) when not is_nil(p), do: []
+
+  def unchecked_brew_days(%Batch{} = batch) do
+    turns = BrewTurns.list(batch.id)
+
+    batch.id
+    |> brew_steps()
+    |> Enum.with_index(1)
+    |> Enum.flat_map(fn {step, day} ->
+      of_day = Enum.filter(turns, &(turn_day(batch, &1.turn_number) == day))
+
+      if is_nil(step.done_on) and of_day != [] and Enum.all?(of_day, &(&1.status == "finished")),
+        do: [%{step_id: step.id, name: RockcutApi.Production.Steps.name(step)}],
+        else: []
+    end)
   end
 
   @doc "The day (1 or 2) turn `n` is brewed on (D67 `day_one_turns`)."
@@ -1137,7 +1480,8 @@ defmodule RockcutApi.Production.BrewDay do
         join: t in StepType,
         on: t.id == s.step_type_id,
         where: s.batch_id == ^batch_id and t.behavior == "brew",
-        order_by: s.id
+        order_by: s.id,
+        preload: [:step_type, :phase]
       )
     )
   end
@@ -1166,12 +1510,16 @@ defmodule RockcutApi.Production.BrewDay do
         turn = get_turn(batch, n) || Repo.rollback(:not_found)
         check_turn_lock!(turn, attrs["lock_version"])
 
+        # D72 Stop 6a gap 13: refused with a sentence, never a bare "Forbidden".
         unless RockcutApi.Authz.can?(actor, :undo_start, {:brew_turn, turn}),
-          do: Repo.rollback(:forbidden)
+          do: Repo.rollback({:undo_start_not_yours, turn})
 
         label = "Turn #{turn.turn_number}"
 
         if turn.status == "not_started", do: invalid!("#{label} hasn't started.")
+
+        # D72 Stop 6f gap 37: not once the turn's Brew day is checked off.
+        if refused = undo_start_refused(batch, turn), do: invalid!(refused)
 
         if Repo.exists?(from(c in BrewTurnCheck, where: c.brew_turn_id == ^turn.id)),
           do:
@@ -1206,13 +1554,22 @@ defmodule RockcutApi.Production.BrewDay do
             )
           )
 
+        # Stop 5 (lead decision 3): the No brew record marks this start
+        # cleared go back on, on a Brew day step that is still checked off.
+        restored = restore_no_record!(turn, started)
+
+        # "brewing" with no other turn started means nothing brewed it: Planned
+        # again. The number goes back to what it was when this start gave it,
+        # else (a No brew record approval's number, its Brew day un-checked
+        # since) it's freed, as un-checking Brew day frees it.
         {_, renumbered} =
           Batches.with_renumbering(fn ->
-            if others == [] and batch.status == "brewing" and payload["numbered"] != false do
+            if others == [] and Repo.get!(Batch, batch.id).status == "brewing" do
               batch
               |> Ecto.Changeset.change(
                 status: "planned",
-                batch_number: payload["previous_number"]
+                batch_number:
+                  if(payload["numbered"] != false, do: payload["previous_number"], else: nil)
               )
               |> Repo.update!()
             end
@@ -1233,9 +1590,12 @@ defmodule RockcutApi.Production.BrewDay do
              not Enum.any?(others, &((&1.recipe_version_id || batch.recipe_version_id) == copy)),
            do: BatchCopy.drop_copies!(batch.id, [copy])
 
-        event!(turn, "start_undone", actor, %{
-          brew_date: turn.brew_date && Date.to_iso8601(turn.brew_date)
-        })
+        undone = %{
+          brew_date: turn.brew_date && Date.to_iso8601(turn.brew_date),
+          marks_restored: restored
+        }
+
+        event!(turn, "start_undone", actor, undone)
 
         turn =
           if payload["row_made"] == true and batch.recipe_version_id == nil do
@@ -1257,12 +1617,123 @@ defmodule RockcutApi.Production.BrewDay do
             |> Repo.update!()
           end
 
-        BatchHistory.add!(batch.id, ["#{label}: start undone"], actor)
+        BatchHistory.add!(
+          batch.id,
+          ["#{label}: " <> TurnSentences.batch_text("start_undone", undone)],
+          actor
+        )
+
+        sync_tasks!(batch.id, renumbered)
         Batches.bump_versions!([batch.id])
         {turn, renumbered}
       end,
       mode: :immediate
     )
+  end
+
+  # D72 Stop 6g gap 39: Start and Undo start give or free a batch number (and
+  # renumber the planned batches' P-numbers) outside `Undo.track/4`, so the
+  # Brewery board's linked tasks are made to match here, in the same
+  # transaction: every unfinished step's, plus the done steps of this batch,
+  # the batches renumbered and their split parts (a done pre-brew step's
+  # title carries the label too).
+  defp sync_tasks!(batch_id, renumbered) do
+    ids = [batch_id | Enum.map(renumbered, & &1.batch_id)]
+
+    touched =
+      Repo.all(
+        from(s in Step,
+          join: b in Batch,
+          on: b.id == s.batch_id,
+          where: b.id in ^ids or b.split_parent_id in ^ids,
+          select: s.id
+        )
+      )
+
+    RockcutApi.Production.TaskLink.sync!(touched)
+  end
+
+  @doc """
+  D72 Stop 6f gap 37: why turn `turn`'s start can't be undone because its
+  day's Brew day step is checked off, as a sentence, else nil. A turn started
+  after a No brew record check-off, whose start cleared that step's approval,
+  is the exception: its Undo start puts the approval back (Stop 5, lead
+  decision 3). The turn screen hides Undo start when it's not nil.
+  """
+  def undo_start_refused(%Batch{} = batch, %BrewTurn{id: id} = turn) when not is_nil(id) do
+    with true <- turn.status != "not_started",
+         %{checked: true, id: step_id, name: name} <- brew_day_step(batch, turn),
+         false <- cleared_approval?(turn, step_id) do
+      "#{name} is checked off, so turn #{turn.turn_number}'s start " <>
+        "can't be undone. Mark #{name} not done on Brewery → Production first."
+    else
+      _ -> nil
+    end
+  end
+
+  def undo_start_refused(_batch, _turn), do: nil
+
+  # The No brew record approval on `step_id` that this turn's latest start cleared.
+  defp cleared_approval?(%BrewTurn{} = turn, step_id) do
+    after_id =
+      case started_event(turn.id) do
+        %{id: id} -> id
+        _ -> 0
+      end
+
+    Repo.all(
+      from(e in TurnEvent,
+        # authz-boundary: data invariant
+        where: e.brew_turn_id == ^turn.id and e.kind == "no_record_cleared" and e.id > ^after_id,
+        select: e.payload
+      )
+    )
+    |> Enum.any?(&(&1["step_id"] == step_id))
+  end
+
+  # The steps `started`'s start cleared (its `no_record_cleared` events, after
+  # it), marked again where the step is still done. The count restored.
+  defp restore_no_record!(%BrewTurn{} = turn, started) do
+    after_id = (started && started.id) || 0
+
+    Repo.all(
+      from(e in TurnEvent,
+        # authz-boundary: data invariant
+        where: e.brew_turn_id == ^turn.id and e.kind == "no_record_cleared" and e.id > ^after_id
+      )
+    )
+    |> Enum.count(fn e ->
+      step = e.payload["step_id"] && Repo.get(Step, e.payload["step_id"])
+
+      if step && step.done_on && not step.no_brew_record do
+        {at, by_id} = approval(e.payload, step)
+
+        step
+        |> Ecto.Changeset.change(
+          no_brew_record: true,
+          no_brew_record_by_id: by_id,
+          no_brew_record_at: at
+        )
+        |> Repo.update!()
+
+        true
+      else
+        false
+      end
+    end)
+  end
+
+  # The approval as it was; a missing approver (deleted since) leaves none.
+  defp approval(payload, step) do
+    at =
+      case payload["at"] && DateTime.from_iso8601(payload["at"]) do
+        {:ok, at, _} -> at
+        _ -> step.completed_at || now()
+      end
+
+    by_id = payload["by_id"]
+    by_id = if by_id && Repo.get(User, by_id), do: by_id, else: nil
+    {at, by_id}
   end
 
   # Stop 3: any reading in the readings table (the old dialog's columns are
@@ -1358,6 +1829,8 @@ defmodule RockcutApi.Production.BrewDay do
           {value, at} = reading_value!(spec, attrs, turn)
           old = existing && reading_text(existing)
           now = now()
+          decimals = typed_decimals(spec, attrs)
+          typed_unit = typed_unit(spec, attrs)
 
           reading =
             (existing || %BrewTurnReading{brew_turn_id: turn.id, key: key, lock_version: 0})
@@ -1369,6 +1842,8 @@ defmodule RockcutApi.Production.BrewDay do
               device_id: actor.on_device_id,
               entered_at: now,
               client_id: client_id,
+              decimals: decimals,
+              typed_unit: typed_unit,
               lock_version: ((existing && existing.lock_version) || 0) + 1
             )
             |> Repo.insert_or_update!()
@@ -1376,7 +1851,11 @@ defmodule RockcutApi.Production.BrewDay do
           event!(turn, "reading", actor, %{
             key: key,
             old: old,
+            old_decimals: existing && existing.decimals,
+            old_typed_unit: existing && existing.typed_unit,
             new: reading_text(reading),
+            decimals: decimals,
+            typed_unit: typed_unit,
             unit: spec.unit
           })
 
@@ -1415,6 +1894,8 @@ defmodule RockcutApi.Production.BrewDay do
             event!(turn, "reading_cleared", actor, %{
               key: key,
               old: reading_text(reading),
+              old_decimals: reading.decimals,
+              old_typed_unit: reading.typed_unit,
               unit: spec.unit
             })
 
@@ -1455,6 +1936,29 @@ defmodule RockcutApi.Production.BrewDay do
   @plato_max Decimal.new("43.9")
   @plato_refusal "Enter °P from −13.5 to 43.9 with up to two decimals. For an SG like 1.059, switch to SG."
   @sg_refusal "Enter SG from 0.950 to 1.200. For °P like 14.5, switch to °P."
+
+  # D72 7098 (L10): the digits typed after the point, kept for showing the
+  # value as typed. Stop 6b gap 12: a gravity sent with `unit: "sg"` (the
+  # screen's SG mode) keeps its digits too, and its unit (`typed_unit/2`); one
+  # sent with no unit (an API caller, the 6-place value) keeps none, as before.
+  defp typed_decimals(%{kind: :time}, _attrs), do: nil
+
+  defp typed_decimals(%{kind: :gravity} = spec, attrs) do
+    if typed_unit(spec, attrs),
+      do: TurnSentences.decimals(attrs["value"]),
+      else: nil
+  end
+
+  defp typed_decimals(_spec, attrs), do: TurnSentences.decimals(attrs["value"])
+
+  defp typed_unit(%{kind: :gravity}, attrs) do
+    case to_string(attrs["unit"] || "") do
+      u when u in ["plato", "sg"] -> u
+      _ -> nil
+    end
+  end
+
+  defp typed_unit(_spec, _attrs), do: nil
 
   defp reading_value!(%{kind: :time}, attrs, turn), do: {nil, time!(attrs["at"], turn)}
 
@@ -1610,7 +2114,8 @@ defmodule RockcutApi.Production.BrewDay do
 
   @doc """
   Add a brew-day line to turn `n` as `actor` (a recipe-less turn's Add line;
-  the sugar calculator's kettle sugar): `section` (grist, sugar,
+  the sugar calculator's kettle sugar; D72's "+ Add addition", also before
+  Start): `section` (grist, sugar,
   hop_brew_day, process_aid, spice), `product_id` (or `ingredient_id` +
   `form` for a hop), `amount_text`, `use`, `minutes`. It's a copy line of
   the turn's set (none for a recipe-less batch) marked "added on brew day"
@@ -1619,9 +2124,104 @@ defmodule RockcutApi.Production.BrewDay do
   def add_line(%Batch{} = batch, n, attrs, %User{} = actor) do
     attrs = stringify(attrs)
 
+    if attrs["section"] == "salt",
+      do: add_salt(batch, n, attrs, actor),
+      else: add_recipe_line(batch, n, attrs, actor)
+  end
+
+  # D72 Stop 3 (lead decision 4): "+ Add addition" → Salt. The brewer picks
+  # the timing; D66's salt parts and kettle timings: `mash` (Mash), `lauter`
+  # (Lauter), `kettle_fill` (a kettle salt in Lauter) or `flame_out` (a
+  # kettle salt in Post Boil, L3). The salt is a row of the turn's copy set
+  # (`batch_recipe_salts`) on this turn only; `amount_text` in oz, as the
+  # recipe keeps salts.
+  @salt_timings %{
+    "mash" => {:mash_oz, nil},
+    "lauter" => {:lauter_oz, nil},
+    "kettle_fill" => {:kettle_oz, "kettle_fill"},
+    "flame_out" => {:kettle_oz, "flame_out"}
+  }
+
+  defp add_salt(batch, n, attrs, actor) do
     Repo.transaction(
       fn ->
-        {batch, turn} = writable_turn!(batch, n)
+        {batch, turn} = changeable_turn!(batch, n)
+        vid = BatchCopy.turn_version(batch, turn.turn_number)
+
+        unless vid,
+          do: invalid!("A turn with no recipe has no water salts. Add it as a process aid.")
+
+        {field, timing} =
+          Map.get(@salt_timings, to_string(attrs["timing"] || "")) ||
+            invalid!("Pick when the salt goes in: mash, lauter, kettle fill or flame out.")
+
+        iid = RockcutApi.Ids.parse(to_string(attrs["ingredient_id"] || ""))
+        salt = iid && water_salt(iid)
+        unless salt, do: invalid!("Pick a water salt.")
+
+        # In oz, as the recipe keeps salts (the turn shows the salt's unit).
+        amount =
+          case Decimal.parse(String.trim(to_string(attrs["amount_text"] || ""))) do
+            {d, ""} -> d
+            _ -> invalid!("Enter the amount as a number.")
+          end
+
+        unless Decimal.gt?(amount, 0), do: invalid!("Enter an amount over 0.")
+        oz = amount
+
+        if Decimal.gt?(oz, RockcutApi.Recipes.Salt.max_oz()),
+          do: invalid!(RockcutApi.Recipes.Salt.max_message())
+
+        BatchCopy.ensure_copy!(batch, vid)
+
+        row =
+          Repo.insert!(
+            struct(
+              %BatchRecipeSalt{
+                batch_id: batch.id,
+                recipe_version_id: vid,
+                ingredient_id: iid,
+                brew_turn_number: turn.turn_number,
+                kettle_timing: timing
+              },
+              [{field, Decimal.round(oz, 3)}]
+            )
+          )
+
+        part = field |> to_string() |> String.replace_suffix("_oz", "")
+        name = line_name(%{salt_part: part, name: salt.name})
+        event!(turn, "line_added", actor, %{line: name, amount: fmt(amount), unit: "oz"})
+
+        BatchHistory.add!(
+          batch.id,
+          ["Turn #{turn.turn_number}: added #{name} on brew day"],
+          actor
+        )
+
+        Batches.bump_versions!([batch.id])
+        row
+      end,
+      mode: :immediate
+    )
+  end
+
+  defp water_salt(iid) do
+    Repo.one(
+      from(i in RockcutApi.Brewing.Ingredient,
+        where: i.id == ^iid,
+        preload: [category: :parent]
+      )
+    )
+    |> case do
+      %{category: category} = i -> if Catalog.water_salts?(category), do: i
+      _ -> nil
+    end
+  end
+
+  defp add_recipe_line(batch, n, attrs, actor) do
+    Repo.transaction(
+      fn ->
+        {batch, turn} = changeable_turn!(batch, n)
         section = to_string(attrs["section"] || "")
 
         unless section in @added_sections,
@@ -1714,13 +2314,69 @@ defmodule RockcutApi.Production.BrewDay do
   end
 
   @doc """
+  D72 Stop 4 (Stop 3 lead decision 3): take back a water salt added on brew
+  day to turn `n` by mistake (Add line → Salt), while it isn't checked off:
+  its `batch_recipe_salts` row (this turn's only) goes, and the Turn log says
+  "Removed Gypsum (0.5 oz, kettle fill)". A recipe's salt can't be removed
+  this way (404). `{:ok, turn}`.
+  """
+  def remove_added_salt(%Batch{} = batch, n, salt_id, %User{} = actor) do
+    Repo.transaction(
+      fn ->
+        {batch, turn} = changeable_turn!(batch, n)
+        id = RockcutApi.Ids.parse(to_string(salt_id)) || Repo.rollback(:not_found)
+
+        salt =
+          Repo.one(
+            from(s in BatchRecipeSalt,
+              where:
+                s.id == ^id and s.batch_id == ^batch.id and
+                  s.brew_turn_number == ^turn.turn_number,
+              preload: [:ingredient]
+            )
+          ) || Repo.rollback(:not_found)
+
+        if Repo.exists?(from(c in BrewTurnCheck, where: c.batch_recipe_salt_id == ^salt.id)),
+          do: invalid!("That salt is checked off. Un-check it first.")
+
+        {part, oz} =
+          Enum.find_value([mash: :mash_oz, lauter: :lauter_oz, kettle: :kettle_oz], fn {p, f} ->
+            v = Map.get(salt, f)
+            if v && Decimal.gt?(v, 0), do: {to_string(p), v}
+          end) || {nil, nil}
+
+        Repo.delete!(salt)
+
+        event!(turn, "salt_removed", actor, %{
+          line: salt.ingredient && salt.ingredient.name,
+          amount: oz && fmt(oz),
+          unit: "oz",
+          timing: salt.kettle_timing || part
+        })
+
+        BatchHistory.add!(
+          batch.id,
+          [
+            "Turn #{turn.turn_number}: removed #{(salt.ingredient && salt.ingredient.name) || "a salt"} added on brew day"
+          ],
+          actor
+        )
+
+        Batches.bump_versions!([batch.id])
+        turn
+      end,
+      mode: :immediate
+    )
+  end
+
+  @doc """
   Take back a line added on brew day to turn `n` (not checked off).
   `{:ok, turn}`.
   """
   def remove_added_line(%Batch{} = batch, n, line_id, %User{} = actor) do
     Repo.transaction(
       fn ->
-        {batch, turn} = writable_turn!(batch, n)
+        {batch, turn} = changeable_turn!(batch, n)
         id = RockcutApi.Ids.parse(to_string(line_id)) || Repo.rollback(:not_found)
 
         line =
@@ -1772,23 +2428,76 @@ defmodule RockcutApi.Production.BrewDay do
               "Turn #{turn.turn_number} isn't being brewed, so there's nothing to hand over."
             )
 
-        if turn.holder_id == actor.id do
-          turn
-        else
-          from_name = turn.holder_id && name_of(turn.holder_id)
+        join? = attrs["join"] in [true, "true"]
+        current_device = holder_device(turn)
+        same_device? = (current_device && current_device.id) == actor.on_device_id
 
-          turn =
+        cond do
+          turn.holder_id == actor.id and (not join? or same_device?) ->
             turn
-            |> Ecto.Changeset.change(holder_id: actor.id, lock_version: turn.lock_version + 1)
-            |> Repo.update!()
 
-          event!(turn, "handed_over", actor, %{from: from_name, to: actor.name})
-          turn
+          # D72 Stop 3 (lead decision 2): a Join on a device writes an event,
+          # so `holder_device/1` names it and the Turn log says who took over
+          # where, also when the holder joins again on another device.
+          join? ->
+            from_name =
+              turn.holder_id && turn.holder_id != actor.id && name_of(turn.holder_id)
+
+            turn =
+              turn
+              |> Ecto.Changeset.change(holder_id: actor.id, lock_version: turn.lock_version + 1)
+              |> Repo.update!()
+
+            event!(turn, "joined", actor, %{
+              from: from_name || nil,
+              to: actor.name,
+              device: actor.on_device_id && name_of(actor.on_device_id)
+            })
+
+            turn
+
+          true ->
+            hand_over_to!(turn, actor)
         end
       end,
       mode: :immediate
     )
   end
+
+  defp hand_over_to!(turn, actor) do
+    from_name = turn.holder_id && name_of(turn.holder_id)
+
+    turn =
+      turn
+      |> Ecto.Changeset.change(holder_id: actor.id, lock_version: turn.lock_version + 1)
+      |> Repo.update!()
+
+    event!(turn, "handed_over", actor, %{from: from_name, to: actor.name})
+    turn
+  end
+
+  @doc """
+  D72 Stop 2 (decision 6): the device the turn's holder holds it on
+  (`%{id, name}`), from the start or hand over that made them the holder;
+  nil when a person holds it as themselves, or nobody does.
+  """
+  def holder_device(%BrewTurn{id: id, holder_id: holder})
+      when is_integer(id) and is_integer(holder) do
+    Repo.one(
+      from(e in TurnEvent,
+        join: d in User,
+        on: d.id == e.device_id,
+        where:
+          e.brew_turn_id == ^id and e.kind in ["started", "handed_over", "joined"] and
+            e.by_id == ^holder,
+        order_by: [desc: e.id],
+        limit: 1,
+        select: %{id: d.id, name: d.name}
+      )
+    )
+  end
+
+  def holder_device(_turn), do: nil
 
   ## No brew record (decision 14, L4)
 
@@ -1819,6 +2528,43 @@ defmodule RockcutApi.Production.BrewDay do
     )
     |> Repo.update!()
   end
+
+  # D72 Stop 4 (decision 32): a turn brewed after all clears the batch's
+  # "No brew record" marks (header, batch page, flags) in Start's
+  # transaction; the approval stays in History and the batch Log ("No brew
+  # record approved by Ana on 12/20/2026, later brewed turn 1"). The event's
+  # payload keeps the step and the approval (`step_id`, `by_id`, `at`), so
+  # Undo start can put the marks back (Stop 5, lead decision 3).
+  defp clear_no_record!(%Batch{} = batch, %BrewTurn{} = turn, %User{} = actor) do
+    steps = Repo.all(from(s in Step, where: s.batch_id == ^batch.id and s.no_brew_record == true))
+
+    for step <- steps do
+      payload = %{
+        approved_by: step.no_brew_record_by_id && name_of(step.no_brew_record_by_id),
+        approved_on: step.no_brew_record_at && us_date(local_date(step.no_brew_record_at)),
+        turn: turn.turn_number,
+        step: step.name,
+        # Stop 5 (lead decision 3): what Undo start puts back.
+        step_id: step.id,
+        by_id: step.no_brew_record_by_id,
+        at: step.no_brew_record_at && DateTime.to_iso8601(step.no_brew_record_at)
+      }
+
+      step
+      |> Ecto.Changeset.change(
+        no_brew_record: false,
+        no_brew_record_by_id: nil,
+        no_brew_record_at: nil
+      )
+      |> Repo.update!()
+
+      event!(turn, "no_record_cleared", actor, payload)
+      BatchHistory.add!(batch.id, [TurnSentences.text("no_record_cleared", payload)], actor)
+    end
+  end
+
+  defp local_date(%DateTime{} = at),
+    do: at |> DateTime.shift_zone!(Recurrence.zone()) |> DateTime.to_date()
 
   @doc "Whether `batch` has an approved \"No brew record\" (L4)."
   def no_record?(batch_id),
@@ -1861,6 +2607,17 @@ defmodule RockcutApi.Production.BrewDay do
     if turn.status == "not_started",
       do: invalid!("Start turn #{turn.turn_number} first.")
 
+    {batch, turn}
+  end
+
+  # D72 Stop 2 (decision 12): lines change before Start too (Add line,
+  # Remove), on a turn that has its row; the checks are writable_turn!'s
+  # otherwise. A recipe-less turn 1 with no row yet still asks for Start.
+  @doc false
+  def changeable_turn!(%Batch{} = batch, n) do
+    batch = Repo.get(Batch, batch.id) || Repo.rollback(:not_found)
+    open!(batch)
+    turn = get_turn(batch, n) || invalid!("Start turn #{n} first.")
     {batch, turn}
   end
 
@@ -2074,6 +2831,21 @@ defmodule RockcutApi.Production.BrewDay do
       amount = Enum.reduce(parts, @zero, fn {_, _, a}, acc -> Decimal.add(acc, a) end)
       %{lot_id: lot.id, lot_number: lot_label(lot), amount: fmt(amount)}
     end)
+  end
+
+  # D72 Stop 6d gap 27: `taken` is in the stock unit; the text in the line's (a salt's oz).
+  defp lots_text(taken, line) do
+    case stock_unit(line) do
+      nil ->
+        lots_text(taken)
+
+      stock ->
+        taken
+        |> Enum.map(fn {lot, loc, a} ->
+          {lot, loc, NeedInput.convert(a, stock, line.unit) |> Decimal.round(4)}
+        end)
+        |> lots_text()
+    end
   end
 
   @doc false

@@ -367,6 +367,7 @@ defmodule RockcutApi.Seeds.Synthetic do
       {:scenario_recipes,
        fn c ->
          seed_recipes(c.users)
+         heal_added_at()
          seed_welcome_notifications(c.users, c.now)
          %{}
        end}
@@ -572,6 +573,23 @@ defmodule RockcutApi.Seeds.Synthetic do
       from(c in RockcutApi.Production.BrewTurnCheck,
         where: c.brew_turn_id in subquery(turn_ids),
         select: c.id
+      )
+    )
+
+    # D72 Stop 5: the rows D72 adds to a brew day, after the checks that
+    # restrict them: the brew-day salts (a turn's own `batch_recipe_salts`)
+    # and the bittering answers (both would cascade with the batch and the
+    # turn; deleted here so the order doesn't hang on it). A pitch's linked
+    # by goes with its pitch (below, with the turn).
+    Repo.delete_all(
+      from(s in RockcutApi.Production.BatchRecipeSalt,
+        where: s.batch_id in subquery(batch_ids) and not is_nil(s.brew_turn_number)
+      )
+    )
+
+    Repo.delete_all(
+      from(a in RockcutApi.Production.BrewTurnBitteringAnswer,
+        where: a.brew_turn_id in subquery(turn_ids)
       )
     )
 
@@ -1192,6 +1210,12 @@ defmodule RockcutApi.Seeds.Synthetic do
 
     Repo.delete_all(from(h in RockcutApi.Yeast.Harvest, where: h.brink_id in subquery(brink_ids)))
 
+    # D72 Stop 5: a batch that planned a tagged brink keeps its row; the
+    # planned source is cleared (as the column's ON DELETE SET NULL would).
+    Repo.update_all(from(b in Batch, where: b.planned_yeast_brink_id in subquery(brink_ids)),
+      set: [planned_yeast_brink_id: nil]
+    )
+
     Repo.delete_all(from(b in RockcutApi.Yeast.Brink, where: like(b.name, ^pattern)))
 
     # D60: tagged grains, products (on the product name, or under a tagged
@@ -1283,6 +1307,11 @@ defmodule RockcutApi.Seeds.Synthetic do
     Repo.update_all(
       from(h in RockcutApi.Yeast.Harvest, where: h.source_lot_id in subquery(lot_ids)),
       set: [source_lot_id: nil]
+    )
+
+    # D72 Stop 5: and one that planned a tagged lot, the same way.
+    Repo.update_all(from(b in Batch, where: b.planned_yeast_lot_id in subquery(lot_ids)),
+      set: [planned_yeast_lot_id: nil]
     )
 
     Repo.delete_all(from(l in IngredientLot, where: l.id in subquery(lot_ids)))
@@ -2209,6 +2238,66 @@ defmodule RockcutApi.Seeds.Synthetic do
       # D66: a row per turn.
       |> RockcutApi.Production.BrewTurns.sync!()
     end
+
+    seed_planned_sources(batches)
+  end
+
+  # D72 Stop 5 (spec §14): planned pitch sources on the [SEED] batches with a
+  # recipe, one of each kind: the first a brink with a count (YB2, D64's
+  # harvest counted at 1,200 M/mL), the second the [SEED] Liquid Ale lot of
+  # pitchables, the rest none. A source that isn't there (no D64 reference
+  # data) is skipped with a log line.
+  defp seed_planned_sources(batches) do
+    yb2 = Repo.get_by(RockcutApi.Yeast.Brink, name: "YB2")
+
+    counted? =
+      yb2 &&
+        Repo.exists?(
+          from(c in RockcutApi.Yeast.Count,
+            join: h in assoc(c, :harvest),
+            where: h.brink_id == ^yb2.id
+          )
+        )
+
+    lot =
+      Repo.one(
+        from(l in IngredientLot,
+          where: l.lot_number == ^"#{@seed_tag} SL-1",
+          order_by: [desc: l.id],
+          limit: 1
+        )
+      )
+
+    sources = [
+      if(counted?, do: %{planned_yeast_brink_id: yb2.id}),
+      if(lot, do: %{planned_yeast_lot_id: lot.id})
+    ]
+
+    batches
+    |> Enum.zip(sources)
+    |> Enum.each(fn
+      {_batch, nil} ->
+        Logger.info(
+          "Synthetic setup: a planned pitch source is missing (YB2's count or the SL-1 lot)."
+        )
+
+      {batch, attrs} ->
+        Repo.get!(Batch, batch.id) |> Batch.planned_source_changeset(attrs) |> Repo.update!()
+    end)
+  end
+
+  # D72 Stop 5 (spec §14): a check-off without Added at gets its checked at,
+  # as the Stop 2 migration filled them (brewed turns from before it, or
+  # restored from an old snapshot). Idempotent. Public for its test.
+  @doc false
+  def heal_added_at do
+    Repo.update_all(
+      from(c in RockcutApi.Production.BrewTurnCheck,
+        where: is_nil(c.added_at),
+        update: [set: [added_at: c.checked_at]]
+      ),
+      []
+    )
   end
 
   defp seed_party!(name, role) do

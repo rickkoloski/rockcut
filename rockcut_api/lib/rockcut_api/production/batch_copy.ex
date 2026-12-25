@@ -119,7 +119,7 @@ defmodule RockcutApi.Production.BatchCopy do
   `added_on_brew_day` and `overridden` (the fields the turn sets). Lines
   in section, position, id order; yeast included.
   """
-  def lines_for_turn(%Batch{} = batch, n) do
+  def lines_for_turn(%Batch{} = batch, n, opts \\ []) do
     vid = turn_version(batch, n)
     # Stop 3: a recipe-less turn reads its lines added on brew day (no version).
     sets = load_sets([batch.id], if(vid, do: [vid], else: []), steps: true)
@@ -128,7 +128,39 @@ defmodule RockcutApi.Production.BatchCopy do
     version_lines =
       if vid && not Map.has_key?(entry.copies, vid), do: version_lines(vid), else: []
 
-    turn_lines(entry, vid, n, version_lines)
+    case turn_lines(entry, vid, n, version_lines, opts) do
+      # D72 Stop 7b gap 4: a turn with no copy yet (not started, no saved
+      # Change) reads its salts from the version too, as its lines.
+      %{source: :version} = read -> %{read | salts: version_salts(vid)}
+      read -> read
+    end
+  end
+
+  @doc "A version's salts in the shape of a copy set's (`lines_for_turn/3`, no copy yet)."
+  def version_salts(vid) do
+    RockcutApi.ReadMemo.fetch({:version_salts, vid}, fn ->
+      Repo.all(
+        from(s in Salt,
+          join: i in assoc(s, :ingredient),
+          where: s.version_id == ^vid,
+          order_by: s.id,
+          select: {s, i.name}
+        )
+      )
+      |> Enum.map(fn {s, iname} ->
+        %{
+          id: s.id,
+          version_id: s.version_id,
+          ingredient_id: s.ingredient_id,
+          ingredient_name: iname,
+          mash_oz: s.mash_oz,
+          lauter_oz: s.lauter_oz,
+          kettle_oz: s.kettle_oz,
+          brew_turn_number: nil,
+          kettle_timing: nil
+        }
+      end)
+    end)
   end
 
   @doc """
@@ -137,7 +169,9 @@ defmodule RockcutApi.Production.BatchCopy do
   `version_lines` (maps from `version_lines/1`) when the batch has no set of
   that version.
   """
-  def turn_lines(entry, nil, n, _version_lines) do
+  def turn_lines(entry, vid, n, version_lines, opts \\ [])
+
+  def turn_lines(entry, nil, n, _version_lines, _opts) do
     # L8 (Stop 3): a recipe-less turn has only the lines added on it.
     lines = entry.copies |> Map.get(nil, []) |> of_turn(n)
 
@@ -150,10 +184,15 @@ defmodule RockcutApi.Production.BatchCopy do
     }
   end
 
-  def turn_lines(entry, vid, n, version_lines) do
+  def turn_lines(entry, vid, n, version_lines, opts) do
     case Map.fetch(entry.copies, vid) do
       {:ok, lines} ->
-        overrides = if n, do: Map.get(entry.overrides, n, %{}), else: %{}
+        # D72 Stop 6b gap 14: `overrides: false` reads the turn's lines as the batch's recipe has them,
+        # without the turn's own changes (a Change… "this turn"): the turn's Recipe expected.
+        overrides =
+          if n && Keyword.get(opts, :overrides, true),
+            do: Map.get(entry.overrides, n, %{}),
+            else: %{}
 
         %{
           version_id: vid,
@@ -162,7 +201,8 @@ defmodule RockcutApi.Production.BatchCopy do
             lines
             |> of_turn(n)
             |> Enum.map(&apply_override(&1, Map.get(overrides, &1.id))),
-          salts: Map.get(entry.salts, vid, []),
+          # D72 Stop 3: a salt added on brew day shows on its own turn only.
+          salts: entry.salts |> Map.get(vid, []) |> of_turn(n),
           steps: Map.get(entry.steps, vid, [])
         }
 
@@ -186,7 +226,27 @@ defmodule RockcutApi.Production.BatchCopy do
 
   def apply_override(line, %{} = ov) do
     set = for f <- @override_fields, Map.get(ov, f) != nil, do: f
-    line |> Map.merge(Map.take(ov, set)) |> Map.put(:overridden, set)
+
+    line
+    |> Map.merge(Map.take(ov, set))
+    |> put_override_name(ov, set)
+    |> put_override_auto(set)
+    |> Map.put(:overridden, set)
+  end
+
+  # D72 Stop 6d gap 26 (D68 §5.10: an auto process aid "is replaced if the
+  # brewer types one"): a turn's own amount stops the line being auto on that
+  # turn, so the amount typed in Change… is planned, logged and drawn.
+  defp put_override_auto(line, set) do
+    if :amount in set, do: Map.put(line, :auto, false), else: line
+  end
+
+  # D72 7092: a turn's own hop (ingredient) brings its own name; the copy
+  # line's joined name is the batch line's ingredient, not the turn's.
+  defp put_override_name(line, ov, set) do
+    if :ingredient_id in set and Map.has_key?(ov, :ingredient_name),
+      do: Map.put(line, :ingredient_name, ov.ingredient_name),
+      else: line
   end
 
   @doc """
@@ -225,9 +285,10 @@ defmodule RockcutApi.Production.BatchCopy do
         left_join: i in assoc(l, :ingredient),
         left_join: o in BatchTurnOverride,
         on: o.batch_recipe_line_id == l.id,
+        left_join: oi in assoc(o, :ingredient),
         where: l.batch_id in ^batch_ids,
         order_by: [l.batch_id, l.recipe_version_id, l.section, l.position, l.id, o.turn_number],
-        select: {l, i.name, o}
+        select: {l, i.name, o, oi.name}
       )
       |> then(fn q ->
         case vids do
@@ -239,9 +300,11 @@ defmodule RockcutApi.Production.BatchCopy do
       |> Repo.all()
 
     lines =
-      rows |> Enum.map(fn {l, name, _} -> {l, name} end) |> Enum.uniq_by(fn {l, _} -> l.id end)
+      rows
+      |> Enum.map(fn {l, name, _, _} -> {l, name} end)
+      |> Enum.uniq_by(fn {l, _} -> l.id end)
 
-    overrides = for {_l, _name, %BatchTurnOverride{} = o} <- rows, do: o
+    overrides = for {_l, _name, %BatchTurnOverride{} = o, oname} <- rows, do: {o, oname}
     copied_batches = lines |> Enum.map(fn {l, _} -> l.batch_id end) |> Enum.uniq()
 
     {salts, steps} =
@@ -316,14 +379,14 @@ defmodule RockcutApi.Production.BatchCopy do
         end)
       end)
 
-    Enum.reduce(overrides, acc, fn o, acc ->
+    Enum.reduce(overrides, acc, fn {o, oname}, acc ->
       update_entry(acc, o.batch_id, fn e ->
         update_in(e, [:overrides], fn by_turn ->
           Map.update(
             by_turn,
             o.turn_number,
-            %{o.batch_recipe_line_id => override_map(o)},
-            &Map.put(&1, o.batch_recipe_line_id, override_map(o))
+            %{o.batch_recipe_line_id => override_map(o, oname)},
+            &Map.put(&1, o.batch_recipe_line_id, override_map(o, oname))
           )
         end)
       end)
@@ -356,14 +419,17 @@ defmodule RockcutApi.Production.BatchCopy do
       ingredient_name: ingredient_name,
       mash_oz: s.mash_oz,
       lauter_oz: s.lauter_oz,
-      kettle_oz: s.kettle_oz
+      kettle_oz: s.kettle_oz,
+      brew_turn_number: s.brew_turn_number,
+      kettle_timing: s.kettle_timing
     }
   end
 
   defp step_map(%BatchRecipeStep{} = s),
     do: Map.take(s, [:id, :position, :type, :temp_f, :minutes, :note, :source_step_id])
 
-  defp override_map(%BatchTurnOverride{} = o), do: Map.take(o, @override_fields)
+  defp override_map(%BatchTurnOverride{} = o, ingredient_name),
+    do: o |> Map.take(@override_fields) |> Map.put(:ingredient_name, ingredient_name)
 
   @doc "A version's lines as `lines_for_turn/2` gives them (section, position, id order)."
   def version_lines(vid) do
@@ -411,7 +477,7 @@ defmodule RockcutApi.Production.BatchCopy do
   """
   def view(%Batch{} = batch, opts \\ []) do
     turn = opts[:turn]
-    read = lines_for_turn(batch, turn)
+    read = lines_for_turn(batch, turn, Keyword.take(opts, [:overrides]))
 
     case read.version_id && Recipes.get_version(read.version_id) do
       nil ->
@@ -1138,8 +1204,13 @@ defmodule RockcutApi.Production.BatchCopy do
       if length(Enum.uniq_by(entries, & &1.ingredient_id)) != length(entries),
         do: invalid!("A salt is listed twice.")
 
+      # D72 Stop 3: the salts added on brew day stay (they're the turn's).
       Repo.delete_all(
-        from(s in BatchRecipeSalt, where: s.batch_id == ^batch.id and s.recipe_version_id == ^vid)
+        from(s in BatchRecipeSalt,
+          where:
+            s.batch_id == ^batch.id and s.recipe_version_id == ^vid and
+              is_nil(s.brew_turn_number)
+        )
       )
 
       if entries != [], do: Repo.insert_all(BatchRecipeSalt, entries)
@@ -1151,8 +1222,9 @@ defmodule RockcutApi.Production.BatchCopy do
   @doc """
   §4.2, L14 (Make a draft recipe from this batch): a new draft on turn
   `n`'s recipe with that turn's lines (skipped ones left out), salts and
-  steps, scaled to the recipe's target yield (from the turn's knockout
-  volume once Stop 2 records it; until then the version's yield, so ×1).
+  steps, with the turn's used amounts as recorded. **No scaling** (D72
+  7095, D66 §4.2 and L14 as updated): a turn that hit its volume gives a
+  draft with what went in; `each` lines (Whirlfloc tablets) stay whole.
   `{:ok, version}`.
   """
   def make_draft(%Batch{} = batch, n, %User{} = user, opts \\ []) do
@@ -1172,36 +1244,21 @@ defmodule RockcutApi.Production.BatchCopy do
         source = read.version_id && Repo.get(Version, read.version_id)
         unless source, do: invalid!("Turn #{n} has no recipe to make a draft from.")
 
-        factor = scale_factor(source, turn)
-
         lines =
           read.lines
           |> Enum.reject(& &1.skipped)
-          |> Enum.map(fn l ->
-            amount = l.amount && Decimal.round(Decimal.mult(l.amount, factor), 4)
-
-            l
-            |> Map.take(@line_fields)
-            |> Map.merge(%{
-              amount: amount,
-              amount_text:
-                if(Decimal.eq?(factor, 1),
-                  do: l.amount_text,
-                  else: amount && Decimal.to_string(Decimal.normalize(amount), :normal)
-                )
-            })
-          end)
+          |> Enum.map(fn l -> l |> Map.take(@line_fields) |> whole_each() end)
 
         {salts, steps} =
           case read.source do
             :copy ->
-              {Enum.map(read.salts, &scale_salt(&1, factor)),
+              {read.salts |> Enum.map(&draft_salt/1) |> merge_salts(),
                Enum.map(read.steps, &Map.take(&1, [:position, :type, :temp_f, :minutes, :note]))}
 
             _ ->
               source = Repo.preload(source, [:salts, :steps])
 
-              {Enum.map(source.salts, &scale_salt(Map.from_struct(&1), factor)),
+              {Enum.map(source.salts, &draft_salt(Map.from_struct(&1))),
                Enum.map(source.steps, &Map.take(&1, [:position, :type, :temp_f, :minutes, :note]))}
           end
 
@@ -1271,29 +1328,29 @@ defmodule RockcutApi.Production.BatchCopy do
     String.slice("From #{label} turn #{n}", 0, 60)
   end
 
-  # Stop 5: the turn's knockout volume is its reading (the old column is gone).
-  defp scale_factor(%Version{target_yield_bbl: target}, %BrewTurn{id: turn_id})
-       when not is_nil(target) and not is_nil(turn_id) do
-    ko =
-      Repo.one(
-        from(r in RockcutApi.Production.BrewTurnReading,
-          where: r.brew_turn_id == ^turn_id and r.key == "knockout_volume",
-          select: r.value
-        )
-      )
+  # D72 7095: an `each` line (tablets) is a whole number in the draft.
+  defp whole_each(%{unit: "each", amount: %Decimal{} = a} = l) do
+    whole = Decimal.round(a, 0)
 
-    if ko && Decimal.gt?(ko, 0), do: Decimal.div(target, ko), else: Decimal.new(1)
+    if Decimal.eq?(whole, a),
+      do: l,
+      else: %{l | amount: whole, amount_text: Decimal.to_string(whole, :normal)}
   end
 
-  defp scale_factor(_version, _turn), do: Decimal.new(1)
+  defp whole_each(l), do: l
 
-  defp scale_salt(s, factor) do
-    %{
-      ingredient_id: s.ingredient_id,
-      mash_oz: Decimal.round(Decimal.mult(s.mash_oz, factor), 3),
-      lauter_oz: Decimal.round(Decimal.mult(s.lauter_oz, factor), 3),
-      kettle_oz: Decimal.round(Decimal.mult(s.kettle_oz, factor), 3)
-    }
+  defp draft_salt(s),
+    do: Map.take(s, [:ingredient_id, :mash_oz, :lauter_oz, :kettle_oz])
+
+  # D72 Stop 3: a salt added on brew day joins the version's salt of the same
+  # ingredient (a recipe lists each salt once).
+  defp merge_salts(salts) do
+    salts
+    |> Enum.group_by(& &1.ingredient_id)
+    |> Enum.map(fn {_iid, [first | _] = same} ->
+      sum = fn k -> Enum.reduce(same, Decimal.new(0), &Decimal.add(&2, Map.get(&1, k) || 0)) end
+      %{first | mash_oz: sum.(:mash_oz), lauter_oz: sum.(:lauter_oz), kettle_oz: sum.(:kettle_oz)}
+    end)
   end
 
   ## Write helpers

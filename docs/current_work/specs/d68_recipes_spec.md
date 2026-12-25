@@ -112,7 +112,8 @@ yeast) or a hop **variety + form**, never a lot. Lots are only *expected*, from 
     never wraps.
 35. Layout **B** of the mockup: left 57 % = header, salts with water ions beside them, grist, kettle /
     fermenter additions, hops, notes; right 43 % = **kettle fill readings** (from bbl 3 to the preboil
-    volume: G-pH, G-grav, K-pH, K-grav, the four columns equal) and the **brew steps**.
+    volume: G-grav, G-pH, K-grav, K-pH, the four columns equal; D72 Stop 6e: gravity first) and the
+    **brew steps**.
 36. A brew step is a **time row** (bold, at the left: when it happened) or a **reading row** (indented:
     a value), with the **target** at the right. Two readings can share a row in a split box
     (gravity / pH). No column headers.
@@ -356,20 +357,30 @@ The save's answer carries the calculated values (§5), so the editor shows them 
 - The page is HTML with print CSS (`@page letter portrait`), opened in its own tab and printed by the
   browser. Layout B (§2.34–37). The fit-to-one-page shrink runs before printing.
 - **Header:** recipe name, version and turn; Batch #, Date, Brewer blank; "Batch yield & Efficiency
-  7.00 bbl • 75.0%"; "Target OG & Effective OG 14.5 °P • 14.5 °P"; "IBU *Modified Tinseth* 21.3 calc on
-  21.0 brand target"; "Color (SRM) 4.4 calc, no brand target".
+  7.00 bbl • 75.0%"; "Calc OG & Effective OG (°P) 14.5 • 14.5 on 14.0 brand target" (", no brand
+  target" without one; the brand's Effective OG target, D72 Stop 6e §3); "IBU *Modified Tinseth* 21.3
+  calc on 21.0 brand target"; "Calc Color (SRM) 4.4, no brand target". *(D72 Stop 6e, Matt
+  2026-12-23: was "Target OG & Effective OG 14.5 °P • 14.5 °P" and "Color (SRM) 4.4 calc, …". On a
+  batch turn's sheet the calc is the turn as planned: D72 spec §5.3.)*
 - **Salts** (oz by mash / lauter / kettle) with **Water (ppm)** beside them.
 - **Grist:** Malt, Lot, Lb, % extract, Total grist. **Kettle / fermenter additions:** Item, Unit,
-  Amount, When. **Hops:** Lot / AA, Hop, Lb, When (60 min, Whirlpool, Hop stand, DH day 7).
-- **Kettle fill readings:** rows bbl 3 to ceil(preboil), G-pH, G-grav, K-pH, K-grav.
-- **Brew steps** with targets: Mash-in (Strike temp / pH); each rest or Mash Step (minutes, Temp,
-  Rest pH after the first); Vorlauf; Lauter start (Mash temp = the last rest's temperature, First
-  gravity / pH); Lauter end (Max temp = the lauter temperature, Last gravity / pH, Kettle temp); Boil
-  (minutes, kettle vol = preboil, Preboil gravity / pH, kettle additions); Flame out (kettle vol = end
-  of boil, flame-out additions); with a hop stand: Hop stand (cooling minutes), Hop stand temp;
-  Whirlpool, Whirl rest (minutes, whirlpool additions); Knockout start (OG / Knockout pH, target OG);
-  Knockout end; Pitch *strain* (lb), fermenter process aids; HeatX temp; Ferm temp (target = knockout
-  temperature); Set temp (fermentation temperature).
+  Amount, When ("Kettle • 15 min", "Ferm • day 6", "Kettle", "Ferm", "Flame out", "Whirlpool",
+  "Mash"; D72 Stop 6e). **Hops:** Lot / AA, Hop, Lb, When (60 min, Whirlpool, Hop stand, DH day 7),
+  and IBU in two columns under one header, **Calc** (the line as planned) and **Act** (once checked;
+  blank on a recipe's sheet), with a **Totals** row (the weight, dry hops included, and the IBU
+  totals); D72 Stop 6e §4.
+- **Kettle fill readings:** rows bbl 3 to ceil(preboil), G-grav, G-pH, K-grav, K-pH (D72 Stop 6e:
+  gravity first, as every "gravity / pH" row).
+- **Brew steps** with targets: Mash-in (Strike temp / pH); each rest or Mash Step (minutes, then one
+  **Temp / pH** split row, the temp target at the right; *D72 Stop 6e, Matt 2026-12-23: the first rest
+  has a pH too, and the separate "Rest pH after the first" rows are gone*); Vorlauf; Lauter start
+  (Mash temp = the last rest's temperature, First gravity / pH); Lauter end (Max temp = the lauter
+  temperature, Last gravity / pH, Kettle temp); Boil (minutes, kettle vol = preboil, Preboil gravity /
+  pH); Flame out (kettle vol = end of boil); with a hop stand: Hop stand (cooling minutes), Hop stand
+  temp; Whirlpool, Whirl rest (minutes); Knockout start (OG / Knockout pH, target OG); Knockout end;
+  Pitch *strain* (lb); HeatX temp; Ferm temp (target = knockout temperature); Set temp (fermentation
+  temperature). *(D72 Stop 6e §6, Matt: no addition rows in the steps (kettle, flame-out, whirlpool,
+  First Wort, fermenter); the amounts are in the left-hand tables.)*
 - Blank boxes stay blank (D66 fills them from brew-day records later).
 
 ## 8. Seed: the 19 recipes and their brands

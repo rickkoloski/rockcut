@@ -75,7 +75,7 @@ test.describe('brewer1', () => {
     const header = grid.getByTestId('grid-yeast-header')
     for (const [heading, cell] of [
       ['M cells/mL/°P', '-pitch_rate'],
-      ['Slurry lb', '-slurry'],
+      ['Est. slurry lb', '-slurry'], // D72 Stop 4 (C9)
       ['Ferm temp', '-ferm'],
     ]) {
       const h = (await header.getByText(heading, { exact: true }).boundingBox())!

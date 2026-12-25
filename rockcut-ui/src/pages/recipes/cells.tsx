@@ -481,10 +481,12 @@ export function PickerCell({ value, options, onPick, testId, label, labelFor, pl
 }
 
 /** A section's header row of column titles. */
-export function HeaderCell({ children, align = 'left' }: { children: ReactNode; align?: 'left' | 'right' | 'center' }) {
-  return (
-    <Typography variant="caption" color="text.secondary" noWrap sx={{ px: 0.75, textAlign: align }}>
+export function HeaderCell({ children, align = 'left', tip, testId }: { children: ReactNode; align?: 'left' | 'right' | 'center'; tip?: string; testId?: string }) {
+  const cell = (
+    <Typography variant="caption" color="text.secondary" noWrap sx={{ px: 0.75, textAlign: align }} data-testid={testId}>
       {children}
     </Typography>
   )
+  // D72 Stop 4 (C9): a header with a tooltip ("At 1.0 billion cells/mL (Brewery settings)").
+  return tip ? <Tooltip title={tip}>{cell}</Tooltip> : cell
 }

@@ -44,7 +44,7 @@ import { ibuText, ogText, volumeText, dayText, type PageTurn } from '../../lib/b
 // Log. On the brewhouse device they're view only (no picks, no draft).
 
 
-export function BatchRecipeSummary({ batchId, canDraft = true }: { batchId: number; canDraft?: boolean }) {
+export function BatchRecipeSummary({ batchId, canDraft = true, canOpen = true }: { batchId: number; canDraft?: boolean; canOpen?: boolean }) {
   const q = useBatchRecipeSummary(batchId)
   const navigate = useNavigate()
   const [menu, setMenu] = useState<HTMLElement | null>(null)
@@ -73,7 +73,8 @@ export function BatchRecipeSummary({ batchId, canDraft = true }: { batchId: numb
           />
         )}
         <Box sx={{ ml: 'auto', display: 'flex', gap: 1 }}>
-          {batch.recipe_version_id != null && (
+          {/* D72 7099: not on the brewhouse device (its recipe page is refused there). */}
+          {batch.recipe_version_id != null && canOpen && (
             <Button size="small" variant="outlined" component={RouterLink} to={`/batches/${batchId}/recipe`} data-testid="batch-page-recipe-open">
               Recipe
             </Button>
@@ -138,7 +139,7 @@ function MakeDraftDialog({ body, onClose, onMade }: { body: BatchRecipeBody; onC
       <DialogTitle>Make a draft recipe from this batch</DialogTitle>
       <DialogContent>
         <Typography variant="body2" sx={{ mb: 2 }}>
-          A new draft on the turn&apos;s recipe, with that turn&apos;s lines (skipped lines left out), scaled to the recipe&apos;s yield.
+          A new draft on the turn&apos;s recipe, with the amounts that turn used (skipped lines left out), not scaled.
         </Typography>
         {body.turns.length > 1 && (
           <TextField select fullWidth size="small" label="Turn" value={turn} onChange={(e) => setTurn(Number(e.target.value))} sx={{ mb: 2 }} slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'batch-make-draft-turn' } as object } }}>
@@ -218,7 +219,7 @@ export function BatchTurnsSection({ batchId, rows, canPick = true, canBrew = tru
               <TableRow>
                 <TableCell>Turn</TableCell>
                 <TableCell>Status</TableCell>
-                <TableCell sx={{ minWidth: 220 }}>Recipe</TableCell>
+                <TableCell sx={{ minWidth: 160 }}>Recipe</TableCell>
                 <TableCell>Brew date</TableCell>
                 <TableCell>Brewer</TableCell>
                 <TableCell>OG</TableCell>
@@ -256,7 +257,9 @@ export function BatchTurnsSection({ batchId, rows, canPick = true, canBrew = tru
                       {row && row.status !== 'not_started' ? volumeText(row.volume, row.volume_measured) : '—'}
                     </TableCell>
                     <TableCell data-testid={`batch-page-turn-ibu-${t.number}`}>{row ? ibuText(row.ibu) : '—'}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                    {/* D72: the buttons wrap rather than widen the table ("Show Brew Log" clipped at 1366 px). */}
+                    <TableCell>
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, justifyContent: 'flex-end' }}>
                       {/* D66 §5.1: the turn screen. Brew before it starts, Open after. */}
                       {!batch.part && canBrew && (
                         <Button
@@ -272,10 +275,11 @@ export function BatchTurnsSection({ batchId, rows, canPick = true, canBrew = tru
                       {/* Stop 5 (§10): the turn's Brew Log, filled in from what was recorded;
                           a turn with no recipe has one too, its targets blank (Matt, LEAD 3). */}
                       {!batch.part && (
-                        <Button size="small" component={RouterLink} to={`/batches/${batchId}/turns/${t.number}/brew-log`} sx={{ ml: 0.5 }} data-testid={`batch-page-turn-brew-log-${t.number}`}>
+                        <Button size="small" component={RouterLink} to={`/batches/${batchId}/turns/${t.number}/brew-log`} sx={{ whiteSpace: 'nowrap' }} data-testid={`batch-page-turn-brew-log-${t.number}`}>
                           Show Brew Log
                         </Button>
                       )}
+                      </Box>
                     </TableCell>
                   </TableRow>
                 )
@@ -309,7 +313,8 @@ function TurnPick({ turn, batchLabel, options, onPick, onOther }: { turn: BatchT
     <TextField
       select
       size="small"
-      fullWidth
+      // D72: a set width (the label ends in "…") so a long recipe name can't widen the Turns table.
+      sx={{ width: 240 }}
       value={value}
       onChange={(e) => {
         const v = e.target.value

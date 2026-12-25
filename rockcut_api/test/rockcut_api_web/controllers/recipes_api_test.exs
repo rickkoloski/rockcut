@@ -232,7 +232,7 @@ defmodule RockcutApiWeb.RecipesApiTest do
       assert %{
                "alpha_pct" => 13.0,
                "short" => false,
-               "lots" => ["[TEST] Sample Magnum T90 Pellet"]
+               "lots" => ["SMP-MAG-2401"]
              } = magnum["stats"]
 
       [fruit] = by.("sugar")
@@ -921,7 +921,8 @@ defmodule RockcutApiWeb.RecipesApiTest do
       assert h["recipe"] == "[TEST] Sample Bramble IPA"
       assert {h["version"], h["draft"], h["turn"]} == {"1.0", false, 2}
       assert h["yield"] == "7.00 bbl" and h["efficiency"] == "72.5%"
-      assert h["og"] == "10.5 °P" and h["eog"] == "10.5 °P"
+      # D72 Stop 6e §2: the label says °P; no Effective OG target on this brand.
+      assert h["og"] == "10.5" and h["eog"] == "10.5" and h["eog_target"] == nil
       assert h["ibu_equation"] == "Modified Tinseth"
       assert h["ibu"] == "29.4" and h["ibu_target"] == "55.0"
       assert h["srm"] == "3.5" and h["srm_target"] == nil
@@ -931,14 +932,13 @@ defmodule RockcutApiWeb.RecipesApiTest do
       assert labels == [
                {"time", "Mash-in", nil},
                {"reading", "Strike temp / pH", nil},
+               # D72 Stop 6e §6 (Matt): one Temp / pH row per rest, the first rest's too.
                {"time", "Rest", "20 min"},
-               {"reading", "Temp", "122 °F"},
+               {"reading", "Temp / pH", "122 °F"},
                {"time", "Mash step", "40 min"},
-               {"reading", "Temp", "148 °F"},
-               {"reading", "Rest pH", nil},
+               {"reading", "Temp / pH", "148 °F"},
                {"time", "Mash step", "20 min"},
-               {"reading", "Temp", "162 °F"},
-               {"reading", "Rest pH", nil},
+               {"reading", "Temp / pH", "162 °F"},
                {"time", "Vorlauf", "15 min"},
                {"time", "Lauter start", nil},
                {"reading", "Mash temp", "162 °F"},
@@ -950,31 +950,28 @@ defmodule RockcutApiWeb.RecipesApiTest do
                {"time", "Boil", "90 min"},
                {"reading", "Kettle vol", "8.14 bbl"},
                {"reading", "Preboil gravity / pH", "10.0 °P"},
-               {"reading", "[TEST] Sample Magnum T90 Pellet", "1.0 lb"},
-               {"reading", "[TEST] Sample Whirlfloc", "16 tablets"},
+               # D72 Stop 6e §6: no addition rows in the steps.
                {"time", "Flame out", nil},
                {"reading", "Kettle vol", "7.79 bbl"},
                {"time", "Hop stand", "15 min"},
                {"reading", "Hop stand temp", "170 °F"},
-               {"reading", "[TEST] Sample Mosaic Whole leaf", "2.0 lb"},
                {"time", "Whirlpool", "20 min"},
                {"time", "Whirl rest", "20 min"},
-               {"reading", "[TEST] Sample Citra Cryo", "1.5 lb"},
                {"time", "Knockout start", nil},
                {"reading", "OG / Knockout pH", "10.5 °P"},
                {"time", "Knockout end", nil},
-               {"time", "Pitch [TEST] Sample IPA Yeast", "20.9 lb"},
-               {"reading", "[TEST] Sample Raspberry Purée", "50.0 lb"},
-               {"reading", "[TEST] Sample Clarity Ferm", "102.36 mL"},
+               {"time", "Pitch [TEST] Sample IPA Yeast", "Selection needed"},
                {"reading", "HeatX temp", nil},
                {"reading", "Ferm temp", "64 °F"},
                {"reading", "Set temp", "64 °F"}
              ]
 
       assert Enum.find(log["steps"], &(&1["label"] == "First gravity / pH"))["split"]
+      rest_1 = Enum.find(log["steps"], &(&1["keys"] == ["rest_1_temp", "rest_1_ph"]))
+      assert rest_1["split"] and rest_1["target"] == "122 °F"
 
       assert [
-               %{"hop" => "[TEST] Sample Magnum T90 Pellet", "when" => "60 min", "lb" => "1.0"}
+               %{"hop" => "[TEST] Sample Magnum T90", "when" => "60 min", "lb" => "1.0"}
                | _
              ] =
                log["hops"]
@@ -986,9 +983,26 @@ defmodule RockcutApiWeb.RecipesApiTest do
                "DH day 3"
              ]
 
+      # D72 Stop 6e §4: each hop's Calc IBU (dry hops none), adding up to the header's
+      # calc; the Totals row's weight, dry hops included.
+      calcs = Enum.map(log["hops"], & &1["calc_ibu"])
+      assert List.last(calcs) == nil
+      assert_in_delta Enum.sum(Enum.map(Enum.drop(calcs, -1), &String.to_float/1)), 29.4, 0.15
+      lbs = Enum.map(log["hops"], &String.to_float(&1["lb"]))
+      assert log["hop_total_lb"] == :erlang.float_to_binary(Enum.sum(lbs), decimals: 1)
+
       # Stop 2 fixes (3): each grain and hop has a stocked lot.
       magnum = Enum.at(log["hops"], 0)["lot"]
-      assert magnum == "[TEST] Sample Magnum T90 Pellet · 13.0% AA"
+      # D72 Stop 6e lead decisions 1: the samples' hop lots have short numbers shaped like
+      # real ones (SMP-<variety>-24<form>: 01 T90, 02 Cryo, 03 Leaf), so the Lot / AA cell fits.
+      assert magnum == "SMP-MAG-2401 · 13.0%"
+
+      assert Enum.map(log["hops"], & &1["lot"]) == [
+               "SMP-MAG-2401 · 13.0%",
+               "SMP-CIT-2402 · 24.0%",
+               "SMP-MOS-2403 · 12.0%",
+               "SMP-CIT-2401 · 12.0%"
+             ]
 
       assert Enum.map(log["grist"], & &1["lot"]) == [
                "[TEST] Sample Pilsner",
@@ -1002,9 +1016,10 @@ defmodule RockcutApiWeb.RecipesApiTest do
                log["grist"]
 
       assert Enum.map(log["additions"], &{&1["item"], &1["amount"], &1["when"]}) == [
-               {"[TEST] Sample Raspberry Purée", "50.0", "Day 5"},
+               # D72 Stop 6e §5 (Matt): where and when together.
+               {"[TEST] Sample Raspberry Purée", "50.0", "Ferm • day 5"},
                {"[TEST] Sample Whirlfloc", "16", "Kettle"},
-               {"[TEST] Sample Clarity Ferm", "102.36", "Fermenter"}
+               {"[TEST] Sample Clarity Ferm", "102.36", "Ferm"}
              ]
 
       assert log["salts"] == []

@@ -33,6 +33,7 @@ import {
 import StepLinks, { type LinkPicks } from './StepLinks'
 import ErrorAlert from '../ErrorAlert'
 import { useFlows } from './flowsContext'
+import useCheckOff from '../../../hooks/useCheckOff'
 import DateField from '../DateField'
 import { retestOf, retestOfText, stepResultText } from '../../../lib/testResults'
 import { Link as RouterLink } from 'react-router-dom'
@@ -70,6 +71,8 @@ const tankOf = (step: SchedStep, batch: SchedBatch | null, tanks: Tank[]) => {
  */
 export default function StepDialog({ step, batch, tree, tanks, brewers, today, sanitizedDirty, onClose }: Props) {
   const flows = useFlows()
+  // D72 Stop 4: the one check-off, shared with the turn screen's Check off now.
+  const { checkOff } = useCheckOff()
   const cip = step.batch_id == null
   const [temperature, setTemperature] = useState(step.temperature != null ? String(step.temperature) : '')
   const [partial, setPartial] = useState(step.package_partial)
@@ -363,7 +366,7 @@ export default function StepDialog({ step, batch, tree, tanks, brewers, today, s
                 onCommit={setDoneOn}
                 slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: today, 'data-testid': 'step-done-on' } }}
               />
-              <Button variant="contained" disabled={busy || !doneOn} onClick={() => act(() => flows.checkOff(step, doneOn, batch?.label ?? null))} data-testid="step-check-off">
+              <Button variant="contained" disabled={busy || !doneOn} onClick={() => act(() => checkOff(step, doneOn, batch?.label ?? null))} data-testid="step-check-off">
                 Check off
               </Button>
             </Box>

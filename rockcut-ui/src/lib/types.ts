@@ -11,6 +11,8 @@ export interface Brand {
   target_abv: number | null
   target_ibu: number | null
   target_srm: number | null
+  /** D72 Stop 6e §3: °P. */
+  target_eog?: number | null
   status: string
   /** D68 §4.5: Ale or Lager (a brand category), attenuation (may pass 100), overrides, default template. */
   category_id?: number
@@ -771,6 +773,8 @@ export interface Me {
   color_mode?: ColorMode
   // D49: the Brewery board's "Show planned batches" (per person).
   show_planned_batches?: boolean
+  // D72 §6.4: the turn screen's bell (the account's; a device's own).
+  turn_alarm?: 'off' | 'alarm' | 'alarm_wake'
   // D58: each board's saved settings (`{ brewery: { span: 7 } }`), only what was changed.
   board_settings?: Record<string, Record<string, unknown>>
 }

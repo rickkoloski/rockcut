@@ -237,6 +237,61 @@ defmodule RockcutApi.Recipes.Ledger do
   end
 
   @doc """
+  D72 7093 (spec decision 22, §7.2): **the one weight to pitch**, for the
+  Pitch form, the turn screen's target row and Post Boil, and the Brew Log.
+  `need` is `pitch_needed/2`'s (its `left` is what is still to pitch);
+  `source` the planned or chosen source:
+
+    * `%{brink: name, count: m_per_ml | nil, counted_on, density}`: a brink
+      and its latest count on or before the pitch day;
+    * `%{lot: lot_number, product: name, pitch_bbl: size | nil, unit}`: a
+      purchased yeast lot (bricks or pitchables);
+    * nil: none.
+
+  Answers `{:weight, lb, info}` (cells left ÷ count × density, rounded to
+  0.5 lb; `lb` nil when nothing is left; `info` = `%{brink, count,
+  counted_on}`), `{:units, n, info}` (the product's pitch size covering
+  what is left; `n` nil with no pitch size; `info` = `%{lot, product,
+  unit}`), `:count_needed` (a brink with no count) or `:selection_needed`.
+  """
+  def pitch_for_planned(_need, nil), do: :selection_needed
+  def pitch_for_planned(_need, %{brink: _, count: nil}), do: :count_needed
+
+  def pitch_for_planned(need, %{brink: name, count: count} = b) do
+    {:weight, slurry_lb(need.left, count, b.density),
+     %{
+       brink: name,
+       count: count,
+       counted_on: Map.get(b, :counted_on),
+       strain: Map.get(b, :strain)
+     }}
+  end
+
+  def pitch_for_planned(need, %{lot: lot} = l) do
+    {:units, pitchables(need, l.pitch_bbl),
+     %{
+       lot: lot,
+       product: Map.get(l, :product),
+       unit: Map.get(l, :unit),
+       strain: Map.get(l, :strain)
+     }}
+  end
+
+  @doc """
+  `pitch_for_planned/2`'s answer in the words the target row and the Brew
+  Log print: "49.0 lb", "3 bricks", "Count needed", "Selection needed".
+  """
+  def pitch_text({:weight, nil, _}), do: "0 lb"
+  def pitch_text({:weight, lb, _}), do: :erlang.float_to_binary(lb * 1.0, decimals: 1) <> " lb"
+  def pitch_text({:units, nil, _}), do: "Pitch size needed"
+
+  def pitch_text({:units, n, info}),
+    do: "#{n} #{RockcutApi.Ingredients.Catalog.count_unit(n, info.unit || "each")}"
+
+  def pitch_text(:count_needed), do: "Count needed"
+  def pitch_text(:selection_needed), do: "Selection needed"
+
+  @doc """
   The slurry (lb, rounded to 0.5) that gives `billions` cells at `count` M
   cells/mL and `density` lb/gal; nil with no count or nothing to give.
   """

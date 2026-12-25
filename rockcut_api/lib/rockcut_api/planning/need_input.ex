@@ -648,13 +648,6 @@ defmodule RockcutApi.Planning.NeedInput do
   # `BatchCopy.turn_lines/4` (the one reader's step). Batches with neither
   # keep D67's path (no `turn_sets`).
   defp turn_sets(batches, sets, products, autos) do
-    names =
-      for e <- Map.values(sets),
-          {_vid, ls} <- e.copies,
-          l <- ls,
-          into: %{},
-          do: {l.id, l.ingredient_name}
-
     Enum.reduce(batches, {%{}, %{}}, fn b, {keys_acc, lines_acc} ->
       case Map.get(sets, b.id) do
         nil ->
@@ -685,7 +678,7 @@ defmodule RockcutApi.Planning.NeedInput do
 
                   acc =
                     Map.put_new_lazy(acc, key, fn ->
-                      copy_need_lines(read, names, products, Map.get(autos, vid) || %{})
+                      copy_need_lines(read, products, Map.get(autos, vid) || %{})
                     end)
 
                   {key, acc}
@@ -711,7 +704,7 @@ defmodule RockcutApi.Planning.NeedInput do
   # ones, as `line/4` gives a version's (an auto amount from the version's
   # source line), then its salts. `line_id` is the source line (0 for a line
   # added on the batch), `batch_line_id` the copy line.
-  defp copy_need_lines(read, names, products, autos) do
+  defp copy_need_lines(read, products, autos) do
     lines =
       read.lines
       |> Enum.reject(&(&1.section == "yeast" or &1.skipped))
@@ -720,7 +713,8 @@ defmodule RockcutApi.Planning.NeedInput do
         auto = l.source_line_id && Map.get(autos, l.source_line_id)
 
         l
-        |> line(Map.get(names, l.id), products, auto)
+        # D72 7092: the line's own name (a turn's own hop brings its own).
+        |> line(l.ingredient_name, products, auto)
         |> Map.merge(%{id: l.source_line_id || 0, batch_line_id: l.id, position: i})
       end)
 
@@ -801,6 +795,8 @@ defmodule RockcutApi.Planning.NeedInput do
   end
 
   defp items(resolved, products, fallback) do
+    inames = Map.new(Map.values(products), &{&1.ingredient_id, &1.ingredient.name})
+
     for {_vid, {lines, _}} <- resolved, l <- lines, into: %{} do
       fb =
         case l.item do
@@ -810,7 +806,7 @@ defmodule RockcutApi.Planning.NeedInput do
 
       {l.item,
        %{
-         name: l.item_name,
+         name: item_name(l.item, products, inames) || l.item_name,
          unit: l.item_unit,
          type_key: l.type_key,
          fallback_product_id: fb,
@@ -818,6 +814,22 @@ defmodule RockcutApi.Planning.NeedInput do
        }}
     end
   end
+
+  # D72 7092: an item's name comes from its id (the product, or the hop's or
+  # salt's ingredient), never from whichever batch's line was read last; the
+  # line's name only when no product of that ingredient is known.
+  defp item_name({:product, pid}, products, _inames),
+    do: (p = Map.get(products, pid)) && Products.display_name(p)
+
+  defp item_name({:hop, iid, form}, _products, inames) do
+    case Map.get(inames, iid) do
+      nil -> nil
+      name -> Enum.join(Enum.reject([name, form], &is_nil/1), " ")
+    end
+  end
+
+  defp item_name({:salt, iid}, _products, inames), do: Map.get(inames, iid)
+  defp item_name(_, _, _), do: nil
 
   defp product_ids({:product, pid}, _products), do: [pid]
 
@@ -944,7 +956,7 @@ defmodule RockcutApi.Planning.NeedInput do
   defp brand(brand) do
     brand
     |> Map.take(
-      ~w(target_ibu target_abv target_srm attenuation_typical_pct knockout_temp_f whirlpool_min
+      ~w(target_ibu target_abv target_srm target_eog attenuation_typical_pct knockout_temp_f whirlpool_min
          hop_stand_min)a
     )
     |> Map.put(:category_knockout_temp_f, brand.category && brand.category.knockout_temp_f)

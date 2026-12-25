@@ -1537,6 +1537,7 @@ defmodule RockcutApiWeb.JSONHelpers do
       target_abv: b.target_abv,
       target_ibu: b.target_ibu,
       target_srm: b.target_srm,
+      target_eog: b.target_eog,
       status: b.status,
       # D68 §4.5
       category_id: b.category_id,
