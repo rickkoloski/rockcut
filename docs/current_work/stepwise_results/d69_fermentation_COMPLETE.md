@@ -37,6 +37,14 @@ non-deterministic test.
 | 2026-12-25 00:13 | ExUnit | work tree = `b9f9a0a9` + lead decisions 1.1 | — | the touched suites (production, planning, fermentation, authz_parity, authz_boundary, web controllers, device matrix) | 2,626 | 0 | 0 | 0 | 1.9 | 0 | — | Lead decisions 1.1 (`prompts/d69_lead_decisions_1_1.md`). |
 | 2026-12-25 00:16 | ExUnit | the same | — | `mix test` (all) | 3,958 | 0 | 0 | 0 (1 excluded) | 4.6 | 0 | — | 3,954 + 4 (decisions 2 and 3). `mix compile --warnings-as-errors` clean; vitest 874 / 874; `pnpm typecheck` clean; lint 0 errors (692 warnings). |
 | 2026-12-25 00:22 | local (lead) | `e25f04c9` (Stop 1 + lead decisions 1_1), reseeded | 4 | **full** Playwright (`pnpm e2e`) | 1,353 | 0 | 0 | 0 (3 skipped) | 54.2 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-002233/`. Stop 1's local check is green. |
+| 2026-12-25 01:51 | local | work tree = `2ebd0b2a` + the UI | default | `production` (`--no-deps`): `d69-ferm-screen` | 7 | 2 | 0 | 0 | 0.7 | 0 | — | Stop 2 run 1. The 2: "staff codes" expected the person and device on a done line made by two Checks (the test was wrong: no shared time or person then; now read from the API); "two people": the group's ⋮ Change dialog didn't hold the live refresh (a bug: MUI focuses the dialog's container, outside `[role="dialog"]`). |
+| 2026-12-25 01:52 | local | the same + `inDialog` focus | default | the same | 8 | 1 | 0 | 0 | 0.7 | 0 | — | Run 2: "two people" again; fixed by the group telling the screen its dialog is open (`onDialog`), as D72 counts its dialogs. |
+| 2026-12-25 01:53 | local | the same + `onDialog` | default | the same | 9 | 0 | 0 | 0 | 0.6 | 0 | — | Run 3. |
+| 2026-12-25 01:54 | local | the same | default | the same | 9 | 0 | 0 | 0 | 0.6 | 0 | — | Run 4. Then the screenshot fixes (the phone title overlap, the phone's clipped Check, the step state not red, "In FV" in the closed line) and a phone assertion. |
+| 2026-12-25 01:56 | local | the final work tree | default | the same | 9 | 0 | 0 | 0 | 0.6 | 0 | — | Run 5. |
+| 2026-12-25 01:56 | local | the same | default | the same | 9 | 0 | 0 | 0 | 0.6 | 0 | — | Run 6: twice green on the final UI. |
+| 2026-12-25 02:01 | local | the same | default | `production` (`--no-deps`): the 8 `d72-*` specs + `d66-brew-turn` | 77 | 0 | 0 | 0 | 4.9 | 0 | — | D72's blocks changed in place (`Stage`, `LineRow`, `TimerBox`, `TargetsTable`, `CorrectDialog`, `stages.ts`, the Gantt prompt): green. |
+| 2026-12-25 02:02 | ExUnit | the same | — | `mix test` (all) | 3,965 | 0 | 0 | 0 (1 excluded) | 4.6 | 0 | — | 3,958 + 7 (`d69_screen_test`). `mix compile --warnings-as-errors` clean; vitest 887 / 887 (92 files; 874 + 13); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged); `pnpm e2e --changed --dry-run` self-check clean. |
 
 ---
 
@@ -138,6 +146,66 @@ below. Migrations (the lead ran all four on the dev DB, 2026-12-24):
 
 ---
 
+## Stop 2: the Fermentation screen's read and additions
+
+Brief `prompts/d69_builder_brief_stop2.md`. No migration.
+
+1. **Payload** (`Fermentation.Screen.build/2`, `GET /api/production/batches/:id/fermentation`, beside Stop 1's
+   routes, not the brief's `/api/batches/…`): the batch (number, brand, recipe, tank, status, first brew day, a
+   part's parent and share, a parent's parts), Day N (L2), the Gantt phase, the latest Set temp, NEXT, the stage
+   steps (from brew day; no Brew day, markers, plug dumps or harvests) with due / overdue / later / done
+   (decision 27), the summed lines with their group, step, draws, check and per-turn parts, the lots by item,
+   Targets (Brand target, Recipe expected from the batch's copy × turns × share, This batch's OG and IBU from the
+   batch page; eOG, FG and ABV "—" until Stop 5), the turns' knockouts and pitches (summaries), and the Log (notes
+   and batch events, newest first). Nothing but the batch before Brew day; read-only once packaged (L1).
+   ⋮ Remove from this batch is `DELETE …/fermentation/lines/:key` (`Checks.remove/3`: skips the batch copy's
+   lines, a `ferm_removed` event and sentence, and checks the step off when nothing is left, L7). A split part is
+   planned until its parent's Split (D48 Z1); its screen and checks go by its parent's status (`Checks.status/1`).
+   Authz `:fermentation` gains `:remove`; device rows for both routes.
+2. **Screen** `/brewery/batches/:id/fermentation` (`pages/batches/fermentation/`: `FermentationScreen.tsx`,
+   `FermHeader.tsx`, `fermStages.ts`, `fermTargets.ts`, `AdditionGroup.tsx`, `FermLog.tsx`), in the people and
+   brewhouse device route trees: the header in three layouts with the two black boxes and the status chip (no
+   "+ Add reading" yet), Targets open on desktop and minimized on the tablet and phone (kept for the session),
+   the stages with D72's open rules (Readings and today open, Now, Up next, kept when today moves), red names,
+   the 12 s live refresh with D72's guard (an open dialog, the group's own ⋮ Change dialog included, holds it).
+3. **Groups and checks:** a block per day and group ("Primary dry hop · 2 hops · 6 lb", the step type's full name),
+   every open line ticked with its lot and amount; untick counts down ("Check 1 · 4 lb" and the hint); ⋮ Change
+   amount or lot… (kept on the screen, sent with the Check), Remove from this batch; checked: ⋮ Correct amount,
+   lot, or time added… (a dated Added at, "YYYY-MM-DD HH:MM") and Un-check; one Added at and one Check; "✓ All 2
+   added 12/25 09:10 · Staff 2 on Brewhouse" for one Check (no shared time or person across two); a process aid is one
+   row with its own Check; the held sentence (lead decisions 1.1 #3) under the group.
+4. **Not on the Gantt:** the tag and "+ Add to the Gantt" (asks first; D48's add step with the Dry hop or
+   Addition type on the line's day; `Links.sync!` links it); checkable either way (L5).
+5. **Ways in:** the Gantt prompt's "Open the Fermentation screen" (panel 3; nothing checked off; not offered on
+   the screen itself), a linked task's ⋮ "Open Fermentation" on a fermenting batch, the batch page's "Open
+   Fermentation" button. The Gantt's un-check wording now says "on the Fermentation screen" (the TODO is gone).
+6. **Staff codes:** writes on the device go through `actingRun` (the boards' 5-minute session) with
+   `ActingBanner` ("Acting as … · Done") under the header; the stage summary says "· Check asks for a staff code".
+7. **Split parts:** a part's header says "Part of #… · its 50% share" with a link; a parent's lists its parts
+   ("each part checks its own additions"); the part's lines are its share (ExUnit; no Playwright split).
+
+**D72 blocks reused, changed in place** (D72 / D66 turn specs green after, 77 / 77): `Stage` (`alert`: the name
+only, red; `-name` test id), `LineRow` (`lead`: a control in the when column), `TimerBox` exported from
+`TurnHeader` (`sub` on desktop), `TargetsTable` (`TargetsFrame` and a generic `TargetsGrid` split out; the turn's
+table unchanged), `CorrectDialog` (`added`: a dated Added at), `openNow` / `keptOnMove` generic over the stage id,
+`FermLinesPrompt` (`canOpenScreen`), `flows.tsx` (navigates on 'screen'). Unchanged and reused: `useLiveRefresh`,
+`useLayout`, `useSessionState`, `touchTheme`, `LotSelect`, `SaveLine`, `inDialog`, `useCheckOff` (a step with no
+lines checks off from its row).
+
+### Tests and records
+
+- ExUnit: `fermentation/d69_screen_test` (7), `authz_parity/fermentation_test` (the screen and remove rows),
+  `device_route_matrix_test` (2 routes); wording in `d69_checks_test` and `fermentation_controller_test`.
+- vitest `fermStages.test` (13). Playwright `production/d69-ferm-screen.spec.ts` (9: 1440 × 900, 800 × 1154 as
+  the brewhouse device, 360 × 780); helper `need.ts` sugar lines take `use: 'fermenter'` and `day`.
+- `tests/impact.ts`: new `fermentation-screen` (the screen's files, `fermentationApi.ts`, `FermLinesPrompt.tsx`,
+  `TaskMenu.tsx`, `screen.ex`, and D72's blocks it imports → `d69-ferm-screen`); `turn-screen-shell` also runs
+  `d69-ferm-screen`. Self-check clean.
+- `tests/COVERAGE.md`: the Stop 2 rows; Stop 1's link and Gantt-prompt GAPs closed. Still a GAP: the board task's
+  ⋮ Open Fermentation (Stop 7's cards).
+
+---
+
 ## Deviations from Spec
 
 - Gap 13's wording: "Draft 1 made · Open", not decision 25's "Draft v1.3 made · Open" (see Carry-ins). For the lead.
@@ -145,10 +213,14 @@ below. Migrations (the lead ran all four on the dev DB, 2026-12-24):
   un-check are one row each. **Kept** (lead decisions 1.1 #1).
 - Stop 1: un-checking an addition step on the Gantt leaves its line checks as they are (the stock stays drawn);
   only un-checking a line re-opens the step. **Kept** (lead decisions 1.1 #2), and the Gantt's un-check and the
-  Undo of a check-off say so: "FDH's 3 checked lines stay checked; un-check them from the batch."
-  (`Checks.stay_checked/1`; `TODO(D69 Stop 2)`: "…on the Fermentation screen"). Checking the step off again with
-  every line checked asks nothing.
+  Undo of a check-off say so: "FDH's 3 checked lines stay checked; un-check them on the Fermentation screen."
+  (`Checks.stay_checked/1`, Stop 2). Checking the step off again with every line checked asks nothing.
 - Stop 1: the brief's `ingredient_movements` is the existing `inventory_movements` table.
+- Stop 2: the read is `GET /api/production/batches/:id/fermentation` (beside Stop 1's routes), not the brief's
+  `/api/batches/:id/fermentation`. For the lead.
+- Stop 2: the Log stage shows notes and batch events only; Gantt step check-offs aren't batch events, so they
+  don't show there. For the lead.
+- Stop 2: the mock's "+ Add addition" isn't in the brief and isn't built. For the lead.
 
 ---
 
@@ -158,7 +230,9 @@ below. Migrations (the lead ran all four on the dev DB, 2026-12-24):
   D69's gate.
 - [ ] `d72_added_at_test` "HH:MM is the turn's day…" fails 00:00–00:10 Denver (clock-dependent, D72's test): pin
   its times off midnight. Found in D69 Stop 1's full run.
-- [ ] Stop 2: Playwright for the links on screen, the Gantt's lines prompt and the move line (COVERAGE GAPs).
+- [x] Stop 2: Playwright for the links on screen and the Gantt's lines prompt (`d69-ferm-screen`). The move
+  snackbar's "FDH's 3 hops move to day 9" stays vitest only.
+- [ ] Stop 7: Playwright for a linked task's ⋮ Open Fermentation (with the board cards).
 
 ---
 
