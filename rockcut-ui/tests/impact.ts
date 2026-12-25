@@ -547,6 +547,23 @@ export const ENTRIES: Entry[] = [
     source: 'D72',
   },
   {
+    id: 'board-warnings',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/fermentation/warnings.ex`,
+        `${API}/production/{flags,schedule}.ex`,
+        `${API}/tasks.ex`,
+        `${UI}/pages/production/Gantt/FlagFixes.tsx`,
+        `${UI}/pages/tasks/{WarningCard,DayColumn,TaskBoard}.tsx`,
+        `${UI}/lib/boardWarnings.ts`,
+      ],
+    },
+    run: { specs: [`${T}/tasks/task-board-d69-warnings.spec.ts`, `${T}/production/d67-fixes.spec.ts`] },
+    why: "D69 Stop 7: the Brewery board's warning cards are D67's Short and Not ready to use flags (Flags.compute over the schedule read's need) and open the Gantt flag's fix dialogs (FlagFixes.tsx)",
+    source: 'D69',
+  },
+  {
     id: 'fermentation-links-and-checks',
     kind: 'coupling',
     when: { paths: [`${API}/fermentation.ex`, `${API}/fermentation/**`, `${CTL}/fermentation_controller.ex`] },
