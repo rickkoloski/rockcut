@@ -106,3 +106,26 @@ test('a new phase takes a palette color, persists, and can be recolored', async 
   await page.getByTestId('phase-dialog').getByRole('button', { name: 'Save' }).click()
   await expect(page.getByTestId('phase-dialog')).toContainText('A phase named Crash already exists.')
 })
+
+// D69 Stop 1 (A): Gravity check takes a reading and FG check Pass / Fail;
+// neither can change. Seeded rows are only opened, never saved.
+test('D69: Gravity check and FG check show Takes a result locked, with the reason', async ({ page }) => {
+  const types = await stepTypes()
+  const gravity = types.find((t) => t.name === 'Gravity check' && !t.retired_at)!
+  const fg = types.find((t) => t.name === 'FG check' && !t.retired_at)!
+  await page.goto('/brewery/production/lists')
+  for (const [type, on, words] of [
+    [gravity, false, 'Takes a reading'],
+    [fg, true, 'Takes a reading and Pass / Fail'],
+  ] as const) {
+    await page.getByTestId(`step_types-edit-${type.id}`).click()
+    const dialog = page.getByTestId('step-type-dialog')
+    const box = dialog.getByTestId('step-type-has-result')
+    await expect(box).toBeDisabled()
+    if (on) await expect(box).toBeChecked()
+    else await expect(box).not.toBeChecked()
+    await expect(dialog.getByTestId('step-type-has-result-locked')).toHaveText(words)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toBeHidden()
+  }
+})

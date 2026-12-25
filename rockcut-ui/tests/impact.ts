@@ -547,6 +547,14 @@ export const ENTRIES: Entry[] = [
     source: 'D72',
   },
   {
+    id: 'fermentation-links-and-checks',
+    kind: 'coupling',
+    when: { paths: [`${API}/fermentation.ex`, `${API}/fermentation/**`, `${CTL}/fermentation_controller.ex`] },
+    run: { projects: ['production', 'brewery-board'], specs: [`${T}/ingredients/d67-planned-need.spec.ts`] },
+    why: "links sync after every schedule write and Undo, the step check-off and move previews carry their lines, a check moves stock and checks the linked step (and its board task) off, and the need reads the links",
+    source: 'D69',
+  },
+  {
     id: 'batch-copy-names',
     kind: 'coupling',
     when: { paths: [`${API}/production/{batch_copy,batch_turn_override,repair_line_names}.ex`, `${API}/planning/need_input.ex`] },
