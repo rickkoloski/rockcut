@@ -555,6 +555,25 @@ export const ENTRIES: Entry[] = [
     source: 'D69',
   },
   {
+    id: 'fermentation-screen',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/fermentation/**`,
+        `${UI}/lib/fermentationApi.ts`,
+        // D72's blocks the screen reuses (also under turn-screen-shell).
+        `${UI}/components/{Stage,LineRow}.tsx`,
+        `${UI}/hooks/{useLayout,useLiveRefresh,useSessionState,useCheckOff}.ts`,
+        `${UI}/pages/production/Gantt/FermLinesPrompt.tsx`,
+        `${UI}/pages/tasks/TaskMenu.tsx`,
+        `${API}/fermentation/screen.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/d69-ferm-screen.spec.ts`] },
+    why: "D69 Stop 2: the Fermentation screen's one read, its stages and groups, the Gantt's Open the Fermentation screen and the board task's Open Fermentation",
+    source: 'D69',
+  },
+  {
     id: 'batch-copy-names',
     kind: 'coupling',
     when: { paths: [`${API}/production/{batch_copy,batch_turn_override,repair_line_names}.ex`, `${API}/planning/need_input.ex`] },
@@ -576,7 +595,7 @@ export const ENTRIES: Entry[] = [
         `${UI}/hooks/useTurnHold.ts`,
         `${UI}/components/Stage.tsx`,
         `${UI}/components/stageChip.ts`,
-        // Stop 2: the line row (only turn/ imports it; D69's fermentation lines will too).
+        // Stop 2: the line row (turn/ and D69's fermentation/ import it).
         `${UI}/components/LineRow.tsx`,
         // Stop 3: the timers, the alarm, the bell and the wake lock (D69's fermentation screen reuses them).
         `${UI}/lib/{timers,alarmBell}.ts`,
@@ -586,10 +605,10 @@ export const ENTRIES: Entry[] = [
     },
     run: {
       specs: [
-        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b}.spec.ts`,
+        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b,d69-ferm-screen}.spec.ts`,
       ],
     },
-    why: 'the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it',
+    why: "the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it. D69 Stop 2: the Fermentation screen reuses Stage, LineRow, the targets frame, the black boxes, CorrectDialog and the live refresh",
     source: 'D72',
   },
   {
