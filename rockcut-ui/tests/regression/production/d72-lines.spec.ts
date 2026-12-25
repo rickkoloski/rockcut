@@ -18,7 +18,9 @@ import { lineAction, stage } from './turn'
 //   * before Start: a change saves and Check is disabled with its reason;
 //   * Check with an Added at a few minutes back: "Added 09:50 · 58 min to
 //     flame out · … IBU (plan …)"; Correct Added at, then the Turn log's
-//     sentence.
+//     sentence;
+//   * D69 Stop 0 (option B): a boil hop checked before the boil starts shows
+//     "Boil · 60 min · … IBU (plan …)"; once the boil has a time, the full form.
 // Worker-safe (D71): the test's own [TEST-TEMP] products, lots, brands,
 // recipes, batches and staff (codes); clean-up by exact id (checks
 // un-checked, readings cleared, starts undone by a Brewery manager, then the
@@ -372,6 +374,24 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await lineAction(page, addedRow, 'remove')
     await page.getByTestId(`${addedRow}-remove-confirm`).getByRole('button', { name: 'Remove' }).click()
     await expect(page.getByTestId(addedRow)).toHaveCount(0)
+  })
+
+  test('option B: a boil hop checked before the boil starts shows its plan; then the full form', async ({ page }) => {
+    const s = await setup('D72 Lines plan')
+    await start(s.batchId)
+    await page.goto(turnUrl(s.batchId))
+    await openStage(page, 'boil')
+    const row = await rowOf(s.batchId, 'boil')
+    await expect(page.getByTestId(`${row}-detail`)).toHaveText('Boil · 60 min · planned 2 lb')
+    await page.getByTestId(`${row}-check`).click()
+    await expect(page.getByTestId(`${row}-checked`)).toBeVisible()
+    // No boil time yet: the scheduled minutes, the IBU and the plan.
+    await expect(page.getByTestId(`${row}-detail`)).toHaveText(/^Boil · 60 min · \d+(\.\d)? IBU \(plan \d+(\.\d)?\)$/)
+    // The boil a minute ago: Added, the minutes to flame out, the IBU and the plan.
+    await ok(await (await apiAs('brewer1')).post(`${base(s.batchId)}/readings`, { data: { key: 'boil', at: denver(Date.now() - 60_000) } }))
+    await page.reload()
+    await openStage(page, 'boil')
+    await expect(page.getByTestId(`${row}-detail`)).toHaveText(/^Added \d\d:\d\d · \d+(\.\d)? min to flame out · \d+(\.\d)? IBU \(plan \d+(\.\d)?\)$/)
   })
 
   test('Check with Added at a few minutes back: the minutes to flame out and the IBU; Correct Added at; the Turn log sentence', async ({ page }) => {
