@@ -74,7 +74,14 @@ const screenOf = async (id: number): Promise<Screen> => {
   return (await res.json()).data as Screen
 }
 const stage = (page: Page) => page.getByTestId('ferm-stage-yeast')
-const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`), fullPage: true })
+/** The Yeast stage alone (a full-page shot draws the sticky header over it). */
+async function shot(page: Page, name: string) {
+  // The same width, tall enough that the sticky header never covers the stage.
+  const { width } = page.viewportSize()!
+  await page.setViewportSize({ width, height: 2600 })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await stage(page).screenshot({ path: test.info().outputPath(`${name}.png`) })
+}
 
 async function openYeast(page: Page) {
   await expect(stage(page)).toBeVisible()
@@ -242,7 +249,8 @@ test.describe('tablet (800 × 1154, the brewhouse device)', () => {
     await expect(page.getByTestId('acting-banner')).toContainText(firstName(staff))
     const p = (await screenOf(b.id)).yeast.added[0]
     expect([p.by?.name, p.device != null]).toEqual([staff.person.name, true])
-    await expect(page.getByTestId(`ferm-yeast-added-${p.id}`)).toContainText(`${staff.person.name} on ${p.device}`)
+    await expect(page.getByTestId(`ferm-yeast-added-${p.id}-detail`)).toContainText(`on ${p.device}`)
+    await expect(page.getByTestId(`ferm-yeast-added-${p.id}-checked`)).toContainText(staff.person.name)
     await expect.poll(() => onHand(yb.id)).toBe(20)
 
     // + Plug dump in the 5-minute window: no code asked again.

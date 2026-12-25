@@ -42,7 +42,14 @@ function Row({ row, layout, testId, idle, menu }: { row: YeastRow; layout: Layou
       detail={row.det || null}
       lot={row.lot === '—' ? null : { text: row.lot }}
       amount={row.amt}
-      done={row.done && row.ok ? `✓ ${row.ok}` : null}
+      done={
+        row.done && row.ok ? (
+          // Capped so a long name wraps instead of squeezing the name column (LineRow's status column is auto).
+          <Box component="span" sx={{ display: 'inline-block', maxWidth: layout === 'phone' ? 'none' : 260 }}>
+            ✓ {row.ok}
+          </Box>
+        ) : null
+      }
       idle={row.done ? null : idle}
       menu={menu ?? null}
     />

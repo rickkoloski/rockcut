@@ -60,7 +60,7 @@ describe('pitch rows', () => {
 
   it('an Add to pitch: its day, "Added after brew day" with the note, the device', () => {
     const p = pitch({ id: 2, turn: null, lb: '12', brink: 'YB4', pitched_on: '2026-12-16', time: '16:40', by: { id: 3, name: 'Ben' }, device: 'Brewhouse', note: 'slow start' })
-    expect(pitchRow(p, '2026-12-15', true)).toMatchObject({ when: 'Day 1', name: 'Add to pitch · US-05', det: 'Added after brew day · "slow start"', lot: 'YB4', amt: '12 lb', ok: 'Pitched 12/16 16:40 · Ben on Brewhouse' })
+    expect(pitchRow(p, '2026-12-15', true)).toMatchObject({ when: 'Day 1', name: 'Add to pitch · US-05', det: 'Added after brew day · on Brewhouse · "slow start"', lot: 'YB4', amt: '12 lb', ok: 'Pitched 12/16 16:40 · Ben' })
   })
 
   it('a lot counts in its unit; No record says so; a backdated one has no clock', () => {
@@ -91,7 +91,7 @@ describe('plug dumps and harvests', () => {
   it('a harvest done: the result row (the mock: YB3 · 38 lb · US-05 gen 4 · ✓ Harvested 12/25 09:20 · Ana)', () => {
     const s = step({ name: 'Yeast harvest', behavior: 'yeast_harvest', outcome: 'harvested', done_on: '2026-12-25', done_time: '09:20', day: 10, harvest: { brink: 'YB3', lb: '38', strains: ['US-05'], generation: 4, occurred_on: '2026-12-25' } })
     expect(harvestText(s.harvest!)).toBe('YB3 · 38 lb · US-05 gen 4')
-    expect(stepRow(s, dateText)).toMatchObject({ lot: 'YB3', amt: '38 lb', ok: 'Harvested 12/25 09:20 · Ana' })
+    expect(stepRow(s, dateText)).toMatchObject({ det: 'Gantt step · US-05 gen 4', lot: 'YB3', amt: '38 lb', ok: 'Harvested 12/25 09:20 · Ana' })
     expect(stepDoneText({ ...s, outcome: 'dumped', harvest: null })).toBe('Yeast dumped 12/25 09:20 · Ana')
   })
 })

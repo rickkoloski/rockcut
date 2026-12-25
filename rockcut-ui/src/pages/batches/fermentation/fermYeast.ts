@@ -34,8 +34,6 @@ export function pitchAmount(p: Pick<FermYeastPitch, 'source' | 'lb' | 'quantity'
 /** Where it came from: the brink, the lot, or "Yeast source needed". */
 export const pitchFrom = (p: Pick<FermYeastPitch, 'brink' | 'lot_number' | 'source_needed'>) => p.brink ?? p.lot_number ?? (p.source_needed ? 'Yeast source needed' : null)
 
-const who = (name: string | null | undefined, device: string | null | undefined) => [name, device ? `on ${device}` : null].filter(Boolean).join(' ')
-
 export interface YeastRow {
   key: string
   /** "Brew", "Day 1", "Day 10". */
@@ -54,7 +52,9 @@ export interface YeastRow {
 export function pitchRow(p: FermYeastPitch, brewedOn: string | null, added: boolean): YeastRow {
   const day = dayOf(p.pitched_on, brewedOn)
   const strain = p.strain ?? p.product ?? 'yeast'
-  const det = added ? ['Added after brew day', p.note ? `"${p.note}"` : null].filter(Boolean).join(' · ') : [p.turn != null ? `Turn ${p.turn}` : null, p.note].filter(Boolean).join(' · ')
+  // The device goes with the detail, so the done line stays short (the mock's "✓ Pitched 12/16 16:40 · Ben").
+  const on = p.device ? `on ${p.device}` : null
+  const det = added ? ['Added after brew day', on, p.note ? `"${p.note}"` : null].filter(Boolean).join(' · ') : [p.turn != null ? `Turn ${p.turn}` : null, on, p.note].filter(Boolean).join(' · ')
   return {
     key: `${added ? 'a' : 'p'}${p.id}`,
     when: added ? `Day ${day ?? '—'}` : 'Brew',
@@ -63,20 +63,22 @@ export function pitchRow(p: FermYeastPitch, brewedOn: string | null, added: bool
     lot: pitchFrom(p) ?? '—',
     amt: pitchAmount(p),
     done: true,
-    ok: `Pitched ${[md(p.pitched_on), p.time].filter(Boolean).join(' ')}${who(p.by?.name, p.device) ? ` · ${who(p.by?.name, p.device)}` : ''}`,
+    ok: `Pitched ${[md(p.pitched_on), p.time].filter(Boolean).join(' ')}${p.by?.name ? ` · ${p.by.name}` : ''}`,
   }
 }
 
+/** "US-05 gen 4" (co-ferments "US-05 + S-04 gen 2"). */
+const strainGen = (h: NonNullable<FermYeastStep['harvest']>) => [h.strains.filter(Boolean).join(' + ') || null, h.generation != null ? `gen ${h.generation}` : null].filter(Boolean).join(' ') || null
+
 /** A harvest's result: "YB3 · 38 lb · US-05 gen 4". */
 export function harvestText(h: NonNullable<FermYeastStep['harvest']>): string {
-  const strains = h.strains.filter(Boolean).join(' + ')
-  return [h.brink, h.lb != null ? `${num(h.lb)} lb` : null, [strains || null, h.generation != null ? `gen ${h.generation}` : null].filter(Boolean).join(' ') || null].filter(Boolean).join(' · ')
+  return [h.brink, h.lb != null ? `${num(h.lb)} lb` : null, strainGen(h)].filter(Boolean).join(' · ')
 }
 
 /** A done step's line: "Dumped 12/18 08:40 · Ana", "Harvested 12/25 09:20 · Ana", "Yeast dumped 12/25 · Ana". */
 export function stepDoneText(s: FermYeastStep): string {
   const verb = s.behavior === 'plug_dump' ? 'Dumped' : s.outcome === 'dumped' ? 'Yeast dumped' : 'Harvested'
-  const by = who(s.done_by?.name, s.done_device)
+  const by = s.done_by?.name
   return `${verb} ${[md(s.done_on), s.done_time].filter(Boolean).join(' ')}${by ? ` · ${by}` : ''}`
 }
 
@@ -89,7 +91,7 @@ export function stepRow(s: FermYeastStep, dateText: (iso: string) => string): Ye
     key: `s${s.id}`,
     when: `Day ${s.day ?? '—'}`,
     name: s.name,
-    det: done ? ['Gantt step', s.note].filter(Boolean).join(' · ') : ['Gantt step', due, s.detail, harvest ? 'brink chosen at harvest' : null].filter(Boolean).join(' · '),
+    det: done ? ['Gantt step', s.harvest ? strainGen(s.harvest) : null, s.done_device ? `on ${s.done_device}` : null, s.note].filter(Boolean).join(' · ') : ['Gantt step', due, s.detail, harvest ? 'brink chosen at harvest' : null].filter(Boolean).join(' · '),
     lot: harvest ? (s.harvest ? (s.harvest.brink ?? '—') : s.outcome === 'dumped' ? '—' : 'Brink chosen at harvest') : '—',
     amt: harvest && s.harvest?.lb != null ? `${num(s.harvest.lb)} lb` : '—',
     done,
