@@ -36,6 +36,7 @@ non-deterministic test.
 | 2026-12-25 00:10 | ExUnit | `7f612bf4` | — | `authz_boundary_test` + `d72_added_at_test` | 22 | 0 | 0 | 0 | 0.1 | 1 | — | The two above, green (00:08 still failed the clock test, as expected inside the window). Full count with both: 3,954 / 3,954. |
 | 2026-12-25 00:13 | ExUnit | work tree = `b9f9a0a9` + lead decisions 1.1 | — | the touched suites (production, planning, fermentation, authz_parity, authz_boundary, web controllers, device matrix) | 2,626 | 0 | 0 | 0 | 1.9 | 0 | — | Lead decisions 1.1 (`prompts/d69_lead_decisions_1_1.md`). |
 | 2026-12-25 00:16 | ExUnit | the same | — | `mix test` (all) | 3,958 | 0 | 0 | 0 (1 excluded) | 4.6 | 0 | — | 3,954 + 4 (decisions 2 and 3). `mix compile --warnings-as-errors` clean; vitest 874 / 874; `pnpm typecheck` clean; lint 0 errors (692 warnings). |
+| 2026-12-25 00:22 | local (lead) | `e25f04c9` (Stop 1 + lead decisions 1_1), reseeded | 4 | **full** Playwright (`pnpm e2e`) | 1,353 | 0 | 0 | 0 (3 skipped) | 54.2 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-002233/`. Stop 1's local check is green. |
 
 ---
 
