@@ -45,7 +45,7 @@ defmodule RockcutApiWeb.FermentationController do
   def screen(conn, %{"id" => id}) do
     with :ok <- allow(conn, :read),
          {:ok, batch} <- fetch(id) do
-      json(conn, %{data: Screen.build(batch)})
+      json(conn, %{data: batch |> Screen.build() |> Map.delete(:ledger)})
     end
     |> ProductionErrors.handle(conn)
   end
@@ -266,7 +266,7 @@ defmodule RockcutApiWeb.FermentationController do
     %{
       batch_id: batch.id,
       readings: readings,
-      fg: Screen.fg_json(batch),
+      fg: Screen.fg_json(batch, readings, ledger),
       eog: Og.eog_at(ledger, DateTime.utc_now()),
       brewed_on: brew_on,
       packaged: batch.status in ["completed", "dumped"]

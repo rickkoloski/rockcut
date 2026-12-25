@@ -55,8 +55,12 @@ defmodule RockcutApi.Fermentation.Screen do
   @packaged ~w(completed dumped)
   @yeast_stage ~w(plug_dump yeast_harvest)
 
-  @doc "The screen's payload for `batch` on `today` (Colorado)."
-  def build(%Batch{} = batch, today \\ Tasks.today()) do
+  @doc """
+  The screen's payload for `batch` on `today` (Colorado). `opts`: `page`
+  (the root's `BatchPage`, when the caller has it: the batch page, Stop 6)
+  and `lots: false` (no lot picker lists).
+  """
+  def build(%Batch{} = batch, today \\ Tasks.today(), opts \\ []) do
     batch = Repo.preload(batch, [:brand, :split_parent], force: true)
     root = Lines.root(batch)
     pnums = Batches.p_numbers()
@@ -77,20 +81,20 @@ defmodule RockcutApi.Fermentation.Screen do
     }
 
     if available and brew_on do
-      Map.merge(base, details(batch, root, today, brew_on, steps, own, links))
+      Map.merge(base, details(batch, root, today, brew_on, steps, own, links, opts))
     else
       base
     end
   end
 
-  defp details(batch, root, today, brew_on, steps, own, links) do
+  defp details(batch, root, today, brew_on, steps, own, links, opts) do
     phase_id = TankStatus.phase_on(steps, links, today)
     phases = Map.new(Repo.all(RockcutApi.Production.Phase), &{&1.id, &1.name})
     lines = Checks.lines(batch)
     lines = if Checks.status(batch) in @fermenting, do: Enum.map(lines, &planned/1), else: lines
     ferm_links = Map.get(Links.by_batch([batch.id]), batch.id, %{})
     stage_steps = Enum.filter(own, &stage_step?(&1, brew_on))
-    page = BatchPage.build(root)
+    page = Keyword.get(opts, :page) || BatchPage.build(root)
     ledger = Og.ledger(batch, page)
     readings = readings_json(batch, ledger, brew_on)
     targets = batch |> targets(root, page, ledger) |> with_fg(batch, readings)
@@ -110,36 +114,70 @@ defmodule RockcutApi.Fermentation.Screen do
             }))
         ),
       lines: Enum.map(lines, &line_json(&1, ferm_links, brew_on, today)),
-      lots: lots_json(lines),
+      lots: if(Keyword.get(opts, :lots, true), do: lots_json(lines), else: %{}),
       targets: targets,
       # D69 Stop 3 (§6): readings with ABV and attenuation, the FG, the expected FG.
       readings: readings,
       eog: Og.eog_at(ledger, DateTime.utc_now()),
       # D69 Stop 5 (§7): the OG / eOG ledger (the Targets OG note; the batch page's in Stop 6).
       og_ledger: Og.json(ledger),
-      fg: fg_json(batch),
+      fg: fg_json(batch, readings, ledger),
       expected_fg: targets.recipe && targets.recipe.fg,
       knockouts: knockouts(page, ledger),
       pitches: Enum.map(TurnPitches.for_batch(root.id), &pitch_json/1),
       # D69 Stop 4 (§8): the Yeast stage.
       yeast: Yeast.section(batch, root, own, brew_on, today),
-      log: log(batch, own, brew_on)
+      log: log(batch, own, brew_on, ledger),
+      ledger: ledger
     }
   end
 
-  ## The Log (spec §4.3; lead decisions 2_1 #2)
+  ## The Log (spec §4.3; lead decisions 2_1 #2; Stop 6, L19)
 
   @doc """
   The Log stage, newest first: the batch's notes and fermentation events
   (`BatchLog.timeline/1`), merged with its Gantt steps checked off in the
   fermentation period (read from the steps: who, device, when; Brew day and
   the steps before it left out), as `step_checked` entries in
-  `TurnSentences`' words. A Gravity check or FG check whose reading or
-  result is a batch event already isn't said twice.
-  """
-  def log(%Batch{} = batch, own, brew_on) do
-    timeline = batch.id |> BatchLog.timeline() |> Enum.filter(&(&1.source in ["note", "batch"]))
+  `TurnSentences`' words, and (Stop 6) the eOG's changes from the ledger
+  (`eog_changed`, `turn_joined`). A Gravity check or FG check whose reading
+  or result is a batch event already isn't said twice.
 
+  The batch page's Log is `entries/4` with the turns' events too, oldest
+  first: the same sentences (L19).
+  """
+  def log(%Batch{} = batch, own, brew_on, ledger \\ nil) do
+    batch
+    |> entries(own, brew_on, ledger, BatchLog.timeline(batch.id))
+    |> Enum.filter(&(&1.source != "turn"))
+    |> Enum.sort_by(&{DateTime.to_unix(&1.at), Map.get(&1, :order, 0), &1.id}, :desc)
+    |> Enum.map(&Map.delete(&1, :order))
+  end
+
+  @doc """
+  The batch page's Log (L19), oldest first: `BatchLog.timeline/1` (notes,
+  the turns' events, the batch's events) with the Fermentation screen's
+  step check-offs and eOG changes, every one in `TurnSentences`' words.
+  """
+  def batch_log(%Batch{} = batch) do
+    own =
+      Repo.all(
+        from(s in Step,
+          where: s.batch_id == ^batch.id,
+          preload: [:step_type, :phase, :done_by, :done_on_device]
+        )
+      )
+
+    brew_on = Links.first_brew_on(batch)
+    ledger = if brew_on, do: Og.ledger(batch)
+
+    batch
+    |> entries(own, brew_on, ledger, BatchLog.timeline(batch.id))
+    |> Enum.sort_by(&{DateTime.to_unix(&1.at), Map.get(&1, :order, 0), &1.id})
+    |> Enum.map(&Map.delete(&1, :order))
+  end
+
+  defp entries(%Batch{} = batch, own, brew_on, ledger, timeline) do
     said =
       for e <- timeline,
           e.kind in ["ferm_reading_added", "fg_check"],
@@ -155,13 +193,90 @@ defmodule RockcutApi.Fermentation.Screen do
           not Step.marker?(s),
           Steps.behavior(s) != "brew",
           not s.pre_brew,
-          brew_on == nil or Date.compare(s.done_on, brew_on) != :lt,
+          brew_on != nil,
+          Date.compare(s.done_on, brew_on) != :lt,
           not MapSet.member?(said, s.id),
           do: step_entry(s, harvests)
 
-    (timeline ++ steps)
-    |> Enum.sort_by(&{DateTime.to_unix(&1.at), Map.get(&1, :order, 0), &1.id}, :desc)
-    |> Enum.map(&Map.delete(&1, :order))
+    timeline ++ steps ++ eog_entries(ledger, tank_label(batch, own))
+  end
+
+  defp tank_label(batch, own) do
+    case tank(batch.id, own) do
+      nil -> nil
+      t -> t.abbreviation || t.name
+    end
+  end
+
+  # The ledger's changes after the first knockout: each checked fermentable
+  # that moved the eOG ("eOG 15.2 → 15.6 °P"), each turn into a tank
+  # already holding beer. Not stored: they follow the ledger (an un-checked
+  # addition takes its line away; its own un-check event stays).
+  defp eog_entries(nil, _tank), do: []
+
+  defp eog_entries(ledger, tank) do
+    ledger.timeline
+    |> Enum.reduce({nil, [], []}, fn e, {prev, turns, acc} ->
+      # authz-boundary: data invariant
+      turns = if e.cause.kind == "turn", do: turns ++ [e.cause.turn], else: turns
+
+      entry =
+        cond do
+          prev == nil or e.at == nil ->
+            nil
+
+          # authz-boundary: data invariant
+          e.cause.kind == "addition" and is_number(prev.eog) and is_number(e.eog) and
+              Float.round(prev.eog, 1) != Float.round(e.eog, 1) ->
+            ledger_entry("eog_changed", e, e.cause.check_id, %{
+              old: prev.eog,
+              new: e.eog,
+              name: e.cause.name,
+              day: e.cause.day
+            })
+
+          # authz-boundary: data invariant
+          e.cause.kind == "turn" ->
+            ledger_entry("turn_joined", e, e.cause.turn, %{
+              turn: e.cause.turn,
+              tank: tank,
+              turns: Enum.sort(turns),
+              old_og: prev.og,
+              new_og: e.og,
+              old_eog: prev.eog,
+              new_eog: e.eog,
+              old_volume: prev.volume,
+              new_volume: e.volume
+            })
+
+          true ->
+            nil
+        end
+
+      {e, turns, if(entry, do: [entry | acc], else: acc)}
+    end)
+    |> elem(2)
+    |> Enum.reverse()
+  end
+
+  defp ledger_entry(kind, e, id, payload) do
+    %{
+      source: "ledger",
+      id: id,
+      order: 4,
+      at: e.at,
+      turn: nil,
+      kind: kind,
+      payload: payload,
+      text: RockcutApi.Production.TurnSentences.text(kind, payload),
+      text_sg: RockcutApi.Production.TurnSentences.text(kind, payload, :sg),
+      gravity: nil,
+      temperature: nil,
+      ph: nil,
+      by: nil,
+      device: nil
+    }
+    |> BatchLog.with_clock()
   end
 
   # D69 Stop 4 (§8): a Yeast harvest step's D64 entry, for its Log sentence.
@@ -318,6 +433,12 @@ defmodule RockcutApi.Fermentation.Screen do
   end
 
   ## Steps
+
+  @doc "The Gantt's phase on `today` for `batch` (`TankStatus.phase_on/3`; a part's with its parent's steps), or nil."
+  def phase_id(%Batch{} = batch, today) do
+    steps = steps(batch)
+    TankStatus.phase_on(steps, step_links(steps), today)
+  end
 
   # The batch's steps (a part's with its parent's, for the phase before the split).
   defp steps(%Batch{} = batch) do
@@ -498,10 +619,18 @@ defmodule RockcutApi.Fermentation.Screen do
     end
   end
 
-  @doc "The batch's FG (nil: not set) with who, when and its history (newest first)."
-  def fg_json(%Batch{fg_plato: nil}), do: nil
+  @doc """
+  The batch's FG (nil: not set) with who, when and its history (newest
+  first). With the batch's readings and ledger, `abv_now` (lead decisions
+  5_2 #2): the ABV its reading shows now (a typed FG: on the latest eOG)
+  when that differs from the stored one, else nil; the stored ABV changes
+  only when FG is set again.
+  """
+  def fg_json(batch, readings \\ nil, ledger \\ nil)
 
-  def fg_json(%Batch{} = batch) do
+  def fg_json(%Batch{fg_plato: nil}, _readings, _ledger), do: nil
+
+  def fg_json(%Batch{} = batch, readings, ledger) do
     batch = Repo.preload(batch, [:fg_set_by, :fg_device], force: true)
 
     local =
@@ -520,6 +649,7 @@ defmodule RockcutApi.Fermentation.Screen do
       time: local && Calendar.strftime(local, "%H:%M"),
       by: batch.fg_set_by && %{id: batch.fg_set_by.id, name: batch.fg_set_by.name},
       device: batch.fg_device && batch.fg_device.name,
+      abv_now: abv_now(batch, readings, ledger),
       history:
         batch.id
         |> BatchLog.timeline()
@@ -527,6 +657,19 @@ defmodule RockcutApi.Fermentation.Screen do
         |> Enum.reverse()
     }
   end
+
+  defp abv_now(%Batch{} = batch, readings, ledger) when is_list(readings) and is_map(ledger) do
+    now =
+      case batch.fg_reading_id && Enum.find(readings, &(&1.id == batch.fg_reading_id)) do
+        %{abv: abv} -> abv
+        _ -> Og.abv(ledger.eog, Decimal.to_float(batch.fg_plato))
+      end
+
+    stored = batch.fg_abv && Decimal.to_float(batch.fg_abv)
+    if is_number(now) and now != stored, do: now
+  end
+
+  defp abv_now(_batch, _readings, _ledger), do: nil
 
   @doc "A fermentation check as the screen shows it (the turn screen's check shape)."
   def check_json(c) do
@@ -636,6 +779,8 @@ defmodule RockcutApi.Fermentation.Screen do
         og: ledger.og,
         og_measured: ledger.og != nil and ledger.measured,
         og_turns: ledger.turns,
+        # Lead decisions 5_2 #1: why an OG is "—" (the batch page says the same).
+        og_reason: Og.og_reason(ledger),
         eog: ledger.eog,
         eog_additions: ledger.additions,
         fg: nil,

@@ -74,12 +74,9 @@ defmodule RockcutApiWeb.D66Stop0Test do
       {201, %{"data" => b}} =
         req(c.brewer, :post, "/api/batches", %{"brand_id" => brand.id, "status" => "planned"})
 
+      # D69 Stop 6: the seven typed fields (actual OG … Ferm Temp) are refused
+      # outright now (d69_batch_page_test); rating keeps its range.
       for {field, value, message} <- [
-            {"actual_og", "abc", "must be a specific gravity between 0.950 and 1.200"},
-            {"actual_og", 1.5, "must be a specific gravity between 0.950 and 1.200"},
-            {"actual_abv", "x", "must be between 0 and 100"},
-            {"actual_volume", "x", "must be between 0 and 10,000"},
-            {"ferm_temp", "warm", "must be between 25 and 110"},
             {"rating", 2.5, "must be a whole number from 1 to 5"},
             {"rating", 0, "must be a whole number from 1 to 5"}
           ] do

@@ -42,7 +42,8 @@ defmodule RockcutApi.Production.TurnSentences do
 
   # D69 Stop 3 (decision 17): the batch events that carry a gravity, said in
   # either unit; the screen shows the viewer's.
-  @gravity_kinds ~w(ferm_reading_added ferm_reading_changed ferm_reading_removed fg_set fg_changed fg_check)
+  @gravity_kinds ~w(ferm_reading_added ferm_reading_changed ferm_reading_removed fg_set fg_changed fg_check
+                    eog_changed turn_joined)
 
   @doc "Whether a batch event's sentence carries a gravity (it has an SG form too)."
   def gravity_kind?(kind), do: kind in @gravity_kinds
@@ -327,6 +328,53 @@ defmodule RockcutApi.Production.TurnSentences do
 
     "#{p["step"] || "FG check"} · #{result} · #{reading}"
   end
+
+  # D69 Stop 6 (§4.3): the eOG's changes, from the OG ledger (not stored:
+  # an un-checked addition takes its line away). "eOG 15.2 → 15.6 °P ·
+  # Dextrose day 6"; a turn into a tank already fermenting: "Turn 3 into
+  # FV4 · OG 15.2 → 15.0 °P (turns 1–3) · 29.6 → 44.6 bbl".
+  defp ferm_sentence("eog_changed", p, unit) do
+    what = Enum.reject([p["name"], p["day"] && "day #{p["day"]}"], &is_nil/1) |> Enum.join(" ")
+    "eOG #{pair(p["old"], p["new"], unit)}" <> if(what == "", do: "", else: " · #{what}")
+  end
+
+  defp ferm_sentence("turn_joined", p, unit) do
+    into = if p["tank"], do: " into #{p["tank"]}", else: ""
+    turns = p["turns"] |> List.wrap()
+
+    turns_text =
+      case turns do
+        [] -> ""
+        [one] -> " (turn #{one})"
+        list -> " (turns #{List.first(list)}–#{List.last(list)})"
+      end
+
+    og =
+      if p["old_og"] && p["new_og"],
+        do: " · OG #{pair(p["old_og"], p["new_og"], unit)}#{turns_text}",
+        else: " · OG unknown#{turns_text}"
+
+    eog =
+      if p["old_eog"] && p["new_eog"] && p["old_eog"] != p["old_og"],
+        do: " · eOG #{pair(p["old_eog"], p["new_eog"], unit)}",
+        else: ""
+
+    volume =
+      if p["old_volume"] && p["new_volume"],
+        do: " · #{bbl(p["old_volume"])} → #{bbl(p["new_volume"])} bbl",
+        else: ""
+
+    "Turn #{p["turn"]}#{into}#{og}#{eog}#{volume}"
+  end
+
+  defp pair(old, new, :sg),
+    do: "#{sg3(old)} → #{sg3(new)} SG"
+
+  defp pair(old, new, _plato), do: "#{p1(old)} → #{p1(new)} °P"
+
+  defp p1(v), do: :erlang.float_to_binary(parse(v) / 1, decimals: 1)
+  defp sg3(v), do: :erlang.float_to_binary(Calc.sg(parse(v) / 1), decimals: 3)
+  defp bbl(v), do: :erlang.float_to_binary(parse(v) / 1, decimals: 1)
 
   defp reading_text(p, unit) do
     [grav(p, unit), temp(p["temp_f"]), p["ph"] && "pH #{p["ph"]}"]

@@ -20,11 +20,8 @@ defmodule RockcutApi.Brewing.RangesTest do
     {Brand, :target_abv, "0", "100", "-0.1", "100.1", "must be between 0 and 100"},
     {Brand, :target_ibu, "0", "300", "-1", "301", "must be between 0 and 300"},
     {Brand, :target_srm, "0", "200", "-1", "201", "must be between 0 and 200"},
-    {Batch, :actual_og, "0.950", "1.200", "0.949", "1.201", @sg},
-    {Batch, :actual_fg, "0.950", "1.200", "0.949", "1.201", @sg},
-    {Batch, :actual_abv, "0", "100", "-5", "1000", "must be between 0 and 100"},
-    {Batch, :actual_volume, "0", "10000", "-1", "10000.1", "must be between 0 and 10,000"},
-    {Batch, :ferm_temp, "25", "110", "24.9", "110.1", "must be between 25 and 110"},
+    # D69 Stop 6: Batch's seven typed fields are refused outright (d69_batch_page_test).
+    {Batch, :rating, "1", "5", "0", "6", "must be a whole number from 1 to 5"},
     {BatchLogEntry, :gravity, "0.950", "1.200", "0.5", "12.5", @sg},
     {BatchLogEntry, :temperature, "20", "220", "19", "221", "must be between 20 and 220"},
     {BatchLogEntry, :ph, "0", "14", "-0.1", "14.1", "must be between 0 and 14"},
@@ -91,7 +88,7 @@ defmodule RockcutApi.Brewing.RangesTest do
 
   test "an empty field is still allowed" do
     assert error(Brand, :target_abv, nil) == nil
-    assert error(Batch, :actual_og, nil) == nil
+    assert error(Batch, :rating, nil) == nil
   end
 
   test "a JSON number cast through a float: 40 digits and 1e308 are refused, -1e-9999 is 0" do

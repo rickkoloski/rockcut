@@ -37,8 +37,9 @@ defmodule RockcutApiWeb.BrewingRangesControllerTest do
     [
       {"/api/brands", Brewing.Brand, ~s("name": "[TEST] Ranges Brand"), "target_abv", "5.25",
        "must be between 0 and 100"},
-      {"/api/batches", Brewing.Batch, ~s("brand_id": #{c.brand.id}), "actual_og", "1.061",
-       "must be a specific gravity between 0.950 and 1.200"},
+      # D69 Stop 6: the seven typed fields are refused outright; rating keeps its range.
+      {"/api/batches", Brewing.Batch, ~s("brand_id": #{c.brand.id}), "rating", "4",
+       "must be a whole number from 1 to 5"},
       # D66 Stop 5: brew turns' old numbers and the old log routes are gone
       # (readings and Add note have their own checks, d66_*_test).
       {"/api/ingredient_lots", Brewing.IngredientLot,

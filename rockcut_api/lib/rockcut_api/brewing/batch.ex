@@ -2,7 +2,6 @@ defmodule RockcutApi.Brewing.Batch do
   use Ecto.Schema
   import Ecto.Changeset
   require Ecto.Query
-  import RockcutApi.Brewing.Ranges
 
   schema "batches" do
     field :batch_number, :string
@@ -85,14 +84,31 @@ defmodule RockcutApi.Brewing.Batch do
 
   # D66 Stop 0 (4989): a value that isn't a number (a cast error) says the
   # field's range, as an out-of-range one does, never "is invalid".
-  @ranges %{
-    actual_og: "must be a specific gravity between 0.950 and 1.200",
-    actual_fg: "must be a specific gravity between 0.950 and 1.200",
-    actual_abv: "must be between 0 and 100",
-    actual_volume: "must be between 0 and 10,000",
-    ferm_temp: "must be between 25 and 110",
-    rating: @rating
+  @ranges %{rating: @rating}
+
+  # D69 Stop 6 (§9, decision 34, L16): Edit Batch's seven typed fields come
+  # from the turns, Set FG and the Gantt now. They're never cast; a request
+  # that would change one is refused with a sentence (422). An old cached UI
+  # may still echo them on save until it reloads (D45): the stored value
+  # sent back, or null over null, passes.
+  @from_turns "comes from the turns' knockout readings now (the Fermentation screen's OG ledger), so it can't be typed here."
+  @from_fg "comes from Set FG on the Fermentation screen now, so it can't be typed here."
+  @from_gantt "comes from the Gantt now (Brew day, the phases and the Set temp steps), so it can't be typed here."
+  @typed %{
+    actual_og: {"Actual OG", @from_turns},
+    actual_volume: {"Actual Volume", @from_turns},
+    actual_fg: {"Actual FG", @from_fg},
+    actual_abv: {"Actual ABV", @from_fg},
+    ferm_start_date: {"Ferm Start Date", @from_gantt},
+    ferm_end_date: {"Ferm End Date", @from_gantt},
+    ferm_temp: {"Ferm Temp", @from_gantt}
   }
+
+  @doc "D69 Stop 6: the seven fields Edit Batch no longer takes (L16), in the old dialog's order."
+  def typed_fields, do: typed_order()
+
+  defp typed_order,
+    do: ~w(actual_og actual_fg actual_abv actual_volume ferm_start_date ferm_end_date ferm_temp)a
 
   def changeset(batch, attrs) do
     batch
@@ -100,13 +116,6 @@ defmodule RockcutApi.Brewing.Batch do
       :brand_id,
       :batch_number,
       :status,
-      :actual_og,
-      :actual_fg,
-      :actual_abv,
-      :actual_volume,
-      :ferm_start_date,
-      :ferm_end_date,
-      :ferm_temp,
       :package_date,
       :package_type,
       :rating,
@@ -123,10 +132,7 @@ defmodule RockcutApi.Brewing.Batch do
       less_than_or_equal_to: 5,
       message: @rating
     )
-    |> validate_gravity([:actual_og, :actual_fg])
-    |> validate_range(:actual_abv, 0, 100)
-    |> validate_range(:actual_volume, 0, 10_000)
-    |> validate_range(:ferm_temp, 25, 110)
+    |> refuse_typed(attrs)
     |> unique_constraint(:batch_number, name: :batches_lower_batch_number_index)
     |> foreign_key_constraint(:brand_id)
     |> RockcutApi.Changeset.validate_parents([:brand_id])
@@ -173,6 +179,43 @@ defmodule RockcutApi.Brewing.Batch do
       if ok?, do: cs, else: add_error(cs, :planned_yeast_lot_id, @not_yeast)
     else
       _ -> cs
+    end
+  end
+
+  # The sentence is the whole record's (`base`): it names its field.
+  defp refuse_typed(changeset, attrs) when is_map(attrs) do
+    @typed
+    |> Enum.sort_by(fn {f, _} -> Enum.find_index(typed_order(), &(&1 == f)) end)
+    |> Enum.reduce(changeset, fn {field, {label, sentence}}, cs ->
+      case fetch_attr(attrs, field) do
+        :error ->
+          cs
+
+        {:ok, value} ->
+          if same?(field, value, Map.get(cs.data, field)),
+            do: cs,
+            else: add_error(cs, :base, "#{label} #{sentence}")
+      end
+    end)
+  end
+
+  defp refuse_typed(changeset, _attrs), do: changeset
+
+  defp fetch_attr(attrs, field) do
+    case Map.fetch(attrs, field) do
+      {:ok, v} -> {:ok, v}
+      :error -> Map.fetch(attrs, Atom.to_string(field))
+    end
+  end
+
+  # The value sent equals the stored one (blank is null; "1.050" is 1.05).
+  defp same?(field, value, stored) do
+    value = if is_binary(value) and String.trim(value) == "", do: nil, else: value
+    type = __schema__(:type, field)
+
+    case Ecto.Type.cast(type, value) do
+      {:ok, cast} -> Ecto.Type.equal?(type, cast, stored)
+      _ -> false
     end
   end
 
