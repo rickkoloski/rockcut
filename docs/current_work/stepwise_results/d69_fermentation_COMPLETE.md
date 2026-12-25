@@ -65,6 +65,8 @@ non-deterministic test.
 | 2026-12-25 08:4x | local | the final work tree | default | the same | 15 | 0 | 0 | 0 | 0.8 | 0 | — | Run 2. Screenshots checked (tablet table fits; phone labels staggered) and saved to the lead's `d69s3-shots/`. |
 | 2026-12-25 08:4x | local | the same | default | the same | 15 | 0 | 0 | 0 | 0.8 | 0 | — | Run 3: twice green on the final code. |
 | 2026-12-25 08:5x | ExUnit | the same | — | `mix test` (all) | 3,978 | 0 | 0 | 0 (1 excluded) | 4.7 | 0 | — | One full run (no API change in 3_2). vitest 908 / 908 (93 files; 905 + 3 label tests); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged). |
+| 2026-12-25 08:37 | local (lead) | `5efc6d8d` (Stop 3 + lead decisions 3_1, 3_2) | 4 | **full** Playwright (`pnpm e2e`) | 1,367 | 1 | 0 | 0 (3 skipped) | 56.5 | 0 | 1 | Results `rockcut-ui/e2e-results/20261225-083725/`. The 1: `production/steps.spec.ts:98` P34, checking off "Set temp - 58°" (the step that starts the Crash phase) now opens Stop 3's Crash reminder (no FG), so the step dialog stays open. Correct behavior (spec §6.3); the test predates it. **Miss:** the fix loop's runs didn't select `steps.spec.ts` (no coupling from the check-off flow / `steps.ex` Crash rule). |
+| 2026-12-25 09:3x | local (lead) | the same | default | `steps.spec.ts:98` alone | 1 | 1 | 0 | 0 | 0.3 | 1 | — | Fails the same way every time: D69's reminder, not a flake. To the builder (lead decisions 3_3). |
 
 ---
 
