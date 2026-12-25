@@ -48,6 +48,7 @@ import {
   type StepType,
   type Template,
   type TemplateStep,
+  plainLike,
 } from '../../lib/production'
 import { retestDays } from '../../lib/testResults'
 
@@ -206,7 +207,7 @@ export function DialogShell({
 
 /** D56 decision 7: the API's refusal of an entry before brew day (null when it may go there). */
 const notBeforeBrew = (behavior: string | null, name: string) =>
-  behavior === 'plain' ? null : `A ${behavior == null ? 'phase marker' : name} can't be before brew day.`
+  plainLike(behavior) ? null : `A ${behavior == null ? 'phase marker' : name} can't be before brew day.`
 
 const grid2 = { display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 } as const
 

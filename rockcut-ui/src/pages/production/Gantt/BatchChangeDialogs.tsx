@@ -13,6 +13,7 @@ import {
   type SchedStep,
   type StepType,
   type Tank,
+  plainLike,
 } from '../../../lib/production'
 import { AnswerPicker, DialogShell } from '../EntryDialogs'
 import TankSelect from './TankSelect'
@@ -195,7 +196,7 @@ export function AddStepDialog({ batch, types, tanks, brewers, today, onClose }: 
   // D56 §3.1, decision 13: before brew day only a plain or custom step, in the first tank.
   const brewOn = batch.steps.find((s) => s.first_brew)?.due_on ?? null
   const preBrew = !!day && !!brewOn && day < brewOn
-  const notBefore = preBrew && typeId !== '' && typeId !== CUSTOM && type?.behavior !== 'plain' ? `A ${type?.name ?? 'step'} can't be before brew day.` : null
+  const notBefore = preBrew && typeId !== '' && typeId !== CUSTOM && !plainLike(type?.behavior) ? `A ${type?.name ?? 'step'} can't be before brew day.` : null
 
   const save = async () => {
     const local: Record<string, string> = {}

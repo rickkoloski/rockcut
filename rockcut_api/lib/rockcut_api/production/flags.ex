@@ -497,6 +497,8 @@ defmodule RockcutApi.Production.Flags do
 
   # D56 §3.2: per retest chain, the Fails in a row up to its latest
   # recorded result; three or more is a flag, keyed by the chain's first test.
+  # D69 decision 38: only types that take Pass / Fail now (Gravity check's
+  # old results stay on their steps but no longer count).
   defp failed_tests(parts) do
     for {batch_id, [p | _]} <- Enum.group_by(parts, & &1.batch_id),
         by_id = Map.new(p.batch_steps, &{&1.id, &1}),
@@ -505,6 +507,7 @@ defmodule RockcutApi.Production.Flags do
         not MapSet.member?(retested, last.id),
         chain = chain(last, by_id),
         length(chain) >= 3,
+        Steps.has_result?(hd(chain)),
         fails =
           chain
           |> Enum.reverse()

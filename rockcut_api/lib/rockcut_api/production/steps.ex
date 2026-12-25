@@ -67,7 +67,7 @@ defmodule RockcutApi.Production.Steps do
   def name(%Step{step_type: %StepType{} = type} = s) do
     [
       cond do
-        type.behavior == "plain" and s.name -> s.name
+        StepType.plain_like?(type.behavior) and s.name -> s.name
         type.behavior == "cip" -> RockcutApi.Production.cip_name(type.name, s.cip_method)
         true -> type.name
       end,
@@ -390,7 +390,14 @@ defmodule RockcutApi.Production.Steps do
   custom one (phase markers may not).
   """
   def pre_brew_kind?(%Step{step_type_id: nil, name: name}), do: is_binary(name)
-  def pre_brew_kind?(%Step{} = s), do: behavior(s) == "plain"
+  def pre_brew_kind?(%Step{} = s), do: plain_like?(s)
+
+  @doc """
+  D69: whether `step` schedules as a plain step: `plain` or one of the four
+  D69 behaviors (`addition`, `gravity_check`, `fg_check`, `plug_dump`).
+  Needs `step_type`; a marker or custom step is false.
+  """
+  def plain_like?(%Step{} = s), do: StepType.plain_like?(behavior(s))
 
   # "Set temp", "Transfer", "phase marker": the template's wording (D56).
   defp kind_name(%Step{step_type: %StepType{name: name}}), do: name
@@ -1205,7 +1212,7 @@ defmodule RockcutApi.Production.Steps do
   and Set temp; anything else only continues). Needs `step_type`.
   """
   def retest_allowed?(%Step{} = step),
-    do: has_result?(step) and behavior(step) in ["plain", "set_temp"]
+    do: has_result?(step) and (plain_like?(step) or behavior(step) == "set_temp")
 
   # What a check-off records: `result` (nil for a type without one) and, for
   # a Fail with a retest, `retest_days`. Only a preview goes without them.
