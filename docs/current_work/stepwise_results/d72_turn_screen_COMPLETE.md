@@ -1073,3 +1073,6 @@ a refused code (would mean guessing one), unpairing (the seeded device is off li
 | °P / SG stored per person on the server (`board_settings.ingredients.gravity_unit`) | Fine as is. |
 
 **D69 Stop 0 carry-ins from D72:** gap 13 and the "(plan …)" change above.
+
+**Also carried to D69 (Matt, 2026-12-24): Matt's check on the Samsung tablet** of the alarm sound, the vibration and the
+screen wake lock (headless QA couldn't settle the wake lock). Do it on DEV during D69's gate, on the D72 turn screen.
