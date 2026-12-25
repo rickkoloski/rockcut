@@ -397,6 +397,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/production/batches/:id/fermentation/lines"},
     # D69 Stop 2: the Fermentation screen in one read.
     {:get, "/api/production/batches/:id/fermentation"},
+    # D69 Stop 3: the readings and FG for the dialogs off the screen.
+    {:get, "/api/production/batches/:id/fermentation/readings"},
     # D66 §5.1 (at the gate, Matt): Brewery → Batches, the Brew buttons' turn
     # and the Dashboard's Brew card, view only.
     {:get, "/api/batches"},
@@ -537,7 +539,13 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:patch, "/api/production/fermentation_checks/:id"},
     {:delete, "/api/production/fermentation_checks/:id"},
     # D69 Stop 2: ⋮ → Remove from this batch.
-    {:delete, "/api/production/batches/:id/fermentation/lines/:key"}
+    {:delete, "/api/production/batches/:id/fermentation/lines/:key"},
+    # D69 Stop 3: readings, Set FG and + Add addition.
+    {:post, "/api/production/batches/:id/fermentation/readings"},
+    {:patch, "/api/production/fermentation_readings/:id"},
+    {:delete, "/api/production/fermentation_readings/:id"},
+    {:post, "/api/production/batches/:id/fermentation/fg"},
+    {:post, "/api/production/batches/:id/fermentation/added_lines"}
   ]
 
   defp app_routes do

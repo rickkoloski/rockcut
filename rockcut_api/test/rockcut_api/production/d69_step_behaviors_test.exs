@@ -95,8 +95,9 @@ defmodule RockcutApi.Production.D69StepBehaviorsTest do
           ]
         })
 
-      gc = named(batch, "Gravity check")
-      {:ok, _} = Steps.complete(gc.id, %{}, ctx.brewer, today: gc.due_on)
+      # A plain-like step's check-off (D69 Stop 3: a Gravity check now takes a reading, so PDH here).
+      pdh = named(batch, "PDH")
+      {:ok, _} = Steps.complete(pdh.id, %{}, ctx.brewer, today: pdh.due_on)
 
       parts =
         for id <- [p1, p2], do: rel(layout(Repo.get!(RockcutApi.Brewing.Batch, id)))
@@ -197,9 +198,12 @@ defmodule RockcutApi.Production.D69StepBehaviorsTest do
       Enum.filter(s.flags, &(&1.kind == "failed_tests"))
     end
 
-    test "a Gravity check checks off with no result needed", ctx do
+    test "a Gravity check checks off with no result needed (D69 Stop 3: with a reading)", ctx do
       gc = named(ctx.batch, "Gravity check")
-      {:ok, _} = Steps.complete(gc.id, %{}, ctx.brewer, today: gc.due_on)
+
+      {:ok, _} =
+        Steps.complete(gc.id, %{"reading" => %{"temp_f" => "68"}}, ctx.brewer, today: gc.due_on)
+
       assert %{done_on: d, result: nil} = Repo.get!(Step, gc.id)
       assert d == gc.due_on
     end

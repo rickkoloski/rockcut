@@ -3,7 +3,8 @@ defmodule RockcutApi.AuthzParity.FermentationTest do
   D31 parity for D69 §11 (Stops 1 and 2): `Authz` `:fermentation`. Any
   Brewery member, of any role, or an owner reads a batch's fermentation
   lines and its Fermentation screen, and checks, corrects, un-checks and
-  removes them; everyone else is 403. The brewhouse
+  removes them; Stop 3: adds, changes and removes readings, sets FG and
+  adds an addition; everyone else is 403. The brewhouse
   device does each, the writes with a staff code (422 without one); a
   Taproom tablet is 403 (`device_route_matrix_test`).
   """
@@ -14,7 +15,7 @@ defmodule RockcutApi.AuthzParity.FermentationTest do
 
   alias RockcutApi.{AccountsFixtures, Authz, IngredientFixtures, RecipeFixtures, Recipes}
 
-  @actions [:read, :check, :correct, :uncheck, :remove]
+  @actions [:read, :check, :correct, :uncheck, :remove, :reading, :set_fg, :add_line]
 
   setup do
     p = personas()
@@ -68,6 +69,24 @@ defmodule RockcutApi.AuthzParity.FermentationTest do
       assert status(user, :delete, "/api/production/fermentation_checks/999999", %{}) ==
                if(unquote(ok), do: 404, else: 403)
 
+      # D69 Stop 3: readings, Set FG and + Add addition (not brewed yet: 422).
+      assert status(user, :get, base <> "/readings") == if(unquote(ok), do: 200, else: 403)
+
+      assert status(user, :post, base <> "/readings", %{temp_f: "68"}) ==
+               if(unquote(ok), do: 422, else: 403)
+
+      assert status(user, :patch, "/api/production/fermentation_readings/999999", %{}) ==
+               if(unquote(ok), do: 404, else: 403)
+
+      assert status(user, :delete, "/api/production/fermentation_readings/999999", %{}) ==
+               if(unquote(ok), do: 404, else: 403)
+
+      assert status(user, :post, base <> "/fg", %{gravity: "2.5", gravity_unit: "plato"}) ==
+               if(unquote(ok), do: 422, else: 403)
+
+      assert status(user, :post, base <> "/added_lines", %{day: 3}) ==
+               if(unquote(ok), do: 422, else: 403)
+
       for action <- @actions,
           do: assert(Authz.can?(user, action, :fermentation) == unquote(ok))
     end
@@ -90,6 +109,21 @@ defmodule RockcutApi.AuthzParity.FermentationTest do
 
     conn = call_device(token, :post, base <> "/checks", %{lines: [%{key: "x"}]})
     assert conn.status == 422 and conn.resp_body =~ "staff_code_required"
+
+    assert call_device(token, :get, base <> "/readings").status == 200
+    assert call_device(tap_token, :get, base <> "/readings").status == 403
+
+    for {verb, path, body} <- [
+          {:post, base <> "/readings", %{temp_f: "68"}},
+          {:post, base <> "/fg", %{gravity: "2.5", gravity_unit: "plato"}},
+          {:post, base <> "/added_lines", %{day: 3}},
+          {:patch, "/api/production/fermentation_readings/1", %{}},
+          {:delete, "/api/production/fermentation_readings/1", %{}}
+        ] do
+      conn = call_device(token, verb, path, body)
+      assert conn.status == 422 and conn.resp_body =~ "staff_code_required"
+      assert call_device(tap_token, verb, path, body).status == 403
+    end
 
     for action <- @actions do
       assert Authz.can?(brewhouse, action, :fermentation)
