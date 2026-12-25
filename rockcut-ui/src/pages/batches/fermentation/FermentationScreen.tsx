@@ -14,8 +14,7 @@ import { countHeld, useEditGuard, useLiveInterval } from '../../../hooks/useLive
 import { actingRun } from '../../../hooks/useActing'
 import { ActingCancelled } from '../../../lib/acting'
 import { newClientId, type ItemLot } from '../../../lib/brewDay'
-import { platoText, sg as toSg, sgText } from '../../../lib/gravity'
-import { fermKey, type FermLine, type FermScreen, type FermStep, type FermWrite } from '../../../lib/fermentation'
+import { fermKey, type FermLine, type FermReading, type FermScreen, type FermStep, type FermWrite } from '../../../lib/fermentation'
 import { fetchFerm, fermApi } from '../../../lib/fermentationApi'
 import { FlowsProvider } from '../../production/Gantt/flows'
 import { touchTheme } from '../turn/touchTheme'
@@ -27,6 +26,11 @@ import type { SaveState } from '../turn/common'
 import FermHeader from './FermHeader'
 import FermLog from './FermLog'
 import { AdditionGroup, ProcessAidRow, type GroupHandlers, type LineEdit } from './AdditionGroup'
+import ReadingsStage from './ReadingsStage'
+import ReadingDialog from './ReadingDialog'
+import SetFgDialog from './SetFgDialog'
+import AddLineDialog from '../turn/AddLineDialog'
+import { readingsSummary } from './fermReadings'
 import { buildFermStages, dateText, defaultFermOpen, fermStagesStorageKey, heldText, shortDate, stepTitle, type FermStage, type FermStageId } from './fermStages'
 
 // D69 Stop 2 (spec §4, §5, §11; L1, L2, L5, L13; decisions 4–7, 27–29, 40):
@@ -72,7 +76,7 @@ function FermBody() {
   const phone = layout === 'phone'
   const isDevice = useAuth((s) => s.user?.kind === 'device')
   const userId = useAuth((s) => s.user?.id ?? 0)
-  const { unit } = useGravityUnit()
+  const { unit, setUnit } = useGravityUnit()
   const key = fermKey(batchId)
   const refetchInterval = useLiveInterval<FermScreen>(isLive)
   const q = useQuery({ queryKey: key, queryFn: () => fetchFerm(batchId), enabled: Number.isInteger(batchId), placeholderData: (prev) => prev, refetchInterval })
@@ -87,6 +91,11 @@ function FermBody() {
   const [removing, setRemoving] = useState<FermLine | null>(null)
   const [unchecking, setUnchecking] = useState<FermLine | null>(null)
   const [adding, setAdding] = useState<FermLine[] | null>(null)
+  // D69 Stop 3: the reading form (new, or a reading's ⋮ Change…), its Remove, Set FG…, and a day's + Add addition.
+  const [reading, setReading] = useState<{ edit: FermReading | null } | null>(null)
+  const [removingReading, setRemovingReading] = useState<FermReading | null>(null)
+  const [settingFg, setSettingFg] = useState(false)
+  const [addingLine, setAddingLine] = useState<{ day: number; dry: boolean } | null>(null)
   const [banner, setBanner] = useState<{ severity: 'error' | 'info' | 'success'; text: string } | null>(null)
   const [saves, setSaves] = useState<Record<string, SaveState>>({})
   const [held, setHeld] = useState<Record<string, string>>({})
@@ -95,7 +104,7 @@ function FermBody() {
   // A group's own dialog (⋮ Change amount or lot…) counts too.
   const [groupDialogs, setGroupDialogs] = useState(0)
   const onDialog = useCallback((isOpen: boolean) => setGroupDialogs((n) => Math.max(0, n + (isOpen ? 1 : -1))), [])
-  const dialogs = countHeld(focusHeld, !!correcting, !!removing, !!unchecking, !!adding, groupDialogs > 0)
+  const dialogs = countHeld(focusHeld, !!correcting, !!removing, !!unchecking, !!adding, groupDialogs > 0, !!reading, !!removingReading, settingFg, !!addingLine)
   const screen = useEditGuard(q.data, dialogs, key).data
 
   const stages = useMemo(() => (screen?.available ? buildFermStages(screen) : []), [screen])
@@ -220,13 +229,26 @@ function FermBody() {
     )
   }
 
+  // D69 Stop 3 (decision 43): + Add addition in a day stage; not on a parent split into parts (each part has its own).
+  const canAddLine = !readOnly && screen.batch.parts.length === 0
+  const noFg = !screen.fg && !readOnly
+  const crashStage = (s: FermStage) => noFg && s.steps.some((st) => st.starts_crash && st.state !== 'done')
+
   const stageBody = (s: FermStage) => {
-    if (s.id === 'log') return <FermLog entries={screen.log ?? []} />
+    if (s.id === 'log') return <FermLog entries={screen.log ?? []} unit={unit} />
     if (s.id === 'readings')
       return (
-        <Typography variant="body2" color="text.secondary" data-testid="ferm-readings-summary">
-          {(screen.knockouts ?? []).map((k) => `Turn ${k.turn}: OG ${k.og == null ? '—' : unit === 'sg' ? sgText(toSg(k.og)) : platoText(k.og)}${k.og_measured ? '' : ' (expected)'}`).join(' · ') || 'No readings yet.'}
-        </Typography>
+        <ReadingsStage
+          screen={screen}
+          unit={unit}
+          layout={layout}
+          handlers={{
+            onAdd: readOnly ? null : () => setReading({ edit: null }),
+            onChange: readOnly ? null : (r) => setReading({ edit: r }),
+            onRemove: readOnly ? null : (r) => setRemovingReading(r),
+            onSetFg: readOnly ? null : () => setSettingFg(true),
+          }}
+        />
       )
     if (s.id === 'yeast')
       return (
@@ -244,6 +266,31 @@ function FermBody() {
         {s.aids.map((a) => (
           <ProcessAidRow key={a.key} line={a} lots={lots} layout={layout} readOnly={readOnly} handlers={handlers} step={s.steps.find((x) => x.id === a.step_id) ?? null} save={saves[`aid:${a.key}`]} held={held[`aid:${a.key}`]} />
         ))}
+        {crashStage(s) && (
+          <Alert
+            severity="warning"
+            data-testid="ferm-crash-no-fg"
+            action={
+              <Button onClick={() => setSettingFg(true)} data-testid="ferm-crash-set-fg">
+                Set it
+              </Button>
+            }
+          >
+            No FG yet. Set it from the Readings before the crash, or when you check off the crash step.
+          </Alert>
+        )}
+        {canAddLine && s.day != null && (
+          <Box>
+            <Button
+              variant="outlined"
+              sx={{ borderStyle: 'dashed' }}
+              onClick={() => setAddingLine({ day: s.day!, dry: s.groups.some((g) => g.group === 'dry_hop') || s.steps.some((st) => st.behavior === 'dry_hop') })}
+              data-testid={`ferm-add-line-${s.day}`}
+            >
+              + Add addition
+            </Button>
+          </Box>
+        )}
       </>
     )
   }
@@ -259,7 +306,16 @@ function FermBody() {
       onFocusCapture={(e) => setFocusHeld(holds(e.target))}
       onBlurCapture={(e) => setFocusHeld(holds(e.relatedTarget))}
     >
-      <FermHeader screen={screen} layout={layout} unit={unit} targetsOpen={targetsOpen} onTargets={() => setTargetsPick(!targetsOpen)} onBack={back} acting={isDevice ? <ActingBanner /> : null} />
+      <FermHeader
+        screen={screen}
+        layout={layout}
+        unit={unit}
+        targetsOpen={targetsOpen}
+        onTargets={() => setTargetsPick(!targetsOpen)}
+        onBack={back}
+        onAddReading={readOnly ? null : () => setReading({ edit: null })}
+        acting={isDevice ? <ActingBanner /> : null}
+      />
       {readOnly && (
         <Alert severity="info" sx={{ mb: 2 }} data-testid="ferm-read-only">
           Packaged: the additions can&apos;t change.
@@ -275,8 +331,9 @@ function FermBody() {
           <Stage
             key={s.id}
             name={s.name}
-            summary={s.summary + (isDevice && s.chip === 'now' && s.groups.length > 0 ? ' · Check asks for a staff code' : '')}
+            summary={(s.id === 'readings' ? readingsSummary(screen.readings ?? [], (screen.knockouts ?? []).filter((k) => k.og != null).length, screen.fg, unit, screen.today) : s.summary) + (isDevice && s.chip === 'now' && s.groups.length > 0 ? ' · Check asks for a staff code' : '')}
             chip={s.chip}
+            tag={crashStage(s) ? 'No FG yet · Set it' : null}
             alert={s.alert}
             open={open.has(s.id)}
             onToggle={(isOpen) => setStagePicks((p) => ({ ...p, [s.id]: isOpen }))}
@@ -288,6 +345,73 @@ function FermBody() {
         ))}
       </Box>
 
+      {reading && (
+        <ReadingDialog
+          title={`${reading.edit ? 'Change reading' : 'Add reading'} · ${screen.batch.label}${screen.batch.tank ? ` ${screen.batch.tank.abbreviation ?? screen.batch.tank.name}` : ''}`}
+          mode={reading.edit ? 'change' : 'add'}
+          unit={unit}
+          onUnitChange={setUnit}
+          eog={screen.eog}
+          expectedFg={screen.expected_fg}
+          initial={reading.edit}
+          onClose={() => setReading(null)}
+          onSave={async ({ reading: body }) => {
+            const edit = reading.edit
+            const r = edit
+              ? await write((api) => api.changeReading(edit.id, { ...(body ?? {}), lock_version: edit.lock_version }))
+              : await write((api) => api.addReading(batchId, { ...(body ?? {}), client_id: newClientId() }))
+            if (!r.error) setReading(null)
+            return r.error
+          }}
+        />
+      )}
+      {settingFg && (
+        <SetFgDialog
+          title={`${screen.fg ? 'Change FG' : 'Set FG'} · ${screen.batch.label}`}
+          readings={screen.readings ?? []}
+          fg={screen.fg}
+          eog={screen.eog}
+          expectedFg={screen.expected_fg}
+          unit={unit}
+          onUnitChange={setUnit}
+          onClose={() => setSettingFg(false)}
+          onSave={async (body) => {
+            const r = await write((api) => api.setFg(batchId, body))
+            if (!r.error) setSettingFg(false)
+            return r.error
+          }}
+        />
+      )}
+      {addingLine && (
+        <AddLineDialog
+          ferm={{ title: `Add an addition · Day ${addingLine.day}`, help: "The batch's total, in the product's unit: 40, or 8 oz" }}
+          preset={{ section: addingLine.dry ? 'hop_dry' : 'sugar', use: '' }}
+          onClose={() => setAddingLine(null)}
+          onAdd={async (body) => {
+            const day = addingLine.day
+            const r = await write((api) => api.addLine(batchId, { ...body, day, client_id: newClientId() }))
+            if (!r.error) {
+              setAddingLine(null)
+              void qc.invalidateQueries({ queryKey: ['production'] })
+            }
+            return r.error
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={!!removingReading}
+        onClose={() => setRemovingReading(null)}
+        onConfirm={async () => {
+          const rd = removingReading!
+          setRemovingReading(null)
+          const r = await write((api) => api.removeReading(rd.id, rd.lock_version))
+          if (r.error) setBanner({ severity: 'error', text: r.error })
+        }}
+        title="Remove this reading"
+        message={removingReading ? `The reading of ${removingReading.date} ${removingReading.time} comes off the batch. The Log keeps what it said.` : ''}
+        confirmLabel="Remove"
+        testId="ferm-reading-remove-confirm"
+      />
       {correcting?.line.check && (
         <CorrectDialog
           name={correcting.line.name}
@@ -311,10 +435,14 @@ function FermBody() {
           setRemoving(null)
           const r = await write((api) => api.remove(batchId, line.key))
           if (r.error) setBanner({ severity: 'error', text: r.error })
-          else setBanner({ severity: 'success', text: `Removed ${line.name} from this batch.${r.res?.stepped?.length ? ' Its step checked itself off.' : ''}` })
+          else setBanner({ severity: 'success', text: `${line.added && line.recipe !== false ? `Removed the ${line.added.amount} ${line.unit ?? ''} of ${line.name} added.` : `Removed ${line.name} from this batch.`}${r.res?.stepped?.length ? ' Its step checked itself off.' : ''}`.replace('  ', ' ') })
         }}
         title={`Remove ${removing?.name ?? ''}`}
-        message="It comes off this batch's own recipe, so it no longer counts as need. The recipe itself doesn't change."
+        message={
+          removing?.added && removing.recipe !== false
+            ? `Takes off only the ${removing.added.amount} ${removing.unit ?? ''} added to this batch; the recipe's amount stays.`.replace(' ;', ';')
+            : "It comes off this batch's own recipe, so it no longer counts as need. The recipe itself doesn't change."
+        }
         confirmLabel="Remove"
         testId="ferm-remove-confirm"
       />

@@ -86,6 +86,24 @@ export function perTurnText(l: Pick<FermLine, 'per_turn' | 'unit'>): string {
   return `${l.per_turn.map((t) => (t.amount == null ? '—' : num(t.amount))).join(' + ')}${unit}`
 }
 
+/**
+ * D69 lead decision 3_1 #2: a line with a + Add addition part. On a recipe
+ * line, "2 turns × 1.5 lb + 1 lb added" (one turn: "+ 1 lb added"); a line
+ * only added, "Added to this batch". "" with none.
+ */
+export function addedText(l: Pick<FermLine, 'per_turn' | 'unit' | 'added' | 'recipe'>): string {
+  if (!l.added) return ''
+  if (l.recipe === false) return 'Added to this batch'
+  const unit = l.unit ? ` ${l.unit}` : ''
+  return [perTurnText(l), `+ ${num(l.added.amount)}${unit} added`].filter(Boolean).join(' ')
+}
+
+/** The ⋮ Remove of an unchecked line: only the added part when it joined a recipe line. */
+export function removeLabel(l: Pick<FermLine, 'unit' | 'added' | 'recipe'>): string {
+  if (l.added && l.recipe !== false) return `Remove the ${num(l.added.amount)}${l.unit ? ` ${l.unit}` : ''} added`
+  return 'Remove from this batch'
+}
+
 /** A sum by unit: "6.5 lb", "40 lb + 2 gal". */
 export function amountsText(items: { amount: string | null; unit: string | null }[]): string {
   const by = new Map<string, number>()

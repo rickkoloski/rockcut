@@ -7,7 +7,7 @@ import { num, numEntry, type ItemLot } from '../../../lib/brewDay'
 import type { FermLine, FermStep } from '../../../lib/fermentation'
 import { AUTO, LotSelect } from '../turn/TurnLines'
 import { SaveLine, type SaveState } from '../turn/common'
-import { checkButtonText, groupCountText, groupDoneText, perTurnText, shortDate, type FermGroupBlock } from './fermStages'
+import { addedText, checkButtonText, groupCountText, groupDoneText, perTurnText, removeLabel, shortDate, type FermGroupBlock } from './fermStages'
 
 // D69 Stop 2 (spec §5.2, decisions 4–7, L5, L7): one group of a day stage
 // (a day's dry hops, fermentables or spices) and a process aid on its own.
@@ -62,7 +62,7 @@ function amountText(line: FermLine, edit: LineEdit | undefined): string {
 }
 
 function detailText(line: FermLine): string | null {
-  const parts = [perTurnText(line) || null, line.short && Number(line.short) > 0 && !line.check ? `${num(line.short)} ${line.unit ?? ''} not in stock`.trim() : null]
+  const parts = [addedText(line) || perTurnText(line) || null, line.short && Number(line.short) > 0 && !line.check ? `${num(line.short)} ${line.unit ?? ''} not in stock`.trim() : null]
   return parts.filter(Boolean).join(' · ') || null
 }
 
@@ -75,7 +75,7 @@ function menuFor(line: FermLine, readOnly: boolean, h: GroupHandlers, onChange: 
     ]
   return [
     ...(onChange ? [{ label: 'Change amount or lot…', onClick: onChange, testId: `ferm-line-change-${line.key}` }] : []),
-    { label: 'Remove from this batch', onClick: () => h.onRemove(line), danger: true, testId: `ferm-line-remove-${line.key}` },
+    { label: removeLabel(line), onClick: () => h.onRemove(line), danger: true, testId: `ferm-line-remove-${line.key}` },
   ]
 }
 

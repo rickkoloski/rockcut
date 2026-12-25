@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Box, ButtonBase, Chip, IconButton, Link, Paper, Typography } from '@mui/material'
+import { Box, Button, ButtonBase, Chip, IconButton, Link, Paper, Typography } from '@mui/material'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import type { Layout } from '../../../hooks/useLayout'
@@ -31,9 +31,11 @@ export interface FermHeaderProps {
   onBack: () => void
   /** The brewhouse device's "Acting as … · Done" (D40), under the header. */
   acting?: ReactNode
+  /** D69 Stop 3: + Add reading ("+ Reading" on the phone); null once packaged. */
+  onAddReading?: (() => void) | null
 }
 
-export default function FermHeader({ screen, layout, unit, targetsOpen, onTargets, onBack, acting }: FermHeaderProps) {
+export default function FermHeader({ screen, layout, unit, targetsOpen, onTargets, onBack, acting, onAddReading }: FermHeaderProps) {
   const phone = layout === 'phone'
   const tablet = layout === 'tablet'
   const { batch } = screen
@@ -104,6 +106,12 @@ export default function FermHeader({ screen, layout, unit, targetsOpen, onTarget
     />
   )
 
+  const addReading = onAddReading ? (
+    <Button variant="outlined" onClick={onAddReading} sx={{ flexShrink: 0, minHeight: tablet ? 48 : phone ? 44 : undefined, whiteSpace: 'nowrap' }} data-testid="ferm-add-reading">
+      {phone ? '+ Reading' : '+ Add reading'}
+    </Button>
+  ) : null
+
   const today = todayBox(screen, phone)
   const next = nextBox(screen, phone)
   const boxes = screen.read_only ? null : (
@@ -129,6 +137,7 @@ export default function FermHeader({ screen, layout, unit, targetsOpen, onTarget
         </Box>
         {part}
         {boxes}
+        {addReading}
         <ButtonBase
           onClick={onTargets}
           aria-expanded={targetsOpen}
@@ -172,6 +181,7 @@ export default function FermHeader({ screen, layout, unit, targetsOpen, onTarget
         </Box>
         <Box sx={{ px: 2, pt: 0.5, pb: 1.25, display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }} data-testid="ferm-header-row-2">
           {boxes ?? <Box sx={{ flex: 1 }} />}
+          {addReading}
           {chip}
         </Box>
         <Box sx={{ borderTop: '1px solid', borderColor: 'divider', px: 2, py: 0.5 }}>{targets}</Box>
@@ -191,6 +201,7 @@ export default function FermHeader({ screen, layout, unit, targetsOpen, onTarget
         </Box>
         <Box sx={{ ml: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25 }}>
           {boxes}
+          {addReading}
           {chip}
         </Box>
       </Box>

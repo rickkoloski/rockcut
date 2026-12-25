@@ -102,6 +102,10 @@ export interface FermLine {
   /** As planned (unchecked): the lots it would draw from. */
   draws: { lot_id: number; lot_number: string; location: string | null; ready: boolean; amount: string | null }[]
   check: FermCheck | null
+  /** D69 Stop 3 (decision 43): its + Add addition part (the batch's total); null: none. */
+  added?: { id: number; amount: string } | null
+  /** Whether a recipe line is in it (false: only an added line). */
+  recipe?: boolean
 }
 
 export interface FermStep {
@@ -120,6 +124,9 @@ export interface FermStep {
   done_by: Person | null
   done_device: string | null
   batch_id: number
+  /** D69 Stop 3 (decision 9b): this step starts the Crash phase. */
+  starts_crash?: boolean
+  result?: 'pass' | 'fail' | null
 }
 
 export interface FermTargetRow {
@@ -132,13 +139,15 @@ export interface FermTargetRow {
 }
 
 export interface FermLogEntry {
-  source: 'note' | 'batch'
+  source: 'note' | 'batch' | 'step'
   id: number
   at: string
   date: string | null
   time: string | null
   kind: string
   text: string | null
+  /** D69 Stop 3 (decision 17): the sentence with its gravities in SG (null: the same in either unit). */
+  text_sg?: string | null
   by: Person | null
   device: string | null
 }
@@ -191,6 +200,59 @@ export interface FermScreen {
   knockouts?: { turn: number; brew_date: string | null; og: number | null; og_measured: boolean; volume: number | null; volume_measured: boolean }[]
   pitches?: FermPitch[]
   log?: FermLogEntry[]
+  /** D69 Stop 3 (§6). */
+  readings?: FermReading[]
+  eog?: number | null
+  fg?: FermFg | null
+  expected_fg?: number | null
+}
+
+/** D69 Stop 3 (§6.1–6.2): one reading, with ABV and attenuation on the eOG in force then. */
+export interface FermReading {
+  id: number
+  at: string
+  date: string
+  time: string
+  day: number | null
+  gravity_plato: string | null
+  typed_unit: 'plato' | 'sg' | null
+  typed_text: string | null
+  temp_f: string | null
+  ph: string | null
+  note: string | null
+  eog: number | null
+  abv: number | null
+  attenuation: number | null
+  step: { id: number; name: string; behavior: string | null; result: 'pass' | 'fail' | null } | null
+  by: Person | null
+  device: string | null
+  lock_version: number
+}
+
+/** D69 Stop 3 (§6.3): the brewer's FG. */
+export interface FermFg {
+  plato: string
+  typed_unit: 'plato' | 'sg' | null
+  typed_text: string | null
+  abv: string | null
+  reading_id: number | null
+  note: string | null
+  set_at: string
+  date: string | null
+  time: string | null
+  by: Person | null
+  device: string | null
+  history: FermLogEntry[]
+}
+
+/** The dialogs' read off the screen (`GET …/fermentation/readings`). */
+export interface FermReadings {
+  batch_id: number
+  readings: FermReading[]
+  fg: FermFg | null
+  eog: number | null
+  brewed_on: string | null
+  packaged: boolean
 }
 
 /** A write's answer: the lines, the steps that checked themselves off, and (lead decision 1.1 #3) those held open. */

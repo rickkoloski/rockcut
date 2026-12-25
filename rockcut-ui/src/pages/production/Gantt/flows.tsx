@@ -50,6 +50,12 @@ import HarvestDialog, { type HarvestSendResult } from '../HarvestDialog'
 import { harvestDoneText, type HarvestForm, type HarvestPreview } from '../../../lib/harvest'
 import { fermPath, linesMovingText, type LinesMoving, type OpenLine } from '../../../lib/fermentation'
 import FermLinesPrompt, { type LinesAnswer } from './FermLinesPrompt'
+import ReadingDialog, { type ReadingSave } from '../../batches/fermentation/ReadingDialog'
+import SetFgDialog, { type SetFgBody } from '../../batches/fermentation/SetFgDialog'
+import { fetchReadings, type ReadingBody } from '../../../lib/fermentationApi'
+import type { FermReadings } from '../../../lib/fermentation'
+import useGravityUnit from '../../../hooks/useGravityUnit'
+import { gravityShown, md, readingGravity } from '../../batches/fermentation/fermReadings'
 import { fitAbove, isUndoShortcut, snackAutoHide, undoHint } from '../../../lib/undoSnack'
 
 // D47 §3.7: every schedule write goes through here. It refetches the
@@ -97,6 +103,11 @@ interface CompletePreview extends ResultPreview {
   yeast?: HarvestPreview | null
   /** D69 §5.1 (Dialogs panel 3): an addition step's open lines, drawn as planned. */
   lines?: OpenLine[]
+  /** D69 §6.4: a Gravity check (needs a reading) or an FG check (takes one, optional). */
+  takes_reading?: boolean
+  needs_reading?: boolean
+  /** D69 §6.3 (decision 9b): the step that starts Crash, with no FG set. */
+  fg_missing?: boolean
 }
 
 export type Failure = { ok: false; error: string; code?: string; body?: Record<string, unknown>; /** The HTTP status (D66 6896: a 409 resets a dialog's choice). */ status?: number }
@@ -161,6 +172,18 @@ type Prompt =
   | { kind: 'confirm'; title: string; message: string; confirmLabel: string; resolve: (ok: boolean) => void }
   | { kind: 'lines'; name: string; lines: OpenLine[]; resolve: (a: LinesAnswer | null) => void }
   | {
+      kind: 'reading'
+      title: string
+      mode: 'gravity_check' | 'fg_check'
+      data: FermReadings
+      retest: { allowed: boolean; days: number }
+      send: (s: ReadingSave) => Promise<string | null>
+      resolve: () => void
+    }
+  | { kind: 'crash'; name: string; data: FermReadings | null; resolve: (a: 'set' | 'anyway' | null) => void }
+  | { kind: 'setfg'; title: string; data: FermReadings; presetId: number | null; send: (b: SetFgBody) => Promise<string | null>; resolve: (ok: boolean) => void }
+  | { kind: 'fgoffer'; name: string; resolve: (yes: boolean) => void }
+  | {
       kind: 'harvest'
       name: string
       batchLabel: string | null
@@ -182,6 +205,7 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
   const [prompt, setPrompt] = useState<Prompt | null>(null)
   const [undoing, setUndoing] = useState(false)
   const counter = useRef(0)
+  const gravity = useGravityUnit()
 
   // D49: production steps are tasks on the Brewery board (and the Task list panel), so those follow too.
   const refresh = useCallback(
@@ -296,6 +320,37 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
   const askConfirm = (title: string, message: string, confirmLabel: string) =>
     new Promise<boolean>((resolve) => setPrompt({ kind: 'confirm', title, message, confirmLabel, resolve }))
 
+  // D69 Stop 3 (§6.3): Set FG… from a check-off (the Crash reminder, an FG check's Pass). True when saved.
+  const setFg = useCallback(async (batchId: number, batchLabel: string | null, presetId: number | null, data?: FermReadings): Promise<boolean> => {
+    let d = data
+    if (!d) {
+      try {
+        d = await fetchReadings(batchId)
+      } catch {
+        return false
+      }
+    }
+    const loaded = d
+    return new Promise<boolean>((resolve) =>
+      setPrompt({
+        kind: 'setfg',
+        title: `Set FG${batchLabel ? ` · ${batchLabel}` : ''}`,
+        data: loaded,
+        presetId,
+        send: async (body) => {
+          const r = await write((a) => a.post(prodPath('batches', batchId, 'fermentation', 'fg'), body), 'FG set.')
+          if (r.ok) {
+            void qc.invalidateQueries({ queryKey: ['fermentation', batchId] })
+            resolve(true)
+            return null
+          }
+          return r.code === 'cancelled' ? '' : r.error
+        },
+        resolve,
+      }),
+    )
+  }, [write, qc])
+
   const moveSteps = useCallback(
     async (ids: number[], days: number): Promise<Result | null> => {
       let pre: MovePreview
@@ -335,7 +390,8 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
   )
 
   const checkOff = useCallback(
-    async (step: StepRef, doneOn: string, batchLabel: string | null): Promise<Result | null> => {
+    async (step: StepRef, doneOnAsked: string, batchLabel: string | null): Promise<Result | null> => {
+      let doneOn = doneOnAsked
       const path = prodPath('steps', step.id, 'complete')
       let pre: CompletePreview
       const preview = async () =>
@@ -360,15 +416,74 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
           return failure(again)
         }
       }
+      // D69 §6.3 (decision 9b, Dialogs panel 4): the step that starts Crash
+      // with no FG set reminds; Set FG… or Check off anyway, never a block.
+      if (pre.fg_missing && step.batch_id != null) {
+        let data: FermReadings | null = null
+        try {
+          data = await fetchReadings(step.batch_id)
+        } catch {
+          data = null
+        }
+        const a = await new Promise<'set' | 'anyway' | null>((resolve) => setPrompt({ kind: 'crash', name: step.name, data, resolve }))
+        if (!a) return null
+        if (a === 'set' && !(await setFg(step.batch_id, batchLabel, null, data ?? undefined))) return null
+      }
       // D56 §3.2: Pass / Fail first, and on a Fail, Retest or Continue.
       let outcome: Outcome | null = null
-      const question = resultQuestion(pre)
+      let retestOn: string | null = null
+      // D69 §6.4 (Dialogs panel 2; decisions 10, 41): a Gravity check takes a
+      // reading; an FG check Pass / Fail and, optionally, a reading. The form's
+      // Save previews the check-off with them (the API checks the reading).
+      let readingBody: { reading?: ReadingBody } = {}
+      let fgPass = false
+      const readingStep = pre.takes_reading && step.batch_id != null
+      if (readingStep) {
+        let data: FermReadings
+        try {
+          data = await fetchReadings(step.batch_id!)
+        } catch (err) {
+          return failure(err)
+        }
+        const fgCheck = !pre.needs_reading
+        const got = await new Promise<{ save: ReadingSave; again: CompletePreview } | null>((resolve) =>
+          setPrompt({
+            kind: 'reading',
+            title: `${step.name}${batchLabel ? ` · ${batchLabel}` : ''}`,
+            mode: fgCheck ? 'fg_check' : 'gravity_check',
+            data,
+            retest: { allowed: !!pre.retest_allowed, days: pre.retest_days ?? 2 },
+            send: async (save) => {
+              try {
+                const again = (
+                  await coded(runRef.current, (a) =>
+                    a.post<{ data: { preview: CompletePreview } }>(path, { done_on: save.date, preview: true, ...outcomeBody(save.outcome), ...(save.reading ? { reading: save.reading } : {}) }),
+                  )
+                ).data.data.preview
+                resolve({ save, again })
+                return null
+              } catch (err) {
+                const f = failure(err)
+                return f.code === 'cancelled' ? '' : f.error
+              }
+            },
+            resolve: () => resolve(null),
+          }),
+        )
+        if (!got) return null
+        doneOn = got.save.date
+        pre = { ...pre, move: got.again.move }
+        outcome = got.save.outcome ?? null
+        retestOn = got.again.retest_on ?? null
+        readingBody = got.save.reading ? { reading: got.save.reading } : {}
+        fgPass = fgCheck && outcome?.result === 'pass'
+      }
+      const question = readingStep ? null : resultQuestion(pre)
       if (question) {
         outcome = await askResult(step.name, question)
         if (!outcome) return null
       }
-      let retestOn: string | null = null
-      if (needsRepreview(outcome)) {
+      if (!readingStep && needsRepreview(outcome)) {
         // The retest moves the steps after the test: one move prompt for it (and any lateness).
         try {
           const again = (
@@ -448,9 +563,15 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
       }
       for (;;) {
         const r = await write<Record<string, unknown>>(
-          (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome), ...recordBody, ...linesBody }),
+          (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome), ...recordBody, ...linesBody, ...readingBody }),
           () => (number ? `${doneText()}. ${batchLabel?.replace(/ P\d+$/, '') ?? 'The batch'} is #${plainBatchNumber(number)}.` : `${doneText()}.`),
         )
+        if (r.ok && readingStep) void qc.invalidateQueries({ queryKey: ['fermentation', step.batch_id] })
+        // D69 decision 41: an FG check's Pass offers Set FG… with its reading (else the latest).
+        if (r.ok && fgPass && step.batch_id != null) {
+          const yes = await new Promise<boolean>((resolve) => setPrompt({ kind: 'fgoffer', name: step.name, resolve }))
+          if (yes) await setFg(step.batch_id, batchLabel, (r.data.reading_id as number | null | undefined) ?? null)
+        }
         if (r.ok) return r
         if (number !== undefined && r.code?.startsWith('batch_number')) {
           const n = await askNumber(`${step.name} for ${batchLabel ?? 'this batch'}`, number, pre.next_batch_number ?? '', r.error, noRecord)
@@ -468,7 +589,7 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
         return r
       }
     },
-    [write, navigate],
+    [write, navigate, qc, setFg],
   )
 
   // D56 decision 8: a failed test's retest goes with it, so that's asked first.
@@ -571,6 +692,9 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
     if (prompt.kind === 'move') prompt.resolve(value)
     else if (prompt.kind === 'schedule' || prompt.kind === 'confirm') prompt.resolve(false)
     else if (prompt.kind === 'lines') prompt.resolve(null)
+    else if (prompt.kind === 'reading') prompt.resolve()
+    else if (prompt.kind === 'crash') prompt.resolve(null)
+    else if (prompt.kind === 'setfg' || prompt.kind === 'fgoffer') prompt.resolve(false)
     else prompt.resolve(value)
     setPrompt(null)
   }
@@ -651,6 +775,67 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
             prompt.resolve({ ok: true, data: {} })
             setPrompt(null)
           }}
+        />
+      )}
+      {prompt?.kind === 'reading' && (
+        <ReadingDialog
+          title={prompt.title}
+          mode={prompt.mode}
+          unit={gravity.unit}
+          onUnitChange={gravity.setUnit}
+          eog={prompt.data.eog}
+          latest={prompt.data.readings.at(-1) ?? null}
+          retest={prompt.retest}
+          onClose={() => close(null)}
+          onSave={async (save) => {
+            const err = await prompt.send(save)
+            if (err == null) setPrompt(null)
+            return err || null
+          }}
+        />
+      )}
+      {prompt?.kind === 'setfg' && (
+        <SetFgDialog
+          title={prompt.title}
+          readings={prompt.data.readings}
+          fg={prompt.data.fg}
+          eog={prompt.data.eog}
+          unit={gravity.unit}
+          onUnitChange={gravity.setUnit}
+          presetId={prompt.presetId}
+          onClose={() => close(null)}
+          onSave={async (body) => {
+            const err = await prompt.send(body)
+            if (err == null) setPrompt(null)
+            return err || null
+          }}
+        />
+      )}
+      {prompt?.kind === 'crash' && (
+        <CrashPrompt
+          name={prompt.name}
+          data={prompt.data}
+          unit={gravity.unit}
+          onAnswer={(a) => {
+            prompt.resolve(a)
+            setPrompt(null)
+          }}
+        />
+      )}
+      {prompt?.kind === 'fgoffer' && (
+        <ConfirmDialog
+          open
+          title="Set FG?"
+          message={`${prompt.name} passed. Set this as the batch's FG?`}
+          confirmLabel="Set FG…"
+          confirmColor="primary"
+          cancelLabel="Not now"
+          testId="ferm-fg-offer"
+          onConfirm={() => {
+            prompt.resolve(true)
+            setPrompt(null)
+          }}
+          onClose={() => close(null)}
         />
       )}
       {prompt?.kind === 'lines' && (
@@ -1064,6 +1249,34 @@ function ResultPrompt({
         </Button>
         <Button variant="contained" disabled={!outcome} onClick={() => outcome && onApply(outcome)} data-testid="result-apply">
           {failOnly ? 'Save' : 'Check off'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+/**
+ * D69 §6.3 (decision 9b, Dialogs panel 4): checking off the step that starts
+ * Crash with no FG set. A reminder, never a block: Set FG… or Check off anyway.
+ */
+function CrashPrompt({ name, data, unit, onAnswer }: { name: string; data: FermReadings | null; unit: 'plato' | 'sg'; onAnswer: (a: 'set' | 'anyway' | null) => void }) {
+  usePhoneBackCloses(true, () => onAnswer(null))
+  const latest = data?.readings.filter((r) => r.gravity_plato != null).at(-1)
+  return (
+    <Dialog open onClose={() => onAnswer(null)} maxWidth="xs" fullWidth data-testid="ferm-crash-prompt">
+      <DialogTitle>Check off {name}</DialogTitle>
+      <DialogContent>
+        <Alert severity="warning" data-testid="ferm-crash-no-fg">
+          <b>No FG yet.</b> {latest ? `Latest reading ${gravityShown(readingGravity(latest), unit)} on ${md(latest.date)}.` : 'No readings yet.'} Set it now, or check off the crash and set it later.
+        </Alert>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => onAnswer(null)}>Cancel</Button>
+        <Button onClick={() => onAnswer('anyway')} data-testid="ferm-crash-anyway">
+          Check off anyway
+        </Button>
+        <Button variant="contained" onClick={() => onAnswer('set')} data-testid="ferm-crash-set-fg">
+          Set FG…
         </Button>
       </DialogActions>
     </Dialog>
