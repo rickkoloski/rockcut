@@ -1049,6 +1049,7 @@ defmodule RockcutApi.Yeast.Harvests do
         |> removal_facts()
         |> Map.merge(%{
           turn_pitches: turn_pitch_entries([entry.id]),
+          added_pitches: added_pitch_entries([entry.id]),
           as_turn: opts[:as] == :brew_turn
         })
 
@@ -1126,6 +1127,11 @@ defmodule RockcutApi.Yeast.Harvests do
 
       # D66 Stop 4: a turn's pitch goes from the turn screen, which keeps
       # the pitch and its entry together.
+      # D69 Stop 4: an Add to pitch goes from the Fermentation screen.
+      not Map.get(facts, :as_turn, false) and
+          MapSet.member?(Map.get(facts, :added_pitches, MapSet.new()), entry.id) ->
+        "This pitch was added on the Fermentation screen. Remove it there."
+
       not Map.get(facts, :as_turn, false) and
           MapSet.member?(Map.get(facts, :turn_pitches, MapSet.new()), entry.id) ->
         "This pitch was recorded on the turn screen. Remove it there."
@@ -1167,6 +1173,18 @@ defmodule RockcutApi.Yeast.Harvests do
     Repo.all(
       from p in RockcutApi.Production.BrewTurnPitch,
         where: p.yeast_entry_id in ^entry_ids,
+        select: p.yeast_entry_id
+    )
+    |> MapSet.new()
+  end
+
+  @doc "D69 Stop 4: which of `entry_ids` an Add to pitch wrote (a pitch with no turn)."
+  def added_pitch_entries([]), do: MapSet.new()
+
+  def added_pitch_entries(entry_ids) do
+    Repo.all(
+      from p in RockcutApi.Production.BrewTurnPitch,
+        where: p.yeast_entry_id in ^entry_ids and is_nil(p.brew_turn_id),
         select: p.yeast_entry_id
     )
     |> MapSet.new()

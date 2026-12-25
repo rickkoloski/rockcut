@@ -33,7 +33,7 @@ defmodule RockcutApi.Fermentation.Screen do
 
   alias RockcutApi.{Repo, Tasks}
   alias RockcutApi.Brewing.{Batch, IngredientLot}
-  alias RockcutApi.Fermentation.{Checks, Lines, Links, Og, Readings}
+  alias RockcutApi.Fermentation.{Checks, Lines, Links, Og, Readings, Yeast}
   alias RockcutApi.Ingredients.{Inventory, Products}
   alias RockcutApi.Production.{BatchCopy, BatchLog, BatchPage, BatchRecipe, BatchVessel, Batches}
 
@@ -118,6 +118,8 @@ defmodule RockcutApi.Fermentation.Screen do
       expected_fg: targets.recipe && targets.recipe.fg,
       knockouts: knockouts(page),
       pitches: Enum.map(TurnPitches.for_batch(root.id), &pitch_json/1),
+      # D69 Stop 4 (§8): the Yeast stage.
+      yeast: Yeast.section(batch, root, own, brew_on, today),
       log: log(batch, own, brew_on)
     }
   end
@@ -142,6 +144,8 @@ defmodule RockcutApi.Fermentation.Screen do
           into: MapSet.new(),
           do: id
 
+    harvests = harvest_entries(own)
+
     steps =
       for s <- own,
           s.done_on,
@@ -150,21 +154,72 @@ defmodule RockcutApi.Fermentation.Screen do
           not s.pre_brew,
           brew_on == nil or Date.compare(s.done_on, brew_on) != :lt,
           not MapSet.member?(said, s.id),
-          do: step_entry(s)
+          do: step_entry(s, harvests)
 
     (timeline ++ steps)
     |> Enum.sort_by(&{DateTime.to_unix(&1.at), Map.get(&1, :order, 0), &1.id}, :desc)
     |> Enum.map(&Map.delete(&1, :order))
   end
 
-  defp step_entry(%Step{} = s) do
+  # D69 Stop 4 (§8): a Yeast harvest step's D64 entry, for its Log sentence.
+  defp harvest_entries(own) do
+    ids = for s <- own, s.done_on, Steps.behavior(s) == "yeast_harvest", do: s.id
+
+    if ids == [] do
+      %{}
+    else
+      entries =
+        Repo.all(
+          from(e in RockcutApi.Yeast.Entry,
+            where: e.production_step_id in ^ids and e.kind in ["harvested"],
+            preload: [harvest: :brink]
+          )
+        )
+
+      codes =
+        entries
+        |> Enum.flat_map(&(&1.product_ids || []))
+        |> Enum.uniq()
+        |> then(
+          &Repo.all(
+            from(p in RockcutApi.Ingredients.Product,
+              where: p.id in ^&1,
+              preload: [ingredient: :category]
+            )
+          )
+        )
+        |> Map.new(&{&1.id, &1.name || Products.short_name(&1)})
+
+      Map.new(entries, fn e ->
+        {e.production_step_id,
+         %{
+           brink: e.harvest && e.harvest.brink && e.harvest.brink.name,
+           lb: fmt(e.quantity_lb),
+           strains: Enum.map(e.product_ids || [], &codes[&1]),
+           generation: e.generation
+         }}
+      end)
+    end
+  end
+
+  # A step's Log entry: "Checked off Plug dump"; D69 Stop 4, a Yeast harvest
+  # says what it harvested ("Yeast harvest: 38 lb US-05 gen 4 into YB3"), once.
+  defp step_entry(%Step{} = s, harvests) do
     at =
       s.completed_at ||
         s.done_on
         |> DateTime.new!(~T[12:00:00], RockcutApi.Scheduling.Recurrence.zone())
         |> DateTime.shift_zone!("Etc/UTC")
 
-    payload = %{step: Steps.name(s), step_id: s.id, result: s.result}
+    {kind, payload} =
+      if Steps.behavior(s) == "yeast_harvest",
+        do:
+          {"yeast_harvest",
+           Map.merge(
+             %{step: Steps.name(s), step_id: s.id, outcome: s.yeast_outcome, note: s.yeast_note},
+             Map.get(harvests, s.id, %{})
+           )},
+        else: {"step_checked", %{step: Steps.name(s), step_id: s.id, result: s.result}}
 
     %{
       source: "step",
@@ -172,9 +227,9 @@ defmodule RockcutApi.Fermentation.Screen do
       order: 3,
       at: at,
       turn: nil,
-      kind: "step_checked",
+      kind: kind,
       payload: payload,
-      text: RockcutApi.Production.TurnSentences.text("step_checked", payload),
+      text: RockcutApi.Production.TurnSentences.text(kind, payload),
       text_sg: nil,
       gravity: nil,
       temperature: nil,

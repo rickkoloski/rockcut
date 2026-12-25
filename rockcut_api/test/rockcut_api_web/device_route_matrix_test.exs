@@ -399,6 +399,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:get, "/api/production/batches/:id/fermentation"},
     # D69 Stop 3: the readings and FG for the dialogs off the screen.
     {:get, "/api/production/batches/:id/fermentation/readings"},
+    # D69 Stop 4: the Pitch form's sources for Add to pitch.
+    {:get, "/api/production/batches/:id/fermentation/pitch_form"},
     # D66 §5.1 (at the gate, Matt): Brewery → Batches, the Brew buttons' turn
     # and the Dashboard's Brew card, view only.
     {:get, "/api/batches"},
@@ -545,7 +547,13 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:patch, "/api/production/fermentation_readings/:id"},
     {:delete, "/api/production/fermentation_readings/:id"},
     {:post, "/api/production/batches/:id/fermentation/fg"},
-    {:post, "/api/production/batches/:id/fermentation/added_lines"}
+    {:post, "/api/production/batches/:id/fermentation/added_lines"},
+    # D69 Stop 4: Add to pitch (add, change, remove, link a source) and + Plug dump.
+    {:post, "/api/production/batches/:id/fermentation/pitches"},
+    {:patch, "/api/production/fermentation_pitches/:id"},
+    {:delete, "/api/production/fermentation_pitches/:id"},
+    {:post, "/api/production/fermentation_pitches/:id/link"},
+    {:post, "/api/production/batches/:id/fermentation/plug_dumps"}
   ]
 
   defp app_routes do

@@ -585,9 +585,21 @@ defmodule RockcutApi.Authz do
   # for the code's person with the same action). The batch's own rules
   # (brewed, not packaged) are `Fermentation.Checks`'. Stop 3: readings
   # (add, change, remove: `:reading`), Set FG (`:set_fg`) and + Add addition
-  # (`:add_line`), the same people.
+  # (`:add_line`), the same people. Stop 4: Add to pitch (`:pitch`: add,
+  # change, remove, link a source) and + Plug dump (`:yeast_step`).
   def can?(%User{} = user, action, :fermentation)
-      when action in [:read, :check, :correct, :uncheck, :remove, :reading, :set_fg, :add_line],
+      when action in [
+             :read,
+             :check,
+             :correct,
+             :uncheck,
+             :remove,
+             :reading,
+             :set_fg,
+             :add_line,
+             :pitch,
+             :yeast_step
+           ],
       do: member_of?(user, "brewery")
 
   # D66 §11 (Stop 5): the batch page (see it, in one read) and Add note to

@@ -536,6 +536,15 @@ defmodule RockcutApiWeb.Router do
     delete "/fermentation_readings/:id", FermentationController, :remove_reading
     post "/batches/:id/fermentation/fg", FermentationController, :set_fg
     post "/batches/:id/fermentation/added_lines", FermentationController, :add_line
+    # D69 Stop 4 (§8, decision 37): the Yeast stage: Add to pitch (the
+    # Pitch form's sources, add, change, remove, link a source) and + Plug
+    # dump (a staff code on the brewhouse device).
+    get "/batches/:id/fermentation/pitch_form", FermentationController, :pitch_form
+    post "/batches/:id/fermentation/pitches", FermentationController, :add_pitch
+    patch "/fermentation_pitches/:id", FermentationController, :correct_pitch
+    delete "/fermentation_pitches/:id", FermentationController, :remove_pitch
+    post "/fermentation_pitches/:id/link", FermentationController, :link_pitch
+    post "/batches/:id/fermentation/plug_dumps", FermentationController, :add_plug_dump
     post "/yeast/add", YeastBrinkController, :add_yeast
     # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
     post "/batches/:id/substitutions", ProductionScheduleController, :use_substitute

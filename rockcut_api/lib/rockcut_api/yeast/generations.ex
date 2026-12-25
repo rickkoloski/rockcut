@@ -160,9 +160,21 @@ defmodule RockcutApi.Yeast.Generations do
   def batch_page(batch_id, user) do
     family = family(batch_id)
     # D66 Stop 4: a turn's pitches are listed by turn (below), not twice.
-    turn_entries = Harvests.turn_pitch_entries(Enum.map(brink_pitches(family), & &1.id))
+    # D69 Stop 4: an Add to pitch (no turn) stays in Pitched, as D64's pitches.
+    entry_ids = Enum.map(brink_pitches(family), & &1.id)
 
-    lot_rows = Enum.reject(lot_pitches(family), fn {_, m} -> m.brew_turn_pitch_id != nil end)
+    turn_entries =
+      MapSet.difference(
+        Harvests.turn_pitch_entries(entry_ids),
+        Harvests.added_pitch_entries(entry_ids)
+      )
+
+    added_ids = added_pitch_ids(family)
+
+    lot_rows =
+      Enum.reject(lot_pitches(family), fn {_, m} ->
+        m.brew_turn_pitch_id != nil and not MapSet.member?(added_ids, m.brew_turn_pitch_id)
+      end)
 
     # The parent's pitches are taken back on the parent's page.
     removable =
@@ -259,6 +271,15 @@ defmodule RockcutApi.Yeast.Generations do
             |> Map.take([:needed, :pitched, :left])
         )
     }
+  end
+
+  defp added_pitch_ids(batch_ids) do
+    Repo.all(
+      from p in RockcutApi.Production.BrewTurnPitch,
+        where: p.batch_id in ^batch_ids and is_nil(p.brew_turn_id),
+        select: p.id
+    )
+    |> MapSet.new()
   end
 
   # "#73", a part's parent.

@@ -35,8 +35,8 @@ defmodule RockcutApiWeb.FermentationController do
 
   alias RockcutApi.{Authz, Repo}
   alias RockcutApi.Brewing.Batch
-  alias RockcutApi.Fermentation.{Added, Check, Checks, Fg, Links, Og, Readings, Screen}
-  alias RockcutApi.Production.Draw
+  alias RockcutApi.Fermentation.{Added, Check, Checks, Fg, Links, Og, Readings, Screen, Yeast}
+  alias RockcutApi.Production.{Draw, Undo}
   alias RockcutApi.Scheduling.Recurrence
   alias RockcutApiWeb.{ProductionErrors, StaffCodeActing}
 
@@ -180,6 +180,83 @@ defmodule RockcutApiWeb.FermentationController do
     |> errors(conn)
   end
 
+  ## The Yeast stage (Stop 4)
+
+  @doc """
+  D69 Stop 4 (§8, panel 6): `GET …/fermentation/pitch_form`, the Pitch
+  form's sources for Add to pitch (today), read when the dialog opens.
+  """
+  def pitch_form(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch(id) do
+      json(conn, %{data: Yeast.pitch_form(batch)})
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  @doc """
+  `POST …/fermentation/pitches` (Add to pitch: `source`, `product_id`,
+  `brink_id` + `lb` + `lock_version`, `lot_id` + `quantity`, `pitched_on`,
+  `note`, `client_id`); `PATCH /fermentation_pitches/:id` (a correction),
+  `DELETE` (take it back) and `POST …/:id/link` (Link a source). Each
+  answers the pitch (or `removed`).
+  """
+  def add_pitch(conn, %{"id" => id} = params) do
+    with :ok <- allow(conn, :pitch),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :pitch),
+         {:ok, batch} <- fetch(id),
+         {:ok, result} <- Yeast.add_pitch(batch, Map.delete(params, "id"), actor) do
+      reply(conn, actor, %{data: %{pitch: Yeast.pitch_json(result.pitch)}, repeat: result.repeat})
+    end
+    |> errors(conn)
+  end
+
+  def correct_pitch(conn, %{"id" => pitch_id} = params) do
+    with :ok <- allow(conn, :pitch),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :pitch),
+         {:ok, result} <- Yeast.correct_pitch(pitch_id, Map.delete(params, "id"), actor) do
+      reply(conn, actor, %{data: %{pitch: Yeast.pitch_json(result.pitch)}})
+    end
+    |> errors(conn)
+  end
+
+  def remove_pitch(conn, %{"id" => pitch_id} = params) do
+    with :ok <- allow(conn, :pitch),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :pitch),
+         {:ok, _batch} <- Yeast.remove_pitch(pitch_id, Map.delete(params, "id"), actor) do
+      reply(conn, actor, %{data: %{removed: pitch_id}})
+    end
+    |> errors(conn)
+  end
+
+  def link_pitch(conn, %{"id" => pitch_id} = params) do
+    with :ok <- allow(conn, :pitch),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :pitch),
+         {:ok, result} <- Yeast.link_pitch(pitch_id, Map.delete(params, "id"), actor) do
+      reply(conn, actor, %{data: %{pitch: Yeast.pitch_json(result.pitch)}})
+    end
+    |> errors(conn)
+  end
+
+  @doc """
+  D69 Stop 4 (decision 37): `POST …/fermentation/plug_dumps`, + Plug dump:
+  a Plug dump step added today and checked off, in one write with one Undo
+  (`undo_token`, D48's).
+  """
+  def add_plug_dump(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :yeast_step),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :yeast_step),
+         {:ok, batch} <- fetch(id),
+         {:ok, {result, token}} <-
+           Undo.track(actor, %{batches: [batch.id]}, fn -> Yeast.add_plug_dump(batch, actor) end) do
+      reply(conn, actor, %{
+        data: %{step_id: result.step_id, renumbered: []},
+        undo_token: token
+      })
+    end
+    |> errors(conn)
+  end
+
   defp readings_payload(%Batch{} = batch) do
     batch = Repo.get!(Batch, batch.id)
     ledger = Og.ledger(batch)
@@ -283,6 +360,11 @@ defmodule RockcutApiWeb.FermentationController do
         |> put_status(:conflict)
         |> json(%{error: "stale_reading", message: stale_reading_message(reading)})
 
+      {:error, {:stale_pitch, pitch}} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{error: "stale_pitch", message: stale_pitch_message(pitch)})
+
       {:error, {:stale_ferm_check, check}} ->
         conn
         |> put_status(:conflict)
@@ -301,6 +383,12 @@ defmodule RockcutApiWeb.FermentationController do
 
   defp stale_message(_),
     do: "Someone changed this line since you opened it. It shows what it is now."
+
+  defp stale_pitch_message(p) do
+    p = Repo.preload(p, :pitched_by)
+    who = (p.pitched_by && p.pitched_by.name) || "Someone"
+    "#{who} changed this pitch at #{clock(p.updated_at)}. It shows what it is now."
+  end
 
   defp stale_reading_message(r) do
     r = Repo.preload(r, :by)

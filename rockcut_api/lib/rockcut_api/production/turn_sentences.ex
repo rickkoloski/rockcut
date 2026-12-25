@@ -209,6 +209,41 @@ defmodule RockcutApi.Production.TurnSentences do
     "Added #{p["line"]} #{amount(p["amount"], p["unit"])} to this batch (#{where})"
   end
 
+  # D69 Stop 4 (§8, L15): Add to pitch, on the batch ("Added to the pitch:
+  # 12 lb US-05 from YB4"), its changes, its removal and its source linked.
+  defp sentence("pitch_added", p),
+    do: "Added to the pitch: #{pitch_text(p)}" <> note_text(p["note"])
+
+  defp sentence("pitch_added_corrected", p),
+    do: "Changed the added pitch: #{pitch_text(p["old"])} → #{pitch_text(p["new"])}"
+
+  defp sentence("pitch_added_removed", p), do: "Removed the added pitch: #{pitch_text(p)}"
+
+  defp sentence("pitch_added_linked", %{"linked_by" => by} = p) when is_binary(by),
+    do: "#{by} linked the added pitch's source: #{linked_text(p)}"
+
+  defp sentence("pitch_added_linked", p), do: "Linked the added pitch's source: #{pitch_text(p)}"
+
+  # D69 Stop 4 (§8, decision 26): a Yeast harvest step checked off, read
+  # from the step and its D64 entry ("Yeast harvest: 38 lb US-05 gen 4 into
+  # YB3"; "Yeast harvest: yeast dumped").
+  defp sentence("yeast_harvest", %{"outcome" => "dumped"} = p),
+    do: "#{p["step"] || "Yeast harvest"}: yeast dumped" <> note_text(p["note"])
+
+  defp sentence("yeast_harvest", p) do
+    what =
+      [
+        p["lb"] && "#{num(p["lb"])} lb",
+        p["strains"] |> List.wrap() |> Enum.reject(&is_nil/1) |> Enum.join(" + ") |> blank_nil(),
+        p["generation"] && "gen #{p["generation"]}"
+      ]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" ")
+
+    into = if p["brink"], do: " into #{p["brink"]}", else: ""
+    "#{p["step"] || "Yeast harvest"}: #{if what == "", do: "harvested", else: what}#{into}"
+  end
+
   # D69 Stop 3 (lead decision 2_1 #2): a Gantt step checked off in the
   # fermentation period, read from the step ("Checked off Crash"; an old
   # Gravity check's result, "Checked off Gravity check · Pass").
@@ -788,6 +823,9 @@ defmodule RockcutApi.Production.TurnSentences do
   end
 
   defp pitch_text(_), do: ""
+
+  defp blank_nil(""), do: nil
+  defp blank_nil(v), do: v
 
   # "YB4 (49 lb)", "WLP001 lot 4417 (3 bricks)".
   defp linked_text(p) do
