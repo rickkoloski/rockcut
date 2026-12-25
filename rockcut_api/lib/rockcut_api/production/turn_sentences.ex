@@ -965,8 +965,17 @@ defmodule RockcutApi.Production.TurnSentences do
   defp clock(%NaiveDateTime{} = at), do: clock(DateTime.from_naive!(at, "Etc/UTC"))
 
   defp stringify(m) when is_map(m) and not is_struct(m),
-    do: Map.new(m, fn {k, v} -> {to_string(k), stringify(v)} end)
+    do: Map.new(m, fn {k, v} -> line_name(to_string(k), stringify(v)) end)
 
   defp stringify(l) when is_list(l), do: Enum.map(l, &stringify/1)
   defp stringify(v), do: v
+
+  # D69 lead decisions 6_1 #3: a product with no manufacturer is "… · None"
+  # in the library (D65 decision 8); a sentence names it without the maker
+  # ("Checked Dextrose Dry: 40 lb", not "Dextrose Dry · None: 40 lb"). Read
+  # here, so events saved before say it the same way.
+  defp line_name("line", v) when is_binary(v),
+    do: {"line", String.replace_suffix(v, " · None", "")}
+
+  defp line_name(k, v), do: {k, v}
 end

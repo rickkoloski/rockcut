@@ -421,7 +421,9 @@ defmodule RockcutApi.Fermentation.D69ReadingsTest do
              )
 
       [e] = events(batch, "ferm_added")
-      assert TurnSentences.text(e) == "Added #{line.name} 40 lb to this batch (day 3, Addition)"
+      # Lead decisions 6_1 #3: the sentence drops the library's "· None".
+      assert TurnSentences.text(e) ==
+               "Added #{String.replace_suffix(line.name, " · None", "")} 40 lb to this batch (day 3, Addition)"
 
       need = RockcutApi.Planning.need(today: Tasks.today())
 
