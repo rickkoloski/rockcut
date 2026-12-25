@@ -229,15 +229,15 @@ export function nowStage(screen: TurnScreen | undefined): StageId | null {
  * looked at doesn't close under the person and hide that change. The person's
  * own close still wins (`openNow`); a reload starts from the defaults again.
  */
-export function keptOnMove(prev: StageId | null, next: StageId | null, kept: StageId[]): StageId[] {
+export function keptOnMove<Id extends string = StageId>(prev: Id | null, next: Id | null, kept: Id[]): Id[] {
   if (prev == null || next == null || prev === next || kept.includes(prev)) return kept
   return [...kept, prev]
 }
 
 /** The stages open now: the default, with the person's own opens and closes over it (L2). */
-export function openNow(defaults: StageId[], overrides: Partial<Record<StageId, boolean>>): Set<StageId> {
+export function openNow<Id extends string = StageId>(defaults: Id[], overrides: Partial<Record<Id, boolean>>): Set<Id> {
   const open = new Set(defaults)
-  for (const [id, isOpen] of Object.entries(overrides) as [StageId, boolean][]) {
+  for (const [id, isOpen] of Object.entries(overrides) as [Id, boolean][]) {
     if (isOpen) open.add(id)
     else open.delete(id)
   }

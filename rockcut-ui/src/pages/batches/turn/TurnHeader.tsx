@@ -79,7 +79,7 @@ const AMBER = '#FFA726'
  * countdown big in gold, "ends 10:48" / "at 10:33" under it, and the bell at
  * the step timer's upper left. Desktop and phone keep the bell there too.
  */
-function TimerBox({ text, phone, wide, bell, testId }: { text: BoxText; phone: boolean; wide?: boolean; bell?: ReactNode; testId: string }) {
+export function TimerBox({ text, phone, wide, bell, testId, sub: withSub = false }: { text: BoxText; phone: boolean; wide?: boolean; bell?: ReactNode; testId: string; /** D69 Stop 2: the sub line on desktop too (the Fermentation screen's boxes). */ sub?: boolean }) {
   const { label, value, sub, over } = text
   const bellRoom = bell != null
   if (wide) {
@@ -144,8 +144,8 @@ function TimerBox({ text, phone, wide, bell, testId }: { text: BoxText; phone: b
       <Typography component="span" sx={{ fontSize: phone ? 17 : 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: over ? AMBER : GOLD, minHeight: '1.2em', whiteSpace: 'nowrap' }} data-testid={`${testId}-value`}>
         {value ?? ''}
       </Typography>
-      {phone && (
-        <Typography component="span" sx={{ fontSize: 11, color: '#C8D2C0', minHeight: '1.2em' }} data-testid={`${testId}-sub`}>
+      {(phone || withSub) && (
+        <Typography component="span" sx={{ fontSize: 11, color: '#C8D2C0', minHeight: '1.2em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }} data-testid={`${testId}-sub`}>
           {sub ?? ''}
         </Typography>
       )}

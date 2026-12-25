@@ -25,11 +25,13 @@ export interface StageProps {
   muted?: boolean
   /** D72 Stop 5 (§4.5): what's missing, beside the chip ("1 reading not recorded"); under the summary when stacked. */
   tag?: string | null
+  /** D69 Stop 2 (decision 27): something in it is due or overdue; only the name turns red. */
+  alert?: boolean
   testId?: string
   children?: ReactNode
 }
 
-export default function Stage({ name, summary, chip = null, open: openProp, defaultOpen = false, onToggle, stacked = false, muted = false, tag = null, testId, children }: StageProps) {
+export default function Stage({ name, summary, chip = null, open: openProp, defaultOpen = false, onToggle, stacked = false, muted = false, tag = null, alert = false, testId, children }: StageProps) {
   const [own, setOwn] = useState(defaultOpen)
   const open = openProp ?? own
   const toggle = () => {
@@ -47,6 +49,7 @@ export default function Stage({ name, summary, chip = null, open: openProp, defa
       data-testid={testId}
       data-open={open ? 'true' : 'false'}
       data-chip={chip ?? ''}
+      data-alert={alert ? 'true' : undefined}
       sx={{ borderRadius: 2.5, borderWidth: now ? 2 : 1, borderColor: now ? 'success.main' : 'divider', opacity: muted ? 0.75 : 1, overflow: 'hidden' }}
     >
       <ButtonBase
@@ -69,7 +72,7 @@ export default function Stage({ name, summary, chip = null, open: openProp, defa
         }}
       >
         <ChevronRightIcon aria-hidden fontSize="small" sx={{ color: 'text.secondary', transition: 'transform 120ms', transform: open ? 'rotate(90deg)' : 'none' }} />
-        <Typography component="span" sx={{ fontWeight: 700, fontSize: stacked ? 15 : 16 }} color={muted ? 'text.secondary' : undefined}>
+        <Typography component="span" sx={{ fontWeight: 700, fontSize: stacked ? 15 : 16 }} color={alert ? 'error.main' : muted ? 'text.secondary' : undefined} data-testid={testId ? `${testId}-name` : undefined}>
           {name}
         </Typography>
         {!stacked && <StageSummary summary={summary} stacked={false} testId={testId} />}
