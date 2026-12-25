@@ -14,7 +14,9 @@ In progress. Stop 0 (the D72 carry-ins) is done: gap 13 ("Draft Draft 1 made") a
 figure on every checked boil hop). Stop 1 (data and the Gantt link) is done locally, waiting for the lead's full
 local Playwright run: step behaviors, line ↔ step links, fermentation checks with stock, routes and events.
 Stop 2 (the Fermentation screen) is done and its full run green. Stop 3 (readings, FG, the checks' readings, the
-Crash reminder, + Add addition and the Log's step check-offs) is done locally, waiting for the lead's full run.
+Crash reminder, + Add addition and the Log's step check-offs) is done and its full run green. Stop 4 (yeast: pitches
+saved on the batch, Add to pitch, plug dumps and harvests on the Yeast stage) is done locally, waiting for the lead's
+full run.
 
 ---
 
@@ -70,6 +72,21 @@ non-deterministic test.
 | 2026-12-25 09:3x | local | work tree = `5efc6d8d` + the P34 fix | default | `production` (`--no-deps`): `steps.spec.ts` | 8 | 0 | 0 | 0 | 0.3 | 0 | — | Decisions 3_3 run 1: P34 asserts "No FG yet." and picks Check off anyway. |
 | 2026-12-25 09:3x | local | the same | default | the same | 8 | 0 | 0 | 0 | 0.3 | 0 | — | Run 2. |
 | 2026-12-25 09:37 | local | `ae8900b3` | 4 | `pnpm e2e --changed` (full suite: 15 reasons, e.g. `src/App.tsx`, `src/lib/brewDay.ts`, `src/lib/fermentation.ts` are SHARED) | 1,368 | 0 | 0 | 0 (3 skipped) | 58.9 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-093739/`. 1,368 = 1,367 + P34. The new `step-check-off-prompts` coupling is in the selection. |
+| 2026-12-25 10:3x | ExUnit | `027a2a7f` (before the migration) | — | the 13 D64 / D66 / D72 yeast, harvest and pitch suites | 325 | 0 | 0 | 0 | 0.6 | 0 | — | Stop 4 baseline before `20261225100007_d69_batch_pitches`. |
+| 2026-12-25 10:39 | local | the same | default | `production` (`--no-deps`): `d64-harvest`, `d64-harvest-touch`, `d66-yeast`, `d72-pitch-flow` | 32 | 0 | 0 | 0 | 1.8 | 0 | — | Stop 4 baseline Playwright before the migration. |
+| 2026-12-25 10:5x | ExUnit | `42b0f045` (the migration run on dev: 0 of 0) | — | `fermentation/`, `migrations/d69_batch_pitches_test`, the 13 yeast suites; device matrix + parity + missing-parent; wrong-type ids + plugs + authz boundary / contracts | 368; 37; 52 | 0 | 0 | 0 | 1.2 | 0 | — | Stop 4 API. The migration test backfills 3 pitches on two batches (one with two turns), then down and up. |
+| 2026-12-25 11:01 | local | work tree = `42b0f045` + the UI | default | `production` (`--no-deps`): `d69-yeast` | 3 | 1 | 0 | 0 | 0.2 | 0 | — | Stop 4 run 1. The 1: D64's Harvest dialog asks for the strain when nothing was pitched into the batch (the test's batch had no pitch); the test picks US-05, as a brewer would. |
+| 2026-12-25 11:02 | local | the same + the spec | default | the same | 4 | 0 | 0 | 0 | 0.2 | 0 | — | Run 2. |
+| 2026-12-25 11:02 | local | the same | default | the same | 4 | 0 | 0 | 0 | 0.2 | 0 | — | Run 3. |
+| 2026-12-25 11:03 | local | the same | default | `production` (`--no-deps`): the 4 D64 / D66 / D72 yeast specs | 32 | 0 | 0 | 0 | 1.8 | 0 | — | After the migration and the Pitch form move (`usePitchForm`): the same 32 green. |
+| 2026-12-25 11:06 | ExUnit | `1e7aba26` | — | `mix test` (all) | 3,990 | 1 | 0 | 0 (1 excluded) | 5.2 | 0 | — | 3,991 = 3,978 + 13 (`d69_yeast_test` 12, the migration test 1). The 1: `seeds/d72_seeds_test` inserts a pitch with no `batch_id` (fixed); that led to the synthetic clean-up fix (an Add to pitch's lot movement) and its test. |
+| 2026-12-25 11:08 | local | `f8346fd0` (rows fit at 800 px) | default | `production` (`--no-deps`): `d69-yeast` | 4 | 0 | 0 | 0 | 0.2 | 0 | — | Runs 4–6 after the screenshot fixes (the done line squeezed the name at 800 px; the stage shots under the sticky header). |
+| 2026-12-25 11:09 | local | the same | default | the same | 4 | 0 | 0 | 0 | 0.2 | 0 | — | Run 6. |
+| 2026-12-25 11:22 | ExUnit | `a0355058` | — | `mix test` (all) | 3,992 | 0 | 0 | 0 (1 excluded) | 5.2 | 0 | — | 3,992 = 3,991 + 1 (the clean-up test). `mix compile --warnings-as-errors` clean; vitest 918 / 918 (94 files; 908 + 10); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged); `pnpm e2e --changed --dry-run` self-check clean. |
+| 2026-12-25 11:22 | local | the same | default | `production` (`--no-deps`): `d69-yeast` | 4 | 0 | 0 | 0 | 0.2 | 0 | — | Run 7. |
+| 2026-12-25 11:23 | local | the same | default | the same | 4 | 0 | 0 | 0 | 0.2 | 0 | — | Run 8: twice green on the final code. Screenshots saved to the lead's `d69s4-shots/`. |
+| 2026-12-25 11:27 | local | `a0355058` | 4 | `pnpm e2e --changed` (full suite: 16 reasons, e.g. `src/App.tsx`, `src/lib/brewDay.ts`, `src/lib/fermentation.ts` are SHARED) | 1,368 | 4 | 0 | 0 (3 skipped) | 58.5 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-112757/`. 1,372 = 1,368 + the 4 `d69-yeast` tests. The 4: `d48-fix-cycle-4:29` X2 (known flake: another worker's batch in the lane), `task-board-departments:220` S104 (a board already had Daily items), `d63-fix-1:70` (known 4-worker flake, task 5911), and `recipes/stop7:698`, the 42-line Brew Log on 3 pages, not 2 (next row). |
+| 2026-12-25 12:27 | local | the same | 1 | the 4 alone (`--no-deps`, each in its project) | 12 | 1 | 0 | 0 | 1.5 | 1 | — | X2, S104 and `d63-fix-1:70` pass alone. `stop7:698` fails again: **test data, not Stop 4 code**. Its 42-line step adds every water salt in the DB to the recipe, and the dev DB has 53 `[TEST-TEMP]` water salts (27 made by this run alone, mostly "D72 6e / 7b … gypsum"), so the salt rows push the log to 3 pages. Each full run adds more. LEAD: a reseed; D72's specs leak their water salts. |
 
 ---
 
@@ -320,6 +337,75 @@ replaces `Og.ledger/2` and `Og.eog_at/2`; the screen's `eog` and each reading's 
 - Screenshots (not committed): `rockcut-ui/test-results/…/readings-desktop.png`, `readings-tablet.png`,
   `readings-phone.png`.
 
+## Stop 4: yeast (Add to pitch, plug dumps, harvests)
+
+Brief `prompts/d69_builder_brief_stop4.md`. One migration (`20261225100007_d69_batch_pitches`), run on the dev DB by
+the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
+
+1. **Pitches on the batch.** `brew_turn_pitches` rebuilt with `brew_turn_id` nullable and `batch_id` not null
+   (cascade with the batch), backfilled from each pitch's turn (the count is checked; a mismatch raises), the
+   indexes again plus `batch_id`, and a unique `(batch_id, client_id)` for turn-less pitches. `down` deletes the
+   turn-less pitches (their movements lose the link first) and rebuilds the old table. `TurnPitches` reads
+   brew-day pitches by turn as before (`for_batch/1`, the need, "more needed" and pitched text count brew-day
+   pitches only); Add to pitch is written with the batch only (L15). **Split parts:** an Add to pitch is saved on
+   the part (its own `batch_id`); D64's family rule (`Generations.family/1` = part + parent) makes the part's
+   harvest count the parent's pitches and its own (generation max + 1; tested 7 vs 3). A parent with parts is
+   refused: "Add it on a part (#X.1)."
+2. **PITCH** (`YeastStage`, `fermYeast.ts`): the planned source, the brew-day pitches as recorded ("Brew · Pitch ·
+   US-05 · Turn 1"), then each Add to pitch ("Day N · Add to pitch · US-05 · Added after brew day · on <device> ·
+   note", the brink or lot, the amount, "✓ Pitched m/d HH:MM · name"; the time only when saved on its pitch day).
+   **+ Add to pitch** (panel 6, `AddPitchDialog`): D66's Pitch form, moved to `turn/usePitchForm.tsx` (turn and add
+   modes; the turn screen's markup and test ids unchanged), in add mode: strain, "Pitched on" (today, not in the
+   future, not before brew day), the planned source first ("The planned source"), any brink or lot, No record,
+   the amount empty, a note. Drawn as a brew-day pitch is (`Harvests.pitch/3` for a brink, `Inventory.pitch/4` for
+   a lot); several allowed; D64's generation. ⋮ Change… / Remove… / Link a source… reuse D66's dialogs (exported
+   from `TurnPitch.tsx`), until packaged (L1). Each write is a `batch_events` row (`pitch_added`, `_corrected`,
+   `_removed`, `_linked`) with a TurnSentences sentence. The brink's History refuses removing one ("This pitch was
+   added on the Fermentation screen. Remove it there."); D64's batch page lists them under Pitched (Stop 6 owns
+   that page).
+3. **PLUG DUMPS AND HARVESTS:** the batch's own Plug dump and Yeast harvest steps, in day order (due date,
+   position, id). A plug dump's **Check off** asks (panel 7: "Check off Plug dump · #57 FV3 — A plug dump is
+   recorded as done, nothing more: the same check-off as the Gantt step.") and runs the shared check-off
+   (`useCheckOff().checkOffNow`). **Harvest…** runs the same check-off, which opens D64's Harvest dialog as it is;
+   the row then shows "YB3 · 38 lb · US-05 gen 4 · ✓ Harvested 12/25 09:20 · Ana" (from the D64 entry on that
+   step). **+ Plug dump** confirms, then one server write (`POST …/fermentation/plug_dumps`: D48's
+   `BatchChanges.add_step` today, then `Steps.complete`, inside `Undo.track`), so one Undo takes both back.
+   **+ Yeast harvest** adds the step today (D48's add step through `flows.write`, with its Undo snackbar), then
+   opens the Harvest dialog on it. **If the Harvest dialog is cancelled, the added step stays on the Gantt,
+   unchecked** (its row shows Harvest…). The stage's summary ("Pitched 36.5 lb YB2 + 12 lb YB4 · 2 plug dumps ·
+   harvests due days 10 and 14"), tag ("Harvest day 10") and red name when one is due or overdue (decision 27).
+   A late step checked off from the screen moves to today, as D47's check-off does on the Gantt.
+4. **The Log:** Add to pitch and its change, removal and link each say one sentence ("Added to the pitch: 12 lb
+   US-05 from YB4 · note"); a harvest step says "Yeast harvest: 38 lb US-05 gen 4 into YB3" (or "yeast dumped") in
+   place of "Checked off Yeast harvest" (`Screen.log/3`, no doubled entry); a plug dump is the usual "Checked off
+   Plug dump".
+5. **Permissions:** Authz `:fermentation` gains `:pitch` and `:yeast_step` (Brewery members; the Brewery-home
+   device with a staff code in the 5-minute window); parity, device matrix (GET pitch_form + 5 writes) and the
+   routes test (a Taproom person's code and a Taproom tablet refused).
+
+### Tests and records
+
+- ExUnit: `migrations/d69_batch_pitches_test` (pitches on two batches, one with two turns, a movement; up, the
+  turn-less pitch rules, down, up, the turn cascade); `fermentation/d69_yeast_test` (13: brink, lot, None, pitch
+  day, change / remove, refusals, split part, + Plug dump with Undo, + Yeast harvest cancelled then harvested,
+  day order, routes, device, the synthetic clean-up); `authz_parity/fermentation_test`, `device_route_matrix_test`;
+  `seeds/d72_seeds_test` (its pitch now has a batch).
+- vitest `fermYeast.test` (10: pitch rows, a lot's count, No record, backdated, day counting, step rows, the
+  harvest result, summary, tag, red name).
+- Playwright `production/d69-yeast.spec.ts` (4: 1440 × 900 ×2, 800 × 1154 `breweryDevice` with a staff code,
+  360 × 780). Each test's own `[TEST-TEMP]` brand, batch (`Yeast` lean: the seeded ale brewed 8 days ago with two
+  Yeast harvest steps) and brinks; cleanup removes the added pitches on the screen first (D64's Remove refuses
+  them), then `Yeast.cleanup`.
+- `tests/impact.ts`: new `fermentation-yeast` (yeast API, pitches, sentences, batch changes, the controller,
+  `TurnPitch` / `usePitchForm` / `PitchStrainSelect`, `pitchSource.ts`, the Harvest dialog, `flows.tsx` →
+  `d69-yeast`, `d66-yeast`, `d72-pitch-flow`, `d64-harvest`, `d64-harvest-touch`); `fermentation-screen` runs
+  `d69-yeast` and lists `PlannedSourcePicker.tsx` (the self-check asked); `planned-pitch-source` runs `d69-yeast`.
+- `tests/COVERAGE.md`: the Stop 4 rows.
+- `synthetic.ex`: `cleanup_temp` also takes the movements of a `[TEST-TEMP]` batch's turn-less pitches (else the
+  movement's batch would block the delete); tested failing without it.
+- Screenshots (not committed): the lead's `d69s4-shots/` (`yeast-desktop-pitch`, `yeast-desktop-steps`,
+  `yeast-tablet`, `yeast-phone`).
+
 ---
 
 ## Deviations from Spec
@@ -342,6 +428,10 @@ replaces `Og.ledger/2` and `Og.eog_at/2`; the screen's `eog` and each reading's 
   temperature on a right-hand axis (a dual axis). ABV stays on the gravity panel's left grid, as in the mock.
 - Stop 3: the Log shows Gantt step check-offs but not un-checks (nothing records an un-check). **Kept** (lead
   decisions 3_2 #3).
+- Stop 4: Add to pitch takes a day (`pitched_on`), not a time; the row shows the save time only when saved on that
+  day. No time column was added. For the lead.
+- Stop 4: Add to pitch doesn't lower the turn screen's "more needed" or the pitch weight target (brew-day pitches
+  only). For the lead.
 - Stop 3: a Gravity check un-checked on the Gantt leaves its reading on the batch (it's a reading like any other;
   remove it from the table). **Kept** (lead decisions 3_2 #4): the reading keeps its step tag; checking the step
   off again asks for a reading as usual.
@@ -359,6 +449,9 @@ replaces `Og.ledger/2` and `Og.eog_at/2`; the screen's `eog` and each reading's 
 - [ ] Stop 7: Playwright for a linked task's ⋮ Open Fermentation (with the board cards).
 - [ ] Un-checks of fermentation steps aren't in the Log (no event row records them; lead decisions 3_2 #3). If
   wanted later, `Steps.uncomplete` would need to write one.
+- [ ] D72's specs (`d72-6e…`, `d72-stop7b…`, "D72 lot gypsum") leave their `[TEST-TEMP]` water salts on the dev DB
+  (27 per full run on 2026-12-25); `recipes/stop7:698` adds every water salt, so its Brew Log outgrows 2 pages.
+  A reseed clears it; the specs' cleanup should take the salts (found in Stop 4's `--changed` run).
 - [ ] Stop 8: the three Stop 3 browser GAPs (an SG viewer; Set FG's "differ" with Change… history; FG check Fail
   → retest and Pass → Set FG filled in), in `tests/COVERAGE.md` (lead decisions 3_2 #5).
 
@@ -373,4 +466,6 @@ replaces `Og.ledger/2` and `Og.eog_at/2`; the screen's `eog` and each reading's 
   `ProductionErrors.sentence/1`) for Stop 2's "Checked. FDH stays open: <sentence>".
 - Stop 3: the reading form's Save previews the check-off with the reading, so the API's refusal ("A reading can't
   be in the future.", the bounds) shows in the form before any other prompt; the write sends the same reading.
-- Stop 4 onwards: to come.
+- Stop 4: a cancelled Harvest dialog after + Yeast harvest leaves the added step on the Gantt, unchecked (its Undo
+  snackbar can take it back; otherwise remove it on the Gantt).
+- Stop 5 onwards: to come.
