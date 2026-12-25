@@ -536,6 +536,8 @@ export interface BitteringDraft {
   version_id: number
   recipe_id: number
   label: string
+  /** D69 Stop 0: a draft has no number until it's published. */
+  status?: 'draft' | 'published'
 }
 
 /** D72 7094 (decisions 25–26): the turn's answer, once. Yes makes one draft (a repeat answers it); No is kept. */

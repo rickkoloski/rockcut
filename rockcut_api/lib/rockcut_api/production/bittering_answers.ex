@@ -140,7 +140,7 @@ defmodule RockcutApi.Production.BitteringAnswers do
         )
       )
 
-  @doc "Turn `turn_id`'s Yes answers with their drafts, for the screen: `[%{line_id, version_id, recipe_id, label}]`."
+  @doc "Turn `turn_id`'s Yes answers with their drafts, for the screen: `[%{line_id, version_id, recipe_id, label, status}]`."
   def drafts(nil), do: []
 
   def drafts(turn_id) do
@@ -158,7 +158,9 @@ defmodule RockcutApi.Production.BitteringAnswers do
         line_id: line_id,
         version_id: v.id,
         recipe_id: v.recipe_id,
-        label: Version.display_label(v)
+        label: Version.display_label(v),
+        # D69 Stop 0 (D72 gap 13): a draft has no number until it's published.
+        status: v.status
       }
     end)
   end

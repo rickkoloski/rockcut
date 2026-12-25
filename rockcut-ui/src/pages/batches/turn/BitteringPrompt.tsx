@@ -2,15 +2,16 @@ import { useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button } from '@mui/material'
 import type { BitteringDefault, BitteringDraft } from '../../../lib/brewDay'
-import { lb } from './turnText'
+import { bitteringMadeText, lb } from './turnText'
 
 // --- The bittering default (decision 20) ---------------------------------------------
+
 
 /**
  * The bittering default's question (D66 decision 20). D72 7094 (decisions
  * 25–26): answered once on the server. While an answer is saving both
  * buttons wait (no second draft from a double tap); after Yes it says
- * "Draft 2 made · Open"; after No it's gone, also after a reload.
+ * "Draft 2 made · Open" (`bitteringMadeText`); after No it's gone, also after a reload.
  */
 export default function BitteringPrompt({
   offer,
@@ -38,7 +39,7 @@ export default function BitteringPrompt({
       <>
         {drafts.map((d) => (
           <Alert key={d.version_id} severity="success" sx={{ mb: 2 }} data-testid="turn-bittering-made">
-            Draft {d.label} made ·{' '}
+            {bitteringMadeText(d)} ·{' '}
             <RouterLink to={`/recipes/${d.recipe_id}/versions/${d.version_id}`} data-testid="turn-bittering-open">
               Open
             </RouterLink>

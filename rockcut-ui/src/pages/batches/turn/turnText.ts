@@ -1,6 +1,6 @@
 import parseApiError from '../../../lib/parseApiError'
 import { recipeError } from '../../../lib/recipes'
-import { num } from '../../../lib/brewDay'
+import { num, type BitteringDraft } from '../../../lib/brewDay'
 
 // D72 Stop 1: the turn screen's plain helpers, moved from TurnPage.tsx and TurnReadings.tsx as they were.
 
@@ -18,4 +18,15 @@ export function apiError(err: unknown): { status?: number; code?: string; messag
     return { status: 403, code: res.data?.error, message: FORBIDDEN_SENTENCE }
   }
   return { status: res?.status, code: res?.data?.error, message: res?.data?.message ?? recipeError(err, parseApiError) }
+}
+
+/**
+ * D69 Stop 0 (D72 gap 13): the answer line's words. A draft has no version
+ * number until it's published, so it's named by its own label: "Draft 1
+ * made" (a default "Draft n" already says Draft; a renamed draft gets it in
+ * front: "Draft Citra short made"). Published since: "Draft published as v1.3".
+ */
+export function bitteringMadeText(d: Pick<BitteringDraft, 'label' | 'status'>): string {
+  if (d.status === 'published') return `Draft published as v${d.label}`
+  return /^draft\b/i.test(d.label) ? `${d.label} made` : `Draft ${d.label} made`
 }

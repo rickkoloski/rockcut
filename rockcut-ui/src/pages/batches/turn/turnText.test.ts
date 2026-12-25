@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { apiError, FORBIDDEN_SENTENCE } from './turnText'
+import { apiError, bitteringMadeText, FORBIDDEN_SENTENCE } from './turnText'
 
 const err = (status: number, data: unknown) => ({ response: { status, data } })
 
@@ -18,5 +18,21 @@ describe('apiError', () => {
 
   it('a 403 that is already a sentence stays', () => {
     expect(apiError(err(403, { error: 'Not available on a shared device' })).message).toBe('Not available on a shared device')
+  })
+})
+
+// D69 Stop 0 (D72 gap 13): never "Draft Draft 1 made".
+describe('bitteringMadeText', () => {
+  it('a default draft: its own label', () => {
+    expect(bitteringMadeText({ label: 'Draft 1', status: 'draft' })).toBe('Draft 1 made')
+    expect(bitteringMadeText({ label: 'Draft 12' })).toBe('Draft 12 made')
+  })
+  it('a renamed draft: Draft in front', () => {
+    expect(bitteringMadeText({ label: 'Citra short', status: 'draft' })).toBe('Draft Citra short made')
+    expect(bitteringMadeText({ label: 'Drafty', status: 'draft' })).toBe('Draft Drafty made')
+  })
+  it('published since: its number', () => {
+    expect(bitteringMadeText({ label: '1.3', status: 'published' })).toBe('Draft published as v1.3')
+    expect(bitteringMadeText({ label: '1.3 · Citra short', status: 'published' })).toBe('Draft published as v1.3 · Citra short')
   })
 })
