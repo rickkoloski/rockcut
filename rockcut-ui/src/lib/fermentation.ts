@@ -59,7 +59,7 @@ export const noAmount = (lines: OpenLine[]) => lines.filter((l) => l.amount == n
 
 // ── D69 Stop 2: the Fermentation screen (`Fermentation.Screen`) ──────────
 
-import type { CheckLot, ItemLot, Person, TurnCheck } from './brewDay'
+import type { CheckLot, ItemLot, Person, PlannedSource, TurnCheck, TurnPitch } from './brewDay'
 
 /** Done, due today, overdue (its day passed, not done), or later (decision 27). */
 export type DueState = 'done' | 'due' | 'overdue' | 'later'
@@ -168,6 +168,42 @@ export interface FermPitch {
   by: Person | null
 }
 
+/** D69 Stop 4 (§8): a Plug dump or Yeast harvest step in the Yeast stage. */
+export interface FermYeastStep {
+  id: number
+  name: string
+  behavior: 'plug_dump' | 'yeast_harvest'
+  batch_id: number
+  due_on: string
+  day: number | null
+  state: DueState
+  done_on: string | null
+  done_time: string | null
+  done_by: Person | null
+  done_device: string | null
+  added: boolean
+  detail: string | null
+  /** A harvest step done: `harvested` or `dumped` (D64). */
+  outcome: 'harvested' | 'dumped' | null
+  note: string | null
+  harvest: { brink: string | null; lb: string | null; strains: (string | null)[]; generation: number | null; occurred_on: string } | null
+}
+
+/** D69 Stop 4 (§8): an Add to pitch row, or a brew-day pitch, as the Yeast stage shows it. */
+export type FermYeastPitch = TurnPitch & {
+  /** "16:40" when saved on its pitch day; null otherwise. */
+  time: string | null
+}
+
+/** D69 Stop 4 (§8): the Yeast stage. */
+export interface FermYeast {
+  pitches: FermYeastPitch[]
+  added: FermYeastPitch[]
+  planned_source: PlannedSource | null
+  steps: FermYeastStep[]
+  types: { plug_dump: number | null; yeast_harvest: number | null }
+}
+
 export interface FermScreen {
   batch: {
     id: number
@@ -199,6 +235,8 @@ export interface FermScreen {
   targets?: { brand: FermTargetRow; recipe: FermTargetRow | null; batch: FermTargetRow & { og_measured: boolean } }
   knockouts?: { turn: number; brew_date: string | null; og: number | null; og_measured: boolean; volume: number | null; volume_measured: boolean }[]
   pitches?: FermPitch[]
+  /** D69 Stop 4 (§8). */
+  yeast?: FermYeast
   log?: FermLogEntry[]
   /** D69 Stop 3 (§6). */
   readings?: FermReading[]

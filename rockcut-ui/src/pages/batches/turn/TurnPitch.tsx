@@ -5,13 +5,9 @@ import {
   Button,
   Checkbox,
   Chip,
-  FormControl,
   FormControlLabel,
-  InputLabel,
-  MenuItem,
   Radio,
   RadioGroup,
-  Select,
   TextField,
   Typography,
 } from '@mui/material'
@@ -19,10 +15,11 @@ import FormDialog from '../../../components/FormDialog'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import DecimalInput from '../../../components/DecimalInput'
 import api from '../../../lib/api'
-import { WRAP_ITEM, WRAP_SELECT } from '../../../lib/ingredientFeatures'
 import { readLb } from '../../../lib/yeast'
-import { countUnit, linkRecordsText, num, numEntry, pitchBrinkText, pitchStrainDefault, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen } from '../../../lib/brewDay'
+import { countUnit, linkRecordsText, num, numEntry, pitchBrinkText, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen, type TurnYeast } from '../../../lib/brewDay'
 import type { YeastBrink } from '../../../lib/types'
+import { usePitchForm } from './usePitchForm'
+import { parseSource } from '../../../lib/pitchSource'
 import AddYeastDialog, { type AddYeastLot, type AddYeastStrain } from '../../ingredients/AddYeastDialog'
 import PlannedSourcePicker, { PlannedSourceLine } from '../../../components/PlannedSourcePicker'
 
@@ -34,14 +31,6 @@ import PlannedSourcePicker, { PlannedSourceLine } from '../../../components/Plan
 // from the brink's count on or before the pitch day, and stays editable; a
 // later pitch offers what is left. Pitches on the batch's other turns are
 // listed too. Link a source, Change, and Remove go through D64's rules.
-
-type Source = { kind: 'brink'; id: number } | { kind: 'lot'; id: number } | { kind: 'none' }
-const sourceKey = (s: Source | null) => (s == null ? '' : s.kind === 'none' ? 'none' : `${s.kind}:${s.id}`)
-const parseSource = (k: string): Source | null => {
-  if (k === 'none') return { kind: 'none' }
-  const [kind, id] = k.split(':')
-  return kind === 'brink' || kind === 'lot' ? { kind, id: Number(id) } : null
-}
 
 const billions = (v: number) => `${Math.round(v).toLocaleString('en-US')} billion cells`
 
@@ -67,64 +56,22 @@ export function PitchSection(props: {
   const { screen, canWrite } = props
   const yeast = screen.yeast
   const n = screen.turn.number
-  // The recipe's strain until one is picked; Stop 6a gap 7: the planned source's strain when it holds another.
-  const [strainPick, setStrainId] = useState<number | '' | null>(null)
-  const strainId: number | '' = strainPick ?? (yeast ? pitchStrainDefault(yeast) : '')
-  // D72 Stop 4 (§7.2): the form opens with the planned source chosen and its weight or count filled in.
-  const prefill = plannedPrefill(yeast, strainId)
-  const [sourcePick, setSource] = useState<Source | null | undefined>(undefined)
-  const source: Source | null = sourcePick === undefined ? (prefill?.source ?? null) : sourcePick
-  const [amountTyped, setAmount] = useState<string | undefined>(undefined)
-  const amount = amountTyped ?? (sourcePick === undefined ? (prefill?.amount ?? '') : '')
+  // D66 Stop 4 / D72 Stop 4: the form's fields (usePitchForm.tsx; D69's Add to pitch reuses them).
+  const form = usePitchForm(yeast, { mode: 'turn', prefix: 'turn-pitch' })
   const [pickingPlanned, setPickingPlanned] = useState(false)
-  const [note, setNote] = useState('')
   const [removing, setRemoving] = useState<TurnPitch | null>(null)
   const [correcting, setCorrecting] = useState<TurnPitch | null>(null)
   const [linking, setLinking] = useState<TurnPitch | null>(null)
-  const [error, setError] = useState<string | null>(null)
 
   if (!yeast) return null
-  const brinks = yeast.brinks.filter((b) => strainId === '' || b.product_ids.includes(strainId))
-  const lots = yeast.lots.filter((l) => strainId === '' || l.product_id === strainId)
-  const picked = source?.kind === 'brink' ? brinks.find((b) => b.id === source.id) : null
-  const pickedLot = source?.kind === 'lot' ? lots.find((l) => l.id === source.id) : null
-  const isLot = source?.kind === 'lot'
-  const lb = readLb(amount, picked ? { max: Number(picked.on_hand_lb), brink: picked.name } : {})
   const mine = yeast.pitches.filter((p) => p.turn === n)
   const others = yeast.pitches.filter((p) => p.turn !== n)
 
-  const choose = (k: string) => {
-    const s = parseSource(k)
-    setSource(s)
-    setAmount(undefined)
-    setError(null)
-    if (s?.kind === 'brink') {
-      const b = brinks.find((x) => x.id === s.id)
-      setAmount(b?.lb != null ? String(b.lb) : '')
-    } else if (s?.kind === 'lot') {
-      const l = lots.find((x) => x.id === s.id)
-      setAmount(l?.quantity != null ? String(l.quantity) : '1')
-    } else setAmount('')
-  }
-
   const submit = () => {
-    if (!source) return setError('Pick where the yeast came from')
-    if (source.kind !== 'lot' && strainId === '') return setError('Pick the strain')
-    if (isLot) {
-      if (!/^[1-9]\d*$/.test(amount.trim())) return setError('Enter a whole number')
-    } else if (!lb.lb) return setError(lb.error ?? 'Enter the yeast weight in lb')
-    setError(null)
-    const base = { note: note.trim() || null }
-    const body =
-      source.kind === 'brink'
-        ? { ...base, source: 'brink', brink_id: source.id, product_id: strainId, lb: lb.lb, lock_version: picked?.lock_version }
-        : source.kind === 'lot'
-          ? { ...base, source: 'lot', lot_id: source.id, quantity: amount.trim() }
-          : { ...base, source: 'none', product_id: strainId, lb: lb.lb }
+    const body = form.read()
+    if (!body) return
     props.onPitch(body)
-    setSource(null)
-    setAmount(undefined)
-    setNote('')
+    form.reset()
   }
 
   const pitchRow = (p: TurnPitch, other: boolean) => (
@@ -199,76 +146,9 @@ export function PitchSection(props: {
       {others.map((p) => pitchRow(p, true))}
       {canWrite && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mt: 1.5 }} data-testid="turn-pitch-form">
-          <FormControl fullWidth size="small">
-            <InputLabel id="turn-pitch-strain-label">Strain</InputLabel>
-            <Select
-              labelId="turn-pitch-strain-label"
-              label="Strain"
-              value={strainId}
-              onChange={(e) => {
-                setStrainId(e.target.value as number)
-                setSource(null)
-                setAmount('')
-              }}
-              sx={WRAP_SELECT}
-              data-testid="turn-pitch-strain"
-            >
-              {yeast.strains.map((s) => (
-                <MenuItem key={s.id} value={s.id} sx={WRAP_ITEM}>
-                  {s.label ?? s.code}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-          <RadioGroup value={sourceKey(source)} onChange={(e) => choose(e.target.value)} data-testid="turn-pitch-source">
-            {brinks.map((b) => (
-              <FormControlLabel key={`b${b.id}`} value={`brink:${b.id}`} control={<Radio size="small" />} label={<Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{pitchBrinkText(b)}</Typography>} data-testid={`turn-pitch-brink-${b.id}`} />
-            ))}
-            {lots.map((l) => (
-              <FormControlLabel
-                key={`l${l.id}`}
-                value={`lot:${l.id}`}
-                control={<Radio size="small" />}
-                label={<Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{`${l.lot_number} · ${l.product ?? ''} · ${num(l.on_hand, 0)} ${countUnit(num(l.on_hand, 0), l.unit ?? '')} on hand`}</Typography>}
-                data-testid={`turn-pitch-lot-${l.id}`}
-              />
-            ))}
-            <FormControlLabel value="none" control={<Radio size="small" />} label={<Typography variant="body2">No record (marked Yeast source needed)</Typography>} data-testid="turn-pitch-none" />
-          </RadioGroup>
-          {source && (
-            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-              {isLot ? (
-                <TextField
-                  size="small"
-                  label={`How many (${pickedLot?.unit ?? 'each'})`}
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
-                  sx={{ flex: '1 1 140px' }}
-                  slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'turn-pitch-amount' } }}
-                />
-              ) : (
-                <DecimalInput
-                  size="small"
-                  decimals={2}
-                  label="Yeast weight (lb)"
-                  value={amount}
-                  onChange={setAmount}
-                  error={!!lb.error}
-                  helperText={lb.error ?? (picked && !picked.count ? `No count for ${picked.name} yet` : undefined)}
-                  sx={{ flex: '1 1 140px' }}
-                  slotProps={{ htmlInput: { 'data-testid': 'turn-pitch-amount' } }}
-                />
-              )}
-              <TextField size="small" label="Note" value={note} onChange={(e) => setNote(e.target.value)} sx={{ flex: '2 1 160px' }} slotProps={{ htmlInput: { maxLength: 500, 'data-testid': 'turn-pitch-note' } }} />
-            </Box>
-          )}
-          {error && (
-            <Typography variant="body2" color="error" data-testid="turn-pitch-error">
-              {error}
-            </Typography>
-          )}
+          {form.fields}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-            <Button variant="contained" size="small" onClick={submit} disabled={!source} data-testid="turn-pitch-save">
+            <Button variant="contained" size="small" onClick={submit} disabled={!form.chosen} data-testid="turn-pitch-save">
               Pitch
             </Button>
             {props.saveLine}
@@ -290,7 +170,7 @@ export function PitchSection(props: {
         testId="turn-pitch-remove-dialog"
       />
       {correcting && <CorrectPitchDialog pitch={correcting} onClose={() => setCorrecting(null)} onSave={(body) => props.onCorrect(correcting, body)} />}
-      {linking && <LinkSourceDialog screen={screen} pitch={linking} onClose={() => setLinking(null)} onLink={(body) => props.onLink(linking, body)} />}
+      {linking && <LinkSourceDialog yeast={yeast} refreshKey={['turn', screen.batch.id]} pitch={linking} onClose={() => setLinking(null)} onLink={(body) => props.onLink(linking, body)} />}
     </>
   )
 }
@@ -302,28 +182,12 @@ function linkedByText(p: TurnPitch): string {
   return [`linked by ${p.linked_by?.name ?? 'someone'}`, when, p.linked_device ? `on ${p.linked_device}` : null].filter(Boolean).join(' · ')
 }
 
-/**
- * D72 Stop 4 (§7.2): the Pitch form's prefill from the planned source, when
- * it holds the strain picked: the brink and its weight, or the lot and its
- * count. Null otherwise (nothing chosen, as before).
- */
-function plannedPrefill(yeast: TurnScreen['yeast'], strainId: number | ''): { source: Source; amount: string } | null {
-  const p = yeast?.planned_source
-  if (!yeast || !p?.kind || p.id == null) return null
-  if (p.kind === 'brink') {
-    const b = yeast.brinks.find((x) => x.id === p.id && (strainId === '' || x.product_ids.includes(strainId)))
-    return b ? { source: { kind: 'brink', id: b.id }, amount: b.lb != null ? String(b.lb) : '' } : null
-  }
-  const l = yeast.lots.find((x) => x.id === p.id && (strainId === '' || x.product_id === strainId))
-  return l ? { source: { kind: 'lot', id: l.id }, amount: l.quantity != null ? String(l.quantity) : '1' } : null
-}
-
 const shortDate = (iso: string) => {
   const [, m, d] = iso.split('-')
   return `${Number(m)}/${Number(d)}`
 }
 
-function CorrectPitchDialog({ pitch, onClose, onSave }: { pitch: TurnPitch; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<string | null> }) {
+export function CorrectPitchDialog({ pitch, onClose, onSave }: { pitch: TurnPitch; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<string | null> }) {
   const byCount = pitch.source === 'lot' || (pitch.lb == null && pitch.quantity != null)
   const [amount, setAmount] = useState(byCount ? numEntry(pitch.quantity, 0) : numEntry(pitch.lb))
   const [note, setNote] = useState(pitch.note ?? '')
@@ -360,9 +224,22 @@ interface BrinksReply {
  * checks; a refusal is a sentence). Add yeast first when the yeast never got
  * a record (decision 24); the new record is then offered here.
  */
-function LinkSourceDialog({ screen, pitch, onClose, onLink }: { screen: TurnScreen; pitch: TurnPitch; onClose: () => void; onLink: (body: Record<string, unknown>) => Promise<string | null> }) {
+export function LinkSourceDialog({
+  yeast,
+  refreshKey,
+  pitch,
+  onClose,
+  onLink,
+}: {
+  /** The Pitch form's lists (the turn's; D69: the Fermentation screen's pitch form). */
+  yeast: Pick<TurnYeast, 'brinks' | 'lots' | 'strains'>
+  /** Refetched after Add yeast, so the new record shows. */
+  refreshKey: readonly unknown[]
+  pitch: TurnPitch
+  onClose: () => void
+  onLink: (body: Record<string, unknown>) => Promise<string | null>
+}) {
   const qc = useQueryClient()
-  const yeast = screen.yeast!
   const strain = pitch.product_id
   const brinks: PitchBrink[] = yeast.brinks.filter((b) => strain == null || b.product_ids.includes(strain))
   const lots: PitchLot[] = yeast.lots.filter((l) => strain == null || l.product_id === strain)
@@ -461,7 +338,7 @@ function LinkSourceDialog({ screen, pitch, onClose, onLink }: { screen: TurnScre
           onClose={() => setAdding(false)}
           onAdded={(a) => {
             setAdded(a.brinkId)
-            void qc.invalidateQueries({ queryKey: ['turn', screen.batch.id] })
+            void qc.invalidateQueries({ queryKey: refreshKey })
           }}
         />
       )}

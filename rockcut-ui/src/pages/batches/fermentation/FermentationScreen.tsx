@@ -17,6 +17,10 @@ import { newClientId, type ItemLot } from '../../../lib/brewDay'
 import { fermKey, type FermLine, type FermReading, type FermScreen, type FermStep, type FermWrite } from '../../../lib/fermentation'
 import { fetchFerm, fermApi } from '../../../lib/fermentationApi'
 import { FlowsProvider } from '../../production/Gantt/flows'
+import { useFlows } from '../../production/Gantt/flowsContext'
+import { prodPath } from '../../../lib/production'
+import { coloradoToday } from '../../../lib/tasks'
+import type { FermYeastPitch, FermYeastStep } from '../../../lib/fermentation'
 import { touchTheme } from '../turn/touchTheme'
 import { keptOnMove, openNow } from '../turn/stages'
 import { inDialog } from '../turn/livePins'
@@ -30,6 +34,11 @@ import ReadingsStage from './ReadingsStage'
 import ReadingDialog from './ReadingDialog'
 import SetFgDialog from './SetFgDialog'
 import AddLineDialog from '../turn/AddLineDialog'
+import { CorrectPitchDialog, LinkSourceDialog } from '../turn/TurnPitch'
+import YeastStage, { type YeastHandlers } from './YeastStage'
+import AddPitchDialog from './AddPitchDialog'
+import { fetchPitchForm, pitchFormKey } from '../../../lib/fermentationApi'
+import { pitchAmount, pitchFrom, plugDumpAddText, yeastTag } from './fermYeast'
 import { readingsSummary } from './fermReadings'
 import { buildFermStages, dateText, defaultFermOpen, fermStagesStorageKey, heldText, shortDate, stepTitle, type FermStage, type FermStageId } from './fermStages'
 
@@ -96,15 +105,25 @@ function FermBody() {
   const [removingReading, setRemovingReading] = useState<FermReading | null>(null)
   const [settingFg, setSettingFg] = useState(false)
   const [addingLine, setAddingLine] = useState<{ day: number; dry: boolean } | null>(null)
+  // D69 Stop 4 (§8): Add to pitch and its ⋮, a plug dump's confirmation, + Plug dump's.
+  const [addingPitch, setAddingPitch] = useState(false)
+  const [correctingPitch, setCorrectingPitch] = useState<FermYeastPitch | null>(null)
+  const [removingPitch, setRemovingPitch] = useState<FermYeastPitch | null>(null)
+  const [linkingPitch, setLinkingPitch] = useState<FermYeastPitch | null>(null)
+  const [plugDump, setPlugDump] = useState<FermYeastStep | null>(null)
+  const [addingPlugDump, setAddingPlugDump] = useState(false)
+  const [yeastBusy, setYeastBusy] = useState(false)
   const [banner, setBanner] = useState<{ severity: 'error' | 'info' | 'success'; text: string } | null>(null)
   const [saves, setSaves] = useState<Record<string, SaveState>>({})
   const [held, setHeld] = useState<Record<string, string>>({})
-  const { checkOffNow } = useCheckOff()
+  const { checkOff, checkOffNow } = useCheckOff()
+  const flows = useFlows()
+  const linkForm = useQuery({ queryKey: pitchFormKey(batchId), queryFn: () => fetchPitchForm(batchId), enabled: !!linkingPitch })
 
   // A group's own dialog (⋮ Change amount or lot…) counts too.
   const [groupDialogs, setGroupDialogs] = useState(0)
   const onDialog = useCallback((isOpen: boolean) => setGroupDialogs((n) => Math.max(0, n + (isOpen ? 1 : -1))), [])
-  const dialogs = countHeld(focusHeld, !!correcting, !!removing, !!unchecking, !!adding, groupDialogs > 0, !!reading, !!removingReading, settingFg, !!addingLine)
+  const dialogs = countHeld(focusHeld, !!correcting, !!removing, !!unchecking, !!adding, groupDialogs > 0, !!reading, !!removingReading, settingFg, !!addingLine, addingPitch, !!correctingPitch, !!removingPitch, !!linkingPitch, !!plugDump, addingPlugDump, yeastBusy)
   const screen = useEditGuard(q.data, dialogs, key).data
 
   const stages = useMemo(() => (screen?.available ? buildFermStages(screen) : []), [screen])
@@ -229,6 +248,50 @@ function FermBody() {
     )
   }
 
+  // D69 Stop 4 (§8, decision 37): the Yeast stage's writes. A harvest goes
+  // through the one check-off flow (D64's Harvest dialog as it is); + Yeast
+  // harvest adds the step today (D48, with its Undo), then opens it. A
+  // cancelled Harvest dialog leaves the added step on the Gantt, unchecked.
+  const label = screen.batch.label
+  const checkOffStep = async (step: { id: number; name: string; batch_id: number }) => {
+    setYeastBusy(true)
+    try {
+      await checkOffNow(step, label)
+    } finally {
+      setYeastBusy(false)
+      void reload()
+    }
+  }
+  const addHarvest = async () => {
+    const type = screen.yeast?.types.yeast_harvest
+    if (type == null) return
+    setYeastBusy(true)
+    try {
+      const today = coloradoToday()
+      const r = await flows.write<{ step_ids?: number[] }>((a) => a.post(prodPath('batches', batchId, 'steps'), { step_type_id: type, due_on: today }), `Yeast harvest added to the Gantt today (${shortDate(today)}).`)
+      await reload()
+      const id = r.ok ? r.data.step_ids?.[0] : undefined
+      if (id != null) await checkOff({ id, name: 'Yeast harvest', batch_id: batchId }, today, label)
+    } finally {
+      setYeastBusy(false)
+      void reload()
+    }
+  }
+  const yeastHandlers: YeastHandlers = readOnly
+    ? { onAddPitch: null, onCorrectPitch: null, onRemovePitch: null, onLinkPitch: null, onPlugDump: null, onHarvest: null, onAddPlugDump: null, onAddHarvest: null }
+    : {
+        onAddPitch: screen.batch.parts.length === 0 ? () => setAddingPitch(true) : null,
+        onCorrectPitch: (p) => setCorrectingPitch(p),
+        onRemovePitch: (p) => setRemovingPitch(p),
+        onLinkPitch: (p) => setLinkingPitch(p),
+        onPlugDump: (st) => setPlugDump(st),
+        onHarvest: (st) => void checkOffStep(st),
+        onAddPlugDump: () => setAddingPlugDump(true),
+        onAddHarvest: () => void addHarvest(),
+      }
+  const brewDayPitched = (screen.yeast?.pitches ?? []).map((p) => [pitchAmount(p), pitchFrom(p) && `from ${pitchFrom(p)}`].filter(Boolean).join(' ')).join(' and ')
+  const tankText = screen.batch.tank ? ` ${screen.batch.tank.abbreviation ?? screen.batch.tank.name}` : ''
+
   // D69 Stop 3 (decision 43): + Add addition in a day stage; not on a parent split into parts (each part has its own).
   const canAddLine = !readOnly && screen.batch.parts.length === 0
   const noFg = !screen.fg && !readOnly
@@ -250,12 +313,7 @@ function FermBody() {
           }}
         />
       )
-    if (s.id === 'yeast')
-      return (
-        <Typography variant="body2" color="text.secondary" data-testid="ferm-yeast-summary">
-          {s.summary}
-        </Typography>
-      )
+    if (s.id === 'yeast') return <YeastStage screen={screen} layout={layout} handlers={yeastHandlers} />
     const stepLines = (step: FermStep) => [...s.groups.filter((g) => g.step?.id === step.id).flatMap((g) => g.lines), ...s.aids.filter((a) => a.step_id === step.id)].filter((l) => !l.check).length
     return (
       <>
@@ -333,7 +391,7 @@ function FermBody() {
             name={s.name}
             summary={(s.id === 'readings' ? readingsSummary(screen.readings ?? [], (screen.knockouts ?? []).filter((k) => k.og != null).length, screen.fg, unit, screen.today) : s.summary) + (isDevice && s.chip === 'now' && s.groups.length > 0 ? ' · Check asks for a staff code' : '')}
             chip={s.chip}
-            tag={crashStage(s) ? 'No FG yet · Set it' : null}
+            tag={crashStage(s) ? 'No FG yet · Set it' : s.id === 'yeast' ? yeastTag(screen.yeast) : null}
             alert={s.alert}
             open={open.has(s.id)}
             onToggle={(isOpen) => setStagePicks((p) => ({ ...p, [s.id]: isOpen }))}
@@ -398,6 +456,94 @@ function FermBody() {
           }}
         />
       )}
+      {addingPitch && (
+        <AddPitchDialog
+          batchId={batchId}
+          title={`Add to pitch · ${label}`}
+          today={coloradoToday()}
+          help={brewDayPitched ? `Brew day pitched ${brewDayPitched}. Adding to the pitch has no amount filled in.` : 'Adding to the pitch has no amount filled in.'}
+          onClose={() => setAddingPitch(false)}
+          onSave={async (body) => {
+            const r = await write((api) => api.addPitch(batchId, { ...body, client_id: newClientId() }))
+            if (!r.error) {
+              setAddingPitch(false)
+              void qc.invalidateQueries({ queryKey: pitchFormKey(batchId) })
+            }
+            return r.error
+          }}
+        />
+      )}
+      {correctingPitch && (
+        <CorrectPitchDialog
+          pitch={correctingPitch}
+          onClose={() => setCorrectingPitch(null)}
+          onSave={async (body) => {
+            const r = await write((api) => api.correctPitch(correctingPitch.id, body))
+            if (!r.error) setCorrectingPitch(null)
+            return r.error
+          }}
+        />
+      )}
+      {linkingPitch && linkForm.data && (
+        <LinkSourceDialog
+          yeast={linkForm.data}
+          refreshKey={pitchFormKey(batchId)}
+          pitch={linkingPitch}
+          onClose={() => setLinkingPitch(null)}
+          onLink={async (body) => {
+            const r = await write((api) => api.linkPitch(linkingPitch.id, body))
+            if (!r.error) setLinkingPitch(null)
+            return r.error
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={!!removingPitch}
+        onClose={() => setRemovingPitch(null)}
+        onConfirm={async () => {
+          const p = removingPitch!
+          setRemovingPitch(null)
+          const r = await write((api) => api.removePitch(p.id, p.lock_version))
+          if (r.error) setBanner({ severity: 'error', text: r.error })
+        }}
+        title="Remove the added pitch?"
+        message={removingPitch ? `${[pitchAmount(removingPitch), removingPitch.strain, pitchFrom(removingPitch) && `from ${pitchFrom(removingPitch)}`].filter(Boolean).join(' ')}${removingPitch.source === 'none' ? ' comes off the batch.' : ' goes back.'}` : ''}
+        confirmLabel="Remove"
+        testId="ferm-pitch-remove-confirm"
+      />
+      <ConfirmDialog
+        open={!!plugDump}
+        onClose={() => setPlugDump(null)}
+        onConfirm={async () => {
+          const st = plugDump!
+          setPlugDump(null)
+          await checkOffStep({ id: st.id, name: st.name, batch_id: st.batch_id })
+        }}
+        title={`Check off ${plugDump?.name ?? 'Plug dump'} · ${label}${tankText}`}
+        message="A plug dump is recorded as done, nothing more: the same check-off as the Gantt step."
+        confirmLabel="Check off"
+        confirmColor="primary"
+        testId="ferm-plug-dump-confirm"
+      />
+      <ConfirmDialog
+        open={addingPlugDump}
+        onClose={() => setAddingPlugDump(false)}
+        onConfirm={async () => {
+          setAddingPlugDump(false)
+          setYeastBusy(true)
+          try {
+            await flows.write((a) => a.post(prodPath('batches', batchId, 'fermentation', 'plug_dumps'), {}), `Plug dump added today and checked off.`)
+          } finally {
+            setYeastBusy(false)
+            void reload()
+          }
+        }}
+        title={`Add a plug dump · ${label}${tankText}`}
+        message={plugDumpAddText(screen.today)}
+        confirmLabel="Add and check off"
+        confirmColor="primary"
+        testId="ferm-add-plug-dump-confirm"
+      />
       <ConfirmDialog
         open={!!removingReading}
         onClose={() => setRemovingReading(null)}

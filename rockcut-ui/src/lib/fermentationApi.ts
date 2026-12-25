@@ -4,7 +4,8 @@
 import api from './api'
 import { codedApi } from './codedApi'
 import { prodPath } from './production'
-import type { FermReadings, FermScreen, FermWrite } from './fermentation'
+import type { FermReadings, FermScreen, FermWrite, FermYeastPitch } from './fermentation'
+import type { TurnYeast } from './brewDay'
 
 export async function fetchFerm(batchId: number): Promise<FermScreen> {
   const res = await api.get<{ data: FermScreen }>(prodPath('batches', batchId, 'fermentation'))
@@ -14,6 +15,14 @@ export async function fetchFerm(batchId: number): Promise<FermScreen> {
 /** D69 Stop 3: a batch's readings and FG, for the dialogs off the screen (the Gantt, the board). */
 export async function fetchReadings(batchId: number): Promise<FermReadings> {
   const res = await api.get<{ data: FermReadings }>(prodPath('batches', batchId, 'fermentation', 'readings'))
+  return res.data.data
+}
+
+export const pitchFormKey = (batchId: number) => ['fermentation', batchId, 'pitch_form'] as const
+
+/** D69 Stop 4 (§8, panel 6): the Pitch form's sources for Add to pitch (today), read when the dialog opens. */
+export async function fetchPitchForm(batchId: number): Promise<TurnYeast> {
+  const res = await api.get<{ data: TurnYeast }>(prodPath('batches', batchId, 'fermentation', 'pitch_form'))
   return res.data.data
 }
 
@@ -50,5 +59,11 @@ export const fermApi = (code: string | undefined) => {
     setFg: (batchId: number, body: { reading_id?: number; gravity?: string; gravity_unit?: 'plato' | 'sg'; note?: string }) =>
       a.post<FermWrite>(prodPath('batches', batchId, 'fermentation', 'fg'), body),
     addLine: (batchId: number, body: Record<string, unknown>) => a.post<FermWrite & { key: string }>(prodPath('batches', batchId, 'fermentation', 'added_lines'), body),
+    // D69 Stop 4 (§8): Add to pitch, its change, removal and Link a source.
+    addPitch: (batchId: number, body: Record<string, unknown>) => a.post<FermWrite & { data: { pitch: FermYeastPitch } }>(prodPath('batches', batchId, 'fermentation', 'pitches'), body),
+    correctPitch: (pitchId: number, body: Record<string, unknown>) => a.patch<FermWrite>(prodPath('fermentation_pitches', pitchId), body),
+    removePitch: (pitchId: number, lockVersion: number) =>
+      api.delete<FermWrite>(prodPath('fermentation_pitches', pitchId), { data: { lock_version: lockVersion, ...(code ? { staff_code: code } : {}) } }),
+    linkPitch: (pitchId: number, body: Record<string, unknown>) => a.post<FermWrite>(prodPath('fermentation_pitches', pitchId, 'link'), body),
   }
 }

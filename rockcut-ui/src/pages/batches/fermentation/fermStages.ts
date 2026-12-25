@@ -1,5 +1,6 @@
 import { num } from '../../../lib/brewDay'
 import type { DueState, FermGroup, FermLine, FermScreen, FermStep } from '../../../lib/fermentation'
+import { yeastAlert, yeastSummary } from './fermYeast'
 
 // D69 Stop 2 (spec §4.2–4.3, §5.2–5.3, decisions 4–7, 27–29; L2, L5): the
 // Fermentation screen's stages, groups, open rules, red names, summaries and
@@ -210,7 +211,7 @@ function daySummary(isToday: boolean, on: string | null, steps: FermStep[], grou
 /** Every stage, in order (see the file's comment). */
 export function buildFermStages(screen: FermScreen): FermStage[] {
   const base = (id: FermStageId, name: string, summary: string): FermStage => ({ id, name, summary, chip: null, alert: false, day: null, on: null, steps: [], groups: [], aids: [] })
-  return [base('log', 'Log', logSummary(screen)), { ...base('readings', 'Readings', readingsSummary(screen)), chip: 'now' }, base('yeast', 'Yeast', yeastSummary(screen)), ...dayStages(screen)]
+  return [base('log', 'Log', logSummary(screen)), { ...base('readings', 'Readings', readingsSummary(screen)), chip: 'now' }, { ...base('yeast', 'Yeast', yeastSummary(screen.yeast, pitchedSummary(screen))), alert: yeastAlert(screen.yeast) }, ...dayStages(screen)]
 }
 
 function logSummary(screen: FermScreen): string {
@@ -227,8 +228,8 @@ function readingsSummary(screen: FermScreen): string {
   return `${plural(ko.length, 'knockout')} from the turns`
 }
 
-/** The brew-day pitch: "Pitched 36.5 lb from YB2". */
-function yeastSummary(screen: FermScreen): string {
+/** The brew-day pitch: "Pitched 36.5 lb from YB2" (before Stop 4's `yeast`; the stage's own words are fermYeast.ts'). */
+function pitchedSummary(screen: FermScreen): string {
   const ps = screen.pitches ?? []
   if (ps.length === 0) return 'Nothing pitched yet'
   const parts = ps.map((p) => {
