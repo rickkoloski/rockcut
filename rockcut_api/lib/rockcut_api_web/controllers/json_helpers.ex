@@ -299,7 +299,28 @@ defmodule RockcutApiWeb.JSONHelpers do
       unfinished: Enum.map(b.unfinished, &task_card/1),
       future: Enum.map(b.future, &task_card/1),
       # D59: owners the assignee picker offers too (owners-only boards; else []).
-      owners: b.owners
+      owners: b.owners,
+      # D69 Stop 7: the Brewery board's warning cards.
+      warnings: Enum.map(Map.get(b, :warnings, []), &board_warning/1)
+    }
+  end
+
+  # D69 Stop 7 (spec §10): a warning card; `fix` is the Gantt flag's own.
+  defp board_warning(w) do
+    %{
+      key: w.key,
+      kind: w.kind,
+      day: w.day,
+      use_day: w.use_day,
+      since: w.since,
+      batch_id: w.batch_id,
+      number: w.number,
+      brand: w.brand,
+      use: w.use,
+      text: w.text,
+      note: w.note,
+      fix: w.fix,
+      planned: w.planned
     }
   end
 

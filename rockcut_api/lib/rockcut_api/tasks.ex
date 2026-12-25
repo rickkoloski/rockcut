@@ -91,6 +91,10 @@ defmodule RockcutApi.Tasks do
 
   D49: `linked: true` keeps only the tasks made from production steps (the
   Gantt's Task list panel); the header and Daily cards are as usual.
+
+  D69 Stop 7 (spec §10): `warnings`, the Brewery board's warning cards for
+  the range (`Fermentation.Warnings.for_board/4`; `[]` on every other board
+  and with `linked: true`).
   """
   def board(%Department{} = dept, %Date{} = from, %Date{} = to, today \\ today(), opts \\ []) do
     with {:ok, days} <- range_days(from, to) do
@@ -98,6 +102,12 @@ defmodule RockcutApi.Tasks do
         board_parts(dept, days, today, opts[:linked] == true)
 
       headers = headers(dept, days)
+
+      # D69 Stop 7: the Brewery board's warning cards (not the Gantt's Task list).
+      warnings =
+        if opts[:linked] == true,
+          do: [],
+          else: RockcutApi.Fermentation.Warnings.for_board(dept, from, to, today)
 
       {:ok,
        %{
@@ -110,7 +120,8 @@ defmodule RockcutApi.Tasks do
            end),
          unfinished: unfinished,
          future: cards[:future],
-         owners: Assignees.pickable_owners(dept)
+         owners: Assignees.pickable_owners(dept),
+         warnings: warnings
        }}
     end
   end
