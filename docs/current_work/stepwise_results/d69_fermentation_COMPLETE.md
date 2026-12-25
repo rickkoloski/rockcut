@@ -65,6 +65,10 @@ non-deterministic test.
 | 2026-12-25 08:4x | local | the final work tree | default | the same | 15 | 0 | 0 | 0 | 0.8 | 0 | — | Run 2. Screenshots checked (tablet table fits; phone labels staggered) and saved to the lead's `d69s3-shots/`. |
 | 2026-12-25 08:4x | local | the same | default | the same | 15 | 0 | 0 | 0 | 0.8 | 0 | — | Run 3: twice green on the final code. |
 | 2026-12-25 08:5x | ExUnit | the same | — | `mix test` (all) | 3,978 | 0 | 0 | 0 (1 excluded) | 4.7 | 0 | — | One full run (no API change in 3_2). vitest 908 / 908 (93 files; 905 + 3 label tests); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged). |
+| 2026-12-25 08:37 | local (lead) | `5efc6d8d` (Stop 3 + decisions 3_2) | 4 | **full** Playwright (`pnpm e2e`) | 1,367 | 1 | 0 | 0 (3 skipped) | — | 0 | **1** | Results `rockcut-ui/e2e-results/20261225-083725/`. The 1: `steps.spec.ts:98` P34 checks off "Set temp - 58°" (starts Crash) with no FG; Stop 3's Crash reminder kept the step dialog open. The app is right; the test predated the reminder. **Miss**: the fix loop's runs didn't select `steps.spec.ts` (lead decisions 3_3). |
+| 2026-12-25 09:3x | local | work tree = `5efc6d8d` + the P34 fix | default | `production` (`--no-deps`): `steps.spec.ts` | 8 | 0 | 0 | 0 | 0.3 | 0 | — | Decisions 3_3 run 1: P34 asserts "No FG yet." and picks Check off anyway. |
+| 2026-12-25 09:3x | local | the same | default | the same | 8 | 0 | 0 | 0 | 0.3 | 0 | — | Run 2. |
+| 2026-12-25 09:37 | local | `ae8900b3` | 4 | `pnpm e2e --changed` (full suite: 15 reasons, e.g. `src/App.tsx`, `src/lib/brewDay.ts`, `src/lib/fermentation.ts` are SHARED) | 1,368 | 0 | 0 | 0 (3 skipped) | 58.9 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-093739/`. 1,368 = 1,367 + P34. The new `step-check-off-prompts` coupling is in the selection. |
 | 2026-12-25 08:37 | local (lead) | `5efc6d8d` (Stop 3 + lead decisions 3_1, 3_2) | 4 | **full** Playwright (`pnpm e2e`) | 1,367 | 1 | 0 | 0 (3 skipped) | 56.5 | 0 | 1 | Results `rockcut-ui/e2e-results/20261225-083725/`. The 1: `production/steps.spec.ts:98` P34, checking off "Set temp - 58°" (the step that starts the Crash phase) now opens Stop 3's Crash reminder (no FG), so the step dialog stays open. Correct behavior (spec §6.3); the test predates it. **Miss:** the fix loop's runs didn't select `steps.spec.ts` (no coupling from the check-off flow / `steps.ex` Crash rule). |
 | 2026-12-25 09:3x | local (lead) | the same | default | `steps.spec.ts:98` alone | 1 | 1 | 0 | 0 | 0.3 | 1 | — | Fails the same way every time: D69's reminder, not a flake. To the builder (lead decisions 3_3). |
 
@@ -265,6 +269,11 @@ Brief `prompts/d69_builder_brief_stop3.md`, lead decisions `prompts/d69_lead_dec
    placed label collides, else skipped; the dashed marks always; the same rule at every width. The tablet's table
    (3_2 #1) fits the stage: By as the first name · the device's first word (the full one on hover), the knockout
    note on one line without its chip, "Att.", tighter cells.
+   Lead decisions 3_3: the full run's one failure (P34, the Crash reminder on a Gantt check-off with no FG) was a
+   test that predated the reminder; it now answers Check off anyway. No other spec checks off a Crash-phase step
+   through the UI with no FG (the others check it off by API, which the reminder doesn't touch, or only move it),
+   and no ExUnit test needed a change (the API never refuses). `impact.ts`'s new `step-check-off-prompts`
+   coupling selects the check-off specs for a change to the check-off flow or the Crash rule.
 4. **Set FG…** (`SetFgDialog`, panel 1): the last three readings, "The last two readings differ by …", the latest
    (or an FG check's) filled in, "Typed by you." once changed, a note, the ABV it saves. The FG box: "FG not set ·
    expected 2.4 °P" or "FG 2.5 °P · 6.9 % ABV · Ana 12/21", Change… and History (the fg events, newest first).
