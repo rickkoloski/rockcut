@@ -253,6 +253,12 @@ test.describe('phone (360 × 780)', () => {
     await expect(page.getByTestId('ferm-targets-batch-eog')).toContainText('day 0')
     await openLedger(page)
     await expectLedger(page, checkId)
+    // Lead decisions 5.1, item 1: the open note fits the screen (no sideways scroll).
+    await expect(page.getByTestId('og-ledger')).toHaveAttribute('data-compact', 'true')
+    await expectNoSidewaysScroll(page)
+    const box = (await page.getByTestId('og-ledger').boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(360)
     await shot(page, 'og-targets-phone')
     await page.getByTestId('ferm-targets-toggle').click()
     await expect(page.getByTestId('ferm-readings-cards')).toBeVisible()

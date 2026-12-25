@@ -251,7 +251,7 @@ export function TargetsGrid({ cols, rows, form, testId }: { cols: { key: string;
           title={c.tip}
           enterTouchDelay={0}
           leaveTouchDelay={8000}
-          slotProps={{ tooltip: { sx: { bgcolor: 'background.paper', color: 'text.primary', boxShadow: 4, maxWidth: 'none', p: 1.5, border: 1, borderColor: 'divider' } } }}
+          slotProps={{ tooltip: { sx: { bgcolor: 'background.paper', color: 'text.primary', boxShadow: 4, maxWidth: 'calc(100vw - 16px)', boxSizing: 'border-box', p: 1.5, border: 1, borderColor: 'divider' } } }}
         >
           <Typography
             component="span"
