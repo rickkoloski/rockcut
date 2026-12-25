@@ -56,3 +56,150 @@ export const notReady = (lines: OpenLine[]) => lines.filter((l) => l.draws.some(
 
 /** Lines without a planned amount: Check all can't take them (they're typed on the Fermentation screen). */
 export const noAmount = (lines: OpenLine[]) => lines.filter((l) => l.amount == null)
+
+// ── D69 Stop 2: the Fermentation screen (`Fermentation.Screen`) ──────────
+
+import type { CheckLot, ItemLot, Person, TurnCheck } from './brewDay'
+
+/** Done, due today, overdue (its day passed, not done), or later (decision 27). */
+export type DueState = 'done' | 'due' | 'overdue' | 'later'
+
+/** A line's group on its day (spec §5.2): dry hops, fermentables (sugar, fruit), spices; each process aid alone. */
+export type FermGroup = 'dry_hop' | 'fermentables' | 'spices' | 'process_aid'
+
+/** A fermentation check, in the turn screen's check shape (CorrectDialog takes it). */
+export interface FermCheck extends TurnCheck {
+  group_key: string | null
+  added_on: string | null
+  lots: CheckLot[]
+}
+
+export interface FermLine {
+  key: string
+  recipe_day: number
+  /** The effective day (the linked step's day, else the recipe's), from the first brew day (L2). */
+  day: number
+  on: string | null
+  kind: 'dry_hop' | 'other'
+  group: FermGroup
+  section: string
+  use: string | null
+  name: string
+  /** A hop's form ("T90 Pellet"); null for the rest. */
+  form: string | null
+  /** The lots map's key ("hop:5:T90 Pellet", "product:3"). */
+  item: string | null
+  amount: string | null
+  unit: string | null
+  per_turn: { turn: number; amount: string | null }[]
+  step_id: number | null
+  /** L5: false = "Not on the Gantt". */
+  attached: boolean
+  preferred_lot_id: number | null
+  state: DueState
+  /** As planned, the amount the lots can't cover ("Source needed"). */
+  short: string | null
+  /** As planned (unchecked): the lots it would draw from. */
+  draws: { lot_id: number; lot_number: string; location: string | null; ready: boolean; amount: string | null }[]
+  check: FermCheck | null
+}
+
+export interface FermStep {
+  id: number
+  name: string
+  type: string | null
+  full_name: string | null
+  behavior: string | null
+  phase: string | null
+  temperature: number | null
+  due_on: string
+  done_on: string | null
+  day: number
+  in_days: number
+  state: DueState
+  done_by: Person | null
+  done_device: string | null
+  batch_id: number
+}
+
+export interface FermTargetRow {
+  og: number | null
+  eog: number | null
+  fg: number | null
+  abv: number | null
+  ibu: number | null
+  volume: number | null
+}
+
+export interface FermLogEntry {
+  source: 'note' | 'batch'
+  id: number
+  at: string
+  date: string | null
+  time: string | null
+  kind: string
+  text: string | null
+  by: Person | null
+  device: string | null
+}
+
+export interface FermPitch {
+  id: number
+  turn: number | null
+  source: string
+  source_needed: boolean
+  strain: string | null
+  product: string | null
+  lb: string | null
+  quantity: string | null
+  unit: string | null
+  brink: string | null
+  lot_number: string | null
+  pitched_on: string | null
+  by: Person | null
+}
+
+export interface FermScreen {
+  batch: {
+    id: number
+    number: string
+    label: string
+    brand: string | null
+    recipe: string | null
+    status: string
+    packaged: boolean
+    brewed_on: string | null
+    tank: { id: number; name: string; abbreviation: string | null } | null
+    lock_version: number
+    part: { parent_id: number; parent_label: string; share: string | null } | null
+    parts: { id: number; label: string; status: string }[]
+  }
+  /** L1: Brew day checked off (fermenting or later). */
+  available: boolean
+  /** L1: packaged. */
+  read_only: boolean
+  today: string
+  day: number | null
+  add_types: { dry_hop: number | null; other: number | null }
+  phase?: { id: number; name: string } | null
+  set_temp?: number | null
+  next?: FermStep | null
+  steps?: FermStep[]
+  lines?: FermLine[]
+  lots?: Record<string, ItemLot[]>
+  targets?: { brand: FermTargetRow; recipe: FermTargetRow | null; batch: FermTargetRow & { og_measured: boolean } }
+  knockouts?: { turn: number; brew_date: string | null; og: number | null; og_measured: boolean; volume: number | null; volume_measured: boolean }[]
+  pitches?: FermPitch[]
+  log?: FermLogEntry[]
+}
+
+/** A write's answer: the lines, the steps that checked themselves off, and (lead decision 1.1 #3) those held open. */
+export interface FermWrite {
+  data: unknown
+  stepped?: number[]
+  held?: { step_id: number; name: string; message: string }[]
+  recorded_as?: string
+}
+
+export const fermKey = (batchId: number) => ['fermentation', batchId] as const
+export const fermPath = (batchId: number) => `/brewery/batches/${batchId}/fermentation`

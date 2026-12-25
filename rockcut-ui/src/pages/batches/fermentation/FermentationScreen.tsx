@@ -1,0 +1,361 @@
+import { useCallback, useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Alert, Box, Button, CircularProgress, ThemeProvider, Typography, type Theme } from '@mui/material'
+import Stage from '../../../components/Stage'
+import ConfirmDialog from '../../../components/ConfirmDialog'
+import { ActingBanner } from '../../../components/ActingCode'
+import useAuth from '../../../hooks/useAuth'
+import useLayout from '../../../hooks/useLayout'
+import useSessionState from '../../../hooks/useSessionState'
+import useGravityUnit from '../../../hooks/useGravityUnit'
+import useCheckOff from '../../../hooks/useCheckOff'
+import { countHeld, useEditGuard, useLiveInterval } from '../../../hooks/useLiveRefresh'
+import { actingRun } from '../../../hooks/useActing'
+import { ActingCancelled } from '../../../lib/acting'
+import { newClientId, type ItemLot } from '../../../lib/brewDay'
+import { platoText, sg as toSg, sgText } from '../../../lib/gravity'
+import { fermKey, type FermLine, type FermScreen, type FermStep, type FermWrite } from '../../../lib/fermentation'
+import { fetchFerm, fermApi } from '../../../lib/fermentationApi'
+import { FlowsProvider } from '../../production/Gantt/flows'
+import { touchTheme } from '../turn/touchTheme'
+import { keptOnMove, openNow } from '../turn/stages'
+import { inDialog } from '../turn/livePins'
+import { apiError } from '../turn/turnText'
+import CorrectDialog from '../turn/CorrectDialog'
+import type { SaveState } from '../turn/common'
+import FermHeader from './FermHeader'
+import FermLog from './FermLog'
+import { AdditionGroup, ProcessAidRow, type GroupHandlers, type LineEdit } from './AdditionGroup'
+import { buildFermStages, dateText, defaultFermOpen, fermStagesStorageKey, heldText, shortDate, stepTitle, type FermStage, type FermStageId } from './fermStages'
+
+// D69 Stop 2 (spec §4, §5, §11; L1, L2, L5, L13; decisions 4–7, 27–29, 40):
+// the Fermentation screen at /brewery/batches/:id/fermentation, for people
+// and the brewhouse device. One read (`Fermentation.Screen`), a fixed header
+// (FermHeader), then the stages (fermStages.ts) as D72's `Stage`s: Log,
+// Readings and Yeast (summaries until Stops 3 and 4), then a stage per day
+// with its steps, groups (AdditionGroup) and process aids. Open by default:
+// Readings and today's stage; each person's opens and closes are kept for
+// the browser session. Live refresh every 12 s while it's fermenting, never
+// over a field being typed in or an open dialog (D72's `useEditGuard`).
+// Writes on the device go through the boards' staff-code session
+// (`actingRun`, 5 idle minutes, "Acting as … · Done"), not the turn's hold.
+// Read-only once packaged.
+
+const sameTheme = (outer: Theme) => outer
+const without = <T,>(m: Record<string, T>, k: string): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([key]) => key !== k))
+const isLive = (d: FermScreen | undefined) => !!d?.available && !d.read_only
+const holds = (el: EventTarget | null) => inDialog(el) || el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+
+export default function FermentationScreen() {
+  const params = useParams()
+  const layout = useLayout()
+  return (
+    <ThemeProvider theme={layout === 'tablet' ? touchTheme : sameTheme}>
+      <FlowsProvider>
+        <FermBody key={params.id} />
+      </FlowsProvider>
+    </ThemeProvider>
+  )
+}
+
+interface Correcting {
+  line: FermLine
+}
+
+function FermBody() {
+  const params = useParams()
+  const batchId = Number(params.id)
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const layout = useLayout()
+  const phone = layout === 'phone'
+  const isDevice = useAuth((s) => s.user?.kind === 'device')
+  const userId = useAuth((s) => s.user?.id ?? 0)
+  const { unit } = useGravityUnit()
+  const key = fermKey(batchId)
+  const refetchInterval = useLiveInterval<FermScreen>(isLive)
+  const q = useQuery({ queryKey: key, queryFn: () => fetchFerm(batchId), enabled: Number.isInteger(batchId), placeholderData: (prev) => prev, refetchInterval })
+
+  // L2: Targets open on desktop, minimized on the tablet and phone; the person's pick kept for the session.
+  const [targetsPick, setTargetsPick] = useSessionState<boolean | null>(`rockcut:ferm-targets:${isDevice ? 'device' : 'user'}:${userId}:${layout}`, null)
+  const targetsOpen = targetsPick ?? layout === 'desktop'
+  const [stagePicks, setStagePicks] = useSessionState<Partial<Record<FermStageId, boolean>>>(fermStagesStorageKey({ id: userId, device: isDevice }, batchId), {})
+
+  const [focusHeld, setFocusHeld] = useState(false)
+  const [correcting, setCorrecting] = useState<Correcting | null>(null)
+  const [removing, setRemoving] = useState<FermLine | null>(null)
+  const [unchecking, setUnchecking] = useState<FermLine | null>(null)
+  const [adding, setAdding] = useState<FermLine[] | null>(null)
+  const [banner, setBanner] = useState<{ severity: 'error' | 'info' | 'success'; text: string } | null>(null)
+  const [saves, setSaves] = useState<Record<string, SaveState>>({})
+  const [held, setHeld] = useState<Record<string, string>>({})
+  const { checkOffNow } = useCheckOff()
+
+  // A group's own dialog (⋮ Change amount or lot…) counts too.
+  const [groupDialogs, setGroupDialogs] = useState(0)
+  const onDialog = useCallback((isOpen: boolean) => setGroupDialogs((n) => Math.max(0, n + (isOpen ? 1 : -1))), [])
+  const dialogs = countHeld(focusHeld, !!correcting, !!removing, !!unchecking, !!adding, groupDialogs > 0)
+  const screen = useEditGuard(q.data, dialogs, key).data
+
+  const stages = useMemo(() => (screen?.available ? buildFermStages(screen) : []), [screen])
+  const todayStage = stages.find((s) => s.day != null && s.chip === 'now')?.id ?? null
+  // D72 Stop 6b gap 9: a stage open because it was today's stays open when today moves on.
+  const [carried, setCarried] = useState<{ now: FermStageId | null; kept: FermStageId[] }>({ now: todayStage, kept: [] })
+  if (carried.now !== todayStage) setCarried((c) => ({ now: todayStage, kept: todayStage == null ? [] : keptOnMove(c.now, todayStage, c.kept) }))
+  const open = openNow<FermStageId>([...defaultFermOpen(stages), ...carried.kept], stagePicks)
+
+  const reload = useCallback(() => qc.invalidateQueries({ queryKey: key }), [qc, key])
+
+  /** A write: as the person, or on the device with the staff-code session. Null: saved; else the refusal. */
+  const write = useCallback(
+    async (call: (api: ReturnType<typeof fermApi>) => Promise<{ data: FermWrite }>, saveKey?: string): Promise<{ error: string | null; res?: FermWrite }> => {
+      if (saveKey) setSaves((s) => ({ ...s, [saveKey]: { state: 'saving' } }))
+      try {
+        const res = await actingRun((code) => call(fermApi(code)))
+        if (saveKey) setSaves((s) => ({ ...s, [saveKey]: { state: 'saved' } }))
+        await reload()
+        return { error: null, res: res.data }
+      } catch (err) {
+        if (saveKey) setSaves((s) => without(s, saveKey))
+        if (err instanceof ActingCancelled) return { error: null }
+        const e = apiError(err)
+        if (e.status === 409 || e.status === 404) void reload()
+        return { error: e.message }
+      }
+    },
+    [reload],
+  )
+
+  const showHeld = (groupKey: string, res?: FermWrite) => {
+    const text = heldText(res?.held)
+    setHeld((h) => (text ? { ...h, [groupKey]: text } : without(h, groupKey)))
+  }
+
+  const handlers: GroupHandlers = {
+    onCheck: async (lines, addedAt, groupKey) => {
+      const body = {
+        client_id: newClientId(),
+        added_at: addedAt || undefined,
+        lines: lines.map(({ line, edit }: { line: FermLine; edit?: LineEdit }) => ({
+          key: line.key,
+          ...(edit?.amount ? { amount: edit.amount } : {}),
+          ...(edit?.lotId != null ? { lots: [{ lot_id: edit.lotId, amount: edit.amount ?? line.amount ?? '0' }] } : {}),
+        })),
+      }
+      const r = await write((api) => api.check(batchId, body), groupKey)
+      if (!r.error) showHeld(groupKey, r.res)
+      return r.error
+    },
+    onCorrect: (line) => setCorrecting({ line }),
+    onUncheck: (line) => setUnchecking(line),
+    onRemove: (line) => setRemoving(line),
+    onAddToGantt: screen && (screen.add_types.dry_hop || screen.add_types.other) ? (lines) => setAdding(lines) : null,
+    onDialog,
+  }
+
+  if (q.isLoading || !screen) {
+    if (q.error) return <Alert severity="error">{apiError(q.error).status === 404 ? 'Batch not found.' : apiError(q.error).message}</Alert>
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+        <CircularProgress />
+      </Box>
+    )
+  }
+
+  const back = () => (isDevice ? navigate(-1) : navigate(`/batches/${batchId}`))
+
+  if (!screen.available) {
+    return (
+      <Box sx={{ maxWidth: 640 }}>
+        <Alert severity="info" data-testid="ferm-not-yet" action={<Button onClick={back}>Back</Button>}>
+          {screen.batch.label}: the Fermentation screen opens once Brew day is checked off.
+        </Alert>
+      </Box>
+    )
+  }
+
+  const lots = screen.lots ?? {}
+  const readOnly = screen.read_only
+
+  const stepRow = (s: FermStep, lines: number) => {
+    const checkable = !readOnly && s.state !== 'done' && s.state !== 'later' && lines === 0
+    const state =
+      s.state === 'done'
+        ? `✓ Checked off ${shortDate(s.done_on)}${s.done_by ? ` · ${s.done_by.name}` : ''}${s.done_device ? ` on ${s.done_device}` : ''}`
+        : lines > 0
+          ? 'checks off with its lines'
+          : s.state === 'overdue'
+            ? `was due ${dateText(s.due_on)}`
+            : s.state === 'due'
+              ? 'due today'
+              : dateText(s.due_on)
+    return (
+      <Box key={s.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', px: 0.5 }} data-testid={`ferm-step-${s.id}`} data-state={s.state}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: '1 1 200px' }}>
+          <Typography sx={{ fontWeight: 700 }}>
+            {stepTitle(s)}
+            {screen.batch.tank ? ` · ${screen.batch.tank.abbreviation ?? screen.batch.tank.name}` : ''}
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            {[s.full_name ?? s.name, s.temperature != null ? `${s.temperature}°F` : null].filter(Boolean).join(' · ')} on the Gantt
+          </Typography>
+        </Box>
+        <Typography variant="body2" sx={{ fontWeight: 600, color: s.state === 'done' ? 'success.dark' : 'text.secondary' }} data-testid={`ferm-step-${s.id}-state`}>
+          {state}
+        </Typography>
+        {checkable && (
+          <Button
+            variant="outlined"
+            onClick={async () => {
+              const r = await checkOffNow({ id: s.id, name: s.name, batch_id: s.batch_id }, screen.batch.label)
+              if (r?.ok) void reload()
+            }}
+            data-testid={`ferm-step-${s.id}-check-off`}
+          >
+            Check off
+          </Button>
+        )}
+      </Box>
+    )
+  }
+
+  const stageBody = (s: FermStage) => {
+    if (s.id === 'log') return <FermLog entries={screen.log ?? []} />
+    if (s.id === 'readings')
+      return (
+        <Typography variant="body2" color="text.secondary" data-testid="ferm-readings-summary">
+          {(screen.knockouts ?? []).map((k) => `Turn ${k.turn}: OG ${k.og == null ? '—' : unit === 'sg' ? sgText(toSg(k.og)) : platoText(k.og)}${k.og_measured ? '' : ' (expected)'}`).join(' · ') || 'No readings yet.'}
+        </Typography>
+      )
+    if (s.id === 'yeast')
+      return (
+        <Typography variant="body2" color="text.secondary" data-testid="ferm-yeast-summary">
+          {s.summary}
+        </Typography>
+      )
+    const stepLines = (step: FermStep) => [...s.groups.filter((g) => g.step?.id === step.id).flatMap((g) => g.lines), ...s.aids.filter((a) => a.step_id === step.id)].filter((l) => !l.check).length
+    return (
+      <>
+        {s.steps.map((st) => stepRow(st, stepLines(st)))}
+        {s.groups.map((g) => (
+          <AdditionGroup key={g.key} group={g} lots={lots} layout={layout} readOnly={readOnly} handlers={handlers} save={saves[g.key]} held={held[g.key]} />
+        ))}
+        {s.aids.map((a) => (
+          <ProcessAidRow key={a.key} line={a} lots={lots} layout={layout} readOnly={readOnly} handlers={handlers} step={s.steps.find((x) => x.id === a.step_id) ?? null} save={saves[`aid:${a.key}`]} held={held[`aid:${a.key}`]} />
+        ))}
+      </>
+    )
+  }
+
+  const correctLots: ItemLot[] = correcting ? (lots[correcting.line.item ?? ''] ?? []) : []
+
+  return (
+    <Box
+      sx={{ maxWidth: layout === 'desktop' ? 1240 : undefined, mx: 'auto' }}
+      data-testid="ferm-screen"
+      data-layout={layout}
+      // D72's guard: focus in a dialog (⋮ Change…, Correct, the confirmations) or a field being typed in holds the refresh.
+      onFocusCapture={(e) => setFocusHeld(holds(e.target))}
+      onBlurCapture={(e) => setFocusHeld(holds(e.relatedTarget))}
+    >
+      <FermHeader screen={screen} layout={layout} unit={unit} targetsOpen={targetsOpen} onTargets={() => setTargetsPick(!targetsOpen)} onBack={back} acting={isDevice ? <ActingBanner /> : null} />
+      {readOnly && (
+        <Alert severity="info" sx={{ mb: 2 }} data-testid="ferm-read-only">
+          Packaged: the additions can&apos;t change.
+        </Alert>
+      )}
+      {banner && (
+        <Alert severity={banner.severity} sx={{ mb: 2 }} onClose={() => setBanner(null)} data-testid="ferm-banner">
+          {banner.text}
+        </Alert>
+      )}
+      <Box component="main" sx={{ display: 'flex', flexDirection: 'column', gap: phone ? 1 : 1.25 }} data-testid="ferm-stages">
+        {stages.map((s) => (
+          <Stage
+            key={s.id}
+            name={s.name}
+            summary={s.summary + (isDevice && s.chip === 'now' && s.groups.length > 0 ? ' · Check asks for a staff code' : '')}
+            chip={s.chip}
+            alert={s.alert}
+            open={open.has(s.id)}
+            onToggle={(isOpen) => setStagePicks((p) => ({ ...p, [s.id]: isOpen }))}
+            stacked={phone}
+            testId={`ferm-stage-${s.id.replace(':', '-')}`}
+          >
+            {stageBody(s)}
+          </Stage>
+        ))}
+      </Box>
+
+      {correcting?.line.check && (
+        <CorrectDialog
+          name={correcting.line.name}
+          unit={correcting.line.unit}
+          check={correcting.line.check}
+          lots={correctLots}
+          added={{ shown: [correcting.line.check.added_on, correcting.line.check.added_time].filter(Boolean).join(' '), helper: 'YYYY-MM-DD HH:MM, when it went in' }}
+          onClose={() => setCorrecting(null)}
+          onSave={async (body) => {
+            const r = await write((api) => api.correct(correcting.line.check!.id, { ...body, lock_version: correcting.line.check!.lock_version }))
+            if (!r.error) setCorrecting(null)
+            return r.error
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={!!removing}
+        onClose={() => setRemoving(null)}
+        onConfirm={async () => {
+          const line = removing!
+          setRemoving(null)
+          const r = await write((api) => api.remove(batchId, line.key))
+          if (r.error) setBanner({ severity: 'error', text: r.error })
+          else setBanner({ severity: 'success', text: `Removed ${line.name} from this batch.${r.res?.stepped?.length ? ' Its step checked itself off.' : ''}` })
+        }}
+        title={`Remove ${removing?.name ?? ''}`}
+        message="It comes off this batch's own recipe, so it no longer counts as need. The recipe itself doesn't change."
+        confirmLabel="Remove"
+        testId="ferm-remove-confirm"
+      />
+      <ConfirmDialog
+        open={!!unchecking}
+        onClose={() => setUnchecking(null)}
+        onConfirm={async () => {
+          const line = unchecking!
+          setUnchecking(null)
+          const r = await write((api) => api.uncheck(line.check!.id, line.check!.lock_version))
+          if (r.error) setBanner({ severity: 'error', text: r.error })
+        }}
+        title={`Un-check ${unchecking?.name ?? ''}`}
+        message="What it took goes back to its lot, and the line is to do again."
+        confirmLabel="Un-check"
+        confirmColor="primary"
+        testId="ferm-uncheck-confirm"
+      />
+      <ConfirmDialog
+        open={!!adding}
+        onClose={() => setAdding(null)}
+        onConfirm={async () => {
+          const lines = adding!
+          setAdding(null)
+          const dry = lines.every((l) => l.kind === 'dry_hop')
+          const type = (dry ? screen.add_types.dry_hop : screen.add_types.other) ?? screen.add_types.other ?? screen.add_types.dry_hop
+          const on = lines[0]?.on
+          if (type == null || !on) return
+          const r = await write((api) => api.addStep(batchId, type, on) as unknown as Promise<{ data: FermWrite }>)
+          if (r.error) setBanner({ severity: 'error', text: r.error })
+          else {
+            setBanner({ severity: 'success', text: `${dry ? 'Dry hop' : 'Addition'} added to the Gantt on ${dateText(on)}.` })
+            void qc.invalidateQueries({ queryKey: ['production'] })
+          }
+        }}
+        title="Add to the Gantt"
+        message={adding ? `Adds ${adding.every((l) => l.kind === 'dry_hop') ? 'a Dry hop' : 'an Addition'} step on ${dateText(adding[0]?.on)} (day ${adding[0]?.day}), so it shows on the Gantt and the Brewery board. It's checkable either way.` : ''}
+        confirmLabel="Add"
+        confirmColor="primary"
+        testId="ferm-add-to-gantt-confirm"
+      />
+    </Box>
+  )
+}

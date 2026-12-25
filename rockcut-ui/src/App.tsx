@@ -115,6 +115,8 @@ const BatchDetail = lazyPage(() => import('./pages/batches/BatchDetail'))
 const BatchRecipeEditorPage = lazyPage(() => import('./pages/batches/BatchRecipeEditorPage'))
 // D66 Stop 2: a batch's turn screen (brew day check-off).
 const TurnPage = lazyPage(() => import('./pages/batches/turn/TurnScreen'))
+// D69 Stop 2: the Fermentation screen.
+const FermentationPage = lazyPage(() => import('./pages/batches/fermentation/FermentationScreen'))
 const SettingsPage = lazyPage(() => import('./pages/settings/SettingsPage'))
 const CategoryDetail = lazyPage(() => import('./pages/settings/CategoryDetail'))
 const BeerBoard = lazyPage(() => import('./pages/taproom/BeerBoard'))
@@ -334,6 +336,7 @@ function personRoutes({ hasBrewery, hasTaproom, canManageSchedule, canManageUser
           <Route path="/batches/:id" element={<BatchDetail />} />
           <Route path="/batches/:id/recipe" element={<BatchRecipeEditorPage />} />
           <Route path="/batches/:id/turns/:n" element={<TurnPage />} />
+          <Route path="/brewery/batches/:id/fermentation" element={<FermentationPage />} />
           <Route path="/batches/:id/turns/:n/brew-log" element={<BrewLogPage />} />
           {/* Old Settings bookmarks. */}
           <Route path="/settings" element={<Navigate to="/ingredients/categories" replace />} />
@@ -1060,6 +1063,8 @@ function App() {
                         batch page, view only with Add note (a staff code), and a turn's Brew Log. */}
                     <Route path="/batches/:id" element={<BatchDetail />} />
                     <Route path="/batches/:id/turns/:n" element={<TurnPage />} />
+                    {/* D69 Stop 2: the Fermentation screen, with the boards' staff-code session. */}
+                    <Route path="/brewery/batches/:id/fermentation" element={<FermentationPage />} />
                     <Route path="/batches/:id/turns/:n/brew-log" element={<BrewLogPage />} />
                     {/* D66 §5.1 (at the gate, Matt): the Dashboard with its Brew card, and
                         Batches, view only. */}
