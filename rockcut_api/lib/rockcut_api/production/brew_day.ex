@@ -87,8 +87,7 @@ defmodule RockcutApi.Production.BrewDay do
   alias RockcutApi.{Repo, Tasks}
   alias RockcutApi.Accounts.User
   alias RockcutApi.Brewing.{Batch, BrewTurn, IngredientLot}
-  alias RockcutApi.Ingredients.{Catalog, Inventory, Locations, Movement, Product, Products}
-  alias RockcutApi.Ingredients.UseOrder
+  alias RockcutApi.Ingredients.{Catalog, Inventory, Movement, Product, Products}
   alias RockcutApi.Planning.NeedInput
 
   alias RockcutApi.Production.{
@@ -100,6 +99,7 @@ defmodule RockcutApi.Production.BrewDay do
     BatchRecipeSalt,
     BrewTurnCheck,
     BrewTurnReading,
+    Draw,
     BrewTurns,
     Step,
     StepType,
@@ -699,120 +699,16 @@ defmodule RockcutApi.Production.BrewDay do
 
   ## Drawing stock
 
+  # D69 Stop 1: the draw itself is `Production.Draw` (shared with
+  # fermentation); brew day adds only where a turn starts: the turn's own
+  # lot, else the lot an earlier turn drew last, else the line's.
+
   # {[{lot, location_id, amount}], short} for `amount` of the line's item.
-  defp draw!(batch, turn, line, amount, lots) do
-    case stock_unit(line) do
-      nil ->
-        if Decimal.eq?(amount, 0),
-          do: {[], @zero},
-          else: do_draw!(batch, turn, line, amount, lots)
+  defp draw!(batch, turn, line, amount, lots),
+    do: Draw.draw!(line, amount, lots, &first_lot(batch, turn, line, &1))
 
-      # D72 Stop 6d gap 27: a salt checked in oz draws its lots in lb.
-      stock ->
-        to_stock = &NeedInput.convert(&1, line.unit, stock)
-
-        lots =
-          if is_list(lots),
-            do:
-              Enum.map(lots, fn spec ->
-                spec = stringify(spec)
-                Map.put(spec, "amount", to_string(to_stock.(number!(spec["amount"], "amount"))))
-              end),
-            else: lots
-
-        {taken, short} = draw!(batch, turn, %{line | unit: stock}, to_stock.(amount), lots)
-        {taken, NeedInput.convert(short, stock, line.unit) |> Decimal.round(4)}
-    end
-  end
-
-  # The unit a line's lots are drawn in when it isn't the line's own (a salt's).
-  defp stock_unit(%{stock_unit: stock, unit: unit}) when is_binary(stock) and stock != unit,
-    do: stock
-
-  defp stock_unit(_line), do: nil
-
-  @doc """
-  D72 Stop 6d gap 27: what movement `m` (its lot preloaded with its product)
-  drew, in `unit` (the check's): a salt checked in oz drew lb.
-  """
-  def drawn(m, unit) do
-    q = Decimal.negate(m.quantity)
-
-    from =
-      case Map.get(m, :lot) do
-        %{product: %{unit: u}} -> u
-        _ -> nil
-      end
-
-    (from && unit && NeedInput.convert(q, from, unit)) || q
-  end
-
-  defp do_draw!(_batch, _turn, line, amount, lots) when is_list(lots) and lots != [] do
-    item_lots = item_lots(line.item)
-    by_id = Map.new(item_lots, &{&1.id, &1})
-
-    {taken, total} =
-      Enum.reduce(lots, {[], @zero}, fn spec, {acc, total} ->
-        spec = stringify(spec)
-
-        lot_id =
-          RockcutApi.Ids.parse(to_string(spec["lot_id"] || "")) || Repo.rollback(:not_found)
-
-        lot =
-          by_id[lot_id] ||
-            if(spec["share"],
-              do:
-                invalid!(
-                  "A lot this check drew from can't be drawn from now. Pick the lot to draw from."
-                ),
-              else: invalid!("That lot isn't one of this line's lots.")
-            )
-
-        want = number!(spec["amount"], "amount from lot #{lot_label(lot)}")
-
-        {got, short} = take([lot], want, type_key(line), lot.id)
-
-        cond do
-          not Decimal.gt?(short, 0) ->
-            :ok
-
-          # D72 Stop 6c gap 25: a scaled share never spills onto a lot nobody chose.
-          spec["share"] ->
-            invalid!(
-              "Lot #{lot_label(lot)} has #{fmt(Decimal.sub(want, short))} #{line.unit} on hand, " <>
-                "less than its share of the new amount (#{fmt(want)} #{line.unit}). Pick the lot to draw from."
-            )
-
-          true ->
-            invalid!(
-              "Lot #{lot_label(lot)} has #{fmt(Decimal.sub(want, short))} #{line.unit} on hand."
-            )
-        end
-
-        {acc ++ got, Decimal.add(total, want)}
-      end)
-
-    if Decimal.gt?(total, amount),
-      do: invalid!("The lots add up to more than the amount."),
-      else:
-        {taken, Decimal.sub(amount, total) |> then(&if(Decimal.gt?(&1, 0), do: &1, else: @zero))}
-  end
-
-  # The brewer picked the lot to start from: the rest spills on in use order.
-  defp do_draw!(_batch, _turn, line, amount, {:start, lot_id}) do
-    item_lots = item_lots(line.item)
-
-    unless Enum.any?(item_lots, &(&1.id == lot_id)),
-      do: invalid!("That lot isn't one of this line's lots.")
-
-    take(item_lots, amount, type_key(line), lot_id)
-  end
-
-  defp do_draw!(batch, turn, line, amount, _lots) do
-    item_lots = item_lots(line.item)
-    preferred = first_lot(batch, turn, line, item_lots)
-    take(item_lots, amount, type_key(line), preferred)
-  end
+  @doc "See `Production.Draw.drawn/2`."
+  defdelegate drawn(m, unit), to: Draw
 
   # The lot to start from: the turn's own lot, else the previous turn's last
   # lot of this item (later turns continue the lot), else the line's.
@@ -843,116 +739,25 @@ defmodule RockcutApi.Production.BrewDay do
     )
   end
 
-  @doc """
-  The lots of an item that stock is drawn from, in age order: a product's
-  (received date, then id), a hop variety + form's use order, a salt's
-  across its products; expired lots never.
-  """
-  def item_lots({:product, pid}) do
-    Repo.all(
-      from(l in IngredientLot,
-        where: l.product_id == ^pid and l.status != "expired",
-        order_by: [asc: l.received_date, asc: l.id]
-      )
-    )
-  end
-
-  def item_lots({:hop, ingredient_id, form}),
-    do: ingredient_id |> UseOrder.use_order(form) |> Enum.reject(&(&1.status == "expired"))
-
-  def item_lots({:salt, ingredient_id}) do
-    Repo.all(
-      from(l in IngredientLot,
-        join: p in Product,
-        on: p.id == l.product_id,
-        where: p.ingredient_id == ^ingredient_id and l.status != "expired",
-        order_by: [asc: l.received_date, asc: l.id]
-      )
-    )
-  end
-
-  def item_lots(_), do: []
-
-  # Take `amount` from `lots` in the one draw order (preferred lot first);
-  # {[{lot, location_id, amount}], short}.
-  defp take(lots, amount, type_key, preferred) do
-    ids = Enum.map(lots, & &1.id)
-    by_id = Map.new(lots, &{&1.id, &1})
-    stock = Locations.on_hand(ids)
-    available = Locations.available_ids(Locations.readiness(), type_key)
-    order = Locations.draw_order(ids, stock, available, Locations.positions(), preferred)
-
-    {taken, left} =
-      Enum.reduce_while(order, {[], amount}, fn {lot_id, loc}, {acc, left} ->
-        there = stock |> Map.fetch!(lot_id) |> Map.fetch!(loc)
-        got = Decimal.min(left, there)
-        left = Decimal.sub(left, got)
-        acc = if Decimal.gt?(got, 0), do: [{by_id[lot_id], loc, got} | acc], else: acc
-        if Decimal.gt?(left, 0), do: {:cont, {acc, left}}, else: {:halt, {acc, left}}
-      end)
-
-    {Enum.reverse(taken), left}
-  end
-
-  defp type_key(%{item: {:hop, _, _}}), do: "hops"
-  defp type_key(%{item: {:product, pid}}), do: Catalog.product_key(pid)
-
-  defp type_key(%{item: {:salt, iid}}) do
-    case Repo.one(
-           from(p in Product,
-             where: p.ingredient_id == ^iid,
-             order_by: p.id,
-             limit: 1,
-             select: p.id
-           )
-         ) do
-      nil -> nil
-      pid -> Catalog.product_key(pid)
-    end
-  end
+  @doc "See `Production.Draw.item_lots/1`."
+  defdelegate item_lots(item), to: Draw
 
   defp write_movements!(check, batch, turn, taken, actor) do
-    date = turn.brew_date || Tasks.today()
-    note = "Brew day: #{batch_number(batch)} turn #{turn.turn_number}"
-
-    for {lot, loc, amount} <- taken do
-      %Movement{}
-      |> Movement.changeset(%{
-        lot_id: lot.id,
-        location_id: loc,
-        kind: "used",
-        quantity: Decimal.negate(amount),
-        occurred_on: date,
-        note: note,
-        batch_id: batch.id,
-        entered_by_id: actor.id,
-        entered_on_device_id: actor.on_device_id,
-        brew_turn_check_id: check.id
-      })
-      |> Repo.insert!()
-    end
-
-    Inventory.sync_status!(taken |> Enum.map(fn {lot, _, _} -> lot.id end) |> Enum.uniq())
-    :ok
+    Draw.write_movements!(taken, %{
+      occurred_on: turn.brew_date || Tasks.today(),
+      note: "Brew day: #{batch_number(batch)} turn #{turn.turn_number}",
+      batch_id: batch.id,
+      entered_by_id: actor.id,
+      entered_on_device_id: actor.on_device_id,
+      brew_turn_check_id: check.id
+    })
   end
 
   defp batch_number(%Batch{batch_number: n}) when is_binary(n), do: "##{n}"
   defp batch_number(%Batch{id: id}), do: "batch #{id}"
 
-  # "Switched to lot H-14 for 0.6 lb": every lot after the first.
-  defp switched([]), do: []
-  defp switched([_]), do: []
-
-  defp switched([{first, _, _} | _] = taken) do
-    taken
-    |> Enum.group_by(fn {lot, _, _} -> lot.id end)
-    |> Enum.reject(fn {id, _} -> id == first.id end)
-    |> Enum.map(fn {_id, parts} ->
-      {lot, _, _} = hd(parts)
-      amount = Enum.reduce(parts, @zero, fn {_, _, a}, acc -> Decimal.add(acc, a) end)
-      %{lot_id: lot.id, lot_number: lot_label(lot), amount: amount}
-    end)
-  end
+  defp switched(taken), do: Draw.switched(taken)
+  defp stock_unit(line), do: Draw.stock_unit(line)
 
   ## Un-check and correct (decision 15, L6, L18)
 
@@ -1131,106 +936,12 @@ defmodule RockcutApi.Production.BrewDay do
     %{check: load_check(check.id), switched: switched(taken)}
   end
 
-  @doc """
-  D72 Stop 6c gap 25: a correction that gives no lots, of a check drawn from
-  several lots, keeps the split, scaled to `amount`: each lot's share in
-  proportion, rounded to the line's precision (`share_places/1`), the rest on
-  the lot drawn most (the first of those drawn most). The part that was
-  Source needed scales with it. `nil` for a check of one lot or none (it
-  starts from that lot, as before). The shares are drawn as given lots
-  (`share: true`): a lot short of its share is refused, never spilled.
-  """
-  def scaled_split(%BrewTurnCheck{} = check, %Decimal{} = amount) do
-    shares =
-      check.movements
-      |> Enum.group_by(& &1.lot_id)
-      |> Enum.map(fn {lot_id, ms} ->
-        # D72 Stop 6d gap 27: in the check's unit (the shares are drawn as the line's).
-        {lot_id, ms |> Enum.map(&drawn(&1, check.unit)) |> Enum.reduce(&Decimal.add/2),
-         ms |> Enum.map(& &1.id) |> Enum.min()}
-      end)
-      |> Enum.filter(fn {_, q, _} -> Decimal.gt?(q, 0) end)
-      |> Enum.sort_by(fn {_, _, first} -> first end)
+  @doc "See `Production.Draw.scaled_split/2` (D72 Stop 6c gap 25)."
+  def scaled_split(%BrewTurnCheck{} = check, %Decimal{} = amount),
+    do: Draw.scaled_split(check, amount)
 
-    if length(shares) < 2 or Decimal.eq?(check.amount, 0),
-      do: nil,
-      else: scale_shares(shares, check, amount)
-  end
-
-  defp scale_shares(shares, check, amount) do
-    places = share_places(check.unit)
-    drawn = shares |> Enum.map(&elem(&1, 1)) |> Enum.reduce(&Decimal.add/2)
-    factor = Decimal.div(amount, check.amount)
-    target = drawn |> Decimal.mult(factor) |> Decimal.round(4)
-    {most, _, _} = Enum.max_by(shares, &elem(&1, 1), &(Decimal.compare(&1, &2) != :lt))
-
-    scaled = fn mode ->
-      others =
-        for {id, q, _} <- shares,
-            id != most,
-            do: {id, q |> Decimal.mult(factor) |> Decimal.round(places, mode)}
-
-      rest =
-        Decimal.sub(
-          target,
-          others |> Enum.map(&elem(&1, 1)) |> Enum.reduce(@zero, &Decimal.add/2)
-        )
-
-      {others, rest}
-    end
-
-    {others, rest} =
-      case scaled.(:half_up) do
-        {_, rest} = r -> if Decimal.lt?(rest, 0), do: scaled.(:floor), else: r
-      end
-
-    for {id, q} <-
-          [{most, rest} | others]
-          |> Enum.sort_by(fn {id, _} -> Enum.find_index(shares, &(elem(&1, 0) == id)) end),
-        Decimal.gt?(q, 0),
-        do: %{
-          "lot_id" => id,
-          "amount" => Decimal.to_string(Decimal.normalize(q), :normal),
-          "share" => true
-        }
-  end
-
-  # The line's precision for a lot's share: whole numbers for counted units, else 2 places
-  # (the screen's `unitDecimals`).
-  defp share_places(unit) when unit in ~w(each tablets bricks pitchables), do: 0
-  defp share_places(_unit), do: 2
-
-  # D64's LotPitches rule: a count of the product after the check set the
-  # stock from what was there, so the check can't be put back.
-  defp not_counted_since!(%BrewTurnCheck{movements: []}, _verb), do: :ok
-
-  defp not_counted_since!(%BrewTurnCheck{movements: movements}, verb) do
-    first = movements |> Enum.map(& &1.id) |> Enum.min()
-    product_ids = movements |> Enum.map(& &1.lot.product_id) |> Enum.uniq()
-
-    count =
-      Repo.one(
-        from(m in Movement,
-          join: l in assoc(m, :lot),
-          # authz-boundary: data invariant
-          where: m.kind == "count" and m.id > ^first and l.product_id in ^product_ids,
-          order_by: m.id,
-          limit: 1,
-          preload: [lot: [product: [:ingredient, :manufacturer]]]
-        )
-      )
-
-    if count do
-      name = Products.display_name(count.lot.product) || "This product"
-
-      invalid!(
-        "#{name} was counted on #{us_date(count.occurred_on)}, after this check, " <>
-          "so it can't be #{verb}."
-      )
-    end
-
-    :ok
-  end
+  defp not_counted_since!(%BrewTurnCheck{movements: movements}, verb),
+    do: Draw.not_counted_since!(movements, verb)
 
   # D72 7101: which line (or salt part) a check event is about.
   defp check_ref(%BrewTurnCheck{} = c),
@@ -2849,8 +2560,7 @@ defmodule RockcutApi.Production.BrewDay do
   end
 
   @doc false
-  def lot_label(%IngredientLot{lot_number: n}) when is_binary(n) and n != "", do: n
-  def lot_label(%IngredientLot{id: id}), do: "##{id}"
+  defdelegate lot_label(lot), to: Draw
 
   defp name_of(user_id), do: Repo.one(from(u in User, where: u.id == ^user_id, select: u.name))
 
