@@ -95,7 +95,7 @@ test('P29: a date changed in the batch dialog runs the same prompt; the dialog s
   await expect(page.getByTestId(`batch-step-date-${fdh.id}`)).toHaveValue(addDays(fdh.due_on, 1))
 })
 
-test('P34: checking off "Set temp - 58°" due today sets the tank’s temperature', { tag: '@smoke' }, async ({ page }) => {
+test('P34: checking off "Set temp - 58°" due today (Check off anyway past the No FG reminder) sets the tank’s temperature', { tag: '@smoke' }, async ({ page }) => {
   const b = await ale('Crusher', -18, true)
   const tankId = b.vessels[0].tank_id!
   const setTemp = stepOf(b, 'Set temp - 58°')
@@ -104,6 +104,9 @@ test('P34: checking off "Set temp - 58°" due today sets the tank’s temperatur
   await expect(page.getByTestId(`gantt-status-${tankId}`)).toHaveText('Day 18 · Fermentation · 68° · set to 58° today')
   await dot(page, setTemp.id).click()
   await page.getByTestId('step-check-off').click()
+  // D69 §6.3: it starts the Crash phase and the batch has no FG: a reminder, never a block.
+  await expect(page.getByTestId('ferm-crash-no-fg')).toContainText('No FG yet.')
+  await page.getByTestId('ferm-crash-anyway').click()
   await expect(page.getByTestId('step-dialog')).toBeHidden()
   await expect(snack(page)).toContainText('Set temp - 58° done.')
   await expect(page.getByTestId(`gantt-status-${tankId}`)).toHaveText('Day 18 · Crash · 58°')

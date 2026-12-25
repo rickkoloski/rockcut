@@ -592,6 +592,28 @@ export const ENTRIES: Entry[] = [
     source: 'D69',
   },
   {
+    id: 'step-check-off-prompts',
+    kind: 'coupling',
+    when: {
+      paths: [
+        // The one check-off flow (flows.checkOff) and the step dialog's Check off.
+        `${UI}/pages/production/Gantt/{flows,StepDialog}.tsx`,
+        `${UI}/hooks/useCheckOff.ts`,
+        // The check-off preview's prompts: the Crash rule (fg_missing), takes_reading / needs_reading, results.
+        `${API}/production/steps.ex`,
+        `${API}/fermentation/{checks,screen}.ex`,
+      ],
+    },
+    run: {
+      specs: [
+        `${T}/production/{steps,d50-brewhouse-device,d50-brewhouse-touch,test-results,d69-readings,d69-ferm-screen}.spec.ts`,
+        `${T}/tasks/task-board-linked.spec.ts`,
+      ],
+    },
+    why: "a new prompt in the check-off (D69 Stop 3's Crash reminder) changes every UI check-off of that step: the Gantt's step dialog (steps P34 was a Miss, lead decisions 3_3), the board's linked task, the brewhouse device, and D56's result prompt",
+    source: 'D69 Stop 3',
+  },
+  {
     id: 'batch-copy-names',
     kind: 'coupling',
     when: { paths: [`${API}/production/{batch_copy,batch_turn_override,repair_line_names}.ex`, `${API}/planning/need_input.ex`] },

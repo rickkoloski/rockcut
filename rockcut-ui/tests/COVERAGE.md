@@ -519,7 +519,7 @@ Playwright specs are in `regression/production/` (project `production`, 4 worker
 | P29 | a date in the batch dialog runs the prompt; the dialog stays | Playwright `production/steps` |
 | P30, P31 | drag a bar: planned every step, brewed only unfinished; no prompt; Undo | Playwright `production/batches`; ExUnit `schedule_test` (`shift`) |
 | P32, P33 | drag a part to another tank or Unassigned; No tank flag near its fill | Playwright `production/batches`; ExUnit `schedule_test`, `status_flags_test` (`no_tank`) |
-| P34 | check off Set temp due today: the status line's temperature | Playwright `production/steps`; ExUnit `status_flags_test` |
+| P34 | check off Set temp due today: the status line's temperature (D69: Check off anyway past the "No FG yet" reminder) | Playwright `production/steps`; ExUnit `status_flags_test` |
 | P35 | check off 2 days late: moves, then the prompt | Playwright `production/steps`; ExUnit `schedule_test` (off-plan) |
 | P36–P39 | the brew-day number: suggestion, taken, non-plain note, duplicate ignoring case, un-check frees it, API 422 | Playwright `production/batches`; ExUnit `schedule_test`, `production_schedule_controller_test` |
 | P40 | change a brewed batch's number; a taken one refused | Playwright `production/batches`; ExUnit `schedule_test` |
