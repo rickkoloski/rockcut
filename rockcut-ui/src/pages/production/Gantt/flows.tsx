@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Alert,
   Box,
@@ -47,7 +48,7 @@ import { FlowsContext, type StepRef } from './flowsContext'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import HarvestDialog, { type HarvestSendResult } from '../HarvestDialog'
 import { harvestDoneText, type HarvestForm, type HarvestPreview } from '../../../lib/harvest'
-import { linesMovingText, type LinesMoving, type OpenLine } from '../../../lib/fermentation'
+import { fermPath, linesMovingText, type LinesMoving, type OpenLine } from '../../../lib/fermentation'
 import FermLinesPrompt, { type LinesAnswer } from './FermLinesPrompt'
 import { fitAbove, isUndoShortcut, snackAutoHide, undoHint } from '../../../lib/undoSnack'
 
@@ -170,6 +171,8 @@ type Prompt =
 
 export function FlowsProvider({ children, run }: { children: ReactNode; run?: CodeRun }) {
   const qc = useQueryClient()
+  const navigate = useNavigate()
+  const location = useLocation()
   // D72 Stop 4: the turn screen's runner (its hold code); kept in a ref so the flows stay the same functions.
   const runRef = useRef<CodeRun | undefined>(run)
   useLayoutEffect(() => {
@@ -393,6 +396,11 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
       if (pre.lines?.length) {
         const a = await askLines(step.name, pre.lines)
         if (!a) return null
+        // D69 Stop 2: Open the Fermentation screen: nothing checked off here.
+        if (a === 'screen') {
+          if (step.batch_id != null) navigate(fermPath(step.batch_id))
+          return null
+        }
         if (a === 'all') linesBody = { lines: 'all' }
       }
       const linesText = linesBody.lines ? ` · ${pre.lines!.length === 1 ? '1 line' : `${pre.lines!.length} lines`} checked as planned` : ''
@@ -460,7 +468,7 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
         return r
       }
     },
-    [write],
+    [write, navigate],
   )
 
   // D56 decision 8: a failed test's retest goes with it, so that's asked first.
@@ -647,6 +655,7 @@ export function FlowsProvider({ children, run }: { children: ReactNode; run?: Co
       )}
       {prompt?.kind === 'lines' && (
         <FermLinesPrompt
+          canOpenScreen={!location.pathname.endsWith('/fermentation')}
           name={prompt.name}
           lines={prompt.lines}
           onCancel={() => close(null)}

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { afterBackCloses } from '../../hooks/useBackCloses';
-import { useParams, useNavigate } from 'react-router-dom';
-import { Typography, Box, Alert, CircularProgress, IconButton, Tooltip } from '@mui/material';
+import { Link as RouterLink, useParams, useNavigate } from 'react-router-dom';
+import { fermPath } from '../../lib/fermentation';
+import { Typography, Box, Alert, Button, CircularProgress, IconButton, Tooltip } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,6 +29,8 @@ import parseApiError from '../../lib/parseApiError';
 // recipe), Turns (Brew / Open, Show Brew Log), Yeast, Log (Add note) and
 // Need. The old turn and log-entry dialogs are gone (§16). The brewhouse
 // device sees it view only, with Add note (a staff code).
+
+const FERM_STATUSES = ['fermenting', 'conditioning', 'completed', 'dumped'];
 
 export default function BatchDetail() {
   const { id } = useParams<{ id: string }>();
@@ -127,6 +130,14 @@ export default function BatchDetail() {
       />
 
       <Box sx={{ maxWidth: '100%', minWidth: 0 }}>
+        {/* D69 Stop 2 (§3): the Fermentation screen, once Brew day is checked off (a part: once its parent's is). */}
+        {(FERM_STATUSES.includes(batch.status) || batch.split_parent_id != null) && (
+          <Box sx={{ mb: 2 }}>
+            <Button variant="outlined" component={RouterLink} to={fermPath(batch.id)} data-testid="batch-page-fermentation">
+              Open Fermentation
+            </Button>
+          </Box>
+        )}
         {/* D72 Stop 4: the Summary's "Brew day not checked off · Check off" is the Gantt's check-off. */}
         <FlowsProvider>
           <SummarySection page={page} />
