@@ -133,6 +133,8 @@ problem, exit 2), then lists the whole run once (`--list --no-deps` with its fil
 **Output:**
 - `=== E2E WARNING: started 23:… ===` before stage 0: an unfiltered run started at 23:00 Denver or later
   may cross midnight, and date-dependent tests may fail (5911). It's a warning; the run goes on.
+  Two D69 specs skip themselves 00:00–00:30 Denver: `d69-og` and `d69-batch-page` brew a batch with
+  knockouts and readings 25 minutes back, which must fall on today (`needs 30 minutes of today in Denver`).
 - Each stage under `=== E2E stage <n>/<N>: … ===`; a stage with lanes (stage 1 in layouts a and b, and
   the `brewery-board` stage) adds a `--- E2E stage <n> lane <id>: … · workers <w> ---` line per lane, and
   the lanes' lines interleave. Lines in parentheses are the runner's own:

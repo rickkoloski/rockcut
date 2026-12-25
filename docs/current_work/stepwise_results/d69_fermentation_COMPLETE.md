@@ -94,6 +94,12 @@ non-deterministic test.
 | 2026-12-25 13:57 | local | `e379b4d6` | 4 | `pnpm e2e --changed` (full suite: 16 reasons, e.g. `src/App.tsx`, `src/lib/brewDay.ts`, `src/lib/fermentation.ts` are SHARED) | 1,375 | 0 | 0 | 0 (3 skipped) | 55.9 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-135715/`. Counts as Stop 5's full local check (lead decisions 5_1, item 2). |
 | 2026-12-25 14:54 | local | phone fix, first try | default | `production` (`--no-deps`): `d69-og`, `d69-readings`, twice | 8 + 8 | 1 + 1 | 0 | 0 | 1.1 | 0 | — | The new 360 px check (decisions 5_1, item 1) failed both runs: scrollWidth 446. The name column didn't wrap (the table's `nowrap` rule outranks a cell's own sx). |
 | 2026-12-25 14:57 | local | `9923431a` | default | the same, twice | 9 + 9 | 0 | 0 | 0 | 1.1 | 0 | — | Twice green. The note fits at 360 (names wrap, When shows the time only, no Extract column). New `og-targets-phone.png` in `d69s5-shots/`. |
+| 2026-12-25 15:12 | local | Stop 6 work | default | `production` (`--no-deps`): `d69-batch-page` | 4 | 0 | 0 | 0 | 0.3 | 0 | — | Run 1. The tablet shot showed a new note below entries made seconds before it (the dialog sent its minute); fixed to send "now" when the time is left alone, and the spec checks it's the newest. |
+| 2026-12-25 15:17 | local | `8e18e89a`…`df4368cd` (as committed) | default | the same | 4 | 0 | 0 | 0 | 0.2 | 0 | — | Run 2. |
+| 2026-12-25 15:18 | local | the same | default | the same | 4 | 0 | 0 | 0 | 0.2 | 0 | — | Run 3: twice green on the final code. Screenshots in the lead's `d69s6-shots/`. |
+| 2026-12-25 15:20 | ExUnit | the same | — | `mix test` (all) | 4,006 | 0 | 0 | 0 (1 excluded) | 12.9 | 0 | — | `mix compile --warnings-as-errors` clean; vitest 935 / 935 (96 files); `pnpm typecheck` clean; lint 0 errors. |
+| 2026-12-25 15:20 | local | the same | 4 | `pnpm e2e --changed` (full suite: 17 reasons, e.g. `src/App.tsx`, `src/lib/batchPage.ts`, `src/lib/brewDay.ts` are SHARED) | 1,378 | 1 | 0 | 0 (3 skipped) | 58.8 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-152003/`. 1,382 = 1,378 + 4 `d69-batch-page`. The 1: `d63-fix-1:70` (known 4-worker flake, task 5911). |
+| 2026-12-25 16:20 | local | the same | 1 | `ingredients` (`--no-deps`): `d63-fix-1.spec.ts:70` alone | 10 | 0 | 0 | 0 | 0.3 | 0 | — | Passes alone. |
 
 ---
 
@@ -414,6 +420,56 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
   `yeast-tablet`, `yeast-phone`).
 
 ---
+
+## Stop 6: the batch page, Edit Batch, + Add note, one Log
+
+**Carry-ins (lead decisions 5_2):**
+- **#1 OG "—" with its reason:** `Og.og_reason/1` ("Turn 2 has no knockout gravity"; "Turns 1 and 2 have …"), on
+  the batch page Summary (under the OG) and the Fermentation screen's Targets This batch OG note; no expected stand-in.
+- **#2 ABV now:** `Screen.fg_json/3` adds `abv_now` (the FG's reading's ABV on the eOG then; a typed FG on the latest
+  eOG) when it differs from the stored one; the FG box says "ABV now 6.8 % · Change… to update". The stored ABV
+  still changes only when FG is set again.
+- **#4 a split part's eOG:** `OgInput` gives a part its parent's checked fermentables up to the split (the parent's
+  Split check-off; all of them until it's checked off) as `whole_tank` additions (not ÷ share), then its own. The
+  ledger marks them `before_split` ("(before the split)" in the table).
+
+**Items:**
+1. **Summary** (`Fermentation.BatchSection`, merged into `summary` by `BatchPageController`): OG, eOG and volume from
+   the ledger (the D66 finished-turn blend is replaced), Phase (the Gantt's, with the day), FG / ABV from Set FG else
+   the latest reading's (`fg_latest`, "on latest"), Attenuation (the FG's on the eOG its ABV used, else the latest's),
+   Next (steps due today, then the next one). The OG cell opens the ledger (`OgLedgerTable` in a popover;
+   `og_ledger` on the page). Gravities in the viewer's unit.
+2. **Fermentation section** after Turns (`BatchFermentationSection.tsx`, words in `batchFerm.ts`): phase "… · day N
+   of M" (M = the first brew day to the batch's last step), latest reading, FG ("Not set · expected …"), Due (red
+   when due or overdue; the phone form of the lines, "FDH today: 3 hops · 12 lb"), a counts line, **Open
+   Fermentation** (replaces Stop 2's plain button). Before Brew day: "Nothing is fermenting yet…", no button;
+   packaged: read-only, no Due. Yeast and Log sit side by side at ≥ 1200 px (the mock).
+3. **Edit Batch** loses the seven fields (a caption says where they come from). `Batch.changeset` no longer casts
+   them; `refuse_typed/2` compares each one sent with the stored value (cast, blank = null) and refuses a difference
+   with a `base` sentence ("Actual FG comes from Set FG on the Fermentation screen now, so it can't be typed here.");
+   an echo of the stored value or null over null passes (an old cached UI). Values typed before D69 come in `typed`
+   and show read-only "Typed before D69" in the Summary. **Who sent them:** only `BatchFormDialog.tsx` (now gone)
+   and tests (the D66 4989 range rows, `ranges_test`, `brewing_ranges_controller_test`; moved to `rating`). No seed,
+   synthetic seed, `import_recipes` or CSV import ever wrote them (an ExUnit source scan guards it). The Batches list
+   and the Brewery Dashboard grid still *show* `actual_og` / `actual_fg` / `actual_abv` / `ferm_start_date` columns
+   (read only): LEAD below.
+4. **+ Add note** at the top of the Log stage on every layout (hidden once packaged), `FermNoteDialog` → D66's
+   `POST …/log_entries` (`fermApi.addNote`), the device through the screen's acting session (5 min). Left at its
+   default time it sends "now", so the note sorts above what was just logged.
+5. **One Log:** `Screen.batch_log/1` is the batch page's Log: `BatchLog.timeline/1` plus the Fermentation screen's
+   step check-offs and the eOG changes, the same `entries/5` the Log stage uses. New derived kinds from the ledger
+   (`source: "ledger"`, not stored, so an un-checked addition takes its line away): `eog_changed` ("eOG 15.2 → 15.6
+   °P · Dextrose day 6") and `turn_joined` ("Turn 3 into FV4 · OG 15.2 → 15.0 °P (turns 1–3) · 29.6 → 44.6 bbl"),
+   both with SG forms. The batch page shows `text_sg` for an SG viewer (it showed °P before). The FG History is the
+   same entries. No sentence differed between screens otherwise; the batch page simply lacked the step check-offs.
+
+### Tests and records
+- ExUnit: `d69_batch_page_test.exs` (7: Summary and section fermenting / before Brew day / packaged, the seven
+  fields, the source scan, Add note from the device, one sentence per kind across the three Logs), `d69_og_test.exs`
+  +2 (split part pure and loader) and ABV-now asserts. Full `mix test` 4,006 / 4,006.
+- Vitest `batchFerm.test.ts` (9) and `fermReadings.test.ts` +1; all 935 / 935.
+- Playwright `d69-batch-page.spec.ts` (4: 1440, Edit Batch, 800 × 1154 device Notes, 360); `impact.ts` coupling
+  `fermentation-batch-page`. Its batch needs 30 minutes of today in Denver (skips 00:00–00:30, as `d69-og`).
 
 ## Deviations from Spec
 
