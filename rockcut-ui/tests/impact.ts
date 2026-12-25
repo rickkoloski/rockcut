@@ -600,7 +600,6 @@ export const ENTRIES: Entry[] = [
       paths: [
         `${UI}/pages/batches/{BatchDetail,BatchPageSections,BatchFermentationSection,BatchFormDialog}.tsx`,
         `${UI}/pages/batches/batchFerm.ts`,
-        `${UI}/lib/batchPage.ts`,
         `${UI}/pages/batches/fermentation/{FermLog,FermentationScreen,OgLedgerTable}.tsx`,
         `${API}/fermentation/{batch_section,screen,og,og_input,fg}.ex`,
         `${API}/production/{batch_page,batch_log,turn_sentences}.ex`,
