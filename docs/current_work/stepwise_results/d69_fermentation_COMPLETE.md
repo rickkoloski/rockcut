@@ -13,6 +13,8 @@
 In progress. Stop 0 (the D72 carry-ins) is done: gap 13 ("Draft Draft 1 made") and option B (the "(plan …)"
 figure on every checked boil hop). Stop 1 (data and the Gantt link) is done locally, waiting for the lead's full
 local Playwright run: step behaviors, line ↔ step links, fermentation checks with stock, routes and events.
+Stop 2 (the Fermentation screen) is done and its full run green. Stop 3 (readings, FG, the checks' readings, the
+Crash reminder, + Add addition and the Log's step check-offs) is done locally, waiting for the lead's full run.
 
 ---
 
@@ -46,6 +48,19 @@ non-deterministic test.
 | 2026-12-25 02:01 | local | the same | default | `production` (`--no-deps`): the 8 `d72-*` specs + `d66-brew-turn` | 77 | 0 | 0 | 0 | 4.9 | 0 | — | D72's blocks changed in place (`Stage`, `LineRow`, `TimerBox`, `TargetsTable`, `CorrectDialog`, `stages.ts`, the Gantt prompt): green. |
 | 2026-12-25 02:02 | ExUnit | the same | — | `mix test` (all) | 3,965 | 0 | 0 | 0 (1 excluded) | 4.6 | 0 | — | 3,958 + 7 (`d69_screen_test`). `mix compile --warnings-as-errors` clean; vitest 887 / 887 (92 files; 874 + 13); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged); `pnpm e2e --changed --dry-run` self-check clean. |
 | 2026-12-25 02:09 | local (lead) | `c88907ce` (Stop 2 + lead decisions 2_1 doc) | 4 | **full** Playwright (`pnpm e2e`) | 1,362 | 0 | 0 | 0 (3 skipped) | 55.7 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-020916/`. 1,362 = 1,353 + the 9 new `d69-ferm-screen` tests. Stop 2's local check is green. |
+| 2026-12-25 07:4x | ExUnit | work tree = `1dc10a2b` + the Stop 3 API | — | `fermentation/d69_readings_test`; `authz_parity/fermentation_test` + `test/rockcut_api_web` | 13; 1,414 | 0 | 0 | 0 | 0.6 | 0 | — | Stop 3 API before the UI. |
+| 2026-12-25 07:57 | local | work tree + the UI | default | `production` (`--no-deps`): `d69-readings` | 4 | 2 | 0 | 0 | 0.3 | 0 | — | Stop 3 run 1. The 2: the spec expected 200 from add step (it's 201) and a one-word name. Its batch had no OG (No brew record), so ABV never showed: the spec now brews both turns by API with a knockout OG. |
+| 2026-12-25 07:58 | local | the same + the spec | default | the same | 0 | 6 | 0 | 0 | 0.4 | 0 | — | Run 2: every test body passed; every cleanup failed (a batch with started turns can't be deleted). Cleanup now un-checks the steps, clears the turns' readings and undoes their starts. The 6 leaked `[TEST-TEMP]` batches (and run 3's 2) removed by a one-off spec, not committed. |
+| 2026-12-25 07:59 | local | the same | default | the same | 3 | 3 | 0 | 0 | 0.4 | 0 | — | Run 3. The 3: two cleanups (`done_after_brew`: Brew day must be un-checked last); "+ Add addition" picked an older run's `[TEST-TEMP]` hop with the same label (`.first()`); it matches the exact tagged name now. |
+| 2026-12-25 08:01 | local | the same | default | the same | 6 | 0 | 0 | 0 | 0.4 | 0 | — | Run 4. Then the screenshot fixes (the chart's overlapping step labels, its range through the crash, the top and panel gaps, the tablet table's wrapped numbers). |
+| 2026-12-25 08:02 | local | the same | default | the same | 6 | 0 | 0 | 0 | 0.4 | 0 | — | Run 5. |
+| 2026-12-25 08:04 | local | the same | default | `production` (`--no-deps`): `d69-readings`, `d69-ferm-screen`, `d72-lines`, `d66-readings` | 28 | 2 | 0 | 0 | 1.8 | 0 | — | Run 6 (the screen's and AddLineDialog's specs). The 2: `d69-ferm-screen` "additions" and "staff codes": a step no longer checked itself off. **A bug of this stop**: `opts[:preview] and …` raised when `:preview` wasn't given (every real check-off); `&&` now. `mix test` of fermentation + production then found 2 Stop 1 tests checking off a Gravity check with no reading (decision 10 now requires one; changed). |
+| 2026-12-25 08:07 | local | the same + the fix | default | the same | 30 | 0 | 0 | 0 | 1.8 | 0 | — | Run 7. |
+| 2026-12-25 08:09 | local | the same | default | the same | 28 | 2 | 0 | 0 | 2.1 | 0 | — | Run 8. The 2: `d66-readings:150` and `:201`, the turn page still on its spinner after 5 s (`openTurnStages`); green in runs 7, 9 and 10 on the same code. **Possibly non-deterministic** (a slow first load at 4 workers). Not a known flake. Then the 5 lint warnings in the new spec fixed. |
+| 2026-12-25 08:11 | local | the final work tree | default | the same | 30 | 0 | 0 | 0 | 1.8 | 0 | — | Run 9. |
+| 2026-12-25 08:13 | local | the same | default | the same | 30 | 0 | 0 | 0 | 1.8 | 0 | — | Run 10: twice green on the final code. |
+| 2026-12-25 08:15 | ExUnit | the same | — | `mix test` (all) | 3,974 | 4 | 0 | 0 (1 excluded) | 4.7 | 0 | — | 3,978 = 3,965 + 13 (`d69_readings_test`). The 4: `authz_boundary_test` (three `kind ==` data filters in `added.ex` / `links.ex`, marked `# authz-boundary: data invariant`) and 3 `need_input_test` query-count caps (+1: the added lines are one more fixed query, not one per batch; caps 21 / 22 / 23). |
+| 2026-12-25 08:2x | ExUnit | `69136401` | — | `need_input_test`, `authz_boundary_test`, `fermentation/` | 43 | 0 | 0 | 0 | 0.1 | 1 | — | The 4 green. Full count 3,978 / 3,978. `mix compile --warnings-as-errors` clean; vitest 905 / 905 (93 files; 887 + 18); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged); `pnpm e2e --changed --dry-run` self-check clean. |
 
 ---
 
@@ -207,6 +222,88 @@ lines checks off from its row).
 
 ---
 
+## Stop 3: readings, FG and + Add addition
+
+Brief `prompts/d69_builder_brief_stop3.md`, lead decisions `prompts/d69_lead_decisions_3_1.md`. Two migrations
+(`20261225100005_d69_fermentation_readings`, `…100006_d69_fermentation_added_lines`), run on the dev DB by the lead.
+
+0. **The Log's Gantt check-offs** (lead decision 2_1 #2): `Fermentation.Screen.log/3` merges the batch's own done
+   steps after brew day (not Brew day, pre-brew steps or markers) with the timeline, newest first: "Checked off
+   Set temp" (" · Pass" for an old result), by and device. A Gravity check or FG check whose reading or `fg_check`
+   event says it already isn't repeated. Read-side only: **un-checks aren't shown**. Nothing records them
+   (`Steps.uncomplete` clears the done fields; Undo records expire; no history row), so showing them needs a
+   new row, which the brief rules out (LEAD question in the report).
+1. **Data and API.** `fermentation_readings` (gravity in °P with the typed unit and text, temp °F, pH, at, note,
+   step, by, device, client_id, lock_version; a CHECK: a gravity or a temperature) and the batch's FG fields
+   (`fg_plato`, `fg_abv`, `fg_reading_id`, typed unit and text, set at / by / device, note). `Fermentation.Readings`
+   add / change / remove (L10 bounds: °P −13.5–43.9, SG 0.950–1.200, 25–120 °F, pH 0–14, not in the future, not
+   before brew day; L11: a gravity or a temperature, "pH alone isn't a reading"; client_id repeats answer the
+   first; a stale lock_version is a 409 with who and when), `Fermentation.Fg.set/3` (a reading of this batch, or a
+   typed gravity; ABV per L12 from the eOG at that reading), each a `batch_events` row (`ferm_reading_added` /
+   `_changed` / `_removed`, `fg_set` / `fg_changed`) with TurnSentences' words. All refused once packaged (L1) and
+   before Brew day. Routes beside Stop 1's (`/api/production/batches/:id/fermentation/readings`, `…/fg`,
+   `/api/production/fermentation_readings/:id`); Authz `:fermentation` gains `:reading`, `:set_fg`, `:add_line`
+   (Brewery members; the Brewery-home device with a staff code); parity and device rows.
+2. **+ Add reading** in the header ("+ Reading" on the phone) and on the Readings stage (`ReadingDialog`): the
+   viewer's unit with a °P / SG switch (remembered, `useGravityUnit`), kept as typed (D72 gap 12), Taken at "now"
+   (YYYY-MM-DD HH:MM), the live "ABV 7.1 % · attenuation 83 %" and the expected FG for reference.
+3. **The Readings stage** (`ReadingsStage`): the summary (`readingsSummary`), the chart beside the FG box (stacked
+   on the tablet and phone), the table (cards on the phone) with each turn's knockout row from the turns (no ⋮,
+   "—" for ABV and attenuation) and each reading's ⋮ Change… / Remove…. **FermChart** is two panels on one day
+   axis, gravity over temperature (the dataviz rule: no second y-scale; the mock's right-hand temperature axis
+   is a dual axis). The gravity panel has the ABV on its left grid (each gridline's ABV on the eOG), the expected
+   FG dashed and the latest value labelled; the Gantt's steps are marked through the crash, with labels only
+   where they fit; today is shaded, knockouts are hollow dots, and hover / tap shows a day. Gravity is in the
+   viewer's unit only. Widths 640 / 740 / 330. The series colors are the dataviz default slots 1 and 2.
+4. **Set FG…** (`SetFgDialog`, panel 1): the last three readings, "The last two readings differ by …", the latest
+   (or an FG check's) filled in, "Typed by you." once changed, a note, the ABV it saves. The FG box: "FG not set ·
+   expected 2.4 °P" or "FG 2.5 °P · 6.9 % ABV · Ana 12/21", Change… and History (the fg events, newest first).
+   Targets' This batch FG / ABV come from Set FG, else the latest reading.
+5. **The Crash reminder:** the step that starts Crash (`phase_id` = the Crash phase) previews `fg_missing: true`
+   while no FG is set; `flows.checkOff` asks "No FG yet …" with Set FG… / Check off anyway (Cancel too); never
+   refused. The Crash day stage's tag "No FG yet · Set it" and a warning with Set it.
+6. **Gravity check and FG check**, through the one `flows.checkOff` (the Gantt, the board and the screen): the
+   preview says `takes_reading` / `needs_reading`; the reading form replaces the Pass / Fail prompt; its Save
+   previews again with the reading (the API checks it, so a refusal shows in the form), then the usual move prompt
+   and the check-off with `reading` (and the outcome; done on the reading's date). A Gravity check needs a gravity
+   or a temperature (`reading_required`). An FG check needs Pass / Fail, with "Retest after [2] days" on a Fail
+   (D56), and its reading is optional (the latest as context). With none, the Log and History say "FG check · Pass
+   · no new reading (latest 2.5 °P, 12/21)". A Pass offers Set FG… (that reading, else the latest) / Not now. Both
+   kinds show in the table and chart with their step ("Gravity check", "FG check · Pass").
+7. **+ Add addition** (decision 43, lead decisions 3_1) at the bottom of each day stage: D66's `AddLineDialog` in
+   a fermentation mode (Dry hop, Sugar or fruit, Spice, Process aid; no use or minutes; "the batch's total"),
+   Dry hop first on a dry-hop day. `fermentation_added_lines` (its own table): the same item, kind and day as an
+   unchecked recipe line adds to it ("2 turns × 2 lb + 1 lb added"), and ⋮ Remove takes only the added part
+   ("Remove the 1 lb added"). Otherwise it's its own line ("Added to this batch"). It's refused with decision
+   3_1 #2's sentence when that line is already checked, and on a parent with parts ("Add it on a part (#57.1 or
+   #57.2)."; the button is hidden there) or once packaged. It links through `Links.link_day!` (else Not on the
+   Gantt), counts as need until checked (`NeedInput` / `Need`), and is checked, corrected and removed like any
+   line; staff code on the device.
+
+**eOG before Stop 5:** every per-reading ABV / attenuation and Set FG's ABV call `Fermentation.Og.eog_at/2`
+(`TODO(D69 Stop 5)`), which returns the brewed turns' knockout OG (`BatchPage` summary) for any time. Stop 5
+replaces `Og.ledger/2` and `Og.eog_at/2`; the screen's `eog` and each reading's `eog` follow.
+
+### Tests and records
+
+- ExUnit: `fermentation/d69_readings_test` (13); `authz_parity/fermentation_test` (6 routes × personas, device);
+  `device_route_matrix_test` (GET readings; 5 writes with a code); `production/d69_step_behaviors_test`: two
+  Stop 1 tests changed (a Gravity check now takes a reading, decision 10).
+- vitest `fermReadings.test` (18: units, ABV = `Recipes.Calc.abv/2`, attenuation, summary, FG box, differ, step
+  marks, table rows, chart data, ranges, added-line words).
+- Playwright `production/d69-readings.spec.ts` (6: 1440 × 900 ×4, 800 × 1154 `breweryDevice`, 360 × 780). Its
+  batches are brewed today by API (two turns started, OG 1.059 and 7 bbl, finished; Brew day checked), so ABV
+  shows; cleanup un-checks the steps (Brew day last), clears the turns' readings and undoes their starts.
+- `tests/impact.ts`: new `fermentation-readings` (readings / FG / added API, steps, sentences, `flows.tsx`,
+  `AddLineDialog.tsx`, `fermentationApi.ts` → `d69-readings`); `fermentation-screen` runs `d69-readings` too.
+  Self-check clean.
+- `tests/COVERAGE.md`: the Stop 3 rows, with 3 GAPs (an SG persona in the browser; Set FG's "differ" and
+  Change… history; FG check Fail → retest and Pass → Set FG filled in), each covered by ExUnit / vitest.
+- Screenshots (not committed): `rockcut-ui/test-results/…/readings-desktop.png`, `readings-tablet.png`,
+  `readings-phone.png`.
+
+---
+
 ## Deviations from Spec
 
 - Gap 13's wording: "Draft 1 made · Open", not decision 25's "Draft v1.3 made · Open" (see Carry-ins). For the lead.
@@ -221,7 +318,13 @@ lines checks off from its row).
   `/api/batches/:id/fermentation`. For the lead.
 - Stop 2: the Log stage shows notes and batch events only; Gantt step check-offs aren't batch events, so they
   don't show there. For the lead.
-- Stop 2: the mock's "+ Add addition" isn't in the brief and isn't built. For the lead.
+- Stop 2: the mock's "+ Add addition" isn't in the brief and isn't built. For the lead. **Built in Stop 3**
+  (decision 43).
+- Stop 3: FermChart is two stacked panels (gravity, temperature) on one day axis, not the mock's one panel with
+  temperature on a right-hand axis (a dual axis). ABV stays on the gravity panel's left grid, as in the mock.
+- Stop 3: the Log shows Gantt step check-offs but not un-checks (nothing records an un-check). For the lead.
+- Stop 3: a Gravity check un-checked on the Gantt leaves its reading on the batch (it's a reading like any other;
+  remove it from the table).
 
 ---
 
@@ -244,4 +347,6 @@ lines checks off from its row).
   are saved, so a refusal (the order rules) leaves the lines checked, the stock drawn and the event written; the
   step stays open and the reply's `held` carries `{step_id, name, message}` (the refusal's own sentence,
   `ProductionErrors.sentence/1`) for Stop 2's "Checked. FDH stays open: <sentence>".
-- Stop 2 onwards: to come.
+- Stop 3: the reading form's Save previews the check-off with the reading, so the API's refusal ("A reading can't
+  be in the future.", the bounds) shows in the form before any other prompt; the write sends the same reading.
+- Stop 4 onwards: to come.
