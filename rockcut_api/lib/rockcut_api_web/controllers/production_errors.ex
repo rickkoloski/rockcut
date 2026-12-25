@@ -87,6 +87,7 @@ defmodule RockcutApiWeb.ProductionErrors do
     date_not_here: "To change a step's date, move it (or check it off on the day it was done).",
     # D56 §3.2: test results and retests.
     result_required: "Record Pass or Fail.",
+    reading_required: "A Gravity check takes a reading: enter a gravity or a temperature.",
     result_invalid: "Pick Pass or Fail.",
     result_not_here: "That step doesn't record a result.",
     fail_action_required: "Choose Retest or Continue as planned.",

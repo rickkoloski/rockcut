@@ -40,6 +40,22 @@ defmodule RockcutApi.Production.TurnSentences do
   def text(kind, payload) when is_map(payload), do: sentence(kind, stringify(payload))
   def text(kind, _), do: sentence(kind, %{})
 
+  # D69 Stop 3 (decision 17): the batch events that carry a gravity, said in
+  # either unit; the screen shows the viewer's.
+  @gravity_kinds ~w(ferm_reading_added ferm_reading_changed ferm_reading_removed fg_set fg_changed fg_check)
+
+  @doc "Whether a batch event's sentence carries a gravity (it has an SG form too)."
+  def gravity_kind?(kind), do: kind in @gravity_kinds
+
+  @doc """
+  D69 (decision 17): a batch event's sentence with its gravities in `unit`
+  (`:plato` or `:sg`); `text/2` is the °P one.
+  """
+  def text(kind, payload, unit) when kind in @gravity_kinds and is_map(payload),
+    do: ferm_sentence(kind, stringify(payload), unit)
+
+  def text(kind, payload, _unit), do: text(kind, payload)
+
   @doc """
   The batch History's words for an event that has its own there (Stop 5):
   `start_undone` is "start undone", plus the No brew record marks it put
@@ -179,12 +195,166 @@ defmodule RockcutApi.Production.TurnSentences do
     do: "Un-checked #{p["line"]} (was #{amount(p["amount"], p["unit"])})"
 
   # D69 Stop 2 (§5.2): ⋮ → Remove from this batch on the Fermentation screen.
+  defp sentence("ferm_removed", %{"added" => true} = p),
+    do: "Removed the #{amount(p["amount"], p["unit"])} of #{p["line"]} added (day #{p["day"]})"
+
   defp sentence("ferm_removed", p) do
     what = if p["amount"], do: " #{amount(p["amount"], p["unit"])}", else: ""
     "Removed #{p["line"]}#{what} from this batch (day #{p["day"]})"
   end
 
+  # D69 Stop 3 (decision 43): + Add addition, and Remove of its part.
+  defp sentence("ferm_added", p) do
+    where = Enum.reject(["day #{p["day"]}", p["step"]], &is_nil/1) |> Enum.join(", ")
+    "Added #{p["line"]} #{amount(p["amount"], p["unit"])} to this batch (#{where})"
+  end
+
+  # D69 Stop 3 (lead decision 2_1 #2): a Gantt step checked off in the
+  # fermentation period, read from the step ("Checked off Crash"; an old
+  # Gravity check's result, "Checked off Gravity check · Pass").
+  defp sentence("step_checked", p) do
+    result =
+      if p["result"] in ["pass", "fail"], do: " · #{String.capitalize(p["result"])}", else: ""
+
+    "Checked off #{p["step"]}#{result}"
+  end
+
+  defp sentence(kind, p) when kind in @gravity_kinds, do: ferm_sentence(kind, p, :plato)
+
   defp sentence(kind, _p), do: to_string(kind)
+
+  ## D69 Stop 3: readings, FG and FG check (decisions 8, 17, 41)
+
+  defp ferm_sentence("ferm_reading_added", p, unit) do
+    "#{p["step"] || "Reading"}: #{reading_text(p, unit)}" <> note_text(p["note"])
+  end
+
+  defp ferm_sentence("ferm_reading_changed", p, unit) do
+    old = p["old"] || %{}
+    new = p["new"] || %{}
+
+    changes =
+      [
+        old["gravity_plato"] != new["gravity_plato"] &&
+          "#{grav(old, unit) || "no gravity"} → #{grav(new, unit) || "no gravity"}",
+        old["temp_f"] != new["temp_f"] &&
+          "#{temp(old["temp_f"]) || "no temperature"} → #{temp(new["temp_f"]) || "no temperature"}",
+        old["ph"] != new["ph"] && "pH #{old["ph"] || "—"} → #{new["ph"] || "—"}",
+        (old["date"] != new["date"] or old["time"] != new["time"]) &&
+          "taken #{when_text(old)} → #{when_text(new)}",
+        old["note"] != new["note"] && "note changed"
+      ]
+      |> Enum.filter(&is_binary/1)
+
+    "Changed the reading of #{when_text(old)}: " <>
+      if(changes == [], do: "no change", else: Enum.join(changes, "; "))
+  end
+
+  defp ferm_sentence("ferm_reading_removed", p, unit),
+    do: "Removed the reading of #{when_text(p)} (#{reading_text(p, unit)})"
+
+  defp ferm_sentence("fg_set", p, unit) do
+    "Set FG #{fg_text(p, unit)}" <> from_text(p) <> note_text(p["note"])
+  end
+
+  defp ferm_sentence("fg_changed", p, unit) do
+    old = p["old"] || %{}
+    new = p["new"] || %{}
+
+    "Changed FG #{fg_text(old, unit)} → #{fg_text(new, unit)}" <>
+      from_text(new) <> note_text(new["note"])
+  end
+
+  defp ferm_sentence("fg_check", p, unit) do
+    result =
+      case p["result"] do
+        "pass" ->
+          "Pass"
+
+        "fail" ->
+          if p["retest_days"], do: "Fail · retest in #{p["retest_days"]} days", else: "Fail"
+
+        _ ->
+          "checked"
+      end
+
+    reading =
+      case {p["reading"], p["latest"]} do
+        {%{} = r, _} ->
+          reading_text(r, unit)
+
+        {_, %{} = l} ->
+          "no new reading (latest #{grav(l, unit) || reading_text(l, unit)}, #{short_date(l["date"])})"
+
+        _ ->
+          "no new reading"
+      end
+
+    "#{p["step"] || "FG check"} · #{result} · #{reading}"
+  end
+
+  defp reading_text(p, unit) do
+    [grav(p, unit), temp(p["temp_f"]), p["ph"] && "pH #{p["ph"]}"]
+    |> Enum.reject(&(&1 in [nil, false]))
+    |> Enum.join(", ")
+  end
+
+  defp fg_text(p, unit) do
+    g =
+      grav(
+        %{
+          "gravity_plato" => p["fg_plato"],
+          "typed_unit" => p["typed_unit"],
+          "typed_text" => p["typed_text"]
+        },
+        unit
+      )
+
+    if p["abv"], do: "#{g} · #{p["abv"]} % ABV", else: g || "—"
+  end
+
+  defp from_text(%{"reading_date" => d}) when is_binary(d), do: " (reading #{short_date(d)})"
+  defp from_text(_), do: ""
+
+  defp note_text(n) when is_binary(n) and n != "", do: " · #{n}"
+  defp note_text(_), do: ""
+
+  @doc """
+  D69 (decision 17, D72 gap 12): a gravity in `unit`: as typed when typed
+  in that unit ("3.05 °P", "1.0121 SG"), else converted ("3.0 °P" to 1
+  decimal, "1.012 SG" to 3). `p` has `gravity_plato`, `typed_unit`,
+  `typed_text`. Nil without a gravity.
+  """
+  def grav(%{} = p, unit) do
+    case parse(p["gravity_plato"]) do
+      nil ->
+        nil
+
+      plato ->
+        typed = p["typed_text"]
+
+        case {unit, p["typed_unit"]} do
+          {:plato, "plato"} when is_binary(typed) -> "#{typed} °P"
+          {:sg, "sg"} when is_binary(typed) -> "#{typed} SG"
+          {:plato, _} -> "#{:erlang.float_to_binary(plato / 1, decimals: 1)} °P"
+          {:sg, _} -> "#{:erlang.float_to_binary(Calc.sg(plato / 1), decimals: 3)} SG"
+        end
+    end
+  end
+
+  defp temp(nil), do: nil
+  defp temp(v), do: "#{num(v)}°F"
+
+  defp when_text(p), do: String.trim("#{short_date(p["date"])} #{p["time"]}")
+
+  defp short_date(nil), do: ""
+
+  defp short_date(iso) when is_binary(iso) do
+    case Date.from_iso8601(iso) do
+      {:ok, d} -> "#{d.month}/#{d.day}"
+      _ -> iso
+    end
+  end
 
   defp ferm_line(l) do
     lots = lots_with_amounts(l["lots"])

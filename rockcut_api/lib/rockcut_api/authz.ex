@@ -583,9 +583,11 @@ defmodule RockcutApi.Authz do
   # Any Brewery member, of any role; owners pass above. The brewhouse device
   # does each with a staff code (`Authz.Device`; `StaffCodeActing` decides
   # for the code's person with the same action). The batch's own rules
-  # (brewed, not packaged) are `Fermentation.Checks`'.
+  # (brewed, not packaged) are `Fermentation.Checks`'. Stop 3: readings
+  # (add, change, remove: `:reading`), Set FG (`:set_fg`) and + Add addition
+  # (`:add_line`), the same people.
   def can?(%User{} = user, action, :fermentation)
-      when action in [:read, :check, :correct, :uncheck, :remove],
+      when action in [:read, :check, :correct, :uncheck, :remove, :reading, :set_fg, :add_line],
       do: member_of?(user, "brewery")
 
   # D66 §11 (Stop 5): the batch page (see it, in one read) and Add note to

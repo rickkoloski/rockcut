@@ -26,12 +26,16 @@ defmodule RockcutApi.Fermentation.Lines do
   one), `per_turn` (`[%{turn, amount}]`), `preferred_lot_id`, and (D69
   Stop 2) `refs`: the recipe lines it sums, `[%{id, of}]` (`of` "version"
   for a version's line not copied yet), for Remove from this batch.
-  Read-only.
+  D69 Stop 3 (decision 43): `added`, the line's + Add addition part
+  (`%{id, amount, amount_text}`, the batch's total; nil: none). An added
+  line of the same item, day and kind as a recipe line is summed into it;
+  any other is its own line with no turns. Read-only.
   """
   import Ecto.Query
 
   alias RockcutApi.Repo
   alias RockcutApi.Brewing.{Batch, BrewTurn}
+  alias RockcutApi.Fermentation.AddedLine
   alias RockcutApi.Ingredients.{Product, Products}
   alias RockcutApi.Planning.NeedInput
   alias RockcutApi.Production.{BatchCopy, BatchRecipe, BrewDay}
@@ -106,8 +110,80 @@ defmodule RockcutApi.Fermentation.Lines do
         |> Enum.map(fn {{day, kind, item}, rows} ->
           summed(day, kind, item, rows, products, share)
         end)
+        |> merge_added(added(batch.id))
         |> Enum.sort_by(&{&1.recipe_day, &1.kind, &1.name})
     end
+  end
+
+  ## + Add addition (decision 43)
+
+  @doc "Batch `batch_id`'s lines added with + Add addition (`Fermentation.AddedLine`), with their item."
+  def added(batch_id) do
+    Repo.all(
+      from(a in AddedLine,
+        where: a.batch_id == ^batch_id,
+        order_by: a.id,
+        preload: [:ingredient, product: [:ingredient, :manufacturer]]
+      )
+    )
+  end
+
+  # Lead decisions 3_1 #2: an added line of the same item, day and kind as a
+  # recipe line is summed into it (`added` names its part); any other is a
+  # line of its own (no turns).
+  defp merge_added(lines, []), do: lines
+
+  defp merge_added(lines, added) do
+    by_key = Map.new(lines, &{&1.key, &1})
+
+    by_key =
+      Enum.reduce(added, by_key, fn a, acc ->
+        item = AddedLine.item(a)
+        key = key(a.kind, a.recipe_day, item)
+        part = %{id: a.id, amount: a.amount, amount_text: a.amount_text}
+
+        case Map.get(acc, key) do
+          nil ->
+            Map.put(acc, key, added_line(a, key, item, part))
+
+          line ->
+            total = Decimal.add(line.amount || Decimal.new(0), a.amount)
+            Map.put(acc, key, %{line | amount: total} |> Map.put(:added, part))
+        end
+      end)
+
+    Map.values(by_key)
+  end
+
+  defp added_line(%AddedLine{} = a, key, item, part) do
+    {name, unit} =
+      case item do
+        {:hop, _, form} ->
+          {"#{a.ingredient && a.ingredient.name} #{form}", "lb"}
+
+        {:product, _} ->
+          {(a.product && Products.display_name(a.product)) || "A line",
+           (a.product && a.product.unit) || a.unit}
+      end
+
+    %{
+      key: key,
+      recipe_day: a.recipe_day,
+      kind: a.kind,
+      item: item,
+      section: a.section,
+      use: a.use,
+      product_id: a.product_id,
+      ingredient_id: a.ingredient_id || (a.product && a.product.ingredient_id),
+      form: a.form,
+      name: name,
+      unit: unit,
+      amount: a.amount,
+      per_turn: [],
+      preferred_lot_id: a.preferred_lot_id,
+      refs: [],
+      added: part
+    }
   end
 
   @doc "The `key` of a summed line: `kind:day:item`."
@@ -190,7 +266,8 @@ defmodule RockcutApi.Fermentation.Lines do
       amount: total,
       per_turn: per_turn,
       preferred_lot_id: Map.get(first, :preferred_lot_id),
-      refs: refs(rows)
+      refs: refs(rows),
+      added: nil
     }
   end
 

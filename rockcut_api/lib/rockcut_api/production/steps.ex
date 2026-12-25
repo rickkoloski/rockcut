@@ -625,7 +625,7 @@ defmodule RockcutApi.Production.Steps do
       ~w(done_on batch_number answer result fail_action retest_days) ++
         ~w(yeast_outcome yeast_brink_id yeast_lb yeast_product_ids yeast_generation) ++
         ~w(yeast_brink_answer yeast_record_id yeast_lock_version yeast_dirty_ok yeast_note) ++
-        ~w(no_brew_record lines)
+        ~w(no_brew_record lines reading)
 
   @doc """
   Check off `step` (§3.7) as `actor`: `done_on` (default today; not in the
@@ -707,6 +707,11 @@ defmodule RockcutApi.Production.Steps do
       if plan, do: refusals!(graph, plan, [step.id])
       leaving = if numbering?, do: [batch.id], else: []
 
+      # D69 §6.4: a reading sent with a preview is checked first, so the
+      # reading form can say what's wrong before the check-off's prompts.
+      if opts[:preview] && is_map(attrs["reading"]),
+        do: preview_reading!(step, batch, attrs["reading"])
+
       if opts[:preview] do
         {:preview,
          %{
@@ -722,7 +727,13 @@ defmodule RockcutApi.Production.Steps do
            yeast: yeast && yeast_preview(step),
            needs_no_record: no_record?,
            # D69 §5.1 (panel 3): an addition step's open lines, drawn as planned.
-           lines: RockcutApi.Fermentation.Checks.preview_lines(step)
+           lines: RockcutApi.Fermentation.Checks.preview_lines(step),
+           # D69 §6.4 (decisions 10, 41): Gravity check takes a reading, FG
+           # check a reading too (optional) with Pass / Fail.
+           takes_reading: behavior(step) in ["gravity_check", "fg_check"],
+           needs_reading: behavior(step) == "gravity_check",
+           # D69 §6.3 (decision 9b): the step that starts Crash, with no FG set.
+           fg_missing: fg_missing?(step, batch)
          }}
       else
         number =
@@ -750,6 +761,11 @@ defmodule RockcutApi.Production.Steps do
         # D69 §5.1 (panel 3): "Check all N as planned" checks its open lines
         # in this transaction; "Check off the step only" (or none) leaves them.
         if attrs["lines"] == "all", do: RockcutApi.Fermentation.Checks.step_lines!(step, actor)
+
+        # D69 §6.4: the reading a Gravity check (or an FG check) takes, in
+        # this transaction; an FG check's result goes in the Log with it.
+        reading = reading!(step, batch, attrs["reading"], actor)
+        if behavior(step) == "fg_check", do: fg_check_event!(step, batch, outcome, reading, actor)
 
         {_, renumbered} =
           Batches.with_renumbering(fn ->
@@ -804,10 +820,78 @@ defmodule RockcutApi.Production.Steps do
               do: out_of_order_now(step, [retest.id | Map.keys(changes)]),
               else: out_of_order(graph, Map.put(changes, step.id, due_on), [step.id])
             ),
-          retest_id: retest && retest.id
+          retest_id: retest && retest.id,
+          reading_id: reading && reading.id,
+          fg_missing: fg_missing?(step, batch)
         }
       end
     end)
+  end
+
+  # D69 §6.4: a Gravity check needs a reading (`:reading_required`); an FG
+  # check takes one when given (a gravity or a temperature); no other step does.
+  defp reading!(step, batch, given, actor) do
+    given = if is_map(given), do: given, else: %{}
+
+    typed? =
+      Enum.any?(~w(gravity temp_f), &(to_string(Map.get(given, &1, "")) |> String.trim() != ""))
+
+    case behavior(step) do
+      "gravity_check" ->
+        unless typed?, do: Repo.rollback(:reading_required)
+        RockcutApi.Fermentation.Readings.insert!(batch, given, actor, step)
+
+      "fg_check" when typed? ->
+        RockcutApi.Fermentation.Readings.insert!(batch, given, actor, step, event: false)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp preview_reading!(step, batch, given) do
+    typed? =
+      Enum.any?(~w(gravity temp_f), &(to_string(Map.get(given, &1, "")) |> String.trim() != ""))
+
+    cond do
+      behavior(step) == "gravity_check" and not typed? ->
+        Repo.rollback(:reading_required)
+
+      behavior(step) in ["gravity_check", "fg_check"] and typed? ->
+        RockcutApi.Fermentation.Readings.validate!(batch, given)
+
+      true ->
+        :ok
+    end
+  end
+
+  # D69 decision 41: "FG check · Pass · 2.5 °P", or with no new reading
+  # "FG check · Pass · no new reading (latest 2.5 °P, 12/21)".
+  defp fg_check_event!(step, batch, outcome, reading, actor) do
+    readings = RockcutApi.Fermentation.Readings
+    latest = if is_nil(reading), do: readings.latest_gravity(batch.id)
+
+    RockcutApi.Fermentation.Checks.event!(batch, "fg_check", actor, %{
+      step_id: step.id,
+      step: name(step),
+      result: outcome.result,
+      retest_days: outcome.retest_days,
+      reading: reading && readings.payload(reading),
+      latest: latest && readings.payload(latest)
+    })
+  end
+
+  @doc """
+  D69 §6.3 (decision 9b): whether checking off `step` is the Crash
+  reminder's moment: the step starts the Crash phase (its `phase_id`) and
+  the batch has no FG set. Never refuses.
+  """
+  def fg_missing?(%Step{phase_id: nil}, _batch), do: false
+  def fg_missing?(_step, nil), do: false
+
+  def fg_missing?(%Step{phase_id: phase_id}, %Batch{} = batch) do
+    phase_id == RockcutApi.Production.default_crash_phase_id() and is_nil(batch.fg_plato) and
+      batch.status in ~w(planned brewing fermenting conditioning)
   end
 
   # The move a check-off (or a result changed to Fail) makes: the step to

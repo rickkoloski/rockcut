@@ -432,7 +432,6 @@ defmodule RockcutApi.Fermentation.Checks do
     Repo.transaction(
       fn ->
         batch = writable!(batch)
-        if batch.split_parent_id, do: invalid!(BatchRecipe.part_sentence())
 
         line =
           Enum.find(lines(batch), &(&1.key == key)) ||
@@ -440,21 +439,29 @@ defmodule RockcutApi.Fermentation.Checks do
 
         if line.check, do: invalid!("#{line.name} is checked. Un-check it first.")
 
-        for ref <- line.refs do
-          opts = [actor: actor] ++ if(ref.of, do: [of: ref.of], else: [])
+        # D69 Stop 3 (lead decisions 3_1 #2): a line with a + Add addition
+        # part loses only that part; the recipe's part stays.
+        if Map.get(line, :added) do
+          RockcutApi.Fermentation.Added.remove!(batch, line, actor)
+        else
+          if batch.split_parent_id, do: invalid!(BatchRecipe.part_sentence())
 
-          case BatchCopy.skip_line(batch, ref.id, opts) do
-            {:ok, _} -> :ok
-            {:error, reason} -> Repo.rollback(reason)
+          for ref <- line.refs do
+            opts = [actor: actor] ++ if(ref.of, do: [of: ref.of], else: [])
+
+            case BatchCopy.skip_line(batch, ref.id, opts) do
+              {:ok, _} -> :ok
+              {:error, reason} -> Repo.rollback(reason)
+            end
           end
-        end
 
-        event!(batch, "ferm_removed", actor, %{
-          line: line.name,
-          amount: fmt(line.amount),
-          unit: line.unit,
-          day: line.recipe_day
-        })
+          event!(batch, "ferm_removed", actor, %{
+            line: line.name,
+            amount: fmt(line.amount),
+            unit: line.unit,
+            day: line.recipe_day
+          })
+        end
 
         %{line: line, due: if(line.step_id, do: due_steps(batch, [line]), else: [])}
       end,

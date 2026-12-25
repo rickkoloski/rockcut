@@ -528,6 +528,14 @@ defmodule RockcutApiWeb.Router do
     post "/batches/:id/fermentation/checks", FermentationController, :check
     patch "/fermentation_checks/:id", FermentationController, :correct
     delete "/fermentation_checks/:id", FermentationController, :uncheck
+    # D69 Stop 3 (§6, decision 43): readings, Set FG and + Add addition (a
+    # staff code on the brewhouse device).
+    get "/batches/:id/fermentation/readings", FermentationController, :readings
+    post "/batches/:id/fermentation/readings", FermentationController, :add_reading
+    patch "/fermentation_readings/:id", FermentationController, :change_reading
+    delete "/fermentation_readings/:id", FermentationController, :remove_reading
+    post "/batches/:id/fermentation/fg", FermentationController, :set_fg
+    post "/batches/:id/fermentation/added_lines", FermentationController, :add_line
     post "/yeast/add", YeastBrinkController, :add_yeast
     # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
     post "/batches/:id/substitutions", ProductionScheduleController, :use_substitute

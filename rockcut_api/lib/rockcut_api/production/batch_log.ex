@@ -201,6 +201,12 @@ defmodule RockcutApi.Production.BatchLog do
       kind: e.kind,
       payload: e.payload,
       text: RockcutApi.Production.TurnSentences.text(e),
+      # D69 Stop 3 (decision 17): a reading's or FG's sentence in SG, for a
+      # viewer whose unit is SG (nil: the same in either unit).
+      text_sg:
+        if(RockcutApi.Production.TurnSentences.gravity_kind?(e.kind),
+          do: RockcutApi.Production.TurnSentences.text(e.kind, e.payload, :sg)
+        ),
       gravity: nil,
       temperature: nil,
       ph: nil,
@@ -210,12 +216,13 @@ defmodule RockcutApi.Production.BatchLog do
     |> with_clock()
   end
 
-  defp with_clock(%{at: %DateTime{} = at} = m) do
+  @doc false
+  def with_clock(%{at: %DateTime{} = at} = m) do
     local = DateTime.shift_zone!(at, Recurrence.zone())
     Map.merge(m, %{date: DateTime.to_date(local), time: Calendar.strftime(local, "%H:%M")})
   end
 
-  defp with_clock(m), do: Map.merge(m, %{date: nil, time: nil})
+  def with_clock(m), do: Map.merge(m, %{date: nil, time: nil})
 
   defp person(%User{id: id, name: name}), do: %{id: id, name: name}
   defp person(_), do: nil

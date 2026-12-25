@@ -33,7 +33,7 @@ defmodule RockcutApi.Fermentation.Screen do
 
   alias RockcutApi.{Repo, Tasks}
   alias RockcutApi.Brewing.{Batch, IngredientLot}
-  alias RockcutApi.Fermentation.{Checks, Lines, Links}
+  alias RockcutApi.Fermentation.{Checks, Lines, Links, Og, Readings}
   alias RockcutApi.Ingredients.{Inventory, Products}
   alias RockcutApi.Production.{BatchCopy, BatchLog, BatchPage, BatchRecipe, BatchVessel, Batches}
 
@@ -90,23 +90,99 @@ defmodule RockcutApi.Fermentation.Screen do
     ferm_links = Map.get(Links.by_batch([batch.id]), batch.id, %{})
     stage_steps = Enum.filter(own, &stage_step?(&1, brew_on))
     page = BatchPage.build(root)
+    ledger = Og.ledger(batch, page)
+    readings = readings_json(batch, ledger, brew_on)
+    targets = batch |> targets(root, page) |> with_fg(batch, readings)
+    crash_id = RockcutApi.Production.default_crash_phase_id()
 
     %{
       phase: phase_id && %{id: phase_id, name: phases[phase_id]},
       set_temp: set_temp(steps),
       next: next_step(stage_steps, today, brew_on, phases),
-      steps: Enum.map(stage_steps, &step_json(&1, today, brew_on, phases)),
+      steps:
+        Enum.map(
+          stage_steps,
+          &(step_json(&1, today, brew_on, phases)
+            |> Map.merge(%{
+              starts_crash: crash_id != nil and &1.phase_id == crash_id,
+              result: &1.result
+            }))
+        ),
       lines: Enum.map(lines, &line_json(&1, ferm_links, brew_on, today)),
       lots: lots_json(lines),
-      targets: targets(batch, root, page),
+      targets: targets,
+      # D69 Stop 3 (§6): readings with ABV and attenuation, the FG, the expected FG.
+      readings: readings,
+      eog: Og.eog_at(ledger, DateTime.utc_now()),
+      fg: fg_json(batch),
+      expected_fg: targets.recipe && targets.recipe.fg,
       knockouts: knockouts(page),
       pitches: Enum.map(TurnPitches.for_batch(root.id), &pitch_json/1),
-      log:
-        batch.id
-        |> BatchLog.timeline()
-        |> Enum.filter(&(&1.source in ["note", "batch"]))
-        |> Enum.reverse()
+      log: log(batch, own, brew_on)
     }
+  end
+
+  ## The Log (spec §4.3; lead decisions 2_1 #2)
+
+  @doc """
+  The Log stage, newest first: the batch's notes and fermentation events
+  (`BatchLog.timeline/1`), merged with its Gantt steps checked off in the
+  fermentation period (read from the steps: who, device, when; Brew day and
+  the steps before it left out), as `step_checked` entries in
+  `TurnSentences`' words. A Gravity check or FG check whose reading or
+  result is a batch event already isn't said twice.
+  """
+  def log(%Batch{} = batch, own, brew_on) do
+    timeline = batch.id |> BatchLog.timeline() |> Enum.filter(&(&1.source in ["note", "batch"]))
+
+    said =
+      for e <- timeline,
+          e.kind in ["ferm_reading_added", "fg_check"],
+          id = e.payload["step_id"] || e.payload[:step_id],
+          into: MapSet.new(),
+          do: id
+
+    steps =
+      for s <- own,
+          s.done_on,
+          not Step.marker?(s),
+          Steps.behavior(s) != "brew",
+          not s.pre_brew,
+          brew_on == nil or Date.compare(s.done_on, brew_on) != :lt,
+          not MapSet.member?(said, s.id),
+          do: step_entry(s)
+
+    (timeline ++ steps)
+    |> Enum.sort_by(&{DateTime.to_unix(&1.at), Map.get(&1, :order, 0), &1.id}, :desc)
+    |> Enum.map(&Map.delete(&1, :order))
+  end
+
+  defp step_entry(%Step{} = s) do
+    at =
+      s.completed_at ||
+        s.done_on
+        |> DateTime.new!(~T[12:00:00], RockcutApi.Scheduling.Recurrence.zone())
+        |> DateTime.shift_zone!("Etc/UTC")
+
+    payload = %{step: Steps.name(s), step_id: s.id, result: s.result}
+
+    %{
+      source: "step",
+      id: s.id,
+      order: 3,
+      at: at,
+      turn: nil,
+      kind: "step_checked",
+      payload: payload,
+      text: RockcutApi.Production.TurnSentences.text("step_checked", payload),
+      text_sg: nil,
+      gravity: nil,
+      temperature: nil,
+      ph: nil,
+      by: s.done_by && %{id: s.done_by.id, name: s.done_by.name},
+      device: s.done_on_device && s.done_on_device.name
+    }
+    |> BatchLog.with_clock()
   end
 
   ## The batch
@@ -317,7 +393,80 @@ defmodule RockcutApi.Fermentation.Screen do
             amount: fmt(&1.amount)
           }
         ),
-      check: l.check && check_json(l.check)
+      check: l.check && check_json(l.check),
+      # D69 Stop 3 (decision 43): its + Add addition part (the batch's total), and whether it's only that.
+      added: Map.get(l, :added) && %{id: l.added.id, amount: fmt(l.added.amount)},
+      recipe: l.refs != []
+    }
+  end
+
+  ## Readings and FG (spec §6; Stop 3)
+
+  @doc "A batch's readings as the screen shows them (oldest first)."
+  def readings_json(%Batch{} = batch, ledger, brew_on) do
+    for r <- Readings.list(batch.id) do
+      eog = Og.eog_at(ledger, r.at)
+      g = r.gravity_plato && Decimal.to_float(r.gravity_plato)
+      local = DateTime.shift_zone!(r.at, RockcutApi.Scheduling.Recurrence.zone())
+      step = r.production_step
+
+      %{
+        id: r.id,
+        at: r.at,
+        date: DateTime.to_date(local),
+        time: Calendar.strftime(local, "%H:%M"),
+        day: brew_on && Date.diff(DateTime.to_date(local), brew_on),
+        gravity_plato: fmt(r.gravity_plato),
+        typed_unit: r.typed_unit,
+        typed_text: r.typed_text,
+        temp_f: fmt(r.temp_f),
+        ph: fmt(r.ph),
+        note: r.note,
+        eog: eog,
+        abv: Og.abv(eog, g),
+        attenuation: Og.attenuation(eog, g),
+        step:
+          step &&
+            %{
+              id: step.id,
+              name: Steps.name(step),
+              behavior: Steps.behavior(step),
+              result: step.result
+            },
+        by: r.by && %{id: r.by.id, name: r.by.name},
+        device: r.device && r.device.name,
+        lock_version: r.lock_version
+      }
+    end
+  end
+
+  @doc "The batch's FG (nil: not set) with who, when and its history (newest first)."
+  def fg_json(%Batch{fg_plato: nil}), do: nil
+
+  def fg_json(%Batch{} = batch) do
+    batch = Repo.preload(batch, [:fg_set_by, :fg_device], force: true)
+
+    local =
+      batch.fg_set_at &&
+        DateTime.shift_zone!(batch.fg_set_at, RockcutApi.Scheduling.Recurrence.zone())
+
+    %{
+      plato: fmt(batch.fg_plato),
+      typed_unit: batch.fg_typed_unit,
+      typed_text: batch.fg_typed_text,
+      abv: fmt(batch.fg_abv),
+      reading_id: batch.fg_reading_id,
+      note: batch.fg_note,
+      set_at: batch.fg_set_at,
+      date: local && DateTime.to_date(local),
+      time: local && Calendar.strftime(local, "%H:%M"),
+      by: batch.fg_set_by && %{id: batch.fg_set_by.id, name: batch.fg_set_by.name},
+      device: batch.fg_device && batch.fg_device.name,
+      history:
+        batch.id
+        |> BatchLog.timeline()
+        |> Enum.filter(&(&1.source == "batch" and &1.kind in ["fg_set", "fg_changed"]))
+        |> Enum.reverse()
     }
   end
 
@@ -435,6 +584,40 @@ defmodule RockcutApi.Fermentation.Screen do
       }
     }
   end
+
+  # D69 Stop 3 (§4.2): This batch's FG and ABV from Set FG, else the latest
+  # reading's (`fg_latest`: "latest · FG not set", "6.9 % on latest").
+  defp with_fg(targets, %Batch{fg_plato: %Decimal{} = fg} = batch, _readings) do
+    put_in(
+      targets,
+      [:batch],
+      Map.merge(targets.batch, %{
+        fg: Decimal.to_float(fg),
+        abv: batch.fg_abv && Decimal.to_float(batch.fg_abv),
+        fg_latest: false
+      })
+    )
+  end
+
+  defp with_fg(targets, _batch, readings) do
+    case readings |> Enum.filter(& &1.gravity_plato) |> List.last() do
+      nil ->
+        put_in(targets, [:batch, :fg_latest], false)
+
+      r ->
+        put_in(
+          targets,
+          [:batch],
+          Map.merge(targets.batch, %{
+            fg: String.to_float(normal_float(r.gravity_plato)),
+            abv: r.abv,
+            fg_latest: true
+          })
+        )
+    end
+  end
+
+  defp normal_float(s), do: if(String.contains?(s, "."), do: s, else: s <> ".0")
 
   defp recipe_targets(root, turns, share) do
     case BatchCopy.view(root, turn: 1) do

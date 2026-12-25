@@ -35,7 +35,7 @@ defmodule RockcutApiWeb.FermentationController do
 
   alias RockcutApi.{Authz, Repo}
   alias RockcutApi.Brewing.Batch
-  alias RockcutApi.Fermentation.{Check, Checks, Links, Screen}
+  alias RockcutApi.Fermentation.{Added, Check, Checks, Fg, Links, Og, Readings, Screen}
   alias RockcutApi.Production.Draw
   alias RockcutApi.Scheduling.Recurrence
   alias RockcutApiWeb.{ProductionErrors, StaffCodeActing}
@@ -114,6 +114,86 @@ defmodule RockcutApiWeb.FermentationController do
       })
     end
     |> errors(conn)
+  end
+
+  ## Readings, FG and + Add addition (Stop 3)
+
+  # The dialogs' read outside the screen (the Gantt's and the board's
+  # Gravity check / FG check, Set FG from the Crash reminder).
+  def readings(conn, %{"id" => id}) do
+    with :ok <- allow(conn, :read),
+         {:ok, batch} <- fetch(id) do
+      json(conn, %{data: readings_payload(batch)})
+    end
+    |> ProductionErrors.handle(conn)
+  end
+
+  def add_reading(conn, %{"id" => id} = params) do
+    with :ok <- allow(conn, :reading),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :reading),
+         {:ok, batch} <- fetch(id),
+         {:ok, result} <- Readings.add(batch, params, actor) do
+      reply(conn, actor, %{
+        data: readings_payload(batch),
+        reading_id: result.reading.id,
+        repeat: result.repeat
+      })
+    end
+    |> errors(conn)
+  end
+
+  def change_reading(conn, %{"id" => reading_id} = params) do
+    with :ok <- allow(conn, :reading),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :reading),
+         {:ok, reading} <- Readings.change(reading_id, Map.delete(params, "id"), actor) do
+      reply(conn, actor, %{data: readings_payload(Repo.get!(Batch, reading.batch_id))})
+    end
+    |> errors(conn)
+  end
+
+  def remove_reading(conn, %{"id" => reading_id} = params) do
+    with :ok <- allow(conn, :reading),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :reading),
+         {:ok, reading} <- Readings.remove(reading_id, params, actor) do
+      reply(conn, actor, %{data: readings_payload(Repo.get!(Batch, reading.batch_id))})
+    end
+    |> errors(conn)
+  end
+
+  def set_fg(conn, %{"id" => id} = params) do
+    with :ok <- allow(conn, :set_fg),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :set_fg),
+         {:ok, batch} <- fetch(id),
+         {:ok, batch} <- Fg.set(batch, params, actor) do
+      reply(conn, actor, %{data: readings_payload(batch)})
+    end
+    |> errors(conn)
+  end
+
+  def add_line(conn, %{"id" => id} = params) do
+    with :ok <- allow(conn, :add_line),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :add_line),
+         {:ok, batch} <- fetch(id),
+         {:ok, result} <- Added.add(batch, params, actor) do
+      reply(conn, actor, %{data: lines_json(batch), key: result.key, repeat: result.repeat})
+    end
+    |> errors(conn)
+  end
+
+  defp readings_payload(%Batch{} = batch) do
+    batch = Repo.get!(Batch, batch.id)
+    ledger = Og.ledger(batch)
+    brew_on = Links.first_brew_on(batch)
+    readings = Screen.readings_json(batch, ledger, brew_on)
+
+    %{
+      batch_id: batch.id,
+      readings: readings,
+      fg: Screen.fg_json(batch),
+      eog: Og.eog_at(ledger, DateTime.utc_now()),
+      brewed_on: brew_on,
+      packaged: batch.status in ["completed", "dumped"]
+    }
   end
 
   ## JSON
@@ -198,6 +278,11 @@ defmodule RockcutApiWeb.FermentationController do
 
   defp errors(result, conn) do
     case result do
+      {:error, {:stale_reading, reading}} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{error: "stale_reading", message: stale_reading_message(reading)})
+
       {:error, {:stale_ferm_check, check}} ->
         conn
         |> put_status(:conflict)
@@ -216,6 +301,12 @@ defmodule RockcutApiWeb.FermentationController do
 
   defp stale_message(_),
     do: "Someone changed this line since you opened it. It shows what it is now."
+
+  defp stale_reading_message(r) do
+    r = Repo.preload(r, :by)
+    who = (r.by && r.by.name) || "Someone"
+    "#{who} changed this reading at #{clock(r.updated_at)}. It shows what it is now."
+  end
 
   defp clock(nil), do: nil
   defp clock(at), do: at |> DateTime.shift_zone!(Recurrence.zone()) |> Calendar.strftime("%H:%M")

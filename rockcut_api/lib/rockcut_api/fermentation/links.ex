@@ -120,6 +120,42 @@ defmodule RockcutApi.Fermentation.Links do
     end
   end
 
+  @doc """
+  D69 Stop 3 (+ Add addition): link `batch`'s (`recipe_day`, `kind`) to the
+  addition step due that day (L4's pick) when it has no link yet, even if
+  that step is linked to the other kind already. `:ok` either way.
+  """
+  def link_day!(%Batch{} = batch, recipe_day, kind) do
+    with brew_on when not is_nil(brew_on) <- first_brew_on(batch),
+         false <-
+           Repo.exists?(
+             from(l in Link,
+               # authz-boundary: data invariant
+               where: l.batch_id == ^batch.id and l.recipe_day == ^recipe_day and l.kind == ^kind
+             )
+           ),
+         %Step{} = step <- pick(addition_steps(batch.id), Date.add(brew_on, recipe_day), kind) do
+      now = DateTime.utc_now(:second)
+
+      Repo.insert!(
+        %Link{
+          batch_id: batch.id,
+          recipe_day: recipe_day,
+          kind: kind,
+          production_step_id: step.id,
+          inserted_at: now,
+          updated_at: now
+        },
+        on_conflict: :nothing,
+        conflict_target: [:batch_id, :recipe_day, :kind]
+      )
+
+      :ok
+    else
+      _ -> :ok
+    end
+  end
+
   # L4: the addition step due on `day`; with more than one, the one whose
   # type name matches the kind, then the first by time.
   defp pick(steps, day, kind) do

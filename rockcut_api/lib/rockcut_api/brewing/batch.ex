@@ -48,7 +48,19 @@ defmodule RockcutApi.Brewing.Batch do
     field :day_one_turns, :integer
     # D67 QA gap 8: the batch dialog's writes send it back (`Batches.check_version/2`).
     field :lock_version, :integer, default: 1
+    # D69 §6.3 (decisions 8, 9, L12): the brewer's FG (°P) and the ABV it
+    # saved, as typed, when, who, on which device, a note. Set through
+    # `Fermentation.Fg` only (never cast here); its history is `batch_events`.
+    field :fg_plato, :decimal
+    field :fg_abv, :decimal
+    field :fg_typed_unit, :string
+    field :fg_typed_text, :string
+    field :fg_set_at, :utc_datetime
+    field :fg_note, :string
 
+    belongs_to :fg_reading, RockcutApi.Fermentation.Reading
+    belongs_to :fg_set_by, RockcutApi.Accounts.User
+    belongs_to :fg_device, RockcutApi.Accounts.User
     belongs_to :brand, RockcutApi.Brewing.Brand
     belongs_to :template, RockcutApi.Production.Template
     belongs_to :split_parent, RockcutApi.Brewing.Batch

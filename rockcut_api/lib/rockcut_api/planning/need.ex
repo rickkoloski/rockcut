@@ -145,7 +145,10 @@ defmodule RockcutApi.Planning.Need do
 
     entries =
       input.batches
-      |> Enum.flat_map(&batch_entries(&1, input.versions, input.items, today))
+      |> Enum.flat_map(
+        &(batch_entries(&1, input.versions, input.items, today) ++
+            added_entries(&1, input.items, today))
+      )
       |> Enum.sort_by(&sort_key/1)
 
     ctx = %{
@@ -336,6 +339,32 @@ defmodule RockcutApi.Planning.Need do
       end
     end)
   end
+
+  # D69 Stop 3 (decision 43): a batch's + Add addition lines, each the
+  # batch's total (one "turn", no share), on its effective day, until checked.
+  defp added_entries(
+         %{ferm_added: [_ | _] = added, brew_days: [day_one | _]} = batch,
+         items,
+         today
+       ) do
+    if Map.get(batch, :has_parts),
+      do: [],
+      else:
+        Enum.flat_map(added, fn line ->
+          own(
+            batch,
+            line,
+            :later,
+            [{nil, later_on(batch, day_one, line), 1}],
+            Decimal.new(1),
+            items,
+            today,
+            false
+          )
+        end)
+  end
+
+  defp added_entries(_batch, _items, _today), do: []
 
   defp own(batch, line, kind, days, share, items, today, on_parent) do
     # D67 Stop 5: a substitute takes the line's place for this batch (L10).
