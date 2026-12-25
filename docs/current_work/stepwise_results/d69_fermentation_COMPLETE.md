@@ -45,7 +45,7 @@ non-deterministic test.
 | 2026-12-25 01:56 | local | the same | default | the same | 9 | 0 | 0 | 0 | 0.6 | 0 | — | Run 6: twice green on the final UI. |
 | 2026-12-25 02:01 | local | the same | default | `production` (`--no-deps`): the 8 `d72-*` specs + `d66-brew-turn` | 77 | 0 | 0 | 0 | 4.9 | 0 | — | D72's blocks changed in place (`Stage`, `LineRow`, `TimerBox`, `TargetsTable`, `CorrectDialog`, `stages.ts`, the Gantt prompt): green. |
 | 2026-12-25 02:02 | ExUnit | the same | — | `mix test` (all) | 3,965 | 0 | 0 | 0 (1 excluded) | 4.6 | 0 | — | 3,958 + 7 (`d69_screen_test`). `mix compile --warnings-as-errors` clean; vitest 887 / 887 (92 files; 874 + 13); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged); `pnpm e2e --changed --dry-run` self-check clean. |
-| 2026-12-25 02:09 | local (lead) | `c88907ce` (Stop 2 + lead decisions 2_1 doc) | 4 | **full** Playwright (`pnpm e2e`) | 1,362 | 0 | 0 | 0 (3 skipped) | 55.7 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-020916/`. 1,365 = 1,353 + the new `d69-ferm-screen` tests. Stop 2's local check is green. |
+| 2026-12-25 02:09 | local (lead) | `c88907ce` (Stop 2 + lead decisions 2_1 doc) | 4 | **full** Playwright (`pnpm e2e`) | 1,362 | 0 | 0 | 0 (3 skipped) | 55.7 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-020916/`. 1,362 = 1,353 + the 9 new `d69-ferm-screen` tests. Stop 2's local check is green. |
 
 ---
 
