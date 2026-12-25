@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FermFg, FermReading } from '../../../lib/fermentation'
 import {
+  abvNowText,
   abv,
   attenuation,
   chartData,
@@ -289,5 +290,15 @@ describe('knockouts by their time (D69 Stop 5, Dialogs panel 9)', () => {
     const t3 = k(3, '2026-12-16', '10:40')
     expect([knockoutDay(t3, '2026-12-15'), knockoutWhen(t3)]).toEqual([1, '12/16 10:40'])
     expect(knockoutWhen({ ...t3, date: null, time: null })).toBe('12/16')
+  })
+})
+
+describe('the FG box ABV now line (lead decisions 5_2 #2)', () => {
+  it('says the ABV now only when it differs from the stored one', () => {
+    expect(abvNowText({ abv: '6.9', abv_now: 6.8 })).toBe('ABV now 6.8 % · Change… to update')
+    expect(abvNowText({ abv: '6.9', abv_now: 6.8 }, false)).toBe('ABV now 6.8 %')
+    expect(abvNowText({ abv: '6.9', abv_now: null })).toBeNull()
+    expect(abvNowText({ abv: '6.9', abv_now: 6.9 })).toBeNull()
+    expect(abvNowText(null)).toBeNull()
   })
 })

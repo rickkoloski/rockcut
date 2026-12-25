@@ -20,14 +20,17 @@ defmodule RockcutApi.Fermentation.Og do
       joins the wort's).
     * **A split part** (L13): its parent's turns (the gravity is the
       tank's), its own additions scaled to the whole tank (`share`), and
-      its share of the volume.
+      its share of the volume. Lead decisions 5_2 #4: the parent's
+      additions up to the split (`whole_tank: true`, already the whole
+      tank's) count too, so the part's eOG starts from the parent's eOG at
+      the split, then its own additions.
 
   Input:
 
       %{turns: [%{turn, at, plato, typed_unit, volume, gravity_measured,
                   volume_measured}],          # plato nil: no knockout gravity
         additions: [%{check_id, key, name, at, day, amount, unit, lb,
-                      kind, extract_pct, brix}],
+                      kind, extract_pct, brix, whole_tank}],  # whole_tank: the parent's, before the split
         share}                                # 1.0 unless a split part
 
   Output (`ledger`): `og`, `eog`, `volume` (bbl in the fermenter, the
@@ -139,7 +142,19 @@ defmodule RockcutApi.Fermentation.Og do
 
   defp row_json(r, zone) do
     r
-    |> Map.take([:kind, :check_id, :key, :name, :at, :day, :amount, :unit, :lb, :extract])
+    |> Map.take([
+      :kind,
+      :check_id,
+      :key,
+      :name,
+      :at,
+      :day,
+      :amount,
+      :unit,
+      :lb,
+      :extract,
+      :before_split
+    ])
     |> Map.merge(local(r.at, zone))
   end
 
@@ -168,6 +183,22 @@ defmodule RockcutApi.Fermentation.Og do
   end
 
   def eog_at(_ledger, _at), do: nil
+
+  # Lead decisions 5_2 #1: an OG of "—" says why, never an expected stand-in.
+  @doc "Why the OG is unknown (\"Turn 2 has no knockout gravity\"), nil when it's known or nothing is brewed."
+  def og_reason(%{og: og}) when not is_nil(og), do: nil
+
+  def og_reason(ledger) do
+    # authz-boundary: data invariant
+    case for(r <- ledger.rows, r.kind == "turn", is_nil(r.plato), do: r.turn) do
+      [] -> nil
+      [one] -> "Turn #{one} has no knockout gravity"
+      many -> "Turns #{join(many)} have no knockout gravity"
+    end
+  end
+
+  defp join([a, b]), do: "#{a} and #{b}"
+  defp join(list), do: Enum.join(Enum.drop(list, -1), ", ") <> ", and #{List.last(list)}"
 
   @doc "ABV (%) from the eOG and a gravity (°P), `Recipes.Calc.abv/2`, 1 decimal; nil without both."
   def abv(eog, fg) when is_number(eog) and is_number(fg) and eog > 0,
@@ -202,7 +233,8 @@ defmodule RockcutApi.Fermentation.Og do
   end
 
   # An addition's extract by Calc's rule (sugar lb × extract %, fruit lb ×
-  # Brix ÷ 100); a part's scaled to the whole tank (÷ share) in the sums.
+  # Brix ÷ 100); a part's scaled to the whole tank (÷ share) in the sums,
+  # but not its parent's from before the split (already the whole tank's).
   defp addition_row(a, share) do
     lb = num(a[:lb])
 
@@ -221,6 +253,8 @@ defmodule RockcutApi.Fermentation.Og do
           ),
         else: 0.0
 
+    scale = if a[:whole_tank], do: 1.0, else: share
+
     %{
       check_id: a[:check_id],
       key: a[:key],
@@ -231,8 +265,9 @@ defmodule RockcutApi.Fermentation.Og do
       unit: a[:unit],
       lb: lb,
       extract: extract,
-      tank_extract: extract / share,
-      tank_lb: (lb || 0.0) / share
+      before_split: a[:whole_tank] == true,
+      tank_extract: extract / scale,
+      tank_lb: (lb || 0.0) / scale
     }
   end
 

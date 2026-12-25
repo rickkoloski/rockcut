@@ -159,6 +159,31 @@ defmodule RockcutApi.Fermentation.D69OgTest do
       assert_in_delta part.volume, 14.8, 1.0e-9
     end
 
+    test "a split part (lead decisions 5_2 #4): the parent's eOG at the split, then its own additions" do
+      parent = %{dextrose("2026-12-17T10:00") | check_id: 1} |> Map.put(:whole_tank, true)
+      own = dextrose("2026-12-21T15:00", 20, id: 2)
+
+      whole = Og.compute(%{turns: turns(@t57), additions: [parent], share: 1.0})
+      only_parent = Og.compute(%{turns: turns(@t57), additions: [parent], share: 0.5})
+
+      both =
+        Og.compute(%{
+          turns: turns(@t57),
+          additions: [parent, %{dextrose("2026-12-21T15:00", 40, id: 2) | check_id: 2}],
+          share: 1.0
+        })
+
+      part = Og.compute(%{turns: turns(@t57), additions: [parent, own], share: 0.5})
+
+      # Before its own addition, the part's eOG is the parent's at the split.
+      assert_in_delta only_parent.eog, whole.eog, 1.0e-9
+      assert r1(Og.eog_at(part, t("2026-12-18T10:00"))) == r1(whole.eog)
+      # Its own 20 lb in half the tank is the whole tank's 40 lb.
+      assert_in_delta part.eog, both.eog, 1.0e-9
+      assert Enum.map(part.rows, &Map.get(&1, :before_split)) == [nil, nil, true, false]
+      assert Enum.map(part.additions, & &1.amount) == [40, 20]
+    end
+
     test "fruit counts by Brix; an addition in gal (no weight) adds nothing, as Calc" do
       fruit = %{dextrose("2026-12-21T15:00", 100) | kind: "fruit", extract_pct: nil, brix: 10.0}
       l = Og.compute(%{turns: turns(@t57), additions: [fruit], share: 1.0})
@@ -333,6 +358,8 @@ defmodule RockcutApi.Fermentation.D69OgTest do
       assert Decimal.to_float(b.fg_abv) == Og.abv(eog, 6.0)
       {:ok, b} = Fg.set(reload(batch), %{"gravity" => "5.0", "gravity_unit" => "plato"}, ctx.user)
       assert Decimal.to_float(b.fg_abv) == Og.abv(eog, 5.0)
+      # Lead decisions 5_2 #2: nothing changed since: no "ABV now" line.
+      assert Screen.build(reload(batch)).fg.abv_now == nil
 
       check = Repo.one!(from(c in Check, where: c.batch_id == ^batch.id))
       {:ok, _} = Checks.uncheck(check.id, %{"lock_version" => check.lock_version}, ctx.user)
@@ -345,6 +372,54 @@ defmodule RockcutApi.Fermentation.D69OgTest do
       # The stored FG keeps the ABV it was set with; the Targets show it.
       assert Decimal.to_float(reload(batch).fg_abv) == Og.abv(eog, 5.0)
       assert s.targets.batch.abv == Og.abv(eog, 5.0)
+      # …and the FG box says what it is now: "ABV now 6.8 % · Change… to update".
+      assert s.fg.abv_now == Og.abv(og, 5.0)
+      assert s.fg.abv_now != Decimal.to_float(s.fg.abv |> Decimal.new())
+    end
+
+    test "a split part's eOG starts from the parent's at the split (lead decisions 5_2 #4)",
+         ctx do
+      batch = brewed!(ctx, 1, "1.059")
+      with_dextrose!(ctx, batch)
+      parent = Og.ledger(reload(batch))
+      fv = tank!("[TEST] FV og split")
+
+      {:ok, %{part_ids: [_p1, p2]}} =
+        RockcutApi.Production.Splits.split(reload(batch), %{
+          "due_on" => Date.to_iso8601(Date.add(Tasks.today(), 1)),
+          "parts" => [
+            %{"stays" => true, "volume_bbl" => "3.5"},
+            %{"tank_id" => fv.id, "volume_bbl" => "3.5"}
+          ]
+        })
+
+      part = Repo.get!(RockcutApi.Brewing.Batch, p2)
+      # Not split yet (the Split isn't checked off): everything in the tank counts.
+      l = Og.ledger(part)
+      assert_in_delta l.eog, parent.eog, 1.0e-9
+      assert l.eog > l.og
+      assert_in_delta l.volume, 3.5, 1.0e-6
+      assert [%{before_split: true}] = Enum.filter(Og.json(l).rows, &(&1.kind == "addition"))
+
+      # Split 2.5 h ago, before the dextrose (2 h ago): the part never got it.
+      split =
+        Repo.all(
+          from(s in RockcutApi.Production.Step,
+            where: s.batch_id == ^batch.id,
+            preload: :step_type
+          )
+        )
+        |> Enum.find(&(Steps.behavior(&1) == "split"))
+
+      {:ok, _} = Steps.complete(split.id, %{}, ctx.user)
+
+      Repo.update_all(from(s in RockcutApi.Production.Step, where: s.id == ^split.id),
+        set: [completed_at: ago(div(5 * 3600, 2))]
+      )
+
+      l = Og.ledger(Repo.get!(RockcutApi.Brewing.Batch, p2))
+      assert_in_delta l.eog, l.og, 1.0e-9
+      assert_in_delta l.og, parent.og, 1.0e-9
     end
 
     test "no knockout reading yet: OG —, no ABV", ctx do

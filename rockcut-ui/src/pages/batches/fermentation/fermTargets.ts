@@ -20,7 +20,8 @@ export function turnsText(turns: number[]): string {
 
 /** This batch's OG note (§4.2, §7): "measured" for one turn, "turns 1–3" when more than one. */
 export function ogNote(b: FermBatchTargets | null | undefined): string | null {
-  if (b?.og == null) return null
+  // Lead decisions 5_2 #1: "—" says why, as on the batch page.
+  if (b?.og == null) return b?.og_reason ?? null
   const turns = b.og_turns ?? []
   if (turns.length > 1) return turnsText(turns)
   return b.og_measured ? 'measured' : null
@@ -84,7 +85,8 @@ export function ogLedgerLines(ledger: FermOgLedger, unit: GravityUnit): OgLedger
       ? { key: `t${r.turn}`, label: `Turn ${r.turn} knockout`, when: whenText(r), gravity: gravity(r.plato, unit), volume: bbl(r.volume), extract: lbText(r.extract), total: false }
       : {
           key: `a${r.check_id ?? i}`,
-          label: `${r.name ?? 'Addition'}${r.amount != null ? ` ${amountText(r as FermOgAddition).trim()}` : ''}`,
+          // Lead decisions 5_2 #4: a part's ledger shows its parent's additions from before the split.
+          label: `${r.name ?? 'Addition'}${r.amount != null ? ` ${amountText(r as FermOgAddition).trim()}` : ''}${r.before_split ? ' (before the split)' : ''}`,
           when: whenText(r),
           gravity: dash,
           volume: dash,

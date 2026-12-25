@@ -15,6 +15,10 @@ defmodule RockcutApi.Fermentation.OgInput do
       their Added at, with the specs `Recipes.CalcInput.sugar_specs/2`
       gives the drawn lots (weighted by what each gave; the product's when
       none was drawn).
+    * **A split part** (lead decisions 5_2 #4): its parent's checked
+      fermentables up to the split (the parent's Split step's check-off;
+      all of them while it isn't checked off) come first, as the whole
+      tank's (`whole_tank`), then its own.
     * **Share:** a split part's share of its parent's volume.
   """
   import Ecto.Query
@@ -35,7 +39,7 @@ defmodule RockcutApi.Fermentation.OgInput do
 
     %{
       turns: turns(root, page),
-      additions: additions(batch, Links.first_brew_on(batch)),
+      additions: parent_additions(batch, root) ++ additions(batch, Links.first_brew_on(batch)),
       share: share(batch, root)
     }
   end
@@ -169,6 +173,39 @@ defmodule RockcutApi.Fermentation.OgInput do
 
     if with_value != [] and total > 0,
       do: Enum.reduce(with_value, 0.0, fn {v, q}, acc -> acc + v * q end) / total
+  end
+
+  # A part's beer holds what went into its parent before the split.
+  defp parent_additions(%Batch{split_parent_id: nil}, _root), do: []
+
+  defp parent_additions(%Batch{}, %Batch{} = root) do
+    split_at = split_at(root.id)
+
+    root
+    |> additions(Links.first_brew_on(root))
+    |> Enum.filter(fn a ->
+      split_at == nil or a.at == nil or DateTime.compare(a.at, split_at) != :gt
+    end)
+    |> Enum.map(&Map.put(&1, :whole_tank, true))
+  end
+
+  # The parent's Split check-off (its done day's end when no time was kept); nil until checked off.
+  defp split_at(root_id) do
+    Repo.all(
+      from(s in RockcutApi.Production.Step,
+        where: s.batch_id == ^root_id and not is_nil(s.done_on),
+        preload: :step_type
+      )
+    )
+    |> Enum.filter(&(RockcutApi.Production.Steps.behavior(&1) == "split"))
+    |> Enum.map(fn s ->
+      s.completed_at ||
+        s.done_on
+        |> Date.add(1)
+        |> DateTime.new!(~T[00:00:00], Recurrence.zone())
+        |> DateTime.shift_zone!("Etc/UTC")
+    end)
+    |> Enum.min(DateTime, fn -> nil end)
   end
 
   ## Share

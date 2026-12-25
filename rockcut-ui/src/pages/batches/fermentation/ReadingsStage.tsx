@@ -7,7 +7,7 @@ import type { FermReading, FermScreen } from '../../../lib/fermentation'
 import { firstName } from '../../../lib/tasks'
 import FermChart from './FermChart'
 import FermLog from './FermLog'
-import { chartData, fgBoxText, gravityShown, knockoutDay, knockoutWhen, md, platoShown, readingGravity, stepMark, tableRows, type Knockout } from './fermReadings'
+import { abvNowText, chartData, fgBoxText, gravityShown, knockoutDay, knockoutWhen, md, platoShown, readingGravity, stepMark, tableRows, type Knockout } from './fermReadings'
 
 // D69 Stop 3 (spec §6.2–6.3; decisions 11–15, 19, L20): the Readings
 // stage's body: the chart and the FG box side by side (stacked on the phone
@@ -45,6 +45,11 @@ export default function ReadingsStage({ screen, unit, layout, handlers }: { scre
       <Typography sx={{ fontWeight: 700, fontSize: 18 }} data-testid="ferm-fg-text">
         {fgBoxText(fg, screen.expected_fg, unit)}
       </Typography>
+      {abvNowText(fg, !!handlers.onSetFg) && (
+        <Typography variant="body2" sx={{ color: 'warning.dark', fontWeight: 600 }} data-testid="ferm-fg-abv-now">
+          {abvNowText(fg, !!handlers.onSetFg)}
+        </Typography>
+      )}
       {fg?.note && (
         <Typography variant="body2" color="text.secondary" data-testid="ferm-fg-note">
           &ldquo;{fg.note}&rdquo;

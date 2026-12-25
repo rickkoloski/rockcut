@@ -115,6 +115,13 @@ export function fgBoxText(fg: FermFg | null | undefined, expected: number | null
   return ['FG not set', expected != null ? `expected ${platoShown(expected, unit)}` : null].filter(Boolean).join(' · ')
 }
 
+/** Lead decisions 5_2 #2: "ABV now 6.8 % · Change… to update" when the FG's reading now shows another ABV (null: the same). */
+export function abvNowText(fg: Pick<FermFg, 'abv' | 'abv_now'> | null | undefined, canChange = true): string | null {
+  if (!fg || fg.abv_now == null) return null
+  if (fg.abv != null && Number(fg.abv).toFixed(1) === fg.abv_now.toFixed(1)) return null
+  return `ABV now ${fg.abv_now.toFixed(1)} %${canChange ? ' · Change… to update' : ''}`
+}
+
 /** Set FG's note when the last two gravities differ: "The last two readings differ by 0.2 °P." (null: same or fewer than two). */
 export function differText(readings: FermReading[], unit: GravityUnit): string | null {
   const g = readings.filter((r) => r.gravity_plato != null).slice(-2)
