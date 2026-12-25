@@ -100,6 +100,9 @@ non-deterministic test.
 | 2026-12-25 15:20 | ExUnit | the same | — | `mix test` (all) | 4,006 | 0 | 0 | 0 (1 excluded) | 12.9 | 0 | — | `mix compile --warnings-as-errors` clean; vitest 935 / 935 (96 files); `pnpm typecheck` clean; lint 0 errors. |
 | 2026-12-25 15:20 | local | the same | 4 | `pnpm e2e --changed` (full suite: 17 reasons, e.g. `src/App.tsx`, `src/lib/batchPage.ts`, `src/lib/brewDay.ts` are SHARED) | 1,378 | 1 | 0 | 0 (3 skipped) | 58.8 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-152003/`. 1,382 = 1,378 + 4 `d69-batch-page`. The 1: `d63-fix-1:70` (known 4-worker flake, task 5911). |
 | 2026-12-25 16:20 | local | the same | 1 | `ingredients` (`--no-deps`): `d63-fix-1.spec.ts:70` alone | 10 | 0 | 0 | 0 | 0.3 | 0 | — | Passes alone. |
+| 2026-12-25 16:35 | local | 6_1 fix round (before commit) | default | `production` (`--no-deps`): `d69-batch-page`, `d66-batch-page` | 10 | 0 | 0 | 0 | 0.5 | 0 | — | Run 1: the new list / Dashboard test, the 800 px Turns check, no "· None" in the Log. |
+| 2026-12-25 16:38 | local | the same + `BatchListValues` moved to `types.ts` (types only) | default | `production` (`--no-deps`): `d69-batch-page` | 5 | 0 | 0 | 0 | 0.3 | 0 | — | Run 2. |
+| 2026-12-25 16:40 | local | the same | default | the same | 5 | 0 | 0 | 0 | 0.3 | 0 | — | Run 3: twice green. New `batches-list-desktop.png`, `brewery-dashboard-desktop.png`, `batch-page-tablet.png` in `d69s6-shots/`. ExUnit `fermentation` + `production` + boundary 699 / 699 (after a clause-order fix for warnings-as-errors); batch controller tests + `d69_list_values_test` 53 / 53; vitest 937 / 937; typecheck clean; lint 0 errors; `--changed --dry-run` self-check clean. No full run (Stop 7's). |
 
 ---
 
@@ -470,6 +473,24 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
 - Vitest `batchFerm.test.ts` (9) and `fermReadings.test.ts` +1; all 935 / 935.
 - Playwright `d69-batch-page.spec.ts` (4: 1440, Edit Batch, 800 × 1154 device Notes, 360); `impact.ts` coupling
   `fermentation-batch-page`. Its batch needs 30 minutes of today in Denver (skips 00:00–00:30, as `d69-og`).
+
+### Fix round (lead decisions 6_1)
+1. **Batches list and Dashboard columns from the ledger** (Matt): `Fermentation.ListValues.for_batches/1` on
+   `GET /api/batches` (`list_values`): OG = the root's blended OG (`Og.compute/1` over its brewed turns; an untyped
+   knockout volume is the planned volume ÷ turns, since the Summary's recipe-math volume is too dear per row), FG /
+   ABV = Set FG's, Ferm Start = the first knockout's Colorado day; each falls back to the typed `actual_og`,
+   `actual_fg`, `actual_abv`, `ferm_start_date` when the ledger has none. Two queries for any page (turns, their
+   readings; a third only for a part whose parent is off the page). Same column names; the viewer's °P / SG
+   (`batchListValues.ts`). ExUnit `d69_list_values_test.exs` (5: ledger and Set FG, untyped volumes and a part,
+   no knockout gravity, the fallback, the query count 2 vs 8 batches and `for_batches` = 2).
+2. **Tablet Turns table:** below 900 px it drops Brew date, Brewer and IBU (the turn screen has them), lets Turn
+   and OG wrap, and stacks Open / Show Brew Log; `d69-batch-page` checks the card doesn't scroll at 800 and both
+   buttons end inside the screen.
+3. **"Dry · None":** the line name is the library's display name, and a product with no manufacturer is "… ·
+   None" there (D65 decision 8). `TurnSentences` drops a trailing " · None" from every payload `line` as it reads
+   it, so events saved before read the same, on the Log stage, the batch page's Log, the FG History and the turn's
+   History alike ("Checked … Dextrose Dry: 40 lb"). The library and the line rows keep "· None".
+4. "History" = the Readings stage's FG History; the turn's History is unchanged. 5. Nothing to do.
 
 ## Deviations from Spec
 

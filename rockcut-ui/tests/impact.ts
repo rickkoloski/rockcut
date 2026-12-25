@@ -600,8 +600,14 @@ export const ENTRIES: Entry[] = [
       paths: [
         `${UI}/pages/batches/{BatchDetail,BatchPageSections,BatchFermentationSection,BatchFormDialog}.tsx`,
         `${UI}/pages/batches/batchFerm.ts`,
+        // Lead decisions 6_1 #1: the list's and the Dashboard's OG, FG, ABV and Ferm Start.
+        `${UI}/pages/batches/BatchesList.tsx`,
+        `${UI}/pages/brewery/BreweryDashboard.tsx`,
+        `${UI}/lib/batchListValues.ts`,
+        `${API}/fermentation/list_values.ex`,
         `${UI}/pages/batches/fermentation/{FermLog,FermentationScreen,OgLedgerTable}.tsx`,
         `${API}/fermentation/{batch_section,screen,og,og_input,fg}.ex`,
+        `${CTL}/batch_controller.ex`,
         `${API}/production/{batch_page,batch_log,turn_sentences}.ex`,
         `${API}/brewing/batch.ex`,
         `${CTL}/batch_page_controller.ex`,

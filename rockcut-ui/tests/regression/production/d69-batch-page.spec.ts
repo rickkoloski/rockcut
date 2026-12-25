@@ -175,6 +175,9 @@ async function expectOneLog(page: Page, id: number) {
     expect(p, `${e.source} ${e.kind}`).toBeTruthy()
     expect(p!.text).toBe(e.text)
   }
+  // Lead decisions 6_1 #3: the dextrose (no manufacturer) without the library's "· None".
+  for (const e of [...stage, ...log]) expect(e.text ?? '', `${e.source} ${e.kind}`).not.toContain('· None')
+  expect(stage.find((e) => e.kind === 'ferm_checked')?.text).toMatch(/^Checked .*dextrose \S+ Dry: 40 lb/)
   const eog = stage.find((e) => e.kind === 'eog_changed')!
   expect(eog.text).toMatch(/^eOG \d+\.\d → \d+\.\d °P · .*dextrose.* day 0$/i)
   await expect(page.getByTestId('batch-page-log').getByTestId('batch-log-text').filter({ hasText: eog.text! })).toHaveCount(1)
@@ -221,6 +224,37 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(page.getByTestId('ferm-note-dialog')).toBeHidden()
     await expect(page.getByTestId('ferm-log-entry').filter({ hasText: '[TEST-TEMP] Krausen high' })).toHaveCount(1)
     await shot(page, 'ferm-log-desktop')
+  })
+
+  test('6_1 #1: the Batches list and the Dashboard: OG from the ledger, FG and ABV once Set FG, Ferm Start day 0', async ({ page }) => {
+    const b = await fermenting('D69 Page list')
+    const api = await apiAs('brewer1')
+    const label = ((await ok(await api.get('/api/batches'))).data as { id: number; label: string }[]).find((x) => x.id === b.id)!.label
+    const og = (await pageOf(b.id)).summary.og!
+    const row = page.getByRole('row').filter({ hasText: label })
+    const cell = (f: string) => row.locator(`[data-field="${f}"]`)
+
+    await page.goto('/batches')
+    await page.getByPlaceholder('Search...').fill(label)
+    await expect(cell('list_og')).toHaveText(`${og.toFixed(1)} °P`)
+    await expect(cell('list_fg')).toHaveText('')
+    await expect(cell('list_abv')).toHaveText('')
+    await expect(cell('list_ferm_start')).toHaveText(today())
+    for (const h of ['OG', 'FG', 'ABV', 'Ferm Start']) await expect(page.getByRole('columnheader', { name: h, exact: true })).toBeVisible()
+
+    await ok(await api.post(`${P}/batches/${b.id}/fermentation/fg`, { data: { gravity: '3.0', gravity_unit: 'plato' } }))
+    const abv = (await pageOf(b.id)).summary.abv!
+    await page.reload()
+    await page.getByPlaceholder('Search...').fill(label)
+    await expect(cell('list_fg')).toHaveText('3.0 °P')
+    await expect(cell('list_abv')).toHaveText(`${abv.toFixed(1)} %`)
+    await shot(page, 'batches-list-desktop')
+
+    await page.goto('/brewery')
+    await expect(cell('list_og')).toHaveText(`${og.toFixed(1)} °P`)
+    await expect(cell('list_ferm_start')).toHaveText(today())
+    await row.scrollIntoViewIfNeeded()
+    await shot(page, 'brewery-dashboard-desktop')
   })
 
   test('Edit Batch without the seven fields; an older batch’s typed values read-only; a PUT with actual_fg is refused; not fermenting yet', async ({ page }) => {
@@ -294,6 +328,16 @@ test.describe('tablet (800 × 1154, the brewhouse device)', () => {
     await expectSummary(page, b.id)
     await expect(page.getByTestId('batch-page-log').getByTestId('batch-log-text').filter({ hasText: '[TEST-TEMP] Krausen fell, smells clean' })).toHaveCount(1)
     await expectNoSidewaysScroll(page)
+    // Lead decisions 6_1 #2: the Turns table fits its card at 800 (no scroll inside it), its buttons whole.
+    const turns = page.getByTestId('batch-page-turns')
+    const fit = await turns.evaluate((t) => ({ scroll: t.parentElement!.scrollWidth, client: t.parentElement!.clientWidth }))
+    expect(fit.scroll, 'Turns card scrollWidth vs clientWidth').toBeLessThanOrEqual(fit.client)
+    for (const id of ['batch-page-turn-brew-1', 'batch-page-turn-brew-log-1']) {
+      const box = (await page.getByTestId(id).boundingBox())!
+      expect(box.x + box.width, id).toBeLessThanOrEqual(800)
+    }
+    await expect(page.getByTestId('batch-page-turn-brewer-1')).toBeHidden()
+    await page.getByTestId('batch-page-turns').scrollIntoViewIfNeeded()
     await shot(page, 'batch-page-tablet')
   })
 })
