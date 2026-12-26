@@ -466,7 +466,7 @@ From the notes §4 (the scoping agent's mock choices, unchallenged) and the spec
   time after that is fine (a reading written down and typed in later).
 - **L11** A reading needs a gravity or a temperature; pH alone isn't a reading. Anything else is a note (+ Add
   note, decision 42).
-- **L12** Set FG's ABV uses the eOG in force at the reading it came from; a typed FG uses the latest eOG.
+- **L12** Set FG's ABV uses the latest eOG, whether the FG is typed or from a reading (amended 2026-12-25, QA gap 6: a sugar checked after the FG reading counts; "ABV now … · Change… to update" shows when the stored ABV differs).
 - **L13** A split part has its own Fermentation screen, its share of the lines (D67 already splits them) and its
   own readings, FG and pitches.
 - **L14** (amended by decision 41) Gravity check's "Has a result" is off and locked, and FG check's is on and
