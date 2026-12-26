@@ -282,7 +282,7 @@ As in the mock's Batch page view:
   If still there on the use day it **moves to the use day** ("Showing since Tue 12/22" in its note); never shown
   twice. A card for a past use day still flagged stays on today (L17).
 - Two short lines and the flag's own fix button(s): "⚠ #57 dry hop today" / "Mosaic not On-site" / **Move…**;
-  "⚠ #58 brews tomorrow" / "Citra short 4 lb" / **Order…** **Substitute…**. The full sentence is a hover note (a
+  "⚠ #58 brews tomorrow" / "Rahr 2-Row short 90 lb" / **Order…** **Substitute…** (Substitute… for a grain only, D67 decision 8; other items get Order…). On the brewhouse device a card with no fix it may do there says "Fix it on a computer". The full sentence is a hover note (a
   tap on the tablet). Tapping the card opens the batch.
 - Cards aren't tasks: they can't be ticked, dragged or archived; they clear when the Gantt flag clears or is
   signed off. No notification (offered, not wanted).
@@ -434,7 +434,7 @@ new specs in `tests/impact.ts`.
 - As `brewer1`, Brewery board, week with Wed today: Tue's list had "⚠ #57 dry hop today / Mosaic not On-site"
   (hover: the full sentence); on Wed it shows on Wed, "Showing since Tue 12/22", not on Tue. Move… the lot
   On-site: the card goes.
-- Thu: "⚠ #58 brews tomorrow / Citra short 4 lb" with Order… and Substitute…; tap the card: the batch opens.
+- Thu: "⚠ #58 brews tomorrow / Rahr 2-Row short 90 lb" with Order… and Substitute… (a hop short: Order… only); tap the card: the batch opens.
 - The Taproom board has no cards.
 
 **Notes**
