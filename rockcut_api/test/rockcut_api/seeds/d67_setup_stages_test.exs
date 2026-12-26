@@ -61,7 +61,8 @@ defmodule RockcutApi.Seeds.D67SetupStagesTest do
              :scenario_boards,
              :scenario_production,
              :scenario_inventory,
-             :scenario_recipes
+             :scenario_recipes,
+             :scenario_fermentation
            ]
   end
 
