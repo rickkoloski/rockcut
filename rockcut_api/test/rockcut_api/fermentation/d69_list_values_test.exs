@@ -10,11 +10,12 @@ defmodule RockcutApi.Fermentation.D69ListValuesTest do
 
   import RockcutApi.PersonaFixtures, except: [reload: 1]
   import RockcutApi.ProductionFixtures
+  import Ecto.Query
 
   alias RockcutApi.{IngredientFixtures, RecipeFixtures, Recipes, Repo, Tasks}
   alias RockcutApi.Brewing.Batch
-  alias RockcutApi.Fermentation.{Fg, ListValues, Og}
-  alias RockcutApi.Production.{BrewDay, Steps}
+  alias RockcutApi.Fermentation.{Fg, ListValues, Og, Screen}
+  alias RockcutApi.Production.{BrewDay, Step, Steps}
   alias RockcutApi.Recipes.Calc
 
   setup do
@@ -104,6 +105,43 @@ defmodule RockcutApi.Fermentation.D69ListValuesTest do
     assert v["abv"] == Float.round(Decimal.to_float(set.fg_abv), 1)
   end
 
+  test "QA fix 3 gap 25: no knockout start typed: Ferm Start is the screen's day 0 (the brew date), not today",
+       ctx do
+    # Brewed with its knockout OG typed today, no Knockout start or end, and
+    # Brew day dated 10 days back (QA's backdated brew date).
+    b = brewed!(ctx, ["1.060"], ["7"])
+    brew_on = Date.add(Tasks.today(), -10)
+    [step] = BrewDay.brew_steps(b.id)
+
+    Repo.update_all(from(s in Step, where: s.id == ^step.id),
+      set: [due_on: brew_on, done_on: brew_on]
+    )
+
+    screen = Screen.build(Repo.get!(Batch, b.id))
+    assert screen.day == 10
+    day0 = Date.add(screen.today, -screen.day)
+
+    assert listed(build_conn(), ctx.user, b.id)["ferm_start"] == Date.to_iso8601(day0)
+    assert ListValues.for_batches([Repo.get!(Batch, b.id)])[b.id].ferm_start == day0
+
+    # A split part shows its parent's day 0, as its screen does.
+    part =
+      Repo.insert!(%Batch{
+        brand_id: b.brand_id,
+        status: "fermenting",
+        split_parent_id: b.id,
+        volume_bbl: Decimal.new("3.5")
+      })
+
+    assert ListValues.for_batches([part])[part.id].ferm_start == day0
+    assert Screen.build(part).day == 10
+  end
+
+  test "QA fix 3 gap 25: a planned batch that hasn't started brewing has no Ferm Start", ctx do
+    b = plan(ctx, 1, Date.add(Tasks.today(), 3))
+    assert ListValues.for_batches([reload(b)])[b.id].ferm_start == nil
+  end
+
   test "untyped volumes: the planned volume ÷ turns; a part shows its parent's OG", ctx do
     b = brewed!(ctx, ["1.062", "1.058"], [nil, nil])
     v = ListValues.for_batches([b])[b.id]
@@ -166,7 +204,7 @@ defmodule RockcutApi.Fermentation.D69ListValuesTest do
     assert many == few,
            "GET /api/batches ran #{few} queries for 2 brewed batches, #{many} for 8"
 
-    # ListValues itself: two queries (turns, their readings), whatever the page.
+    # ListValues itself: two queries (turns with their readings, the roots' first brew days), whatever the page.
     batches = Repo.all(Batch)
     assert count_queries(fn -> ListValues.for_batches(batches) end) == 2
   end

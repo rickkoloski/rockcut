@@ -189,21 +189,35 @@ defmodule RockcutApi.Fermentation.Links do
   @doc "The first brew day of `batch` (a part's: its parent's), nil when it has none."
   def first_brew_on(%Batch{} = batch) do
     root_id = batch.split_parent_id || batch.id
+    Map.get(first_brew_on_by_root([root_id]), root_id)
+  end
 
+  @doc """
+  `%{root_id => first brew day}` for `root_ids` (batches without a split
+  parent), in one query: the screen's day 0 (`first_brew_on/1`) and the
+  Batches list's and Dashboard's Ferm Start (`ListValues`, QA fix 3 gap 25)
+  read it here. A root with no Brew day step is absent.
+  """
+  def first_brew_on_by_root([]), do: %{}
+
+  def first_brew_on_by_root(root_ids) do
     Repo.all(
       from(s in Step,
         join: t in StepType,
         on: t.id == s.step_type_id,
-        where: s.batch_id == ^root_id and t.behavior == "brew",
+        where: s.batch_id in ^root_ids and t.behavior == "brew",
         order_by: s.id,
         preload: [step_type: t]
       )
     )
-    |> Parts.first_brew()
-    |> case do
-      nil -> nil
-      step -> step.due_on
-    end
+    |> Enum.group_by(& &1.batch_id)
+    |> Enum.flat_map(fn {id, steps} ->
+      case Parts.first_brew(steps) do
+        nil -> []
+        step -> [{id, step.due_on}]
+      end
+    end)
+    |> Map.new()
   end
 
   @doc """

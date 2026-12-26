@@ -12,7 +12,11 @@ defmodule RockcutApi.Fermentation.ListValues do
       math, which a list can't afford; with equal turns the blend is the
       same). Unknown when a brewed turn has no knockout gravity.
     * **FG / ABV:** Set FG's (`fg_plato`, `fg_abv`), blank until set.
-    * **Ferm Start:** day 0, the first knockout's Colorado date.
+    * **Ferm Start:** day 0, the root's first Brew day
+      (`Links.first_brew_on_by_root/1`, the Fermentation screen's day 0,
+      QA fix 3 gap 25), once a turn has started or the batch is past
+      planned. It was the first knockout's time, which with no knockout
+      start typed fell back to when the OG was typed.
     * **Before D69:** a value the above can't give falls back to the
       batch's typed `actual_og`, `actual_fg` (SG), `actual_abv` and
       `ferm_start_date`.
@@ -24,10 +28,9 @@ defmodule RockcutApi.Fermentation.ListValues do
 
   alias RockcutApi.Repo
   alias RockcutApi.Brewing.{Batch, BrewTurn}
-  alias RockcutApi.Fermentation.Og
+  alias RockcutApi.Fermentation.{Links, Og}
   alias RockcutApi.Production.BrewTurnReading
   alias RockcutApi.Recipes.Calc
-  alias RockcutApi.Scheduling.Recurrence
 
   @keys ["og", "knockout_volume", "knockout_end", "knockout_start"]
 
@@ -51,33 +54,42 @@ defmodule RockcutApi.Fermentation.ListValues do
           )
       end
 
-    turns = Repo.all(from(t in BrewTurn, where: t.batch_id in ^root_ids))
-    turn_ids = Enum.map(turns, & &1.id)
+    # One query for the turns and their knockout readings (a left join), one
+    # for the roots' first brew days (`Links.first_brew_on_by_root/1`, the
+    # screen's day 0): two whatever the page.
+    rows =
+      Repo.all(
+        from(t in BrewTurn,
+          left_join: r in BrewTurnReading,
+          on: r.brew_turn_id == t.id and r.key in ^@keys,
+          where: t.batch_id in ^root_ids,
+          select: {t, r}
+        )
+      )
+
+    turns = rows |> Enum.map(&elem(&1, 0)) |> Enum.uniq_by(& &1.id)
 
     readings =
-      if turn_ids == [] do
-        %{}
-      else
-        Repo.all(
-          from(r in BrewTurnReading, where: r.brew_turn_id in ^turn_ids and r.key in ^@keys)
-        )
-        |> Enum.group_by(& &1.brew_turn_id)
-        |> Map.new(fn {id, rs} -> {id, Map.new(rs, &{&1.key, &1})} end)
-      end
+      rows
+      |> Enum.reject(&is_nil(elem(&1, 1)))
+      |> Enum.group_by(&elem(&1, 0).id, &elem(&1, 1))
+      |> Map.new(fn {id, rs} -> {id, Map.new(rs, &{&1.key, &1})} end)
+
+    brew_on = Links.first_brew_on_by_root(root_ids)
 
     turns_by_root = Enum.group_by(turns, & &1.batch_id)
 
     by_root =
       Map.new(root_ids, fn id ->
-        {id, root_values(roots[id], Map.get(turns_by_root, id, []), readings)}
+        {id, root_values(roots[id], Map.get(turns_by_root, id, []), readings, brew_on[id])}
       end)
 
     Map.new(batches, fn b -> {b.id, values(b, by_root[b.split_parent_id || b.id])} end)
   end
 
-  defp root_values(nil, _turns, _readings), do: %{og: nil, start: nil}
+  defp root_values(nil, _turns, _readings, _brew_on), do: %{og: nil, start: nil}
 
-  defp root_values(%Batch{} = root, turns, readings) do
+  defp root_values(%Batch{} = root, turns, readings, brew_on) do
     planned = length(turns)
     fallback = planned > 0 && root.volume_bbl && Decimal.to_float(root.volume_bbl) / planned
 
@@ -99,16 +111,12 @@ defmodule RockcutApi.Fermentation.ListValues do
 
     ledger = Og.compute(%{turns: input, additions: []})
 
-    start =
-      input
-      |> Enum.map(& &1.at)
-      |> Enum.reject(&is_nil/1)
-      |> Enum.min(DateTime, fn -> nil end)
+    # Ferm Start is the screen's day 0 (Matt, QA fix 3 gap 25): the root's
+    # first Brew day, once a turn has started or the batch is past planned
+    # (a planned batch has no Ferm Start yet).
+    started = root.status != "planned" or Enum.any?(turns, &(&1.status != "not_started"))
 
-    %{
-      og: ledger.og,
-      start: start && start |> DateTime.shift_zone!(Recurrence.zone()) |> DateTime.to_date()
-    }
+    %{og: ledger.og, start: if(started, do: brew_on)}
   end
 
   defp at(r, og, t) do

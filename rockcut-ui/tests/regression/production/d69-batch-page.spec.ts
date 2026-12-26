@@ -276,6 +276,43 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await shot(page, 'brewery-dashboard-desktop')
   })
 
+  test('QA fix 3 (GAP 25): no knockout start typed: the list’s and Dashboard’s Ferm Start is the screen’s day 0', async ({ page }) => {
+    // Brewed 7 days back with its knockout OG and volume typed today, Knockout start and end left empty.
+    const brand = await recipes.brand('D69 Page gap25')
+    const recipe = await recipes.recipe(brand.id, 'D69 Page gap25 recipe', [])
+    const api = await apiAs('brewer1')
+    const res = await ok(
+      await api.post(`${P}/batches`, {
+        data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: addDays(today(), -7), volume_bbl: 7, tank_ids: [], recipe_version_id: recipe.v10, turns: 1 },
+      }),
+      201,
+    )
+    const planned = (res.data as { batches: SBatch[] }).batches[0]
+    made.batches.push(planned.id)
+    const base = `${P}/batches/${planned.id}/turns/1`
+    await ok(await api.post(`${base}/start`, { data: {} }))
+    for (const r of [
+      { key: 'og', value: '1.060' },
+      { key: 'knockout_volume', value: '7' },
+    ])
+      expect([200, 201]).toContain((await api.post(`${base}/readings`, { data: r })).status())
+    await ok(await api.post(`${base}/finish`, { data: {} }))
+    await made.checkOff(stepOf(planned, 'Brew day'), `69${Math.floor(Math.random() * 1e6)}`)
+    const label = ((await ok(await api.get('/api/batches'))).data as { id: number; label: string }[]).find((x) => x.id === planned.id)!.label
+
+    await page.goto(fermUrl(planned.id))
+    await expect(page.getByTestId('ferm-subtitle')).toContainText('Day 7 (')
+    const day0 = addDays(today(), -7)
+
+    const row = page.getByRole('row').filter({ hasText: label })
+    const cell = (f: string) => row.locator(`[data-field="${f}"]`)
+    await page.goto('/batches')
+    await page.getByPlaceholder('Search...').fill(label)
+    await expect(cell('list_ferm_start')).toHaveText(day0)
+    await page.goto('/brewery')
+    await expect(cell('list_ferm_start')).toHaveText(day0)
+  })
+
   test('Edit Batch without the seven fields; an older batch’s typed values read-only; a PUT with actual_fg is refused; not fermenting yet', async ({ page }) => {
     const brand = await made.brand('D69 Edit Batch')
     const b = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 12) })
