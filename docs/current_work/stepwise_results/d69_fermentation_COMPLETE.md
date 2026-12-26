@@ -152,6 +152,13 @@ non-deterministic test.
 | 2026-12-25 23:4x | ExUnit | `d56ca829` | — | `mix test` (all) | 4,048 | 1 | 0 | 0 (1 excluded) | 5.5 | 0 | — | 4,049 (the doctest included) = 4,036 + 13 (12 `d69_qa_fix_1_test`, 1 `d69_og_test`). The 1: `migrations/d69_batch_pitches_test` rolled back one step after migrating to the newest, so it reverted the new `d69_batch_note_client_id`; it rolls back to its own version now (`8e8f1190`): `migrations/` 87 / 87, so the full count 4,049 / 4,049. `mix compile --warnings-as-errors` clean. |
 | 2026-12-25 23:49 | local | `8e8f1190` | 4 | the same 130 | 130 | 0 | 0 | 0 | 8.2 | 0 | — | Final run 2: twice green on the final code. `pnpm e2e --changed --dry-run` self-check clean (the full suite: shared files changed). |
 | 2026-12-26 00:00 | local | `f60b3951` | 4 (layout c) | `pnpm e2e --changed` (the full suite: 27 shared files), `e2e-results/20261226-000009/` | 1,385 | 2 | 0 | 12 | 57.1 | 0 | — | QA fix 1's `--changed` run. The 2: `gantt.spec` P49–P51 and P46, the seed's day: the DB was seeded on 12-25 and the run started at 00:00, so the seed's "set to 58° today" step (Fri Dec 25) was late ("58° change late", `data-state="late"`). After a reseed (`mix rockcut.synthetic.setup`, 00:58) `gantt.spec` 9 / 9 (00:59). Left on the dev DB: products 380 → 609, ingredients 446 → 635, recipes 391 → 622, water salts 0 → 0. |
+| 2026-12-26 01:5x–02:1x | ExUnit | QA fix 2 work (before `ec4989b2`…`e415629a`) | — | `d69_qa_fix_2_controller_test`, `d69_qa_fix_2_test`; `fermentation/`, `planning/`, `production/`, web controllers | 7; 8; 2,024 | 0 | 0 | 0 | ~1.7 | 0 | — | QA fix 2. Each new test was run with its lib change reversed: gaps 1/17/20 6 / 7 failed (the 7th, the never-corrected sentence, passed before too), gap 19 6 / 6, the eOG line and ABV 2 / 2. |
+| 2026-12-26 02:0x | local | `ec4989b2` work tree | 4 | `production` (`--no-deps`): `d69-ferm-screen` -g "QA fix" | 4, then 2 / 2 failed with the API fix reversed, then 1 (two tabs) | 0 | 0 | 0 | ~0.3 each | 0 | — | Gap 1's lost-answer tests (desktop, device) and gap 20's two pages. |
+| 2026-12-26 02:1x | local | `6447f93b` work tree | 1 | `brewery-board` (`--no-deps`): `task-board-d69-warnings` -g "QA fix 2" | 1, then 1 failed with gap 19's fix reversed | 0 | 0 | 0 | 0.2 | 0 | — | Gap 19's split test. |
+| 2026-12-26 02:17 | ExUnit | `e415629a` | — | `mix test` (all) | 4,061 | 2 | 0 | 0 (1 excluded) | 5.6 | 0 | — | 4,063 = 4,048 + 15 (7 + 8 new). The 2: `authz_boundary_test` (two new data rules unmarked; fixed in `39a8633f`, 2 / 2 after) and `seeds/synthetic_test` "Brewery task board (D38)…": **depends on the date and was there before QA fix 2** (it fails with all of `lib` since `a36c533e` reversed; passed on 12-25). vitest 950 / 950 (99 files; 948 + 2); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged). |
+| 2026-12-26 02:2x | local | `39a8633f` | 4 | `production` + `brewery-board` (`--no-deps`): every `d69-*`, `d72-*`, `task-board-d69-warnings` | 115 | 0 | 0 | 0 | 6.3 | 0 | — | QA fix 2 targeted run 1. |
+| 2026-12-26 02:3x | local | `39a8633f` | 4 | the same 115 | 115 | 0 | 0 | 0 | 6.4 | 0 | — | QA fix 2 targeted run 2: twice green. Reseeded at 02:38 (`mix rockcut.synthetic.setup`); `--changed --dry-run` self-check clean (the full suite). |
+| 2026-12-26 02:38 | local | `39a8633f` + this doc | 4 (layout c) | `pnpm e2e --changed` (the full suite: 27 shared files) | 1,400 | 0 | 0 | 3 | 56.8 | 0 | — | QA fix 2 gate, after the 02:38 reseed. `e2e-results/20261226-023842/`. |
 
 ---
 
@@ -690,6 +697,42 @@ in one request with a `client_id`.
 - Playwright `d69-ferm-screen` (2 new), `d69-og` (1 new), `d69-batch-page` (1 new), `task-board-d69-warnings` (1 new, 1 changed).
 - Migration `20261225230001_d69_batch_note_client_id` (`batch_log_entries.client_id`, unique per batch).
 
+## QA fix 2 (local QA recheck 1)
+
+Brief: `prompts/d69_builder_brief_qa_fix_2.md`; the report: `stepwise_results/d69_local_qa_recheck1_report.md`
+(gaps 1 not fixed, 17–21, observations). ExUnit: `rockcut_api_web/controllers/d69_qa_fix_2_controller_test.exs`
+(through the routes) and `fermentation/d69_qa_fix_2_test.exs`. No migration.
+
+| Gap | Result | Commit | Test |
+|---|---|---|---|
+| 1, 17 (must) a Check sent again → HTML 500 | **Fixed: a 200 replay.** The repeat path (`client_id` found) answered the stored checks without their preloads, so `check_json` raised `KeyError … :checked_by`. It now loads each stored check (who, device, lots), so a retry of one line or a group answers 200 with `repeat: true`, as the first save did; the screen shows ✓. Nothing is written twice. A **correction** sent again also answers 200: its `client_id` goes in the `ferm_corrected` event's payload (with `check_id`), and a PATCH whose `lock_version` is one behind is the same save when that event carries its `client_id`, or when the stored check already holds what it asks (amount, lots, Added at). The Correct… dialog keeps one `client_id` until it saves or closes. **The fermentation controller can't answer an HTML 500 now:** `action/2` rescues anything with a status of 500 or more and answers JSON `{error: "server_error", message: "Something went wrong on the server. Reload to see what is saved."}`. Exceptions under 500 (404s, 400s) go on as before. **The same pattern elsewhere:** readings, + Add addition, Add to pitch (`TurnPitches.load/1`) and + Add note already reply from what they reload or from ids. Set FG has no `client_id`, and the same values change nothing. Only checks and corrections needed the fix. | `ec4989b2` | ExUnit (routes): a single line, a 3-line group, a device group with a staff code, a correction (with and without its `client_id`), the JSON 500. 6 of 7 failed before (the 7th, the never-corrected sentence, already passed). Playwright `d69-ferm-screen` "QA fix 2: a group Check whose answer is lost…" (desktop) and "…the device…" (staff code entered again, since a write with no answer never confirmed it). Both failed before (the API change reversed) and pass after. |
+| 19 (must) a split drops the + Add addition lines | **Fixed (write-time copies).** `Splits.split/2` calls `Added.split!/2`: each **unchecked** added line of the parent is copied onto every part at the part's share (amount × share, 4 dp, as `Lines` scales the recipe lines). Each copy's `client_id` is `"split:<parent line id>"`, a value no client sends. The parent keeps its own rows: a parent with parts has no lines and no need, so they are inert until Undo split. A **checked** one stays on the parent's record (its check, the Log) and goes to no part, since nothing of it is left to do. **Why copies, not a read-time share:** the parts' own added lines already drive planned need, the board's cards, the Gantt links and the check-off draws (`NeedInput`'s `ferm_added`, `Lines.merge_added`), so the copies flow everywhere with no change to those readers. A read-time share would have needed every reader changed. **Undo split** (`Added.unsplit!/2`, before the parts are deleted) sums back per line: the parent's amount, less the shares the split gave, plus what the parts hold now. So a line added on a part (Coriander +1 oz) comes back on the parent, more added to a copy is kept, and a copy removed on a part takes its share off. A split undone with nothing changed leaves the parent as it was. The Gantt's 2-minute Undo now tracks `fermentation_added_lines`. **Found on the way (same rule): a recipe line checked on the parent before the split showed on each part as still to do** (stock could be drawn twice). `Lines.lines/1` and `NeedInput`'s `ferm_checked` now treat the parent's checked lines as done for its parts. A part with a checked line can't be undone: the existing `batch_has_stock` refusal covers it, so it isn't deleted with stock drawn. | `6447f93b` | ExUnit `d69_qa_fix_2_test` (6): split by share with need; undo with a line added on a part and more on a copy, then split and undo again; a checked added line stays on the parent; a recipe line checked before the split; undo refused with a part's check; the Gantt's token Undo. 6 / 6 failed before. Playwright `task-board-d69-warnings` "QA fix 2: split a batch with an added dry hop…": both parts' screens say 4.5 lb, and each part's Not ready card's Move… says 4.5 lb. It failed before and passes after. |
+| 20 (should) two tabs correcting one line | **Fixed.** The 409 names the line's latest action: "Jake Brewer changed this line to 2 lb at 01:21. It shows what it is now." (`Checks.stale_sentence/1` reads the latest `ferm_corrected` event for the check; never corrected: "… checked this line at …"). The 409 carries the stored check (`Screen.check_json`), and the open Correct… dialog takes it, so "Checked: ✓ 2 lb" is what is stored. A second Save then applies on top of it, the person having seen it. | `ec4989b2` | ExUnit "the 409 names the latest correction and carries the stored check" (failed before); Playwright `d69-ferm-screen` "QA fix 2: two tabs correct one line…" (two pages) |
+| 18 (minor) the Summary's FG unrounded | **Fixed.** The batch page Summary (`fgCell`), the batch page's Fermentation section FG and the Readings stage summary round the FG (`platoShown`). Only the FG box shows it as typed. | `e415629a` | vitest `batchFerm.test` "QA fix 2: a typed FG is rounded in the Summary" |
+| ABV format (minor) | **One decimal, with a space: "6.0 %"** (most places already wrote it so). One helper, `abvText` in `lib/gravity.ts`, is used by the Summary, the Batches list, the Fermentation Targets and closed line, the turn screen's Targets (was "6.9%"), the FG box, the Readings rows and summary, Set FG, the chart's hover and "ABV now". The API's Log sentence for Set FG / Change… writes one decimal (`TurnSentences`). Attenuation stays whole ("81 %"). | `e415629a` | vitest `batchFerm.test` "QA fix 2: ABV with one decimal…", `fermTargets.test` (updated); ExUnit "the Log's FG line says ABV with one decimal" |
+| eOG Log line names one fermentable (minor) | **Fixed.** The ledger's additions carry the check's `group_key`; the Log's eOG entries merge one group Check's fermentables into one line with the last one's eOG and every name: "eOG 14.7 → 15.5 °P · Dextrose day 6, Mango day 6". | `e415629a` | ExUnit "one group Check of two fermentables: one eOG line naming both" (failed before) |
+| 21 (minor) no FG / ABV on the Dashboard | **Not a gap** (lead): the Dashboard's existing OG and Ferm Start columns read the ledger; no columns were added. No change. | — | — |
+| Obs.: a split part's status is "planned" | **Pre-existing (D48), no change.** On `develop`, `Splits.split/2` inserts each part with `status: "planned"`, and "Checking the Split off completes the parent and the parts become `fermenting`" (`Steps.complete/4`). D69 didn't change it; its screen already reads a part's fermentation status from its parent (`Checks.status/1`, L13). | — | — |
+| Obs.: lines checked on another day move the step's done date | **Expected** (lead). No change. | — | — |
+| Bittering "Draft 1 made · Open" | **Not reached because of the recipe, not a gap.** The prompt (`turn-bittering-default`) needs three things. (1) The recipe's Boil or First Wort hop is marked **Bittering** (the recipe editor's Bittering box on that hop row); `Calc.bittering` has no line without it. (2) It is checked on the turn from a lot whose alpha differs from the recipe's expected lot by more than 0.05 %. (3) At that alpha the IBU misses the brand's target by more than the Brewery setting's IBU tolerance (2.0), and the weight that hits it differs from the line's by at least 0.05 lb. It is never shown on the device (`!isDevice`), people only. QA's payload had `bittering_default: null`. The "51.9 IBU … over the aim · Next addition … SKIP IT / KEEP" line QA saw is D66's **hop swap** prompt for the next hop, a different prompt. **Steps (the seed has no recipe with a Bittering hop, so make one):** as brewer1, (a) make a hop product and two lots of it, one 12 % AA and one 20 % AA, and a grain with stock; (b) make a recipe on a new brand: 300 lb of the grain, and the hop at 1.5 lb, Boil, 60 min, **Bittering ticked**, at the 12 % lot's alpha; publish it as 1.0; (c) set the brand's Target IBU to the recipe's own IBU (the Summary bar's IBU, rounded); (d) Plan a batch on that version, brewed today, 2 turns; (e) open turn 1 on a computer (not the device) and Start it; (f) check the bittering hop with ⋮ → Change amount or lot… → the **20 %** lot, 1.5 lb; (g) the Boil stage shows the bittering question under the hop with Yes / No: tap **Yes**. It reads "Draft 1 made · Open", and the same after a reload; Open goes to the draft. | — | Playwright `d72-carry-ins` "D72 gap 13: Yes on the bittering prompt reads "Draft n made · Open", also after a reload" (these steps through the API, then Yes on the page) |
+
+**Miss (GAP 1, QA fix 1's retried-group test):** `d69_qa_fix_1_test` GAP 1 called `Checks.check/3` twice and
+compared ids. It never went through the controller, so it never built the JSON (`check_json` reads `checked_by`),
+which is where the replay broke. QA fix 1's Playwright group tests sent each group once with an answer. None dropped
+the answer and pressed Check again. The new tests go through the routes, and the Playwright ones drop the first answer.
+
+**Found while testing (not mine, for the lead):** `seeds/synthetic_test` "Brewery task board (D38) seeds three
+recurring tasks…" fails on 2026-12-26, with QA fix 2's lib changes in place **and reversed** (all of `lib` since
+`a36c533e`). It passed in QA fix 1's 12-25 run. The "[SEED] Glycol check" (monthly, by weekday, from today) has no card on
+the board's days today (Sat 12/26). It depends on the date and was there before QA fix 2.
+
+### Tests and records (QA fix 2)
+
+- ExUnit `rockcut_api_web/controllers/d69_qa_fix_2_controller_test.exs` (new, 7), `fermentation/d69_qa_fix_2_test.exs` (new, 8).
+- Vitest `batchFerm.test` (2 new), `fermTargets.test` (the ABV format).
+- Playwright `d69-ferm-screen` (3 new: the lost answer on desktop and the device, two tabs), `task-board-d69-warnings` (1 new: the split).
+- No migration.
+
 ---
 
 ## Deviations from Spec
@@ -737,10 +780,21 @@ in one request with a `client_id`.
 - Stop 8: the leftover check fails a run only on a new `[TEST-TEMP]` water salt; products, ingredients and recipes
   are counted, not checked (the specs retire their recipes by design, and many specs' products stay until the
   next setup). For the lead.
+- QA fix 2 (GAP 1): a Check or correction sent again answers **200 as saved** (`repeat: true`), not 409. A
+  correction counts as the same save when its `client_id` is on the check's last `ferm_corrected` event, or when
+  the stored check already holds what it asks (the second also answers 200 to another person who typed the
+  same value).
+- QA fix 2 (GAP 19): + Add addition lines are copied onto the parts at a split (`client_id` `"split:<id>"`) and
+  summed back on Undo split. A line checked on the parent before the split, recipe or added, is no part's to-do or
+  need now (it was one before for recipe lines). For the lead.
+- QA fix 2: ABV is "6.0 %" on the turn screen's Targets too (D72's was "6.9%"), so it is one format everywhere.
 
 ---
 
 ## Follow-Up Items
+
+- [ ] QA fix 2: `seeds/synthetic_test` "Brewery task board (D38) seeds three recurring tasks…" fails on
+  2026-12-26 with or without QA fix 2 (the "[SEED] Glycol check" has no card today). It depends on the date. For the lead.
 
 - [ ] D69 Stop 0 carry-in still open: Matt's Samsung tablet check (alarm sound, vibration, wake lock) on DEV during
   D69's gate.
