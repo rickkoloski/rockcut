@@ -65,7 +65,8 @@ defmodule RockcutApiWeb.BatchPageController do
     with :ok <- allow(conn.assigns.current_user, :add_note),
          {:ok, actor} <- StaffCodeActing.actor(conn, :batch_page, :add_note),
          {:ok, b} <- fetch(id),
-         {:ok, entry} <- BatchLog.add_note(b, Map.take(params, ["notes", "at"]), actor) do
+         {:ok, entry} <-
+           BatchLog.add_note(b, Map.take(params, ["notes", "at", "client_id"]), actor) do
       body = %{data: Map.delete(BatchLog.entry(entry), :order)}
       body = if actor.on_device_id, do: Map.put(body, :recorded_as, actor.name), else: body
 

@@ -17,6 +17,8 @@ defmodule RockcutApi.Brewing.BatchLogEntry do
     field :temperature, :decimal
     field :ph, :decimal
     field :notes, :string
+    # D69 QA fix 1 (GAP 10): a repeated + Add note answers the first.
+    field :client_id, :string
 
     belongs_to :batch, RockcutApi.Brewing.Batch
     belongs_to :entered_by, RockcutApi.Accounts.User
@@ -32,7 +34,16 @@ defmodule RockcutApi.Brewing.BatchLogEntry do
 
   def changeset(log_entry, attrs) do
     log_entry
-    |> cast(attrs, [:batch_id, :timestamp, :event_type, :gravity, :temperature, :ph, :notes])
+    |> cast(attrs, [
+      :batch_id,
+      :timestamp,
+      :event_type,
+      :gravity,
+      :temperature,
+      :ph,
+      :notes,
+      :client_id
+    ])
     |> validate_required([:batch_id, :timestamp, :event_type])
     |> validate_inclusion(:event_type, @valid_event_types)
     |> validate_gravity(:gravity)

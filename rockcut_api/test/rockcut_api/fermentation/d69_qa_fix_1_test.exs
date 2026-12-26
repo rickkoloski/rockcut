@@ -372,6 +372,33 @@ defmodule RockcutApi.Fermentation.D69QaFix1Test do
       assert Enum.sort(kinds.()) == ["fg_changed", "fg_set"]
     end
 
+    test "a note sent again with its client_id is stored once", ctx do
+      alias RockcutApi.Production.BatchLog
+      batch = brewed!(ctx)
+      attrs = %{"notes" => "[TEST] Krausen high", "at" => "now", "client_id" => "n-1"}
+      {:ok, first} = BatchLog.add_note(batch, attrs, ctx.user)
+      {:ok, again} = BatchLog.add_note(batch, attrs, ctx.user)
+      assert again.id == first.id
+
+      assert Repo.aggregate(
+               from(e in RockcutApi.Brewing.BatchLogEntry,
+                 where: e.batch_id == ^batch.id and e.event_type == "note"
+               ),
+               :count
+             ) == 1
+
+      # No client id (an older client): each press is a note, as before.
+      {:ok, _} = BatchLog.add_note(batch, Map.delete(attrs, "client_id"), ctx.user)
+      {:ok, _} = BatchLog.add_note(batch, Map.delete(attrs, "client_id"), ctx.user)
+
+      assert Repo.aggregate(
+               from(e in RockcutApi.Brewing.BatchLogEntry,
+                 where: e.batch_id == ^batch.id and e.event_type == "note"
+               ),
+               :count
+             ) == 3
+    end
+
     test "a reading sent again with its client_id is stored once", ctx do
       batch = brewed!(ctx)
       attrs = %{"gravity" => "6.1", "gravity_unit" => "plato", "client_id" => "r-1"}
@@ -438,7 +465,6 @@ defmodule RockcutApi.Fermentation.D69QaFix1Test do
     end
   end
 
-
   describe "GAP 5: a reading above the eOG" do
     test "no ABV or attenuation, never a negative one" do
       alias RockcutApi.Fermentation.Og
@@ -446,5 +472,4 @@ defmodule RockcutApi.Fermentation.D69QaFix1Test do
       assert is_float(Og.abv(14.5, 3.0)) and Og.attenuation(14.5, 3.0) == 79
     end
   end
-
 end

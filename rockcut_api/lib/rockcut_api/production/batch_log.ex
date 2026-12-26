@@ -67,7 +67,8 @@ defmodule RockcutApi.Production.BatchLog do
   end
 
   @doc """
-  Add a note to the batch's log (`attrs`: `notes`, `at`), as `actor` (the
+  Add a note to the batch's log (`attrs`: `notes`, `at`, `client_id`: a
+  repeat answers the first), as `actor` (the
   person; on the brewhouse device the staff code's, `actor.on_device_id`
   the device). `{:ok, entry}`; a blank note, a bad time or a time in the
   future is `{:error, {:invalid, …}}`.
@@ -76,6 +77,26 @@ defmodule RockcutApi.Production.BatchLog do
     attrs = Map.new(attrs, fn {k, v} -> {to_string(k), v} end)
     text = if is_binary(attrs["notes"]), do: String.trim(attrs["notes"]), else: ""
 
+    client_id =
+      case attrs["client_id"] do
+        id when is_binary(id) and id != "" -> String.slice(id, 0, 64)
+        _ -> nil
+      end
+
+    # D69 QA fix 1 (GAP 10): a note sent again (Save again after a lost
+    # answer) with its client id answers the first; nothing new.
+    case client_id &&
+           Repo.get_by(BatchLogEntry,
+             batch_id: batch.id,
+             client_id: client_id,
+             event_type: "note"
+           ) do
+      %BatchLogEntry{} = first -> {:ok, Repo.preload(first, [:entered_by, :device])}
+      nil -> insert_note(batch, attrs, text, client_id, actor)
+    end
+  end
+
+  defp insert_note(batch, attrs, text, client_id, actor) do
     with :ok <- if(text == "", do: invalid(:notes, "Write the note first."), else: :ok),
          {:ok, at} <- parse_at(attrs["at"]) do
       %BatchLogEntry{entered_by_id: actor.id, device_id: Map.get(actor, :on_device_id)}
@@ -83,7 +104,8 @@ defmodule RockcutApi.Production.BatchLog do
         batch_id: batch.id,
         timestamp: at,
         event_type: "note",
-        notes: text
+        notes: text,
+        client_id: client_id
       })
       |> Repo.insert()
       |> case do
