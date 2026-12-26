@@ -10,13 +10,41 @@
 
 ## Summary
 
-In progress. Stop 0 (the D72 carry-ins) is done: gap 13 ("Draft Draft 1 made") and option B (the "(plan …)"
-figure on every checked boil hop). Stop 1 (data and the Gantt link) is done locally, waiting for the lead's full
-local Playwright run: step behaviors, line ↔ step links, fermentation checks with stock, routes and events.
-Stop 2 (the Fermentation screen) is done and its full run green. Stop 3 (readings, FG, the checks' readings, the
-Crash reminder, + Add addition and the Log's step check-offs) is done and its full run green. Stop 4 (yeast: pitches
-saved on the batch, Add to pitch, plug dumps and harvests on the Yeast stage) is done locally, waiting for the lead's
-full run.
+### What D69 does (for the release notes)
+
+- **The Fermentation screen** (Brewery → a batch → Open Fermentation, or from the Gantt and the board's linked
+  tasks): from Brew day check-off until packaging, in a desktop, tablet (the brewhouse device) and phone layout.
+  The header shows the day, the phase and set temperature, what's due today and what's next; Targets; then the
+  Log, Readings and Yeast stages and one stage per day with something on it. It refreshes every 12 seconds and
+  never overwrites what you're typing.
+- **Dry hops and fermenter additions** come from the batch's recipe and are tied to their Gantt step (PDH, FDH,
+  Dry hop, Addition, Amylo, Fining). Check a day's group in one go (untick what didn't go in), change an amount or
+  lot first, correct or un-check later: stock moves with it. The step checks itself off when its last line is in;
+  moving the step on the Gantt moves its lines and their planned need. A line on a day with no step shows "Not on
+  the Gantt" with + Add to the Gantt. Lines sum the brewed turns ("4 lb · 2 turns × 2 lb"); + Add addition adds
+  something the recipe didn't have.
+- **Readings and FG:** + Add reading (gravity in °P or SG as you like, temperature, pH, note), each with its ABV
+  and attenuation on the eOG in force then, a table and a chart. Set FG… (from a reading or typed) with History.
+  Gravity check takes a reading; the new **FG check** takes a reading and Pass / Fail (Fail can add a retest; Pass
+  offers Set FG). Checking off the start of Crash with no FG reminds you, never blocks.
+- **OG and eOG:** a ledger from each turn's knockout and the sugars and fruit added since; a turn brewed the next
+  day changes the OG and volume from then.
+- **Yeast:** + Add to pitch (saved on the batch), plug dumps (+ Plug dump), harvests through D64's Harvest dialog.
+- **The batch page** shows Phase, OG / eOG, FG, ABV, attenuation, Next and a Fermentation section; Edit Batch no
+  longer takes the seven typed fields (old values stay read-only, "typed before D69"). + Add note writes to the
+  batch's one Log.
+- **Brewery board warning cards:** a Not ready to use or Short flag shows the day before it's needed (or today,
+  once late) with its fix buttons.
+- **The brewhouse device** does all of it with a staff code (5 idle minutes).
+- **After the deploy (Matt, prod):** in Production → Templates, change the last Gravity check in each template to
+  FG check.
+
+### Status
+
+Stops 0–8 are done locally; Stop 9 (the gate) is the lead's. Stop 8 (this stop): the reseed's fermenting batches,
+the clean-up over the D69 tables, the D72 water-salt leak and a leftover check in `pnpm e2e`, the three Stop 3
+browser GAPs (which found a bug: the Log stage's newest entry in °P to an SG viewer), the coverage sweep, the
+clock-dependent test pinned, and this record.
 
 ---
 
@@ -109,6 +137,12 @@ non-deterministic test.
 | 2026-12-25 18:00 | local | the same | default | `ingredients` (`--no-deps`): `d63-fix-1` "Back after deleting" × 2; `production` (`--no-deps`): `d48-fix-cycle-4` "X2 and the lock" × 2 | 20 + 2 | 0 | 0 | 0 | 0.7 | 0 | — | Both flakes pass alone (`--repeat-each=2`). A first try with `file:line` filters selected 652 tests and was stopped at 221 passed; no failures. |
 | 2026-12-25 18:13 | ExUnit | 7_1 #3 (before commit) | — | `warnings_test` + the 26 files naming Flags, TurnSentences, `display_name` or the two flags | 12; 355 | 0 | 0 | 0 | 0.4 | 0 | — | `mix compile --warnings-as-errors` clean; `pnpm typecheck` clean; the spec lints clean. |
 | 2026-12-25 18:13 | local | `94f09e73`, `b316069f` (as committed) | default | `brewery-board` (`--no-deps`): `task-board-d69-warnings`; `production` (`--no-deps`): `d67-fixes`, `d67-planned-need`; twice | 8 + 12, 8 + 12 | 0 | 0 | 0 | 1.9 | 0 | — | Twice green. Then the device test alone for the retaken `d69s7-800.png` (1 passed): the seed's cards read "[SEED] Sample Dextrose Dry short 60 lb". No full run (Stop 8's). |
+| 2026-12-25 18:2x | ExUnit | Stop 8 work (before `6ab720de`) | — | `seeds/` (all 9 files) | 109 | 3 | 0 | 0 | 1.5 | 0 | — | Stop 8: the three expected by the reseed (sixteen tanks, the Lager's FG check, brewed [SEED] Galactic batches with a recipe); tests updated; then `seeds/` green and `d69_seeds_test` 8 / 8. |
+| 2026-12-25 18:3x | local | `b9ffb037` + the GAP tests (work tree), reseeded | default | `production` (`--no-deps`): `d69-readings`, `d72-brew-log`, `d72-stop7b`; `recipes`: `stop7` gap 14; twice | 14 + 1, 16 + 1 | 3, 1 | 0 | 0 | 2.2 | 0 | — | Stop 8 run 1. The new tests' mistakes (the retest is "FG check - retest"; the Summary's FG has no ABV and its note is "typed before D69") and **a bug**: the SG viewer saw the Log stage's "Newest: …" in °P (fixed in `e07f3b46`). Leftovers after: water salts 0 (the leak's fix holds). |
+| 2026-12-25 18:4x | local | `e2716105` (as committed) | default | the same + `d69-ferm-screen`; twice | 26 + 1, 26 + 1 | 0 | 0 | 0 | 2.0 each | 0 | — | Stop 8 runs 2–3: twice green on the final code. Leftovers after: products 48, ingredients 116, recipes 88, water salts 0. |
+| 2026-12-25 18:44 | ExUnit | `b10d5f76` | — | `mix test` (all) | 4,036 | 0 | 0 | 0 (1 excluded) | 5.4 | 0 | — | 4,036 = 4,026 + 8 (`d69_seeds_test`) + 2 changed. `mix compile --warnings-as-errors` clean; vitest 943 / 943 (98 files); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged); `--changed --dry-run` self-check clean. |
+| 2026-12-25 18:50 | local | `b10d5f76` + the COMPLETE doc, reseeded | layout c, 4 workers | `pnpm e2e --changed` (full suite, 22 reasons) | 1,387 | 4 | 0 | 3 | 58.6 | 0 | — | Stop 8's full check. 3 from the reseed's FG check in the [SEED] ale template: P25 and minor 9 count 9 following steps (were 8), M1 clicked a field the extra row had moved (measured again); fixed in `0ddbfb95`. `d63-fix-1` "Back after deleting (brand)" passed twice on its own (a flake; not D69's). Leftovers 0 → 229 products, 187 ingredients, 1 water salt, 235 recipes: the salt was `d65-stop2`'s, whose UI-made products weren't tracked (fixed: `adoptProduct`). |
+| 2026-12-25 19:50 | local | `0ddbfb95` (as committed) | default | `d47-qa-fixes`, `steps`, `d63-fix-1`, `d65-stop2`, twice | 18 + 24, 18 + 24 | 0 | 0 | 0 | ~4 | 0 | — | The four and the salt fix, twice green (M1 alone twice after its fix). No new water salt. |
 
 ---
 
@@ -551,6 +585,66 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
   note, the Gantt flag's message and fix name) and no card on the board with "· None", the seed's included.
 - #4 the `--changed` run above is Stop 7's and 6_1's full local check; both failures marked flakes in Runs.
 
+## Stop 8: reseed and close-out
+
+1. **The reseed** (`RockcutApi.Seeds.SyntheticD69`, the setup stage `:scenario_fermentation` after the recipes,
+   fail-closed like the rest): a "[SEED] Galactic" recipe (sample A plus PDH hops on day 5, a day 3 dextrose with no
+   step, Amylo's dextrose and Clarity Ferm on day 9, FDH hops on day 11), a `[SEED] DX-1` dextrose lot (250 lb),
+   and three Galactic batches on the "[SEED] Hazy with AMG" template in three new tanks (FV10–FV12, so they share
+   no tank with the other seeded batches), each brewed through D66's own functions (start, knockout OG and volume,
+   finish, Brew day) and then dated back to its brew day. The numbers are the next free ones (#44–#46 on a fresh
+   seed). For QA:
+   - **#44 (FV10, day 11)**, as `brewer1` / `brewer2` / `breweryDevice`: FDH due today and open (Citra, Cascade,
+     Columbus, 2 turns × …), its hops not On-site; PDH's group checked on day 5 (by `brewer2`); Amylo's dextrose
+     and Clarity Ferm (the process aid) checked on day 9, so the eOG goes 15.2 → 16.0 °P from then; the day 3
+     dextrose "Not on the Gantt", not checked; readings days 1–10; an Add to pitch on day 2 with no record (Yeast
+     source needed); plug dumps on days 4 and 7; FG check day 15, Crash from day 16; no FG.
+   - **#45 (FV11, day 16)**: every addition checked; readings days 1–15; FG check Pass yesterday; FG 2.5 °P set
+     from the last reading ("Steady three days"), ABV 7.5 %; Crash (Set temp - 58°) due today.
+   - **#46 (FV12, day 3), the double brew**: turns 1 and 2 on brew day, turn 3 the next morning (OG 15.0 °P,
+     21 bbl); readings days 1–2; the day 3 dextrose today (not on the Gantt); PDH in 2 days.
+   - **The harvest due:** Galactic #40's Yeast harvest today (D64's, unchanged).
+   - **The Brewery board** (`brewer1`, `breweryMgr`, `breweryDevice`): today, "⚠ #44 dry hop today / … not On-site"
+     showing since yesterday; tomorrow, "⚠ P1 brews tomorrow / [SEED] Sample Gypsum short …" (and Calcium
+     Chloride); later Short cards for Whirlfloc, Clarity Ferm and the raspberry purée. The Taproom board has none.
+   - **The FG check in the [SEED] templates:** Standard ale day 17 and Hazy day 15 (the day before Crash), Lager
+     day 15 (with the Diacetyl test, the day before its Crash). The older seeded batches get it too (checked off
+     with no result where its day has passed, as `check_off_through` does for every step).
+   Idempotent: setup twice gives the same D69 rows (`d69_seeds_test`; `d67_setup_stages_test` "setup twice: the same
+   rows" counts every table).
+2. **`[TEST-TEMP]` clean-up:** a `[TEST-TEMP]` batch's fermentation checks go with the movements they made (the
+   stock goes back), then its added lines, readings, links and batch events (`delete_fermentation_rows/1`; its Add
+   to pitch went with Stop 4). A `[TEST-TEMP]` product checked or added on any batch takes its checks (with their
+   movements) and added lines with it (both restrict the product). **The D72 water-salt leak:** `d72-brew-log`
+   and `d72-stop7b` retired their recipe with the salted 1.1 still on it, so the salt's delete was refused; they now
+   delete the published 1.1 once its batch is gone, and `cleanupIngredients` deletes the salt. `recipes/stop7` gap
+   14 adds the library's own salts only. **The check:** `pnpm e2e` (local) runs `mix rockcut.synthetic.leftovers`
+   before and after and prints "Left on the dev DB ([TEST-TEMP], before → after): products …, ingredients …, water
+   salts …, recipes …"; a new `[TEST-TEMP]` water salt is a problem (the run FAILs). The other counts are a line to
+   watch, not a check (see Follow-Up Items).
+3. **The three Stop 3 browser GAPs**, in `d69-readings`: an SG viewer (`brewer2`'s worker copy set to SG and back:
+   the table, the summary, the FG box, knockouts and the Log in SG only; it **found a bug**: the Log stage's
+   "Newest: …" summary used the °P sentence; `buildFermStages` now takes the viewer's unit, vitest case added);
+   Set FG with 2.6 and 2.4 ("differ by 0.2 °P"), 2.5 with a note, the batch page's Summary FG and ABV, Change… to
+   2.4 with both in History and the Log; FG check Fail with Retest after 2 days ("FG check - retest" 2 days on) and
+   Pass with a reading → Set FG… filled in.
+4. **Coverage sweep:** COVERAGE.md has rows for Stops 5–8 (they were missing) and a §14 index (each scenario and its
+   test). GAPs left: the moved-step words ("FDH's 3 hops move to day 9", vitest only), #61's turn added the next
+   day in a browser (ExUnit only), and the 5-minute expiry on the Fermentation screen itself (vitest `acting.test`;
+   the session is D40's). `impact.ts`: every D69 spec has an entry; the seed is under `rockcut_api/lib/rockcut_api/
+   seeds/**` (the full suite); `--changed --dry-run`'s self-check is clean.
+5. **Clock-dependent tests:** `d72_added_at_test` "HH:MM is the turn's day…" uses today's 00:00 when 10 minutes ago
+   is yesterday. The D69 specs: `d69-og` and `d69-batch-page` skip 00:00–00:30; the rest only break if midnight
+   falls inside the test. RUNNING.md's clock notes say so.
+6. This record.
+
+### Tests and records
+- ExUnit `seeds/d69_seeds_test.exs` (8: #44, #45, #46, the templates, the cards, setup twice; the clean-up of a
+  `[TEST-TEMP]` batch and of a `[TEST-TEMP]` product on a `[SEED]` batch); `synthetic_test` (sixteen tanks, the
+  Lager's FG check, the brewed Galactic batches), `d67_setup_stages_test` (the new stage).
+- Vitest `fermStages.test` (the Log's newest entry in SG).
+- Playwright `d69-readings` (3 new tests), `d72-brew-log`, `d72-stop7b`, `recipes/stop7` gap 14, `d69-ferm-screen`.
+
 ## Deviations from Spec
 
 - Gap 13's wording: "Draft 1 made · Open", not decision 25's "Draft v1.3 made · Open" (see Carry-ins). For the lead.
@@ -584,6 +678,11 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
   spec has both "a tap on the tablet" for the note and "tapping the card opens the batch"). For the lead.
 - Stop 7: the board specs date their batches from the real Colorado today; the cards' days come from the server,
   so no page clock.
+- Stop 8: the reseed's D69 batches are in three new tanks (FV10–FV12), not among FV1–FV9, so no other seeded batch
+  or flag changes; their numbers are the next free ones (#44–#46), not the mock's #57 / #61. For the lead.
+- Stop 8: the leftover check fails a run only on a new `[TEST-TEMP]` water salt; products, ingredients and recipes
+  are counted, not checked (the specs retire their recipes by design, and many specs' products stay until the
+  next setup). For the lead.
 
 ---
 
@@ -591,18 +690,25 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
 
 - [ ] D69 Stop 0 carry-in still open: Matt's Samsung tablet check (alarm sound, vibration, wake lock) on DEV during
   D69's gate.
-- [ ] `d72_added_at_test` "HH:MM is the turn's day…" fails 00:00–00:10 Denver (clock-dependent, D72's test): pin
-  its times off midnight. Found in D69 Stop 1's full run.
+- [x] `d72_added_at_test` "HH:MM is the turn's day…" fails 00:00–00:10 Denver (clock-dependent, D72's test): pin
+  its times off midnight. Found in D69 Stop 1's full run. **Done in Stop 8.**
 - [x] Stop 2: Playwright for the links on screen and the Gantt's lines prompt (`d69-ferm-screen`). The move
   snackbar's "FDH's 3 hops move to day 9" stays vitest only.
 - [x] Stop 7: Playwright for a linked task's ⋮ Open Fermentation (`task-board-d69-warnings`).
 - [ ] Un-checks of fermentation steps aren't in the Log (no event row records them; lead decisions 3_2 #3). If
   wanted later, `Steps.uncomplete` would need to write one.
-- [ ] D72's specs (`d72-6e…`, `d72-stop7b…`, "D72 lot gypsum") leave their `[TEST-TEMP]` water salts on the dev DB
+- [x] D72's specs (`d72-6e…`, `d72-stop7b…`, "D72 lot gypsum") leave their `[TEST-TEMP]` water salts on the dev DB
   (27 per full run on 2026-12-25); `recipes/stop7:698` adds every water salt, so its Brew Log outgrows 2 pages.
-  A reseed clears it; the specs' cleanup should take the salts (found in Stop 4's `--changed` run).
-- [ ] Stop 8: the three Stop 3 browser GAPs (an SG viewer; Set FG's "differ" with Change… history; FG check Fail
-  → retest and Pass → Set FG filled in), in `tests/COVERAGE.md` (lead decisions 3_2 #5).
+  A reseed clears it; the specs' cleanup should take the salts (found in Stop 4's `--changed` run). **Done in Stop 8**
+  (and `pnpm e2e`'s leftover line).
+- [x] Stop 8: the three Stop 3 browser GAPs (an SG viewer; Set FG's "differ" with Change… history; FG check Fail
+  → retest and Pass → Set FG filled in), in `tests/COVERAGE.md` (lead decisions 3_2 #5). **Done in Stop 8.**
+- [ ] Other specs leave `[TEST-TEMP]` rows until the next setup: in Stop 8's two small runs, 48 products, 116
+  ingredients and 88 recipes (`NeedRecipes.cleanup` retires recipes by design; a retired recipe keeps its
+  ingredients). `pnpm e2e` prints the counts; only water salts fail a run. If wanted, the specs' clean-ups could
+  delete what they can, or the runner could fail on any growth.
+- [x] `d65-stop2` made `[TEST-TEMP]` "Calcium Chloride" water salts (its UI-made products weren't tracked, so the
+  salt's delete was refused). **Fixed in Stop 8** (`adoptProduct`).
 
 ---
 
@@ -617,4 +723,18 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
   be in the future.", the bounds) shows in the form before any other prompt; the write sends the same reading.
 - Stop 4: a cancelled Harvest dialog after + Yeast harvest leaves the added step on the Gantt, unchecked (its Undo
   snackbar can take it back; otherwise remove it on the Gantt).
-- Stop 5 onwards: to come.
+- Stop 5: each reading's ABV and attenuation use the eOG in force at its time, so a later sugar doesn't change
+  them; a finished turn with no knockout gravity makes the OG and eOG "—" from then, with the reason, on both
+  screens (lead decisions 5_2 #1); a stored FG's ABV stays until FG is set again, and the FG box says "ABV now … ·
+  Change… to update" when the reading's ABV differs (5_2 #2); a split part's eOG starts from the parent's at the
+  split, then its own additions (5_2 #4); additions in gal add no extract, as the recipe math (5_2 #5).
+- Stop 6: the Batches list and the Brewery Dashboard read OG from the ledger and FG / ABV from Set FG, falling back
+  to the old typed values for batches before D69, in one query per page (lead decisions 6_1 #1); "· None" never
+  prints in a Log line (6_1 #3, then 7_1 #3 at the source).
+- Stop 7: one card per flag, on its use day (a shortage on its first short day), computed on each board read, so
+  a fix clears it on the next read.
+- Stop 8: the seed brews its batches through D66's code and then dates the rows back (turns, knockout readings,
+  turn events, Brew day's day). A step that checks itself off from its last line is a `move_only` check-off today,
+  so the seed puts each one back on its own day. Readings are 08:30 on each day before today, so a setup early in
+  the morning never makes a reading in the future. `check_off_through` still checks off has_result steps with no
+  result (the older seeded batches' Diacetyl test and FG check); only #45's FG check has a Pass.
