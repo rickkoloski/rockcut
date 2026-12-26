@@ -154,6 +154,14 @@ describe('buildFermStages', () => {
     expect(s.log).toBe('Nothing yet')
   })
 
+  it("D69 Stop 8: the Log's newest entry in the viewer's unit (text_sg for SG)", () => {
+    const entry = { source: 'batch', id: 1, at: '', turn: null, kind: 'fg_set', payload: {}, text: 'Set FG 3.0 °P · 6.2 % ABV', text_sg: 'Set FG 1.012 SG · 6.2 % ABV', by: { id: 1, name: 'Jake' }, device: null, date: '2026-12-23', time: '09:05' }
+    const sc = screen({ log: [entry] as unknown as FermScreen['log'] })
+    const log = (unit?: 'plato' | 'sg') => buildFermStages(sc, unit).find((x) => x.id === 'log')!.summary
+    expect(log()).toBe('Newest: 09:05, Jake, Set FG 3.0 °P · 6.2 % ABV')
+    expect(log('sg')).toBe('Newest: 09:05, Jake, Set FG 1.012 SG · 6.2 % ABV')
+  })
+
   it('open by default: Readings and today', () => {
     expect(defaultFermOpen(buildFermStages(screen()))).toEqual(['readings', 'day:8'])
   })

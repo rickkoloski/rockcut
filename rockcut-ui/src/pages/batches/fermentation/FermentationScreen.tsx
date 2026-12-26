@@ -128,7 +128,7 @@ function FermBody() {
   const dialogs = countHeld(focusHeld, !!correcting, !!removing, !!unchecking, !!adding, groupDialogs > 0, !!reading, !!removingReading, settingFg, !!addingLine, addingPitch, !!correctingPitch, !!removingPitch, !!linkingPitch, !!plugDump, addingPlugDump, yeastBusy, noting)
   const screen = useEditGuard(q.data, dialogs, key).data
 
-  const stages = useMemo(() => (screen?.available ? buildFermStages(screen) : []), [screen])
+  const stages = useMemo(() => (screen?.available ? buildFermStages(screen, unit) : []), [screen, unit])
   const todayStage = stages.find((s) => s.day != null && s.chip === 'now')?.id ?? null
   // D72 Stop 6b gap 9: a stage open because it was today's stays open when today moves on.
   const [carried, setCarried] = useState<{ now: FermStageId | null; kept: FermStageId[] }>({ now: todayStage, kept: [] })

@@ -1,6 +1,7 @@
 import { num } from '../../../lib/brewDay'
 import type { DueState, FermGroup, FermLine, FermScreen, FermStep } from '../../../lib/fermentation'
 import { yeastAlert, yeastSummary } from './fermYeast'
+import type { GravityUnit } from '../../../lib/gravity'
 
 // D69 Stop 2 (spec §4.2–4.3, §5.2–5.3, decisions 4–7, 27–29; L2, L5): the
 // Fermentation screen's stages, groups, open rules, red names, summaries and
@@ -208,17 +209,19 @@ function daySummary(isToday: boolean, on: string | null, steps: FermStep[], grou
   return [when, ...parts].filter(Boolean).join(' · ')
 }
 
-/** Every stage, in order (see the file's comment). */
-export function buildFermStages(screen: FermScreen): FermStage[] {
+/** Every stage, in order (see the file's comment). `unit`: the viewer's gravity unit (the Log's newest entry). */
+export function buildFermStages(screen: FermScreen, unit: GravityUnit = 'plato'): FermStage[] {
   const base = (id: FermStageId, name: string, summary: string): FermStage => ({ id, name, summary, chip: null, alert: false, day: null, on: null, steps: [], groups: [], aids: [] })
-  return [base('log', 'Log', logSummary(screen)), { ...base('readings', 'Readings', readingsSummary(screen)), chip: 'now' }, { ...base('yeast', 'Yeast', yeastSummary(screen.yeast, pitchedSummary(screen))), alert: yeastAlert(screen.yeast) }, ...dayStages(screen)]
+  return [base('log', 'Log', logSummary(screen, unit)), { ...base('readings', 'Readings', readingsSummary(screen)), chip: 'now' }, { ...base('yeast', 'Yeast', yeastSummary(screen.yeast, pitchedSummary(screen))), alert: yeastAlert(screen.yeast) }, ...dayStages(screen)]
 }
 
-function logSummary(screen: FermScreen): string {
+// D69 Stop 8: in the viewer's unit, as the Log itself (`text_sg` for SG).
+function logSummary(screen: FermScreen, unit: GravityUnit): string {
   const e = screen.log?.[0]
   if (!e) return 'Nothing yet'
   const when = e.date === screen.today ? (e.time ?? '') : [shortDate(e.date), e.time].filter(Boolean).join(' ')
-  return `Newest: ${[when, e.by?.name, e.text].filter(Boolean).join(', ')}`
+  const text = unit === 'sg' && e.text_sg ? e.text_sg : e.text
+  return `Newest: ${[when, e.by?.name, text].filter(Boolean).join(', ')}`
 }
 
 /** Until Stop 3's readings: the turns' knockouts ("2 knockouts from the turns · OG 15.2 °P, 15.1 °P"). */
