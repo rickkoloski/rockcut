@@ -50,6 +50,17 @@ In short:
    day before a use day, with the flag's fix buttons.
 10. **Staff codes on the brewhouse device:** the 5-minute acting window for every fermentation write.
 
+**The builder's own GAPs (no browser test yet), check each in the browser:**
+1. Dragging a step with lines on the Gantt: the words ("FDH's 3 hops move to day 9") and the day stage that follows
+   (Q6).
+2. A turn added to a fermenting batch the next day (a double brew): OG and volume re-blend, its own knockout row,
+   the ABV dips (Q8; brew your own, don't touch #46).
+3. The 5-minute staff code expiry on the Fermentation screen itself (Q4).
+
+**Seeded fermenting batches** (read only, for looking): #44 (FV10, day 11: FDH due today with hops not On-site, a
+"Not on the Gantt" dextrose, 10 readings, no FG), #45 (FV11, day 16: FG set, Crash due today), #46 (FV12, the
+double brew). The Brewery board has a Not ready card today and a Short "P1 brews tomorrow" card from the seed.
+
 ## Personas, tokens, data
 
 - `auth/<persona>.json` are Playwright `storageState` files (8 hours, minted HH:MM). **Don't open or print
