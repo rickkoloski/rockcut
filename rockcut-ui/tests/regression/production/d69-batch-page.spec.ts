@@ -323,6 +323,19 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(page.getByTestId('ferm-subtitle')).toContainText('Day 7 (')
     const day0 = addDays(today(), -7)
 
+    // QA fix 4 (GAP 27): the knockout row is day 0 ("Brew"), dated the brew day with no time, and the
+    // chart plots it at day 0 (it was dated, and plotted, when the OG was typed: today, day 7).
+    const stage = page.getByTestId('ferm-stage-readings')
+    if ((await stage.getAttribute('data-open')) !== 'true') await page.getByTestId('ferm-stage-readings-toggle').click()
+    const ko = page.getByTestId('ferm-knockout-1')
+    const [, m, d] = day0.split('-').map(Number)
+    // The row's cells run together: "Brew", the date, then the OG (1.060 SG = 14.7 °P).
+    await expect(ko).toContainText(new RegExp(`^Brew${m}/${d}(14\\.7 °P|1\\.060)`))
+    await expect(ko).not.toContainText(/\d:\d\d/)
+    await expect(page.getByTestId('ferm-chart-point')).toHaveCount(1)
+    await page.getByTestId('ferm-chart-point').hover()
+    await expect(page.getByTestId('ferm-chart-tooltip')).toContainText('Day 0 · Turn 1 knockout')
+
     const row = page.getByRole('row').filter({ hasText: label })
     const cell = (f: string) => row.locator(`[data-field="${f}"]`)
     await page.goto('/batches')

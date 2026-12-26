@@ -333,7 +333,9 @@ defmodule RockcutApi.Fermentation.D69OgTest do
       l = s.og_ledger
       assert Enum.map(l.rows, & &1.kind) == ~w(turn turn addition)
       assert Enum.all?(Enum.take(l.rows, 2), &(&1.typed_unit == "sg" and &1.volume_measured))
-      assert hd(l.rows).time =~ ~r/^\d\d:\d\d$/
+      # QA fix 4 gap 27: no knockout time typed, so its brew day with no time.
+      assert hd(l.rows).date == RockcutApi.Fermentation.Links.first_brew_on(reload(batch))
+      assert hd(l.rows).time == nil
       assert s.eog == b.eog
 
       [re, rl] = Enum.sort_by(s.readings, & &1.at, DateTime)

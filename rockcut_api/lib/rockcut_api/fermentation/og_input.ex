@@ -8,8 +8,9 @@ defmodule RockcutApi.Fermentation.OgInput do
       none was typed), its volume the turn's fermenter volume as
       `BatchPage` works it (the measured knockout volume when typed, with
       the water to fermenter), its time D72's Knockout end (else Knockout
-      start) when typed, else when the OG was entered, else the turn's
-      finish.
+      start) when typed, else the start of its brew day (the turn's Brew
+      date, else the root's first Brew day; `timed: false`, QA fix 4 gap
+      27), else when the OG was entered, else the turn's finish.
     * **Additions:** the batch's checked fermenter Sugars and Fruits
       (`fermentation_checks`, recipe or + Add addition lines alike), at
       their Added at, with the specs `Recipes.CalcInput.sugar_specs/2`
@@ -68,6 +69,8 @@ defmodule RockcutApi.Fermentation.OgInput do
       |> Enum.group_by(& &1.brew_turn_id)
       |> Map.new(fn {id, rs} -> {id, Map.new(rs, &{&1.key, &1})} end)
 
+    brew_on = if turns == [], do: nil, else: Links.first_brew_on(root)
+
     rows =
       if turns == [] do
         %{}
@@ -84,10 +87,13 @@ defmodule RockcutApi.Fermentation.OgInput do
       if og != nil or t.status == "finished" do
         calc = rows[t.turn_number] && rows[t.turn_number].calc
 
+        {at, timed} = knockout_at(r, og, t, brew_on)
+
         [
           %{
             turn: t.turn_number,
-            at: knockout_at(r, og, t),
+            at: at,
+            timed: timed,
             plato: og && Calc.plato(Decimal.to_float(og.value)),
             typed_unit: og && og.typed_unit,
             gravity_measured: og != nil,
@@ -101,11 +107,38 @@ defmodule RockcutApi.Fermentation.OgInput do
     end)
   end
 
-  # D72's Knockout end (else start) time when typed; else when the OG was
-  # entered; else the turn's finish.
-  defp knockout_at(r, og, t) do
+  @doc """
+  `{at, timed}`: a turn's knockout time for the ledger. D72's Knockout end
+  (else start) when typed (`timed`). Else the start of its brew day in
+  Colorado, untimed (QA fix 4 gap 27): turn 1's is `brew_on` (the root's
+  first Brew day, the screen's day 0, gap 25's), a later turn's its own
+  Brew date (it may be brewed the next day); each falls back on the
+  other. The OG may be
+  typed days later (a backdated brew), and its entered time put the
+  knockout after the readings it comes before. Else, with no brew day at
+  all, when the OG was entered, else the turn's finish (untimed). `r` is
+  the turn's knockout readings by key, `og` its `og` reading or nil.
+  """
+  def knockout_at(r, og, %BrewTurn{} = t, brew_on) do
     time = fn key -> r[key] && r[key].at end
-    time.("knockout_end") || time.("knockout_start") || (og && og.entered_at) || t.finished_at
+
+    case time.("knockout_end") || time.("knockout_start") do
+      %DateTime{} = at ->
+        {at, true}
+
+      nil ->
+        day = if t.turn_number == 1, do: brew_on || t.brew_date, else: t.brew_date || brew_on
+
+        case day do
+          %Date{} = day ->
+            {day
+             |> DateTime.new!(~T[00:00:00], Recurrence.zone())
+             |> DateTime.shift_zone!("Etc/UTC"), false}
+
+          nil ->
+            {(og && og.entered_at) || t.finished_at, false}
+        end
+    end
   end
 
   defp volume(%{volume: v}, _reading) when is_number(v), do: v

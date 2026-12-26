@@ -894,20 +894,22 @@ defmodule RockcutApi.Fermentation.Screen do
   ## The knockouts and pitches
 
   # D69 Stop 5: each knockout's time is the `Og` ledger's (D72's Knockout
-  # end, else when the OG was entered), so it sorts among the readings.
+  # end, else start), so it sorts among the readings. With no knockout time
+  # typed, its brew day with no time (QA fix 4 gap 27, `OgInput.knockout_at/4`).
   defp knockouts(page, ledger) do
     zone = RockcutApi.Scheduling.Recurrence.zone()
     # authz-boundary: data invariant
-    at = for r <- ledger.rows, r.kind == "turn", r.at, into: %{}, do: {r.turn, r.at}
+    at = for r <- ledger.rows, r.kind == "turn", r.at, into: %{}, do: {r.turn, r}
 
     for t <- page.turns, t.status != "not_started" do
-      local = at[t.number] && DateTime.shift_zone!(at[t.number], zone)
+      row = at[t.number]
+      local = row && DateTime.shift_zone!(row.at, zone)
 
       %{
         turn: t.number,
         brew_date: t.brew_date,
         date: local && DateTime.to_date(local),
-        time: local && Calendar.strftime(local, "%H:%M"),
+        time: if(local && Map.get(row, :timed, true), do: Calendar.strftime(local, "%H:%M")),
         og: t.og,
         og_measured: t.og_measured,
         volume: t.volume,

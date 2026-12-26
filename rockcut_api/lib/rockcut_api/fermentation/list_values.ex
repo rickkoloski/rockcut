@@ -28,7 +28,7 @@ defmodule RockcutApi.Fermentation.ListValues do
 
   alias RockcutApi.Repo
   alias RockcutApi.Brewing.{Batch, BrewTurn}
-  alias RockcutApi.Fermentation.{Links, Og}
+  alias RockcutApi.Fermentation.{Links, Og, OgInput}
   alias RockcutApi.Production.BrewTurnReading
   alias RockcutApi.Recipes.Calc
 
@@ -103,7 +103,7 @@ defmodule RockcutApi.Fermentation.ListValues do
 
         %{
           turn: t.turn_number,
-          at: at(r, og, t),
+          at: elem(OgInput.knockout_at(r, og, t, brew_on), 0),
           plato: og && Calc.plato(Decimal.to_float(og.value)),
           volume: if(vol, do: Decimal.to_float(vol), else: fallback || nil)
         }
@@ -117,11 +117,6 @@ defmodule RockcutApi.Fermentation.ListValues do
     started = root.status != "planned" or Enum.any?(turns, &(&1.status != "not_started"))
 
     %{og: ledger.og, start: if(started, do: brew_on)}
-  end
-
-  defp at(r, og, t) do
-    time = fn key -> r[key] && r[key].at end
-    time.("knockout_end") || time.("knockout_start") || (og && og.entered_at) || t.finished_at
   end
 
   defp values(%Batch{} = b, root) do

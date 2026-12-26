@@ -138,6 +138,7 @@ defmodule RockcutApi.Fermentation.Og do
       :volume_measured
     ])
     |> Map.merge(local(r.at, zone))
+    |> then(&if(Map.get(r, :timed, true), do: &1, else: %{&1 | time: nil}))
   end
 
   defp row_json(r, zone) do
@@ -223,6 +224,9 @@ defmodule RockcutApi.Fermentation.Og do
     %{
       turn: t.turn,
       at: t[:at],
+      # QA fix 4 gap 27: false when no knockout time was typed (`at` is the
+      # start of its brew day): the date shows without a time.
+      timed: Map.get(t, :timed, true),
       plato: plato,
       typed_unit: t[:typed_unit],
       volume: volume,
