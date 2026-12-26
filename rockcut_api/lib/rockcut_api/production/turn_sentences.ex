@@ -975,7 +975,7 @@ defmodule RockcutApi.Production.TurnSentences do
   # ("Checked Dextrose Dry: 40 lb", not "Dextrose Dry · None: 40 lb"). Read
   # here, so events saved before say it the same way.
   defp line_name("line", v) when is_binary(v),
-    do: {"line", String.replace_suffix(v, " · None", "")}
+    do: {"line", RockcutApi.Ingredients.Products.line_name(v)}
 
   defp line_name(k, v), do: {k, v}
 end

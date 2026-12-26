@@ -206,6 +206,53 @@ defmodule RockcutApi.Fermentation.WarningsTest do
     end
   end
 
+  describe "a product with no manufacturer (lead decisions 7_1 #3)" do
+    test "the card, the Gantt flag's sentence and the fix name it without \"· None\"", ctx do
+      d = IngredientFixtures.d65_catalog!()
+      whirlfloc = IngredientFixtures.none_product!(d.whirlfloc, "Tablet", "each")
+
+      assert RockcutApi.Ingredients.Products.display_name(
+               Repo.preload(whirlfloc, [:ingredient, :manufacturer])
+             ) =~ " · None"
+
+      v =
+        RecipeFixtures.version!(
+          RecipeFixtures.recipe!(ctx.brand, %{name: "[TEST] None", position: 5})
+        )
+
+      RecipeFixtures.line!(v, %{
+        section: "process_aid",
+        product_id: whirlfloc.id,
+        amount: 2,
+        unit: "each",
+        use: "kettle"
+      })
+
+      {:ok, v} = Recipes.publish(v.id, "minor", ctx.user)
+      b = plan(ctx, @brew, %{"recipe_version_id" => v.id})
+
+      assert [card] =
+               cards(ctx, ~D[2027-03-01])
+               |> mine(b)
+               |> of("ingredient_short")
+               |> Enum.filter(&(&1.fix.product_id == whirlfloc.id))
+
+      assert card.text =~ ~r/^Whirlfloc Tablet short 4 each$/
+      assert card.note =~ "Whirlfloc Tablet short 4 each"
+      assert card.fix.name == "Whirlfloc Tablet"
+      refute card.text =~ "None"
+      refute card.note =~ "None"
+    end
+
+    test "line_name/1 drops only a trailing \" · None\"" do
+      alias RockcutApi.Ingredients.Products
+      assert Products.line_name("Dextrose Dry · None") == "Dextrose Dry"
+      assert Products.line_name("Rahr 2-Row") == "Rahr 2-Row"
+      assert Products.line_name("None · Odd") == "None · Odd"
+      assert Products.line_name(nil) == nil
+    end
+  end
+
   describe "load cost" do
     test "the query count doesn't grow with the batches (2 vs 12), and stays small", ctx do
       today = ~D[2027-03-01]

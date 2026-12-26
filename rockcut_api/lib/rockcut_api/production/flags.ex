@@ -561,13 +561,15 @@ defmodule RockcutApi.Production.Flags do
           |> Enum.filter(&((&1.counted or &1.reason == "pencilled") and Decimal.gt?(&1.short, 0)))
           |> Enum.group_by(& &1.item) do
       first = Enum.min_by(es, &Date.to_gregorian_days(&1.use_day))
+      # D69 7_1 #3: "Dextrose Dry short 60 lb", not "Dextrose Dry · None".
+      name = RockcutApi.Ingredients.Products.line_name(first.name)
       unit = first.unit
       short = es |> Enum.map(& &1.short_raw) |> sum() |> RockcutApi.Planning.Need.display(unit)
       ordered = packs_on_order(item, need.item_info, on_order)
 
       flag(:ingredient_short, [batch_id, item_key(item)], [item_key(item), short, first.use_day],
         message:
-          "#{title(b)}: #{first.name || "An ingredient"} short #{amount(short, unit)} on #{short_day(first.use_day)}" <>
+          "#{title(b)}: #{name || "An ingredient"} short #{amount(short, unit)} on #{short_day(first.use_day)}" <>
             if(ordered > 0,
               do: " (#{ordered} #{if ordered == 1, do: "pack", else: "packs"} on order)",
               else: ""
@@ -577,7 +579,7 @@ defmodule RockcutApi.Production.Flags do
         fix: %{
           type: "short",
           item: item_key(item),
-          name: first.name,
+          name: name,
           type_key: first.type_key,
           product_id: first.short_product_id,
           short: num(short),
@@ -688,7 +690,7 @@ defmodule RockcutApi.Production.Flags do
         lot_number: d.lot_number,
         product_id: d.product_id,
         location_id: loc,
-        name: name,
+        name: RockcutApi.Ingredients.Products.line_name(name),
         unit: unit,
         amount:
           list
