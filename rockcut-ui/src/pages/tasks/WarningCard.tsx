@@ -152,6 +152,12 @@ export default function WarningCard({ warning: w, onFixed }: { warning: BoardWar
                 </Typography>
               )}
               {shown.length > 0 && <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>{shown}</Box>}
+              {/* QA fix 1 (GAP 12): the device can't Order… or Move… a lot (D67 §11): it says where to fix it. */}
+              {isDevice && shown.length === 0 && (
+                <Typography variant="caption" color="text.secondary" data-testid="warning-fix-elsewhere" sx={{ fontSize: 11 }}>
+                  Fix it on a computer
+                </Typography>
+              )}
             </Box>
           </Tooltip>
         </div>

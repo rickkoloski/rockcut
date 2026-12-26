@@ -4,7 +4,7 @@ import { apiAs } from './helpers'
 import { Made, addDays, batchOf, stepOf, templateId, today, type SBatch } from './schedule'
 import { NeedRecipes } from './need'
 import { enterCode, firstName, retireCoded, staffWithCode, type Coded } from './device'
-import { cleanupIngredients, expectNoSidewaysScroll, makeD65Ingredient, makeD65Lot, makeD65Product } from '../ingredients/helpers'
+import { cleanupIngredients, expectNoSidewaysScroll, makeD65Ingredient, makeD65Lot, makeD65Product, makeHopLot, makeHopProduct } from '../ingredients/helpers'
 
 // D69 Stop 6 (spec §9, §4.3, §14 "Batch page and Edit Batch" and "Notes";
 // decisions 33, 34, 36, 42; L16, L19; lead decisions 5_2 #1):
@@ -97,13 +97,16 @@ const isoAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toIS
  * 13.0 °P 10 min ago, 40 lb of a [TEST-TEMP] dextrose (91.3 %) added with +
  * Add addition and checked 8 min ago, and 12.0 °P at 68°F 4 min ago.
  */
-async function fermenting(label: string): Promise<SBatch> {
+async function fermenting(label: string, withHop = false): Promise<SBatch> {
   test.skip(denverAgo(30).slice(0, 10) !== today(), 'needs 30 minutes of today in Denver')
   const sugar = await makeD65Ingredient(`${label} dextrose`, 'sugars')
   const product = await makeD65Product(sugar.id, 'Dry', 'lb', { features: { extract_fgdb: { value: '91.3' } } })
   await makeD65Lot(product, '50')
   const brand = await recipes.brand(label)
-  const recipe = await recipes.recipe(brand.id, `${label} recipe`, [])
+  // QA fix 1 (GAP 7): a dry hop on day 7, 2 lb a turn, for the Recipe's Used.
+  const hop = withHop ? await makeHopProduct(`${label} hop`) : null
+  if (hop) await makeHopLot(hop, '30', 30, '12')
+  const recipe = await recipes.recipe(brand.id, `${label} recipe`, hop ? [{ section: 'hop_dry', ingredient_id: hop.ingredient_id!, form: 'T90 Pellet', amount: 2, day: 7 }] : [])
   const res = await ok(
     await (await apiAs('brewer1')).post(`${P}/batches`, {
       data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: today(), volume_bbl: 14, tank_ids: [], recipe_version_id: recipe.v10, turns: 2 },
@@ -224,6 +227,22 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(page.getByTestId('ferm-note-dialog')).toBeHidden()
     await expect(page.getByTestId('ferm-log-entry').filter({ hasText: '[TEST-TEMP] Krausen high' })).toHaveCount(1)
     await shot(page, 'ferm-log-desktop')
+  })
+
+  test('QA fix 1 (GAP 7): Recipe Used shows a dry hop and an addition checked on the Fermentation screen', async ({ page }) => {
+    const b = await fermenting('D69 Page used', true)
+    const api = await apiAs('brewer1')
+    const screen = (await ok(await api.get(`${P}/batches/${b.id}/fermentation`))).data as { lines: { key: string; kind: string; check: unknown }[] }
+    const hop = screen.lines.find((l) => l.kind === 'dry_hop' && !l.check)!
+    await ok(await api.post(`${P}/batches/${b.id}/fermentation/checks`, { data: { lines: [{ key: hop.key }] } }))
+    await page.goto(`/batches/${b.id}`)
+    const lines = page.getByTestId('batch-page-line')
+    const hopRow = lines.filter({ has: page.getByTestId('batch-page-line-name').getByText(/D69 Page used hop/) })
+    await expect(hopRow.getByTestId('batch-page-line-planned')).toHaveText('4 lb')
+    await expect(hopRow.getByTestId('batch-page-line-used')).toHaveText('4 lb')
+    const sugarRow = lines.filter({ has: page.getByTestId('batch-page-line-name').getByText(/D69 Page used dextrose/) })
+    await expect(sugarRow.getByTestId('batch-page-line-added')).toBeVisible()
+    await expect(sugarRow.getByTestId('batch-page-line-used')).toHaveText('40 lb')
   })
 
   test('6_1 #1: the Batches list and the Dashboard: OG from the ledger, FG and ABV once Set FG, Ferm Start day 0', async ({ page }) => {

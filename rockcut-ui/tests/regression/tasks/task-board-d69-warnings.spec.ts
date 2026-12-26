@@ -229,6 +229,7 @@ test.describe('the brewhouse device (800 × 1154)', () => {
     await expect(w).toBeVisible({ timeout: 20_000 })
     await expect(w.getByTestId('warning-fix-order')).toHaveCount(0)
     await expect(w.getByTestId('warning-fix-substitute')).toBeVisible()
+    await expect(w.getByTestId('warning-fix-elsewhere')).toHaveCount(0)
     expect((await w.getByTestId('warning-fix-substitute').boundingBox())!.height).toBeGreaterThanOrEqual(48)
     await expectNoSidewaysScroll(page)
 
@@ -243,6 +244,16 @@ test.describe('the brewhouse device (800 × 1154)', () => {
     await enterCode(page, staff.code, 'tap')
     await expect(d).toBeHidden()
     await expect(w).toHaveCount(0)
+  })
+
+  // QA fix 1 (GAP 12): no Move… on the device (D67 §11): one muted line instead of no buttons.
+  test('QA fix 1: a Not ready card has no Move… and says "Fix it on a computer"', async ({ page }) => {
+    const s = await dryHopToday('D69W device move')
+    await page.goto(`/tasks/brewery?from=${today()}&to=${addDays(today(), 6)}`)
+    const w = warning(page, s.key)
+    await expect(w).toBeVisible({ timeout: 20_000 })
+    await expect(w.getByTestId(`warning-fix-move-${s.lot.id}`)).toHaveCount(0)
+    await expect(w.getByTestId('warning-fix-elsewhere')).toHaveText('Fix it on a computer')
   })
 
   test('a tap on the card, then another, opens the batch', async ({ page }) => {
