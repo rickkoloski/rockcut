@@ -1,0 +1,297 @@
+defmodule RockcutApi.Fermentation.D69QaFix1Test do
+  @moduledoc """
+  D69 QA fix 1 (local QA pass 1, `stepwise_results/d69_local_qa_report.md`):
+
+    * GAP 1: a group Check of 2 and 3 lines saves every line in one
+      transaction; a retried group (the same `client_id`) writes nothing new.
+    * GAP 8: `draws[].ready` for a process aid lot reads Ready to use for
+      Process Aids (On-site ready, the Warehouse not), as the need does.
+    * GAP 9: the Fermentation screen's draws and the board's Move… amount are
+      one number.
+
+  Made-up `[TEST]` recipes and stock.
+  """
+  use RockcutApi.DataCase, async: false
+
+  import RockcutApi.PersonaFixtures, only: [personas: 1]
+  import RockcutApi.ProductionFixtures
+  import Ecto.Query, only: [from: 2]
+
+  alias RockcutApi.{IngredientFixtures, RecipeFixtures, Recipes, Repo, Tasks}
+  alias RockcutApi.Fermentation.{Check, Checks, Screen}
+  alias RockcutApi.Ingredients.{Inventory, LocationReadiness, Movement, StockLocation}
+  alias RockcutApi.Production.{BatchEvent, BrewDay, Steps}
+
+  setup do
+    p = personas(~w(owner brewer1))
+    c = IngredientFixtures.grain_catalog!()
+    h = IngredientFixtures.hop_catalog!(c)
+    d = IngredientFixtures.d65_catalog!()
+    IngredientFixtures.stocked_lot!(c.product, ~D[2026-01-05], "2000", "G-1")
+    h1 = IngredientFixtures.hop_lot!(h.hop_product, ~D[2026-01-05], "20", "12.0", "CT-24-01")
+    dextrose = IngredientFixtures.none_product!(d.dextrose, "Powder", "lb")
+    amylo = IngredientFixtures.none_product!(d.whirlfloc, "Liquid", "mL")
+    dx1 = IngredientFixtures.stocked_lot!(dextrose, ~D[2026-01-05], "50", "DX-1")
+    am1 = IngredientFixtures.stocked_lot!(amylo, ~D[2026-01-05], "500", "AM-1")
+
+    brand = brand!("[TEST] QA fix brand")
+    recipe = RecipeFixtures.recipe!(brand, %{name: "[TEST] QA fix"})
+    draft = RecipeFixtures.version!(recipe)
+
+    RecipeFixtures.line!(draft, %{
+      section: "grist",
+      product_id: c.product.id,
+      amount: 300,
+      unit: "lb",
+      use: "mash"
+    })
+
+    RecipeFixtures.line!(draft, %{
+      section: "hop_dry",
+      ingredient_id: h.citra.id,
+      form: "T90 Pellet",
+      amount: 2,
+      unit: "lb",
+      day: 7
+    })
+
+    RecipeFixtures.line!(draft, %{
+      section: "sugar",
+      product_id: dextrose.id,
+      amount: 5,
+      unit: "lb",
+      use: "fermenter",
+      day: 7
+    })
+
+    RecipeFixtures.line!(draft, %{
+      section: "process_aid",
+      product_id: amylo.id,
+      amount: 10,
+      unit: "mL",
+      use: "fermenter",
+      day: 7
+    })
+
+    {:ok, v} = Recipes.publish(draft.id, "minor", p["owner"])
+
+    %{
+      user: p["brewer1"],
+      owner: p["owner"],
+      h1: h1,
+      dx1: dx1,
+      am1: am1,
+      amylo: amylo,
+      brand: brand,
+      v: v
+    }
+  end
+
+  defp brewed!(ctx) do
+    batch =
+      plan!(
+        ctx.brand,
+        ale_template!("Ale #{System.unique_integer([:positive])}"),
+        Tasks.today(),
+        %{"recipe_version_id" => ctx.v.id, "turns" => "1", "volume_bbl" => "7"}
+      )
+
+    {:ok, _} = BrewDay.start_turn(reload(batch), 1, %{}, ctx.user)
+    {:ok, _} = BrewDay.finish_turn(reload(batch), 1, %{}, ctx.user)
+    {:ok, _} = Steps.complete(hd(BrewDay.brew_steps(batch.id)).id, %{}, ctx.user)
+    reload(batch)
+  end
+
+  defp d(x), do: Decimal.new(to_string(x))
+  defp lines(batch), do: Checks.lines(batch)
+  defp by_kind(batch, kind), do: Enum.filter(lines(batch), &(&1.kind == kind))
+
+  defp on_hand(lot),
+    do: Repo.one(from(m in Movement, where: m.lot_id == ^lot.id, select: sum(m.quantity)))
+
+  defp location(name), do: Repo.get_by!(StockLocation, name: name)
+
+  defp ready!(type, name, available) do
+    now = DateTime.utc_now(:second)
+
+    Repo.insert!(
+      %LocationReadiness{
+        category_key: type,
+        location_id: location(name).id,
+        available: available,
+        inserted_at: now,
+        updated_at: now
+      },
+      on_conflict: [set: [available: available]],
+      conflict_target: [:category_key, :location_id]
+    )
+  end
+
+  defp move!(ctx, lot, qty, from, to) do
+    {:ok, _} =
+      Inventory.move(
+        lot,
+        %{
+          "quantity" => qty,
+          "from_location_id" => location(from).id,
+          "to_location_id" => location(to).id,
+          "occurred_on" => Date.to_iso8601(Tasks.today())
+        },
+        ctx.owner
+      )
+  end
+
+  describe "GAP 1: a group Check" do
+    test "two lines save together; a retry with the same client_id writes nothing", ctx do
+      batch = brewed!(ctx)
+      [hop] = by_kind(batch, "dry_hop")
+      dex = Enum.find(lines(batch), &(&1.product_id == ctx.dx1.product_id))
+
+      body = %{
+        "lines" => [%{"key" => hop.key}, %{"key" => dex.key}],
+        "client_id" => "group-2"
+      }
+
+      assert {:ok, r} = Checks.check(batch, body, ctx.user)
+      assert length(r.checks) == 2 and not r.repeat
+      assert Decimal.eq?(on_hand(ctx.h1), d(18)) and Decimal.eq?(on_hand(ctx.dx1), d(45))
+      assert [_, _] = Enum.uniq(Enum.map(r.checks, & &1.id))
+      assert r.checks |> Enum.map(& &1.group_key) |> Enum.uniq() == ["group-2"]
+
+      # The lost response's retry: the same answer, nothing more drawn or logged.
+      assert {:ok, again} = Checks.check(batch, body, ctx.user)
+      assert again.repeat
+      assert Enum.sort(Enum.map(again.checks, & &1.id)) == Enum.sort(Enum.map(r.checks, & &1.id))
+      assert Decimal.eq?(on_hand(ctx.h1), d(18)) and Decimal.eq?(on_hand(ctx.dx1), d(45))
+      assert Repo.aggregate(from(c in Check, where: c.batch_id == ^batch.id), :count) == 2
+
+      assert Repo.aggregate(
+               from(e in BatchEvent, where: e.batch_id == ^batch.id and e.kind == "ferm_checked"),
+               :count
+             ) == 1
+    end
+
+    test "three lines save together; the retry still answers after one is un-checked", ctx do
+      batch = brewed!(ctx)
+      day7 = Enum.filter(lines(batch), &(&1.recipe_day == 7))
+      assert length(day7) == 3
+
+      body = %{
+        "lines" => Enum.map(day7, &%{"key" => &1.key}),
+        "client_id" => "group-3"
+      }
+
+      assert {:ok, r} = Checks.check(batch, body, ctx.user)
+      assert length(r.checks) == 3
+      assert Decimal.eq?(on_hand(ctx.am1), d(490))
+
+      # Un-check the line that stored the client_id: the retry still finds its group.
+      first = Enum.find(r.checks, &(&1.client_id == "group-3"))
+      {:ok, _} = Checks.uncheck(first.id, %{"lock_version" => first.lock_version}, ctx.user)
+
+      assert {:ok, again} = Checks.check(batch, body, ctx.user)
+      assert again.repeat and length(again.checks) == 2
+      assert Repo.aggregate(from(c in Check, where: c.batch_id == ^batch.id), :count) == 2
+    end
+  end
+
+  describe "GAP 8: a process aid's readiness" do
+    test "On-site ready for Process Aids: ready; in the Warehouse: not ready", ctx do
+      ready!("process_aids", "On-site", true)
+      ready!("process_aids", "Warehouse", false)
+      batch = brewed!(ctx)
+      line = Enum.find(lines(batch), &(&1.product_id == ctx.amylo.id))
+
+      # The fixture lot lands in its default place: On-site for a process aid.
+      assert [%{ready: true}] = Checks.with_planned_draw(line).draws
+
+      move!(ctx, ctx.am1, "500", "On-site", "Warehouse")
+      assert [%{ready: false}] = Checks.with_planned_draw(line).draws
+
+      # The screen's read says the same.
+      screen = Screen.build(batch)
+
+      draws =
+        screen.lines
+        |> Enum.find(&(&1.key == line.key))
+        |> Map.fetch!(:draws)
+
+      assert [%{ready: false}] = draws
+    end
+  end
+
+  describe "GAP 16: the amount is the stock drawn" do
+    test "a check whose lots don't add up to its amount is refused, with a sentence", ctx do
+      batch = brewed!(ctx)
+      [hop] = by_kind(batch, "dry_hop")
+
+      body = %{
+        "lines" => [
+          %{"key" => hop.key, "amount" => "4", "lots" => [%{"lot_id" => ctx.h1.id, "amount" => "3"}]}
+        ]
+      }
+
+      assert {:error, {:invalid, %{base: [sentence]}}} = Checks.check(batch, body, ctx.user)
+      assert sentence == "4 lb doesn't match the lots: 3 lb from CT-24-01."
+      assert Decimal.eq?(on_hand(ctx.h1), d(20))
+      assert Repo.aggregate(from(c in Check, where: c.batch_id == ^batch.id), :count) == 0
+
+      # Lots that add up: saved, the amount is what was drawn.
+      ok = put_in(body, ["lines", Access.at(0), "lots", Access.at(0), "amount"], "4")
+      assert {:ok, %{checks: [c]}} = Checks.check(batch, ok, ctx.user)
+      assert Decimal.eq?(c.amount, d(4)) and Decimal.eq?(on_hand(ctx.h1), d(16))
+    end
+
+    test "a correction whose lots don't add up is refused; one that does logs the amount", ctx do
+      batch = brewed!(ctx)
+      [hop] = by_kind(batch, "dry_hop")
+      {:ok, %{checks: [c]}} = Checks.check(batch, %{"lines" => [%{"key" => hop.key}]}, ctx.user)
+      assert Decimal.eq?(c.amount, d(2)) and Decimal.eq?(on_hand(ctx.h1), d(18))
+
+      bad = %{
+        "amount" => "4",
+        "lots" => [%{"lot_id" => ctx.h1.id, "amount" => "3"}],
+        "lock_version" => c.lock_version
+      }
+
+      assert {:error, {:invalid, %{base: ["4 lb doesn't match the lots: 3 lb from CT-24-01."]}}} =
+               Checks.correct(c.id, bad, ctx.user)
+
+      # Only lots, against the stored amount (2 lb): refused too.
+      only_lots = Map.delete(bad, "amount")
+
+      assert {:error, {:invalid, %{base: ["2 lb doesn't match the lots: 3 lb from CT-24-01."]}}} =
+               Checks.correct(c.id, only_lots, ctx.user)
+
+      assert Decimal.eq?(on_hand(ctx.h1), d(18))
+
+      good = put_in(bad, ["lots", Access.at(0), "amount"], "4")
+      assert {:ok, %{check: c2}} = Checks.correct(c.id, good, ctx.user)
+      assert Decimal.eq?(c2.amount, d(4)) and Decimal.eq?(on_hand(ctx.h1), d(16))
+
+      [event] =
+        Repo.all(
+          from(e in BatchEvent, where: e.batch_id == ^batch.id and e.kind == "ferm_corrected")
+        )
+
+      assert RockcutApi.Production.TurnSentences.text(event) ==
+               "Changed Citra T90 Pellet: 2 → 4 lb (CT-24-01)"
+    end
+
+    test "the same one lot in another share reads as the amount drawn, not lot → lot" do
+      old = %{
+        "amount" => "4",
+        "unit" => "lb",
+        "lots" => [%{"lot_number" => "QHB-1", "amount" => "3"}]
+      }
+
+      new = %{old | "lots" => [%{"lot_number" => "QHB-1", "amount" => "4"}]}
+
+      assert RockcutApi.Production.TurnSentences.text(%BatchEvent{
+               kind: "ferm_corrected",
+               payload: %{"line" => "Hop B T90 Pellet", "old" => old, "new" => new}
+             }) == "Changed Hop B T90 Pellet: 3 → 4 lb (QHB-1)"
+    end
+  end
+
+end

@@ -498,6 +498,14 @@ defmodule RockcutApi.Production.TurnSentences do
         "Changed #{line}: #{num(old["amount"])} → #{amount(new["amount"], unit)}" <>
           if(new_lots != "", do: " (#{new_lots})", else: "")
 
+      # QA fix 1 (GAP 16): the same one lot, another share of it: the amount drawn changed.
+      lots_changed? and lot_set(old["lots"]) == lot_set(new["lots"]) and
+          length(List.wrap(new["lots"])) == 1 ->
+        [o] = old["lots"]
+        [n] = new["lots"]
+
+        "Changed #{line}: #{num(o["amount"])} → #{amount(n["amount"], unit)} (#{n["lot_number"]})"
+
       lots_changed? ->
         "Changed #{line} lot: #{lots_with_amounts(old["lots"])} → #{lots_with_amounts(new["lots"])} (#{amount(new["amount"], unit)})"
 

@@ -211,7 +211,7 @@ defmodule RockcutApi.Fermentation.Checks do
   def check(%Batch{} = batch, attrs, %User{} = actor) do
     attrs = stringify(attrs)
 
-    with {:ok, result} <- check_lines(batch, attrs, actor) do
+    with {:ok, result} <- safe_check_lines(batch, attrs, actor) do
       {stepped, held} = auto_check_off(batch, result.due, actor)
 
       {:ok,
@@ -221,15 +221,31 @@ defmodule RockcutApi.Fermentation.Checks do
     end
   end
 
+  # QA fix 1 (GAP 1): a unique index refusing an insert (two people on one
+  # line in the same instant) answers a 409 with a sentence, never a 500.
+  defp safe_check_lines(batch, attrs, actor) do
+    check_lines(batch, attrs, actor)
+  rescue
+    e in Ecto.ConstraintError ->
+      if e.type == :unique, do: {:error, :ferm_check_conflict}, else: reraise(e, __STACKTRACE__)
+  end
+
   defp check_lines(batch, attrs, actor) do
     Repo.transaction(
       fn ->
         batch = writable!(batch)
         client_id = blank(attrs["client_id"])
 
+        # QA fix 1 (GAP 1): the group's `client_id` is its `group_key`; only
+        # the group's first line stores it (the unique index), so a repeat
+        # finds every line of the group by its key.
         case client_id &&
                Repo.all(
-                 from(c in Check, where: c.batch_id == ^batch.id and c.client_id == ^client_id)
+                 from(c in Check,
+                   where:
+                     c.batch_id == ^batch.id and
+                       (c.client_id == ^client_id or c.group_key == ^client_id)
+                 )
                ) do
           [_ | _] = done ->
             %{checks: done, due: [], repeat: true}
@@ -249,8 +265,8 @@ defmodule RockcutApi.Fermentation.Checks do
             group_key = client_id || Ecto.UUID.generate()
 
             checks =
-              for {line, spec} <- picked do
-                check_line!(batch, line, spec, added_at, group_key, client_id, actor)
+              for {{line, spec}, i} <- Enum.with_index(picked) do
+                check_line!(batch, line, spec, added_at, group_key, i == 0 && client_id, actor)
               end
 
             event!(batch, "ferm_checked", actor, %{
@@ -324,12 +340,14 @@ defmodule RockcutApi.Fermentation.Checks do
         checked_at: DateTime.utc_now(:second),
         checked_by_id: actor.id,
         device_id: actor.on_device_id,
-        client_id: client_id,
+        client_id: client_id || nil,
         group_key: group_key
       }
       |> Repo.insert!()
 
-    {taken, short} = draw!(line, amount, lots_param(spec["lots"]))
+    lots = lots_param(spec["lots"])
+    lots_match!(line, amount, lots)
+    {taken, short} = draw!(line, amount, lots)
     write!(check, batch, line, taken, actor)
 
     check |> Ecto.Changeset.change(source_needed: short) |> Repo.update!() |> then(&load!(&1.id))
@@ -509,6 +527,7 @@ defmodule RockcutApi.Fermentation.Checks do
              |> Repo.update!(), []}
           else
             Draw.not_counted_since!(check.movements, "changed")
+            lots_match!(line, amount, given)
             lots = given || Draw.scaled_split(check, amount)
             Draw.put_back!(check.movements)
 
@@ -707,6 +726,58 @@ defmodule RockcutApi.Fermentation.Checks do
       Decimal.gt?(raw, 1_000_000) -> invalid!("That amount is too large.")
       true -> Decimal.round(raw, 4)
     end
+  end
+
+  # QA fix 1 (GAP 16): lots given must add up to the amount, so the stored
+  # amount is the stock drawn: "4 lb doesn't match the lots: 3 lb from
+  # QHB-1." (Source needed comes only from a draw that runs out, never from
+  # lots that don't add up.) A lot amount that isn't a number is `Draw`'s to
+  # refuse.
+  defp lots_match!(_line, _amount, nil), do: :ok
+
+  defp lots_match!(line, amount, lots) do
+    parts =
+      for spec <- lots do
+        spec = stringify(spec)
+
+        {RockcutApi.Ids.parse(to_string(spec["lot_id"] || "")),
+         dec(spec["amount"])}
+      end
+
+    if Enum.all?(parts, fn {id, a} -> id && a end) do
+      total = parts |> Enum.map(&elem(&1, 1)) |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+
+      unless Decimal.eq?(total, amount) do
+        unit = line.unit || "lb"
+        labels = lot_labels(Enum.map(parts, &elem(&1, 0)))
+
+        froms =
+          Enum.map_join(parts, ", ", fn {id, a} -> "#{fmt(a)} #{unit} from #{labels[id]}" end)
+
+        invalid!("#{fmt(amount)} #{unit} doesn't match the lots: #{froms}.")
+      end
+    end
+
+    :ok
+  end
+
+  defp dec(%Decimal{} = d), do: d
+  defp dec(v) when is_integer(v), do: Decimal.new(v)
+  defp dec(v) when is_float(v), do: Decimal.from_float(v)
+
+  defp dec(v) when is_binary(v) do
+    case Decimal.parse(String.trim(v)) do
+      {d, ""} -> d
+      _ -> nil
+    end
+  end
+
+  defp dec(_), do: nil
+
+  defp lot_labels(ids) do
+    from(l in RockcutApi.Brewing.IngredientLot, where: l.id in ^ids)
+    |> Repo.all()
+    |> Map.new(&{&1.id, Draw.lot_label(&1)})
   end
 
   defp lots_param(lots) when is_list(lots) and lots != [], do: lots

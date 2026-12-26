@@ -365,6 +365,14 @@ defmodule RockcutApiWeb.FermentationController do
         |> put_status(:conflict)
         |> json(%{error: "stale_pitch", message: stale_pitch_message(pitch)})
 
+      {:error, :ferm_check_conflict} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          error: "stale_ferm_check",
+          message: "Someone checked one of these lines just now. It shows what it is now."
+        })
+
       {:error, {:stale_ferm_check, check}} ->
         conn
         |> put_status(:conflict)

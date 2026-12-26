@@ -267,7 +267,7 @@ defmodule RockcutApi.Ingredients.Inventory do
 
   # The locations ready to use for the product's type (Ready to use, §8.3).
   defp available_for(product_id),
-    do: Locations.available_ids(Locations.readiness(), Catalog.product_key(product_id))
+    do: Locations.available_ids(Locations.readiness(), Catalog.product_type_key(product_id))
 
   defp only(by_location, nil), do: by_location
   defp only(by_location, location_id), do: Map.take(by_location, [location_id])

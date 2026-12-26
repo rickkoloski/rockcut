@@ -201,7 +201,7 @@ defmodule RockcutApi.Production.Draw do
 
   @doc "The location-readiness type key of `line`'s item (`hops`, a product's category key)."
   def type_key(%{item: {:hop, _, _}}), do: "hops"
-  def type_key(%{item: {:product, pid}}), do: Catalog.product_key(pid)
+  def type_key(%{item: {:product, pid}}), do: Catalog.product_type_key(pid)
 
   def type_key(%{item: {:salt, iid}}) do
     case Repo.one(
@@ -213,7 +213,7 @@ defmodule RockcutApi.Production.Draw do
            )
          ) do
       nil -> nil
-      pid -> Catalog.product_key(pid)
+      pid -> Catalog.product_type_key(pid)
     end
   end
 

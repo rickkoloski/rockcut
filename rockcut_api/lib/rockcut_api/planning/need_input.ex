@@ -950,19 +950,8 @@ defmodule RockcutApi.Planning.NeedInput do
   `process_aids`; the old name Finings too). The product needs
   `ingredient: [category: :parent]`.
   """
-  def type_key(%Product{ingredient: %{category: %IngredientCategory{} = c}}) do
-    case RockcutApi.Ingredients.Catalog.key(c) do
-      "consumables" ->
-        case c.name |> String.trim() |> String.downcase() do
-          "water salts" -> "water_salts"
-          name when name in ["process aids", "finings"] -> "process_aids"
-          _ -> "consumables"
-        end
-
-      key ->
-        key
-    end
-  end
+  def type_key(%Product{ingredient: %{category: %IngredientCategory{} = c}}),
+    do: RockcutApi.Ingredients.Catalog.type_key(c)
 
   def type_key(_product), do: nil
 
