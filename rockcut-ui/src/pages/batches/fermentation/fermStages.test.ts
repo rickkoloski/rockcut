@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { FermLine, FermScreen, FermStep } from '../../../lib/fermentation'
 import {
   amountsText,
+  beforeSplitText,
   buildFermStages,
   checkButtonText,
   dateText,
@@ -207,5 +208,14 @@ describe('the words', () => {
     expect(groupDoneText([line({})])).toBeNull()
     expect(dueLinesText([], false)).toBeNull()
     expect(heldText([{ name: 'FDH', message: 'Check off PDH first.' }])).toBe('Checked. FDH stays open: Check off PDH first.')
+  })
+})
+
+describe('QA fix 4: a split part’s line dated before the split', () => {
+  it('names the parent’s step and whether it’s still open; the date alone with no step', () => {
+    const b = { split_on: '2026-12-26', parent_label: '#51', parent_step: 'PDH', parent_step_done: false }
+    expect(beforeSplitText(b)).toBe("Before the split (12/26) · #51's PDH is still open")
+    expect(beforeSplitText({ ...b, parent_step_done: true })).toBe("Before the split (12/26) · #51's PDH is checked off")
+    expect(beforeSplitText({ ...b, parent_step: null })).toBe('Before the split (12/26)')
   })
 })

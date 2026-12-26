@@ -57,6 +57,16 @@ export function dateText(iso: string | null | undefined): string {
 }
 
 /** "12/18". */
+/**
+ * QA fix 4: a split part's line dated before the split, in place of + Add to the Gantt:
+ * "Before the split (12/26) · #51's FDH is still open" (or "is checked off"; no step: the date only).
+ */
+export function beforeSplitText(b: NonNullable<FermLine['before_split']>): string {
+  const when = `Before the split (${shortDate(b.split_on)})`
+  if (!b.parent_step) return when
+  return `${when} · ${b.parent_label}'s ${b.parent_step} ${b.parent_step_done ? 'is checked off' : 'is still open'}`
+}
+
 export function shortDate(iso: string | null | undefined): string {
   if (!iso) return ''
   const [, m, d] = iso.split('-').map(Number)

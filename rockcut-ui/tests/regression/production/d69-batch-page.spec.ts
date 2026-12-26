@@ -264,6 +264,51 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(page.getByTestId(`ferm-line-${sugarKey}-menu`)).toHaveCount(0)
   })
 
+  test('QA fix 4: split past an overdue dry hop: the part’s line says it’s before the split and offers no + Add to the Gantt', async ({ page }) => {
+    // Brewed 9 days back with a day 7 dry hop (its FDH overdue), split today: the FDH stays on the parent (D48).
+    const hop = await makeHopProduct('D69 Page overdue hop')
+    await makeHopLot(hop, '30', 30, '12')
+    const brand = await recipes.brand('D69 Page overdue')
+    const recipe = await recipes.recipe(brand.id, 'D69 Page overdue recipe', [{ section: 'hop_dry', ingredient_id: hop.ingredient_id!, form: 'T90 Pellet', amount: 2, day: 7 }])
+    const api = await apiAs('brewer1')
+    const res = await ok(
+      await api.post(`${P}/batches`, {
+        data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: addDays(today(), -9), volume_bbl: 7, tank_ids: [], recipe_version_id: recipe.v10, turns: 1 },
+      }),
+      201,
+    )
+    const planned = (res.data as { batches: SBatch[] }).batches[0]
+    made.batches.push(planned.id)
+    const base = `${P}/batches/${planned.id}/turns/1`
+    await ok(await api.post(`${base}/start`, { data: {} }))
+    for (const r of [
+      { key: 'og', value: '1.060' },
+      { key: 'knockout_volume', value: '7' },
+    ])
+      expect([200, 201]).toContain((await api.post(`${base}/readings`, { data: r })).status())
+    await ok(await api.post(`${base}/finish`, { data: {} }))
+    await made.checkOff(stepOf(planned, 'Brew day'), `69${Math.floor(Math.random() * 1e6)}`)
+    const [t1, t2] = [await made.tank('FV69O'), await made.tank('Q69O')]
+    const split = await api.post(`${P}/batches/${planned.id}/split`, { data: { due_on: today(), parts: [{ tank_id: t1.id, volume_bbl: 3.5 }, { tank_id: t2.id, volume_bbl: 3.5 }] } })
+    expect(split.status(), await split.text()).toBe(201)
+    const part = ((await ok(await api.get(`${P}/batches/${planned.id}/fermentation`))).data as { batch: { parts: { id: number }[] } }).batch.parts[0]
+
+    const screen = (await ok(await api.get(`${P}/batches/${part.id}/fermentation`))).data as { batch: { part: { parent_label: string } }; lines: { kind: string; step_id: number | null; before_split: { parent_step: string | null; parent_step_done: boolean } | null }[] }
+    const hopLine = screen.lines.find((l) => l.kind === 'dry_hop')!
+    expect(hopLine.step_id).toBeNull()
+    expect(hopLine.before_split).toMatchObject({ parent_step_done: false })
+    expect(hopLine.before_split!.parent_step).not.toBeNull()
+
+    await page.goto(fermUrl(part.id))
+    const group = page.getByTestId('ferm-group-7-dry_hop')
+    const stage = page.getByTestId('ferm-stage-day-7')
+    if ((await stage.getAttribute('data-open')) !== 'true') await page.getByTestId('ferm-stage-day-7-toggle').click()
+    await expect(group.getByTestId('ferm-group-7-dry_hop-not-on-gantt')).toBeVisible()
+    await expect(group.getByTestId('ferm-group-7-dry_hop-before-split')).toHaveText(`Before the split (${Number(today().slice(5, 7))}/${Number(today().slice(8, 10))}) · ${screen.batch.part.parent_label}'s ${hopLine.before_split!.parent_step} is still open`)
+    // Failed before: + Add to the Gantt was offered, and the API refused it ("A step can't come before the split.").
+    await expect(group.getByTestId('ferm-group-7-dry_hop-add-to-gantt')).toHaveCount(0)
+  })
+
   test('6_1 #1: the Batches list and the Dashboard: OG from the ledger, FG and ABV once Set FG, Ferm Start day 0', async ({ page }) => {
     const b = await fermenting('D69 Page list')
     const api = await apiAs('brewer1')

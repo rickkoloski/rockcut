@@ -108,6 +108,11 @@ export interface FermLine {
   recipe?: boolean
   /** QA fix 3 (GAP 24): a split parent's line checked before the split: shown, no ⋮ (the parts check now). */
   read_only?: boolean
+  /**
+   * QA fix 4: a split part's line not on its Gantt, dated before its parent's Split. Its step stayed on the
+   * parent and a part can't have a step before the split, so there's no + Add to the Gantt.
+   */
+  before_split?: { split_on: string; parent_label: string; parent_step: string | null; parent_step_done: boolean } | null
 }
 
 export interface FermStep {

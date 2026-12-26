@@ -7,7 +7,7 @@ import { num, numEntry, type ItemLot } from '../../../lib/brewDay'
 import type { FermLine, FermStep } from '../../../lib/fermentation'
 import { AUTO, LotSelect } from '../turn/TurnLines'
 import { SaveLine, type SaveState } from '../turn/common'
-import { addedText, checkButtonText, groupCountText, groupDoneText, perTurnText, removeLabel, shortDate, type FermGroupBlock } from './fermStages'
+import { addedText, beforeSplitText, checkButtonText, groupCountText, groupDoneText, perTurnText, removeLabel, shortDate, type FermGroupBlock } from './fermStages'
 
 // D69 Stop 2 (spec §5.2, decisions 4–7, L5, L7): one group of a day stage
 // (a day's dry hops, fermentables or spices) and a process aid on its own.
@@ -79,14 +79,21 @@ function menuFor(line: FermLine, readOnly: boolean, h: GroupHandlers, onChange: 
   ]
 }
 
-function NotOnGantt({ step, onAdd, testId }: { step: FermStep | null; onAdd: (() => void) | null; testId: string }) {
+function NotOnGantt({ step, onAdd, testId, lines }: { step: FermStep | null; onAdd: (() => void) | null; testId: string; lines: FermLine[] }) {
   if (step) return null
+  // QA fix 4: dated before the split, a part can't add the step (it stayed on the parent): say so instead.
+  const before = lines.find((l) => l.before_split)?.before_split
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
       <Typography component="span" sx={{ fontSize: 12, fontWeight: 600, color: 'warning.dark', border: '1px solid', borderColor: 'warning.main', borderRadius: 4, px: 1, py: 0.125 }} data-testid={`${testId}-not-on-gantt`}>
         Not on the Gantt
       </Typography>
-      {onAdd && (
+      {before && (
+        <Typography component="span" variant="body2" color="text.secondary" data-testid={`${testId}-before-split`}>
+          {beforeSplitText(before)}
+        </Typography>
+      )}
+      {onAdd && !before && (
         <Link component="button" type="button" onClick={onAdd} sx={{ fontSize: 13, fontWeight: 600, minHeight: 32 }} data-testid={`${testId}-add-to-gantt`}>
           + Add to the Gantt
         </Link>
@@ -170,7 +177,7 @@ export function AdditionGroup({ group, lots, layout, readOnly: screenReadOnly, h
           {groupCountText(group)}
         </Typography>
         <Box sx={{ ml: 'auto' }}>
-          <NotOnGantt step={group.step} onAdd={readOnly || !handlers.onAddToGantt ? null : () => handlers.onAddToGantt!(group.lines)} testId={testId} />
+          <NotOnGantt step={group.step} lines={group.lines} onAdd={readOnly || !handlers.onAddToGantt ? null : () => handlers.onAddToGantt!(group.lines)} testId={testId} />
         </Box>
       </Box>
       <Box sx={{ px: layout === 'phone' ? 1 : 0.5, py: layout === 'phone' ? 1 : 0, display: 'flex', flexDirection: 'column', gap: layout === 'phone' ? 0.75 : 0 }}>
@@ -301,7 +308,7 @@ export function ProcessAidRow({ line, lots, layout, readOnly: screenReadOnly, ha
         menu={menuFor(line, readOnly, handlers, () => setChanging(true))}
         below={
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            <NotOnGantt step={step} onAdd={readOnly || !handlers.onAddToGantt ? null : () => handlers.onAddToGantt!([line])} testId={lineId} />
+            <NotOnGantt step={step} lines={[line]} onAdd={readOnly || !handlers.onAddToGantt ? null : () => handlers.onAddToGantt!([line])} testId={lineId} />
             {error && (
               <Alert severity="error" data-testid={`${lineId}-error`}>
                 {error}

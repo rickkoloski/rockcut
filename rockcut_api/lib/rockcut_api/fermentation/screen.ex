@@ -115,7 +115,10 @@ defmodule RockcutApi.Fermentation.Screen do
               result: &1.result
             }))
         ),
-      lines: Enum.map(lines, &line_json(&1, ferm_links, brew_on, today)),
+      lines:
+        lines
+        |> Enum.map(&line_json(&1, ferm_links, brew_on, today))
+        |> with_before_split(batch),
       lots: if(Keyword.get(opts, :lots, true), do: lots_json(lines), else: %{}),
       targets: targets,
       # D69 Stop 3 (§6): readings with ABV and attenuation, the FG, the expected FG.
@@ -623,6 +626,47 @@ defmodule RockcutApi.Fermentation.Screen do
       recipe: l.refs != [],
       read_only: Map.get(l, :read_only, false)
     }
+  end
+
+  # QA fix 4 (item 2): a split part's line not on its Gantt whose day comes
+  # before its parent's Split: the step for that day stayed on the parent
+  # (D48 moves only steps due on or after the split day), and the part
+  # can't have a step before the split, so + Add to the Gantt would be
+  # refused. `before_split`: the Split's day and the parent's step that the
+  # line was on (nil when none), `%{split_on, parent_label, parent_step,
+  # parent_step_done}`.
+  defp with_before_split(lines, %Batch{split_parent_id: nil}), do: lines
+
+  defp with_before_split(lines, %Batch{split_parent_id: parent_id} = batch) do
+    split_on =
+      Repo.one(
+        from(s in Step,
+          join: t in StepType,
+          on: t.id == s.step_type_id,
+          where: s.batch_id == ^parent_id and t.behavior == "split",
+          order_by: [desc: s.due_on],
+          limit: 1,
+          select: s.due_on
+        )
+      )
+
+    parent_links = Map.get(Links.by_batch([parent_id]), parent_id, %{})
+    parent_label = split_on && Batches.label(batch.split_parent, Batches.p_numbers())
+
+    Enum.map(lines, fn l ->
+      if split_on && is_nil(l.step_id) && l.on && Date.compare(l.on, split_on) == :lt do
+        step = parent_links[{l.recipe_day, l.kind}]
+
+        Map.put(l, :before_split, %{
+          split_on: split_on,
+          parent_label: parent_label,
+          parent_step: step && step.name,
+          parent_step_done: step != nil and step.done_on != nil
+        })
+      else
+        l
+      end
+    end)
   end
 
   ## Readings and FG (spec §6; Stop 3)
