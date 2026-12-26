@@ -131,7 +131,10 @@ export function AdditionGroup({ group, lots, layout, readOnly, handlers, save, h
   const [edits, setEdits] = useState<Record<string, LineEdit>>({})
   const [changing, setChanging] = useState<FermLine | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // QA fix 3 (GAP 22): a Check's error is for the lines it sent; once they show checked (an answer lost after the
+  // save, then the live refresh), it no longer applies.
+  const [failed, setFailed] = useState<{ keys: string[]; message: string } | null>(null)
+  const error = failed && failed.keys.some((k) => group.lines.some((l) => l.key === k && !l.check)) ? failed.message : null
   const ticked = open.filter((l) => !unticked.has(l.key))
   useHoldWhile(changing != null, handlers.onDialog)
   const done = groupDoneText(group.lines)
@@ -140,14 +143,15 @@ export function AdditionGroup({ group, lots, layout, readOnly, handlers, save, h
 
   const check = async (addedAt: string) => {
     setBusy(true)
-    setError(null)
+    setFailed(null)
+    const sent = ticked
     const err = await handlers.onCheck(
-      ticked.map((l) => ({ line: l, edit: edits[l.key] })),
+      sent.map((l) => ({ line: l, edit: edits[l.key] })),
       addedAt,
       group.key,
     )
     setBusy(false)
-    if (err) setError(err)
+    if (err) setFailed({ keys: sent.map((l) => l.key), message: err })
     else {
       setUnticked(new Set())
       setEdits({})
@@ -268,13 +272,15 @@ export function ProcessAidRow({ line, lots, layout, readOnly, handlers, step, sa
   useHoldWhile(changing, handlers.onDialog)
   const [addedAt, setAddedAt] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  // QA fix 3 (GAP 22): once the line shows checked, its Check's error no longer applies.
+  const error = line.check ? null : failed
   const check = async () => {
     setBusy(true)
-    setError(null)
+    setFailed(null)
     const err = await handlers.onCheck([{ line, edit }], addedAt.trim(), `aid:${line.key}`)
     setBusy(false)
-    if (err) setError(err)
+    if (err) setFailed(err)
     else setEdit(undefined)
   }
   return (

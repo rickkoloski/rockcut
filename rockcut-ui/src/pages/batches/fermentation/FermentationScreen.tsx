@@ -59,7 +59,11 @@ import { buildFermStages, dateText, defaultFermOpen, fermStagesStorageKey, heldT
 const sameTheme = (outer: Theme) => outer
 const without = <T,>(m: Record<string, T>, k: string): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([key]) => key !== k))
 const isLive = (d: FermScreen | undefined) => !!d?.available && !d.read_only
-const holds = (el: EventTarget | null) => inDialog(el) || el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+// QA fix 3 (GAP 22): the device's staff-code dialog isn't a hold. It is the App's (outside this screen), so its
+// focus events never come back here: focus leaving Check for its field held the refresh until the next own write.
+// The write it waits on applies as the screen's own anyway.
+const inActingDialog = (el: EventTarget | null) => el instanceof HTMLElement && el.closest('[data-testid="acting-code-dialog"]') != null
+const holds = (el: EventTarget | null) => !inActingDialog(el) && (inDialog(el) || el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
 
 export default function FermentationScreen() {
   const params = useParams()

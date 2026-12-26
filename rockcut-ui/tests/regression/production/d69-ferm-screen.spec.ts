@@ -427,6 +427,55 @@ test.describe('tablet (800 × 1154, the brewhouse device)', () => {
     await doneActing(page)
   })
 
+  // QA fix 3 (GAP 22): the device's single-line Check (day 3's dextrose) with its answer lost, then Check again: no "Not saved" left.
+  test('QA fix 3: the device: a single-line Check whose answer is lost, Check again shows ✓ and no Not saved', async ({ page }) => {
+    const s = await brewed('D69 Device lost one')
+    const staff = await staffWithCode('D69 Ferm lost one')
+    coded.push(staff)
+    await dropFirstCheckAnswer(page, s.batch.id)
+    await page.goto(url(s.batch.id))
+    await openStage(page, 'day-3')
+    const g = 'ferm-group-3-fermentables'
+    const check = page.getByTestId(`${g}-check`)
+    await expect(check).toHaveText('Check 1 · 10 lb')
+    await check.click()
+    await enterCode(page, staff.code)
+    await expect(page.getByTestId(`${g}-error`)).toHaveText('Not saved · Retry')
+    await check.click()
+    await enterCode(page, staff.code)
+    await expect(page.getByTestId(`${g}-done`)).toContainText('✓ Added')
+    await expect(stage(page, 'day-3')).not.toContainText('Not saved')
+    // Past the 12 s live refresh, still nothing stale.
+    await page.waitForTimeout(13_000) // eslint-disable-line playwright/no-wait-for-timeout -- the live refresh's 12 s, QA's "20 s later"
+    await expect(stage(page, 'day-3')).not.toContainText('Not saved')
+    await expect(page.getByText('Something went wrong')).toHaveCount(0)
+    const after = await screenOf(s.batch.id)
+    expect(after.lines.filter((l) => l.kind === 'other' && l.check).length).toBe(1)
+    await doneActing(page)
+  })
+
+  // QA fix 3 (GAP 22): the answer is lost and the live refresh shows the line ✓ (it saved) before anyone retries:
+  // the Check button is gone, so nothing would ever clear "Not saved · Retry" but a reload.
+  test('QA fix 3: the device: a single-line Check whose answer is lost, then the live refresh shows ✓: no Not saved', async ({ page }) => {
+    const s = await brewed('D69 Device lost refresh')
+    const staff = await staffWithCode('D69 Ferm lost refresh')
+    coded.push(staff)
+    await dropFirstCheckAnswer(page, s.batch.id)
+    await page.goto(url(s.batch.id))
+    await openStage(page, 'day-3')
+    const g = 'ferm-group-3-fermentables'
+    await page.getByTestId(`${g}-check`).click()
+    await enterCode(page, staff.code)
+    await expect(page.getByTestId(`${g}-error`)).toHaveText('Not saved · Retry')
+    // The 12 s live refresh brings the stored check.
+    await expect(page.getByTestId(`${g}-done`)).toContainText('✓ Added', { timeout: 20_000 })
+    await expect(page.getByTestId(`${g}-check`)).toHaveCount(0)
+    await expect(stage(page, 'day-3')).not.toContainText('Not saved')
+    expect((await screenOf(s.batch.id)).lines.filter((l) => l.kind === 'other' && l.check).length).toBe(1)
+    // No "Acting as" to end: a write with no answer never confirmed the code.
+    await expect(page.getByTestId('acting-banner')).toHaveCount(0)
+  })
+
   // QA fix 1 (GAP 1, GAP 2): a group Check of 2 with a staff code; the code prompt and the dialogs' fields are 48 px.
   test('QA fix 1: a group Check of 2 with a staff code; the staff-code prompt and the reading dialog are 48 px targets', async ({ page }) => {
     const s = await brewed('D69 Device group')
