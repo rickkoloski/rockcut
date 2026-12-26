@@ -73,6 +73,8 @@ defmodule RockcutApi.Fermentation.BatchSection do
       fg_typed_unit: fg.typed_unit,
       fg_typed_text: fg.typed_text,
       abv: fg.abv,
+      # QA fix 1 (GAP 6): the FG box's "ABV now" on the Summary too.
+      abv_now: screen |> Map.get(:fg) |> then(&(&1 && &1.abv_now)),
       attenuation: fg.attenuation,
       fg_latest: fg.latest,
       next: next(screen, own, today)

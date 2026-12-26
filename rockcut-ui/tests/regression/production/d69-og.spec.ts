@@ -48,6 +48,7 @@ interface Screen {
   eog: number | null
   og_ledger: Ledger
   targets: { batch: { og: number | null; eog: number | null; volume: number | null; og_turns: number[]; eog_additions: { name: string; day: number }[] } }
+  fg?: { abv: string | null; abv_now?: number | null } | null
 }
 
 test.beforeEach(() => test.slow())
@@ -149,6 +150,44 @@ async function doubleWithSugar(label: string): Promise<{ batch: SBatch; r: Readi
   return { batch: await batchOf(planned.id), r: [...s.readings].sort((a, b) => a.at.localeCompare(b.at)), sugarName: sugar.name, checkId: check.id }
 }
 
+/**
+ * QA fix 1 (GAP 6): one turn knocked out 25 min ago (OG 1.060), FG typed
+ * 3.0 °P by API, then 40 lb of a [TEST-TEMP] dextrose added with + Add
+ * addition, not checked yet (the test checks it on the screen).
+ */
+async function fgThenSugar(label: string): Promise<{ batch: SBatch; key: string }> {
+  test.skip(denverAgo(30).slice(0, 10) !== today(), 'needs 30 minutes of today in Denver')
+  const hop = await makeHopProduct(`${label} hop`)
+  await makeHopLot(hop, '30', 30, '12')
+  const sugar = await makeD65Ingredient(`${label} dextrose`, 'sugars')
+  const product = await makeD65Product(sugar.id, 'Dry', 'lb', { features: { extract_fgdb: { value: '91.3' } } })
+  await makeD65Lot(product, '50')
+  const brand = await recipes.brand(label)
+  const recipe = await recipes.recipe(brand.id, `${label} recipe`, [{ section: 'hop_dry', ingredient_id: hop.ingredient_id!, form: 'T90 Pellet', amount: 2, day: 7 }])
+  const res = await ok(
+    await (await apiAs('brewer1')).post(`${P}/batches`, {
+      data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: today(), volume_bbl: 7, tank_ids: [], recipe_version_id: recipe.v10, turns: 1 },
+    }),
+    201,
+  )
+  const planned = (res.data as { batches: SBatch[] }).batches[0]
+  made.batches.push(planned.id)
+  const api = await apiAs('brewer1')
+  const base = `${P}/batches/${planned.id}/turns/1`
+  await ok(await api.post(`${base}/start`, { data: {} }))
+  for (const r of [
+    { key: 'og', value: '1.060' },
+    { key: 'knockout_volume', value: '7' },
+    { key: 'knockout_end', at: isoAgo(25) },
+  ])
+    expect([200, 201]).toContain((await api.post(`${base}/readings`, { data: r })).status())
+  await ok(await api.post(`${base}/finish`, { data: {} }))
+  await made.checkOff(stepOf(planned, 'Brew day'), `69${Math.floor(Math.random() * 1e6)}`)
+  await ok(await api.post(`${P}/batches/${planned.id}/fermentation/fg`, { data: { gravity: '3.0', gravity_unit: 'plato' } }))
+  const added = (await ok(await api.post(`${P}/batches/${planned.id}/fermentation/added_lines`, { data: { day: 0, section: 'sugar', product_id: product.id, amount_text: '40' } }))) as unknown as { key: string }
+  return { batch: await batchOf(planned.id), key: added.key }
+}
+
 /** The API's story: ABV dips after turn 2; readings before the dextrose keep theirs; the eOG rises after it. */
 function expectTheStory(s: Screen, r: Reading[]) {
   const [r1, r2, r3] = r
@@ -184,6 +223,25 @@ async function expectLedger(page: Page, checkId: number) {
 
 test.describe('desktop (1440 × 900, brewer1)', () => {
   test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 900 } })
+
+  test('QA fix 1: Set FG, then check a dextrose: the stored ABV stays; the FG box and the Summary say ABV now', async ({ page }) => {
+    const { batch, key } = await fgThenSugar('D69 OG fg first')
+    const before = await screenOf(batch.id)
+    expect(before.fg!.abv_now ?? null).toBeNull()
+    await page.goto(url(batch.id))
+    await expect(page.getByTestId('ferm-fg-abv-now')).toHaveCount(0)
+    const stage = page.getByTestId('ferm-stage-day-0')
+    if ((await stage.getAttribute('data-open')) !== 'true') await page.getByTestId('ferm-stage-day-0-toggle').click()
+    await page.getByTestId(`ferm-line-${key}-tick`).waitFor()
+    await page.getByTestId('ferm-group-0-fermentables-check').click()
+    await expect(page.getByTestId(`ferm-line-${key}-done`)).toBeVisible()
+    const after = await screenOf(batch.id)
+    expect(after.fg!.abv).toBe(before.fg!.abv)
+    expect(after.fg!.abv_now!).toBeGreaterThan(Number(before.fg!.abv))
+    await expect(page.getByTestId('ferm-fg-abv-now')).toHaveText(`ABV now ${after.fg!.abv_now!.toFixed(1)} % · Change… to update`)
+    await page.goto(`/batches/${batch.id}`)
+    await expect(page.getByTestId('batch-summary-abv-now')).toHaveText(`ABV now ${after.fg!.abv_now!.toFixed(1)} %`)
+  })
 
   test('This batch: OG "turns 1–2", eOG "+ … day 0", the ledger on hover; each reading on the eOG then', async ({ page }) => {
     const { batch, r, checkId } = await doubleWithSugar('D69 OG desk')

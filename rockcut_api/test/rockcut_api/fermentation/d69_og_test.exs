@@ -377,6 +377,61 @@ defmodule RockcutApi.Fermentation.D69OgTest do
       assert s.fg.abv_now != Decimal.to_float(s.fg.abv |> Decimal.new())
     end
 
+    # QA fix 1 (GAP 6): a sugar checked after FG is set raises the eOG.
+    test "QA fix 1: Set FG, then a sugar: the FG box and the Summary say ABV now", ctx do
+      # GAP 6, a typed FG (L12: on the latest eOG). An FG from a reading keeps that reading's eOG.
+      for how <- [:typed] do
+        batch = brewed!(ctx, 1, "1.059")
+
+        Repo.update_all(
+          from(x in BrewTurnReading,
+            join: t in assoc(x, :brew_turn),
+            where: t.batch_id == ^batch.id and x.key == "og"
+          ),
+          set: [entered_at: ago(4 * 3600)]
+        )
+
+        {:ok, %{reading: r}} =
+          Readings.add(batch, %{"gravity" => "3.0", "gravity_unit" => "plato"}, ctx.user)
+
+        Repo.update_all(from(x in Reading, where: x.id == ^r.id), set: [at: ago(3600)])
+
+        attrs =
+          if how == :typed,
+            do: %{"gravity" => "3.0", "gravity_unit" => "plato"},
+            else: %{"reading_id" => to_string(r.id)}
+
+        {:ok, b} = Fg.set(reload(batch), attrs, ctx.user)
+        stored = Decimal.to_float(b.fg_abv)
+        assert Screen.build(reload(batch)).fg.abv_now == nil
+
+        {:ok, %{key: key}} =
+          Added.add(
+            batch,
+            %{
+              "day" => 0,
+              "section" => "sugar",
+              "product_id" => ctx.dextrose.id,
+              "amount_text" => "40"
+            },
+            ctx.user
+          )
+
+        {:ok, _} = Checks.check(reload(batch), %{"lines" => [%{"key" => key}]}, ctx.user)
+        s = Screen.build(reload(batch))
+        assert s.fg.abv && Decimal.to_float(Decimal.new(s.fg.abv)) == stored
+        assert is_number(s.fg.abv_now) and s.fg.abv_now > stored
+
+        page =
+          RockcutApi.Fermentation.BatchSection.build(
+            reload(batch),
+            RockcutApi.Production.BatchPage.build(reload(batch))
+          )
+
+        assert page.summary.abv_now == s.fg.abv_now
+      end
+    end
+
     test "a split part's eOG starts from the parent's at the split (lead decisions 5_2 #4)",
          ctx do
       batch = brewed!(ctx, 1, "1.059")

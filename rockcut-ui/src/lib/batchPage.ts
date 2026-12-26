@@ -92,6 +92,8 @@ export interface PageSummary {
   fg_typed_unit?: 'plato' | 'sg' | null
   fg_typed_text?: string | null
   abv?: number | null
+  /** QA fix 1 (GAP 6): the ABV the stored FG gives now, when it differs from `abv`. */
+  abv_now?: number | null
   attenuation?: number | null
   fg_latest?: boolean
   /** The steps due today, then the next one. */

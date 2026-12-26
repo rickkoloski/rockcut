@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react'
 import { newClientId } from '../../lib/brewDay'
+import { abvNowText } from './fermentation/fermReadings'
 import { useQueryClient } from '@tanstack/react-query'
 import useCheckOff from '../../hooks/useCheckOff'
 import { Box, Button, Chip, Collapse, IconButton, Link, Paper, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
@@ -162,6 +163,10 @@ export function SummarySection({ page }: { page: BatchPage }) {
         <Field label="FG" testId="batch-summary-fg">
           {fg.value}
           {fg.note && <Note testId="batch-summary-fg-note">{fg.note}</Note>}
+          {/* QA fix 1 (GAP 6): the stored ABV stays; what the FG gives on the eOG now. */}
+          {abvNowText({ abv: summary.abv == null ? null : String(summary.abv), abv_now: summary.abv_now }, false) && (
+            <Note testId="batch-summary-abv-now">{abvNowText({ abv: summary.abv == null ? null : String(summary.abv), abv_now: summary.abv_now }, false)}</Note>
+          )}
         </Field>
         <Field label="ABV" testId="batch-summary-abv">
           {abv.value}
