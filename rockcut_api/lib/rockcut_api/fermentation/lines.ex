@@ -111,8 +111,33 @@ defmodule RockcutApi.Fermentation.Lines do
           summed(day, kind, item, rows, products, share)
         end)
         |> merge_added(added(batch.id))
+        |> drop_parent_checked(batch)
         |> Enum.sort_by(&{&1.recipe_day, &1.kind, &1.name})
     end
+  end
+
+  # D69 QA fix 2 (GAP 19): a line checked on the parent before the split
+  # stays on the parent's record (its check, the Log); a part has none of it
+  # left to do.
+  defp drop_parent_checked(lines, %Batch{split_parent_id: nil}), do: lines
+
+  defp drop_parent_checked(lines, %Batch{split_parent_id: parent_id}) do
+    checked = parent_checked_keys(parent_id)
+    Enum.reject(lines, &MapSet.member?(checked, &1.key))
+  end
+
+  @doc "QA fix 2 (GAP 19): the line keys checked on batch `batch_id` (`kind:day:item`)."
+  def parent_checked_keys(batch_id) do
+    Repo.all(
+      from(c in RockcutApi.Fermentation.Check,
+        where: c.batch_id == ^batch_id,
+        select: {c.kind, c.recipe_day, c.product_id, c.ingredient_id, c.form}
+      )
+    )
+    |> MapSet.new(fn
+      {"dry_hop", day, _p, i, f} -> key("dry_hop", day, {:hop, i, f})
+      {kind, day, p, _i, _f} -> key(kind, day, {:product, p})
+    end)
   end
 
   ## + Add addition (decision 43)

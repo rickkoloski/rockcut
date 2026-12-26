@@ -28,7 +28,7 @@ defmodule RockcutApi.Fermentation.Added do
   alias RockcutApi.Brewing.{Batch, Ingredient}
   alias RockcutApi.Fermentation.{AddedLine, Checks, Lines, Links}
   alias RockcutApi.Ingredients.{Product, Products}
-  alias RockcutApi.Production.{Batches, Steps}
+  alias RockcutApi.Production.{BatchRecipe, Batches, Steps}
   alias RockcutApi.Recipes.Amount
 
   @open ~w(fermenting conditioning)
@@ -283,6 +283,137 @@ defmodule RockcutApi.Fermentation.Added do
       true ->
         batch
     end
+  end
+
+  ## Splits (QA fix 2, GAP 19)
+
+  @split_mark "split:"
+
+  @doc """
+  QA fix 2 (GAP 19, decision 43): on a split (inside `Splits.split/2`'s
+  transaction), each of `parent`'s added lines that isn't checked goes onto
+  every part at the part's share, as the recipe lines do (`Lines.lines/1`:
+  amount × share, 4 dp). The parent keeps its lines (a parent with parts has
+  no lines of its own and no need: its parts carry them), so Undo split
+  can put the parent back as it was. A checked one stays on the parent's
+  record (its check, the Log) and goes nowhere: nothing of it is left to
+  do. Each copy's `client_id` is `"split:<parent line id>"` (no client sends
+  that), which `unsplit!/2` reads.
+  """
+  def split!(%Batch{} = parent, part_ids) do
+    checked = checked_keys(parent.id)
+    parts = Repo.all(from(b in Batch, where: b.id in ^part_ids, order_by: b.part_number))
+
+    for a <- Repo.all(from(a in AddedLine, where: a.batch_id == ^parent.id, order_by: a.id)),
+        not MapSet.member?(checked, key_of(a)),
+        part <- parts do
+      amount = share_of(a.amount, part, parent)
+
+      a
+      |> copy(%{
+        batch_id: part.id,
+        amount: amount,
+        amount_text: fmt(amount),
+        client_id: @split_mark <> to_string(a.id)
+      })
+      |> Repo.insert!()
+    end
+
+    :ok
+  end
+
+  @doc """
+  QA fix 2 (GAP 19): Undo split (inside `Splits.undo_split/1`'s
+  transaction, before the parts go): the parts' added lines are summed back
+  onto the parent. Per line (day, kind, item): the parent's own amount, less
+  the shares the split gave the parts, plus what the parts hold now. So a
+  line added on a part comes back on the parent, a part's line removed
+  takes its share off, and a split then undone with nothing changed leaves
+  the parent exactly as it was. A line that comes to nothing is removed.
+  """
+  def unsplit!(%Batch{} = parent, parts) do
+    part_ids = Enum.map(parts, & &1.id)
+    checked = checked_keys(parent.id)
+    own = Repo.all(from(a in AddedLine, where: a.batch_id == ^parent.id, order_by: a.id))
+    held = Repo.all(from(a in AddedLine, where: a.batch_id in ^part_ids, order_by: a.id))
+    own_by_key = Map.new(own, &{key_of(&1), &1})
+    held_by_key = Enum.group_by(held, &key_of/1)
+
+    keys =
+      Enum.uniq(
+        for(a <- own, not MapSet.member?(checked, key_of(a)), do: key_of(a)) ++
+          Map.keys(held_by_key)
+      )
+
+    for key <- keys do
+      original = own_by_key[key]
+      now = held_by_key |> Map.get(key, []) |> Enum.map(& &1.amount) |> sum()
+
+      given =
+        if original && not MapSet.member?(checked, key),
+          do: parts |> Enum.map(&share_of(original.amount, &1, parent)) |> sum(),
+          else: Decimal.new(0)
+
+      total = (original && original.amount) || Decimal.new(0)
+      total = total |> Decimal.sub(given) |> Decimal.add(now) |> Decimal.round(4)
+
+      cond do
+        original && Decimal.eq?(total, original.amount) ->
+          :ok
+
+        not Decimal.gt?(total, 0) ->
+          if original, do: Repo.delete!(original)
+
+        original ->
+          original
+          |> Ecto.Changeset.change(amount: total, amount_text: fmt(total))
+          |> Repo.update!()
+
+        true ->
+          first = hd(held_by_key[key])
+
+          first
+          |> copy(%{batch_id: parent.id, amount: total, amount_text: fmt(total), client_id: nil})
+          |> Repo.insert!()
+      end
+    end
+
+    :ok
+  end
+
+  defp copy(%AddedLine{} = a, values),
+    do:
+      struct(
+        AddedLine,
+        a
+        |> Map.take([
+          :recipe_day,
+          :kind,
+          :section,
+          :use,
+          :form,
+          :unit,
+          :ingredient_id,
+          :product_id,
+          :preferred_lot_id,
+          :by_id,
+          :device_id
+        ])
+        |> Map.merge(values)
+      )
+
+  defp share_of(amount, part, parent) do
+    share = BatchRecipe.share(part.volume_bbl, parent.volume_bbl) || Decimal.new(1)
+    amount |> Decimal.mult(share) |> Decimal.round(4)
+  end
+
+  defp sum(list), do: Enum.reduce(list, Decimal.new(0), &Decimal.add/2)
+
+  defp key_of(%AddedLine{} = a), do: Lines.key(a.kind, a.recipe_day, AddedLine.item(a))
+
+  defp checked_keys(batch_id) do
+    Repo.all(from(c in RockcutApi.Fermentation.Check, where: c.batch_id == ^batch_id))
+    |> MapSet.new(&Lines.key(&1.kind, &1.recipe_day, RockcutApi.Fermentation.Check.item(&1)))
   end
 
   @doc "Lead decisions 3_1 #3: \"Add it on a part (#57.1 or #57.2).\""

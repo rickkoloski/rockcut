@@ -354,7 +354,18 @@ defmodule RockcutApi.Planning.NeedInput do
 
     batch
     |> Map.put(:ferm_links, Map.get(ferm.links, batch.id, %{}))
-    |> Map.put(:ferm_checked, Map.get(ferm.checked, batch.id, MapSet.new()))
+    # D69 QA fix 2 (GAP 19): a part's lines checked on its parent before the
+    # split count as checked for the part (they stay on the parent's record).
+    |> Map.put(
+      :ferm_checked,
+      MapSet.union(
+        Map.get(ferm.checked, batch.id, MapSet.new()),
+        if(batch.parent_id,
+          do: Map.get(ferm.checked, batch.parent_id, MapSet.new()),
+          else: MapSet.new()
+        )
+      )
+    )
     |> Map.put(:brewed_turns, Map.get(ferm.brewed, root))
   end
 

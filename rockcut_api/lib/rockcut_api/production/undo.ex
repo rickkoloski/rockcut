@@ -59,7 +59,7 @@ defmodule RockcutApi.Production.Undo do
   # D66: its turn rows and its own copy of its recipe too.
   # D69 Stop 1: its fermentation links, checks, their stock movements and
   # events too (the Gantt's "Check all N as planned" is one tracked write).
-  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks batch_history batch_substitutions brew_turns batch_recipe_lines batch_recipe_salts batch_recipe_steps batch_turn_overrides fermentation_links fermentation_checks inventory_movements batch_events)
+  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks batch_history batch_substitutions brew_turns batch_recipe_lines batch_recipe_salts batch_recipe_steps batch_turn_overrides fermentation_links fermentation_added_lines fermentation_checks inventory_movements batch_events)
 
   @doc """
   Run `fun` (returning `{:ok, result}` or an error) as `user`, tracking the
@@ -349,6 +349,8 @@ defmodule RockcutApi.Production.Undo do
       {"batch_recipe_steps", select("batch_recipe_steps", "batch_id", batch_ids)},
       {"batch_turn_overrides", select("batch_turn_overrides", "batch_id", batch_ids)},
       {"fermentation_links", select("fermentation_links", "batch_id", batch_ids)},
+      # D69 QA fix 2 (GAP 19): a split and Undo split change the added lines.
+      {"fermentation_added_lines", select("fermentation_added_lines", "batch_id", batch_ids)},
       {"fermentation_checks", checks},
       {"inventory_movements",
        select("inventory_movements", "fermentation_check_id", Enum.map(checks, & &1["id"]))},

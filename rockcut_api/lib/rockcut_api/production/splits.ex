@@ -174,6 +174,10 @@ defmodule RockcutApi.Production.Splits do
 
       part_ids = Enum.map(part_ids, &elem(&1, 0))
 
+      # D69 QA fix 2 (GAP 19): the batch's + Add addition lines go onto the
+      # parts at their shares, as the recipe lines do.
+      RockcutApi.Fermentation.Added.split!(batch, part_ids)
+
       Repo.delete_all(from(s in Step, where: s.id in ^moving_ids))
 
       Repo.delete_all(
@@ -278,6 +282,11 @@ defmodule RockcutApi.Production.Splits do
 
       # D64 Stop 4: a part with yeast pitched into it or harvested from it stays.
       Batches.yeast_blocked!(part_ids)
+
+      # D69 QA fix 2 (GAP 19): the parts' added lines are summed back onto
+      # the parent. (A part with a checked addition drew stock: refused above
+      # as `batch_has_stock`.)
+      RockcutApi.Fermentation.Added.unsplit!(parent, parts)
       Repo.delete_all(from(b in Batch, where: b.id in ^part_ids))
       parent |> Ecto.Changeset.change(split_links: nil) |> Repo.update!()
       BatchChanges.no_tank_twice!(parent, [k + 1])

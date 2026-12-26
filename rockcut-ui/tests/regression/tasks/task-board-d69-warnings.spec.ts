@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, apiAs, card, getBoard, openBoard } from '../brewery/taskBoardHelpers'
-import { Made, batchOf, stepOf, templateId, today, type SBatch } from '../production/schedule'
+import { Made, batchOf, schedule, stepOf, templateId, today, type SBatch } from '../production/schedule'
 import { NeedRecipes } from '../production/need'
 import { cleanupIngredients, expectNoSidewaysScroll, makeD65Ingredient, makeD65Product, makeHopLot, makeHopProduct, makeLot, makeProduct, type ApiProduct } from '../ingredients/helpers'
 import { enterCode, retireCoded, staffWithCode, type Coded } from '../production/device'
@@ -123,6 +123,56 @@ test.describe('desktop (1440, brewer1)', () => {
     await expect(d).toBeHidden()
     // The board refreshes at once: the card goes.
     await expect(w).toHaveCount(0)
+  })
+
+  // QA fix 2 (GAP 19): a split takes the batch's + Add addition lines onto its parts at their shares.
+  test('QA fix 2: split a batch with an added dry hop: both parts’ screens and board cards show the halves', async ({ page }) => {
+    const label = 'D69W split'
+    const hop = await makeHopProduct(`${label} recipe hop`)
+    await makeHopLot(hop, '30', 30, '12')
+    const extra = await makeHopProduct(`${label} added hop`)
+    const extraLot = await makeHopLot(extra, '30', 30, '12')
+    const brand = await recipes.brand(label)
+    const r = await recipes.recipe(brand.id, `${label} recipe`, [{ section: 'hop_dry', ingredient_id: hop.ingredient_id!, form: 'T90 Pellet', amount: 2, day: 7 }])
+    const tank = await made.tank('FV69S')
+    const other = await made.tank('Q69S')
+    const api = await apiAs('brewer1')
+    const res = await api.post(`${P}/batches`, {
+      data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: addDays(today(), -7), volume_bbl: 14, tank_ids: [tank.id], recipe_version_id: r.v10, turns: 2 },
+    })
+    expect(res.status(), await res.text()).toBe(201)
+    const planned = ((await res.json()).data as { batches: SBatch[] }).batches[0]
+    made.batches.push(planned.id)
+    await made.checkOff(stepOf(planned, 'Brew day'), `69${Math.floor(Math.random() * 1e6)}`)
+
+    // + Add addition: 9 lb of the other hop today (day 7), then split 7 / 7 today.
+    const add = await api.post(`${P}/batches/${planned.id}/fermentation/added_lines`, {
+      data: { day: 7, section: 'hop_dry', ingredient_id: extra.ingredient_id, form: 'T90 Pellet', amount_text: '9', client_id: `d69-split-${Date.now()}` },
+    })
+    expect(add.status(), await add.text()).toBe(200)
+    const key = ((await add.json()) as { key: string }).key
+    const split = await api.post(`${P}/batches/${planned.id}/split`, {
+      data: { due_on: today(), parts: [{ stays: true, volume_bbl: 7 }, { tank_id: other.id, volume_bbl: 7 }] },
+    })
+    expect(split.status(), await split.text()).toBe(201)
+    const parts = (await schedule()).batches.filter((b) => b.split_parent_id === planned.id)
+    expect(parts).toHaveLength(2)
+
+    for (const part of parts) {
+      await page.goto(`/brewery/batches/${part.id}/fermentation`)
+      await expect(page.getByTestId(`ferm-line-${key}-amount-cell`)).toHaveText('4.5 lb')
+    }
+
+    await openBoard(page, range())
+    for (const part of parts) {
+      const w = warning(page, `not_ready_to_use:${part.id}:hops:${today()}`)
+      await expect(w.getByTestId('warning-headline')).toHaveText(/dry hop today$/)
+      await w.getByTestId(`warning-fix-move-${extraLot.id}`).click()
+      const d = page.getByTestId('move-dialog')
+      await expect(d.getByTestId('move-quantity-lb')).toHaveValue('4.5')
+      await d.getByRole('button', { name: 'Cancel' }).click()
+      await expect(d).toBeHidden()
+    }
   })
 
   test('Short: "brews tomorrow" on today with Order… and Substitute…; a later brew on its day before; Show planned batches off hides them, Hide shifts doesn’t; tap opens the batch', async ({ page }) => {
