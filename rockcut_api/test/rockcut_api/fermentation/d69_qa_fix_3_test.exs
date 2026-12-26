@@ -6,6 +6,11 @@ defmodule RockcutApi.Fermentation.D69QaFix3Test do
       lines and + Add additions: its batch page's Recipe table lists them
       (Used, Added), and its Fermentation screen shows them read-only (no ⋮;
       the parts check now).
+    * GAP 26: an overdue dry hop or fermenter line still to do whose stock
+      isn't On-site keeps its Not ready to use flag past its use day, so its
+      card stays on today with Move… (L17), for + Add addition lines and
+      recipe lines alike. Brew-day lines keep the window that ends on their
+      use day.
 
   Made-up `[TEST]` recipes and stock.
   """
@@ -16,8 +21,9 @@ defmodule RockcutApi.Fermentation.D69QaFix3Test do
 
   alias RockcutApi.{IngredientFixtures, RecipeFixtures, Recipes, Repo, Tasks}
   alias RockcutApi.Brewing.Batch
-  alias RockcutApi.Fermentation.{Added, Checks, Screen}
-  alias RockcutApi.Production.{BatchPage, BrewDay, Splits, Steps, Undo}
+  alias RockcutApi.AccountsFixtures
+  alias RockcutApi.Fermentation.{Added, Checks, Screen, Warnings}
+  alias RockcutApi.Production.{BatchPage, BrewDay, Flags, Signoffs, Splits, Steps, Undo}
 
   setup do
     p = personas(~w(owner brewer1))
@@ -168,4 +174,102 @@ defmodule RockcutApi.Fermentation.D69QaFix3Test do
       assert Checks.parent_checked(p1) == []
     end
   end
+
+  describe "GAP 26: an overdue later line not On-site" do
+    # Brewed 9 days ago: the recipe's dry hop (day 7) was due 2 days ago; an
+    # added dry hop on day 3 was due 6 days ago. The hop lot is in the
+    # Warehouse (not ready to use for hops).
+    setup ctx do
+      today = Tasks.today()
+
+      batch =
+        plan!(
+          ctx.batch.brand_id |> then(&Repo.get!(RockcutApi.Brewing.Brand, &1)),
+          ale_template!("Ale #{System.unique_integer([:positive])}"),
+          Date.add(today, -9),
+          %{
+            "recipe_version_id" => ctx.batch.recipe_version_id,
+            "turns" => "1",
+            "volume_bbl" => "7"
+          }
+        )
+
+      {:ok, _} = BrewDay.start_turn(reload(batch), 1, %{}, ctx.user)
+      {:ok, _} = BrewDay.finish_turn(reload(batch), 1, %{}, ctx.user)
+      [brew] = BrewDay.brew_steps(batch.id)
+
+      {:ok, _} =
+        Steps.complete(
+          brew.id,
+          %{"done_on" => Date.to_iso8601(brew.due_on), "answer" => "move_only"},
+          ctx.user
+        )
+
+      %{
+        late: reload(batch),
+        today: today,
+        brewery: AccountsFixtures.department_fixture("brewery")
+      }
+    end
+
+    defp not_ready(batch, today) do
+      need = RockcutApi.Planning.need(today: today, readiness: true)
+
+      %{parts: [], cips: [], marks: [], tanks: [], today: today, need: need, on_order: []}
+      |> Flags.compute(Signoffs.list())
+      |> Enum.filter(&(&1.kind == "not_ready_to_use" and batch.id in &1.batch_ids))
+    end
+
+    defp cards(ctx) do
+      Warnings.for_board(ctx.brewery, Date.add(ctx.today, -1), Date.add(ctx.today, 5), ctx.today)
+      |> Enum.filter(&(&1.batch_id == ctx.late.id and &1.kind == "not_ready_to_use"))
+    end
+
+    test "an overdue + Add addition, Warehouse only: a flag and a card on today with its moves",
+         ctx do
+      add!(ctx.late, hop3(ctx), ctx.user)
+      day3 = Date.add(ctx.today, -6)
+
+      assert [flag] = Enum.filter(not_ready(ctx.late, ctx.today), &(&1.fix.use_day == day3))
+      assert [%{lot_number: "CT-24-01", amount: amount}] = flag.fix.moves
+      assert Decimal.eq?(amount, d(3))
+
+      assert [card] = Enum.filter(cards(ctx), &(&1.use_day == day3))
+      assert card.day == ctx.today and card.since == Date.add(day3, -1)
+      assert card.use == "dry_hop"
+    end
+
+    test "an overdue recipe dry hop, Warehouse only: the same (L17)", ctx do
+      day7 = Date.add(ctx.today, -2)
+      assert [flag] = Enum.filter(not_ready(ctx.late, ctx.today), &(&1.fix.use_day == day7))
+      assert [%{lot_number: "CT-24-01"}] = flag.fix.moves
+      assert [card] = Enum.filter(cards(ctx), &(&1.use_day == day7))
+      assert card.day == ctx.today
+    end
+
+    test "control: the same hop added for tomorrow (day 10) is flagged, as it was before", ctx do
+      add!(ctx.late, %{hop3(ctx) | "day" => 10}, ctx.user)
+      tomorrow = Date.add(ctx.today, 1)
+      assert [_] = Enum.filter(not_ready(ctx.late, ctx.today), &(&1.fix.use_day == tomorrow))
+      assert [%{day: day}] = Enum.filter(cards(ctx), &(&1.use_day == tomorrow))
+      assert day == ctx.today
+    end
+
+    test "once checked, the flag and card are gone", ctx do
+      key = add!(ctx.late, hop3(ctx), ctx.user)
+      {:ok, _} = Checks.check(ctx.late, %{"lines" => [%{"key" => key}]}, ctx.user)
+      day3 = Date.add(ctx.today, -6)
+      assert Enum.filter(not_ready(ctx.late, ctx.today), &(&1.fix.use_day == day3)) == []
+      assert Enum.filter(cards(ctx), &(&1.use_day == day3)) == []
+    end
+  end
+
+  defp hop3(ctx),
+    do: %{
+      "day" => 3,
+      "section" => "hop_dry",
+      "ingredient_id" => ctx.h.citra.id,
+      "form" => "T90 Pellet",
+      "amount_text" => "3"
+    }
 end

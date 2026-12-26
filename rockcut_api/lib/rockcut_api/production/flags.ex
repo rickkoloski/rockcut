@@ -623,6 +623,10 @@ defmodule RockcutApi.Production.Flags do
   # §8.3: one per batch, ingredient type and use day, from use day − the
   # type's lead time through the use day (Colorado's today), while any stock
   # that day's lines would draw is in a location not available for the type.
+  # D69 QA fix 3 (GAP 26, L17): a dry hop or fermenter line still to do past
+  # its use day still counts, so its flag stays (with its moves) until it's
+  # checked or moved; the board shows it on today. Brew-day lines end on
+  # their use day.
   defp not_ready_to_use(%{readiness: %{types: types, locations: locations}} = need, today) do
     available = Map.new(types, &{&1.key, MapSet.new(&1.available)})
     lead = Map.new(types, &{&1.key, &1.lead_days})
@@ -634,11 +638,11 @@ defmodule RockcutApi.Production.Flags do
         {{type, day}, es} <-
           entries
           |> Enum.filter(
-            &((&1.counted or &1.reason == "pencilled") and Map.has_key?(lead, &1.type_key))
+            &((&1.counted or &1.reason == "pencilled") and Map.has_key?(lead, &1.type_key) and
+                in_window?(&1, today))
           )
           |> Enum.group_by(&{&1.type_key, &1.use_day}),
         Date.compare(today, Date.add(day, -lead[type])) != :lt,
-        Date.compare(today, day) != :gt,
         bad = not_ready(es, available[type]),
         bad != [] do
       to = Enum.find(locations, &MapSet.member?(available[type], &1.id))
@@ -673,6 +677,12 @@ defmodule RockcutApi.Production.Flags do
   end
 
   defp not_ready_to_use(_need, _today), do: []
+
+  # GAP 26: a later line's flag has no end while it's still to do; a brew-day
+  # line's ends on its use day.
+  # authz-boundary: data invariant (a need entry's kind, not a user's)
+  defp in_window?(%{kind: :later}, _today), do: true
+  defp in_window?(%{use_day: day}, today), do: Date.compare(today, day) != :gt
 
   # The draws from locations not available, per lot and location (amounts
   # at the unit's places, those that round to 0 left out), by lot.

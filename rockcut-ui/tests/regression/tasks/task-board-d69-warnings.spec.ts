@@ -125,6 +125,35 @@ test.describe('desktop (1440, brewer1)', () => {
     await expect(w).toHaveCount(0)
   })
 
+  // QA fix 3 (GAP 26, L17): an overdue + Add addition whose lot isn't On-site keeps its card on today, with Move….
+  test('QA fix 3: an overdue added dry hop in the Warehouse: a card on today with Move…, and the Gantt flag', async ({ page }) => {
+    const s = await dryHopToday('D69W overdue')
+    const api = await apiAs('brewer1')
+    // + Add addition: 3 lb of the same hop on day 4 (3 days ago), never checked.
+    const add = await api.post(`${P}/batches/${s.batch.id}/fermentation/added_lines`, {
+      data: { day: 4, section: 'hop_dry', ingredient_id: s.hop.ingredient_id, form: 'T90 Pellet', amount_text: '3', client_id: `d69-overdue-${Date.now()}` },
+    })
+    expect(add.status(), await add.text()).toBe(200)
+    const key = `not_ready_to_use:${s.batch.id}:hops:${addDays(today(), -3)}`
+
+    await openBoard(page, range())
+    const w = warning(page, key)
+    await expect(dayWarnings(page, today()).getByTestId(`board-warning-${key}`)).toBeVisible()
+    await expect(w.getByTestId('warning-text')).toHaveText(`${s.hop.ingredient!.name} T90 Pellet not On-site`)
+    await expect(w.getByTestId('warning-since')).toHaveText(/^Showing since [A-Z][a-z]{2} \d+\/\d+$/)
+    await w.getByTestId(`warning-fix-move-${s.lot.id}`).click()
+    const d = page.getByTestId('move-dialog')
+    await expect(d.getByTestId('move-quantity-lb')).toHaveValue('3')
+    await d.getByRole('button', { name: 'Cancel' }).click()
+    await expect(d).toBeHidden()
+
+    // The same flag on the Gantt's schedule read.
+    const res = await api.get(`${P}/schedule?from=${addDays(today(), -1)}&to=${addDays(today(), 5)}`)
+    expect(res.status()).toBe(200)
+    const flags = (await res.json()).data.flags as { key: string }[]
+    expect(flags.map((f) => f.key)).toContain(key)
+  })
+
   // QA fix 2 (GAP 19): a split takes the batch's + Add addition lines onto its parts at their shares.
   test('QA fix 2: split a batch with an added dry hop: both parts’ screens and board cards show the halves', async ({ page }) => {
     const label = 'D69W split'
