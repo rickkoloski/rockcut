@@ -190,8 +190,8 @@ export async function getBatchPage(batchId: number): Promise<BatchPage> {
 }
 
 /** Add note (4986: `at` is Denver wall clock, "YYYY-MM-DD HH:MM", or blank for now). The device sends a staff code. */
-export async function addNote(batchId: number, notes: string, at: string, code?: string | null): Promise<{ data: LogEntry; recorded_as?: string }> {
-  const body = withCode({ notes, at: at.trim() || 'now' }, code ?? undefined)
+export async function addNote(batchId: number, notes: string, at: string, code?: string | null, clientId?: string): Promise<{ data: LogEntry; recorded_as?: string }> {
+  const body = withCode({ notes, at: at.trim() || 'now', ...(clientId ? { client_id: clientId } : {}) }, code ?? undefined)
   return (await api.post<{ data: LogEntry; recorded_as?: string }>(`/api/production/batches/${batchId}/log_entries`, body)).data
 }
 

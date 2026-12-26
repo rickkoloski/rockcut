@@ -13,7 +13,8 @@ import useCheckOff from '../../../hooks/useCheckOff'
 import { countHeld, useEditGuard, useLiveInterval } from '../../../hooks/useLiveRefresh'
 import { actingRun } from '../../../hooks/useActing'
 import { ActingCancelled } from '../../../lib/acting'
-import { newClientId, type ItemLot } from '../../../lib/brewDay'
+import { type ItemLot } from '../../../lib/brewDay'
+import { createClientIds } from '../../../lib/clientIds'
 import { fermKey, type FermLine, type FermReading, type FermScreen, type FermStep, type FermWrite } from '../../../lib/fermentation'
 import { fetchFerm, fermApi } from '../../../lib/fermentationApi'
 import { FlowsProvider } from '../../production/Gantt/flows'
@@ -138,6 +139,9 @@ function FermBody() {
   const reload = useCallback(() => qc.invalidateQueries({ queryKey: key }), [qc, key])
 
   /** A write: as the person, or on the device with the staff-code session. Null: saved; else the refusal. */
+  // QA fix 1 (GAP 10): one client_id per open write, kept across Save again / Retry.
+  const [ids] = useState(createClientIds)
+
   const write = useCallback(
     async (call: (api: ReturnType<typeof fermApi>) => Promise<{ data: FermWrite }>, saveKey?: string): Promise<{ error: string | null; res?: FermWrite }> => {
       if (saveKey) setSaves((s) => ({ ...s, [saveKey]: { state: 'saving' } }))
@@ -165,7 +169,7 @@ function FermBody() {
   const handlers: GroupHandlers = {
     onCheck: async (lines, addedAt, groupKey) => {
       const body = {
-        client_id: newClientId(),
+        client_id: ids.get(`check:${groupKey}`),
         added_at: addedAt || undefined,
         lines: lines.map(({ line, edit }: { line: FermLine; edit?: LineEdit }) => ({
           key: line.key,
@@ -174,7 +178,10 @@ function FermBody() {
         })),
       }
       const r = await write((api) => api.check(batchId, body), groupKey)
-      if (!r.error) showHeld(groupKey, r.res)
+      if (!r.error) {
+        ids.drop(`check:${groupKey}`)
+        showHeld(groupKey, r.res)
+      }
       return r.error
     },
     onCorrect: (line) => setCorrecting({ line }),
@@ -420,13 +427,19 @@ function FermBody() {
           eog={screen.eog}
           expectedFg={screen.expected_fg}
           initial={reading.edit}
-          onClose={() => setReading(null)}
+          onClose={() => {
+            ids.drop('reading')
+            setReading(null)
+          }}
           onSave={async ({ reading: body }) => {
             const edit = reading.edit
             const r = edit
               ? await write((api) => api.changeReading(edit.id, { ...(body ?? {}), lock_version: edit.lock_version }))
-              : await write((api) => api.addReading(batchId, { ...(body ?? {}), client_id: newClientId() }))
-            if (!r.error) setReading(null)
+              : await write((api) => api.addReading(batchId, { ...(body ?? {}), client_id: ids.get('reading') }))
+            if (!r.error) {
+              ids.drop('reading')
+              setReading(null)
+            }
             return r.error
           }}
         />
@@ -435,10 +448,14 @@ function FermBody() {
         <FermNoteDialog
           title={`Add note · ${screen.batch.label}`}
           phone={phone}
-          onClose={() => setNoting(false)}
+          onClose={() => {
+            ids.drop('note')
+            setNoting(false)
+          }}
           onSave={async (notes, at) => {
-            const r = await write((api) => api.addNote(batchId, { notes, at }))
+            const r = await write((api) => api.addNote(batchId, { notes, at, client_id: ids.get('note') }))
             if (!r.error) {
+              ids.drop('note')
               setNoting(false)
               void qc.invalidateQueries({ queryKey: ['batch', batchId] })
             }
@@ -467,11 +484,15 @@ function FermBody() {
         <AddLineDialog
           ferm={{ title: `Add an addition · Day ${addingLine.day}`, help: "The batch's total, in the product's unit: 40, or 8 oz" }}
           preset={{ section: addingLine.dry ? 'hop_dry' : 'sugar', use: '' }}
-          onClose={() => setAddingLine(null)}
+          onClose={() => {
+            ids.drop('line')
+            setAddingLine(null)
+          }}
           onAdd={async (body) => {
             const day = addingLine.day
-            const r = await write((api) => api.addLine(batchId, { ...body, day, client_id: newClientId() }))
+            const r = await write((api) => api.addLine(batchId, { ...body, day, client_id: ids.get('line') }))
             if (!r.error) {
+              ids.drop('line')
               setAddingLine(null)
               void qc.invalidateQueries({ queryKey: ['production'] })
             }
@@ -485,10 +506,14 @@ function FermBody() {
           title={`Add to pitch · ${label}`}
           today={coloradoToday()}
           help={brewDayPitched ? `Brew day pitched ${brewDayPitched}. Adding to the pitch has no amount filled in.` : 'Adding to the pitch has no amount filled in.'}
-          onClose={() => setAddingPitch(false)}
+          onClose={() => {
+            ids.drop('pitch')
+            setAddingPitch(false)
+          }}
           onSave={async (body) => {
-            const r = await write((api) => api.addPitch(batchId, { ...body, client_id: newClientId() }))
+            const r = await write((api) => api.addPitch(batchId, { ...body, client_id: ids.get('pitch') }))
             if (!r.error) {
+              ids.drop('pitch')
               setAddingPitch(false)
               void qc.invalidateQueries({ queryKey: pitchFormKey(batchId) })
             }

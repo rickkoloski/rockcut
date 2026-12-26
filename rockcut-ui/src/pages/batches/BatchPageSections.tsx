@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react'
+import { newClientId } from '../../lib/brewDay'
 import { useQueryClient } from '@tanstack/react-query'
 import useCheckOff from '../../hooks/useCheckOff'
 import { Box, Button, Chip, Collapse, IconButton, Link, Paper, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
@@ -292,13 +293,15 @@ function AddNoteDialog({ batchId, device, onClose }: { batchId: number; device: 
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [codeError, setCodeError] = useState<string | null>(null)
+  // QA fix 1 (GAP 10): one client_id while the dialog is open, so Save again after a lost answer adds one note.
+  const [clientId] = useState(newClientId)
   const save = async () => {
     setError(null)
     setCodeError(null)
     if (!notes.trim()) return setError('Write the note first.')
     if (device && !/^\d{4}$/.test(code)) return setCodeError('Enter your 4-digit staff code')
     try {
-      await addNote(batchId, notes.trim(), date && time ? `${date} ${time}` : '', device ? code : null)
+      await addNote(batchId, notes.trim(), date && time ? `${date} ${time}` : '', device ? code : null, clientId)
       await qc.invalidateQueries({ queryKey: batchPageKey(batchId) })
       onClose()
     } catch (err) {

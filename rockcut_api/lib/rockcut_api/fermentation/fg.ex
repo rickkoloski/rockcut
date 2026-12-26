@@ -47,6 +47,16 @@ defmodule RockcutApi.Fermentation.Fg do
         note = note!(attrs["note"])
         old = values(batch)
 
+        same? =
+          old.fg_plato != nil and Decimal.eq?(batch.fg_plato, plato) and
+            old.typed_text == typed_text and old.typed_unit == typed_unit and
+            old.reading_id == (reading && reading.id) and old.note == note and
+            old.abv == fmt(abv && Decimal.from_float(abv))
+
+        # QA fix 1 (GAP 10): the same FG again (a retried save whose answer
+        # was lost) changes nothing and logs nothing.
+        if same?, do: Repo.rollback({:fg_unchanged, batch})
+
         updated =
           batch
           |> Ecto.Changeset.change(
@@ -72,6 +82,13 @@ defmodule RockcutApi.Fermentation.Fg do
       end,
       mode: :immediate
     )
+    |> case do
+      {:error, {:fg_unchanged, b}} ->
+        {:ok, Repo.preload(b, [:fg_set_by, :fg_device], force: true)}
+
+      other ->
+        other
+    end
   end
 
   @doc "The FG's values for an event and the screen (nil fields when not set)."

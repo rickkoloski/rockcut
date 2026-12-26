@@ -227,7 +227,11 @@ defmodule RockcutApi.Fermentation.D69QaFix1Test do
 
       body = %{
         "lines" => [
-          %{"key" => hop.key, "amount" => "4", "lots" => [%{"lot_id" => ctx.h1.id, "amount" => "3"}]}
+          %{
+            "key" => hop.key,
+            "amount" => "4",
+            "lots" => [%{"lot_id" => ctx.h1.id, "amount" => "3"}]
+          }
         ]
       }
 
@@ -294,9 +298,9 @@ defmodule RockcutApi.Fermentation.D69QaFix1Test do
     end
   end
 
-
   describe "GAP 9: one amount to move" do
-    test "the screen's draws and the board's Move… agree, with another batch's overdue line", ctx do
+    test "the screen's draws and the board's Move… agree, with another batch's overdue line",
+         ctx do
       ready!("hops", "On-site", true)
       ready!("hops", "Warehouse", false)
 
@@ -340,4 +344,50 @@ defmodule RockcutApi.Fermentation.D69QaFix1Test do
     end
   end
 
+  describe "GAP 10: a save sent again" do
+    test "the same FG again changes nothing and logs nothing; another FG does", ctx do
+      batch = brewed!(ctx)
+      attrs = %{"gravity" => "2.5", "gravity_unit" => "plato"}
+      assert {:ok, _} = RockcutApi.Fermentation.Fg.set(batch, attrs, ctx.user)
+      assert {:ok, _} = RockcutApi.Fermentation.Fg.set(reload(batch), attrs, ctx.user)
+
+      kinds = fn ->
+        Repo.all(
+          from(e in BatchEvent,
+            where: e.batch_id == ^batch.id and e.kind in ["fg_set", "fg_changed"],
+            select: e.kind
+          )
+        )
+      end
+
+      assert kinds.() == ["fg_set"]
+
+      assert {:ok, _} =
+               RockcutApi.Fermentation.Fg.set(
+                 reload(batch),
+                 %{attrs | "gravity" => "2.6"},
+                 ctx.user
+               )
+
+      assert Enum.sort(kinds.()) == ["fg_changed", "fg_set"]
+    end
+
+    test "a reading sent again with its client_id is stored once", ctx do
+      batch = brewed!(ctx)
+      attrs = %{"gravity" => "6.1", "gravity_unit" => "plato", "client_id" => "r-1"}
+
+      {:ok, %{reading: r, repeat: false}} =
+        RockcutApi.Fermentation.Readings.add(batch, attrs, ctx.user)
+
+      {:ok, %{reading: again, repeat: true}} =
+        RockcutApi.Fermentation.Readings.add(batch, attrs, ctx.user)
+
+      assert again.id == r.id
+
+      assert Repo.aggregate(
+               from(x in RockcutApi.Fermentation.Reading, where: x.batch_id == ^batch.id),
+               :count
+             ) == 1
+    end
+  end
 end

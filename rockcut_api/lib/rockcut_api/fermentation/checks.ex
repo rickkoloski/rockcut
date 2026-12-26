@@ -794,8 +794,7 @@ defmodule RockcutApi.Fermentation.Checks do
       for spec <- lots do
         spec = stringify(spec)
 
-        {RockcutApi.Ids.parse(to_string(spec["lot_id"] || "")),
-         dec(spec["amount"])}
+        {RockcutApi.Ids.parse(to_string(spec["lot_id"] || "")), dec(spec["amount"])}
       end
 
     if Enum.all?(parts, fn {id, a} -> id && a end) do
