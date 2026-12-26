@@ -70,6 +70,35 @@ defmodule RockcutApi.Fermentation.Checks do
   end
 
   @doc """
+  QA fix 3 (GAP 24): a split parent's own lines checked before the split
+  (recipe lines and + Add additions), with their check and `read_only:
+  true`; `[]` for any other batch. They are no part's to-do (`Lines`'
+  `drop_parent_checked`), so without these the parent's batch page and
+  Fermentation screen lost them. The screen shows them without ⋮ (the parts
+  check the batch's additions now); the API still takes a correction or an
+  un-check of them, as before the split.
+  """
+  def parent_checked(%Batch{split_parent_id: nil} = batch) do
+    if Lines.has_parts?(batch) do
+      checks = checks_by_key(batch.id)
+      links = Map.get(Links.by_batch([batch.id]), batch.id, %{})
+
+      for l <- Lines.own_lines(batch), c = Map.get(checks, l.key), c != nil do
+        link = Map.get(links, {l.recipe_day, l.kind})
+
+        l
+        |> Map.put(:check, c)
+        |> Map.put(:step_id, link && link.step_id)
+        |> Map.put(:read_only, true)
+      end
+    else
+      []
+    end
+  end
+
+  def parent_checked(%Batch{}), do: []
+
+  @doc """
   The open lines of `step` (an addition step on a brewed batch), each with
   the draw it would make as planned (`draws: [%{lot_id, lot_number,
   location_id, location, ready, amount}]`, `short`); `[]` for any other

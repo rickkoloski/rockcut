@@ -79,41 +79,44 @@ defmodule RockcutApi.Fermentation.Lines do
 
   @doc "The batch's summed later lines (see the moduledoc), in recipe day, kind, name order."
   def lines(%Batch{} = batch) do
+    if batch.split_parent_id == nil and has_parts?(batch), do: [], else: own_lines(batch)
+  end
+
+  @doc """
+  QA fix 3 (GAP 24): `batch`'s lines as if it had no parts. A split parent
+  has no lines of its own (`lines/1`), but what it checked before the split
+  is its record: `Checks.parent_checked/1` reads those here.
+  """
+  def own_lines(%Batch{} = batch) do
     root = root(batch)
 
-    cond do
-      batch.split_parent_id == nil and has_parts?(batch) ->
-        []
+    share =
+      if batch.split_parent_id,
+        do: BatchRecipe.share(batch.volume_bbl, root.volume_bbl) || Decimal.new(1),
+        else: Decimal.new(1)
 
-      true ->
-        share =
-          if batch.split_parent_id,
-            do: BatchRecipe.share(batch.volume_bbl, root.volume_bbl) || Decimal.new(1),
-            else: Decimal.new(1)
+    per_turn =
+      for n <- counted_turns(batch),
+          read = BatchCopy.lines_for_turn(root, n),
+          autos = BrewDay.auto_amounts(root, n, read.lines),
+          line <- read.lines,
+          not Map.get(line, :skipped, false),
+          kind = kind(line),
+          kind != nil,
+          item = item(line),
+          item != nil,
+          do: {n, kind, item, line, Map.get(autos, line.id)}
 
-        per_turn =
-          for n <- counted_turns(batch),
-              read = BatchCopy.lines_for_turn(root, n),
-              autos = BrewDay.auto_amounts(root, n, read.lines),
-              line <- read.lines,
-              not Map.get(line, :skipped, false),
-              kind = kind(line),
-              kind != nil,
-              item = item(line),
-              item != nil,
-              do: {n, kind, item, line, Map.get(autos, line.id)}
+    products = products(per_turn)
 
-        products = products(per_turn)
-
-        per_turn
-        |> Enum.group_by(fn {_n, kind, item, line, _} -> {recipe_day(line), kind, item} end)
-        |> Enum.map(fn {{day, kind, item}, rows} ->
-          summed(day, kind, item, rows, products, share)
-        end)
-        |> merge_added(added(batch.id))
-        |> drop_parent_checked(batch)
-        |> Enum.sort_by(&{&1.recipe_day, &1.kind, &1.name})
-    end
+    per_turn
+    |> Enum.group_by(fn {_n, kind, item, line, _} -> {recipe_day(line), kind, item} end)
+    |> Enum.map(fn {{day, kind, item}, rows} ->
+      summed(day, kind, item, rows, products, share)
+    end)
+    |> merge_added(added(batch.id))
+    |> drop_parent_checked(batch)
+    |> Enum.sort_by(&{&1.recipe_day, &1.kind, &1.name})
   end
 
   # D69 QA fix 2 (GAP 19): a line checked on the parent before the split
@@ -215,7 +218,8 @@ defmodule RockcutApi.Fermentation.Lines do
   def key(kind, day, {:hop, i, form}), do: "#{kind}:#{day}:hop-#{i}-#{form}"
   def key(kind, day, {:product, p}), do: "#{kind}:#{day}:p-#{p}"
 
-  defp has_parts?(%Batch{id: id}),
+  @doc "Whether `batch` has split parts."
+  def has_parts?(%Batch{id: id}),
     do: Repo.exists?(from(b in Batch, where: b.split_parent_id == ^id))
 
   defp item(%{section: "hop_dry", ingredient_id: i, form: f}) when not is_nil(i), do: {:hop, i, f}

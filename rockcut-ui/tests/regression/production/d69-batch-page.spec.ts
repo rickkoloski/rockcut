@@ -245,6 +245,25 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(sugarRow.getByTestId('batch-page-line-used')).toHaveText('40 lb')
   })
 
+  test('QA fix 3 (GAP 24): a split parent’s Recipe table keeps a + Add addition checked before the split; its Fermentation screen shows it read-only', async ({ page }) => {
+    const b = await fermenting('D69 Page split', true)
+    const api = await apiAs('brewer1')
+    const sugarKey = ((await ok(await api.get(`${P}/batches/${b.id}/fermentation`))).data as { lines: { key: string; kind: string; check: unknown }[] }).lines.find((l) => l.kind === 'other' && l.check)!.key
+    const [t1, t2] = [await made.tank('FV69P'), await made.tank('Q69P')]
+    const split = await api.post(`${P}/batches/${b.id}/split`, { data: { due_on: addDays(today(), 1), parts: [{ tank_id: t1.id, volume_bbl: 7 }, { tank_id: t2.id, volume_bbl: 7 }] } })
+    expect(split.status(), await split.text()).toBe(201)
+
+    await page.goto(`/batches/${b.id}`)
+    const sugarRow = page.getByTestId('batch-page-line').filter({ has: page.getByTestId('batch-page-line-name').getByText(/D69 Page split dextrose/) })
+    await expect(sugarRow.getByTestId('batch-page-line-added')).toBeVisible()
+    await expect(sugarRow.getByTestId('batch-page-line-planned')).toHaveText('40 lb')
+    await expect(sugarRow.getByTestId('batch-page-line-used')).toHaveText('40 lb')
+
+    await page.goto(fermUrl(b.id))
+    await expect(page.getByTestId(`ferm-line-${sugarKey}`)).toBeVisible()
+    await expect(page.getByTestId(`ferm-line-${sugarKey}-menu`)).toHaveCount(0)
+  })
+
   test('6_1 #1: the Batches list and the Dashboard: OG from the ledger, FG and ABV once Set FG, Ferm Start day 0', async ({ page }) => {
     const b = await fermenting('D69 Page list')
     const api = await apiAs('brewer1')

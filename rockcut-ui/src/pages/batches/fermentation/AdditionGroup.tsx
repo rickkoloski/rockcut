@@ -67,7 +67,7 @@ function detailText(line: FermLine): string | null {
 }
 
 function menuFor(line: FermLine, readOnly: boolean, h: GroupHandlers, onChange: (() => void) | null): LineRowMenuItem[] {
-  if (readOnly) return []
+  if (readOnly || line.read_only) return []
   if (line.check)
     return [
       { label: 'Correct amount, lot, or time added…', onClick: () => h.onCorrect(line), testId: `ferm-line-correct-${line.key}` },
@@ -124,7 +124,9 @@ function AddedAtCheck({ label, disabled, busy, onCheck, testId, full, size }: { 
   )
 }
 
-export function AdditionGroup({ group, lots, layout, readOnly, handlers, save, held }: { group: FermGroupBlock; lots: Record<string, ItemLot[]>; layout: Layout; readOnly: boolean; handlers: GroupHandlers; save?: SaveState; held?: string | null }) {
+export function AdditionGroup({ group, lots, layout, readOnly: screenReadOnly, handlers, save, held }: { group: FermGroupBlock; lots: Record<string, ItemLot[]>; layout: Layout; readOnly: boolean; handlers: GroupHandlers; save?: SaveState; held?: string | null }) {
+  // QA fix 3 (GAP 24): a split parent's group of lines checked before the split is read-only.
+  const readOnly = screenReadOnly || group.lines.every((l) => l.read_only)
   const testId = `ferm-group-${group.key.replace(':', '-')}`
   const open = group.lines.filter((l) => !l.check)
   const [unticked, setUnticked] = useState<Set<string>>(new Set())
@@ -265,7 +267,8 @@ export function AdditionGroup({ group, lots, layout, readOnly, handlers, save, h
 }
 
 /** A process aid: one row, its own Added at and Check (decision 5). */
-export function ProcessAidRow({ line, lots, layout, readOnly, handlers, step, save, held }: { line: FermLine; lots: Record<string, ItemLot[]>; layout: Layout; readOnly: boolean; handlers: GroupHandlers; step: FermStep | null; save?: SaveState; held?: string | null }) {
+export function ProcessAidRow({ line, lots, layout, readOnly: screenReadOnly, handlers, step, save, held }: { line: FermLine; lots: Record<string, ItemLot[]>; layout: Layout; readOnly: boolean; handlers: GroupHandlers; step: FermStep | null; save?: SaveState; held?: string | null }) {
+  const readOnly = screenReadOnly || !!line.read_only
   const lineId = `ferm-line-${line.key}`
   const [edit, setEdit] = useState<LineEdit | undefined>(undefined)
   const [changing, setChanging] = useState(false)

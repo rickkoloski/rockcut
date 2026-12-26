@@ -92,6 +92,8 @@ defmodule RockcutApi.Fermentation.Screen do
     phases = Map.new(Repo.all(RockcutApi.Production.Phase), &{&1.id, &1.name})
     lines = Checks.lines(batch)
     lines = if Checks.status(batch) in @fermenting, do: planned(batch, lines), else: lines
+    # QA fix 3 (GAP 24): a split parent shows what it checked before the split, read-only.
+    lines = lines ++ Checks.parent_checked(batch)
     ferm_links = Map.get(Links.by_batch([batch.id]), batch.id, %{})
     stage_steps = Enum.filter(own, &stage_step?(&1, brew_on))
     page = Keyword.get(opts, :page) || BatchPage.build(root)
@@ -618,7 +620,8 @@ defmodule RockcutApi.Fermentation.Screen do
       check: l.check && check_json(l.check),
       # D69 Stop 3 (decision 43): its + Add addition part (the batch's total), and whether it's only that.
       added: Map.get(l, :added) && %{id: l.added.id, amount: fmt(l.added.amount)},
-      recipe: l.refs != []
+      recipe: l.refs != [],
+      read_only: Map.get(l, :read_only, false)
     }
   end
 

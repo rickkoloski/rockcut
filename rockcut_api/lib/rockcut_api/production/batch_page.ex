@@ -235,9 +235,12 @@ defmodule RockcutApi.Production.BatchPage do
         parts -> parts
       end
 
+    # QA fix 3 (GAP 24): a split parent's page also lists what the parent
+    # checked before the split (the parts have none of it).
     by =
       batches
       |> Enum.flat_map(&Checks.lines/1)
+      |> Kernel.++(Checks.parent_checked(batch))
       |> Enum.group_by(&{&1.recipe_day, &1.kind, &1.item})
 
     {rows, left} =

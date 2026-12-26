@@ -106,6 +106,8 @@ export interface FermLine {
   added?: { id: number; amount: string } | null
   /** Whether a recipe line is in it (false: only an added line). */
   recipe?: boolean
+  /** QA fix 3 (GAP 24): a split parent's line checked before the split: shown, no ⋮ (the parts check now). */
+  read_only?: boolean
 }
 
 export interface FermStep {
