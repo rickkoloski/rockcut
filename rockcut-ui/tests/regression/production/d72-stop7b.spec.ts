@@ -24,6 +24,9 @@ const ALE = '[SEED] Standard ale'
 const DEVICE = 'Brewhouse tablet'
 const recipes = new NeedRecipes()
 const batches: number[] = []
+// Stop 8 (the D72 salt leak): each test's published 1.1, the one with the salt. Deleted once its
+// batch is gone, so the salt is on no recipe and `cleanupIngredients` can delete it.
+const published: number[] = []
 
 interface Check {
   id: number
@@ -71,6 +74,10 @@ test.afterEach(async () => {
     const del = await api.delete(`${P}/batches/${id}`)
     expect(del.ok(), await del.text()).toBe(true)
   }
+  for (const vid of published.splice(0)) {
+    const del = await api.delete(`/api/recipe_versions/${vid}/published`)
+    expect(del.ok(), await del.text()).toBe(true)
+  }
   await recipes.cleanup()
   await cleanupIngredients()
 })
@@ -97,6 +104,7 @@ async function setup(label: string, opts: { hopLabel?: string; brand?: string } 
   await ok(await api.put(`/api/recipe_versions/${vid}/salts`, { data: { salts: [{ ingredient_id: salt.id, mash_oz: '4', lauter_oz: '1', kettle_oz: '1' }], lock_version: v0.lock_version } }))
   const v = (await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lock_version: number }
   const pub = (await ok(await api.post(`/api/recipe_versions/${vid}/publish`, { data: { kind: 'minor', lock_version: v.lock_version } }))).data as { id: number }
+  published.push(pub.id)
   const made = await ok(
     await api.post(`${P}/batches`, { data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: today(), volume_bbl: 7, tank_ids: [], recipe_version_id: pub.id, turns: 1 } }),
     201,
