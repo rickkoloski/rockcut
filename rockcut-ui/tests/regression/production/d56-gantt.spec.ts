@@ -115,9 +115,19 @@ test('S20 (4950): Pencil in from the batch dialog, then Ctrl/Cmd+Z with the dial
   await expect(page.getByTestId('batch-dialog-sub')).not.toContainText('pencilled')
 })
 
-test('DEV gap 1: with the Undo snackbar up, the batch dialog’s Add step → Step menu ends above it; its last option is clickable', async ({ page }) => {
-  // QA's screen.
-  await page.setViewportSize({ width: 1366, height: 768 })
+// D69 DEV fix 1: with DEV's 19 step types at 1366 × 768 the menu was already
+// moved up above the snackbar (16–688, the snackbar at 696) and scrolled; the
+// last option sat below the fold inside it (708), and this measured it there.
+// Now the menu's own bottom is measured, and the option once scrolled to. The
+// short screen makes the seed's list scroll, as DEV's did.
+for (const [width, height, scrolls] of [
+  [1366, 768, false], // QA's screen (DEV's list scrolled here; the seed's fits)
+  [1366, 480, true], // shorter than the list: DEV's case, with our seed
+  [800, 1154, false], // the brewhouse tablet, portrait
+  [1154, 800, false], // and landscape
+] as const) {
+test(`DEV gap 1: with the Undo snackbar up, the batch dialog’s Add step → Step menu ends above it; its last option is clickable (${width} × ${height})`, async ({ page }) => {
+  await page.setViewportSize({ width, height })
   const tank = await made.tank('FV')
   const b = await batchOf((await made.plan({ brand_id: (await made.brand('Gap 1')).id, template: ALE, brew_on: addDays(today(), 10), tank_ids: [tank.id] })).id)
   await openGantt(page)
@@ -134,8 +144,14 @@ test('DEV gap 1: with the Undo snackbar up, the batch dialog’s Add step → St
   const last = page.getByTestId('add-step-type-custom')
   await expect(last).toBeVisible()
   // Measured once the menu has finished growing open.
-  await expect(page.locator('.MuiPopover-paper')).toHaveCSS('transform', 'none')
+  const menu = page.locator('.MuiPopover-paper')
+  await expect(menu).toHaveCSS('transform', 'none')
   const bar = (await page.getByTestId('gantt-snack').boundingBox())!
+  // The menu ends above the snackbar; a list too long for that room scrolls inside it.
+  const paper = (await menu.boundingBox())!
+  expect(paper.y + paper.height).toBeLessThanOrEqual(bar.y)
+  expect(await menu.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(scrolls)
+  await last.scrollIntoViewIfNeeded()
   const opt = (await last.boundingBox())!
   expect(opt.y + opt.height).toBeLessThanOrEqual(bar.y)
   // What's under the option's centre is the option, not the snackbar.
@@ -146,3 +162,4 @@ test('DEV gap 1: with the Undo snackbar up, the batch dialog’s Add step → St
   // The Undo is still there to use.
   await expect(page.getByTestId('gantt-undo')).toBeVisible()
 })
+}
