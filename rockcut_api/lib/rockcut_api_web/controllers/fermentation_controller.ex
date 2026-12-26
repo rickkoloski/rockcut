@@ -38,7 +38,7 @@ defmodule RockcutApiWeb.FermentationController do
   alias RockcutApi.Fermentation.{Added, Check, Checks, Fg, Links, Og, Readings, Screen, Yeast}
   alias RockcutApi.Production.{Draw, Undo}
   alias RockcutApi.Scheduling.Recurrence
-  alias RockcutApiWeb.{ProductionErrors, StaffCodeActing}
+  alias RockcutApiWeb.{FermNumbers, ProductionErrors, StaffCodeActing}
 
   action_fallback RockcutApiWeb.FallbackController
 
@@ -75,6 +75,7 @@ defmodule RockcutApiWeb.FermentationController do
   def remove_line(conn, %{"id" => id, "key" => key}) do
     with :ok <- allow(conn, :remove),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :remove),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, batch} <- fetch(id),
          {:ok, result} <- Checks.remove(batch, key, actor) do
       reply(conn, actor, %{
@@ -98,6 +99,7 @@ defmodule RockcutApiWeb.FermentationController do
   def check(conn, %{"id" => id} = params) do
     with :ok <- allow(conn, :check),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :check),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, batch} <- fetch(id),
          {:ok, result} <- Checks.check(batch, params, actor) do
       reply(conn, actor, %{
@@ -116,6 +118,7 @@ defmodule RockcutApiWeb.FermentationController do
   def correct(conn, %{"id" => check_id} = params) do
     with :ok <- allow(conn, :correct),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :correct),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, result} <- Checks.correct(check_id, params, actor) do
       reply(conn, actor, %{
         data: lines_json(Repo.get!(Batch, result.check.batch_id)),
@@ -130,6 +133,7 @@ defmodule RockcutApiWeb.FermentationController do
   def uncheck(conn, %{"id" => check_id} = params) do
     with :ok <- allow(conn, :uncheck),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :uncheck),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, result} <- Checks.uncheck(check_id, params, actor) do
       reply(conn, actor, %{
         data: lines_json(Repo.get!(Batch, result.batch_id)),
@@ -154,6 +158,7 @@ defmodule RockcutApiWeb.FermentationController do
   def add_reading(conn, %{"id" => id} = params) do
     with :ok <- allow(conn, :reading),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :reading),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, batch} <- fetch(id),
          {:ok, result} <- Readings.add(batch, params, actor) do
       reply(conn, actor, %{
@@ -168,6 +173,7 @@ defmodule RockcutApiWeb.FermentationController do
   def change_reading(conn, %{"id" => reading_id} = params) do
     with :ok <- allow(conn, :reading),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :reading),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, reading} <- Readings.change(reading_id, Map.delete(params, "id"), actor) do
       reply(conn, actor, %{data: readings_payload(Repo.get!(Batch, reading.batch_id))})
     end
@@ -177,6 +183,7 @@ defmodule RockcutApiWeb.FermentationController do
   def remove_reading(conn, %{"id" => reading_id} = params) do
     with :ok <- allow(conn, :reading),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :reading),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, reading} <- Readings.remove(reading_id, params, actor) do
       reply(conn, actor, %{data: readings_payload(Repo.get!(Batch, reading.batch_id))})
     end
@@ -186,6 +193,7 @@ defmodule RockcutApiWeb.FermentationController do
   def set_fg(conn, %{"id" => id} = params) do
     with :ok <- allow(conn, :set_fg),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :set_fg),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, batch} <- fetch(id),
          {:ok, batch} <- Fg.set(batch, params, actor) do
       reply(conn, actor, %{data: readings_payload(batch)})
@@ -196,6 +204,7 @@ defmodule RockcutApiWeb.FermentationController do
   def add_line(conn, %{"id" => id} = params) do
     with :ok <- allow(conn, :add_line),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :add_line),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, batch} <- fetch(id),
          {:ok, result} <- Added.add(batch, params, actor) do
       reply(conn, actor, %{data: lines_json(batch), key: result.key, repeat: result.repeat})
@@ -227,6 +236,7 @@ defmodule RockcutApiWeb.FermentationController do
   def add_pitch(conn, %{"id" => id} = params) do
     with :ok <- allow(conn, :pitch),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :pitch),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, batch} <- fetch(id),
          {:ok, result} <- Yeast.add_pitch(batch, Map.delete(params, "id"), actor) do
       reply(conn, actor, %{data: %{pitch: Yeast.pitch_json(result.pitch)}, repeat: result.repeat})
@@ -237,6 +247,7 @@ defmodule RockcutApiWeb.FermentationController do
   def correct_pitch(conn, %{"id" => pitch_id} = params) do
     with :ok <- allow(conn, :pitch),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :pitch),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, result} <- Yeast.correct_pitch(pitch_id, Map.delete(params, "id"), actor) do
       reply(conn, actor, %{data: %{pitch: Yeast.pitch_json(result.pitch)}})
     end
@@ -246,6 +257,7 @@ defmodule RockcutApiWeb.FermentationController do
   def remove_pitch(conn, %{"id" => pitch_id} = params) do
     with :ok <- allow(conn, :pitch),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :pitch),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, _batch} <- Yeast.remove_pitch(pitch_id, Map.delete(params, "id"), actor) do
       reply(conn, actor, %{data: %{removed: pitch_id}})
     end
@@ -255,6 +267,7 @@ defmodule RockcutApiWeb.FermentationController do
   def link_pitch(conn, %{"id" => pitch_id} = params) do
     with :ok <- allow(conn, :pitch),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :pitch),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, result} <- Yeast.link_pitch(pitch_id, Map.delete(params, "id"), actor) do
       reply(conn, actor, %{data: %{pitch: Yeast.pitch_json(result.pitch)}})
     end
@@ -269,6 +282,7 @@ defmodule RockcutApiWeb.FermentationController do
   def add_plug_dump(conn, %{"id" => id}) do
     with :ok <- allow(conn, :yeast_step),
          {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :yeast_step),
+         :ok <- FermNumbers.check(conn.params),
          {:ok, batch} <- fetch(id),
          {:ok, {result, token}} <-
            Undo.track(actor, %{batches: [batch.id]}, fn -> Yeast.add_plug_dump(batch, actor) end) do

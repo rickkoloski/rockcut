@@ -568,6 +568,7 @@ defmodule RockcutApi.Fermentation.Checks do
     Repo.transaction(
       fn ->
         {check, batch} = writable_check!(check_id)
+        numbers!(attrs)
 
         case lock_or_replay(check, batch, attrs) do
           :replay -> %{check: check, switched: [], repeat: true}
@@ -603,7 +604,8 @@ defmodule RockcutApi.Fermentation.Checks do
   defp holds?(check, batch, attrs) do
     amount = dec(attrs["amount"])
 
-    amount_same = is_nil(blank(attrs["amount"])) or (amount && Decimal.eq?(amount, check.amount))
+    amount_same =
+      is_nil(blank(attrs["amount"])) or (amount != nil and Decimal.eq?(amount, check.amount))
 
     lots_same =
       case lots_param(attrs["lots"]) do
@@ -821,6 +823,8 @@ defmodule RockcutApi.Fermentation.Checks do
   defp lock!(_check, blank) when blank in [nil, ""], do: :ok
 
   defp lock!(%Check{lock_version: v} = check, given) do
+    lock_version!(given)
+
     if to_string(v) == to_string(given), do: :ok, else: Repo.rollback({:stale_ferm_check, check})
   end
 
@@ -898,6 +902,33 @@ defmodule RockcutApi.Fermentation.Checks do
       true -> Decimal.round(raw, 4)
     end
   end
+
+  # QA fix 3 (GAP 23): a correction's numbers (amount, each lot's amount,
+  # lock_version) are refused with a sentence before anything reads them, the
+  # replay test for a save one version behind included (it read `nil and …`
+  # for "lots" and answered a 500).
+  defp numbers!(attrs) do
+    if blank(attrs["amount"]), do: Draw.number!(attrs["amount"], "amount")
+
+    for l <- lots_param(attrs["lots"]) || [] do
+      l = stringify(l)
+      if blank(l["amount"]), do: Draw.number!(l["amount"], "amount")
+    end
+
+    lock_version!(attrs["lock_version"])
+  end
+
+  # A `lock_version` is blank or a whole number; anything else is a sentence.
+  defp lock_version!(v) when v in [nil, ""] or is_integer(v), do: :ok
+
+  defp lock_version!(v) when is_binary(v) do
+    if match?({_, ""}, Integer.parse(v)), do: :ok, else: lock_version!(nil, :bad)
+  end
+
+  defp lock_version!(_v), do: lock_version!(nil, :bad)
+
+  defp lock_version!(_, :bad),
+    do: invalid!("Reload and try again: this line's version isn't a number.")
 
   # QA fix 1 (GAP 16): lots given must add up to the amount, so the stored
   # amount is the stock drawn: "4 lb doesn't match the lots: 3 lb from
