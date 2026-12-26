@@ -144,6 +144,13 @@ non-deterministic test.
 | 2026-12-25 19:57 | local | `6eb37d6d` | 4 | `pnpm e2e` (Stop 9 lead gate, after a reseed) | 1,391 | 0 | 0 | 0 (3 skipped) | 58.1 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-195750/`. **Local gate PASS.** Left on the dev DB: water salts 0 → 0. (The first try at 19:55 stopped at the self-check on a stale `KNOWN_FLAKES` line; fixed in `6eb37d6d`.) |
 | 2026-12-25 18:50 | local | `b10d5f76` + the COMPLETE doc, reseeded | layout c, 4 workers | `pnpm e2e --changed` (full suite, 22 reasons) | 1,387 | 4 | 0 | 3 | 58.6 | 0 | — | Stop 8's full check. 3 from the reseed's FG check in the [SEED] ale template: P25 and minor 9 count 9 following steps (were 8), M1 clicked a field the extra row had moved (measured again); fixed in `0ddbfb95`. `d63-fix-1` "Back after deleting (brand)" passed twice on its own (a flake; not D69's). Leftovers 0 → 229 products, 187 ingredients, 1 water salt, 235 recipes: the salt was `d65-stop2`'s, whose UI-made products weren't tracked (fixed: `adoptProduct`). |
 | 2026-12-25 19:50 | local | `0ddbfb95` (as committed) | default | `d47-qa-fixes`, `steps`, `d63-fix-1`, `d65-stop2`, twice | 18 + 24, 18 + 24 | 0 | 0 | 0 | ~4 | 0 | — | The four and the salt fix, twice green (M1 alone twice after its fix). No new water salt. |
+| 2026-12-25 23:2x | ExUnit | QA fix 1 work (before `cddca71e`…`22817e35`) | — | `fermentation/`, `planning/`, `production/`, `ingredients/`, web controllers | 780; 2,165; 1,964 | 0 | 0 | 0 | ~1.8 each | 0 | — | QA fix 1 gaps 1, 8, 16, 9 and 7 against their neighbours; each new test failed before its fix (gaps 1 and 8 checked by reversing the patch: 0 / 3). |
+| 2026-12-25 23:2x | local | `cbdecf44` + gap 2 (work tree) | default | `production` (`--no-deps`): `d69-ferm-screen` | 11 | 0 | 0 | 0 | 0.7 | 0 | — | QA fix 1 run 1: the 2 new group Check tests (desktop, the device with a staff code and the 48 px checks). |
+| 2026-12-25 23:3x | local | `9eae8161` + the work tree | default | `production` (`--no-deps`): `d69-og`, `d69-batch-page` | 9 | 0 | 0 | 0 | 0.5 | 0 | — | The new GAP 6 test (a typed FG) with its neighbours. |
+| 2026-12-25 23:2x–23:3x | local | `9eae8161` | 4 | `production` + `brewery-board` (`--no-deps`): every `d69-*`, `d72-*`, `d66-brew-turn`, `d66-readings`, `d66-batch-page`, `task-board-d69-warnings` | 130 | 0 | 0 | 0 | 7.4 | 0 | — | QA fix 1 before the migration (touch theme, the After brew day stage, Not saved · Retry, the warning card). |
+| 2026-12-25 23:33 | local | `d56ca829` (after the lead migrated `20261225230001`) | 4 | the same 130 | 130 | 0 | 0 | 0 | 7.9 | 0 | — | Final run 1 (L12 amended). vitest 948 / 948 (99 files; 943 + 5); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged). |
+| 2026-12-25 23:4x | ExUnit | `d56ca829` | — | `mix test` (all) | 4,048 | 1 | 0 | 0 (1 excluded) | 5.5 | 0 | — | 4,049 (the doctest included) = 4,036 + 13 (12 `d69_qa_fix_1_test`, 1 `d69_og_test`). The 1: `migrations/d69_batch_pitches_test` rolled back one step after migrating to the newest, so it reverted the new `d69_batch_note_client_id`; it rolls back to its own version now (`8e8f1190`): `migrations/` 87 / 87, so the full count 4,049 / 4,049. `mix compile --warnings-as-errors` clean. |
+| 2026-12-25 23:49 | local | `8e8f1190` | 4 | the same 130 | 130 | 0 | 0 | 0 | 8.2 | 0 | — | Final run 2: twice green on the final code. `pnpm e2e --changed --dry-run` self-check clean (the full suite: shared files changed). |
 
 ---
 
@@ -646,6 +653,44 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
 - Vitest `fermStages.test` (the Log's newest entry in SG).
 - Playwright `d69-readings` (3 new tests), `d72-brew-log`, `d72-stop7b`, `recipes/stop7` gap 14, `d69-ferm-screen`.
 
+## QA fix 1 (local QA pass 1)
+
+Brief: `prompts/d69_builder_brief_qa_fix_1.md`; the report: `stepwise_results/d69_local_qa_report.md` (16 gaps).
+ExUnit for the API gaps: `fermentation/d69_qa_fix_1_test.exs` (one `describe` per gap) and `d69_og_test.exs`.
+
+| Gap | Result | Commit | Test |
+|---|---|---|---|
+| 1 (must) group Check of 2+ lines → 500 | **Fixed.** The group's `client_id` is its `group_key`; only its first line stores the `client_id` (the unique index), and a repeat finds every line of the group by its key, so a retried group writes nothing new (also after one of its lines was un-checked). A unique-constraint error on the check route answers 409 `stale_ferm_check` with a sentence, never a 500. | `cddca71e`, `9f71ef97` | ExUnit GAP 1 (2- and 3-line groups, a retry, a retry after an un-check), failing before the fix; Playwright `d69-ferm-screen` "QA fix 1: a group Check of 2…" (desktop) and the device's group Check with a staff code |
+| 16 (must) correction amount ≠ its lots | **Fixed: refuse (422).** A check or correction whose lots don't add up to its amount: "4 lb doesn't match the lots: 3 lb from QHB-1." D66's turn correction does **not** refuse: there the rest becomes Source needed (`Draw.draw!` with lots under the amount); left as it is (the turn screen's dialog always sends the lots summing to the amount). The same one lot in another share now logs the amount drawn ("Changed Hop B T90 Pellet: 3 → 4 lb (QHB-1)"), in `TurnSentences` (turn corrections too). | `cddca71e` | ExUnit GAP 16 (check POST, correct PATCH with and without an amount, the sentence) |
+| 8 (must) `draws[].ready` false for an On-site process aid | **Fixed: the API was wrong.** `Draw.type_key` (the check's draws, `ready`) and `Inventory` read the raw category key, "consumables" for Process Aids and Water Salts, which has no Ready to use row; the need (the board's and the Gantt's flags) maps those children by name (D67 §8.3). One function now: `Catalog.type_key/1` (`product_type_key/1`, `ingredient_type_key/1`), used by `NeedInput.type_key/1`, `Draw` and `Inventory`. | `cddca71e` | ExUnit GAP 8 (On-site ready → true; moved to the Warehouse → false; the screen's read says the same), failing before |
+| 9 (should) screen 2 lb vs board 3 lb to move | **Fixed: one function.** The board's Move… comes from the planned need's draws (stock in brew-day order); the screen's from the stock as it is. **Yes, the 1 lb was B's overdue FDH:** its undone line still counts (L17) and draws the On-site stock first in the need's order, so E needs 1 lb more from the Warehouse. The screen and the Gantt's check-off preview now read an open line's draws from the planned need (`Checks.with_planned_draws/2`), so all three say the board's number; a line the need has no entry for falls back to the stock as it is. | `760a8eab` | ExUnit GAP 9 (B overdue, E on the same hop: 1 vs 2 before, 2 and 2 after) |
+| 10 (should) a lost reading save stored twice | **Fixed.** The API already answered a repeat `client_id` (readings, + Add addition, Add to pitch: 200 with the stored row); the dialogs sent a new one on each Save. The screen keeps one `client_id` per open dialog and per group Check until it saves or the dialog closes (`src/lib/clientIds.ts`); the batch page's Add note keeps one too. Set FG with the values it already has changes nothing and logs nothing. + Add note had no `client_id`: migration `20261225230001_d69_batch_note_client_id` adds one (lead ran it on dev) (a repeat answers the first). | `cbdecf44`, `8bf0cd8c` | vitest `clientIds.test`; ExUnit GAP 10 (a reading repeated, Set FG repeated, a note repeated) |
+| 7 (should) batch page Used "—" | **Fixed.** A dry hop or fermenter line's Used is its Fermentation check's amount (corrections included; a parent's page sums its parts); a checked + Add addition of an item the recipe lacks is a row of its own, marked Added. | `22817e35`, `9eae8161` | ExUnit GAP 7; Playwright `d69-batch-page` "QA fix 1 (GAP 7)…" (a dry hop's Used 4 lb, the dextrose's 40 lb) |
+| 2 (should) device targets under 48 px | **Fixed.** The staff-code dialog (shown on shared devices only) takes the tablet touch theme on every device screen; in the touch theme a small field's own input is 48 px (was 40). Phone and desktop unchanged. | `9f71ef97` | Playwright `d69-ferm-screen` tablet test: boundingBox ≥ 48 for the code field, Cancel, Continue, and the reading dialog's fields and Save at 800 × 1154 |
+| 6 (should) ABV stale after a sugar | **Fixed, with L12 amended (lead, 2026-12-25).** A typed FG already showed "ABV now … · Change… to update" after a sugar; an FG **set from a reading** kept that reading's eOG (L12), so a sugar checked after the reading changed nothing, and Change… from the same reading stored the same ABV (QA used Set FG from a reading). Now Set FG stores the ABV on the eOG in force now, from a reading or typed, and "ABV now" compares against it; the Set FG dialog's preview and the Summary's attenuation follow. The batch Summary's FG says "ABV now …" too. | `1dbce7af`, `d56ca829` | ExUnit `d69_og_test` "QA fix 1: Set FG, then a sugar…" (typed, and from a reading taken before the sugar) and its L12 case updated; Playwright `d69-og` "QA fix 1: Set FG, then check a dextrose…" |
+| 3 (minor) "Base …" and ".." | **Fixed.** A `base` refusal shows alone, as written (the sentence started with a `[TEST-TEMP]` name, so `recipeError` took it for a field's words). | `ca207256` | vitest `cellRules.test` |
+| 4 (minor) one FG three ways | **Fixed.** One half-up rounding (`fixedHalfUp`: SG 3, °P 1, on the float cleaned to 12 digits) for every gravity shown; the FG box shows what was typed. The preview's 1.011 was `toFixed` on 1.01149…. | `ca207256` | vitest `fermReadings.test` |
+| 5 (minor) impossible reading saved silently | **Fixed.** "Above the eOG (14.5 °P). Save anyway?" and the same gravity pressed again saves; no ABV or attenuation above the eOG, API and UI ("—"). | `ca207256` | vitest `fermReadings.test`; ExUnit GAP 5 |
+| 11 (minor) "Network Error" | **Fixed.** A save with no answer says "Not saved · Retry" (`apiError`, the turn screen's words; its own line says "Not saved" + Retry). | `ca207256` | vitest `turnText.test` |
+| 14 (minor) "Later (D69)" | **Fixed: renamed "After brew day"** (the dry hop and fermenter lines, checked on the Fermentation screen; its empty summary already said "Nothing after brew day"). | `ca207256` | vitest `stages.test` |
+| Observation: "Due: Gravity check today: 4 additions…" | **Fixed.** A step names only its own lines; others are listed apart: "Gravity check today · 4 additions · 4 lb due". | `ca207256` | vitest `batchFerm.test` |
+| 12 device cards with no buttons | **Not a gap (as the lead said); added** one muted line "Fix it on a computer" on a device card with no fix button (a grain Short card keeps Substitute…). | `9eae8161` | Playwright `task-board-d69-warnings` device test |
+| 13, 15, a note after packaging | **Not gaps.** No change. | — | — |
+
+**Miss (GAP 1):** `d69-ferm-screen`'s additions test unticks B before the first Check and checks the rest later,
+so each UI Check sent one line; its Gantt test uses Check all as planned (`step_lines!`, which sends no
+`client_id`); `d69_checks_test`'s "a group…" test checks one line with a `client_id`. Nothing checked two lines
+in one request with a `client_id`.
+
+### Tests and records (QA fix 1)
+
+- ExUnit `fermentation/d69_qa_fix_1_test.exs` (new, 12), `d69_og_test.exs` (1 new, 1 changed).
+- Vitest `clientIds.test` (new), `cellRules.test`, `fermReadings.test`, `turnText.test`, `stages.test`, `batchFerm.test`.
+- Playwright `d69-ferm-screen` (2 new), `d69-og` (1 new), `d69-batch-page` (1 new), `task-board-d69-warnings` (1 new, 1 changed).
+- Migration `20261225230001_d69_batch_note_client_id` (`batch_log_entries.client_id`, unique per batch).
+
+---
+
 ## Deviations from Spec
 
 - Gap 13's wording: "Draft 1 made · Open", not decision 25's "Draft v1.3 made · Open" (see Carry-ins). For the lead.
@@ -681,6 +726,13 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
   so no page clock.
 - Stop 8: the reseed's D69 batches are in three new tanks (FV10–FV12), not among FV1–FV9, so no other seeded batch
   or flag changes; their numbers are the next free ones (#44–#46), not the mock's #57 / #61. For the lead.
+- QA fix 1: L12 amended (lead, 2026-12-25): Set FG's ABV is on the eOG in force now, from a reading or typed
+  (was: a reading's eOG then).
+- QA fix 1 (GAP 9): an open line's draws on the Fermentation screen and the Gantt's check-off preview are the
+  planned need's (brew-day order, another batch's overdue line first), not the stock as it is, so they match the
+  board's Move…. Checking the line still draws from the stock as it is then.
+- QA fix 1 (GAP 16): D66's turn correction keeps its rule (lots under the amount: the rest is Source needed); only
+  D69's checks and corrections refuse lots that don't add up. For the lead.
 - Stop 8: the leftover check fails a run only on a new `[TEST-TEMP]` water salt; products, ingredients and recipes
   are counted, not checked (the specs retire their recipes by design, and many specs' products stay until the
   next setup). For the lead.
