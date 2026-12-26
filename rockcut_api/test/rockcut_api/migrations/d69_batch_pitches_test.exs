@@ -13,6 +13,8 @@ defmodule RockcutApi.Migrations.D69BatchPitchesTest do
   alias RockcutApi.Repo
 
   @before 20_261_225_100_006
+  # This migration's own version: `down` to it (QA fix 1 added a later one).
+  @this 20_261_225_100_007
   @now "2026-12-25T12:00:00Z"
 
   setup do
@@ -159,7 +161,7 @@ defmodule RockcutApi.Migrations.D69BatchPitchesTest do
       })
     end
 
-    migrate(:down, step: 1)
+    migrate(:down, to: @this)
     assert rows("SELECT id FROM brew_turn_pitches WHERE id = ?", [added]) == []
     assert rows("SELECT id FROM brew_turn_pitches ORDER BY id") == [[pa1], [pa2], [pb1]]
 
