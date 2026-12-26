@@ -1,6 +1,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test'
 import { authFile, type PersonaKey } from '../../config/test-env'
 import {
+  adoptProduct,
   apiAs,
   categoryId,
   cleanupIngredients,
@@ -314,6 +315,8 @@ test.describe('§10 gaps closed in Stop 3', () => {
     let created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/ingredient_products'))
     await d.getByRole('button', { name: 'Save' }).click()
     expect((await created).status()).toBe(201)
+    // D69 Stop 8: the clean-up takes the products made here too, so the salt goes with them.
+    adoptProduct(((await (await created).json()).data as { id: number }).id)
     await expect(page.getByTestId('product-item')).toContainText('Flake · lb · Water Salts')
 
     // A liquid fining in fl oz; its offer starts as a jug.
@@ -327,6 +330,7 @@ test.describe('§10 gaps closed in Stop 3', () => {
     created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/ingredient_products'))
     await d.getByRole('button', { name: 'Save' }).click()
     const liquid = (await (await created).json()).data as { id: number }
+    adoptProduct(liquid.id)
     const o = await openDialog(page, page.getByTestId('product-add-offer'), 'offer-dialog')
     await pick(page, o, 'Supplier', re(supplier.name))
     await expect(o.getByRole('combobox', { name: /Pack/ })).toHaveText('jug')

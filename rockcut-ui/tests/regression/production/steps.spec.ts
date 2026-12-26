@@ -39,11 +39,12 @@ test('P25: drag FDH 2 days later: "Move all following steps" by default, listing
   await expect(prompt).toContainText('FDH moved 2 days later')
   await expect(page.getByTestId('move-default-move_all')).toBeVisible()
   await expect(page.getByTestId('move-all')).toBeChecked()
-  const following = ['Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°', 'Conditioning', 'Carb', 'Package', 'CIP & Sanitize']
+  // D69 Stop 8: the [SEED] ale template has an FG check the day before Crash.
+  const following = ['FG check', 'Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°', 'Conditioning', 'Carb', 'Package', 'CIP & Sanitize']
   for (const name of following) await expect(page.getByTestId('move-following')).toContainText(name)
   await page.getByTestId('move-apply').click()
   await expect(prompt).toBeHidden()
-  await expect(snack(page)).toContainText('FDH moved 2 days later, with 8 following steps.')
+  await expect(snack(page)).toContainText('FDH moved 2 days later, with 9 following steps.')
   const after = await batchOf(b.id)
   for (const name of ['FDH', ...following]) expect(stepOf(after, name).due_on, name).toBe(addDays(stepOf(b, name).due_on, 2))
   expect(stepOf(after, 'PDH').due_on).toBe(stepOf(b, 'PDH').due_on)
