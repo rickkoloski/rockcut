@@ -354,6 +354,127 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
   })
 })
 
+// D69 Stop 8 (lead decisions 3_2 #5): the three Stop 3 browser GAPs.
+test.describe('desktop (1440 × 900, brewer1): Set FG and the FG check (Stop 8)', () => {
+  test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 900 } })
+
+  test('Set FG… with the last two readings 2.6 and 2.4 notes they differ; 2.5 with a note in the box and the batch Summary; Change… to 2.4 keeps both in History and the Log', async ({ page }) => {
+    const s = await brewed('D69 FG differ')
+    const api = await apiAs('brewer1')
+    for (const g of ['2.6', '2.4']) {
+      await ok(await api.post(`${P}/batches/${s.batch.id}/fermentation/readings`, { data: { gravity: g, gravity_unit: 'plato', client_id: `d69-differ-${g}-${Date.now()}` } }))
+    }
+    await page.goto(url(s.batch.id))
+    await page.getByTestId('ferm-set-fg').click()
+    const f = page.getByTestId('ferm-set-fg-dialog')
+    await expect(f.getByTestId('ferm-set-fg-differ')).toHaveText('The last two readings differ by 0.2 °P. Use the latest, or type your own.')
+    await expect(f.getByTestId('ferm-set-fg-value')).toHaveValue('2.4')
+    await f.getByTestId('ferm-set-fg-value').fill('2.5')
+    await f.getByTestId('ferm-set-fg-note').fill('[TEST-TEMP] between the two')
+    await f.getByTestId('ferm-set-fg-save').click()
+    await expect(f).toBeHidden()
+    const box = page.getByTestId('ferm-fg-text')
+    await expect(box).toHaveText(/^FG 2\.5 °P · \d+\.\d % ABV · .+ \d+\/\d+$/)
+    const abv = (await box.textContent())!.match(/(\d+\.\d) % ABV/)![1]
+
+    // The batch page's Summary says the same.
+    await page.goto(`/batches/${s.batch.id}`)
+    await expect(page.getByTestId('batch-summary-fg')).toContainText('2.5 °P')
+    await expect(page.getByTestId('batch-summary-abv')).toContainText(`${abv} %`)
+
+    // Change… to 2.4 (the latest reading's row): History and the Log keep both.
+    await page.goto(url(s.batch.id))
+    await page.getByTestId('ferm-set-fg').click()
+    await f.getByTestId('ferm-set-fg-value').fill('2.4')
+    await f.getByTestId('ferm-set-fg-save').click()
+    await expect(f).toBeHidden()
+    await expect(box).toHaveText(/^FG 2\.4 °P · /)
+    await page.getByTestId('ferm-fg-history-toggle').click()
+    const history = page.getByTestId('ferm-fg-box').getByTestId('ferm-log')
+    await expect(history).toContainText('2.4 °P')
+    await expect(history).toContainText('2.5 °P')
+    await openStage(page, 'log')
+    await expect(stage(page, 'log').getByTestId('ferm-log')).toContainText('Set FG 2.5 °P')
+    await expect(stage(page, 'log').getByTestId('ferm-log')).toContainText(/FG.*2\.5 °P.*2\.4 °P|FG.*2\.4 °P/)
+  })
+
+  test('FG check Fail with Retest after 2 days adds a retest FG check 2 days on; an FG check Pass with a reading offers Set FG… with it filled in', async ({ page }) => {
+    const s = await brewed('D69 FG retest')
+    const first = await addStep(s.batch.id, 'fg_check')
+    await page.goto(url(s.batch.id))
+    await openStage(page, 'day-0')
+
+    // Fail, Retest after 2 days: a retest FG check on day 2.
+    await page.getByTestId(`ferm-step-${first}-check-off`).click()
+    const d = page.getByTestId('ferm-reading-dialog')
+    await expect(d).toHaveAttribute('data-mode', 'fg_check')
+    await d.getByTestId('ferm-reading-gravity').fill('3.4')
+    await d.getByTestId('ferm-reading-fail').check()
+    await d.getByTestId('ferm-reading-retest').check()
+    await d.getByTestId('ferm-reading-retest-days').fill('2')
+    await d.getByTestId('ferm-reading-save').click()
+    await expect(d).toBeHidden()
+    await expect(page.getByTestId(`ferm-step-${first}`)).toHaveAttribute('data-state', 'done')
+    const after = await screenOf(s.batch.id)
+    const retest = after.steps.find((x) => (x as { behavior?: string }).behavior === 'fg_check' && x.id !== first && x.day === 2)
+    expect(retest, JSON.stringify(after.steps)).toBeTruthy()
+    expect([retest!.name, retest!.state]).toEqual(['FG check - retest', 'later'])
+    await openStage(page, 'day-2')
+    await expect(page.getByTestId(`ferm-step-${retest!.id}`)).toBeVisible()
+    expect(after.fg).toBeNull()
+
+    // Pass with a reading: Set FG… opens with that reading filled in.
+    const second = await addStep(s.batch.id, 'fg_check')
+    await page.reload()
+    await openStage(page, 'day-0')
+    await page.getByTestId(`ferm-step-${second}-check-off`).click()
+    await d.getByTestId('ferm-reading-gravity').fill('2.7')
+    await d.getByTestId('ferm-reading-pass').check()
+    await d.getByTestId('ferm-reading-save').click()
+    const offer = page.getByTestId('ferm-fg-offer')
+    await expect(offer).toBeVisible()
+    await offer.getByRole('button', { name: 'Set FG…' }).click()
+    const f = page.getByTestId('ferm-set-fg-dialog')
+    await expect(f.getByTestId('ferm-set-fg-value')).toHaveValue('2.7')
+    await expect(f.getByTestId('ferm-set-fg-from')).toContainText('From the reading of')
+    await f.getByTestId('ferm-set-fg-save').click()
+    await expect(f).toBeHidden()
+    await expect(page.getByTestId('ferm-fg-text')).toHaveText(/^FG 2\.7 °P · /)
+    const passed = (await screenOf(s.batch.id)).readings.find((r) => r.step?.id === second)!
+    await expect(page.getByTestId(`ferm-reading-${passed.id}`)).toContainText('FG check · Pass')
+  })
+})
+
+test.describe('desktop (1440 × 900, brewer2 in SG): Stop 8', () => {
+  test.use({ storageState: authFile('brewer2'), viewport: { width: 1440, height: 900 } })
+
+  test('a person whose unit is SG sees every gravity in SG only: the table, the summary, the FG box and the Log', async ({ page }) => {
+    const s = await brewed('D69 SG viewer')
+    const api = await apiAs('brewer1')
+    await ok(await api.post(`${P}/batches/${s.batch.id}/fermentation/readings`, { data: { gravity: '3.0', gravity_unit: 'plato', temp_f: '70', client_id: `d69-sg-${Date.now()}` } }))
+    const r = (await screenOf(s.batch.id)).readings[0]
+    await ok(await api.post(`${P}/batches/${s.batch.id}/fermentation/fg`, { data: { reading_id: r.id } }))
+
+    // brewer2's (this worker's copy's) gravity unit to SG, back as it was after.
+    const me = await apiAs('brewer2')
+    const before = (((await (await me.get('/api/me')).json()) as { board_settings?: Record<string, Record<string, unknown>> }).board_settings ?? {}).ingredients ?? {}
+    expect((await me.put('/api/me/board_settings/ingredients', { data: { ...before, gravity_unit: 'sg' } })).ok()).toBe(true)
+    try {
+      await page.goto(url(s.batch.id))
+      await expect(page.getByTestId(`ferm-reading-${r.id}-gravity`)).toHaveText(/^1\.01\d SG$/)
+      await expect(page.getByTestId('ferm-fg-text')).toHaveText(/^FG 1\.01\d SG · /)
+      await expect(page.getByTestId('ferm-stage-readings-summary')).toContainText(/latest 1\.01\d SG/)
+      await expect(page.getByTestId('ferm-knockout-1')).toContainText(/1\.0\d\d SG/)
+      await openStage(page, 'log')
+      await expect(stage(page, 'log').getByTestId('ferm-log')).toContainText(/Reading: 1\.01\d SG/)
+      for (const id of ['readings', 'log']) await expect(stage(page, id)).not.toContainText('°P')
+      await expect(page.getByTestId('ferm-fg-box')).not.toContainText('°P')
+    } finally {
+      await me.put('/api/me/board_settings/ingredients', { data: { ...before, gravity_unit: before.gravity_unit ?? 'plato' } })
+    }
+  })
+})
+
 test.describe('tablet (800 × 1154, the brewhouse device)', () => {
   test.use({ storageState: authFile('breweryDevice'), viewport: { width: 800, height: 1154 } })
 
