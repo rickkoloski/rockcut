@@ -270,6 +270,7 @@ defmodule RockcutApi.Fermentation.Screen do
       [],
       fn e, chunk ->
         case chunk do
+          # authz-boundary: data invariant
           [last | _] when last.cause.kind == "addition" and e.cause.kind == "addition" ->
             same = last.cause[:group_key] && last.cause[:group_key] == e.cause[:group_key]
             if same, do: {:cont, [e | chunk]}, else: {:cont, Enum.reverse(chunk), [e]}

@@ -642,9 +642,10 @@ defmodule RockcutApi.Fermentation.Checks do
   def last_correction(%Check{} = check) do
     Repo.one(
       from(e in BatchEvent,
-        where:
-          e.batch_id == ^check.batch_id and e.kind == "ferm_corrected" and
-            fragment("json_extract(?, '$.check_id')", e.payload) == ^check.id,
+        where: e.batch_id == ^check.batch_id,
+        # authz-boundary: data invariant
+        where: e.kind == "ferm_corrected",
+        where: fragment("json_extract(?, '$.check_id')", e.payload) == ^check.id,
         order_by: [desc: e.at, desc: e.id],
         limit: 1,
         preload: [:by]
