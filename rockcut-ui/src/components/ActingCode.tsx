@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Typography, darken, useTheme } from '@mui/material'
+import { Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, ThemeProvider, Typography, darken, useTheme } from '@mui/material'
+import { touchTheme } from '../pages/batches/turn/touchTheme'
 import useActing from '../hooks/useActing'
 import { firstName } from '../lib/tasks'
 import StaffCodeField from './StaffCodeField'
@@ -16,11 +17,14 @@ export function ActingCodeDialog() {
   const asking = useActing((s) => s.asking)
   const cancel = useActing((s) => s.cancel)
   const submitting = useActing((s) => s.submitting)
+  // QA fix 1 (GAP 2): shown on shared devices only, so always at the tablet's 48 px touch sizes.
   return (
-    <Dialog open={!!asking} onClose={submitting ? undefined : cancel} maxWidth="xs" fullWidth data-testid="acting-code-dialog">
-      {/* A fresh form (an empty field) each time it opens, and after each refusal. */}
-      {asking && <CodeForm key={asking.attempt} error={asking.error} />}
-    </Dialog>
+    <ThemeProvider theme={touchTheme}>
+      <Dialog open={!!asking} onClose={submitting ? undefined : cancel} maxWidth="xs" fullWidth data-testid="acting-code-dialog">
+        {/* A fresh form (an empty field) each time it opens, and after each refusal. */}
+        {asking && <CodeForm key={asking.attempt} error={asking.error} />}
+      </Dialog>
+    </ThemeProvider>
   )
 }
 

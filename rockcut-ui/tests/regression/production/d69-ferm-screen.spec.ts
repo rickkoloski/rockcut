@@ -232,6 +232,19 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(page.getByTestId(`ferm-step-${s.pdh}`)).toHaveAttribute('data-state', 'done')
   })
 
+  // QA fix 1 (GAP 1): the specs above checked one line per Check; a group of 2 sent one client_id for both (500).
+  test('QA fix 1: a group Check of 2 checks both in one press; PDH checks itself off', async ({ page }) => {
+    const s = await brewed('D69 Group2')
+    await page.goto(url(s.batch.id))
+    const check = page.getByTestId('ferm-group-7-dry_hop-check')
+    await expect(check).toHaveText('Check all 2 · 6 lb')
+    await check.click()
+    await expect(page.getByTestId('ferm-group-7-dry_hop-done')).toContainText('✓ All 2 added')
+    await expect(page.getByTestId(`ferm-step-${s.pdh}`)).toHaveAttribute('data-state', 'done')
+    const after = await screenOf(s.batch.id)
+    expect(after.lines.filter((l) => l.kind === 'dry_hop' && l.check).length).toBe(2)
+  })
+
   test('Not on the Gantt: checkable as it is; + Add to the Gantt adds an Addition step that day', async ({ page }) => {
     const s = await brewed('D69 NotOnGantt')
     await page.goto(url(s.batch.id))
@@ -338,6 +351,30 @@ test.describe('tablet (800 × 1154, the brewhouse device)', () => {
     await expect(page.getByTestId('acting-code-dialog')).toBeVisible()
     await page.getByTestId('acting-cancel').click()
     await expect(page.getByTestId('ferm-group-3-fermentables-check')).toBeEnabled()
+  })
+  // QA fix 1 (GAP 1, GAP 2): a group Check of 2 with a staff code; the code prompt and the dialogs' fields are 48 px.
+  test('QA fix 1: a group Check of 2 with a staff code; the staff-code prompt and the reading dialog are 48 px targets', async ({ page }) => {
+    const s = await brewed('D69 Device group')
+    const staff = await staffWithCode('D69 Ferm group')
+    coded.push(staff)
+    await page.goto(url(s.batch.id))
+    const check = page.getByTestId('ferm-group-7-dry_hop-check')
+    await expect(check).toHaveText('Check all 2 · 6 lb')
+    await check.click()
+    await expect(page.getByTestId('acting-code-dialog')).toBeVisible()
+    for (const id of ['acting-cancel', 'acting-submit', 'acting-staff-code']) {
+      expect((await page.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(48)
+    }
+    await enterCode(page, staff.code)
+    await expect(page.getByTestId('ferm-group-7-dry_hop-done')).toContainText('✓ All 2 added')
+    await expect(page.getByTestId(`ferm-step-${s.pdh}`)).toHaveAttribute('data-state', 'done')
+
+    await page.getByTestId('ferm-add-reading').click()
+    for (const id of ['ferm-reading-gravity', 'ferm-reading-temp', 'ferm-reading-ph', 'ferm-reading-at', 'ferm-reading-save']) {
+      expect((await page.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(48)
+    }
+    await page.keyboard.press('Escape')
+    await doneActing(page)
   })
 })
 
