@@ -301,8 +301,14 @@ defmodule RockcutApi.Fermentation.Checks do
                        (c.client_id == ^client_id or c.group_key == ^client_id)
                  )
                ) do
+          # QA fix 2 (GAP 1, 17): the replay answers as the first save did,
+          # each check loaded with who, device and lots (the JSON reads them).
           [_ | _] = done ->
-            %{checks: done, due: [], repeat: true}
+            %{
+              checks: done |> Enum.sort_by(& &1.id) |> Enum.map(&load!(&1.id)),
+              due: [],
+              repeat: true
+            }
 
           _ ->
             requested = requested!(attrs["lines"])
@@ -562,58 +568,168 @@ defmodule RockcutApi.Fermentation.Checks do
     Repo.transaction(
       fn ->
         {check, batch} = writable_check!(check_id)
-        lock!(check, attrs["lock_version"])
-        old = check_values(check)
-        line = line_of!(batch, check)
 
-        added_at =
-          if blank(attrs["added_at"]),
-            do: added_at!(attrs["added_at"], batch),
-            else: check.added_at
-
-        amount = if blank(attrs["amount"]), do: amount!(line, attrs["amount"]), else: check.amount
-        given = lots_param(attrs["lots"])
-
-        {check, switched} =
-          if is_nil(given) and Decimal.eq?(amount, check.amount) do
-            {check
-             |> Ecto.Changeset.change(added_at: added_at, lock_version: check.lock_version + 1)
-             |> Repo.update!(), []}
-          else
-            Draw.not_counted_since!(check.movements, "changed")
-            lots_match!(line, amount, given)
-            lots = given || Draw.scaled_split(check, amount)
-            Draw.put_back!(check.movements)
-
-            line =
-              case {lots, check.movements} do
-                {nil, [first | _]} -> %{line | preferred_lot_id: first.lot_id}
-                _ -> line
-              end
-
-            {taken, short} = draw!(line, amount, lots)
-            write!(check, batch, line, taken, actor)
-
-            {check
-             |> Ecto.Changeset.change(
-               amount: amount,
-               source_needed: short,
-               added_at: added_at,
-               lock_version: check.lock_version + 1
-             )
-             |> Repo.update!(), Draw.switched(taken)}
-          end
-
-        check = load!(check.id)
-        new = check_values(check)
-
-        if RockcutApi.Production.TurnSentences.changed?(old, new),
-          do: event!(batch, "ferm_corrected", actor, %{line: line.name, old: old, new: new})
-
-        %{check: check, switched: switched}
+        case lock_or_replay(check, batch, attrs) do
+          :replay -> %{check: check, switched: [], repeat: true}
+          :ok -> correct!(check, batch, attrs, actor)
+        end
       end,
       mode: :immediate
     )
+  end
+
+  # QA fix 2 (GAP 1): a correction sent again (its answer lost) finds the
+  # check one version on. It answers as the first did when the stored check
+  # is that save (its `client_id` on the check's last correction) or already
+  # holds what was asked; anything else is the 409.
+  defp lock_or_replay(check, batch, attrs) do
+    given = attrs["lock_version"]
+
+    cond do
+      given in [nil, ""] or to_string(check.lock_version) == to_string(given) -> :ok
+      replay?(check, batch, attrs) -> :replay
+      true -> Repo.rollback({:stale_ferm_check, check})
+    end
+  end
+
+  defp replay?(check, batch, attrs) do
+    client_id = blank(attrs["client_id"])
+    last = last_correction(check)
+
+    (client_id && last && last.payload["client_id"] == client_id) ||
+      holds?(check, batch, attrs)
+  end
+
+  defp holds?(check, batch, attrs) do
+    amount = dec(attrs["amount"])
+
+    amount_same = is_nil(blank(attrs["amount"])) or (amount && Decimal.eq?(amount, check.amount))
+
+    lots_same =
+      case lots_param(attrs["lots"]) do
+        nil ->
+          true
+
+        lots ->
+          given =
+            lots
+            |> Enum.map(&stringify/1)
+            |> Enum.group_by(&to_string(&1["lot_id"]), &dec(&1["amount"] || attrs["amount"]))
+            |> Map.new(fn {k, vs} ->
+              {k, Enum.reduce(vs, Decimal.new(0), &Decimal.add(&1 || Decimal.new(0), &2))}
+            end)
+
+          stored =
+            check.movements
+            |> Enum.group_by(&to_string(&1.lot_id), &Draw.drawn(&1, check.unit))
+            |> Map.new(fn {k, vs} -> {k, Enum.reduce(vs, &Decimal.add/2)} end)
+
+          Map.keys(given) |> Enum.sort() == Map.keys(stored) |> Enum.sort() and
+            Enum.all?(given, fn {k, v} -> Decimal.eq?(v, stored[k]) end)
+      end
+
+    added_same =
+      is_nil(blank(attrs["added_at"])) or
+        DateTime.compare(added_at!(attrs["added_at"], batch), check.added_at) == :eq
+
+    !!(amount_same and lots_same and added_same)
+  end
+
+  @doc """
+  QA fix 2 (GAP 20): the latest correction event of `check` (`ferm_corrected`
+  with its `check_id`), with who made it; nil when it was never corrected.
+  """
+  def last_correction(%Check{} = check) do
+    Repo.one(
+      from(e in BatchEvent,
+        where:
+          e.batch_id == ^check.batch_id and e.kind == "ferm_corrected" and
+            fragment("json_extract(?, '$.check_id')", e.payload) == ^check.id,
+        order_by: [desc: e.at, desc: e.id],
+        limit: 1,
+        preload: [:by]
+      )
+    )
+  end
+
+  @doc """
+  QA fix 2 (GAP 20): the 409's sentence for a line changed since it was
+  opened: its most recent action ("Jake Brewer changed this line to 2 lb at
+  01:21."), else who checked it.
+  """
+  def stale_sentence(%Check{} = check) do
+    check = Repo.preload(check, :checked_by)
+
+    case last_correction(check) do
+      %BatchEvent{} = e ->
+        who = (e.by && e.by.name) || "Someone"
+        new = e.payload["new"] || %{}
+        amount = Enum.join(Enum.reject([new["amount"], new["unit"]], &is_nil/1), " ")
+        to = if amount == "", do: "", else: " to #{amount}"
+        "#{who} changed this line#{to} at #{clock(e.at)}. It shows what it is now."
+
+      nil ->
+        who = (check.checked_by && check.checked_by.name) || "Someone"
+        "#{who} checked this line at #{clock(check.checked_at)}. It shows what it is now."
+    end
+  end
+
+  defp correct!(check, batch, attrs, actor) do
+    old = check_values(check)
+    line = line_of!(batch, check)
+
+    added_at =
+      if blank(attrs["added_at"]),
+        do: added_at!(attrs["added_at"], batch),
+        else: check.added_at
+
+    amount = if blank(attrs["amount"]), do: amount!(line, attrs["amount"]), else: check.amount
+    given = lots_param(attrs["lots"])
+
+    {check, switched} =
+      if is_nil(given) and Decimal.eq?(amount, check.amount) do
+        {check
+         |> Ecto.Changeset.change(added_at: added_at, lock_version: check.lock_version + 1)
+         |> Repo.update!(), []}
+      else
+        Draw.not_counted_since!(check.movements, "changed")
+        lots_match!(line, amount, given)
+        lots = given || Draw.scaled_split(check, amount)
+        Draw.put_back!(check.movements)
+
+        line =
+          case {lots, check.movements} do
+            {nil, [first | _]} -> %{line | preferred_lot_id: first.lot_id}
+            _ -> line
+          end
+
+        {taken, short} = draw!(line, amount, lots)
+        write!(check, batch, line, taken, actor)
+
+        {check
+         |> Ecto.Changeset.change(
+           amount: amount,
+           source_needed: short,
+           added_at: added_at,
+           lock_version: check.lock_version + 1
+         )
+         |> Repo.update!(), Draw.switched(taken)}
+      end
+
+    check = load!(check.id)
+    new = check_values(check)
+
+    if RockcutApi.Production.TurnSentences.changed?(old, new),
+      do:
+        event!(batch, "ferm_corrected", actor, %{
+          line: line.name,
+          old: old,
+          new: new,
+          check_id: check.id,
+          client_id: blank(attrs["client_id"])
+        })
+
+    %{check: check, switched: switched, repeat: false}
   end
 
   @doc """

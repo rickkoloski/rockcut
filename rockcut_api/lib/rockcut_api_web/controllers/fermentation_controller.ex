@@ -42,6 +42,28 @@ defmodule RockcutApiWeb.FermentationController do
 
   action_fallback RockcutApiWeb.FallbackController
 
+  require Logger
+
+  # QA fix 2 (GAP 1): no route here answers an HTML 500 page (dev's
+  # `debug_errors`); an unexpected error is a JSON 500 with a sentence. A
+  # transaction it broke saved nothing; what an earlier write saved stays.
+  # Exceptions that carry a status under 500 (404s, 400s) go on as before.
+  def action(conn, opts) do
+    super(conn, opts)
+  rescue
+    e ->
+      if Plug.Exception.status(e) < 500, do: reraise(e, __STACKTRACE__)
+
+      Logger.error(Exception.format(:error, e, __STACKTRACE__))
+
+      conn
+      |> put_status(:internal_server_error)
+      |> json(%{
+        error: "server_error",
+        message: "Something went wrong on the server. Reload to see what is saved."
+      })
+  end
+
   def screen(conn, %{"id" => id}) do
     with :ok <- allow(conn, :read),
          {:ok, batch} <- fetch(id) do
@@ -98,6 +120,7 @@ defmodule RockcutApiWeb.FermentationController do
       reply(conn, actor, %{
         data: lines_json(Repo.get!(Batch, result.check.batch_id)),
         check: check_json(result.check),
+        repeat: result.repeat,
         switched: Enum.map(result.switched, &%{&1 | amount: fmt(&1.amount)})
       })
     end
@@ -373,24 +396,31 @@ defmodule RockcutApiWeb.FermentationController do
           message: "Someone checked one of these lines just now. It shows what it is now."
         })
 
-      {:error, {:stale_ferm_check, check}} ->
+      # QA fix 2 (GAP 20): the sentence names the line's latest action, and
+      # the stored check comes back so the open dialog shows what is stored.
+      {:error, {:stale_ferm_check, %Check{} = check}} ->
+        stored = Checks.load(check.id)
+
         conn
         |> put_status(:conflict)
-        |> json(%{error: "stale_ferm_check", message: stale_message(check)})
+        |> json(%{
+          error: "stale_ferm_check",
+          message: Checks.stale_sentence(stored || check),
+          check: stored && Screen.check_json(stored)
+        })
+
+      {:error, {:stale_ferm_check, _}} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          error: "stale_ferm_check",
+          message: "Someone changed this line since you opened it. It shows what it is now."
+        })
 
       other ->
         ProductionErrors.handle(other, conn)
     end
   end
-
-  defp stale_message(%Check{} = c) do
-    c = Repo.preload(c, :checked_by)
-    who = (c.checked_by && c.checked_by.name) || "Someone"
-    "#{who} checked this line at #{clock(c.checked_at)}. It shows what it is now."
-  end
-
-  defp stale_message(_),
-    do: "Someone changed this line since you opened it. It shows what it is now."
 
   defp stale_pitch_message(p) do
     p = Repo.preload(p, :pitched_by)

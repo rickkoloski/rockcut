@@ -143,7 +143,7 @@ function FermBody() {
   const [ids] = useState(createClientIds)
 
   const write = useCallback(
-    async (call: (api: ReturnType<typeof fermApi>) => Promise<{ data: FermWrite }>, saveKey?: string): Promise<{ error: string | null; res?: FermWrite }> => {
+    async (call: (api: ReturnType<typeof fermApi>) => Promise<{ data: FermWrite }>, saveKey?: string): Promise<{ error: string | null; res?: FermWrite; stored?: FermLine['check'] }> => {
       if (saveKey) setSaves((s) => ({ ...s, [saveKey]: { state: 'saving' } }))
       try {
         const res = await actingRun((code) => call(fermApi(code)))
@@ -155,7 +155,9 @@ function FermBody() {
         if (err instanceof ActingCancelled) return { error: null }
         const e = apiError(err)
         if (e.status === 409 || e.status === 404) void reload()
-        return { error: e.message }
+        // QA fix 2 (GAP 20): a stale line's 409 carries the stored check, for the open dialog.
+        const stored = (err as { response?: { data?: { check?: FermLine['check'] } } })?.response?.data?.check
+        return { error: e.message, stored: e.status === 409 && stored ? stored : undefined }
       }
     },
     [reload],
@@ -613,10 +615,23 @@ function FermBody() {
           check={correcting.line.check}
           lots={correctLots}
           added={{ shown: [correcting.line.check.added_on, correcting.line.check.added_time].filter(Boolean).join(' '), helper: 'YYYY-MM-DD HH:MM, when it went in' }}
-          onClose={() => setCorrecting(null)}
+          onClose={() => {
+            ids.drop(`correct:${correcting.line.check!.id}`)
+            setCorrecting(null)
+          }}
           onSave={async (body) => {
-            const r = await write((api) => api.correct(correcting.line.check!.id, { ...body, lock_version: correcting.line.check!.lock_version }))
-            if (!r.error) setCorrecting(null)
+            const checkId = correcting.line.check!.id
+            // QA fix 2 (GAP 1): one client_id per open Correct…, so a save sent again after a lost answer is the first.
+            const r = await write((api) => api.correct(checkId, { ...body, lock_version: correcting.line.check!.lock_version, client_id: ids.get(`correct:${checkId}`) }))
+            if (!r.error) {
+              ids.drop(`correct:${checkId}`)
+              setCorrecting(null)
+            } else if (r.stored) {
+              // QA fix 2 (GAP 20): the dialog shows what is stored now (and saves on top of it, if Save is pressed again).
+              const stored = r.stored
+              ids.drop(`correct:${checkId}`)
+              setCorrecting((c) => (c && c.line.check?.id === checkId ? { line: { ...c.line, check: stored } } : c))
+            }
             return r.error
           }}
         />

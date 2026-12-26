@@ -34,6 +34,8 @@ const coded: Coded[] = []
 interface Check {
   id: number
   lock_version: number
+  group_key: string | null
+  amount: string
 }
 interface Line {
   key: string
@@ -76,6 +78,18 @@ const url = (id: number) => `/brewery/batches/${id}/fermentation`
 const screenOf = async (id: number) => (await ok(await (await apiAs('brewer1')).get(`${P}/batches/${id}/fermentation`))).data as Screen
 const stage = (page: Page, id: string) => page.getByTestId(`ferm-stage-${id}`)
 const group = (page: Page, day: number) => page.getByTestId(`ferm-group-${day}-dry_hop`)
+
+/** QA fix 2 (GAP 1): the first Check reaches the API and saves; its answer never reaches the page. */
+const dropFirstCheckAnswer = async (page: Page, batchId: number) => {
+  let dropped = false
+  await page.route(`**${P}/batches/${batchId}/fermentation/checks`, async (route) => {
+    if (dropped || route.request().method() !== 'POST') return route.continue()
+    dropped = true
+    const res = await route.fetch()
+    expect(res.status()).toBe(200)
+    await route.abort('connectionreset')
+  })
+}
 
 /**
  * A recipe with two dry hops on day 7 (2 lb and 1 lb a turn) and 5 lb of
@@ -245,6 +259,46 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     expect(after.lines.filter((l) => l.kind === 'dry_hop' && l.check).length).toBe(2)
   })
 
+  // QA fix 2 (GAP 20): two tabs correct one line; the second's 409 names the first's correction and its dialog shows what is stored.
+  test('QA fix 2: two tabs correct one line: the 409 names the correction just made; the dialog shows the stored amount', async ({ page, browser }) => {
+    const s = await brewed('D69 Two tabs')
+    await ok(await (await apiAs('brewer1')).post(`${P}/batches/${s.batch.id}/fermentation/checks`, { data: { lines: [{ key: s.a.key }], client_id: `d69-tabs-${Date.now()}` } }))
+    const ctx = await browser.newContext({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 900 } })
+    const other = await ctx.newPage()
+    for (const p of [page, other]) {
+      await p.goto(url(s.batch.id))
+      await (await menu(p, s.a.key)).filter({ hasText: 'Correct' }).click()
+      await expect(p.getByTestId('turn-correct-dialog')).toBeVisible()
+    }
+    await page.getByTestId('turn-correct-amount').fill('2.5')
+    await page.getByTestId('turn-correct-save').click()
+    await expect(page.getByTestId('turn-correct-dialog')).toBeHidden()
+
+    await other.getByTestId('turn-correct-amount').fill('4')
+    await other.getByTestId('turn-correct-save').click()
+    await expect(other.getByTestId('turn-correct-error')).toHaveText(/ changed this line to 2\.5 lb at \d\d:\d\d\. It shows what it is now\.$/)
+    await expect(other.getByTestId('turn-correct-dialog')).toContainText('Checked: ✓ 2.5 lb')
+    await ctx.close()
+    expect((await screenOf(s.batch.id)).lines.find((l) => l.key === s.a.key)!.check).toMatchObject({ amount: '2.5' })
+  })
+
+  // QA fix 2 (GAP 1, 17): the first answer is lost after the API saved; Check again (the same client_id) is answered as saved.
+  test('QA fix 2: a group Check whose answer is lost: Check again shows ✓, nothing twice', async ({ page }) => {
+    const s = await brewed('D69 Group lost')
+    await dropFirstCheckAnswer(page, s.batch.id)
+    await page.goto(url(s.batch.id))
+    const check = page.getByTestId('ferm-group-7-dry_hop-check')
+    await check.click()
+    await expect(page.getByTestId('ferm-group-7-dry_hop-error')).toHaveText('Not saved · Retry')
+    await check.click()
+    await expect(page.getByTestId('ferm-group-7-dry_hop-done')).toContainText('✓ All 2 added')
+    await expect(page.getByTestId('ferm-group-7-dry_hop-error')).toHaveCount(0)
+    await expect(page.getByText('Something went wrong')).toHaveCount(0)
+    const after = await screenOf(s.batch.id)
+    expect(after.lines.filter((l) => l.kind === 'dry_hop' && l.check).length).toBe(2)
+    expect(new Set(after.lines.filter((l) => l.kind === 'dry_hop').map((l) => l.check!.group_key)).size).toBe(1)
+  })
+
   test('Not on the Gantt: checkable as it is; + Add to the Gantt adds an Addition step that day', async ({ page }) => {
     const s = await brewed('D69 NotOnGantt')
     await page.goto(url(s.batch.id))
@@ -352,6 +406,27 @@ test.describe('tablet (800 × 1154, the brewhouse device)', () => {
     await page.getByTestId('acting-cancel').click()
     await expect(page.getByTestId('ferm-group-3-fermentables-check')).toBeEnabled()
   })
+  // QA fix 2 (GAP 1): the device's group Check with its answer lost, then Check again with the held code.
+  test('QA fix 2: the device: a group Check whose answer is lost, Check again shows ✓', async ({ page }) => {
+    const s = await brewed('D69 Device lost')
+    const staff = await staffWithCode('D69 Ferm lost')
+    coded.push(staff)
+    await dropFirstCheckAnswer(page, s.batch.id)
+    await page.goto(url(s.batch.id))
+    const check = page.getByTestId('ferm-group-7-dry_hop-check')
+    await check.click()
+    await enterCode(page, staff.code)
+    await expect(page.getByTestId('ferm-group-7-dry_hop-error')).toHaveText('Not saved · Retry')
+    await check.click()
+    // A write with no answer never confirmed the code, so the device asks for it again.
+    await enterCode(page, staff.code)
+    await expect(page.getByTestId('ferm-group-7-dry_hop-done')).toContainText('✓ All 2 added')
+    await expect(page.getByText('Something went wrong')).toHaveCount(0)
+    const after = await screenOf(s.batch.id)
+    expect(after.lines.filter((l) => l.kind === 'dry_hop' && l.check).length).toBe(2)
+    await doneActing(page)
+  })
+
   // QA fix 1 (GAP 1, GAP 2): a group Check of 2 with a staff code; the code prompt and the dialogs' fields are 48 px.
   test('QA fix 1: a group Check of 2 with a staff code; the staff-code prompt and the reading dialog are 48 px targets', async ({ page }) => {
     const s = await brewed('D69 Device group')
