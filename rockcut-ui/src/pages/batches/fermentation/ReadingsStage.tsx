@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Box, Button, Chip, IconButton, Menu, MenuItem, Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import type { Layout } from '../../../hooks/useLayout'
-import type { GravityUnit } from '../../../lib/gravity'
+import { abvText, type GravityUnit } from '../../../lib/gravity'
 import type { FermReading, FermScreen } from '../../../lib/fermentation'
 import { firstName } from '../../../lib/tasks'
 import FermChart from './FermChart'
@@ -101,7 +101,7 @@ export default function ReadingsStage({ screen, unit, layout, handlers }: { scre
           <Paper key={`r${row.reading.id}`} variant="outlined" sx={{ p: 1, display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 1 }} data-testid={`ferm-reading-${row.reading.id}`}>
             <Typography variant="body2" sx={{ fontWeight: 700 }}>
               Day {dayText(row.reading.day)} · {gravityShown(readingGravity(row.reading), unit)}
-              {row.reading.abv != null ? ` · ${row.reading.abv.toFixed(1)} % · ${row.reading.attenuation} % att.` : ''}
+              {row.reading.abv != null ? ` · ${abvText(row.reading.abv)} · ${row.reading.attenuation} % att.` : ''}
             </Typography>
             <Box sx={{ gridRow: 'span 2' }}>{menuButton(row.reading)}</Box>
             <Typography variant="caption" color="text.secondary">
@@ -154,7 +154,7 @@ export default function ReadingsStage({ screen, unit, layout, handlers }: { scre
                   {gravityShown(readingGravity(row.reading), unit)}
                 </TableCell>
                 <TableCell align="right" sx={{ fontWeight: 700 }}>
-                  {row.reading.abv != null ? `${row.reading.abv.toFixed(1)} %` : '—'}
+                  {abvText(row.reading.abv)}
                 </TableCell>
                 <TableCell align="right">{row.reading.attenuation != null ? `${row.reading.attenuation} %` : '—'}</TableCell>
                 <TableCell align="right">{temp(row.reading.temp_f)}</TableCell>

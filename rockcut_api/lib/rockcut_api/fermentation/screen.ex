@@ -216,6 +216,7 @@ defmodule RockcutApi.Fermentation.Screen do
 
   defp eog_entries(ledger, tank) do
     ledger.timeline
+    |> one_per_group()
     |> Enum.reduce({nil, [], []}, fn e, {prev, turns, acc} ->
       # authz-boundary: data invariant
       turns = if e.cause.kind == "turn", do: turns ++ [e.cause.turn], else: turns
@@ -232,7 +233,8 @@ defmodule RockcutApi.Fermentation.Screen do
               old: prev.eog,
               new: e.eog,
               name: e.cause.name,
-              day: e.cause.day
+              day: e.cause.day,
+              names: Map.get(e.cause, :names)
             })
 
           # authz-boundary: data invariant
@@ -257,6 +259,42 @@ defmodule RockcutApi.Fermentation.Screen do
     end)
     |> elem(2)
     |> Enum.reverse()
+  end
+
+  # QA fix 2: the fermentables one group Check added (one `group_key`, one
+  # after another in the timeline) are one change: the last one's values,
+  # caused by all of them (`names`: each one's name and day).
+  defp one_per_group(timeline) do
+    timeline
+    |> Enum.chunk_while(
+      [],
+      fn e, chunk ->
+        case chunk do
+          [last | _] when last.cause.kind == "addition" and e.cause.kind == "addition" ->
+            same = last.cause[:group_key] && last.cause[:group_key] == e.cause[:group_key]
+            if same, do: {:cont, [e | chunk]}, else: {:cont, Enum.reverse(chunk), [e]}
+
+          [] ->
+            {:cont, [e]}
+
+          _ ->
+            {:cont, Enum.reverse(chunk), [e]}
+        end
+      end,
+      fn
+        [] -> {:cont, []}
+        chunk -> {:cont, Enum.reverse(chunk), []}
+      end
+    )
+    |> Enum.map(fn
+      [one] ->
+        one
+
+      [first | _] = group ->
+        last = List.last(group)
+        names = Enum.map(group, &%{name: &1.cause.name, day: &1.cause.day})
+        %{last | cause: Map.merge(first.cause, %{names: names})}
+    end)
   end
 
   defp ledger_entry(kind, e, id, payload) do

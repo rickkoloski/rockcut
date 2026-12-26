@@ -34,6 +34,15 @@ export function fixedHalfUp(x: number, places: number): string {
   return (Math.sign(clean) * Math.round(Math.abs(clean) * f) / f).toFixed(places)
 }
 
+/**
+ * D69 QA fix 2: ABV, one way everywhere: one decimal, half up, a space
+ * before the sign ("6.0 %", "6.5 %"); "—" when unknown.
+ */
+export function abvText(n: number | string | null | undefined): string {
+  const v = n == null || n === '' ? NaN : Number(n)
+  return Number.isFinite(v) ? `${fixedHalfUp(v, 1)} %` : '—'
+}
+
 /** "14.5 °P" (1 decimal). */
 export const platoText = (p: number | null | undefined) => (p == null || !Number.isFinite(p) ? '' : `${fixedHalfUp(p, 1)} °P`)
 

@@ -107,7 +107,7 @@ export function SummarySection({ page }: { page: BatchPage }) {
   const { unit } = useGravityUnit()
   const eog = eogCell(summary, unit)
   const fg = fgCell(summary, unit)
-  const abv = onLatestCell(summary.abv, summary.fg_latest)
+  const abv = onLatestCell(summary.abv, summary.fg_latest, true)
   const att = onLatestCell(summary.attenuation, summary.fg_latest)
   const rb = recipe.batch
   const recipeText = rb.recipe_version_id == null ? 'No recipe yet' : rb.own_recipe ? (rb.own_recipe_label ?? 'Own recipe') : (rb.recipe_label ?? '—')

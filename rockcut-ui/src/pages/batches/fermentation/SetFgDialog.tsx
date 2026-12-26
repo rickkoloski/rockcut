@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Radio, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
-import { parseGravity, plato as toPlato, platoEntry, sgEntry, type GravityUnit } from '../../../lib/gravity'
+import { abvText, parseGravity, plato as toPlato, platoEntry, sgEntry, type GravityUnit } from '../../../lib/gravity'
 import type { FermFg, FermReading } from '../../../lib/fermentation'
 import { abv, differText, gravityNumber, md, platoShown, readingGravity, typedPlato } from './fermReadings'
 
@@ -117,7 +117,7 @@ export default function SetFgDialog(props: {
                       <TableCell align="right" sx={{ fontWeight: 700 }}>
                         {g(r)}
                       </TableCell>
-                      <TableCell align="right">{r.abv != null ? `${r.abv.toFixed(1)} %` : '—'}</TableCell>
+                      <TableCell align="right">{abvText(r.abv)}</TableCell>
                       <TableCell align="right">{r.attenuation != null ? `${r.attenuation} %` : '—'}</TableCell>
                       <TableCell>{r.by?.name ?? r.device ?? ''}</TableCell>
                     </TableRow>
@@ -147,7 +147,7 @@ export default function SetFgDialog(props: {
           </Typography>
           <TextField size="small" label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { 'data-testid': 'ferm-set-fg-note', maxLength: 2000 } }} />
           <Alert severity={willAbv != null ? 'success' : 'info'} data-testid="ferm-set-fg-abv">
-            {willAbv != null ? `ABV ${willAbv.toFixed(1)} % (eOG ${platoShown(eog, unit)} → FG ${platoShown(p, unit)}). Saved on the batch: FG and ABV.` : 'Saved on the batch: FG, and ABV once the OG is known.'}
+            {willAbv != null ? `ABV ${abvText(willAbv)} (eOG ${platoShown(eog, unit)} → FG ${platoShown(p, unit)}). Saved on the batch: FG and ABV.` : 'Saved on the batch: FG, and ABV once the OG is known.'}
           </Alert>
         </DialogContent>
         <DialogActions>

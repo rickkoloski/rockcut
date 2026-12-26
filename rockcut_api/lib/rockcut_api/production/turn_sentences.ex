@@ -334,7 +334,16 @@ defmodule RockcutApi.Production.TurnSentences do
   # Dextrose day 6"; a turn into a tank already fermenting: "Turn 3 into
   # FV4 · OG 15.2 → 15.0 °P (turns 1–3) · 29.6 → 44.6 bbl".
   defp ferm_sentence("eog_changed", p, unit) do
-    what = Enum.reject([p["name"], p["day"] && "day #{p["day"]}"], &is_nil/1) |> Enum.join(" ")
+    # QA fix 2: a group Check's fermentables are named together ("Dextrose
+    # day 6, Mango day 6").
+    what =
+      (p["names"] || [p])
+      |> Enum.map(fn n ->
+        Enum.reject([n["name"], n["day"] && "day #{n["day"]}"], &is_nil/1) |> Enum.join(" ")
+      end)
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.join(", ")
+
     "eOG #{pair(p["old"], p["new"], unit)}" <> if(what == "", do: "", else: " · #{what}")
   end
 
@@ -393,7 +402,15 @@ defmodule RockcutApi.Production.TurnSentences do
         unit
       )
 
-    if p["abv"], do: "#{g} · #{p["abv"]} % ABV", else: g || "—"
+    if p["abv"], do: "#{g} · #{abv(p["abv"])} % ABV", else: g || "—"
+  end
+
+  # QA fix 2: ABV with one decimal everywhere ("6.0 %"), as the screens.
+  defp abv(v) do
+    case Decimal.cast(v) do
+      {:ok, d} -> d |> Decimal.round(1, :half_up) |> Decimal.to_string(:normal)
+      :error -> to_string(v)
+    end
   end
 
   defp from_text(%{"reading_date" => d}) when is_binary(d), do: " (reading #{short_date(d)})"

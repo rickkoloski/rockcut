@@ -2,7 +2,7 @@ import type { GridColDef } from '@mui/x-data-grid'
 import type { Batch, BatchListValues } from './types'
 
 export type { BatchListValues }
-import { fixedHalfUp, type GravityUnit } from './gravity'
+import { abvText, fixedHalfUp, type GravityUnit } from './gravity'
 
 /**
  * D69 lead decisions 6_1 #1 (Matt, 2026-12-25): the Batches list's and the
@@ -22,7 +22,7 @@ export function listTexts(b: Batch, unit: GravityUnit): { og: string; fg: string
   return {
     og: gravityCell(v?.og_plato, v?.og_sg, unit),
     fg: gravityCell(v?.fg_plato, v?.fg_sg, unit),
-    abv: v?.abv == null ? '' : `${v.abv.toFixed(1)} %`,
+    abv: v?.abv == null ? '' : abvText(v.abv),
     ferm_start: v?.ferm_start ?? '',
   }
 }

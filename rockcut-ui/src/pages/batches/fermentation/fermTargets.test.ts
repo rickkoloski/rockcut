@@ -64,7 +64,7 @@ describe('This batch (§4.2)', () => {
     expect([cells.og.text, cells.og.note]).toEqual(['15.2 °P', 'measured'])
     expect([cells.eog.text, cells.eog.note]).toEqual(['15.6 °P', '+ dextrose day 6'])
     expect([cells.fg.text, cells.fg.note]).toEqual(['3.0 °P', 'latest · FG not set'])
-    expect([cells.abv.text, cells.abv.note]).toEqual(['6.9%', 'on latest'])
+    expect([cells.abv.text, cells.abv.note]).toEqual(['6.9 %', 'on latest'])
     expect(cells.volume.text).toBe('29.6 bbl')
 
     const set = fermTargetRows(screen(batchRow({ fg: 2.5, abv: 7.1, fg_latest: false })), 'sg')[2].cells
@@ -76,8 +76,8 @@ describe('This batch (§4.2)', () => {
   })
 
   it('closed: the mock\'s line', () => {
-    expect(fermTargetsLine(screen(batchRow()), 'plato')).toBe('OG 15.2 °P · eOG 15.6 °P (with 40 lb dextrose) · now 3.0 °P · expected FG 2.4 °P · ABV 6.9% · 29.6 bbl')
-    expect(fermTargetsLine(screen(batchRow({ eog_additions: [] }), { readings: [] }), 'plato')).toBe('OG 15.2 °P · eOG 15.6 °P · expected FG 2.4 °P · ABV 6.9% · 29.6 bbl')
+    expect(fermTargetsLine(screen(batchRow()), 'plato')).toBe('OG 15.2 °P · eOG 15.6 °P (with 40 lb dextrose) · now 3.0 °P · expected FG 2.4 °P · ABV 6.9 % · 29.6 bbl')
+    expect(fermTargetsLine(screen(batchRow({ eog_additions: [] }), { readings: [] }), 'plato')).toBe('OG 15.2 °P · eOG 15.6 °P · expected FG 2.4 °P · ABV 6.9 % · 29.6 bbl')
   })
 })
 

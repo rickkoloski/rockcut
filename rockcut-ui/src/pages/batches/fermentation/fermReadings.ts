@@ -4,7 +4,7 @@
 // (°P to 1 decimal, SG to 3). ABV from `Recipes.Calc.abv/2`'s formula, ABV
 // stated, never "≈" (decision 16); attenuation as a whole % (decision 13).
 
-import { fixedHalfUp, plato as toPlato, sg as toSg, type GravityUnit } from '../../../lib/gravity'
+import { abvText, fixedHalfUp, plato as toPlato, sg as toSg, type GravityUnit } from '../../../lib/gravity'
 import type { FermFg, FermReading, FermStep } from '../../../lib/fermentation'
 
 /** A stored gravity (°P) with what was typed. */
@@ -66,11 +66,10 @@ export const aboveEog = (eog: number | null | undefined, gPlato: number | null) 
 export function liveLine(eog: number | null | undefined, gPlato: number | null): string {
   const a = abv(eog, gPlato)
   const t = attenuation(eog, gPlato)
-  return a == null || t == null ? '' : `ABV ${a.toFixed(1)} % · attenuation ${t} %`
+  return a == null || t == null ? '' : `ABV ${abvText(a)} · attenuation ${t} %`
 }
 
-const pct = (n: number | null) => (n == null ? '—' : `${n.toFixed(1)} %`)
-export const abvText = pct
+export { abvText }
 
 /** "12/21" from an ISO date. */
 export const md = (iso: string | null | undefined) => {
@@ -99,14 +98,15 @@ export function readingsSummary(readings: FermReading[], knockouts: number, fg: 
   if (latest) {
     const bits = [
       latest.gravity_plato != null ? gravityShown(readingGravity(latest), unit) : null,
-      latest.abv != null ? `${latest.abv.toFixed(1)} % ABV` : null,
+      latest.abv != null ? `${abvText(latest.abv)} ABV` : null,
       latest.attenuation != null ? `${latest.attenuation} % attenuation` : null,
       latest.temp_f != null ? `${Number(latest.temp_f)}°F` : null,
       whenText(latest.date, latest.time, today),
     ].filter(Boolean)
     parts.push(`latest ${bits.join(', ')}`)
   }
-  parts.push(fg ? `FG ${gravityShown({ plato: fg.plato, typed_unit: fg.typed_unit, typed_text: fg.typed_text }, unit)}` : 'FG not set')
+  // QA fix 2 (GAP 18): only the FG box shows FG as typed.
+  parts.push(fg ? `FG ${platoShown(fg.plato, unit)}` : 'FG not set')
   return parts.join(' · ')
 }
 
@@ -114,7 +114,7 @@ export function readingsSummary(readings: FermReading[], knockouts: number, fg: 
 export function fgBoxText(fg: FermFg | null | undefined, expected: number | null | undefined, unit: GravityUnit): string {
   if (fg) {
     const g = gravityShown({ plato: fg.plato, typed_unit: fg.typed_unit, typed_text: fg.typed_text }, unit)
-    return [`FG ${g}`, fg.abv != null ? `${Number(fg.abv).toFixed(1)} % ABV` : null, [fg.by?.name ?? fg.device, md(fg.date)].filter(Boolean).join(' ')].filter(Boolean).join(' · ')
+    return [`FG ${g}`, fg.abv != null ? `${abvText(fg.abv)} ABV` : null, [fg.by?.name ?? fg.device, md(fg.date)].filter(Boolean).join(' ')].filter(Boolean).join(' · ')
   }
   return ['FG not set', expected != null ? `expected ${platoShown(expected, unit)}` : null].filter(Boolean).join(' · ')
 }
@@ -122,8 +122,8 @@ export function fgBoxText(fg: FermFg | null | undefined, expected: number | null
 /** Lead decisions 5_2 #2: "ABV now 6.8 % · Change… to update" when the FG's reading now shows another ABV (null: the same). */
 export function abvNowText(fg: Pick<FermFg, 'abv' | 'abv_now'> | null | undefined, canChange = true): string | null {
   if (!fg || fg.abv_now == null) return null
-  if (fg.abv != null && Number(fg.abv).toFixed(1) === fg.abv_now.toFixed(1)) return null
-  return `ABV now ${fg.abv_now.toFixed(1)} %${canChange ? ' · Change… to update' : ''}`
+  if (fg.abv != null && abvText(fg.abv) === abvText(fg.abv_now)) return null
+  return `ABV now ${abvText(fg.abv_now)}${canChange ? ' · Change… to update' : ''}`
 }
 
 /** Set FG's note when the last two gravities differ: "The last two readings differ by 0.2 °P." (null: same or fewer than two). */

@@ -258,6 +258,7 @@ defmodule RockcutApi.Fermentation.Og do
 
     %{
       check_id: a[:check_id],
+      group_key: a[:group_key],
       key: a[:key],
       name: a[:name],
       at: a[:at],
@@ -307,7 +308,13 @@ defmodule RockcutApi.Fermentation.Og do
   defp cause({:turn, r}), do: %{kind: "turn", turn: r.turn}
 
   defp cause({:addition, r}),
-    do: %{kind: "addition", name: r.name, day: r.day, check_id: r.check_id}
+    do: %{
+      kind: "addition",
+      name: r.name,
+      day: r.day,
+      check_id: r.check_id,
+      group_key: r[:group_key]
+    }
 
   defp sort_at(nil), do: {1, 0}
   defp sort_at(%DateTime{} = at), do: {0, DateTime.to_unix(at, :microsecond)}

@@ -4,7 +4,7 @@
 // 17). Pure (Vitest). The numbers come from the API (`Fermentation.BatchSection`),
 // the same reads as the Fermentation screen.
 
-import type { GravityUnit } from '../../lib/gravity'
+import { abvText, type GravityUnit } from '../../lib/gravity'
 import type { PageFermentation, PageSummary, PageTyped } from '../../lib/batchPage'
 import { dateText, dueLinesText, shortDate, stepTitle } from './fermentation/fermStages'
 import { gravityShown, platoShown } from './fermentation/fermReadings'
@@ -41,14 +41,15 @@ export function eogCell(s: Pick<PageSummary, 'eog' | 'eog_additions'>, unit: Gra
 /** FG: Set FG's, else "Not set" with "· latest 3.0 °P"; "—" with neither. */
 export function fgCell(s: Pick<PageSummary, 'fg' | 'fg_typed_unit' | 'fg_typed_text' | 'fg_latest'>, unit: GravityUnit): { value: string; note: string | null } {
   if (s.fg == null) return { value: s.fg_latest === false ? 'Not set' : '—', note: null }
-  const g = gravityShown({ plato: s.fg, typed_unit: s.fg_typed_unit ?? null, typed_text: s.fg_typed_text ?? null }, unit)
+  // QA fix 2 (GAP 18): rounded as everywhere but the FG box (which shows what was typed).
+  const g = platoShown(s.fg, unit)
   return s.fg_latest ? { value: 'Not set', note: `· latest ${g}` } : { value: g, note: null }
 }
 
-/** ABV and Attenuation: "6.9 %", with "on latest" until FG is set. */
-export function onLatestCell(n: number | null | undefined, latest: boolean | undefined): { value: string; note: string | null } {
+/** ABV ("6.0 %", `abvText`) and Attenuation ("81 %"), with "on latest" until FG is set. */
+export function onLatestCell(n: number | null | undefined, latest: boolean | undefined, abv = false): { value: string; note: string | null } {
   if (n == null) return { value: '—', note: null }
-  return { value: pct(n), note: latest ? 'on latest' : null }
+  return { value: abv ? abvText(n) : pct(n), note: latest ? 'on latest' : null }
 }
 
 /** Next: "FDH today · Crash Sat 12/26"; "—" with nothing planned. */
@@ -79,7 +80,7 @@ function relDay(date: string, today: string): string {
 /** "2.9 °P · 6.9 % ABV · set 12/24"; "Not set · expected 2.4 °P". */
 export function sectionFgText(sec: Pick<Section, 'fg' | 'expected_fg'>, unit: GravityUnit): string {
   const fg = sec.fg
-  if (fg) return [gravityShown({ plato: fg.plato, typed_unit: fg.typed_unit, typed_text: fg.typed_text }, unit), fg.abv != null ? `${Number(fg.abv).toFixed(1)} % ABV` : null, fg.date ? `set ${shortDate(fg.date)}` : null].filter(Boolean).join(' · ')
+  if (fg) return [platoShown(fg.plato, unit), fg.abv != null ? `${abvText(fg.abv)} ABV` : null, fg.date ? `set ${shortDate(fg.date)}` : null].filter(Boolean).join(' · ')
   return ['Not set', sec.expected_fg != null ? `expected ${platoShown(sec.expected_fg, unit)}` : null].filter(Boolean).join(' · ')
 }
 

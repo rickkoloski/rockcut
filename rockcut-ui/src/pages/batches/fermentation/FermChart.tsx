@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Box, Typography, useTheme } from '@mui/material'
 import type { GravityUnit } from '../../../lib/gravity'
 import { abv, placeStepLabels, ticks, type ChartData, type ChartPoint } from './fermReadings'
-import { plato as toPlato } from '../../../lib/gravity'
+import { abvText, plato as toPlato } from '../../../lib/gravity'
 
 // D69 Stop 3 (spec §6.2, decisions 9c, 11, 17, L20): the Readings chart, a
 // small SVG (no chart library). Gravity and temperature by day as two panels
@@ -178,7 +178,7 @@ export default function FermChart({ data, unit, width, testId = 'ferm-chart' }: 
             Day {Math.floor(hover.x)} · {hover.label}
           </Typography>
           <Typography variant="caption" sx={{ display: 'block' }}>
-            {[hover.gravity != null ? `${gFmt(hover.gravity)} ${unit === 'sg' ? 'SG' : '°P'}` : null, hover.abv != null ? `${hover.abv.toFixed(1)} % ABV` : null, hover.temp != null ? `${hover.temp}°F` : null].filter(Boolean).join(' · ')}
+            {[hover.gravity != null ? `${gFmt(hover.gravity)} ${unit === 'sg' ? 'SG' : '°P'}` : null, hover.abv != null ? `${abvText(hover.abv)} ABV` : null, hover.temp != null ? `${hover.temp}°F` : null].filter(Boolean).join(' · ')}
           </Typography>
         </Box>
       )}

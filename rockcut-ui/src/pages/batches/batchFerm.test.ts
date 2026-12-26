@@ -75,6 +75,24 @@ describe('the Summary cells (§9)', () => {
     expect(onLatestCell(null, true).value).toBe('—')
   })
 
+  // QA fix 2 (GAP 18): a typed FG shows as typed only in the FG box; the Summary rounds it (SG 3 dp, °P 1).
+  it('QA fix 2: a typed FG is rounded in the Summary', async () => {
+    const { plato } = await import('../../lib/gravity')
+    const typed = { fg: plato(1.0115), fg_typed_unit: 'sg' as const, fg_typed_text: '1.0115', fg_latest: false }
+    expect(fgCell(typed, 'sg')).toEqual({ value: '1.012 SG', note: null })
+    expect(fgCell({ fg: 2.95, fg_typed_unit: 'plato', fg_typed_text: '2.95', fg_latest: false }, 'plato')).toEqual({ value: '3.0 °P', note: null })
+  })
+
+  // QA fix 2: ABV one way everywhere: one decimal ("6.0 %").
+  it('QA fix 2: ABV with one decimal, attenuation whole', async () => {
+    const { abvText } = await import('../../lib/gravity')
+    expect(onLatestCell(6, false, true)).toEqual({ value: '6.0 %', note: null })
+    expect(abvText(6)).toBe('6.0 %')
+    expect(abvText('6.45')).toBe('6.5 %')
+    expect(abvText(null)).toBe('—')
+    expect(onLatestCell(81, false)).toEqual({ value: '81 %', note: null })
+  })
+
   it('Next: today’s steps, then the next one', () => {
     expect(
       nextText([

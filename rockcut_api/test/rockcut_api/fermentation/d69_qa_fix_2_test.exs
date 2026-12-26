@@ -28,6 +28,8 @@ defmodule RockcutApi.Fermentation.D69QaFix2Test do
     dextrose = IngredientFixtures.none_product!(d.dextrose, "Powder", "lb")
     amylo = IngredientFixtures.none_product!(d.whirlfloc, "Liquid", "mL")
     IngredientFixtures.stocked_lot!(dextrose, ~D[2026-01-05], "50", "DX-1")
+    molasses = IngredientFixtures.none_product!(d.molasses, "Liquid", "lb")
+    IngredientFixtures.stocked_lot!(molasses, ~D[2026-01-05], "50", "MO-1")
     IngredientFixtures.stocked_lot!(amylo, ~D[2026-01-05], "500", "AM-1")
 
     brand = brand!("[TEST] QA fix 2 split")
@@ -62,10 +64,24 @@ defmodule RockcutApi.Fermentation.D69QaFix2Test do
       })
 
     {:ok, _} = BrewDay.start_turn(reload(batch), 1, %{}, p["brewer1"])
+
+    for {key, value, unit} <- [{"og", "1.059", "sg"}, {"knockout_volume", "7", nil}] do
+      attrs = %{"key" => key, "value" => value}
+      attrs = if unit, do: Map.put(attrs, "unit", unit), else: attrs
+      {:ok, _} = BrewDay.set_reading(reload(batch), 1, attrs, p["brewer1"])
+    end
+
     {:ok, _} = BrewDay.finish_turn(reload(batch), 1, %{}, p["brewer1"])
     {:ok, _} = Steps.complete(hd(BrewDay.brew_steps(batch.id)).id, %{}, p["brewer1"])
 
-    %{user: p["brewer1"], batch: reload(batch), h: h, dextrose: dextrose, amylo: amylo}
+    %{
+      user: p["brewer1"],
+      batch: reload(batch),
+      h: h,
+      dextrose: dextrose,
+      molasses: molasses,
+      amylo: amylo
+    }
   end
 
   defp d(x), do: Decimal.new(to_string(x))
@@ -232,6 +248,45 @@ defmodule RockcutApi.Fermentation.D69QaFix2Test do
     for part <- split!(ctx.batch, ctx) do
       assert amount(part, hop.key) == nil
       assert Decimal.eq?(need(part, {:hop, ctx.h.citra.id, "T90 Pellet"}), d(0))
+    end
+  end
+
+  describe "minor: the eOG Log line and ABV" do
+    test "one group Check of two fermentables: one eOG line naming both", ctx do
+      sugar = fn product, amount ->
+        %{
+          "day" => 3,
+          "section" => "sugar",
+          "product_id" => product.id,
+          "amount_text" => amount
+        }
+      end
+
+      a = add!(ctx.batch, sugar.(ctx.dextrose, "20"), ctx.user)
+      b = add!(ctx.batch, sugar.(ctx.molasses, "20"), ctx.user)
+
+      {:ok, _} =
+        Checks.check(
+          ctx.batch,
+          %{"lines" => [%{"key" => a}, %{"key" => b}], "client_id" => "two-sugars"},
+          ctx.user
+        )
+
+      log = RockcutApi.Fermentation.Screen.build(Repo.get!(Batch, ctx.batch.id)).log
+      assert [eog] = Enum.filter(log, &(&1.kind == "eog_changed"))
+      assert eog.text =~ ~r/^eOG \d+\.\d → \d+\.\d °P · /
+      assert eog.text =~ "Dextrose (Corn Sugar) day "
+      assert eog.text =~ ", Black Strap Molasses day "
+    end
+
+    test "the Log's FG line says ABV with one decimal" do
+      text =
+        RockcutApi.Production.TurnSentences.text("fg_set", %{
+          "fg_plato" => 3.0,
+          "abv" => "6"
+        })
+
+      assert text =~ "· 6.0 % ABV"
     end
   end
 end
