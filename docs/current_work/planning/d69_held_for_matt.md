@@ -3,7 +3,7 @@
 Matt was away 2026-12-25 from about 12:30 Denver ("keep going … holding questions if possible"). The lead made these
 calls to keep going; each is easy to change. Confirm or change each when back.
 
-**Matt confirmed items 1–4 on 2026-12-25 ("I'm good with your four other calls").** Item 5 he decided himself.
+**Matt confirmed items 1–4 on 2026-12-25 ("I'm good with your four other calls").** Item 5 he decided himself. **Item 6 confirmed 2026-12-25 ("confirmed").**
 
 | # | Stop | Question | Lead's default | Where |
 |---|---|---|---|---|
