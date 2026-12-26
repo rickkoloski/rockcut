@@ -42,7 +42,10 @@ defmodule RockcutApi.Fermentation.Fg do
               {r.gravity_plato, r.typed_unit, r.typed_text, r}
           end
 
-        eog = Og.eog_at(ledger, (reading && reading.at) || now)
+        # L12 as amended (QA fix 1, GAP 6; lead 2026-12-25): from a reading or
+        # typed, the ABV is on the eOG in force now, so a sugar checked after
+        # the FG's reading counts.
+        eog = Og.eog_at(ledger, nil)
         abv = Og.abv(eog, Decimal.to_float(plato))
         note = note!(attrs["note"])
         old = values(batch)

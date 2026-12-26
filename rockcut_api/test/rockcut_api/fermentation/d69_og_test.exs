@@ -351,9 +351,9 @@ defmodule RockcutApi.Fermentation.D69OgTest do
       og = Calc.plato(1.059)
       eog = Og.ledger(reload(batch)).eog
 
-      # L12: from a reading, the eOG then; typed, the latest.
+      # L12 as amended (QA fix 1, GAP 6): from a reading or typed, the eOG in force now.
       {:ok, b} = Fg.set(reload(batch), %{"reading_id" => to_string(early.id)}, ctx.user)
-      assert Decimal.to_float(b.fg_abv) == Og.abv(og, 8.0)
+      assert Decimal.to_float(b.fg_abv) == Og.abv(eog, 8.0)
       {:ok, b} = Fg.set(reload(batch), %{"reading_id" => to_string(late.id)}, ctx.user)
       assert Decimal.to_float(b.fg_abv) == Og.abv(eog, 6.0)
       {:ok, b} = Fg.set(reload(batch), %{"gravity" => "5.0", "gravity_unit" => "plato"}, ctx.user)
@@ -379,8 +379,8 @@ defmodule RockcutApi.Fermentation.D69OgTest do
 
     # QA fix 1 (GAP 6): a sugar checked after FG is set raises the eOG.
     test "QA fix 1: Set FG, then a sugar: the FG box and the Summary say ABV now", ctx do
-      # GAP 6, a typed FG (L12: on the latest eOG). An FG from a reading keeps that reading's eOG.
-      for how <- [:typed] do
+      # GAP 6, a typed FG and one from a reading taken before the sugar (L12 as amended).
+      for how <- [:typed, :reading] do
         batch = brewed!(ctx, 1, "1.059")
 
         Repo.update_all(

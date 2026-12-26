@@ -8,8 +8,8 @@ import { abv, differText, gravityNumber, md, platoShown, readingGravity, typedPl
 // D69 Stop 3 (spec §6.3, Dialogs panel 1; decisions 8, 9, 39, L12): Set FG…
 // The last readings (a note when the last two differ), the latest filled in
 // (or the one an FG check's Pass offered), the brewer may type their own, an
-// optional note, and the ABV it will save: from the eOG in force at the
-// picked reading, or for a typed FG the latest eOG. Saving sets FG and ABV
+// optional note, and the ABV it will save: on the eOG in force now (L12 as
+// amended in QA fix 1: a picked reading's too). Saving sets FG and ABV
 // on the batch; changeable until packaged.
 
 export interface SetFgBody {
@@ -46,7 +46,8 @@ export default function SetFgDialog(props: {
   // Typed when the field no longer says the picked reading's gravity.
   const fromReading = picked != null && text.trim() === gravityNumber(readingGravity(picked), unit)
   const p = typedPlato(text, unit)
-  const eog = fromReading && picked ? (picked.eog ?? props.eog) : props.eog
+  // L12 as amended (QA fix 1, GAP 6): from a reading or typed, the ABV is on the eOG in force now.
+  const eog = props.eog
   const willAbv = abv(eog, p)
 
   const pick = (r: FermReading) => {

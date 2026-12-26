@@ -86,11 +86,8 @@ defmodule RockcutApi.Fermentation.BatchSection do
   defp fg(%Batch{fg_plato: %Decimal{} = fg} = batch, ledger, _latest) do
     plato = Decimal.to_float(fg)
 
-    at =
-      case batch.fg_reading_id && Repo.get(RockcutApi.Fermentation.Reading, batch.fg_reading_id) do
-        %{at: at} -> at
-        _ -> batch.fg_set_at
-      end
+    # L12 as amended (QA fix 1): the ABV was stored on the eOG in force when FG was set.
+    at = batch.fg_set_at
 
     %{
       fg: plato,

@@ -626,9 +626,9 @@ defmodule RockcutApi.Fermentation.Screen do
   @doc """
   The batch's FG (nil: not set) with who, when and its history (newest
   first). With the batch's readings and ledger, `abv_now` (lead decisions
-  5_2 #2): the ABV its reading shows now (a typed FG: on the latest eOG)
-  when that differs from the stored one, else nil; the stored ABV changes
-  only when FG is set again.
+  5_2 #2; L12 as amended in QA fix 1): the ABV the FG gives on the eOG in
+  force now when that differs from the stored one, else nil; the stored ABV
+  changes only when FG is set again.
   """
   def fg_json(batch, readings \\ nil, ledger \\ nil)
 
@@ -662,12 +662,10 @@ defmodule RockcutApi.Fermentation.Screen do
     }
   end
 
+  # L12 as amended (QA fix 1, GAP 6): on the eOG in force now, as Set FG
+  # stores it, from a reading or typed.
   defp abv_now(%Batch{} = batch, readings, ledger) when is_list(readings) and is_map(ledger) do
-    now =
-      case batch.fg_reading_id && Enum.find(readings, &(&1.id == batch.fg_reading_id)) do
-        %{abv: abv} -> abv
-        _ -> Og.abv(ledger.eog, Decimal.to_float(batch.fg_plato))
-      end
+    now = Og.abv(Og.eog_at(ledger, nil), Decimal.to_float(batch.fg_plato))
 
     stored = batch.fg_abv && Decimal.to_float(batch.fg_abv)
     if is_number(now) and now != stored, do: now
