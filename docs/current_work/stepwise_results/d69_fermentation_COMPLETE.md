@@ -159,6 +159,20 @@ non-deterministic test.
 | 2026-12-26 02:2x | local | `39a8633f` | 4 | `production` + `brewery-board` (`--no-deps`): every `d69-*`, `d72-*`, `task-board-d69-warnings` | 115 | 0 | 0 | 0 | 6.3 | 0 | — | QA fix 2 targeted run 1. |
 | 2026-12-26 02:3x | local | `39a8633f` | 4 | the same 115 | 115 | 0 | 0 | 0 | 6.4 | 0 | — | QA fix 2 targeted run 2: twice green. Reseeded at 02:38 (`mix rockcut.synthetic.setup`); `--changed --dry-run` self-check clean (the full suite). |
 | 2026-12-26 02:38 | local | `39a8633f` + this doc | 4 (layout c) | `pnpm e2e --changed` (the full suite: 27 shared files) | 1,400 | 0 | 0 | 3 | 56.8 | 0 | — | QA fix 2 gate, after the 02:38 reseed. `e2e-results/20261226-023842/`. |
+| 2026-12-26 04:4x | ExUnit | QA fix 3 gap 25 (before `861d8ac4`) | — | `d69_list_values_test`; then with the old `ListValues` | 7; 6 | 0; 1 | 0 | 0 | 0.1 | 0 | — | Gap 25's two new cases; the no-knockout one failed with `list_values.ex` reversed (Ferm Start today). Then `fermentation/`, `authz_boundary`, the batch controller tests and `seeds/` 215 / 216: the date-dependent `seeds/synthetic_test` "Brewery task board (D38)…" (QA fix 2's Follow-Up). |
+| 2026-12-26 04:4x | local | the same | 1 | `production` (`--no-deps`): `d69-batch-page` -g "GAP 25", after then before | 1; 0 | 0; 1 | 0 | 0 | 0.2 | 0 | — | Before: "2026-12-26" for "2026-12-19", QA's symptom. |
+| 2026-12-26 04:5x | local | gap 22 work tree | 1 | `production` (`--no-deps`): `d69-ferm-screen` -g "QA fix 3" (the retry test alone) | 1 | 0 | 0 | 0 | 0.3 | 0 | — | The single-line retry on the device passed as the code stood: the replay itself was fine. |
+| 2026-12-26 04:5x | local | the same + the refresh test | 2 | the same (2 tests) | 1 | 1 | 0 | 0 | 0.5 | 0 | — | Before: the refresh test failed (no ✓ in 20 s). A third run with temporary logging (removed) showed one GET in 15 s and the screen held: `focusHeld` stuck from the staff-code dialog. |
+| 2026-12-26 05:0x | local | gap 22 fix (work tree) | 2 | the same | 1, then 2 | 1, then 0 | 0 | 0 | 1.5; 0.4 | 0 | — | After: the refresh test's checks passed; its last step (`doneActing`) found no banner, since a write with no answer never confirmed the code. That step was replaced by "no banner"; then 2 / 2. |
+| 2026-12-26 05:0x | ExUnit | gap 23 work tree | — | `d69_qa_fix_3_controller_test`, QA fix 2's controller test, `fermentation/`, the device route matrix, `authz_boundary` | 137 | 0 | 0 | 0 | ~0.5 | 0 | — | The sweep found QA's 500 and two more (a map `lock_version` on readings and pitches). Rerun on the pre-gap-23 code at 05:28: 4 / 6 failed. |
+| 2026-12-26 05:0x | local | gap 24 work tree | 1 | `production` (`--no-deps`): `d69-batch-page` -g "GAP 24", 3 runs, then before | 0, 0, 1; 0 | 1, 1, 0; 1 | 0 | 0 | ~0.2 each | 0 | — | Run 1: my test split on brew day (`split_before_brew`), moved to tomorrow. Run 2: the test passed, the spec's cleanup failed on an API refusal I had added (no un-check of a split parent's check); refusal dropped. Run 3 green. Before: no Recipe row (QA's symptom); its cleanup also failed on the old code (yeast pitched, turn 2's start); the reseed cleared it. |
+| 2026-12-26 05:0x | local | gap 26 work tree | 1 | `brewery-board` (`--no-deps`): `task-board-d69-warnings` -g "QA fix 3", after then before | 1; 0 | 0; 1 | 0 | 0 | 0.2 | 0 | — | Before: no card on today. |
+| 2026-12-26 05:0x | ExUnit | gaps 22–26 work tree | — | `planning/`, `production/`, `fermentation/`, web controllers, `authz_boundary` | 2,042 | 1 | 0 | 0 | 1.8 | 0 | — | The 1: `authz_boundary` on the new `&1.kind == :later` (a data rule); moved into `in_window?/2` with the marker, 21 / 21 after (with `d69_qa_fix_3_test`, `warnings_test`). |
+| 2026-12-26 05:1x | ExUnit | `c8c2a805` | — | `mix test` (all) | 4,079 | 1 | 0 | 0 (1 excluded) | 5.6 | 0 | — | 4,080 with the doctest. The 1: `seeds/synthetic_test` "Brewery task board (D38)…", the date-dependent one from QA fix 2's Follow-Up (not QA fix 3's). `mix compile --warnings-as-errors` clean; vitest 950 / 950 (99 files); `pnpm typecheck` clean; lint 0 errors (692 warnings, unchanged). |
+| 2026-12-26 05:14 | local | `c8c2a805` | 4 | `production` + `brewery-board` (`--no-deps`): every `d69-*`, `d72-*`, `task-board-d69-warnings` | 120 | 0 | 0 | 0 | 6.6 | 0 | — | QA fix 3 targeted run 1 (115 + 5 new). |
+| 2026-12-26 05:21 | local | `c8c2a805` | 4 | the same 120 | 120 | 0 | 0 | 0 | 6.7 | 0 | — | Targeted run 2: twice green. Reseeded at 05:28 (`mix rockcut.synthetic.setup`); `--changed --dry-run` clean (the full suite). |
+| 2026-12-26 05:29 | local | `c8c2a805` + this doc, reseeded | layout c, 4 workers | `pnpm e2e --changed` (full suite, 28 reasons, e.g. `src/App.tsx`, `src/components/ActingCode.tsx`, `scripts/e2e.mjs` are SHARED) | 1,404 | 1 | 0 | 0 (3 skipped) | 57.6 | 0 | 0 | QA fix 3's full check. Results `rockcut-ui/e2e-results/20261226-052901/`. The 1: `d63-fix-1.spec.ts:70` 360 px "Back after deleting (batch)…" (`toHaveLength(1)`, got 0, line 102). This is the same ingredients flake as Stop 0, Stop 4 and Stop 7, and it passes alone (next row). Left on the dev DB: [TEST-TEMP] products 234, ingredients 212, recipes 249 (other suites', as before). |
+| 2026-12-26 06:27 | local | the same | default | `ingredients` (`--no-deps`): `d63-fix-1.spec.ts:70` × 2 (`--repeat-each=2`) | 20 | 0 | 0 | 0 | 0.5 | 1 | — | Passes alone twice: a flake, not QA fix 3. |
 
 ---
 
@@ -733,6 +747,41 @@ the board's days today (Sat 12/26). It depends on the date and was there before 
 - Playwright `d69-ferm-screen` (3 new: the lost answer on desktop and the device, two tabs), `task-board-d69-warnings` (1 new: the split).
 - No migration.
 
+## QA fix 3 (local QA recheck 2)
+
+Brief: `prompts/d69_builder_brief_qa_fix_3.md`; the report: `stepwise_results/d69_local_qa_recheck2_report.md`
+(gaps 22–26, observations). ExUnit: `rockcut_api_web/controllers/d69_qa_fix_3_controller_test.exs` (gap 23,
+through the routes), `fermentation/d69_qa_fix_3_test.exs` (gaps 24, 26, Undo split Log) and two new cases in
+`d69_list_values_test.exs` (gap 25). No migration.
+
+| Gap | Result | Commit | Test |
+|---|---|---|---|
+| 25 (must) Ferm Start is today with no knockout start | **Fixed: one function.** `Links.first_brew_on_by_root/1` (the roots' first Brew day, one query) is now what the screen's day 0 (`first_brew_on/1`) and the Batches list's and Dashboard's Ferm Start (`ListValues`) both read. The list took the first knockout's time, and with no Knockout start or end typed that fell back to when the OG was typed (today). Ferm Start shows once a turn has started or the batch is past planned (a planned batch has none, as before). **Query count kept at 2:** the turns and their knockout readings are one query now (a left join), the brew days the second. | `861d8ac4` | ExUnit `d69_list_values_test` "QA fix 3 gap 25: no knockout start typed…" (the list, `for_batches`, a part; failed before: 2026-12-26 vs 12-16) and "a planned batch… no Ferm Start"; the query-count test still says 2. Playwright `d69-batch-page` "QA fix 3 (GAP 25)…": brewed 7 days back with no knockout times; the screen's "Day 7", the list and the Dashboard say day 0. Failed before ("2026-12-26" for "2026-12-19"), passes after. |
+| 22 (should) device single-line Check keeps "Not saved · Retry" | **Fixed; the device-only path was the screen's focus hold, not the staff-code wrapper's answer.** `actingRun` resolves a 200 replay as it should (my first repro, retrying before the refresh, passed as the code stood). On the device, tapping Check moves focus to the staff-code field. The screen's `onBlurCapture` saw a field in a dialog and set `focusHeld`. That dialog is the App's (outside the screen), so no focus event ever came back to release it. The 12 s live refresh then stopped applying until the screen's next own write. So the lost save never showed ✓ by itself. QA's script also took the Check button 9 s later, and the "200 with the same client_id" in its log fits its third send. Fixes: (1) the staff-code dialog isn't a focus hold (`inActingDialog`), since the write it waits on applies as the screen's own anyway; (2) a Check's error belongs to the lines it sent and shows only while one of them is still unchecked (`AdditionGroup`, `ProcessAidRow`), so a lost answer that saved clears itself once the refresh shows ✓. The 3-line group and the desktop take the same path. **For the lead:** `TurnScreen` has the same `inDialog(relatedTarget)` pattern (the turn holds its own code, so probably not the App dialog). I didn't change it. | `cdaa0d1d` | Playwright `d69-ferm-screen` (device, 800 × 1154): "QA fix 3: … then the live refresh shows ✓: no Not saved" failed before (the refresh never applied; one GET in 15 s, the screen held) and passes after; "… Check again shows ✓ and no Not saved" (13 s past the refresh) passed before and after. |
+| 24 (should) a split parent's page drops a checked + Add addition | **Fixed; I chose to show them on both.** `Checks.parent_checked/1` gives a split parent's own lines checked before the split (recipe and added, via `Lines.own_lines/1`, the parent's lines as if it had no parts), with `read_only: true`. **The batch page** adds them to the Recipe rows. A checked added line is its own row ("Added · 50 mL · 50 mL", as unsplit). A recipe line checked before the split gets its Used back too: it had the same gap, since `drop_parent_checked` takes it off the parts. **The Fermentation screen** lists them in their day stage with ✓ and no ⋮ (and no + Add to the Gantt), so they show read-only, as the brief asks. The API still takes a Correct or Un-check of such a check: a refusal broke the specs' cleanup, which un-checks before Undo split as QA's did. | `41a552ca` | ExUnit `d69_qa_fix_3_test` GAP 24 (3): the page (aid Added 50 / 50; the hop's Used 2 lb), the screen (read-only, day 3), `[]` for unsplit and parts. 3 / 3 failed before. Playwright `d69-batch-page` "QA fix 3 (GAP 24)…": the parent's dextrose row Added · 40 lb · 40 lb; on its screen the line, no ⋮. Failed before (no row), passes after. |
+| 26 (should) overdue added line not On-site: no flag, no card | **Fixed, and recipe lines had it too (the brief's "recipe lines do this" doesn't hold).** `Flags.not_ready_to_use` ran from the use day − lead time **through** the use day for every line. An overdue recipe dry hop in the Warehouse got no flag either. `warnings_test` "a past use day still flagged…" even asserts that ("Not ready to use ends on its use day") for a brew day. QA compared a past day with tomorrow, not recipe with added. **The rule now (L17):** a dry hop or fermenter line (`:later`) still to do keeps its flag past its use day until it's checked or moved, with its moves (Move…), and the board shows it on today with "Showing since". Brew-day lines keep their window, so that test is unchanged. One function, `in_window?/2`, for recipe and added lines alike. **For the lead:** a rule change to D67's flag window for later lines. | `929833b5` | ExUnit `d69_qa_fix_3_test` GAP 26 (4): an overdue added hop (flag, moves 3 lb from CT-24-01, card on today since the day before), an overdue recipe dry hop (the same), a control for tomorrow, gone once checked. The first two failed before; the control passed before and after. Playwright `task-board-d69-warnings` "QA fix 3: an overdue added dry hop…": the card on today, Move… 3 lb, the Gantt's flag. Failed before (no card), passes after. |
+| 23 (minor) a non-number amount → 500 | **Fixed: one check for every number field.** The 500 was `Checks.holds?/3`, the replay test for a correction one version behind: `dec("lots")` is nil, so `nil and …` raised `BadBooleanError`. With the current `lock_version`, the amount already got "Enter the amount as a number.". The sweep found two more: a `lock_version` that was a map raised `String.Chars` in readings and pitches. `RockcutApiWeb.FermNumbers.check/1` runs on all 14 fermentation write actions after the staff code. It checks `amount`, `lb`, `quantity`, `gravity`, `temp_f`, `ph` and `day`, each lot's and line's `amount` and `lock_version`. Each must be blank, a JSON number or a string of one. Anything else is 422 "Enter … as a number." Ranges and units stay the contexts'. `Checks` also checks a correction's numbers before the replay test, and `holds?` can't raise. | `86abe416` | ExUnit `d69_qa_fix_3_controller_test` (6): QA's exact request → 422 with the sentence; then a sweep. Every number field on check, correct (current and one behind), uncheck, readings (add, change), Set FG, + Add addition, Add to pitch, its correction and its delete. Each is sent "lots", "2..5", a list, a map and `true`, and each answers a 4xx JSON sentence with nothing changed. 4 / 6 failed before (QA's request, Correct, readings, pitches: the 500s above); Check and + Add addition already refused. |
+| 6 Undo split Log | **Simpler of the two: the parts' own entries come back.** Undo split moves the parts' batch events and notes onto the parent before the parts are deleted (both cascaded with the part), so "Added … Coriander 1 oz" is on the parent's Log as it was written. A note whose `client_id` the parent already has stays and goes with its part (the unique index). | `c8c2a805` | ExUnit `d69_qa_fix_3_test` "Undo split Log…": a line added and a note on part 1 are on the parent's Log after Undo split. Failed before. |
+| Correct… after a 409; Not ready lead time | Not gaps (lead). No change. | — | — |
+| `undo_start` refused as brewer1 | **Not a D69 regression.** QA's brew script (`r2_brew.js`) ran as brewer1, and every turn was then finished. Finish clears the turn's holder (`holder_id: nil`). `Authz.can?(_, :undo_start, …)` allows the holder or a Brewery manager (D72 gap 13, `294dabc1`), so after Finish only breweryMgr can undo a start. No change. | — | — |
+| Brand page's general edit button has no accessible name | Carry item (Follow-Up Items). Not fixed. | — | — |
+
+**Miss (GAP 25, 6_1's column test):** `d69-batch-page` "6_1 #1…" and `d69_list_values_test` brewed their batches
+today and typed a Knockout end (Playwright) or none at all on a batch brewed today (ExUnit). Every fallback the old
+`at/3` had (knockout end, knockout start, the OG's entered time, the turn's finish) was today, as was the Brew day.
+Nothing brewed on a past day with the knockout times left empty, so the two days never differed.
+
+**Found while testing:** the device's live refresh after any staff-code write (gap 22) stopped applying until the
+screen's next own write. That covers every write on the device, not only a lost one, so it was more than the gap.
+The fix is the same one.
+
+### Tests and records (QA fix 3)
+
+- ExUnit `rockcut_api_web/controllers/d69_qa_fix_3_controller_test.exs` (new, 6), `fermentation/d69_qa_fix_3_test.exs` (new, 8), `d69_list_values_test.exs` (2 new; the query-count comment).
+- Playwright `d69-batch-page` (2 new: gaps 25, 24), `d69-ferm-screen` (2 new: gap 22), `task-board-d69-warnings` (1 new: gap 26).
+- New: `RockcutApiWeb.FermNumbers`; `Links.first_brew_on_by_root/1`; `Lines.own_lines/1`, `Lines.has_parts?/1` (public); `Checks.parent_checked/1`; `FermLine.read_only`.
+- No migration.
+
 ---
 
 ## Deviations from Spec
@@ -788,6 +837,11 @@ the board's days today (Sat 12/26). It depends on the date and was there before 
   summed back on Undo split. A line checked on the parent before the split, recipe or added, is no part's to-do or
   need now (it was one before for recipe lines). For the lead.
 - QA fix 2: ABV is "6.0 %" on the turn screen's Targets too (D72's was "6.9%"), so it is one format everywhere.
+- QA fix 3 (GAP 26, L17): D67's Not ready to use flag for a dry hop or fermenter line still to do no longer ends on
+  its use day. It stays (and its board card on today) until the line is checked or moved; brew-day lines keep the
+  old window. For the lead.
+- QA fix 3 (GAP 25): Ferm Start on the Batches list and the Dashboard is the first Brew day (the screen's day 0), not
+  the first knockout's time (Matt's decision).
 
 ---
 
@@ -795,6 +849,12 @@ the board's days today (Sat 12/26). It depends on the date and was there before 
 
 - [ ] QA fix 2: `seeds/synthetic_test` "Brewery task board (D38) seeds three recurring tasks…" fails on
   2026-12-26 with or without QA fix 2 (the "[SEED] Glycol check" has no card today). It depends on the date. For the lead.
+
+- [ ] QA fix 3 (carry): the brand page's general section edit button has no accessible name (only the Brewing
+  section's EDIT is labelled). Not fixed.
+- [ ] QA fix 3: `TurnScreen` releases its focus hold the same way the Fermentation screen did
+  (`inDialog(e.relatedTarget)` on blur). If an App-level dialog ever takes focus from it, its live refresh would
+  stick the same way. For the lead.
 
 - [ ] D69 Stop 0 carry-in still open: Matt's Samsung tablet check (alarm sound, vibration, wake lock) on DEV during
   D69's gate.
