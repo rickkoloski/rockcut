@@ -3,7 +3,7 @@ import { authFile } from '../../config/test-env'
 import { addDays, apiAs, card, getBoard, openBoard } from '../brewery/taskBoardHelpers'
 import { Made, batchOf, stepOf, templateId, today, type SBatch } from '../production/schedule'
 import { NeedRecipes } from '../production/need'
-import { cleanupIngredients, expectNoSidewaysScroll, makeHopLot, makeHopProduct, makeLot, makeProduct, type ApiProduct } from '../ingredients/helpers'
+import { cleanupIngredients, expectNoSidewaysScroll, makeD65Ingredient, makeD65Product, makeHopLot, makeHopProduct, makeLot, makeProduct, type ApiProduct } from '../ingredients/helpers'
 import { enterCode, retireCoded, staffWithCode, type Coded } from '../production/device'
 import { putBoardSettings, resetBoardSettingsAroundEach } from '../boardSettings'
 import { BREWERY_DEVICE, lockBeforeEach, unlockAfterEach } from '../workerLock'
@@ -156,6 +156,33 @@ test.describe('desktop (1440, brewer1)', () => {
 
     await w.getByTestId('warning-text').click()
     await expect(page).toHaveURL(new RegExp(`/batches/${a.batch.id}$`))
+  })
+
+  test('lead decisions 7_1 #3: a product with no manufacturer is named without "· None" on the card, in its note and in the Gantt flag', async ({ page }) => {
+    const sugar = await makeD65Product((await makeD65Ingredient('D69W none dextrose', 'sugars')).id, 'Dry', 'lb')
+    expect(sugar.display_name).toMatch(/ · None$/)
+    const name = sugar.display_name.replace(/ · None$/, '')
+    const brand = await recipes.brand('D69W none')
+    await recipes.recipe(brand.id, 'D69W none recipe', [{ section: 'sugar', product_id: sugar.id, amount: 5 }])
+    const batch = await made.plan({ brand_id: brand.id, template: ALE, brew_on: addDays(today(), 1), volume: 14, tank_ids: [] })
+    const key = shortKey(batch.id, sugar.id)
+
+    await openBoard(page, range())
+    const w = warning(page, key)
+    await expect(w.getByTestId('warning-text')).toHaveText(`${name} short 10 lb`)
+    await w.getByTestId('warning-headline').hover()
+    const note = page.getByRole('tooltip').getByTestId('warning-note')
+    await expect(note).toContainText(`${name} short 10 lb`)
+    await expect(note).not.toContainText('· None')
+    // No card on the board says it, the seed's included.
+    await expect(page.getByTestId('warning-text').filter({ hasText: '· None' })).toHaveCount(0)
+    // The Gantt's flag: the same sentence, and the fix's name.
+    const res = await (await apiAs('brewer1')).get(`${P}/schedule?from=${addDays(today(), -1)}&to=${addDays(today(), 5)}`)
+    expect(res.status()).toBe(200)
+    const flag = ((await res.json()).data.flags as { key: string; message: string; fix?: { name?: string } }[]).find((f) => f.key === key)
+    expect(flag?.message).toContain(`${name} short 10 lb`)
+    expect(flag?.message).not.toContain('· None')
+    expect(flag?.fix?.name).toBe(name)
   })
 
   test('the Taproom board has none (its people, through the API)', async () => {
