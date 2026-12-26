@@ -4,7 +4,7 @@
 // (°P to 1 decimal, SG to 3). ABV from `Recipes.Calc.abv/2`'s formula, ABV
 // stated, never "≈" (decision 16); attenuation as a whole % (decision 13).
 
-import { plato as toPlato, sg as toSg, type GravityUnit } from '../../../lib/gravity'
+import { fixedHalfUp, plato as toPlato, sg as toSg, type GravityUnit } from '../../../lib/gravity'
 import type { FermFg, FermReading, FermStep } from '../../../lib/fermentation'
 
 /** A stored gravity (°P) with what was typed. */
@@ -21,7 +21,7 @@ export function gravityNumber(g: Gravity, unit: GravityUnit): string {
   const p = num(g.plato)
   if (p == null || !Number.isFinite(p)) return ''
   if (g.typed_unit === unit && g.typed_text) return g.typed_text
-  return unit === 'sg' ? toSg(p).toFixed(3) : p.toFixed(1)
+  return unit === 'sg' ? fixedHalfUp(toSg(p), 3) : fixedHalfUp(p, 1)
 }
 
 /** "3.05 °P" / "1.012 SG" in the viewer's unit, or "—". */
@@ -37,7 +37,8 @@ export const readingGravity = (r: Pick<FermReading, 'gravity_plato' | 'typed_uni
 
 /** ABV (%) from eOG and FG in °P: the workbook's formula (`Recipes.Calc.abv/2`), 1 decimal. */
 export function abv(eog: number | null | undefined, fg: number | null | undefined): number | null {
-  if (eog == null || fg == null || !(eog > 0)) return null
+  // QA fix 1 (GAP 5): above the eOG there's no ABV (never a negative one), as the API.
+  if (eog == null || fg == null || !(eog > 0) || fg > eog) return null
   const re = 0.1886 * eog + 0.8114 * fg
   const abw = (eog - re) / (2.0665 - 0.010665 * eog)
   return Math.round(((abw * toSg(fg)) / 0.794) * 10) / 10
@@ -45,7 +46,7 @@ export function abv(eog: number | null | undefined, fg: number | null | undefine
 
 /** % attenuation, 1 − gravity ÷ eOG (°P), whole. */
 export function attenuation(eog: number | null | undefined, g: number | null | undefined): number | null {
-  if (eog == null || g == null || !(eog > 0)) return null
+  if (eog == null || g == null || !(eog > 0) || g > eog) return null
   return Math.round((1 - g / eog) * 100)
 }
 
@@ -59,6 +60,9 @@ export function typedPlato(text: string, unit: GravityUnit): number | null {
 }
 
 /** Decision 18's live line: "ABV 7.1 % · attenuation 83 %", or "" until both are known. */
+/** QA fix 1 (GAP 5): a gravity (°P) above the eOG in force: impossible, so the dialog asks before saving. */
+export const aboveEog = (eog: number | null | undefined, gPlato: number | null) => eog != null && gPlato != null && gPlato > eog
+
 export function liveLine(eog: number | null | undefined, gPlato: number | null): string {
   const a = abv(eog, gPlato)
   const t = attenuation(eog, gPlato)

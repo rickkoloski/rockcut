@@ -90,10 +90,21 @@ export function dueText(sec: Pick<Section, 'state' | 'due_steps' | 'due_lines'>)
   const lateSteps = sec.due_steps.filter((s) => s.state === 'overdue')
   const lines = sec.due_lines.filter((l) => l.state === 'due')
   const lateLines = sec.due_lines.filter((l) => l.state === 'overdue')
+  // QA fix 1 (observation): a step names only its own lines ("FDH today: 3 hops · 12 lb"); lines
+  // tied to no due step are listed apart ("Gravity check today · 4 additions due"), never credited to it.
   const say = (st: typeof steps, ls: typeof lines, when: string, none: string) => {
-    const head = st.length ? `${st.map(stepTitle).join(' · ')} ${when}` : none
-    const tail = dueLinesText(ls, true)
-    return tail ? `${head}: ${tail}` : head
+    const ids = new Set(st.map((s) => s.id))
+    const rest = ls.filter((l) => l.step_id == null || !ids.has(l.step_id))
+    const parts = st.map((s) => {
+      const tail = dueLinesText(
+        ls.filter((l) => l.step_id === s.id),
+        true,
+      )
+      return tail ? `${stepTitle(s)} ${when}: ${tail}` : `${stepTitle(s)} ${when}`
+    })
+    const restText = dueLinesText(rest, true)
+    if (restText) parts.push(st.length ? `${restText} ${when === 'today' ? 'due' : 'overdue'}` : `${none}: ${restText}`)
+    return parts.length ? parts.join(' · ') : none
   }
   if (steps.length || lines.length) return { text: say(steps, lines, 'today', 'Additions due today'), due: true }
   if (lateSteps.length || lateLines.length) return { text: say(lateSteps, lateLines, 'overdue', 'Additions overdue'), due: true }

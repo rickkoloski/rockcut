@@ -607,8 +607,10 @@ export const ionSummary = (v: Version) => `ppm: ${IONS.map(([k, l]) => `${l} ${M
 export function recipeError(err: unknown, fallback: (e: unknown) => string): string {
   const errors = (err as { response?: { data?: { errors?: Record<string, unknown> } } }).response?.data?.errors
   if (errors && typeof errors === 'object') {
-    for (const value of Object.values(errors)) {
-      if (Array.isArray(value) && typeof value[0] === 'string' && /^[A-Z]/.test(value[0])) return value[0]
+    for (const [field, value] of Object.entries(errors)) {
+      // QA fix 1 (GAP 3): `base` and `detail` are whole sentences (one may start with a name: "[Hop] is already
+      // checked…"), shown alone, never "Base …" with a stop added after its own.
+      if (Array.isArray(value) && typeof value[0] === 'string' && (field === 'base' || field === 'detail' || /^[A-Z]/.test(value[0]))) return value[0]
     }
     // Stop 7 gap 4: a field's own words ("must be between 0 and 600") as a
     // plain sentence ("Minutes must be between 0 and 600."), never "minutes: …".

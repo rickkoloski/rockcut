@@ -6,7 +6,7 @@ import { denverNow } from '../../../lib/batchPage'
 import { RETEST_MAX, RETEST_MIN, retestDays, type Outcome } from '../../../lib/testResults'
 import type { FermReading } from '../../../lib/fermentation'
 import type { ReadingBody } from '../../../lib/fermentationApi'
-import { gravityNumber, gravityShown, liveLine, md, platoShown, readingGravity, typedPlato } from './fermReadings'
+import { aboveEog, gravityNumber, gravityShown, liveLine, md, platoShown, readingGravity, typedPlato } from './fermReadings'
 
 // D69 Stop 3 (spec §6.1, §6.4; Dialogs panels 2 and 10; decisions 10, 17,
 // 18, 41, L10, L11): one form for a reading. `add` (+ Add reading), `change`
@@ -58,6 +58,8 @@ export default function ReadingDialog(props: {
   const [days, setDays] = useState(String(props.retest?.days ?? 2))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // QA fix 1 (GAP 5): a gravity above the eOG asks once; the same gravity pressed again saves.
+  const [aboveOk, setAboveOk] = useState<string | null>(null)
   const fg = mode === 'fg_check'
   const n = retestDays(days)
 
@@ -91,6 +93,10 @@ export default function ReadingDialog(props: {
     if (empty && (mode !== 'fg_check' || ph.trim() !== '' || note.trim() !== ''))
       return setError(ph.trim() !== '' ? "Enter a gravity or a temperature. pH alone isn't a reading; add a note instead." : 'Enter a gravity or a temperature.')
     if (fg && !outcome) return setError(result === 'fail' ? 'Choose Retest or Continue as planned.' : 'Record Pass or Fail.')
+    if (aboveEog(props.eog, gPlato) && aboveOk !== `${g} ${unit}`) {
+      setAboveOk(`${g} ${unit}`)
+      return setError(`Above the eOG (${platoShown(props.eog, unit)}). Save anyway?`)
+    }
     const date = /^\d{4}-\d{2}-\d{2}/.test(at.trim()) ? at.trim().slice(0, 10) : now.date
     const reading: ReadingBody | null = empty
       ? null

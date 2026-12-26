@@ -57,4 +57,11 @@ describe('recipeError (gap 4)', () => {
     expect(recipeError(err({ day: ['is invalid'] }), () => 'x')).toBe('Day is invalid.')
     expect(recipeError(err({ base: ['Version 1.0 is published. Make a new draft to change it.'] }), () => 'x')).toBe('Version 1.0 is published. Make a new draft to change it.')
   })
+
+  it('shows a base sentence alone, as written, even when it starts with a name (D69 QA fix 1, GAP 3)', async () => {
+    const { recipeError } = await import('./recipes')
+    const err = (errors: Record<string, string[]>) => ({ response: { status: 422, data: { errors } } })
+    const sentence = '[TEST-TEMP] Hop A T90 Pellet is already checked on day 3. To record more, use its ⋮ → Correct amount, lot, or time added…'
+    expect(recipeError(err({ base: [sentence] }), () => 'x')).toBe(sentence)
+  })
 })

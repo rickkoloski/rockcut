@@ -437,4 +437,14 @@ defmodule RockcutApi.Fermentation.D69QaFix1Test do
       assert added.added and Decimal.eq?(added.used, d(4)) and Decimal.eq?(added.planned, d(4))
     end
   end
+
+
+  describe "GAP 5: a reading above the eOG" do
+    test "no ABV or attenuation, never a negative one" do
+      alias RockcutApi.Fermentation.Og
+      assert Og.abv(14.5, 40.0) == nil and Og.attenuation(14.5, 40.0) == nil
+      assert is_float(Og.abv(14.5, 3.0)) and Og.attenuation(14.5, 3.0) == 79
+    end
+  end
+
 end

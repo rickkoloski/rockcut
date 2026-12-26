@@ -2,7 +2,7 @@ import type { GridColDef } from '@mui/x-data-grid'
 import type { Batch, BatchListValues } from './types'
 
 export type { BatchListValues }
-import type { GravityUnit } from './gravity'
+import { fixedHalfUp, type GravityUnit } from './gravity'
 
 /**
  * D69 lead decisions 6_1 #1 (Matt, 2026-12-25): the Batches list's and the
@@ -12,8 +12,8 @@ import type { GravityUnit } from './gravity'
  */
 
 export function gravityCell(plato: number | null | undefined, sg: number | null | undefined, unit: GravityUnit): string {
-  if (unit === 'sg') return sg == null ? '' : sg.toFixed(3)
-  return plato == null ? '' : `${plato.toFixed(1)} °P`
+  if (unit === 'sg') return sg == null ? '' : fixedHalfUp(sg, 3)
+  return plato == null ? '' : `${fixedHalfUp(plato, 1)} °P`
 }
 
 /** The column texts for a row (blank when unknown). */

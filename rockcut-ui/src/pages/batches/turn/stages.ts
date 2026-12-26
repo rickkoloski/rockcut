@@ -32,7 +32,7 @@ export interface TurnStage {
   pitch: boolean
   /** Turn log: the events, newest first. */
   events: TurnEvent[]
-  /** Later (D69): dry hop and fermenter lines, not checkable on brew day. */
+  /** After brew day (was "Later (D69)"): dry hop and fermenter lines, checked on the Fermentation screen. */
   later: TurnLine[]
   /** D72 Stop 5 (§4.5): on a finished turn, what the stage is missing ("1 reading not recorded"); else null. */
   tag: string | null
@@ -45,7 +45,7 @@ export const STAGE_NAMES: Record<StageId, string> = {
   boil: 'Boil',
   post_boil: 'Post Boil',
   notes: 'Notes',
-  later: 'Later (D69)',
+  later: 'After brew day',
 }
 
 /** The mash readings end where the lauter's begin (Vorlauf); these keys are the lauter's. */

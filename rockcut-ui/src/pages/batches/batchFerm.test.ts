@@ -38,7 +38,7 @@ const section = (o: Partial<Section> = {}): Section => ({
   fg: null,
   expected_fg: 2.4,
   due_steps: [step()],
-  due_lines: [line('Citra', '6'), line('Mosaic', '4'), line('El Dorado', '2')],
+  due_lines: [line('Citra', '6', { step_id: 1 }), line('Mosaic', '4', { step_id: 1 }), line('El Dorado', '2', { step_id: 1 })],
   counts: { addition_days: 4, addition_days_done: 3, readings: 7, pitches: 2, plug_dumps: 2, plug_dumps_done: 2, harvests: 2, harvests_done: 0 },
   ...o,
 })
@@ -98,6 +98,11 @@ describe('the Fermentation section (§9, the mock)', () => {
     expect(dueText(section({ due_steps: [step({ state: 'overdue', name: 'Rouse' })], due_lines: [] }))).toEqual({ text: 'Rouse overdue', due: true })
     expect(dueText(section({ due_steps: [], due_lines: [] }))).toEqual({ text: 'Nothing due today', due: false })
     expect(dueText(section({ state: 'packaged' }))).toBeNull()
+    // QA fix 1: another step's lines aren't credited to the Gravity check.
+    const amylo = (n: string) => line(n, '1', { kind: 'other', step_id: 9 })
+    expect(dueText(section({ due_steps: [step({ id: 2, name: 'Gravity check', type: 'Gravity check', full_name: 'Gravity check', behavior: 'gravity_check' })], due_lines: [amylo('A'), amylo('B'), amylo('C'), amylo('D')] }))?.text).toBe(
+      'Gravity check today · 4 additions · 4 lb due',
+    )
   })
 
   it('one line of counts per stage', () => {

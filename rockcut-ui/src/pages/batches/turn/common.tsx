@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Box, Button, Paper, Typography } from '@mui/material'
 import type { TurnScreen } from '../../../lib/brewDay'
+import { LOST_SENTENCE } from './turnText'
 
 // D72 Stop 1: the turn screen's shared pieces, moved from TurnPage.tsx as they were.
 
@@ -46,7 +47,7 @@ export function SaveLine({ save }: { save?: SaveState }) {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
       <Typography variant="caption" color="error.main" data-testid="line-not-saved">
-        Not saved{save.error ? `: ${save.error}` : ''}
+        Not saved{save.error && save.error !== LOST_SENTENCE ? `: ${save.error}` : ''}
       </Typography>
       <Button size="small" onClick={save.retry} data-testid="line-retry">
         Retry

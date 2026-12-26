@@ -36,3 +36,14 @@ describe('bitteringMadeText', () => {
     expect(bitteringMadeText({ label: '1.3 · Citra short', status: 'published' })).toBe('Draft published as v1.3 · Citra short')
   })
 })
+
+describe('a save with no answer (D69 QA fix 1, GAP 11)', () => {
+  it('says "Not saved · Retry", never axios\u2019 raw "Network Error"', async () => {
+    const { apiError, LOST_SENTENCE } = await import('./turnText')
+    const offline = Object.assign(new Error('Network Error'), { isAxiosError: true, code: 'ERR_NETWORK' })
+    expect(apiError(offline)).toEqual({ message: LOST_SENTENCE, lost: true })
+    expect(LOST_SENTENCE).toBe('Not saved · Retry')
+    const refused = Object.assign(new Error('Request failed'), { isAxiosError: true, response: { status: 422, data: { message: 'Enter the amount.' } } })
+    expect(apiError(refused).message).toBe('Enter the amount.')
+  })
+})

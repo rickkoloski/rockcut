@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FermFg, FermReading } from '../../../lib/fermentation'
 import {
+  aboveEog,
   abvNowText,
   abv,
   attenuation,
@@ -300,5 +301,31 @@ describe('the FG box ABV now line (lead decisions 5_2 #2)', () => {
     expect(abvNowText({ abv: '6.9', abv_now: null })).toBeNull()
     expect(abvNowText({ abv: '6.9', abv_now: 6.9 })).toBeNull()
     expect(abvNowText(null)).toBeNull()
+  })
+})
+
+describe('one rounding for a stored FG (D69 QA fix 1, GAP 4)', () => {
+  it('SG 3 places and °P 1 place, half up, whatever the float; as typed in the typed unit', async () => {
+    const { fixedHalfUp, plato, sg } = await import('../../../lib/gravity')
+    const p = plato(1.0115)
+    // The preview read 1.011 (toFixed on 1.01149…); Targets and the list 1.012.
+    expect(gravityNumber({ plato: p }, 'sg')).toBe('1.012')
+    expect(gravityNumber({ plato: p, typed_unit: 'sg', typed_text: '1.0115' }, 'sg')).toBe('1.0115')
+    expect(fixedHalfUp(sg(p), 3)).toBe('1.012')
+    expect(fixedHalfUp(2.25, 1)).toBe('2.3')
+    expect(fixedHalfUp(1.0005, 3)).toBe('1.001')
+    expect(fixedHalfUp(-0.05, 1)).toBe('-0.1')
+  })
+})
+
+describe('a reading above the eOG (D69 QA fix 1, GAP 5)', () => {
+  it('asks, and gives no ABV or attenuation rather than a negative one', () => {
+    expect(aboveEog(14.5, 40)).toBe(true)
+    expect(aboveEog(14.5, 14.5)).toBe(false)
+    expect(aboveEog(null, 40)).toBe(false)
+    expect(abv(14.5, 40)).toBeNull()
+    expect(attenuation(14.5, 40)).toBeNull()
+    expect(liveLine(14.5, 40)).toBe('')
+    expect(abv(14.5, 3)).not.toBeNull()
   })
 })

@@ -10,8 +10,15 @@ export const lb = (v: number) => `${num(v, 2)} lb`
 export const FORBIDDEN_SENTENCE = "You can't do that on this turn. Ask a Brewery manager."
 
 /** The answer's `code` and `message`, for the turn's own refusals. */
-export function apiError(err: unknown): { status?: number; code?: string; message: string } {
+/** D69 QA fix 1 (GAP 11): a save that never got an answer (offline, a lost request): the turn screen's words. */
+export const LOST_SENTENCE = 'Not saved · Retry'
+
+export function apiError(err: unknown): { status?: number; code?: string; message: string; lost?: boolean } {
   const res = (err as { response?: { status?: number; data?: { error?: string; message?: string } } })?.response
+  // QA fix 1 (GAP 11): no answer at all (axios' "Network Error"): never the raw words.
+  if (!res && err instanceof Error && ((err as { isAxiosError?: boolean }).isAxiosError || err.message === 'Network Error')) {
+    return { message: LOST_SENTENCE, lost: true }
+  }
   // Local QA gap 7: a field's refusal as the recipe screens word it ("Use numbers with …"), never "amount text: …".
   // D72 Stop 6a gap 13: a refusal is a sentence, never a bare "Forbidden".
   if (res?.status === 403 && !res.data?.message && (!res.data?.error || res.data.error === 'Forbidden')) {

@@ -201,13 +201,14 @@ defmodule RockcutApi.Fermentation.Og do
   defp join(list), do: Enum.join(Enum.drop(list, -1), ", ") <> ", and #{List.last(list)}"
 
   @doc "ABV (%) from the eOG and a gravity (°P), `Recipes.Calc.abv/2`, 1 decimal; nil without both."
-  def abv(eog, fg) when is_number(eog) and is_number(fg) and eog > 0,
+  # QA fix 1 (GAP 5): a gravity above the eOG gives no ABV (never a negative one).
+  def abv(eog, fg) when is_number(eog) and is_number(fg) and eog > 0 and fg <= eog,
     do: Float.round(Calc.abv(eog, fg), 1)
 
   def abv(_eog, _fg), do: nil
 
   @doc "% attenuation, 1 − gravity ÷ eOG (°P), a whole % (decision 13); nil without both."
-  def attenuation(eog, g) when is_number(eog) and is_number(g) and eog > 0,
+  def attenuation(eog, g) when is_number(eog) and is_number(g) and eog > 0 and g <= eog,
     do: round((1 - g / eog) * 100)
 
   def attenuation(_eog, _g), do: nil
