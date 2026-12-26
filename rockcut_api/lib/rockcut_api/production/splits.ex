@@ -287,11 +287,37 @@ defmodule RockcutApi.Production.Splits do
       # the parent. (A part with a checked addition drew stock: refused above
       # as `batch_has_stock`.)
       RockcutApi.Fermentation.Added.unsplit!(parent, parts)
+      log_back!(parent, part_ids)
       Repo.delete_all(from(b in Batch, where: b.id in ^part_ids))
       parent |> Ecto.Changeset.change(split_links: nil) |> Repo.update!()
       BatchChanges.no_tank_twice!(parent, [k + 1])
       %{batch_ids: [parent.id]}
     end)
+  end
+
+  # D69 QA fix 3: the parts' own Log (their batch events, "Added … Coriander
+  # 1 oz", and their notes) comes back to the parent with Undo split, as their
+  # lines do, instead of going with the parts. A note whose `client_id` the
+  # parent already has stays (the unique index) and goes with its part.
+  defp log_back!(parent, part_ids) do
+    Repo.update_all(
+      from(e in RockcutApi.Production.BatchEvent, where: e.batch_id in ^part_ids),
+      set: [batch_id: parent.id]
+    )
+
+    taken =
+      from(n in RockcutApi.Brewing.BatchLogEntry,
+        where: n.batch_id == ^parent.id and not is_nil(n.client_id),
+        select: n.client_id
+      )
+
+    Repo.update_all(
+      from(n in RockcutApi.Brewing.BatchLogEntry,
+        where:
+          n.batch_id in ^part_ids and (is_nil(n.client_id) or n.client_id not in subquery(taken))
+      ),
+      set: [batch_id: parent.id]
+    )
   end
 
   @doc "A batch's parts, by number."

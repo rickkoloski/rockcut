@@ -175,6 +175,31 @@ defmodule RockcutApi.Fermentation.D69QaFix3Test do
     end
   end
 
+  describe "Undo split Log" do
+    test "a part's own Log entries (an added line, a note) come back on the parent", ctx do
+      [p1, _p2] = split!(ctx.batch, ctx)
+      add!(p1, aid(ctx, "20", 9), ctx.user)
+
+      {:ok, _} =
+        RockcutApi.Production.BatchLog.add_note(
+          Repo.get!(Batch, p1.id),
+          %{"notes" => "[TEST] a note on part 1", "client_id" => "qa3-note"},
+          ctx.user
+        )
+
+      texts = fn b -> b |> Screen.batch_log() |> Enum.map(&(&1[:text] || &1[:body] || "")) end
+      on_part = texts.(Repo.get!(Batch, p1.id))
+      added = Enum.find(on_part, &(&1 =~ "Added" and &1 =~ "20 mL"))
+      assert added, "part 1's Log: #{inspect(on_part)}"
+      assert Enum.any?(on_part, &(&1 =~ "a note on part 1"))
+
+      {:ok, _} = Splits.undo_split(Repo.get!(Batch, ctx.batch.id))
+      on_parent = texts.(Repo.get!(Batch, ctx.batch.id))
+      assert added in on_parent
+      assert Enum.any?(on_parent, &(&1 =~ "a note on part 1"))
+    end
+  end
+
   describe "GAP 26: an overdue later line not On-site" do
     # Brewed 9 days ago: the recipe's dry hop (day 7) was due 2 days ago; an
     # added dry hop on day 3 was due 6 days ago. The hop lot is in the
