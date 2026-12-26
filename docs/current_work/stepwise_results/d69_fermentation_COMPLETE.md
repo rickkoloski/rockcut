@@ -103,6 +103,12 @@ non-deterministic test.
 | 2026-12-25 16:35 | local | 6_1 fix round (before commit) | default | `production` (`--no-deps`): `d69-batch-page`, `d66-batch-page` | 10 | 0 | 0 | 0 | 0.5 | 0 | — | Run 1: the new list / Dashboard test, the 800 px Turns check, no "· None" in the Log. |
 | 2026-12-25 16:38 | local | the same + `BatchListValues` moved to `types.ts` (types only) | default | `production` (`--no-deps`): `d69-batch-page` | 5 | 0 | 0 | 0 | 0.3 | 0 | — | Run 2. |
 | 2026-12-25 16:40 | local | the same | default | the same | 5 | 0 | 0 | 0 | 0.3 | 0 | — | Run 3: twice green. New `batches-list-desktop.png`, `brewery-dashboard-desktop.png`, `batch-page-tablet.png` in `d69s6-shots/`. ExUnit `fermentation` + `production` + boundary 699 / 699 (after a clause-order fix for warnings-as-errors); batch controller tests + `d69_list_values_test` 53 / 53; vitest 937 / 937; typecheck clean; lint 0 errors; `--changed --dry-run` self-check clean. No full run (Stop 7's). |
+| 2026-12-25 16:20–16:52 | local | Stop 7 work → `11a9e7b6` | default | `brewery-board` (`--no-deps`): `task-board-d69-warnings`, 4 rounds of two | 7 × 8 | 0 | 0 | 0 | ~0.6 each | 0 | — | Green every run; between rounds the note's dark tooltip and the shots with animations off. Screenshots in the lead's `d69s7-shots/`. |
+| 2026-12-25 ~17:00 | ExUnit | the same | — | `mix test` (all) | 4,026 | 0 | 0 | 0 (1 excluded) | — | 0 | — | `mix compile --warnings-as-errors` clean; vitest 942 / 942 (98 files); `pnpm typecheck` clean; lint 0 errors. |
+| 2026-12-25 16:59 | local | `11a9e7b6` + the record | 4 | `pnpm e2e --changed` (full suite: 19 reasons, e.g. `src/App.tsx`, `src/lib/batchPage.ts`, `src/lib/brewDay.ts` are SHARED) | 1,385 | 2 | 0 | 0 (3 skipped) | 58.6 | 0 | 0 | Results `rockcut-ui/e2e-results/20261225-165914/`. **Stop 7's and 6_1's full local check** (lead decisions 7_1 #4). Both failures **flakes**: `production/d48-fix-cycle-4:29` X2 (known flake: timing) and `ingredients/d63-fix-1:70` 360 px Back after deleting (brand) (the known 4-worker flake, task 5911). Neither touches Stop 7 code. |
+| 2026-12-25 18:00 | local | the same | default | `ingredients` (`--no-deps`): `d63-fix-1` "Back after deleting" × 2; `production` (`--no-deps`): `d48-fix-cycle-4` "X2 and the lock" × 2 | 20 + 2 | 0 | 0 | 0 | 0.7 | 0 | — | Both flakes pass alone (`--repeat-each=2`). A first try with `file:line` filters selected 652 tests and was stopped at 221 passed; no failures. |
+| 2026-12-25 18:13 | ExUnit | 7_1 #3 (before commit) | — | `warnings_test` + the 26 files naming Flags, TurnSentences, `display_name` or the two flags | 12; 355 | 0 | 0 | 0 | 0.4 | 0 | — | `mix compile --warnings-as-errors` clean; `pnpm typecheck` clean; the spec lints clean. |
+| 2026-12-25 18:13 | local | `94f09e73`, `b316069f` (as committed) | default | `brewery-board` (`--no-deps`): `task-board-d69-warnings`; `production` (`--no-deps`): `d67-fixes`, `d67-planned-need`; twice | 8 + 12, 8 + 12 | 0 | 0 | 0 | 1.9 | 0 | — | Twice green. Then the device test alone for the retaken `d69s7-800.png` (1 passed): the seed's cards read "[SEED] Sample Dextrose Dry short 60 lb". No full run (Stop 8's). |
 
 ---
 
@@ -533,6 +539,17 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
   800 × 1154 device × 2, 360 one-day and vertical), green 4 times. `impact.ts` coupling `board-warnings` (Flags,
   schedule, `tasks.ex`, FlagFixes, the board files → this spec and `d67-fixes`).
 - `pnpm e2e --changed`: 1,390 tests: 1,385 passed, 2 failed, 3 skipped, 58.6 min (2026-12-25 16:59, full suite selected). The 2 failures passed alone, each twice (`--repeat-each=2`): `d48-fix-cycle-4` X2 (known timing flake) and `d63-fix-1` 360 px Back after deleting (brand) (20/20 with its siblings). Neither touches Stop 7 code. This is also the full check for 6_1.
+
+### Lead decisions 7_1
+- #1 one card per flag at its first short day, and #2 the tap-then-tap on touch screens: kept as built.
+- #3 **" · None" fixed at the source:** `Ingredients.Products.line_name/1` drops a trailing " · None" (the
+  library's name for a product with no manufacturer, D65 decision 8). `Flags` uses it for the Short flag's
+  sentence and fix name and for the Not ready to use lot names, so the Gantt flags, their fix dialogs and the
+  board cards (text and note) all read "Dextrose Dry"; `TurnSentences` calls the same helper. The library and the
+  line rows are unchanged. The UI builds no flag names. ExUnit: a Whirlfloc with no manufacturer short on a
+  card, its note and fix, and `line_name/1`. Playwright: a `[TEST-TEMP]` dextrose with no manufacturer (card,
+  note, the Gantt flag's message and fix name) and no card on the board with "· None", the seed's included.
+- #4 the `--changed` run above is Stop 7's and 6_1's full local check; both failures marked flakes in Runs.
 
 ## Deviations from Spec
 
