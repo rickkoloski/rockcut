@@ -67,7 +67,7 @@ defmodule RockcutApi.Production.BatchPage do
 
     %{
       turns: rows,
-      recipe: recipe_rows(worked),
+      recipe: worked |> recipe_rows() |> with_ferm(batch),
       summary: summary(batch, rows, checks),
       checked_turn_ids: for({id, cs} <- checks, cs != [], into: MapSet.new(), do: id)
     }
@@ -213,11 +213,81 @@ defmodule RockcutApi.Production.BatchPage do
         skipped: Enum.all?(turns, & &1.skipped),
         added: Enum.any?(turns, & &1.added),
         source_needed: sum(turns, & &1.source_needed),
-        turns: turns
+        turns: turns,
+        ferm: first.ferm
       }
     end)
     |> Enum.sort_by(& &1.order)
     |> Enum.map(&Map.delete(&1, :order))
+  end
+
+  # QA fix 1 (GAP 7): dry hop and fermenter lines are checked on the
+  # Fermentation screen, once for the batch (the turns summed): their Used is
+  # the Fermentation check's amount (corrections included; a part's lines on
+  # its parent's page summed over the parts). A + Add addition of an item the
+  # recipe doesn't have is a row of its own, marked added.
+  defp with_ferm(rows, batch) do
+    alias RockcutApi.Fermentation.Checks
+
+    batches =
+      case Repo.all(from(b in Batch, where: b.split_parent_id == ^batch.id)) do
+        [] -> [batch]
+        parts -> parts
+      end
+
+    by =
+      batches
+      |> Enum.flat_map(&Checks.lines/1)
+      |> Enum.group_by(&{&1.recipe_day, &1.kind, &1.item})
+
+    {rows, left} =
+      Enum.map_reduce(rows, by, fn row, left ->
+        case row.ferm && Map.pop(left, row.ferm) do
+          {[_ | _] = ls, left} -> {ferm_used(row, ls), left}
+          _ -> {row, left}
+        end
+      end)
+
+    extra =
+      for {_key, [l | _] = ls} <- Enum.sort_by(left, &elem(&1, 0)),
+          Enum.any?(ls, &(&1.check != nil or Map.get(&1, :added) != nil)) do
+        ferm_used(
+          %{
+            key: "ferm:#{l.key}",
+            name: l.name,
+            section: l.section,
+            group: "later",
+            unit: l.unit,
+            brew_day: false,
+            planned: ls |> Enum.map(&(&1.amount || @zero)) |> Enum.reduce(@zero, &Decimal.add/2),
+            used: nil,
+            skipped: false,
+            added: true,
+            source_needed: @zero,
+            turns: []
+          },
+          ls
+        )
+      end
+
+    Enum.map(rows ++ extra, &Map.delete(&1, :ferm))
+  end
+
+  defp ferm_used(row, lines) do
+    case for(l <- lines, l.check, do: l.check) do
+      [] ->
+        row
+
+      checks ->
+        in_unit = &(NeedInput.convert(&1, &2, row.unit) || &1)
+
+        %{
+          row
+          | used: Enum.reduce(checks, @zero, &Decimal.add(in_unit.(&1.amount, &1.unit), &2)),
+            source_needed:
+              Enum.reduce(checks, row.source_needed || @zero, &Decimal.add(&1.source_needed, &2))
+        }
+    end
   end
 
   @sections ~w(grist sugar hop_brew_day process_aid spice hop_dry yeast)
@@ -235,6 +305,11 @@ defmodule RockcutApi.Production.BatchPage do
       group: to_string(l.group),
       unit: unit,
       brew_day: BrewDay.brew_day?(l),
+      # QA fix 1 (GAP 7): a dry hop or fermenter line's summed-line key.
+      ferm:
+        RockcutApi.Fermentation.Lines.kind(l) &&
+          {RockcutApi.Fermentation.Lines.recipe_day(l), RockcutApi.Fermentation.Lines.kind(l),
+           l.item},
       order:
         {Enum.find_index(@sections, &(&1 == l.section)) || 99, l[:position] || 0,
          l.source_line_id || l.id},
@@ -262,6 +337,7 @@ defmodule RockcutApi.Production.BatchPage do
       group: "salt",
       unit: s.unit,
       brew_day: true,
+      ferm: nil,
       order: {-1, s.ingredient_id, s.salt_part},
       turn: %{
         number: t.turn_number,

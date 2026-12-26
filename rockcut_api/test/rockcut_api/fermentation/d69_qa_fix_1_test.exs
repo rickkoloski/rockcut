@@ -390,4 +390,51 @@ defmodule RockcutApi.Fermentation.D69QaFix1Test do
              ) == 1
     end
   end
+
+  describe "GAP 7: the batch page's Used" do
+    test "a dry hop and an addition checked on the Fermentation screen show as Used", ctx do
+      batch = brewed!(ctx)
+      [hop] = by_kind(batch, "dry_hop")
+
+      row = fn page, section ->
+        Enum.find(page.recipe, &(&1.section == section and &1.group == "later"))
+      end
+
+      assert row.(RockcutApi.Production.BatchPage.build(batch), "hop_dry").used == nil
+
+      {:ok, %{checks: [c]}} = Checks.check(batch, %{"lines" => [%{"key" => hop.key}]}, ctx.user)
+      assert Decimal.eq?(row.(RockcutApi.Production.BatchPage.build(batch), "hop_dry").used, d(2))
+
+      # A correction: Used follows it.
+      {:ok, _} =
+        Checks.correct(c.id, %{"amount" => "3", "lock_version" => c.lock_version}, ctx.user)
+
+      assert Decimal.eq?(row.(RockcutApi.Production.BatchPage.build(batch), "hop_dry").used, d(3))
+
+      # + Add addition of an item the recipe doesn't have, checked: a row of its own.
+      g =
+        RockcutApi.Repo.insert!(%RockcutApi.Brewing.Ingredient{
+          name: "[TEST] Lactose",
+          category_id:
+            Repo.get!(RockcutApi.Ingredients.Product, ctx.dx1.product_id)
+            |> Repo.preload(:ingredient)
+            |> then(& &1.ingredient.category_id)
+        })
+
+      lactose = IngredientFixtures.none_product!(g, "Powder", "lb")
+      IngredientFixtures.stocked_lot!(lactose, ~D[2026-01-05], "20", "LA-1")
+
+      {:ok, %{key: key}} =
+        RockcutApi.Fermentation.Added.add(
+          batch,
+          %{"day" => 7, "section" => "sugar", "product_id" => lactose.id, "amount_text" => "4"},
+          ctx.user
+        )
+
+      {:ok, _} = Checks.check(reload(batch), %{"lines" => [%{"key" => key}]}, ctx.user)
+      page = RockcutApi.Production.BatchPage.build(batch)
+      added = Enum.find(page.recipe, &(&1.key == "ferm:#{key}"))
+      assert added.added and Decimal.eq?(added.used, d(4)) and Decimal.eq?(added.planned, d(4))
+    end
+  end
 end
