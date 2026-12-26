@@ -492,6 +492,48 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
    History alike ("Checked … Dextrose Dry: 40 lb"). The library and the line rows keep "· None".
 4. "History" = the Readings stage's FG History; the turn's History is unchanged. 5. Nothing to do.
 
+## Stop 7: task board warnings
+
+1. **`Fermentation.Warnings.for_board/4`** (Brewery only; `[]` for every other board and for the Gantt's Task
+   list read, `linked: true`): `Flags.compute/2` over `Planning.need/1` (readiness included) and
+   `Schedule.short_on_order/1` (now public), with the sign-offs, the parts / CIPs / tanks left empty, so only the
+   need flags come out. Kept: `ingredient_short` and `not_ready_to_use`, not muted (pencilled), not signed off.
+   The day (`day/2`, pure): the flag's `fix.use_day` − 1 while that's today or later, else today with `since` =
+   use day − 1 (the use day itself and a past use day still flagged, L17); never twice. Each card carries `use`
+   (brew day / dry hop / fermenter, from the flag's own need entries), the second line (`text`: "Rahr 2-Row short
+   90 lb", "Citra T90 Pellet not On-site"), the flag's sentence (`note`), its `fix`, and `planned`. `board/5`
+   adds `warnings`; `json_helpers` renders them. 20 queries for the read (need's, on order's, the sign-offs'),
+   the same for 2 and 12 batches.
+2. **The cards** (`WarningCard.tsx`, words in `lib/boardWarnings.ts`): amber, under the day's header and above
+   the Daily card, outside the sortable list (not tickable, draggable or archivable). "⚠ #57 dry hop today" /
+   "… brews tomorrow" / "… brew day was Tue 12/22" (relative to the card's day), the second line, "Showing since
+   Thu 12/24" once moved, and the flag's fix buttons as the Gantt offers them: **Order…** (Add to an order) and
+   **Substitute…** (a grain's lines, `substituteLines/1` now shared with `FlagFixes`), **Move…** per lot (a lot's
+   Move). The dialogs are FlagFixes' own (`AddToOrder`, `SubstituteDialog`, `LotMove`, now exported, with an
+   `onDone`). The note (kind, sentence, since, what clears it) is a dark tooltip on hover; on a screen with no
+   hover the first tap opens it and the next opens the batch (`/batches/:id`). Hide shifts, Hide completed and My
+   tasks don't hide them; Show planned batches does (a planned batch's). Phone one-day and vertical views and the
+   tablet through `DayColumn`.
+3. **Clearing:** a card is there only while its flag is (open, not signed off), so it goes on the board's next
+   read; after a fix from the card the board refetches at once (Substitute… through `flows.write`, Order… and
+   Move… through `onDone`).
+4. **The device:** the brewhouse device reads the cards with the board (no code); its buttons follow D67 §11:
+   Substitute… (asks for a staff code through the flows' acting session, 5 min), never Order… or a lot's Move…;
+   48 px buttons. The Taproom tablet and every other board get `[]`.
+5. **Open Fermentation from the board task** (Stop 2 carry-in): in `task-board-d69-warnings`.
+
+### Tests and records
+- ExUnit `fermentation/warnings_test.exs` (10: `day/2`, ahead of time with words, not ready the day before, moved
+  to the use day with since and not on the day before, past and still flagged on today (L17), the range, a
+  sign-off, a pencilled batch, other boards and the linked read, the query count 2 vs 12 ≤ 22) and
+  `d69_board_warnings_test.exs` (4 device / board rows). Full `mix test` 4,026 / 4,026.
+- Vitest `boardWarnings.test.ts` (5); all 942 / 942. `pnpm typecheck`, `pnpm lint` 0 errors, `mix compile
+  --warnings-as-errors`.
+- Playwright `tasks/task-board-d69-warnings.spec.ts` (7: 1440 not ready / short / Taproom / Open Fermentation,
+  800 × 1154 device × 2, 360 one-day and vertical), green 4 times. `impact.ts` coupling `board-warnings` (Flags,
+  schedule, `tasks.ex`, FlagFixes, the board files → this spec and `d67-fixes`).
+- `pnpm e2e --changed`: 1,390 tests: 1,385 passed, 2 failed, 3 skipped, 58.6 min (2026-12-25 16:59, full suite selected). The 2 failures passed alone, each twice (`--repeat-each=2`): `d48-fix-cycle-4` X2 (known timing flake) and `d63-fix-1` 360 px Back after deleting (brand) (20/20 with its siblings). Neither touches Stop 7 code. This is also the full check for 6_1.
+
 ## Deviations from Spec
 
 - Gap 13's wording: "Draft 1 made · Open", not decision 25's "Draft v1.3 made · Open" (see Carry-ins). For the lead.
@@ -519,6 +561,12 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
 - Stop 3: a Gravity check un-checked on the Gantt leaves its reading on the batch (it's a reading like any other;
   remove it from the table). **Kept** (lead decisions 3_2 #4): the reading keeps its step tag; checking the step
   off again asks for a reading as usual.
+- Stop 7: one card per flag, on the flag's use day: a shortage (`ingredient_short`, one per batch and item) uses
+  its first short day, so an item short on two days is one card, not one per day. For the lead.
+- Stop 7: on a screen with no hover, the first tap on a card opens the note and the second opens the batch (the
+  spec has both "a tap on the tablet" for the note and "tapping the card opens the batch"). For the lead.
+- Stop 7: the board specs date their batches from the real Colorado today; the cards' days come from the server,
+  so no page clock.
 
 ---
 
@@ -530,7 +578,7 @@ the lead ("backfilled batch_id on 0 of 0 pitch(es)", `foreign_key_check` empty).
   its times off midnight. Found in D69 Stop 1's full run.
 - [x] Stop 2: Playwright for the links on screen and the Gantt's lines prompt (`d69-ferm-screen`). The move
   snackbar's "FDH's 3 hops move to day 9" stays vitest only.
-- [ ] Stop 7: Playwright for a linked task's ⋮ Open Fermentation (with the board cards).
+- [x] Stop 7: Playwright for a linked task's ⋮ Open Fermentation (`task-board-d69-warnings`).
 - [ ] Un-checks of fermentation steps aren't in the Log (no event row records them; lead decisions 3_2 #3). If
   wanted later, `Steps.uncomplete` would need to write one.
 - [ ] D72's specs (`d72-6e…`, `d72-stop7b…`, "D72 lot gypsum") leave their `[TEST-TEMP]` water salts on the dev DB
