@@ -82,10 +82,10 @@ defmodule RockcutApi.Fermentation.Checks do
     batch = Repo.get!(Batch, step.batch_id)
 
     if Steps.behavior(step) == "addition" and status(batch) in @open do
-      batch
-      |> lines()
-      |> Enum.filter(&(&1.step_id == step.id and is_nil(&1.check)))
-      |> Enum.map(&with_planned_draw/1)
+      with_planned_draws(
+        batch,
+        batch |> lines() |> Enum.filter(&(&1.step_id == step.id and is_nil(&1.check)))
+      )
     else
       []
     end
@@ -155,7 +155,61 @@ defmodule RockcutApi.Fermentation.Checks do
     end
   end
 
-  @doc "A line with the draw it would make as planned (`draws`, `short`). Reads only."
+  @doc """
+  QA fix 1 (GAP 9): `batch`'s open `lines`, each with the draw it makes **as
+  planned**: the planned need's own draws for the line (`Planning.need/1`,
+  readiness included: stock in brew-day order, so another batch's line
+  drawing earlier, an overdue one too (L17), takes its share first). The
+  Fermentation screen, the Gantt's check-off preview and the board's Not
+  ready to use card (the flag's Move… amount) all read these, so they say
+  one number. A line the need has no entry for (no amount, a substitute)
+  falls back to `with_planned_draw/1` on the stock as it is. Reads only.
+  """
+  def with_planned_draws(_batch, []), do: []
+
+  def with_planned_draws(%Batch{} = batch, lines) do
+    need = RockcutApi.Planning.need(readiness: true)
+    readiness = need.readiness
+    names = Map.new(readiness.locations, &{&1.id, &1.name})
+
+    entries =
+      need
+      |> RockcutApi.Planning.for_batch(batch.id)
+      |> Enum.filter(&match?(%{kind: :later, counted: true}, &1))
+      |> Enum.group_by(&{&1.recipe_day, &1.ferm_kind, &1.item})
+
+    for line <- lines do
+      case Map.get(entries, {line.recipe_day, line.kind, line.item}) do
+        nil -> with_planned_draw(line)
+        mine -> from_need(line, mine, readiness, names)
+      end
+    end
+  end
+
+  defp from_need(line, entries, readiness, names) do
+    ready =
+      RockcutApi.Ingredients.Locations.available_ids(readiness, hd(entries).type_key)
+
+    draws =
+      entries
+      |> Enum.flat_map(& &1.draws)
+      |> Enum.group_by(&{&1.lot_id, &1.location_id})
+      |> Enum.map(fn {{lot_id, loc}, [d | _] = ds} ->
+        %{
+          lot_id: lot_id,
+          lot_number: d.lot_number,
+          location_id: loc,
+          location: names[loc],
+          ready: MapSet.member?(ready, loc),
+          amount: ds |> Enum.map(& &1.amount) |> Enum.reduce(&Decimal.add/2)
+        }
+      end)
+
+    short = entries |> Enum.map(& &1.short) |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+    Map.merge(line, %{draws: draws, short: short})
+  end
+
+  @doc "A line with the draw it would make on the stock as it is (`draws`, `short`). Reads only."
   def with_planned_draw(line) do
     amount = line.amount || Decimal.new(0)
     lots = Draw.item_lots(line.item)

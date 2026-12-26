@@ -294,4 +294,50 @@ defmodule RockcutApi.Fermentation.D69QaFix1Test do
     end
   end
 
+
+  describe "GAP 9: one amount to move" do
+    test "the screen's draws and the board's Move… agree, with another batch's overdue line", ctx do
+      ready!("hops", "On-site", true)
+      ready!("hops", "Warehouse", false)
+
+      Repo.update_all(
+        from(s in RockcutApi.Ingredients.CategorySetting, where: s.category_key == "hops"),
+        set: [lead_days: 14]
+      )
+
+      move!(ctx, ctx.h1, "1", "Warehouse", "On-site")
+
+      # B: its FDH moved to yesterday and not checked (overdue, L17: its need still counts).
+      b = brewed!(ctx)
+      fdh = Enum.find(steps_of(b), &(Steps.name(&1) == "FDH"))
+      Repo.update!(Ecto.Changeset.change(fdh, due_on: Date.add(Tasks.today(), -1)))
+      RockcutApi.Fermentation.Links.sync!([b.id])
+
+      e = brewed!(ctx)
+      [hop] = by_kind(e, "dry_hop")
+
+      screen_move =
+        Screen.build(e).lines
+        |> Enum.find(&(&1.key == hop.key))
+        |> Map.fetch!(:draws)
+        |> Enum.reject(& &1.ready)
+        |> Enum.map(&Decimal.new(&1.amount))
+        |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+
+      brewery = RockcutApi.AccountsFixtures.department_fixture("brewery")
+      today = Tasks.today()
+      {:ok, board} = Tasks.board(brewery, today, Date.add(today, 14), today)
+
+      [card] =
+        Enum.filter(board.warnings, &(&1.batch_id == e.id and &1.kind == "not_ready_to_use"))
+
+      board_move =
+        card.fix.moves
+        |> Enum.map(&Decimal.new(to_string(&1.amount)))
+        |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+
+      assert Decimal.eq?(screen_move, board_move)
+    end
+  end
+
 end

@@ -91,7 +91,7 @@ defmodule RockcutApi.Fermentation.Screen do
     phase_id = TankStatus.phase_on(steps, links, today)
     phases = Map.new(Repo.all(RockcutApi.Production.Phase), &{&1.id, &1.name})
     lines = Checks.lines(batch)
-    lines = if Checks.status(batch) in @fermenting, do: Enum.map(lines, &planned/1), else: lines
+    lines = if Checks.status(batch) in @fermenting, do: planned(batch, lines), else: lines
     ferm_links = Map.get(Links.by_batch([batch.id]), batch.id, %{})
     stage_steps = Enum.filter(own, &stage_step?(&1, brew_on))
     page = Keyword.get(opts, :page) || BatchPage.build(root)
@@ -529,8 +529,12 @@ defmodule RockcutApi.Fermentation.Screen do
 
   ## Lines
 
-  defp planned(%{check: nil} = line), do: Checks.with_planned_draw(line)
-  defp planned(line), do: line
+  # QA fix 1 (GAP 9): the open lines' draws as planned, the board's numbers.
+  defp planned(batch, lines) do
+    {open, _} = Enum.split_with(lines, &is_nil(&1.check))
+    by_key = Map.new(Checks.with_planned_draws(batch, open), &{&1.key, &1})
+    Enum.map(lines, &Map.get(by_key, &1.key, &1))
+  end
 
   @doc "A line's group on its day (spec §5.2, decision 6)."
   def group(%{kind: "dry_hop"}), do: "dry_hop"
