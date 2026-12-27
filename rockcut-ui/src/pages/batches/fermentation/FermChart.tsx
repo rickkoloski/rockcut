@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Box, Typography, useTheme } from '@mui/material'
 import type { GravityUnit } from '../../../lib/gravity'
-import { abv, placeStepLabels, ticks, type ChartData, type ChartPoint } from './fermReadings'
+import { abv, gravityStep, placeStepLabels, tempStep, ticks, type ChartData, type ChartPoint } from './fermReadings'
 import { abvText, plato as toPlato } from '../../../lib/gravity'
 
 // D69 Stop 3 (spec §6.2, decisions 9c, 11, 17, L20): the Readings chart, a
@@ -38,9 +38,9 @@ export default function FermChart({ data, unit, width, testId = 'ferm-chart' }: 
   const yg = (g: number) => top + gH - ((g - g0) / (g1 - g0 || 1)) * gH
   const tTop = top + gH + gap
   const yt = (t: number) => (data.tRange ? tTop + tH - ((t - data.tRange[0]) / (data.tRange[1] - data.tRange[0] || 1)) * tH : 0)
-  const gStep = unit === 'sg' ? (g1 - g0 > 0.04 ? 0.01 : 0.005) : g1 - g0 > 12 ? 4 : 2
-  const gTicks = ticks(data.gRange, gStep)
-  const tTicks = data.tRange ? ticks(data.tRange, Math.max(5, Math.ceil((data.tRange[1] - data.tRange[0]) / 15 / 5) * 5)) : []
+  // DEV fix 4 (gap 13): each axis's step from its span and its height, so no two labels overlap.
+  const gTicks = ticks(data.gRange, gravityStep(unit, data.gRange, gH))
+  const tTicks = data.tRange ? ticks(data.tRange, tempStep(data.tRange, tH)) : []
   const dayStep = data.xMax > 20 ? 4 : 2
   const days: number[] = []
   for (let d = 0; d <= data.xMax; d += dayStep) days.push(d)

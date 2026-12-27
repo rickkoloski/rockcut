@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { FermFg, FermReading } from '../../../lib/fermentation'
 import {
   aboveEog,
+  axisStep,
   abvNowText,
   abv,
   attenuation,
@@ -10,6 +11,7 @@ import {
   fgBoxText,
   gravityNumber,
   gravityShown,
+  gravityStep,
   knockoutDay,
   knockoutWhen,
   labelWidth,
@@ -19,6 +21,8 @@ import {
   readingsSummary,
   stepMark,
   tableRows,
+  TICK_GAP,
+  tempStep,
   ticks,
   typedPlato,
   whenText,
@@ -217,6 +221,46 @@ describe('the chart data', () => {
     expect(niceRange([18.3, -1], 0, 16, 2)).toEqual([-2, 20])
     expect(ticks([0, 16], 4)).toEqual([0, 4, 8, 12, 16])
     expect(ticks([1, 1.02], 0.01)).toEqual([1, 1.01, 1.02])
+  })
+})
+
+describe('DEV fix 4 (gap 13): axis steps from the span and the height', () => {
+  // The chart's panel heights: temperature 70 (desktop) / 56 (phone), gravity 150 / 120.
+  const gapOf = (range: [number, number], step: number, px: number) => (px * step) / (range[1] - range[0])
+
+  it('a crash, readings 36–66 °F (range 30–75): no labels closer than TICK_GAP at either height', () => {
+    // As chartData makes it: 5° beyond the readings, on 5s.
+    const range = niceRange([66, 36], 36 - 5, 66 + 5, 5)
+    expect(range).toEqual([30, 75])
+    expect(tempStep(range, 70)).toBe(10)
+    expect(ticks(range, tempStep(range, 70))).toEqual([30, 40, 50, 60, 70])
+    expect(tempStep(range, 56)).toBe(15)
+    expect(ticks(range, tempStep(range, 56))).toEqual([30, 45, 60, 75])
+    for (const px of [56, 70]) expect(gapOf(range, tempStep(range, px), px)).toBeGreaterThanOrEqual(TICK_GAP - 0.01)
+  })
+
+  it('a narrow span keeps the old 5° step', () => {
+    expect(tempStep([60, 75], 56)).toBe(5)
+    expect(tempStep([60, 75], 70)).toBe(5)
+  })
+
+  it('gravity: the usual ranges keep their steps; a wide one steps up', () => {
+    expect(gravityStep('sg', [1, 1.06], 120)).toBe(0.01)
+    expect(gravityStep('sg', [1, 1.03], 120)).toBe(0.005)
+    expect(gravityStep('plato', [0, 16], 120)).toBe(4)
+    expect(gravityStep('plato', [0, 12], 120)).toBe(2)
+    // A big beer in SG: 1.000–1.120 over 120 px would be 10 px apart at 0.01.
+    expect(gravityStep('sg', [1, 1.12], 120)).toBe(0.02)
+    expect(gravityStep('plato', [0, 30], 120)).toBe(4)
+    for (const [unit, range, px] of [['sg', [1, 1.12], 120], ['sg', [0.99, 1.1], 150], ['plato', [-2, 30], 120], ['plato', [0, 40], 120]] as const)
+      expect(gapOf(range as [number, number], gravityStep(unit, range as [number, number], px), px)).toBeGreaterThanOrEqual(TICK_GAP - 0.01)
+  })
+
+  it('axisStep: the least step that fits, at least min; the largest when none does', () => {
+    expect(axisStep(45, 56, [5, 10, 15], 5)).toBe(15)
+    expect(axisStep(45, 56, [5, 10, 15], 20)).toBe(20)
+    expect(axisStep(1000, 56, [5, 10, 15], 5)).toBe(15)
+    expect(axisStep(0, 56, [5, 10], 5)).toBe(5)
   })
 })
 

@@ -329,3 +329,39 @@ test.describe('phone, brewer1', () => {
     await expect(d.getByTestId('ferm-set-fg-differ')).toHaveText('The last two readings differ by 0.1 °P. Use the latest, or type your own.')
   })
 })
+
+// D69 DEV fix 4 (DEV QA recheck 1, gap 13): a crash, readings 36–66 °F: the
+// chart's °F labels (and the gravity axis's) never overlap.
+for (const [label, viewport] of [
+  ['1440 × 900', { width: 1440, height: 900 }],
+  ['360 × 780', { width: 360, height: 780 }],
+] as const) {
+  test.describe(`DEV fix 4 (${label})`, () => {
+    test.use({ storageState: authFile('brewer1'), viewport })
+
+    test(`gap 13: readings 36–66 °F: no two °F labels overlap, nor two gravity labels (${label})`, async ({ page }) => {
+      const s = await brewed(`D69 DF4 crash ${viewport.width}`)
+      const api = await apiAs('brewer1')
+      for (const [i, [gravity, temp]] of ([['8.0', '66'], ['5.0', '62'], ['3.4', '50'], ['3.2', '36']] as const).entries())
+        await ok(await api.post(`${P}/batches/${s.batch.id}/fermentation/readings`, { data: { gravity, gravity_unit: 'plato', temp_f: temp, client_id: `d69-df4-${Date.now()}-${i}` } }))
+      await page.goto(url(s.batch.id))
+      await openStage(page, 'readings')
+      const chart = page.getByTestId('ferm-chart')
+      await expect(chart.getByTestId('ferm-chart-temp')).toBeVisible()
+      // The °F axis's labels end in "°" (the panel's own "°F" title is apart from them).
+      const boxes = async (texts: ReturnType<Page['locator']>, keep: (t: string) => boolean) =>
+        (await texts.evaluateAll((els) => els.map((e) => ({ t: e.textContent ?? '', ...e.getBoundingClientRect().toJSON() })))).filter((b) => keep(b.t)) as { t: string; top: number; bottom: number }[]
+      const temps = await boxes(chart.getByTestId('ferm-chart-temp').locator('text'), (t) => /^\d+°$/.test(t))
+      expect(temps.length).toBeGreaterThanOrEqual(3)
+      const overlaps = (list: { t: string; top: number; bottom: number }[]) =>
+        list.flatMap((a, i) => list.slice(i + 1).filter((b) => a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5).map((b) => `${a.t} / ${b.t}`))
+      expect(overlaps(temps), JSON.stringify(temps)).toEqual([])
+      // The gravity axis (right): its labels are numbers alone, in °P here.
+      const right = (await chart.locator('svg > g > text').evaluateAll((els) => els.map((e) => ({ t: e.textContent ?? '', x: Number(e.getAttribute('x')), ...e.getBoundingClientRect().toJSON() })))) as { t: string; x: number; top: number; bottom: number }[]
+      const maxX = Math.max(...right.map((b) => b.x))
+      const gravity = right.filter((b) => b.x === maxX && /^-?\d+(\.\d+)?$/.test(b.t))
+      expect(gravity.length).toBeGreaterThanOrEqual(3)
+      expect(overlaps(gravity), JSON.stringify(gravity)).toEqual([])
+    })
+  })
+}

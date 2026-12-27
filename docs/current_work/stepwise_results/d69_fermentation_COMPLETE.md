@@ -202,6 +202,12 @@ non-deterministic test.
 | 2026-12-26 22:36 | local | the same | 4, `--no-deps` | the 130 | 130 | 0 | 0 | 0 | 7.2 | 0 | — | Targeted run 2: twice green. Log `df3-targeted4.log`. |
 | 2026-12-26 22:46 | local | `e92627e8` + the record | 4 | `pnpm e2e --changed` (full suite: 28 reasons, the branch's SHARED files) | 1,417 | 1 | 0 | 0 (3 skipped) | 62.4 | 0 | 0 | Results `rockcut-ui/e2e-results/20261226-224605/`, log `/tmp/claude-501/pwlogs/df3-changed.log`. All `production` 421 green, `d69-dev-fix-3` included. The 1: `ingredients/d63-fix-1:70` 360 px Back after deleting (batch), the known 4-worker flake (Stop 0 and QA fix 4 runs; task 5911). No DEV fix 3 code on that page. |
 | 2026-12-26 23:5x | local | the same | default, `--repeat-each=5`, `--retries=0` | `ingredients` (`--no-deps`): `d63-fix-1.spec.ts:70` (10 cases × 5) | 49 | 1 | 0 | 0 | 1.2 | 1 | — | Flaky alone too: 1 of 50 ("reads" 0, not 1: the Back read raced the listener). Log `df3-d63.log`. |
+| 2026-12-26 23:58 – 12-27 00:56 | DEV (QA) | `a55d679b` | — | DEV QA recheck 1 (`~/src/rockcut-d69-devqa/results/d69_dev_qa_recheck1_report.md`) | — | — | — | — | — | — | — | The nine DEV fix 3 fixes pass. Gap 13 new (the °F labels); gap 14 was the setup (the recipe had no bittering hop marked). |
+| 2026-12-27 09:53 | local | `a55d679b` + DEV fix 4 | 2, `--no-deps`, `--retries=0` | `production`: `d69-dev-fix-3` "gap 13" (1440, 360) | 2 | 0 | 0 | 0 | 0.1 | 0 | — | DEV fix 4 after. (A first try at 09:4x got 401s: the 8-hour tokens had expired; `setup` minted again, local only.) Log `df4-new.log`. |
+| 2026-12-27 09:55 | local | the same, `fermReadings.ts` and `FermChart.tsx` at `a55d679b` (put back) | 2, `--no-deps`, `--retries=0` | the same, + vitest `fermReadings.test` | 0 + 26 | 2 + 4 | 0 | 0 | 0.2 | 0 | — | DEV fix 4 before: both sizes draw 30°–75° every 5°, each label overlapping the next (10 px apart for 15 px labels at 1440, 5.4 px for 10 px at 360); the 4 new vitest cases fail. Log `df4-old.log`. |
+| 2026-12-27 09:5x | vitest etc. | the work tree | — | vitest (all), `pnpm typecheck`, `pnpm lint`, `pnpm e2e --changed --dry-run` | 962 | 0 | 0 | 0 | — | 0 | — | vitest 962 / 962; typecheck clean; lint 0 errors (695 warnings: + 2 `no-raw-locators` for the chart's SVG text in the new test); the dry run selects the **full suite** (the branch's SHARED files vs `develop`), so per the brief only the targeted set ran (next rows). No `mix test`: UI only. |
+| 2026-12-27 09:58 | local | the work tree | 4, `--no-deps` | `production` + `brewery-board`: every `d69-*`, `d72-*`, `task-board-d69-warnings` (132) | 132 | 0 | 0 | 0 | 7.3 | 0 | — | Targeted run 1. Log `df4-targeted1.log`. |
+| 2026-12-27 10:08 | local | the same | 4, `--no-deps` | the same 132 | 132 | 0 | 0 | 0 | 7.4 | 0 | — | Targeted run 2: twice green. Log `df4-targeted2.log`. |
 
 ---
 
@@ -893,6 +899,19 @@ claimed, QA's data on it). ExUnit `fermentation/d69_dev_fix_3_test.exs` (6), Pla
 - New: `Og` ledger `no_extract`, `FermLine.no_extract`, Targets / summary `eog_no_extract`, the `eog_no_extract` Log entry, check values' `added_on`, `DialogSave`, `TimerBox` `wrap`, `drawLotsText`, `notReadyText`, `noExtractText`, `abvNowNote`, `noExtractNote`.
 - No migration.
 - Runs: before and after for each fix (ExUnit 4 → 0 failed, Playwright 8 → 0); `mix test` 4,093 with 1 known (the Glycol seed date) after the boundary fix; vitest 958; typecheck clean; lint 0 errors; the targeted 130 twice green; `pnpm e2e --changed` 1,417 passed and 1 failed (`d63-fix-1:70`, the known flake, 49 of 50 alone). See Runs, 2026-12-26 21:xx–23:5x.
+
+
+## DEV fix 4 (DEV QA recheck 1, gap 13)
+
+Brief: `prompts/d69_builder_brief_dev_fix_4.md`. **DEV QA recheck 1 on `a55d679`, 2026-12-26/27 23:58–00:56: the nine
+DEV fix 3 fixes pass; gap 13 is new; gap 14 was the setup (the recipe had no bittering hop marked).** Report
+`~/src/rockcut-d69-devqa/results/d69_dev_qa_recheck1_report.md`. (`a55d679b`, after DEV fix 3's record: `d63-fix-1:70`'s
+"Back after deleting" read-count race in `KNOWN_FLAKES`, 'timing', 5911; the title prefix covers the loop's five cases.)
+Local work only (DEV QA running). UI only: no API change, so no `mix test`.
+
+| Gap | Result | Commit | Test |
+|---|---|---|---|
+| 13 (minor) the chart's °F labels overlap | **Fixed.** The °F step was 5° unless the span passed 75°, whatever the panel's height (70 px desktop, 56 px phone), so a crash's 30–75° range drew 10 labels 10 px apart (desktop, 15 px tall labels as drawn) or 5.4 px apart (360 px, 10 px tall). **Now each axis's step comes from its span and its height** (`axisStep`, `fermReadings.ts`): the smallest of a list of round steps, never less than the old rule's, whose labels are at least 14 px apart (`TICK_GAP`). °F: 5, 10, 15, 20, 25, 50 (the crash: 10° on desktop, 15° on a phone); gridlines fall on whole multiples of the step (`ticks`). **The gravity axis had the same problem only for wide ranges** (e.g. SG 1.000–1.120 at 0.01 over 120 px is 10 px apart): it steps the same way (SG 0.005, 0.01, 0.02, 0.05, 0.1; °P 2, 4, 5, 10, 20), and the usual ranges keep the old steps. The panels' heights don't change with width, so 412 px draws as 1440 does. | (this commit) | vitest `fermReadings.test` "DEV fix 4 (gap 13)" (4): the crash range at 70 and 56 px, a narrow span keeps 5°, gravity's usual and wide ranges, `axisStep`. 4 / 4 failed on the old code. Playwright `d69-dev-fix-3` "gap 13: readings 36–66 °F…" at 1440 × 900 and 360 × 780: no two °F labels' boxes overlap, nor two gravity labels. Both failed on the old code (10 labels, each overlapping the next) and pass after. |
 
 ---
 

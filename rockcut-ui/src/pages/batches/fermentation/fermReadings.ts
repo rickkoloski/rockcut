@@ -270,11 +270,37 @@ export function niceRange(values: number[], lo: number, hi: number, step: number
 
 const round = (n: number) => Math.round(n * 10000) / 10000
 
-/** The gridlines of a range, `step` apart. */
+/** The gridlines of a range, `step` apart, on whole multiples of `step`. */
 export function ticks([lo, hi]: [number, number], step: number): number[] {
   const out: number[] = []
-  for (let v = lo; v <= hi + 1e-9; v += step) out.push(round(v))
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) out.push(round(v) || 0)
   return out
+}
+
+/** DEV fix 4 (gap 13): an axis label (10 px text, about 12 px tall) plus room: no two labels closer than this. */
+export const TICK_GAP = 14
+
+/**
+ * DEV fix 4 (gap 13): the axis step, from the span and the axis height: the
+ * smallest of `steps` (at least `min`) whose labels on `span` drawn over `px`
+ * are `gap` px apart or more; else the largest.
+ */
+export function axisStep(span: number, px: number, steps: number[], min = 0, gap = TICK_GAP): number {
+  const ok = steps.filter((s) => s >= min - 1e-9).sort((a, b) => a - b)
+  if (ok.length === 0) return min
+  if (!(span > 0) || !(px > 0)) return ok[0]
+  return ok.find((s) => (px * s) / span >= gap - 0.01) ?? ok[ok.length - 1]
+}
+
+/** The gravity axis's steps (its old rule is the least: 0.005 / 0.01 SG, 2 / 4 °P). */
+export function gravityStep(unit: GravityUnit, [g0, g1]: [number, number], px: number): number {
+  const span = g1 - g0
+  return unit === 'sg' ? axisStep(span, px, [0.005, 0.01, 0.02, 0.05, 0.1], span > 0.04 ? 0.01 : 0.005) : axisStep(span, px, [2, 4, 5, 10, 20], span > 12 ? 4 : 2)
+}
+
+/** The °F axis's steps (5° at least, as before). */
+export function tempStep([t0, t1]: [number, number], px: number): number {
+  return axisStep(t1 - t0, px, [5, 10, 15, 20, 25, 50], Math.max(5, Math.ceil((t1 - t0) / 15 / 5) * 5))
 }
 
 // ── The chart's step labels (lead decisions 3_2 #2) ────────────────────────
