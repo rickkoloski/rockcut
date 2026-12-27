@@ -1363,6 +1363,16 @@ export const KNOWN_FLAKES: Flake[] = [
     source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
     note: 'P99, P100: Delete takes it off the task list: failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
   },
+  {
+    // D69 DEV fix 3. 'timing' so it matches local and DEV runs. The title is
+    // the loop's static prefix (the spec builds "(batch)" etc. from WHATS, and
+    // the self-check reads titles from the source), so it covers all five cases.
+    spec: `${T}/ingredients/d63-fix-1.spec.ts`,
+    title: 'Back after deleting',
+    dependsOn: 'timing',
+    source: 'D69 (D72 Runs 2026-12-22, D69 Stop 0, QA fix 4, DEV fix 1 and DEV fix 3 full --changed runs); 5911',
+    note: 'd63-fix-1:70, Back after deleting (batch) and (brand), 360 px and 1366 px: a read-count race ("reads" 0, not 1); 49 of 50 alone (DEV fix 3), failed in every recent full --changed run',
+  },
 ]
 
 // ── Shared state a spec changes and puts back (D70 Stop 3, spec §3.3, §3.12) ──
