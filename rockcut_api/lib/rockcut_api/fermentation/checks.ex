@@ -1072,7 +1072,9 @@ defmodule RockcutApi.Fermentation.Checks do
         end)
         |> Enum.sort_by(& &1.lot_number),
       source_needed: fmt(check.source_needed),
-      added_at: check.added_at && clock(check.added_at)
+      added_at: check.added_at && clock(check.added_at),
+      # DEV fix 3 (gap 3): the day too, so a moved day says so in the Log.
+      added_on: check.added_at && local_date(check.added_at) |> Date.to_iso8601()
     }
   end
 

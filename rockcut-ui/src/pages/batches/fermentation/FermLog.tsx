@@ -4,6 +4,7 @@ import FormDialog from '../../../components/FormDialog'
 import { denverNow } from '../../../lib/batchPage'
 import type { FermLogEntry } from '../../../lib/fermentation'
 import type { GravityUnit } from '../../../lib/gravity'
+import { DialogSave } from './DialogSave'
 import { shortDate } from './fermStages'
 
 // D69 Stop 2 (spec §4.3): the Log stage's body: the batch's notes and
@@ -64,16 +65,22 @@ export function FermNoteDialog({ title, phone, onClose, onSave }: { title: strin
   const [date, setDate] = useState(now.date)
   const [time, setTime] = useState(now.time)
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const save = async () => {
+    if (busy) return
     setError(null)
     if (!notes.trim()) return setError('Write the note first.')
     // Left at its default, "now" (to the second), so the note sorts after what was just logged.
     const unchanged = date === now.date && time === now.time
+    setBusy(true)
     const e = await onSave(notes.trim(), unchanged || !date || !time ? 'now' : `${date} ${time}`)
+    setBusy(false)
     if (e) setError(e)
   }
   return (
-    <FormDialog open onClose={onClose} title={title} onSubmit={save} error={error} submitLabel="Add note" testId="ferm-note-dialog" phone={phone}>
+    <FormDialog open onClose={onClose} title={title} onSubmit={save} submitLabel="Add note" testId="ferm-note-dialog" phone={phone}>
+      {/* DEV fix 3 (gaps 8, 9): Saving…, then Not saved with a Retry that sends it again; a refusal's sentence. */}
+      <DialogSave busy={busy} error={error} onRetry={() => void save()} testId="ferm-note" />
       <TextField
         fullWidth
         multiline

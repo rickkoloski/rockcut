@@ -8,6 +8,7 @@ import { abvText, type GravityUnit } from '../../lib/gravity'
 import type { PageFermentation, PageSummary, PageTyped } from '../../lib/batchPage'
 import { dateText, dueLinesText, shortDate, stepTitle } from './fermentation/fermStages'
 import { gravityShown, platoShown } from './fermentation/fermReadings'
+import { noExtractNote } from './fermentation/fermTargets'
 
 type Section = Exclude<PageFermentation, { state: 'not_yet' }>
 
@@ -32,10 +33,12 @@ export function ogLabel(s: Pick<PageSummary, 'blended_turns'>): string {
 }
 
 /** eOG: "15.6 °P" and what's in it, "+ dextrose day 6"; "—" when unknown. */
-export function eogCell(s: Pick<PageSummary, 'eog' | 'eog_additions'>, unit: GravityUnit): { value: string; note: string | null } {
+export function eogCell(s: Pick<PageSummary, 'eog' | 'eog_additions' | 'eog_no_extract'>, unit: GravityUnit): { value: string; note: string | null } {
   if (s.eog == null) return { value: '—', note: null }
   const adds = s.eog_additions ?? []
-  return { value: platoShown(s.eog, unit), note: adds.length ? `+ ${adds.map((a) => [lower(a.name), a.day != null ? `day ${a.day}` : null].filter(Boolean).join(' ')).join(', ')}` : null }
+  const raised = adds.length ? `+ ${adds.map((a) => [lower(a.name), a.day != null ? `day ${a.day}` : null].filter(Boolean).join(' ')).join(', ')}` : null
+  // DEV fix 3 (gap 1): a checked sugar or fruit with no extract set isn't in it; say so.
+  return { value: platoShown(s.eog, unit), note: [raised, noExtractNote(s.eog_no_extract)].filter(Boolean).join(' · ') || null }
 }
 
 /** FG: Set FG's, else "Not set" with "· latest 3.0 °P"; "—" with neither. */

@@ -133,7 +133,11 @@ export function differText(readings: FermReading[], unit: GravityUnit): string |
   const a = Number(g[0].gravity_plato)
   const b = Number(g[1].gravity_plato)
   if (a === b) return null
-  const diff = unit === 'sg' ? `${Math.abs(toSg(a) - toSg(b)).toFixed(3)} SG` : `${Math.abs(a - b).toFixed(1)} °P`
+  // DEV fix 3 (gap 7): never "0.000 SG" for a real difference: one more place, and the °P beside it.
+  const sgd = Math.abs(toSg(a) - toSg(b))
+  const pd = Math.abs(a - b)
+  const platoText = pd < 0.05 ? pd.toFixed(2) : pd.toFixed(1)
+  const diff = unit === 'sg' ? `${sgd < 0.0005 ? sgd.toFixed(4) : sgd.toFixed(3)} SG (${platoText} °P)` : `${platoText} °P`
   return `The last two readings differ by ${diff}. Use the latest, or type your own.`
 }
 

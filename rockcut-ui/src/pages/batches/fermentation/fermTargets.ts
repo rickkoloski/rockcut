@@ -1,4 +1,5 @@
-import type { FermBatchTargets, FermOgAddition, FermOgLedger, FermOgRow, FermScreen, FermTargetRow } from '../../../lib/fermentation'
+import type { FermBatchTargets, FermNoExtract, FermOgAddition, FermOgLedger, FermOgRow, FermScreen, FermTargetRow } from '../../../lib/fermentation'
+import { abvNowText } from './fermReadings'
 import { platoText, sg as toSg, sgText, type GravityUnit } from '../../../lib/gravity'
 import type { TargetCell } from '../turn/TargetsTable'
 import { bbl, dash, ibuText, pct } from '../turn/targetsText'
@@ -29,11 +30,25 @@ export function ogNote(b: FermBatchTargets | null | undefined): string | null {
 
 const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1)
 
-/** This batch's eOG note: what raised it, "+ dextrose day 6" (nothing when it's the OG). */
+/** DEV fix 3 (gap 1): "molasses day 3 not counted: no extract set" for each checked sugar or fruit with none. */
+export function noExtractNote(list: FermNoExtract[] | null | undefined): string | null {
+  const xs = list ?? []
+  if (xs.length === 0) return null
+  return xs.map((a) => `${lower(a.name)}${a.day != null ? ` day ${a.day}` : ''} not counted: no ${a.kind === 'fruit' ? 'Brix' : 'extract'} set`).join(', ')
+}
+
+/** This batch's eOG note: what raised it, "+ dextrose day 6" (nothing when it's the OG), and what isn't counted. */
 export function eogNote(b: FermBatchTargets | null | undefined): string | null {
   const adds = b?.eog_additions ?? []
-  if (b?.eog == null || adds.length === 0) return null
-  return adds.map((a) => `+ ${lower(a.name)}${a.day != null ? ` day ${a.day}` : ''}`).join(', ')
+  if (b?.eog == null) return null
+  const raised = adds.length ? adds.map((a) => `+ ${lower(a.name)}${a.day != null ? ` day ${a.day}` : ''}`).join(', ') : null
+  return [raised, noExtractNote(b.eog_no_extract)].filter(Boolean).join(' · ') || null
+}
+
+/** DEV fix 3 (gap 11): the Targets ABV note when the stored FG gives another ABV on the eOG now: "now 6.4 %". */
+export function abvNowNote(fg: FermScreen['fg']): string | null {
+  const t = abvNowText(fg, false)
+  return t ? t.replace(/^ABV now/, 'now') : null
 }
 
 const amountText = (a: FermOgAddition) => (a.amount == null ? '' : `${Number(a.amount).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${a.unit ?? ''} `)
@@ -55,7 +70,7 @@ export function fermTargetRows(screen: FermScreen, unit: GravityUnit) {
     og: ogNote(batch),
     eog: eogNote(batch),
     fg: batch?.fg == null ? 'FG not set' : latest ? 'latest · FG not set' : null,
-    abv: batch?.abv != null && latest ? 'on latest' : null,
+    abv: batch?.abv != null && latest ? 'on latest' : abvNowNote(screen.fg),
   })
   return [
     { key: 'brand', label: 'Brand target', short: 'Brand', sub: screen.batch.brand, cells: row(t?.brand) },
@@ -121,7 +136,7 @@ export function fermTargetsLine(screen: FermScreen, unit: GravityUnit): string {
     `eOG ${gravity(b?.eog, unit)}${withText}`,
     ...(latest ? [`now ${gravity(Number(latest.gravity_plato), unit)}`] : []),
     `expected FG ${gravity(r?.fg, unit)}`,
-    `ABV ${pct(b?.abv)}`,
+    `ABV ${pct(b?.abv)}${abvNowNote(screen.fg) ? ` (${abvNowNote(screen.fg)})` : ''}`,
     bbl(b?.volume),
   ].join(' · ')
 }

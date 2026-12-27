@@ -27,7 +27,7 @@ import { keptOnMove, openNow } from '../turn/stages'
 import { inDialog } from '../turn/livePins'
 import { apiError } from '../turn/turnText'
 import CorrectDialog from '../turn/CorrectDialog'
-import type { SaveState } from '../turn/common'
+import { SaveLine, type SaveState } from '../turn/common'
 import FermHeader from './FermHeader'
 import FermLog, { AddNoteButton, FermNoteDialog } from './FermLog'
 import { AdditionGroup, ProcessAidRow, type GroupHandlers, type LineEdit } from './AdditionGroup'
@@ -317,22 +317,38 @@ function FermBody() {
       return (
         <>
           {!readOnly && <AddNoteButton onClick={() => setNoting(true)} tablet={layout === 'tablet'} />}
+          {/* DEV fix 3 (gap 8): the note's Saved once its dialog closes (Saving… shows in the dialog). */}
+          {saves.note && (
+            <Box data-testid="ferm-note-save">
+              <SaveLine save={saves.note} />
+            </Box>
+          )}
           <FermLog entries={screen.log ?? []} unit={unit} />
         </>
       )
     if (s.id === 'readings')
       return (
-        <ReadingsStage
-          screen={screen}
-          unit={unit}
-          layout={layout}
-          handlers={{
-            onAdd: readOnly ? null : () => setReading({ edit: null }),
-            onChange: readOnly ? null : (r) => setReading({ edit: r }),
-            onRemove: readOnly ? null : (r) => setRemovingReading(r),
-            onSetFg: readOnly ? null : () => setSettingFg(true),
-          }}
-        />
+        <>
+          {/* DEV fix 3 (gap 8): a reading's or Set FG's Saved once its dialog closes (Saving… shows in the dialog). */}
+          {(['reading', 'fg'] as const).map((k) =>
+            saves[k] ? (
+              <Box key={k} data-testid={`ferm-${k}-save`}>
+                <SaveLine save={saves[k]} />
+              </Box>
+            ) : null,
+          )}
+          <ReadingsStage
+            screen={screen}
+            unit={unit}
+            layout={layout}
+            handlers={{
+              onAdd: readOnly ? null : () => setReading({ edit: null }),
+              onChange: readOnly ? null : (r) => setReading({ edit: r }),
+              onRemove: readOnly ? null : (r) => setRemovingReading(r),
+              onSetFg: readOnly ? null : () => setSettingFg(true),
+            }}
+          />
+        </>
       )
     if (s.id === 'yeast') return <YeastStage screen={screen} layout={layout} handlers={yeastHandlers} />
     const stepLines = (step: FermStep) => [...s.groups.filter((g) => g.step?.id === step.id).flatMap((g) => g.lines), ...s.aids.filter((a) => a.step_id === step.id)].filter((l) => !l.check).length
@@ -440,8 +456,8 @@ function FermBody() {
           onSave={async ({ reading: body }) => {
             const edit = reading.edit
             const r = edit
-              ? await write((api) => api.changeReading(edit.id, { ...(body ?? {}), lock_version: edit.lock_version }))
-              : await write((api) => api.addReading(batchId, { ...(body ?? {}), client_id: ids.get('reading') }))
+              ? await write((api) => api.changeReading(edit.id, { ...(body ?? {}), lock_version: edit.lock_version }), 'reading')
+              : await write((api) => api.addReading(batchId, { ...(body ?? {}), client_id: ids.get('reading') }), 'reading')
             if (!r.error) {
               ids.drop('reading')
               setReading(null)
@@ -459,7 +475,7 @@ function FermBody() {
             setNoting(false)
           }}
           onSave={async (notes, at) => {
-            const r = await write((api) => api.addNote(batchId, { notes, at, client_id: ids.get('note') }))
+            const r = await write((api) => api.addNote(batchId, { notes, at, client_id: ids.get('note') }), 'note')
             if (!r.error) {
               ids.drop('note')
               setNoting(false)
@@ -480,7 +496,7 @@ function FermBody() {
           onUnitChange={setUnit}
           onClose={() => setSettingFg(false)}
           onSave={async (body) => {
-            const r = await write((api) => api.setFg(batchId, body))
+            const r = await write((api) => api.setFg(batchId, body), 'fg')
             if (!r.error) setSettingFg(false)
             return r.error
           }}

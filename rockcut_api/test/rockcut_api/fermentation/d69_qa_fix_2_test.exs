@@ -262,6 +262,15 @@ defmodule RockcutApi.Fermentation.D69QaFix2Test do
         }
       end
 
+      # DEV fix 3 (gap 1): a sugar with no extract set doesn't move the eOG; these have one.
+      for {product, pct} <- [{ctx.dextrose, "91.3"}, {ctx.molasses, "82"}] do
+        Repo.insert!(%RockcutApi.Ingredients.ProductFeatureValue{
+          product_id: product.id,
+          feature_type_id: IngredientFixtures.feature_type!("extract_fgdb").id,
+          value: Decimal.new(pct)
+        })
+      end
+
       a = add!(ctx.batch, sugar.(ctx.dextrose, "20"), ctx.user)
       b = add!(ctx.batch, sugar.(ctx.molasses, "20"), ctx.user)
 

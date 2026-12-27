@@ -170,6 +170,7 @@ defmodule RockcutApi.Fermentation.OgInput do
         # QA fix 2: one group Check's fermentables make one eOG Log line.
         group_key: c.group_key,
         key: Lines.key(c.kind, c.recipe_day, {:product, c.product_id}),
+        product_id: c.product_id,
         name:
           (c.product.ingredient && c.product.ingredient.name) || Products.display_name(c.product),
         at: at,

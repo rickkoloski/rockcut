@@ -248,6 +248,13 @@ defmodule RockcutApi.Production.TurnSentences do
   # D69 Stop 3 (lead decision 2_1 #2): a Gantt step checked off in the
   # fermentation period, read from the step ("Checked off Crash"; an old
   # Gravity check's result, "Checked off Gravity check · Pass").
+  # DEV fix 3 (gap 1): a checked fermentable whose extract (fruit: Brix) isn't set.
+  defp sentence("eog_no_extract", p) do
+    what = Enum.reject([p["name"], p["day"] && "day #{p["day"]}"], &is_nil/1) |> Enum.join(" ")
+    spec = if p["kind"] == "fruit", do: "no Brix set", else: "no extract set"
+    "eOG unchanged · #{what}: #{spec}, so it isn't counted"
+  end
+
   defp sentence("step_checked", p) do
     result =
       if p["result"] in ["pass", "fail"], do: " · #{String.capitalize(p["result"])}", else: ""
@@ -475,21 +482,39 @@ defmodule RockcutApi.Production.TurnSentences do
   defp corrected(line, old, new) do
     time_changed? = added_changed?(old, new)
 
-    if time_changed? and not changed?(Map.delete(old, "added_at"), Map.delete(new, "added_at")),
-      do: "Changed #{line} added at: #{old["added_at"]} → #{new["added_at"]}",
+    rest = &Map.drop(&1, ["added_at", "added_on"])
+    {was, now} = added_texts(old, new)
+
+    if time_changed? and not changed?(rest.(old), rest.(new)),
+      do: "Changed #{line} added at: #{was} → #{now}",
       else:
         corrected_amounts(line, old, new) <>
           if(time_changed?,
-            do: "; added at #{old["added_at"]} → #{new["added_at"]}",
+            do: "; added at #{was} → #{now}",
             else: ""
           )
   end
 
   # Events written before Stop 2 have no `added_at`: nothing to compare.
+  # DEV fix 3 (gap 3): a moved day counts (`added_on`, D69's events).
   defp added_changed?(old, new),
     do:
       old["added_at"] not in [nil, ""] and new["added_at"] not in [nil, ""] and
-        old["added_at"] != new["added_at"]
+        (old["added_at"] != new["added_at"] or added_day_changed?(old, new))
+
+  defp added_day_changed?(old, new),
+    do:
+      is_binary(old["added_on"]) and is_binary(new["added_on"]) and
+        old["added_on"] != new["added_on"]
+
+  # "17:04 → 10:00" on the same day; "12/26 17:04 → 12/19 10:00" when the day moved.
+  defp added_texts(old, new) do
+    if added_day_changed?(old, new),
+      do:
+        {"#{short_date(old["added_on"])} #{old["added_at"]}",
+         "#{short_date(new["added_on"])} #{new["added_at"]}"},
+      else: {old["added_at"], new["added_at"]}
+  end
 
   defp corrected_amounts(line, old, new) do
     amount_changed? = num(old["amount"]) != num(new["amount"])

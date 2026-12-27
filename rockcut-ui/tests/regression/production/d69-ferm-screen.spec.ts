@@ -179,7 +179,8 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
 
     // The group: 2 turns × 2 lb with its lot; the step row on the Gantt.
     await expect(page.getByTestId('ferm-group-7-dry_hop-title')).toHaveText('Primary dry hop')
-    await expect(page.getByTestId(`ferm-line-${s.a.key}-detail`)).toHaveText('2 turns × 2 lb')
+    // DEV fix 3 (gap 12): due today with its lot in the Warehouse, it says so, as the Gantt flag does.
+    await expect(page.getByTestId(`ferm-line-${s.a.key}-detail`)).toHaveText('2 turns × 2 lb · 4 lb in the Warehouse, not ready to use')
     await expect(page.getByTestId(`ferm-line-${s.a.key}-amount-cell`)).toHaveText('4 lb')
     await expect(page.getByTestId(`ferm-line-${s.a.key}-tick`).getByRole('checkbox')).toBeChecked()
     await expect(page.getByTestId(`ferm-step-${s.pdh}-state`)).toHaveText('checks off with its lines')

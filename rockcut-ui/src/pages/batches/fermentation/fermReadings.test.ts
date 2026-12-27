@@ -138,6 +138,13 @@ describe('the summary, the FG box and Set FG words', () => {
     expect(differText([rs[0], reading({ id: 3, gravity_plato: '2.6' })], 'plato')).toBeNull()
   })
 
+  it('DEV fix 3 (gap 7): a 0.1 °P difference in SG is never "0.000 SG"', () => {
+    const rs = [reading({ id: 1, gravity_plato: '3.2' }), reading({ id: 2, gravity_plato: '3.1' })]
+    expect(differText(rs, 'sg')).toBe('The last two readings differ by 0.0004 SG (0.1 °P). Use the latest, or type your own.')
+    expect(differText([reading({ id: 1, gravity_plato: '3.0' }), reading({ id: 2, gravity_plato: '2.0' })], 'sg')).toBe('The last two readings differ by 0.004 SG (1.0 °P). Use the latest, or type your own.')
+    expect(differText(rs, 'plato')).toBe('The last two readings differ by 0.1 °P. Use the latest, or type your own.')
+  })
+
   it('step marks', () => {
     expect(stepMark(reading({}))).toBeNull()
     expect(stepMark(reading({ step: { id: 4, name: 'Gravity check', behavior: 'gravity_check', result: null } }))).toBe('Gravity check')

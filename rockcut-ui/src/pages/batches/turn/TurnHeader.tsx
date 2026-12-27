@@ -79,7 +79,25 @@ const AMBER = '#FFA726'
  * countdown big in gold, "ends 10:48" / "at 10:33" under it, and the bell at
  * the step timer's upper left. Desktop and phone keep the bell there too.
  */
-export function TimerBox({ text, phone, wide, bell, testId, sub: withSub = false }: { text: BoxText; phone: boolean; wide?: boolean; bell?: ReactNode; testId: string; /** D69 Stop 2: the sub line on desktop too (the Fermentation screen's boxes). */ sub?: boolean }) {
+export function TimerBox({
+  text,
+  phone,
+  wide,
+  bell,
+  testId,
+  sub: withSub = false,
+  wrap = false,
+}: {
+  text: BoxText
+  phone: boolean
+  wide?: boolean
+  bell?: ReactNode
+  testId: string
+  /** D69 Stop 2: the sub line on desktop too (the Fermentation screen's boxes). */
+  sub?: boolean
+  /** D69 DEV fix 3 (gap 6): a long value (words, not a clock) wraps inside the box instead of running out of it. */
+  wrap?: boolean
+}) {
   const { label, value, sub, over } = text
   const bellRoom = bell != null
   if (wide) {
@@ -141,7 +159,18 @@ export function TimerBox({ text, phone, wide, bell, testId, sub: withSub = false
           {label}
         </Typography>
       </Tooltip>
-      <Typography component="span" sx={{ fontSize: phone ? 17 : 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: over ? AMBER : GOLD, minHeight: '1.2em', whiteSpace: 'nowrap' }} data-testid={`${testId}-value`}>
+      <Typography
+        component="span"
+        sx={{
+          fontSize: phone ? (wrap ? 15 : 17) : 20,
+          fontWeight: 700,
+          fontVariantNumeric: 'tabular-nums',
+          color: over ? AMBER : GOLD,
+          minHeight: '1.2em',
+          ...(wrap ? { whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'center', lineHeight: 1.2, maxWidth: '100%' } : { whiteSpace: 'nowrap' }),
+        }}
+        data-testid={`${testId}-value`}
+      >
         {value ?? ''}
       </Typography>
       {(phone || withSub) && (

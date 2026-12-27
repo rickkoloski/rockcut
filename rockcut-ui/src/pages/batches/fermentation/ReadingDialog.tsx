@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Radio, RadioGroup, TextField, Typography } from '@mui/material'
+import { DialogSave } from './DialogSave'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 import { parseGravity, plato as toPlato, platoEntry, sgEntry, type GravityUnit } from '../../../lib/gravity'
 import { denverNow } from '../../../lib/batchPage'
@@ -83,8 +84,12 @@ export default function ReadingDialog(props: {
           ? { result: 'fail', action: 'retest', days: n }
           : null
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault()
+    void save()
+  }
+
+  const save = async () => {
     if (busy) return
     const g = gravity.trim()
     const parsed = g === '' ? null : parseGravity(g, unit)
@@ -108,6 +113,7 @@ export default function ReadingDialog(props: {
           ...(at.trim() !== shownAt || mode === 'change' ? { at: at.trim() } : {}),
         }
     setBusy(true)
+    setError(null)
     const err = await props.onSave({ reading, outcome: outcome ?? undefined, date })
     setBusy(false)
     if (err) setError(err)
@@ -120,11 +126,8 @@ export default function ReadingDialog(props: {
       <Box component="form" onSubmit={submit} noValidate>
         <DialogTitle>{props.title}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
-          {error && (
-            <Alert severity="error" data-testid="ferm-reading-error">
-              {error}
-            </Alert>
-          )}
+          {/* DEV fix 3 (gaps 8, 9): Saving…, then Not saved with a Retry that sends it again. */}
+          <DialogSave busy={busy} error={error} onRetry={() => void save()} testId="ferm-reading" />
           {fg && (
             <Typography variant="body2" color="text.secondary" data-testid="ferm-reading-latest">
               {props.latest

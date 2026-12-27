@@ -150,3 +150,10 @@ describe('the batch page Log says what the Log stage says (L19)', () => {
     expect(logText(entry({ source: 'ledger', kind: 'eog_changed', text: 'eOG 15.2 → 15.6 °P · Dextrose day 6', text_sg: 'eOG 1.062 → 1.064 SG · Dextrose day 6' }), 'sg')).toBe('eOG 1.062 → 1.064 SG · Dextrose day 6')
   })
 })
+
+describe('DEV fix 3 (gap 1)', () => {
+  it('the Summary eOG says what isn’t counted', () => {
+    const none = [{ check_id: 1, product_id: 7, kind: 'sugar' as const, name: 'Molasses', day: 3, amount: '10', unit: 'lb' }]
+    expect(eogCell({ eog: 15.2, eog_additions: [], eog_no_extract: none }, 'plato')).toEqual({ value: '15.2 °P', note: 'molasses day 3 not counted: no extract set' })
+  })
+})

@@ -117,8 +117,8 @@ export default function FermHeader({ screen, layout, unit, targetsOpen, onTarget
   const next = nextBox(screen, phone)
   const boxes = screen.read_only ? null : (
     <Box sx={phone ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 0.75 } : tablet ? { display: 'flex', gap: 1.25, flex: 1, minWidth: 0 } : { display: 'flex', gap: 1.25 }} data-testid="ferm-boxes">
-      <TimerBox text={{ ...today, over: false }} phone={phone} wide={tablet} sub testId="ferm-box-today" />
-      <TimerBox text={{ ...next, over: false }} phone={phone} wide={tablet} sub testId="ferm-box-next" />
+      <TimerBox text={{ ...today, over: false }} phone={phone} wide={tablet} sub wrap testId="ferm-box-today" />
+      <TimerBox text={{ ...next, over: false }} phone={phone} wide={tablet} sub wrap testId="ferm-box-next" />
     </Box>
   )
 

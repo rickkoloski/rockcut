@@ -60,7 +60,11 @@ defmodule RockcutApi.Fermentation.Og do
     share = if share > 0, do: share, else: 1.0
 
     turns = Enum.map(Map.get(input, :turns, []), &turn_row/1)
-    additions = Enum.map(Map.get(input, :additions, []), &addition_row(&1, share))
+    rows = Enum.map(Map.get(input, :additions, []), &addition_row(&1, share))
+    # DEV fix 3 (gap 1): an addition whose extract (fruit: Brix) isn't set is
+    # unknown, not zero: it adds neither extract nor weight, so the eOG
+    # stays; `no_extract` names it for the screen, the Targets and the Log.
+    {additions, unknown} = Enum.split_with(rows, & &1.extract_known)
 
     events =
       (Enum.map(turns, &{:turn, &1}) ++ Enum.map(additions, &{:addition, &1}))
@@ -90,6 +94,21 @@ defmodule RockcutApi.Fermentation.Og do
       turns: Enum.sort(state.turns),
       measured: blended != [] and Enum.all?(blended, & &1.gravity_measured),
       additions: Enum.map(counted, &Map.take(&1, [:name, :day, :amount, :unit])),
+      no_extract:
+        Enum.map(
+          unknown,
+          &Map.take(&1, [
+            :check_id,
+            :group_key,
+            :product_id,
+            :kind,
+            :name,
+            :at,
+            :day,
+            :amount,
+            :unit
+          ])
+        ),
       timeline: Enum.reverse(timeline),
       rows: Enum.map(events, fn {kind, r} -> Map.put(r, :kind, to_string(kind)) end),
       blend:
@@ -120,7 +139,18 @@ defmodule RockcutApi.Fermentation.Og do
   """
   def json(ledger, zone \\ RockcutApi.Scheduling.Recurrence.zone()) do
     ledger
-    |> Map.take([:og, :eog, :volume, :turns, :measured, :additions, :blend, :eog_row, :timeline])
+    |> Map.take([
+      :og,
+      :eog,
+      :volume,
+      :turns,
+      :measured,
+      :additions,
+      :blend,
+      :eog_row,
+      :timeline,
+      :no_extract
+    ])
     |> Map.put(:rows, Enum.map(ledger.rows, &row_json(&1, zone)))
   end
 
@@ -242,6 +272,7 @@ defmodule RockcutApi.Fermentation.Og do
   # but not its parent's from before the split (already the whole tank's).
   defp addition_row(a, share) do
     lb = num(a[:lb])
+    known = extract_known?(a)
 
     extract =
       if lb,
@@ -270,12 +301,19 @@ defmodule RockcutApi.Fermentation.Og do
       amount: a[:amount],
       unit: a[:unit],
       lb: lb,
+      product_id: a[:product_id],
+      kind: a[:kind],
       extract: extract,
+      extract_known: known,
       before_split: a[:whole_tank] == true,
       tank_extract: extract / scale,
       tank_lb: (lb || 0.0) / scale
     }
   end
+
+  # A typed 0 counts as typed; nil is unknown (fruit by its Brix, a sugar by its extract %).
+  defp extract_known?(%{kind: "fruit"} = a), do: not is_nil(a[:brix])
+  defp extract_known?(a), do: not is_nil(a[:extract_pct])
 
   ## The running blend
 

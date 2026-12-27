@@ -7,11 +7,14 @@ import {
   checkButtonText,
   dateText,
   defaultFermOpen,
+  drawLotsText,
   dueLinesText,
   groupDoneText,
   heldText,
   inDaysText,
   nextBox,
+  noExtractText,
+  notReadyText,
   perTurnText,
   todayBox,
 } from './fermStages'
@@ -133,6 +136,24 @@ describe('buildFermStages', () => {
     expect(d6.aids.map((l) => l.name)).toEqual(['Amylo'])
   })
 
+  it('DEV fix 3 (gap 4): PDH and FDH checked on one day stay two groups, each with its own lines', () => {
+    const sc = screen({
+      steps: [step({ id: 2, name: 'PDH', full_name: 'Primary Dry Hop', day: 8, done_on: '2026-12-23', state: 'done' }), step({ day: 8, done_on: '2026-12-23', state: 'done' })],
+      lines: [
+        line({ key: 'dry_hop:3:a', day: 8, step_id: 2, name: 'Citra T90', check: check() }),
+        line({ key: 'dry_hop:3:b', day: 8, step_id: 2, name: 'Mosaic T90', check: check() }),
+        line({ key: 'dry_hop:8:a', step_id: 1, name: 'Citra T90', check: check() }),
+        line({ key: 'dry_hop:8:b', step_id: 1, name: 'Mosaic T90', check: check() }),
+        line({ key: 'dry_hop:8:c', step_id: 1, name: 'Cascade T90', check: check() }),
+      ],
+    })
+    const d8 = buildFermStages(sc).find((x) => x.id === 'day:8')!
+    expect(d8.groups.map((g) => [g.key, g.title, g.step?.id, g.lines.map((l) => l.key)])).toEqual([
+      ['8:dry_hop-2', 'Primary dry hop', 2, ['dry_hop:3:a', 'dry_hop:3:b']],
+      ['8:dry_hop-1', 'Final dry hop', 1, ['dry_hop:8:a', 'dry_hop:8:b', 'dry_hop:8:c']],
+    ])
+  })
+
   it('chips: Readings and today Now; a stage all done Done; the first later one Up next', () => {
     const s = buildFermStages(screen())
     const chips = Object.fromEntries(s.map((x) => [x.id, x.chip]))
@@ -217,5 +238,31 @@ describe('QA fix 4: a split part’s line dated before the split', () => {
     expect(beforeSplitText(b)).toBe("Before the split (12/26) · #51's PDH is still open")
     expect(beforeSplitText({ ...b, parent_step_done: true })).toBe("Before the split (12/26) · #51's PDH is checked off")
     expect(beforeSplitText({ ...b, parent_step: null })).toBe('Before the split (12/26)')
+  })
+})
+
+describe('DEV fix 3', () => {
+  it('gap 12: a lot drawn from two places shows once, with what isn’t ready', () => {
+    const l = line({
+      unit: 'lb',
+      state: 'overdue',
+      draws: [
+        { lot_id: 5, lot_number: 'QWH-A', location: 'On-site', ready: true, amount: '2' },
+        { lot_id: 5, lot_number: 'QWH-A', location: 'Warehouse', ready: false, amount: '3' },
+      ],
+    })
+    expect(drawLotsText(l.draws)).toBe('QWH-A')
+    expect(notReadyText(l)).toBe('3 lb in the Warehouse, not ready to use')
+    expect(notReadyText(line({ draws: [{ lot_id: 5, lot_number: 'A', location: 'On-site', ready: true, amount: '2' }] }))).toBe('')
+    expect(notReadyText({ ...l, check: check() })).toBe('')
+    // Not yet due: the Gantt doesn't flag it before its lead days, so the screen doesn't either.
+    expect(notReadyText({ ...l, state: 'later' })).toBe('')
+    expect(notReadyText({ ...l, state: 'due' })).toBe('3 lb in the Warehouse, not ready to use')
+  })
+
+  it('gap 1: an open or checked sugar with no extract says the eOG is unchanged', () => {
+    expect(noExtractText(line({ no_extract: { product_id: 7, kind: 'sugar' } }))).toBe('No extract set, so eOG is unchanged')
+    expect(noExtractText(line({ no_extract: { product_id: 7, kind: 'fruit' } }))).toBe('No Brix set, so eOG is unchanged')
+    expect(noExtractText(line({}))).toBe('')
   })
 })

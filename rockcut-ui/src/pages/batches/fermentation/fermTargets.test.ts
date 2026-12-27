@@ -108,3 +108,25 @@ describe('the OG ledger (§7, Dialogs panel 9)', () => {
     ])
   })
 })
+
+describe('DEV fix 3', () => {
+  it('gap 1: a checked sugar or fruit with no extract set says it isn’t counted', () => {
+    const none = [
+      { check_id: 1, product_id: 7, kind: 'sugar' as const, name: 'Dextrose', day: 3, amount: '10', unit: 'lb' },
+      { check_id: 2, product_id: 8, kind: 'fruit' as const, name: 'Raspberry Puree', day: 5, amount: '20', unit: 'lb' },
+    ]
+    expect(eogNote(batchRow({ eog_additions: [], eog_no_extract: none }))).toBe('dextrose day 3 not counted: no extract set, raspberry Puree day 5 not counted: no Brix set')
+    expect(eogNote(batchRow({ eog_no_extract: [none[0]] }))).toBe('+ dextrose day 6 · dextrose day 3 not counted: no extract set')
+    expect(fermTargetRows(screen(batchRow({ eog_additions: [], eog_no_extract: [none[0]] })), 'plato')[2].cells.eog.note).toBe('dextrose day 3 not counted: no extract set')
+  })
+
+  it('gap 11: the ABV cell and the closed line say "now" when the stored FG gives another ABV', () => {
+    const fg = { abv: '6.3', abv_now: 6.4 } as FermScreen['fg']
+    const s = screen(batchRow({ fg: 3.1, abv: 6.3, fg_latest: false }), { fg })
+    const cells = fermTargetRows(s, 'plato')[2].cells
+    expect([cells.abv.text, cells.abv.note]).toEqual(['6.3 %', 'now 6.4 %'])
+    expect(fermTargetsLine(s, 'plato')).toContain('ABV 6.3 % (now 6.4 %)')
+    const same = screen(batchRow({ fg: 3.1, abv: 6.3, fg_latest: false }), { fg: { abv: '6.3', abv_now: null } as FermScreen['fg'] })
+    expect(fermTargetRows(same, 'plato')[2].cells.abv.note).toBeNull()
+  })
+})

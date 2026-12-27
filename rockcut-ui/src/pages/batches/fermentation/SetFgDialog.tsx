@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Radio, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
+import { DialogSave } from './DialogSave'
+import useLayout from '../../../hooks/useLayout'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 import { abvText, parseGravity, plato as toPlato, platoEntry, sgEntry, type GravityUnit } from '../../../lib/gravity'
 import type { FermFg, FermReading } from '../../../lib/fermentation'
@@ -33,6 +35,7 @@ export default function SetFgDialog(props: {
   onSave: (body: SetFgBody) => Promise<string | null>
 }) {
   usePhoneBackCloses(true, props.onClose)
+  const phone = useLayout() === 'phone'
   const withGravity = props.readings.filter((r) => r.gravity_plato != null)
   const last = withGravity.slice(-3).reverse()
   const preset = withGravity.find((r) => r.id === props.presetId) ?? withGravity.at(-1) ?? null
@@ -66,8 +69,12 @@ export default function SetFgDialog(props: {
     props.onUnitChange(next)
   }
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault()
+    void save()
+  }
+
+  const save = async () => {
     if (busy) return
     if (text.trim() === '') return setError('Pick a reading or enter the FG.')
     const parsed = parseGravity(text, unit)
@@ -75,6 +82,7 @@ export default function SetFgDialog(props: {
     const body: SetFgBody = fromReading && picked ? { reading_id: picked.id } : { gravity: text.trim(), gravity_unit: unit }
     if (note.trim()) body.note = note.trim()
     setBusy(true)
+    setError(null)
     const err = await props.onSave(body)
     setBusy(false)
     if (err) setError(err)
@@ -87,22 +95,20 @@ export default function SetFgDialog(props: {
       <Box component="form" onSubmit={submit} noValidate>
         <DialogTitle>{props.title}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
-          {error && (
-            <Alert severity="error" data-testid="ferm-set-fg-error">
-              {error}
-            </Alert>
-          )}
+          {/* DEV fix 3 (gaps 8, 9): Saving…, then Not saved with a Retry that sends it again. */}
+          <DialogSave busy={busy} error={error} onRetry={() => void save()} testId="ferm-set-fg" />
           {last.length > 0 ? (
             <Box sx={{ overflowX: 'auto' }}>
-              <Table size="small" data-testid="ferm-set-fg-readings">
+              {/* DEV fix 3 (gap 7): on a phone, Atten. and By go under the reading's day, so the table fits. */}
+              <Table size="small" data-testid="ferm-set-fg-readings" sx={phone ? { '& td, & th': { px: 0.75 } } : undefined}>
                 <TableHead>
                   <TableRow>
                     <TableCell padding="checkbox" />
                     <TableCell>Last readings</TableCell>
                     <TableCell align="right">Gravity</TableCell>
                     <TableCell align="right">ABV</TableCell>
-                    <TableCell align="right">Atten.</TableCell>
-                    <TableCell>By</TableCell>
+                    {!phone && <TableCell align="right">Atten.</TableCell>}
+                    {!phone && <TableCell>By</TableCell>}
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -113,13 +119,20 @@ export default function SetFgDialog(props: {
                       </TableCell>
                       <TableCell>
                         Day {r.day ?? '—'} · {md(r.date)} {r.time}
+                        {phone && (
+                          <Typography component="div" variant="caption" color="text.secondary" data-testid={`ferm-set-fg-reading-${r.id}-more`}>
+                            {[r.attenuation != null ? `${r.attenuation} % atten.` : null, r.by?.name ?? r.device].filter(Boolean).join(' · ')}
+                          </Typography>
+                        )}
                       </TableCell>
                       <TableCell align="right" sx={{ fontWeight: 700 }}>
                         {g(r)}
                       </TableCell>
-                      <TableCell align="right">{abvText(r.abv)}</TableCell>
-                      <TableCell align="right">{r.attenuation != null ? `${r.attenuation} %` : '—'}</TableCell>
-                      <TableCell>{r.by?.name ?? r.device ?? ''}</TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                        {abvText(r.abv)}
+                      </TableCell>
+                      {!phone && <TableCell align="right">{r.attenuation != null ? `${r.attenuation} %` : '—'}</TableCell>}
+                      {!phone && <TableCell>{r.by?.name ?? r.device ?? ''}</TableCell>}
                     </TableRow>
                   ))}
                 </TableBody>

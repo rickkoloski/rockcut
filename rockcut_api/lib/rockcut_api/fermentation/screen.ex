@@ -118,6 +118,7 @@ defmodule RockcutApi.Fermentation.Screen do
       lines:
         lines
         |> Enum.map(&line_json(&1, ferm_links, brew_on, today))
+        |> with_no_extract(ledger)
         |> with_before_split(batch),
       lots: if(Keyword.get(opts, :lots, true), do: lots_json(lines), else: %{}),
       targets: targets,
@@ -203,7 +204,23 @@ defmodule RockcutApi.Fermentation.Screen do
           not MapSet.member?(said, s.id),
           do: step_entry(s, harvests)
 
-    timeline ++ steps ++ eog_entries(ledger, tank_label(batch, own))
+    timeline ++ steps ++ eog_entries(ledger, tank_label(batch, own)) ++ no_extract_entries(ledger)
+  end
+
+  # DEV fix 3 (gap 1): each checked fermentable with no extract set: "eOG
+  # unchanged · Dextrose day 3: no extract set". Not stored: it follows the
+  # ledger (setting the extract takes it away and the eOG line comes).
+  defp no_extract_entries(nil), do: []
+
+  defp no_extract_entries(ledger) do
+    for a <- Map.get(ledger, :no_extract, []), a.at != nil do
+      ledger_entry("eog_no_extract", %{at: a.at}, a.check_id, %{
+        name: a.name,
+        day: a.day,
+        kind: a.kind,
+        product_id: a.product_id
+      })
+    end
   end
 
   defp tank_label(batch, own) do
@@ -628,6 +645,76 @@ defmodule RockcutApi.Fermentation.Screen do
     }
   end
 
+  # DEV fix 3 (gap 1): a fermentable whose product has no extract (fruit: no
+  # Brix) set: "No extract set, so eOG is unchanged", with its product. A
+  # checked line by what it drew (the ledger's); an open one by its product.
+  defp with_no_extract(lines, ledger) do
+    checked = Map.new(Map.get(ledger, :no_extract, []), &{&1.check_id, &1.kind})
+
+    open_ids =
+      for l <- lines,
+          l.group == "fermentables",
+          is_nil(l.check),
+          "product:" <> id <- [l.item || ""],
+          uniq: true,
+          do: String.to_integer(id)
+
+    open_unknown = open_unknown(open_ids)
+
+    Enum.map(lines, fn l ->
+      product_id =
+        case l.item do
+          "product:" <> id -> String.to_integer(id)
+          _ -> nil
+        end
+
+      kind =
+        cond do
+          l.group != "fermentables" or product_id == nil -> nil
+          l.check -> checked[l.check.id]
+          true -> open_unknown[product_id]
+        end
+
+      Map.put(l, :no_extract, if(kind, do: %{product_id: product_id, kind: kind}))
+    end)
+  end
+
+  defp open_unknown([]), do: %{}
+
+  defp open_unknown(ids) do
+    Repo.all(
+      from(p in RockcutApi.Ingredients.Product,
+        where: p.id in ^ids,
+        preload: [feature_values: :feature_type]
+      )
+    )
+    |> Enum.filter(&(RockcutApi.Ingredients.Catalog.product_key(&1.id) in ~w(sugars fruits)))
+    |> Enum.flat_map(fn p ->
+      specs = CalcInput.sugar_specs(p, nil)
+      if no_extract?(specs), do: [{p.id, specs.kind}], else: []
+    end)
+    |> Map.new()
+  end
+
+  # Fruit counts by its Brix, a sugar by its extract (as `Og`).
+  defp no_extract?(%{kind: "fruit", brix: brix}), do: is_nil(brix)
+  defp no_extract?(%{extract_pct: pct}), do: is_nil(pct)
+
+  @doc "DEV fix 3 (gap 1): the ledger's fermentables with no extract set, as the API sends them."
+  def no_extract_json(ledger) do
+    for a <- Map.get(ledger, :no_extract, []) do
+      %{
+        check_id: a.check_id,
+        product_id: a.product_id,
+        kind: a.kind,
+        name: a.name,
+        day: a.day,
+        amount: a.amount,
+        unit: a.unit
+      }
+    end
+  end
+
   # QA fix 4 (item 2): a split part's line not on its Gantt whose day comes
   # before its parent's Split: the step for that day stayed on the parent
   # (D48 moves only steps due on or after the split day), and the part
@@ -871,6 +958,8 @@ defmodule RockcutApi.Fermentation.Screen do
         og_reason: Og.og_reason(ledger),
         eog: ledger.eog,
         eog_additions: ledger.additions,
+        # DEV fix 3 (gap 1): checked fermentables with no extract set (eOG unchanged).
+        eog_no_extract: no_extract_json(ledger),
         fg: nil,
         abv: nil,
         ibu: summary.ibu,

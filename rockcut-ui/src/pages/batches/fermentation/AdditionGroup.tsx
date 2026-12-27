@@ -7,7 +7,8 @@ import { num, numEntry, type ItemLot } from '../../../lib/brewDay'
 import type { FermLine, FermStep } from '../../../lib/fermentation'
 import { AUTO, LotSelect } from '../turn/TurnLines'
 import { SaveLine, type SaveState } from '../turn/common'
-import { addedText, beforeSplitText, checkButtonText, groupCountText, groupDoneText, perTurnText, removeLabel, shortDate, type FermGroupBlock } from './fermStages'
+import { Link as RouterLink } from 'react-router-dom'
+import { addedText, beforeSplitText, checkButtonText, drawLotsText, groupCountText, groupDoneText, noExtractText, notReadyText, perTurnText, removeLabel, shortDate, type FermGroupBlock } from './fermStages'
 
 // D69 Stop 2 (spec §5.2, decisions 4–7, L5, L7): one group of a day stage
 // (a day's dry hops, fermentables or spices) and a process aid on its own.
@@ -51,7 +52,7 @@ const ADDED_HELPER = 'HH:MM today, or YYYY-MM-DD HH:MM'
 function lotText(line: FermLine, edit: LineEdit | undefined, lots: ItemLot[]): string {
   if (line.check) return line.check.lots.map((l) => l.lot_number).join(' + ') || 'No lot'
   if (edit?.lotId != null) return lots.find((l) => l.id === edit.lotId)?.lot_number ?? 'Lot'
-  if (line.draws.length > 0) return line.draws.map((d) => d.lot_number).join(' + ')
+  if (line.draws.length > 0) return drawLotsText(line.draws)
   return line.item ? 'Source needed' : 'No lot'
 }
 
@@ -62,8 +63,21 @@ function amountText(line: FermLine, edit: LineEdit | undefined): string {
 }
 
 function detailText(line: FermLine): string | null {
-  const parts = [addedText(line) || perTurnText(line) || null, line.short && Number(line.short) > 0 && !line.check ? `${num(line.short)} ${line.unit ?? ''} not in stock`.trim() : null]
+  const parts = [addedText(line) || perTurnText(line) || null, line.short && Number(line.short) > 0 && !line.check ? `${num(line.short)} ${line.unit ?? ''} not in stock`.trim() : null, notReadyText(line) || null]
   return parts.filter(Boolean).join(' · ') || null
+}
+
+/** DEV fix 3 (gap 1): "No extract set, so eOG is unchanged · Set it on the product" (null: it has one). */
+export function NoExtract({ line, testId }: { line: FermLine; testId: string }) {
+  if (!line.no_extract) return null
+  return (
+    <Typography variant="body2" sx={{ color: 'warning.dark', fontWeight: 600 }} data-testid={`${testId}-no-extract`}>
+      {noExtractText(line)} ·{' '}
+      <Link component={RouterLink} to={`/ingredients/products/${line.no_extract.product_id}`} data-testid={`${testId}-no-extract-link`}>
+        Set it on the product
+      </Link>
+    </Typography>
+  )
 }
 
 function menuFor(line: FermLine, readOnly: boolean, h: GroupHandlers, onChange: (() => void) | null): LineRowMenuItem[] {
@@ -218,6 +232,7 @@ export function AdditionGroup({ group, lots, layout, readOnly: screenReadOnly, h
               amount={amountText(l, edits[l.key])}
               done={l.check && !done ? `✓ Added ${[shortDate(l.check.added_on), l.check.added_time].filter(Boolean).join(' ')}${l.check.by ? ` · ${l.check.by.name}` : ''}` : null}
               menu={menuFor(l, readOnly, handlers, () => setChanging(l))}
+              below={l.no_extract ? <NoExtract line={l} testId={lineId} /> : undefined}
             />
           )
         })}

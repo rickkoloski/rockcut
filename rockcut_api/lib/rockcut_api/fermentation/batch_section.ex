@@ -66,6 +66,8 @@ defmodule RockcutApi.Fermentation.BatchSection do
       blended_turns: if(ledger.og, do: length(ledger.turns), else: 0),
       eog: ledger.eog,
       eog_additions: ledger.additions,
+      # DEV fix 3 (gap 1): checked fermentables with no extract set.
+      eog_no_extract: RockcutApi.Fermentation.Screen.no_extract_json(ledger),
       volume: ledger.volume,
       phase: phase,
       day: screen.day,

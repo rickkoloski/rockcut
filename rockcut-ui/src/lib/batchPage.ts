@@ -84,6 +84,8 @@ export interface PageSummary {
   /** D69 Stop 6 (§9): eOG (°P) and what's in it. */
   eog?: number | null
   eog_additions?: { name: string; day: number | null; amount: string | number | null; unit: string | null }[]
+  /** DEV fix 3 (gap 1): checked sugars and fruits with no extract set (not in the eOG). */
+  eog_no_extract?: import('./fermentation').FermNoExtract[]
   /** The Gantt's phase and the day from the first brew day. */
   phase?: string | null
   day?: number | null

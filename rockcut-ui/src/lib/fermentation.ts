@@ -113,6 +113,8 @@ export interface FermLine {
    * parent and a part can't have a step before the split, so there's no + Add to the Gantt.
    */
   before_split?: { split_on: string; parent_label: string; parent_step: string | null; parent_step_done: boolean } | null
+  /** DEV fix 3 (gap 1): a sugar or fruit whose extract (fruit: Brix) isn't set: it doesn't count in the eOG. */
+  no_extract?: { product_id: number; kind: 'sugar' | 'fruit' } | null
 }
 
 export interface FermStep {
@@ -154,8 +156,21 @@ export interface FermBatchTargets extends FermTargetRow {
   og_reason?: string | null
   /** The checked fermentable additions in the eOG. */
   eog_additions?: FermOgAddition[]
+  /** DEV fix 3 (gap 1): checked fermentables with no extract set (not in the eOG). */
+  eog_no_extract?: FermNoExtract[]
   /** FG and ABV are the latest reading's (FG not set). */
   fg_latest?: boolean
+}
+
+/** DEV fix 3 (gap 1): a checked sugar or fruit with no extract (fruit: Brix) set. */
+export interface FermNoExtract {
+  check_id: number
+  product_id: number
+  kind: 'sugar' | 'fruit'
+  name: string
+  day: number | null
+  amount: string | number | null
+  unit: string | null
 }
 
 export interface FermOgAddition {

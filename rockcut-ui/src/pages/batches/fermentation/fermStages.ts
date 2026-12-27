@@ -110,6 +110,33 @@ export function addedText(l: Pick<FermLine, 'per_turn' | 'unit' | 'added' | 'rec
   return [perTurnText(l), `+ ${num(l.added.amount)}${unit} added`].filter(Boolean).join(' ')
 }
 
+/** DEV fix 3 (gap 12): the lots a line would draw, each once ("QWH-A", not "QWH-A + QWH-A" for two places). */
+export function drawLotsText(draws: FermLine['draws']): string {
+  return [...new Set(draws.map((d) => d.lot_number))].join(' + ')
+}
+
+/**
+ * DEV fix 3 (gap 12): what of an open line's draw isn't ready to use, as the Gantt flag and the board card say:
+ * "3 lb in the Warehouse, not ready to use". "" when it all is, and on a line
+ * not yet due: the Gantt flags it only from the use day less the type's lead
+ * days, so the screen says it on the day and after (a subset, never more).
+ */
+export function notReadyText(l: Pick<FermLine, 'draws' | 'unit' | 'check' | 'state'>): string {
+  if (l.check || (l.state !== 'due' && l.state !== 'overdue')) return ''
+  const by = new Map<string | null, number>()
+  for (const d of l.draws) if (!d.ready) by.set(d.location, (by.get(d.location) ?? 0) + Number(d.amount ?? 0))
+  if (by.size === 0) return ''
+  const place = (loc: string | null) => (loc == null ? 'in another location' : loc === 'On-site' ? 'on site' : `in the ${loc}`)
+  const parts = [...by].map(([loc, n]) => `${num(String(Math.round(n * 1000) / 1000))}${l.unit ? ` ${l.unit}` : ''} ${place(loc)}`)
+  return `${parts.join(' and ')}, not ready to use`
+}
+
+/** DEV fix 3 (gap 1): a sugar or fruit with no extract (fruit: Brix) set adds nothing to the eOG. */
+export function noExtractText(l: Pick<FermLine, 'no_extract'>): string {
+  if (!l.no_extract) return ''
+  return `No ${l.no_extract.kind === 'fruit' ? 'Brix' : 'extract'} set, so eOG is unchanged`
+}
+
 /** The ⋮ Remove of an unchecked line: only the added part when it joined a recipe line. */
 export function removeLabel(l: Pick<FermLine, 'unit' | 'added' | 'recipe'>): string {
   if (l.added && l.recipe !== false) return `Remove the ${num(l.added.amount)}${l.unit ? ` ${l.unit}` : ''} added`
@@ -159,9 +186,13 @@ function dayStages(screen: FermScreen): FermStage[] {
     const groups = GROUP_ORDER.flatMap((group) => {
       const ls = dayLines.filter((l) => groupOf(l) === group)
       if (ls.length === 0) return []
-      const step = ls.find((l) => l.step_id != null)?.step_id
-      const s = step != null ? (byId.get(step) ?? null) : null
-      return [{ key: `${day}:${group}`, group, title: groupTitle(group, s), lines: ls, step: s }]
+      // DEV fix 3 (gap 4): each step's lines under its own group (PDH and FDH on one day: two groups).
+      const stepIds = [...new Set(ls.map((l) => l.step_id ?? null))]
+      return stepIds.map((step): FermGroupBlock => {
+        const s = step != null ? (byId.get(step) ?? null) : null
+        const mine = ls.filter((l) => (l.step_id ?? null) === step)
+        return { key: stepIds.length === 1 ? `${day}:${group}` : `${day}:${group}-${step ?? 'none'}`, group, title: groupTitle(group, s), lines: mine, step: s }
+      })
     })
     const aids = dayLines.filter((l) => l.group === 'process_aid')
     const on = daySteps[0]?.due_on ?? dayLines[0]?.on ?? null
