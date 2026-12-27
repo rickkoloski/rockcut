@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
 
 // D49 task 0 (BB1): a refused snackbar Undo keeps its button while the token
 // lasts, so the same Undo works once the blocker is cleared. QA's path A
@@ -17,6 +17,7 @@ const made = new Made()
 test.afterEach(() => made.cleanup())
 
 async function openBatch(page: Page, b: { id: number }, vessel = 0) {
+  await clearTooltips(page) // D71: no other worker's bar tooltip over the bar
   await page.getByTestId(`gantt-bar-${b.id}-${vessel}`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
 }
@@ -50,6 +51,7 @@ test('BB1: a refused Undo keeps its button; once breweryMgr un-checks the Transf
   const owner = await browser.newContext({ storageState: authFile('owner'), viewport: { width: 1440, height: 1400 } })
   try {
     const page = await owner.newPage()
+    await page.clock.install() // D70: the snackbar's 6 s, without waiting for it
     await openGantt(page)
 
     // The owner checks off the Split on its day.
@@ -67,7 +69,8 @@ test('BB1: a refused Undo keeps its button; once breweryMgr un-checks the Transf
     await expect(snack(page)).toHaveText(`Mark ${p2.label}: Transfer not done first.`)
     await expect(page.getByTestId('gantt-undo')).toBeEnabled()
     // Past the usual 6 seconds, it's still there.
-    await page.waitForTimeout(7_000)
+    // D70: the clock, not 7 real seconds.
+    await page.clock.fastForward(7_000)
     await expect(page.getByTestId('gantt-undo')).toBeVisible()
     expect(stepOf(await batchOf(b.id), 'Split - Transfer').done_on).toBe(splitOn)
 

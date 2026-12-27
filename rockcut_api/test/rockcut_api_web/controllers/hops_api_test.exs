@@ -5,8 +5,9 @@ defmodule RockcutApiWeb.HopsApiTest do
   products (form, unit, origin, ranges, the duplicate), 11 lb box offers,
   hop lots (crop year, alpha, the box, ranges not copied, outside-range
   marks, the recipe label), Oldest first, a mixed BSG order and receiving
-  into a new hop lot, hop contract lines in lb, and `est_ibu` on a hop lot
-  made the new way.
+  into a new hop lot, and hop contract lines in lb. (D62's `est_ibu` on a hop
+  lot went with the old recipe lines in D68 Stop 1: a hop's alpha now comes
+  from its use order, `RockcutApi.Recipes.CalcInputTest`.)
   """
   use RockcutApiWeb.ConnCase, async: false
 
@@ -15,9 +16,7 @@ defmodule RockcutApiWeb.HopsApiTest do
   import Ecto.Query, only: [from: 2]
 
   alias RockcutApi.{Repo, Tasks}
-  alias RockcutApi.Brewing
   alias RockcutApi.Brewing.{Ingredient, IngredientLot}
-  alias RockcutApi.Formulas.FormulaRuntime
   alias RockcutApi.Ingredients.{OfferPrice, Product, SupplierOffer}
 
   setup do
@@ -678,54 +677,6 @@ defmodule RockcutApiWeb.HopsApiTest do
 
       assert short["contract_unit"] == "lb" and short["short"] == 330 and
                short["contracted"] == 440
-    end
-  end
-
-  describe "est_ibu (§5)" do
-    test "a hop lot made the D62 way gives the IBU of a pre-D62 lot with the same alpha", c do
-      {201, %{"data" => %{"id" => new_id}}} =
-        req(
-          c.brewer,
-          :post,
-          "/api/ingredient_lots",
-          lot_body(c, %{"features" => %{"alpha_acid_pct" => "12.40"}})
-        )
-
-      # Pre-D62: a lot of the hop with no product, its alpha a feature value.
-      cascade = Repo.insert!(%Ingredient{name: "Old Citra", category_id: c.hops.id})
-      old = Repo.insert!(%IngredientLot{ingredient_id: cascade.id, status: "available"})
-      lot_features!(old, alpha_acid_pct: "12.4")
-
-      ibu = fn lot_id ->
-        {:ok, brand} = Brewing.create_brand(%{name: "IBU #{System.unique_integer([:positive])}"})
-
-        {:ok, recipe} =
-          Brewing.create_recipe(%{
-            brand_id: brand.id,
-            boil_time: 60,
-            batch_size: "5.0",
-            batch_size_unit: "gallons"
-          })
-
-        {:ok, _} =
-          Brewing.create_recipe_ingredient(%{
-            recipe_id: recipe.id,
-            lot_id: lot_id,
-            amount: "1.5",
-            unit: "oz",
-            use: "boil",
-            time_minutes: 60
-          })
-
-        {:ok, %{value: value}} =
-          FormulaRuntime.execute("est_ibu", %{"recipe_id" => recipe.id}, %{repo: Repo})
-
-        value
-      end
-
-      assert ibu.(new_id) == ibu.(old.id)
-      # The old-style lot's recipe line still works.
-      assert ibu.(old.id) > 0
     end
   end
 end

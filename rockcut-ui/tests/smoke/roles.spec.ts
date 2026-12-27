@@ -15,7 +15,7 @@ async function open(page: Page) {
 
 test.describe('owner', () => {
   test.use({ storageState: authFile('owner') })
-  test('sees Admin, Scheduler and every department', async ({ page }) => {
+  test('sees Admin, Scheduler and every department', { tag: '@smoke' }, async ({ page }) => {
     await open(page)
     await expect(nav(page).getByText('Admin', { exact: true })).toBeVisible()
     await expect(nav(page).getByText('Scheduler', { exact: true })).toBeVisible()
@@ -27,7 +27,7 @@ test.describe('owner', () => {
 
 test.describe('manager (barMgr)', () => {
   test.use({ storageState: authFile('barMgr') })
-  test('sees Scheduler and Admin, not Brewery', async ({ page }) => {
+  test('sees Scheduler and Admin, not Brewery', { tag: '@smoke' }, async ({ page }) => {
     await open(page)
     await expect(nav(page).getByText('Scheduler', { exact: true })).toBeVisible()
     await expect(nav(page).getByText('Admin', { exact: true })).toBeVisible()
@@ -37,7 +37,7 @@ test.describe('manager (barMgr)', () => {
 
 test.describe('employee (bartender1)', () => {
   test.use({ storageState: authFile('bartender1') })
-  test('sees the schedule but no Scheduler or Admin', async ({ page }) => {
+  test('sees the schedule but no Scheduler or Admin', { tag: '@smoke' }, async ({ page }) => {
     await open(page)
     await expect(nav(page).getByText('Scheduler', { exact: true })).toHaveCount(0)
     await expect(nav(page).getByText('Admin', { exact: true })).toHaveCount(0)
@@ -46,7 +46,7 @@ test.describe('employee (bartender1)', () => {
 
 test.describe('brewery employee (brewer1)', () => {
   test.use({ storageState: authFile('brewer1') })
-  test('sees the Brewery section', async ({ page }) => {
+  test('sees the Brewery section', { tag: '@smoke' }, async ({ page }) => {
     await open(page)
     await expect(nav(page).getByText('Brewery', { exact: true }).first()).toBeVisible()
   })
@@ -54,7 +54,7 @@ test.describe('brewery employee (brewer1)', () => {
 
 test.describe('no department (noDept)', () => {
   test.use({ storageState: authFile('noDept') })
-  test('gets only the baseline', async ({ page }) => {
+  test('gets only the baseline', { tag: '@smoke' }, async ({ page }) => {
     await open(page)
     for (const hidden of ['Scheduler', 'Admin', 'Brewery', 'Taproom']) {
       await expect(nav(page).getByText(hidden, { exact: true })).toHaveCount(0)
@@ -64,7 +64,7 @@ test.describe('no department (noDept)', () => {
 
 test.describe('environment banner', () => {
   test.use({ storageState: authFile('owner') })
-  test('DEV shows the banner', async ({ page }) => {
+  test('DEV shows the banner', { tag: '@smoke' }, async ({ page }) => {
     test.skip(activeProfile().name !== 'dev', 'banner is built only into the DEV UI')
     await page.goto('/')
     await expect(page.getByTestId('env-banner')).toContainText('DEV')

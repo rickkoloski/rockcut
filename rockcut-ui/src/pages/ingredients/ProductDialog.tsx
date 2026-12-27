@@ -318,7 +318,10 @@ function ProductForm({ onClose, product, ingredientId, categoryKey, hasLots = fa
             }
           }}
           // The menu focuses its selected item as it opens; the search box takes it after.
-          MenuProps={{ TransitionProps: { onEntered: () => searchRef.current?.focus() }, slotProps: { paper: { sx: { maxHeight: 420 } } } }}
+          // D66 Stop 0 (D70 carry-in): on the full list no item takes focus, so a list that
+          // narrows as one types doesn't move focus to its first option (which lost every key
+          // after the first on Add). ArrowDown from the box goes into the list.
+          MenuProps={{ disableAutoFocusItem: showAll, TransitionProps: { onEntered: () => searchRef.current?.focus() }, slotProps: { paper: { sx: { maxHeight: 420 } } } }}
           onChange={(e) => {
             const picked = e.target.value as number | ''
             if (picked === '') setManufacturerId('')

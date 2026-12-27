@@ -4,8 +4,14 @@ defmodule RockcutApi.BrewerySettings.Settings do
   values it starts at (the migration's). Zinc is per bbl of kettle volume
   (the screen shows it per 8 bbl). Only `RockcutApi.BrewerySettings` writes it.
 
+  D68 §4.6: one IBU equation (hold and print are one default, Modified
+  Tinseth), the mash defaults (rest, vorlauf, lauter minutes) and the yeast
+  slurry's cell count and density.
+
   `@numbers`: each number's name in refusals, limits (inclusive), unit and
   decimal places. `@equations`: the IBU equations.
+
+  D67 §9.1: the First Wort factor (1.10, 1.00–1.50, 2 places).
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -21,6 +27,7 @@ defmodule RockcutApi.BrewerySettings.Settings do
     boil_temp_f: {"Boil temperature", "180", "212", "°F", 1},
     ibu_tolerance: {"IBU tolerance", "0", "20", "IBU", 2},
     pellet_factor: {"Pellet factor", "1", "1.5", nil, 2},
+    first_wort_factor: {"First Wort factor", "1", "1.5", nil, 2},
     hop_stand_temp_f: {"Hop stand temperature", "100", "212", "°F", 1},
     hop_stand_cooling_min: {"Hop stand cooling", "0", "120", "minutes", 0},
     hop_stand_whirl_min: {"Hop stand whirl", "0", "120", "minutes", 0},
@@ -34,6 +41,11 @@ defmodule RockcutApi.BrewerySettings.Settings do
     clarity_ferm_ml_per_plato_bbl: {"Clarity Ferm", "0", "20", "mL/°P/bbl", 4},
     zinc_g_per_bbl: {"Zinc", "0", "5", "g per bbl", 5},
     pitch_rate: {"Pitch rate", "0.1", "5", "M cells/mL/°P", 2},
+    mash_rest_min: {"Mash rest", "0", "600", "minutes", 0},
+    vorlauf_min: {"Vorlauf", "0", "600", "minutes", 0},
+    lauter_min: {"Lauter", "0", "600", "minutes", 0},
+    slurry_billion_cells_per_ml: {"Yeast slurry cell count", "0.1", "10", "billion cells/mL", 2},
+    slurry_density_lb_per_gal: {"Yeast slurry density", "8", "10", "lb/gal", 2},
     water_ca_ppm: {"Calcium", "0", "2000", "ppm", 2},
     water_mg_ppm: {"Magnesium", "0", "2000", "ppm", 2},
     water_na_ppm: {"Sodium", "0", "2000", "ppm", 2},
@@ -47,6 +59,7 @@ defmodule RockcutApi.BrewerySettings.Settings do
     boil_temp_f: "202",
     ibu_tolerance: "2.0",
     pellet_factor: "1.1",
+    first_wort_factor: "1.1",
     hop_stand_temp_f: "170",
     hop_stand_cooling_min: "15",
     hop_stand_whirl_min: "20",
@@ -60,6 +73,11 @@ defmodule RockcutApi.BrewerySettings.Settings do
     clarity_ferm_ml_per_plato_bbl: "1.3333",
     zinc_g_per_bbl: "0.09375",
     pitch_rate: "1.5",
+    mash_rest_min: "45",
+    vorlauf_min: "15",
+    lauter_min: "90",
+    slurry_billion_cells_per_ml: "1",
+    slurry_density_lb_per_gal: "8.8",
     water_ca_ppm: "20",
     water_mg_ppm: "3",
     water_na_ppm: "4",
@@ -74,8 +92,7 @@ defmodule RockcutApi.BrewerySettings.Settings do
     for {field, {_, _, _, _, _}} <- @numbers,
         do: field(field, :decimal, default: Decimal.new(@starts[field]))
 
-    field :ibu_equation_hold, :string, default: "rc_2026"
-    field :ibu_equation_print, :string, default: "rc_2026"
+    field :ibu_equation, :string, default: "modified_tinseth"
     # Not edited in D63: the water's name is the heading.
     field :source_water_name, :string, default: "Estes Summer"
     field :lock_version, :integer, default: 1
@@ -85,7 +102,7 @@ defmodule RockcutApi.BrewerySettings.Settings do
   end
 
   @number_fields Keyword.keys(@numbers)
-  @equation_fields [:ibu_equation_hold, :ibu_equation_print]
+  @equation_fields [:ibu_equation]
 
   def number_fields, do: @number_fields
   def equation_fields, do: @equation_fields

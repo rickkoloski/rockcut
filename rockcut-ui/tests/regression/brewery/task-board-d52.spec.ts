@@ -2,6 +2,7 @@ import { test, expect, type APIRequestContext } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, apiAs, card, cleanupTasks, createTask, dayLabel, denverToday, getBoard, openBoard, tempTag, type ApiCard } from './taskBoardHelpers'
 import { boardManagerItems, choiceOptions } from '../settingsMenu'
+import { BREWERY_DEVICE, lockBeforeEach, unlockAfterEach } from '../workerLock'
 
 // D52 on the task boards: notes on hover (the popup shows them; a click on the
 // icon or the popup edits them), extending a series from its last occurrence,
@@ -67,9 +68,15 @@ test.describe('brewer1', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('task-dialog')).toHaveCount(0)
 
-    await page.mouse.move(0, 0)
-    await icon.hover()
-    await popup.click()
+    // D70: off the icon, onto the page's own margin (was the page's (0, 0)).
+    await page.getByRole('main').hover({ position: { x: 4, y: 4 } })
+    // D67 full run 01:01: another worker's task landed in today's column between the hover
+    // and the click (the board is shared at 4 workers), the card moved under the pointer and
+    // the next card's title took the click. Hover and click again until the click lands.
+    await expect(async () => {
+      await icon.hover()
+      await popup.click({ timeout: 2000 })
+    }).toPass({ timeout: 15_000 })
     await expect(page.getByTestId('task-notes-input')).toBeFocused()
     await expect(page.getByTestId('task-menu-header')).toHaveCount(0)
   })
@@ -159,6 +166,9 @@ test.describe('brewer1', () => {
 
 test.describe('breweryDevice (a shared tablet)', () => {
   test.use({ storageState: authFile('breweryDevice') })
+  // D71: the brewhouse tablet is one shared device: its tests take turns across workers (BREWERY_DEVICE).
+  lockBeforeEach(BREWERY_DEVICE)
+  unlockAfterEach(BREWERY_DEVICE)
 
   test('extend: no Extend series on the tablet', async ({ page }) => {
     const { last } = await twoWeekSeries(await apiAs('breweryMgr'), 'D52 tablet')

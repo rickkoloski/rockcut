@@ -3,7 +3,7 @@
 // is its index from the view's first day.
 
 import { addDaysKey } from './datetime'
-import { shortPeriod, type Answer, type Flag, type SchedBatch, type SchedLink, type SchedStep, type Tank } from './production'
+import { plainLike, shortPeriod, type Answer, type Flag, type SchedBatch, type SchedLink, type SchedStep, type Tank } from './production'
 
 // ── Days ──
 
@@ -506,7 +506,7 @@ export function treeRefusal(batches: SchedBatch[], batch: SchedBatch, k: number,
 // ── D56: before brew day ──
 
 /** D56 decision 13: a step that may go before brew day: a plain step or a custom one (not a phase marker). */
-export const preBrewKind = (s: SchedStep) => s.behavior === 'plain' || (s.step_type_id == null && !s.marker)
+export const preBrewKind = (s: SchedStep) => plainLike(s.behavior) || (s.step_type_id == null && !s.marker)
 
 /** The unfinished steps reachable from `ids` along `links`, not through a finished step (the API's following steps). */
 export function followingIds(steps: SchedStep[], links: SchedLink[], ids: number[]): Set<number> {
@@ -562,7 +562,8 @@ export function shiftRefusal(batches: SchedBatch[], batch: SchedBatch, days: num
   const stays = (s: SchedStep) =>
     batch.status === 'planned' ? s.pre_brew && !!s.done_on : (s.behavior === 'brew' && !!s.done_on) || beforeBrewKind(batch.steps, s)
   for (const s of batch.steps) {
-    if (stays(s) || s.id === brew?.id) continue
+    // D66 Stop 0 (5910): a finished step's planned day moves along but never refuses the drag.
+    if (stays(s) || s.id === brew?.id || s.done_on) continue
     const to = addDaysKey(s.due_on, days)
     if (split && to < split.due_on && s.due_on >= split.due_on) return "A step can't come before the split."
     if (brew && to < brew.due_on && s.due_on >= brew.due_on && !preBrewKind(s))

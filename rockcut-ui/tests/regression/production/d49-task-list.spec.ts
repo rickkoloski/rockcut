@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaName } from '../../config/test-env'
 import { apiAs, templates } from './helpers'
-import { addDays, batchOf, Made, openGantt, schedule, snack, stepOf, today, type SBatch, type SStep } from './schedule'
+import { addDays, batchOf, Made, openGantt, saying, schedule, snack, stepOf, today, type SBatch, type SStep } from './schedule'
 
 // D49 §3.12: the Gantt's Task list panel (P102), Open in schedule, and
 // decision 6.1 (no task-list switch for a phase marker). The board itself is
@@ -62,7 +62,7 @@ test('P102: the Task list: Late and Today; check off, who has it, and the title 
   await page.reload()
   await page.getByTestId('gantt-task-list').click()
   await expect(panel.getByTestId(`task-list-check-${fdhTask}`)).toBeChecked()
-  await expect(panel.getByTestId(`task-list-assignee-${pdhTask}`)).toHaveText('Riley Wort')
+  await expect(panel.getByTestId(`task-list-assignee-${pdhTask}`)).toHaveText(personaName('brewer2'))
 
   // D52: the panel sits over the chart (not the whole page), its title bar level with the date header.
   const chart = (await page.getByTestId('gantt').boundingBox())!
@@ -88,12 +88,12 @@ test('the Task list follows Show planned batches', async ({ page }) => {
     await openGantt(page)
     await page.getByTestId('gantt-task-list').click()
     const today_ = page.getByTestId(`task-list-group-${today()}`)
-    await expect(today_.getByText(`${b.label} · Brew day`)).toBeVisible()
+    await expect(today_.getByText(saying`${b} · Brew day`)).toBeVisible()
     expect((await api.put('/api/me/show_planned_batches', { data: { show_planned_batches: false } })).status()).toBe(200)
     await page.reload()
     await page.getByTestId('gantt-task-list').click()
     await expect(page.getByTestId('task-list-panel')).toBeVisible()
-    await expect(page.getByText(`${b.label} · Brew day`)).toHaveCount(0)
+    await expect(page.getByText(saying`${b} · Brew day`)).toHaveCount(0)
   } finally {
     await api.put('/api/me/show_planned_batches', { data: { show_planned_batches: true } })
   }

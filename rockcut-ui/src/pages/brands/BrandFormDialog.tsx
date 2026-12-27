@@ -26,6 +26,8 @@ function BrandForm({ onClose, brand }: Omit<BrandFormDialogProps, 'open'>) {
   const [targetAbv, setTargetAbv] = useState<string>(brand?.target_abv != null ? String(brand.target_abv) : '');
   const [targetIbu, setTargetIbu] = useState<string>(brand?.target_ibu != null ? String(brand.target_ibu) : '');
   const [targetSrm, setTargetSrm] = useState<string>(brand?.target_srm != null ? String(brand.target_srm) : '');
+  // D72 Stop 6e §3: the Effective OG target, °P.
+  const [targetEog, setTargetEog] = useState<string>(brand?.target_eog != null ? String(brand.target_eog) : '');
   const [status, setStatus] = useState(brand?.status ?? 'active');
   const [error, setError] = useState<string | null>(null);
 
@@ -47,6 +49,7 @@ function BrandForm({ onClose, brand }: Omit<BrandFormDialogProps, 'open'>) {
         target_abv: targetAbv ? Number(targetAbv) : null,
         target_ibu: targetIbu ? Number(targetIbu) : null,
         target_srm: targetSrm ? Number(targetSrm) : null,
+        target_eog: targetEog ? Number(targetEog) : null,
         status,
       };
 
@@ -121,6 +124,15 @@ function BrandForm({ onClose, brand }: Omit<BrandFormDialogProps, 'open'>) {
         onChange={(e) => setTargetSrm(e.target.value)}
         type="number"
         slotProps={{ htmlInput: { min: 0, max: 200, step: 'any' } }}
+        fullWidth
+        margin="normal"
+      />
+      <TextField
+        label="Target Effective OG (°P)"
+        value={targetEog}
+        onChange={(e) => setTargetEog(e.target.value)}
+        type="number"
+        slotProps={{ htmlInput: { min: 0, max: 40, step: 'any', 'data-testid': 'brand-target-eog' } }}
         fullWidth
         margin="normal"
       />

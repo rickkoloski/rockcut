@@ -27,6 +27,8 @@ defmodule RockcutApiWeb.StaffCodeActing do
 
   D50: the brewhouse device's production writes use it too (`:production`),
   so the board and the schedule share one wrong-code counter per tablet.
+  D66: a write may name its action (`acting/3`: `{:brew_turn, batch}` with
+  `:check`, …); the default is `:write`.
   """
   import Plug.Conn, only: [put_status: 2]
   import Phoenix.Controller, only: [json: 2]
@@ -39,7 +41,7 @@ defmodule RockcutApiWeb.StaffCodeActing do
   `{:error, :forbidden | :staff_code_required | :staff_code_invalid |
   :staff_code_not_allowed}`, or `{:locked, seconds_left}`.
   """
-  def acting(conn, resource) do
+  def acting(conn, resource, action \\ :write) do
     user = conn.assigns.current_user
 
     if Authz.device?(user) do
@@ -47,11 +49,11 @@ defmodule RockcutApiWeb.StaffCodeActing do
 
       with :ok <- RateLimiter.check(key),
            {:ok, code} <- code_param(conn.body_params),
-           {:ok, person} <- resolve(code, key, resource) do
+           {:ok, person} <- resolve(code, key, resource, action) do
         {:ok, person, user}
       end
     else
-      if Authz.can?(user, :write, resource),
+      if Authz.can?(user, action, resource),
         do: {:ok, user, nil},
         else: {:error, :forbidden}
     end
@@ -62,8 +64,8 @@ defmodule RockcutApiWeb.StaffCodeActing do
   device when the write came from one (D40's change log, D50's production
   rows), or `acting/2`'s refusal.
   """
-  def actor(conn, resource) do
-    with {:ok, person, device} <- acting(conn, resource),
+  def actor(conn, resource, action \\ :write) do
+    with {:ok, person, device} <- acting(conn, resource, action),
          do: {:ok, %{person | on_device_id: device && device.id}}
   end
 
@@ -72,10 +74,10 @@ defmodule RockcutApiWeb.StaffCodeActing do
   defp code_param(%{"staff_code" => code}) when is_binary(code) and code != "", do: {:ok, code}
   defp code_param(_), do: {:error, :staff_code_required}
 
-  defp resolve(code, key, resource) do
+  defp resolve(code, key, resource, action) do
     case StaffCodes.resolve(code) do
       nil -> wrong(key)
-      person -> if Authz.can?(person, :write, resource), do: {:ok, person}, else: not_allowed()
+      person -> if Authz.can?(person, action, resource), do: {:ok, person}, else: not_allowed()
     end
   end
 

@@ -46,8 +46,8 @@ export default function BrandsList() {
   return (
     <>
       <PageHeader
-        breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Brands & Recipes' }]}
-        title="Brands & Recipes"
+        breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Brands' }]}
+        title="Brands"
       />
 
       {/* D52: search on the left; Add and the settings gear on the right. */}

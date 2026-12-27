@@ -1,9 +1,9 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, apiAs } from './helpers'
-import { batchOf, Made, openGantt, snack, stepOf, today, type SBatch } from './schedule'
+import { batchOf, Made, openGantt, said, snack, stepOf, today, type SBatch } from './schedule'
 import { pickSetting } from '../settingsMenu'
-import { resetGanttView } from './d56'
+import { resetGanttView, resetGanttViewAfter } from './d56'
 
 // D56 on the Gantt: S16 (§3.3 "Label by", on the account by decision 18, so
 // a second browser has it; with the Tanks setting's "Your selection",
@@ -18,8 +18,9 @@ const P = '/api/production'
 const made = new Made()
 // brewer1's Gantt view starts and ends with nothing expanded (it's on the account now).
 test.beforeEach(() => resetGanttView())
-test.afterEach(async () => {
-  await resetGanttView()
+test.afterEach(async ({ page }) => {
+  // D71: after the page's own view saves (resetGanttViewAfter).
+  await resetGanttViewAfter(page)
   await made.cleanup()
 })
 
@@ -38,7 +39,7 @@ test('S16: two batches in FV3; expand it and pick one in "Label by": its rows by
     await expect(p.getByTestId(`gantt-label-by-${tank.id}`)).toHaveValue(String(named.id))
     await expect(p.getByTestId(`gantt-step-row-${namedStep}`)).toBeVisible()
     await expect(p.getByTestId(`gantt-step-batch-${namedStep}`)).toHaveCount(0)
-    await expect(p.getByTestId(`gantt-step-batch-${otherStep}`)).toHaveText(other.label)
+    await expect(p.getByTestId(`gantt-step-batch-${otherStep}`)).toHaveText(said`${other}`)
   }
 
   await openGantt(page)
@@ -46,7 +47,7 @@ test('S16: two batches in FV3; expand it and pick one in "Label by": its rows by
   await page.getByTestId(`gantt-caret-${tank.id}`).click()
   await saved
   const picker = page.getByTestId(`gantt-label-by-${tank.id}`)
-  await expect(picker.locator('option')).toHaveText([a.label, b.label])
+  await expect(picker.locator('option')).toHaveText([said`${a}`, said`${b}`])
   saved = viewSaved(page)
   await picker.selectOption(String(b.id))
   await saved
@@ -85,6 +86,7 @@ test('S16: two batches in FV3; expand it and pick one in "Label by": its rows by
 test('S20 (4950): Pencil in from the batch dialog, then Ctrl/Cmd+Z with the dialog open: Undo runs; the snackbar stays, clear of the title', async ({ page }) => {
   const tank = await made.tank('FV')
   const b = await batchOf((await made.plan({ brand_id: (await made.brand('S20')).id, template: ALE, brew_on: addDays(today(), 10), tank_ids: [tank.id] })).id)
+  await page.clock.install() // D70: the snackbar's 6 s, without waiting for it
   await openGantt(page)
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   const dialog = page.getByTestId('batch-dialog')
@@ -99,7 +101,8 @@ test('S20 (4950): Pencil in from the batch dialog, then Ctrl/Cmd+Z with the dial
   expect(bar.y).toBeGreaterThan(title.y + title.height)
   expect(bar.y + bar.height).toBeGreaterThan(page.viewportSize()!.height / 2)
   await expect(page.getByTestId('gantt-snack-hint')).toHaveText(/Ctrl\+Z|⌘Z/)
-  await page.waitForTimeout(7000)
+  // D70: the clock, not 7 real seconds.
+  await page.clock.fastForward(7_000)
   await expect(page.getByTestId('gantt-undo')).toBeVisible()
 
   // A: the shortcut, with focus in the dialog.
@@ -112,9 +115,21 @@ test('S20 (4950): Pencil in from the batch dialog, then Ctrl/Cmd+Z with the dial
   await expect(page.getByTestId('batch-dialog-sub')).not.toContainText('pencilled')
 })
 
-test('DEV gap 1: with the Undo snackbar up, the batch dialog’s Add step → Step menu ends above it; its last option is clickable', async ({ page }) => {
-  // QA's screen.
-  await page.setViewportSize({ width: 1366, height: 768 })
+// D69 DEV fix 1: with DEV's 19 step types at 1366 × 768 the menu was already
+// moved up above the snackbar (16–688, the snackbar at 696) and scrolled; the
+// last option sat below the fold inside it (708), and this measured it there.
+// Now the menu's own bottom is measured, and the option once scrolled to. The
+// short screen makes the seed's list scroll, as DEV's did. DEV fix 2: whether
+// the other sizes scroll depends on how many step types there are (DEV's 19
+// scroll at 768, the seed's don't), so only 480 has to; the rest hold either way.
+for (const [width, height, mustScroll] of [
+  [1366, 768, false], // QA's screen
+  [1366, 480, true], // shorter than any list of step types: always scrolls
+  [800, 1154, false], // the brewhouse tablet, portrait
+  [1154, 800, false], // and landscape
+] as const) {
+test(`DEV gap 1: with the Undo snackbar up, the batch dialog’s Add step → Step menu ends above it; its last option is clickable (${width} × ${height})`, async ({ page }) => {
+  await page.setViewportSize({ width, height })
   const tank = await made.tank('FV')
   const b = await batchOf((await made.plan({ brand_id: (await made.brand('Gap 1')).id, template: ALE, brew_on: addDays(today(), 10), tank_ids: [tank.id] })).id)
   await openGantt(page)
@@ -131,8 +146,15 @@ test('DEV gap 1: with the Undo snackbar up, the batch dialog’s Add step → St
   const last = page.getByTestId('add-step-type-custom')
   await expect(last).toBeVisible()
   // Measured once the menu has finished growing open.
-  await expect(page.locator('.MuiPopover-paper')).toHaveCSS('transform', 'none')
+  const menu = page.locator('.MuiPopover-paper')
+  await expect(menu).toHaveCSS('transform', 'none')
   const bar = (await page.getByTestId('gantt-snack').boundingBox())!
+  // The menu ends above the snackbar; a list too long for that room scrolls inside it.
+  const paper = (await menu.boundingBox())!
+  expect(paper.y + paper.height).toBeLessThanOrEqual(bar.y)
+  const scrolls = await menu.evaluate((el) => el.scrollHeight > el.clientHeight)
+  expect(scrolls || !mustScroll, 'at 1366 × 480 the Step list scrolls').toBe(true)
+  await last.scrollIntoViewIfNeeded()
   const opt = (await last.boundingBox())!
   expect(opt.y + opt.height).toBeLessThanOrEqual(bar.y)
   // What's under the option's centre is the option, not the snackbar.
@@ -143,3 +165,4 @@ test('DEV gap 1: with the Undo snackbar up, the batch dialog’s Add step → St
   // The Undo is still there to use.
   await expect(page.getByTestId('gantt-undo')).toBeVisible()
 })
+}

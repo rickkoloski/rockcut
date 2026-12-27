@@ -29,6 +29,9 @@ defmodule RockcutApi.Seeds.Synthetic do
   every board; `reset/0` also deletes the other boards' Daily items.
   D59: persona `ownersAsst` (Office + Owners employee), a `[SEED]` Owners
   task for `owner` and a `[SEED]` Owners Idea Board card.
+  D71: four per-worker copies each of `brewer1`, `brewer2` and `breweryMgr`
+  (`brewer1W1`… `Jake Brewer W1`, `brewer1.w1@…`; see `worker_copies/0`):
+  the original's memberships, not schedulable, no staff code, no scenario rows.
   D46: tanks FV1–FV7 and Serving 1–2 (restored to their canonical fields and
   order, each setup; D52: Serving 1–4 abbreviated SV1–SV4), their out-of-service periods rebuilt (Serving 2: one
   coming up and one past), and three `[SEED]` process templates.
@@ -88,10 +91,11 @@ defmodule RockcutApi.Seeds.Synthetic do
     BrewTurn,
     Ingredient,
     IngredientCategory,
-    IngredientLot,
-    Recipe,
-    RecipeIngredient
+    IngredientLot
   }
+
+  alias RockcutApi.Recipes
+  alias RockcutApi.Recipes.{Line, Recipe, Salt, Version}
 
   alias RockcutApi.Ingredients.{
     Contract,
@@ -130,6 +134,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
   alias RockcutApi.Production.{
     BatchChanges,
+    BatchRecipe,
     BatchVessel,
     Batches,
     Cips,
@@ -199,8 +204,21 @@ defmodule RockcutApi.Seeds.Synthetic do
     schedulable: true
   }
 
-  @doc "Persona definitions as maps (key, email, name, memberships, flags)."
+  # D71: the people whose settings the parallel Playwright lanes change get one
+  # copy per worker (Playwright parallelIndex 0–3 → W1–W4).
+  @worker_copy_of ~w(brewer1 brewer2 breweryMgr)
+  @worker_count 4
+
+  @doc """
+  Persona definitions as maps (key, email, name, memberships, flags): the
+  named personas, then the D71 worker copies (`worker_copies/0`).
+  """
   def personas do
+    base_personas() ++ Enum.map(worker_copies(), &Map.drop(&1, [:original, :worker]))
+  end
+
+  @doc "The named personas only, without the D71 worker copies."
+  def base_personas do
     Enum.map(@personas, fn {key, local, name, memberships, flags} ->
       %{
         key: key,
@@ -211,6 +229,32 @@ defmodule RockcutApi.Seeds.Synthetic do
       }
     end)
   end
+
+  @doc """
+  D71: the per-worker copies, as persona maps plus `original` (the copied
+  persona's key) and `worker` (1–#{@worker_count}). A copy has its original's
+  memberships and roles, the default flags with `schedulable: false` (off the
+  roster and the Scheduler), and ` W<n>` / `.w<n>` on its name and email.
+  The Playwright suite mirrors this list (`tests/config/test-env.ts`).
+  """
+  def worker_copies do
+    for key <- @worker_copy_of, n <- 1..@worker_count do
+      {^key, local, name, memberships, _flags} = List.keyfind(@personas, key, 0)
+
+      %{
+        key: "#{key}W#{n}",
+        original: key,
+        worker: n,
+        email: "#{local}.w#{n}" <> @domain,
+        name: "#{name} W#{n}",
+        memberships: memberships,
+        flags: Map.put(@default_flags, :schedulable, false)
+      }
+    end
+  end
+
+  @doc "D71: true for a worker copy's key (`brewer1W1`…)."
+  def worker_copy?(key), do: Enum.any?(worker_copies(), &(&1.key == key))
 
   @doc "Shared-device persona definitions (D33) as maps (key, email, name, home)."
   def device_personas do
@@ -236,26 +280,131 @@ defmodule RockcutApi.Seeds.Synthetic do
   Upserts the personas and rebuilds the scenario data around `today`'s week.
   `today` defaults to the Colorado date (Fly runs in UTC), so an evening setup
   in Colorado doesn't seed next week.
+
+  D67 Stop 0 (task 6710): in stages (`stages/0`), each in its own transaction
+  and logged with its time, so none runs into DEV's 15 s limit after a full
+  DEV run. A stage that fails rolls back alone and its error is raised (the
+  log names the stage): the stages before it stay committed, the DB stays
+  usable, and running setup again finishes it (each stage clears what it
+  rebuilds first). A rolled-back stage without a raise returns
+  `{:error, {stage, reason}}`.
+
+  `opts[:fail_at]` (tests only) makes that stage raise after its work.
   """
-  def setup(today \\ Tasks.today()) do
+  def setup(today \\ Tasks.today(), opts \\ []) do
     Guard.guard!()
     hash = Argon2.hash_pwd_salt(Credentials.password())
     depts = departments!()
+    ctx = %{today: today, hash: hash, depts: depts, now: now()}
 
-    Repo.transaction(fn ->
-      cleanup_temp()
-      users = Map.new(personas(), fn p -> {p.key, upsert_persona(p, hash, depts)} end)
-      devices = Map.new(device_personas(), fn d -> {d.key, upsert_device(d, depts)} end)
-      sync_staff_codes(users)
-      prune_device_tokens()
-      reset_board_settings()
-      seed_scenario(users, today)
-      Map.merge(users, devices)
+    Enum.reduce_while(stages(), {:ok, ctx}, fn {name, fun}, {:ok, ctx} ->
+      case stage(name, fn -> fun.(ctx) end, opts[:fail_at]) do
+        {:ok, more} -> {:cont, {:ok, Map.merge(ctx, more)}}
+        {:error, reason} -> {:halt, {:error, {name, reason}}}
+      end
     end)
     |> case do
-      {:ok, users} -> {:ok, map_size(users)}
+      {:ok, ctx} -> {:ok, map_size(ctx.users) + map_size(ctx.devices)}
       other -> other
     end
+  end
+
+  @doc "The setup stages, in order (D67 Stop 0): `{name, fun(ctx) -> map merged into ctx}`."
+  def stages do
+    [
+      {:cleanup,
+       fn _ ->
+         cleanup_temp_rows()
+         heal_default_daily_items()
+         %{}
+       end},
+      {:temp_people,
+       fn _ ->
+         delete_temp_people()
+         %{}
+       end},
+      {:people,
+       fn c ->
+         %{
+           users: Map.new(personas(), fn p -> {p.key, upsert_persona(p, c.hash, c.depts)} end),
+           devices: Map.new(device_personas(), fn d -> {d.key, upsert_device(d, c.depts)} end)
+         }
+       end},
+      {:access,
+       fn c ->
+         sync_staff_codes(c.users)
+         prune_device_tokens()
+         reset_board_settings()
+         %{}
+       end},
+      # The scenario: the first part clears every [SEED] row, the rest rebuild.
+      {:scenario_people,
+       fn c ->
+         seed_scenario(c.users, c.today)
+         %{}
+       end},
+      {:scenario_boards,
+       fn c ->
+         monday = Date.beginning_of_week(c.today)
+         seed_brewery_board(c.users, monday, c.today, c.now)
+         seed_other_boards(c.users, c.today, c.now)
+         seed_idea_boards(c.users, c.today)
+         %{}
+       end},
+      {:scenario_production,
+       fn c ->
+         seed_production(c.users, c.today)
+         %{}
+       end},
+      {:scenario_inventory,
+       fn c ->
+         seed_inventory(c.users, c.today)
+         seed_d65_inventory(c.users, c.today)
+         seed_d64_yeast(c.users, c.today)
+         seed_d63_hop(c.users, c.today)
+         %{}
+       end},
+      {:scenario_recipes,
+       fn c ->
+         seed_recipes(c.users)
+         heal_added_at()
+         seed_welcome_notifications(c.users, c.now)
+         %{}
+       end},
+      # D69 Stop 8: fermenting batches (`RockcutApi.Seeds.SyntheticD69`).
+      {:scenario_fermentation,
+       fn c ->
+         RockcutApi.Seeds.SyntheticD69.seed(c.users, c.today)
+         %{}
+       end}
+    ]
+  end
+
+  # One stage in its own transaction, timed. A failure is logged with the
+  # stage's name and raised as it was (its transaction rolled back alone).
+  defp stage(name, fun, fail_at) do
+    t = System.monotonic_time(:millisecond)
+    ms = fn -> System.monotonic_time(:millisecond) - t end
+
+    result =
+      try do
+        Repo.transaction(fn ->
+          more = fun.()
+          if name == fail_at, do: raise("injected failure in stage #{name}")
+          more
+        end)
+      rescue
+        e ->
+          Logger.error("Synthetic setup stage #{name} failed after #{ms.()} ms; rerun the setup")
+          reraise e, __STACKTRACE__
+      end
+
+    case result do
+      {:ok, _} -> Logger.info("Synthetic setup stage #{name}: #{ms.()} ms")
+      {:error, reason} -> Logger.error("Synthetic setup stage #{name} failed: #{inspect(reason)}")
+    end
+
+    result
   end
 
   def reset do
@@ -283,6 +432,47 @@ defmodule RockcutApi.Seeds.Synthetic do
 
   def cleanup_temp do
     Guard.guard!()
+    cleanup_temp_rows()
+    delete_temp_people()
+  end
+
+  @doc """
+  D69 Stop 8 (the D72 water-salt leak): how many `[TEST-TEMP]` rows a run
+  left behind, for `pnpm e2e`'s before-and-after line (`mix
+  rockcut.synthetic.leftovers`): products (by their own name or their
+  ingredient's), ingredients, the water salts among them, and recipes.
+  Read-only.
+  """
+  def leftovers do
+    Guard.guard!()
+    tag = "#{@temp_tag}%"
+    tagged = from(i in Ingredient, where: like(i.name, ^tag))
+
+    salts =
+      from(i in tagged,
+        join: c in IngredientCategory,
+        on: c.id == i.category_id,
+        where: fragment("lower(?)", c.name) == "water salts"
+      )
+
+    products =
+      from(p in Product,
+        join: i in Ingredient,
+        on: i.id == p.ingredient_id,
+        where: like(p.name, ^tag) or like(i.name, ^tag)
+      )
+
+    %{
+      products: Repo.aggregate(products, :count),
+      ingredients: Repo.aggregate(tagged, :count),
+      water_salts: Repo.aggregate(salts, :count),
+      recipes: Repo.aggregate(from(r in Recipe, where: like(r.name, ^tag)), :count)
+    }
+  end
+
+  # Everything cleanup_temp/0 removes but the throwaway people.
+  defp cleanup_temp_rows do
+    delete_temp_brew_days()
     delete_tagged(@temp_tag)
     Repo.delete_all(from(p in Position, where: like(p.name, ^"#{@temp_tag}%")))
     # D33: devices and tablet tokens agents created (tokens, codes and channel
@@ -312,10 +502,21 @@ defmodule RockcutApi.Seeds.Synthetic do
     Repo.delete_all(from(s in ScheduleEventSeries, where: s.id in ^series_ids))
 
     # Brands agents created, with what hangs off them (recipes and batches
-    # restrict a brand's delete; brew turns restrict a recipe's).
+    # restrict a brand's delete; brew turns restrict a recipe version's, and
+    # a recipe's versions, lines, steps and salts cascade with it, D68).
     brand_ids = Repo.all(from(b in Brand, where: like(b.name, ^"#{@temp_tag}%"), select: b.id))
-    recipe_ids = Repo.all(from(r in Recipe, where: r.brand_id in ^brand_ids, select: r.id))
-    Repo.delete_all(from(t in BrewTurn, where: t.recipe_id in ^recipe_ids))
+    # D68 Stop 2: and [TEST-TEMP] recipes on any brand.
+    recipe_ids =
+      Repo.all(
+        from(r in Recipe,
+          where: r.brand_id in ^brand_ids or like(r.name, ^"#{@temp_tag}%"),
+          select: r.id
+        )
+      )
+
+    version_ids = from(v in Version, where: v.recipe_id in ^recipe_ids, select: v.id)
+    # D67: batches on a [TEST-TEMP] recipe lose it (the version restricts its delete).
+    clear_batch_recipes(version_ids)
 
     # D64 Stop 4: yeast rows outside the tagged ones (a pitch from a reference
     # lot, a harvest into a seeded brink) that name a tagged batch lose the
@@ -380,9 +581,119 @@ defmodule RockcutApi.Seeds.Synthetic do
     # D49: the Brewery board's linked tasks went with their steps; the rest
     # may have changed P-numbers.
     TaskLink.sync!()
+    :ok
+  end
 
-    # D34: throwaway people a spec created to change or reset a password
-    # without touching a persona (sessions, memberships, audit rows cascade).
+  # D66 local QA gap 20: a [TEST-TEMP] batch's brew day (by brand or notes,
+  # and its split parts) goes before anything it names: the movements its
+  # check-offs and pitches made (test stock, so the lots get it back), then
+  # its turns (checks, readings, pitches and turn events cascade). Checks
+  # restrict the copy lines and salts they name, and pitches restrict their
+  # product, lot and brink, so neither may outlive this step.
+  defp delete_temp_brew_days do
+    tag = "#{@temp_tag}%"
+
+    tagged =
+      from(b in Batch,
+        left_join: br in Brand,
+        on: br.id == b.brand_id,
+        where: like(br.name, ^tag) or like(b.notes, ^tag),
+        select: b.id
+      )
+
+    batch_ids =
+      from(b in Batch,
+        where: b.id in subquery(tagged) or b.split_parent_id in subquery(tagged),
+        select: b.id
+      )
+
+    turn_ids = from(t in BrewTurn, where: t.batch_id in subquery(batch_ids), select: t.id)
+
+    delete_checks(
+      from(c in RockcutApi.Production.BrewTurnCheck,
+        where: c.brew_turn_id in subquery(turn_ids),
+        select: c.id
+      )
+    )
+
+    # D72 Stop 5: the rows D72 adds to a brew day, after the checks that
+    # restrict them: the brew-day salts (a turn's own `batch_recipe_salts`)
+    # and the bittering answers (both would cascade with the batch and the
+    # turn; deleted here so the order doesn't hang on it). A pitch's linked
+    # by goes with its pitch (below, with the turn).
+    Repo.delete_all(
+      from(s in RockcutApi.Production.BatchRecipeSalt,
+        where: s.batch_id in subquery(batch_ids) and not is_nil(s.brew_turn_number)
+      )
+    )
+
+    Repo.delete_all(
+      from(a in RockcutApi.Production.BrewTurnBitteringAnswer,
+        where: a.brew_turn_id in subquery(turn_ids)
+      )
+    )
+
+    Repo.delete_all(
+      from(m in Movement,
+        where:
+          m.brew_turn_pitch_id in subquery(
+            # D69 Stop 4: and an Add to pitch's (no turn, the batch's own).
+            from(p in RockcutApi.Production.BrewTurnPitch,
+              where: p.brew_turn_id in subquery(turn_ids) or p.batch_id in subquery(batch_ids),
+              select: p.id
+            )
+          )
+      )
+    )
+
+    Repo.delete_all(from(t in BrewTurn, where: t.id in subquery(turn_ids)))
+    delete_fermentation_rows(batch_ids)
+    :ok
+  end
+
+  # D69 Stop 8 (spec §12): what a batch's fermentation wrote, for the batches
+  # `batch_ids` (a query of ids). Each would cascade with its batch, but a
+  # check's movements only lose the check (`fermentation_check_id` nilifies),
+  # leaving the draw on the lot, and checks and added lines restrict their
+  # product: so the movements and checks go first, then the added lines,
+  # readings (the batch's FG reading id nilifies), links and events. A
+  # pitch saved on the batch (Add to pitch) went with the turns above.
+  defp delete_fermentation_rows(batch_ids) do
+    alias RockcutApi.Fermentation.{AddedLine, Check, Link, Reading}
+
+    delete_ferm_checks(from(c in Check, where: c.batch_id in subquery(batch_ids), select: c.id))
+    Repo.delete_all(from(l in AddedLine, where: l.batch_id in subquery(batch_ids)))
+    Repo.delete_all(from(r in Reading, where: r.batch_id in subquery(batch_ids)))
+    Repo.delete_all(from(l in Link, where: l.batch_id in subquery(batch_ids)))
+
+    Repo.delete_all(
+      from(e in RockcutApi.Production.BatchEvent, where: e.batch_id in subquery(batch_ids))
+    )
+
+    :ok
+  end
+
+  # D69: fermentation checks (a query of ids) and the movements they made.
+  defp delete_ferm_checks(check_ids) do
+    Repo.delete_all(from(m in Movement, where: m.fermentation_check_id in subquery(check_ids)))
+    Repo.delete_all(from(c in RockcutApi.Fermentation.Check, where: c.id in subquery(check_ids)))
+  end
+
+  # D66: check-offs and the movements they made (`brew_turn_check_id` would
+  # only nilify, leaving the draw on the lot).
+  defp delete_checks(check_ids) do
+    Repo.delete_all(from(m in Movement, where: m.brew_turn_check_id in subquery(check_ids)))
+
+    Repo.delete_all(
+      from(c in RockcutApi.Production.BrewTurnCheck, where: c.id in subquery(check_ids))
+    )
+  end
+
+  # D34: throwaway people a spec created to change or reset a password
+  # without touching a persona (sessions, memberships, audit rows cascade).
+  # D67 Stop 0: a setup stage of its own (`stages/0`); the slow part on DEV
+  # before the user-reference indexes (migration 20261209120001).
+  defp delete_temp_people do
     Repo.delete_all(
       from(u in User,
         where:
@@ -884,17 +1195,15 @@ defmodule RockcutApi.Seeds.Synthetic do
       })
     end
 
-    seed_brewery_board(u, monday, today, now)
-    seed_other_boards(u, today, now)
-    seed_idea_boards(u, today)
-    seed_production(u, today)
-    seed_inventory(u, today)
-    seed_d65_inventory(u, today)
-    seed_d64_yeast(u, today)
-    seed_d63_hop(u, today)
+    # D67 Stop 0: the boards, production, inventory and recipes follow in
+    # stages of their own (`stages/0`).
+    :ok
+  end
 
-    # One notification per persona so the bell has something in it (no push/email).
-    for {_key, user} <- u do
+  # One notification per persona so the bell has something in it (no push/email).
+  # D71: not the worker copies, which start with no scenario rows.
+  defp seed_welcome_notifications(u, now) do
+    for {key, user} <- u, not worker_copy?(key) do
       Repo.insert!(%Notification{
         user_id: user.id,
         event: "seed.welcome",
@@ -961,16 +1270,31 @@ defmodule RockcutApi.Seeds.Synthetic do
       from(t in Task, where: not is_nil(t.yeast_brink_id) and like(t.notes, ^pattern))
     )
 
+    # D66 Stop 4: a turn's pitch from a tagged brink goes too (the brink
+    # restricts its delete); a record it replaced loses the link.
+    Repo.delete_all(
+      from(p in RockcutApi.Production.BrewTurnPitch,
+        where: p.yeast_brink_id in subquery(brink_ids)
+      )
+    )
+
     Repo.delete_all(from(h in RockcutApi.Yeast.Harvest, where: h.brink_id in subquery(brink_ids)))
+
+    # D72 Stop 5: a batch that planned a tagged brink keeps its row; the
+    # planned source is cleared (as the column's ON DELETE SET NULL would).
+    Repo.update_all(from(b in Batch, where: b.planned_yeast_brink_id in subquery(brink_ids)),
+      set: [planned_yeast_brink_id: nil]
+    )
 
     Repo.delete_all(from(b in RockcutApi.Yeast.Brink, where: like(b.name, ^pattern)))
 
     # D60: tagged grains, products (on the product name, or under a tagged
     # grain or manufacturer) and their offers (prices cascade); every lot
-    # of those, or tagged on the lot number, with the recipe lines that use
-    # it (feature values and movements cascade: the API refuses to delete a
-    # lot with movements, this doesn't); then tagged companies nothing else
-    # points at (their roles cascade).
+    # of those, or tagged on the lot number (feature values and movements
+    # cascade: the API refuses to delete a lot with movements, this doesn't);
+    # recipe lines and salts that name one of those go, and a line that
+    # prefers such a lot loses the preference (D68); then tagged companies
+    # nothing else points at (their roles cascade).
     grain_ids = from(i in Ingredient, where: like(i.name, ^pattern), select: i.id)
     party_ids = from(p in Party, where: like(p.name, ^pattern), select: p.id)
 
@@ -992,7 +1316,89 @@ defmodule RockcutApi.Seeds.Synthetic do
         select: l.id
       )
 
-    Repo.delete_all(from(r in RecipeIngredient, where: r.lot_id in subquery(lot_ids)))
+    Repo.delete_all(
+      from(l in Line,
+        where: l.product_id in ^product_ids or l.ingredient_id in subquery(grain_ids)
+      )
+    )
+
+    Repo.delete_all(from(s in Salt, where: s.ingredient_id in subquery(grain_ids)))
+
+    # D66: and a batch's own copy lines, salts and turn values that name them
+    # (lot preferences are cleared by the database).
+    alias RockcutApi.Production.{BatchRecipeLine, BatchRecipeSalt, BatchTurnOverride}
+
+    # D66 local QA gap 20: a check on such a line or salt (any batch) goes
+    # first, with its movements; checks restrict the lines and salts.
+    temp_lines =
+      from(l in BatchRecipeLine,
+        where: l.product_id in ^product_ids or l.ingredient_id in subquery(grain_ids),
+        select: l.id
+      )
+
+    temp_salts =
+      from(s in BatchRecipeSalt, where: s.ingredient_id in subquery(grain_ids), select: s.id)
+
+    delete_checks(
+      from(c in RockcutApi.Production.BrewTurnCheck,
+        where:
+          c.batch_recipe_line_id in subquery(temp_lines) or
+            c.batch_recipe_salt_id in subquery(temp_salts),
+        select: c.id
+      )
+    )
+
+    # D69 Stop 8: fermentation checks and + Add addition lines of those
+    # (any batch) go too: both restrict the product and the ingredient.
+    delete_ferm_checks(
+      from(c in RockcutApi.Fermentation.Check,
+        where: c.product_id in ^product_ids or c.ingredient_id in subquery(grain_ids),
+        select: c.id
+      )
+    )
+
+    Repo.delete_all(
+      from(l in RockcutApi.Fermentation.AddedLine,
+        where: l.product_id in ^product_ids or l.ingredient_id in subquery(grain_ids)
+      )
+    )
+
+    Repo.delete_all(
+      from(o in BatchTurnOverride,
+        where: o.product_id in ^product_ids or o.ingredient_id in subquery(grain_ids)
+      )
+    )
+
+    Repo.delete_all(
+      from(l in BatchRecipeLine,
+        where: l.product_id in ^product_ids or l.ingredient_id in subquery(grain_ids)
+      )
+    )
+
+    Repo.delete_all(from(s in BatchRecipeSalt, where: s.ingredient_id in subquery(grain_ids)))
+
+    Repo.update_all(from(l in Line, where: l.preferred_lot_id in subquery(lot_ids)),
+      set: [preferred_lot_id: nil]
+    )
+
+    # D66 Stop 4: turn pitches of those products or lots, and yeast added by
+    # hand from such a lot loses the lot (the record stays).
+    Repo.delete_all(
+      from(p in RockcutApi.Production.BrewTurnPitch,
+        where: p.product_id in ^product_ids or p.lot_id in subquery(lot_ids)
+      )
+    )
+
+    Repo.update_all(
+      from(h in RockcutApi.Yeast.Harvest, where: h.source_lot_id in subquery(lot_ids)),
+      set: [source_lot_id: nil]
+    )
+
+    # D72 Stop 5: and one that planned a tagged lot, the same way.
+    Repo.update_all(from(b in Batch, where: b.planned_yeast_lot_id in subquery(lot_ids)),
+      set: [planned_yeast_lot_id: nil]
+    )
+
     Repo.delete_all(from(l in IngredientLot, where: l.id in subquery(lot_ids)))
 
     # D61: orders and contracts of a tagged supplier or with a line of a
@@ -1103,6 +1509,18 @@ defmodule RockcutApi.Seeds.Synthetic do
             p.id not in subquery(from(o in SupplierOffer, select: o.supplier_party_id))
       )
     )
+
+    # D67 Stop 3: tagged stock locations no movement names (their Ready to
+    # use rows cascade). Tagged lots went above (their movements cascade), so
+    # a location holding only those goes too (QA recheck 1); one still
+    # holding other stock stays as it is.
+    used = from(m in Movement, where: not is_nil(m.location_id), select: m.location_id)
+
+    Repo.delete_all(
+      from(l in RockcutApi.Ingredients.StockLocation,
+        where: like(l.name, ^pattern) and l.id not in subquery(used)
+      )
+    )
   end
 
   # Every board's lists, and every list's cards, numbered 1, 2, 3, … again.
@@ -1129,6 +1547,10 @@ defmodule RockcutApi.Seeds.Synthetic do
     # D48: the split and added-filter batches and the marks use these.
     {"FV8", "unitank", 20, "brewhouse"},
     {"FV9", "unitank", 20, "brewhouse"},
+    # D69 Stop 8: the fermenting batches (`SyntheticD69`).
+    {"FV10", "unitank", 30, "brewhouse"},
+    {"FV11", "unitank", 20, "brewhouse"},
+    {"FV12", "unitank", 30, "brewhouse"},
     {"Serving 1", "serving", 30, "walk_in"},
     {"Serving 2", "serving", 30, "walk_in"},
     {"Serving 3", "serving", 30, "walk_in"},
@@ -1168,6 +1590,8 @@ defmodule RockcutApi.Seeds.Synthetic do
         if(amylo, do: [{:amylo, "Amylo", amylo, after: [brew: "move_all"]}], else: []) ++
         [
           {:fdh, "FDH", fdh, after: [brew: "move_all"]},
+          # D69 Stop 8: the last check before Crash.
+          {:fg, "FG check", ramp - 1, after: [fdh: "move_all"]},
           {:ramp, :crash, ramp, 58, 32, 10, [fdh: "move_all"]},
           {:cond, {:marker, "Conditioning"}, cond, after: [crash: "move_all"]},
           {:carb, "Carb", cond + 1, after: [cond: "move_all"]},
@@ -1182,6 +1606,8 @@ defmodule RockcutApi.Seeds.Synthetic do
       {:ferm, {:marker, "Fermentation"}, 2, after: [lag: "move_all"]},
       {:dr, "Set temp", 12, temperature: 65, phase: "Diacetyl rest", after: [brew: "move_all"]},
       {:dt, "Diacetyl test", 15, notes: @diacetyl_notes, after: [dr: "move_all"]},
+      # D69 Stop 8: the last check before Crash.
+      {:fg, "FG check", 15, after: [dr: "move_all"]},
       {:c1, "Set temp", 16, temperature: 40, phase: "Crash", after: [dt: "move_all"]},
       {:lagm, {:marker, "Lagering"}, 17, after: [c1: "move_all"]},
       {:c2, "Set temp", 31, temperature: 30, phase: "Crash", after: [lagm: "move_all"]},
@@ -1263,12 +1689,17 @@ defmodule RockcutApi.Seeds.Synthetic do
 
         Repo.insert!(%Movement{
           lot_id: lot.id,
+          location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
           kind: "opening",
           quantity: Decimal.mult(size, sacks),
           occurred_on: received,
           note: "#{@seed_tag} Opening amount",
           entered_by_id: u["brewer1"].id
         })
+
+        # D67 Stop 3: a grain lot in both locations, for specs and QA.
+        if number == "Rahr 2-Row B",
+          do: seed_split!(lot, Decimal.mult(size, 3), received, u)
       end
     else
       Logger.info("Synthetic setup: no Rahr 2-Row or BSG (grain reference data); no [SEED] lots.")
@@ -1348,6 +1779,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
           Repo.insert!(%Movement{
             lot_id: lot.id,
+            location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
             kind: "opening",
             quantity: Decimal.new(on_hand),
             occurred_on: received,
@@ -1426,6 +1858,7 @@ defmodule RockcutApi.Seeds.Synthetic do
         for {kind, quantity, note} <- movements do
           Repo.insert!(%Movement{
             lot_id: lot.id,
+            location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
             kind: kind,
             quantity: quantity,
             occurred_on: received,
@@ -1433,12 +1866,37 @@ defmodule RockcutApi.Seeds.Synthetic do
             entered_by_id: u["brewer1"].id
           })
         end
+
+        # D67 Stop 3: a hop lot in both locations, for specs and QA.
+        if number == "Summit Cone C", do: seed_split!(lot, Decimal.new(11), received, u)
       end
     else
       Logger.info("Synthetic setup: no Hops, Yakima Chief Hops or BSG; no [SEED] hop.")
     end
 
     :ok
+  end
+
+  # D67 §8.1: `quantity` of a seeded lot moved from its default location to
+  # the other one (a `moved` pair, as Move writes), on its received date.
+  defp seed_split!(lot, quantity, on, u) do
+    alias RockcutApi.Ingredients.Locations
+    from = Locations.default_id_for_lot(lot.id)
+    to = Enum.find(Locations.active(), &(&1.id != from))
+
+    if to do
+      for {location, q} <- [{from, Decimal.negate(quantity)}, {to.id, quantity}] do
+        Repo.insert!(%Movement{
+          lot_id: lot.id,
+          location_id: location,
+          kind: "moved",
+          quantity: q,
+          occurred_on: on,
+          note: "#{@seed_tag} Moved for the split-lot scenario",
+          entered_by_id: u["brewer1"].id
+        })
+      end
+    end
   end
 
   ## Yeast (D64 Stop 4)
@@ -1493,6 +1951,27 @@ defmodule RockcutApi.Seeds.Synthetic do
     Repo.update_all(
       from(e in RockcutApi.Yeast.Entry, where: e.batch_id in subquery(batches)),
       set: [batch_id: nil]
+    )
+
+    # D66 Stop 4: yeast added by hand "from a batch" keeps its record and
+    # loses the batch (the turns' pitches cascade with the turns).
+    Repo.update_all(
+      from(h in RockcutApi.Yeast.Harvest, where: h.source_batch_id in subquery(batches)),
+      set: [source_batch_id: nil]
+    )
+
+    # D66: a brewed turn's check-offs (their movements keep the stock and lose
+    # the check), so the copy lines they name can go with the batch.
+    Repo.delete_all(
+      from(c in RockcutApi.Production.BrewTurnCheck,
+        where:
+          c.brew_turn_id in subquery(
+            from(t in RockcutApi.Brewing.BrewTurn,
+              where: t.batch_id in subquery(batches),
+              select: t.id
+            )
+          )
+      )
     )
   end
 
@@ -1582,6 +2061,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
           Repo.insert!(%Movement{
             lot_id: lot.id,
+            location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
             kind: "opening",
             quantity: Decimal.new(quantity),
             occurred_on: received,
@@ -1685,6 +2165,232 @@ defmodule RockcutApi.Seeds.Synthetic do
     )
 
     Tasks.compact_lists(Repo.get_by!(Department, key: "brewery"))
+  end
+
+  ## Recipes (D68 Stop 2)
+
+  # Rebuilt on every setup, as the other [SEED] rows: the [SEED] brands go
+  # with their recipes (versions, lines, steps and salts cascade), the
+  # [SEED] ingredients they name are made again, and recipes A and B
+  # (`Recipes.Samples`, made up) are built through `Recipes` (the API's
+  # code path) and published 1.0; A also gets a draft "Draft 1". Products
+  # carry the samples' specs as standards, and each grain and hop product
+  # one stocked [SEED] lot with the same specs (a hop's alpha range is
+  # low = high), so Calc gives the samples' numbers and the Brew Log names
+  # a lot.
+  defp seed_recipes(u) do
+    alias RockcutApi.Recipes.Samples
+
+    brand_ids =
+      Repo.all(from(b in Brand, where: like(b.name, ^"#{@seed_tag}%"), select: b.id))
+
+    # D67 Stop 2: and the "[SEED] <brand>" recipes this setup puts on the
+    # seeded batches' brands. D66 Stop 1: only those, by their exact name on
+    # those brands; a real brand's recipe copied from a [SEED] one (named
+    # "[SEED] … 1.0" by default) stays.
+    seeded_names = seeded_batch_recipe_names()
+
+    recipe_ids =
+      from(r in Recipe,
+        where:
+          r.brand_id in ^brand_ids or
+            fragment("? || char(31) || ?", r.brand_id, r.name) in ^seeded_names,
+        select: r.id
+      )
+
+    version_ids = from(v in Version, where: v.recipe_id in subquery(recipe_ids), select: v.id)
+    # D67: a version with a batch on it restricts its delete; the batches lose it first.
+    clear_batch_recipes(version_ids)
+    Repo.delete_all(from(r in Recipe, where: r.id in subquery(recipe_ids)))
+    Repo.delete_all(from(b in Brand, where: b.id in ^brand_ids))
+
+    if Samples.categories_ready?() do
+      maker = seed_party!("#{@seed_tag} Sample Maltster", "manufacturer")
+
+      built =
+        for which <- [:a, :b],
+            into: %{},
+            do: {which, Samples.build!(which, u["breweryMgr"], tag: @seed_tag, maker: maker)}
+
+      seed_batch_recipes(u, built)
+    else
+      Logger.info("Synthetic setup: a recipe category is missing; no [SEED] recipes.")
+    end
+  end
+
+  # "<brand id>\x1f[SEED] <brand name>" for each brand a [SEED] batch is on:
+  # the recipes `seed_batch_recipes/2` makes (D66 Stop 1).
+  defp seeded_batch_recipe_names do
+    Repo.all(
+      from(b in Batch,
+        join: br in Brand,
+        on: br.id == b.brand_id,
+        where: like(b.notes, ^"#{@seed_tag}%"),
+        distinct: true,
+        select: {br.id, br.name}
+      )
+    )
+    |> Enum.map(fn {id, name} -> "#{id}\x1f#{@seed_tag} #{name}" end)
+  end
+
+  # D67 §4: batches on the versions `version_ids` (a query) lose their recipe.
+  # D66: their own copies of those versions go (a copy restricts its
+  # version's delete), and so do their turns that haven't started and have no
+  # pick of their own; a turn's pick of one of those versions goes back to
+  # the batch's.
+  defp clear_batch_recipes(version_ids) do
+    alias RockcutApi.Production.{BatchRecipeLine, BatchRecipeSalt, BatchRecipeStep}
+
+    # D66 local QA gap 20: checks restrict the copy lines and salts they name.
+    delete_checks(
+      from(c in RockcutApi.Production.BrewTurnCheck,
+        where:
+          c.batch_recipe_line_id in subquery(
+            from(l in BatchRecipeLine,
+              where: l.recipe_version_id in subquery(version_ids),
+              select: l.id
+            )
+          ) or
+            c.batch_recipe_salt_id in subquery(
+              from(s in BatchRecipeSalt,
+                where: s.recipe_version_id in subquery(version_ids),
+                select: s.id
+              )
+            ),
+        select: c.id
+      )
+    )
+
+    for schema <- [BatchRecipeLine, BatchRecipeSalt, BatchRecipeStep] do
+      Repo.delete_all(from(x in schema, where: x.recipe_version_id in subquery(version_ids)))
+    end
+
+    Repo.update_all(from(t in BrewTurn, where: t.recipe_version_id in subquery(version_ids)),
+      set: [recipe_version_id: nil]
+    )
+
+    batch_ids =
+      from(b in Batch, where: b.recipe_version_id in subquery(version_ids), select: b.id)
+
+    Repo.delete_all(
+      from(t in BrewTurn, where: t.batch_id in subquery(batch_ids) and t.status == "not_started")
+    )
+
+    Repo.update_all(from(b in Batch, where: b.recipe_version_id in subquery(version_ids)),
+      set: [recipe_version_id: nil, turns: nil, day_one_turns: nil]
+    )
+  end
+
+  # D67 Stop 2: each unbrewed [SEED] batch (Altruism P1, Enos, Oktoberfest
+  # X1) on a made-up "[SEED] <brand>" recipe of its own brand, copied from
+  # sample A (B for a lager template) and published 1.0, with default turns.
+  # Written straight to the rows: no History lines on seeded batches.
+  defp seed_batch_recipes(u, built) do
+    batches =
+      Repo.all(
+        from(b in Batch,
+          where:
+            like(b.notes, ^"#{@seed_tag}%") and b.status == "planned" and
+              is_nil(b.split_parent_id),
+          order_by: b.id,
+          preload: [:brand, :template]
+        )
+      )
+
+    versions =
+      batches
+      |> Enum.uniq_by(& &1.brand_id)
+      |> Map.new(fn b ->
+        which = if b.template && b.template.name =~ "Lager", do: :b, else: :a
+
+        {:ok, recipe} =
+          Recipes.create_recipe(
+            %{
+              "brand_id" => b.brand_id,
+              "from_version_id" => built[which].published.id,
+              "name" => "#{@seed_tag} #{b.brand.name}"
+            },
+            u["breweryMgr"]
+          )
+
+        [draft] = recipe.versions
+        {:ok, v} = Recipes.publish(draft.id, "minor", u["breweryMgr"])
+        {b.brand_id, v}
+      end)
+
+    for b <- batches do
+      v = versions[b.brand_id]
+
+      b
+      |> Ecto.Changeset.change(
+        recipe_version_id: v.id,
+        turns: BatchRecipe.default_turns(b.volume_bbl, v.target_yield_bbl),
+        day_one_turns: nil
+      )
+      |> Repo.update!()
+      # D66: a row per turn.
+      |> RockcutApi.Production.BrewTurns.sync!()
+    end
+
+    seed_planned_sources(batches)
+  end
+
+  # D72 Stop 5 (spec §14): planned pitch sources on the [SEED] batches with a
+  # recipe, one of each kind: the first a brink with a count (YB2, D64's
+  # harvest counted at 1,200 M/mL), the second the [SEED] Liquid Ale lot of
+  # pitchables, the rest none. A source that isn't there (no D64 reference
+  # data) is skipped with a log line.
+  defp seed_planned_sources(batches) do
+    yb2 = Repo.get_by(RockcutApi.Yeast.Brink, name: "YB2")
+
+    counted? =
+      yb2 &&
+        Repo.exists?(
+          from(c in RockcutApi.Yeast.Count,
+            join: h in assoc(c, :harvest),
+            where: h.brink_id == ^yb2.id
+          )
+        )
+
+    lot =
+      Repo.one(
+        from(l in IngredientLot,
+          where: l.lot_number == ^"#{@seed_tag} SL-1",
+          order_by: [desc: l.id],
+          limit: 1
+        )
+      )
+
+    sources = [
+      if(counted?, do: %{planned_yeast_brink_id: yb2.id}),
+      if(lot, do: %{planned_yeast_lot_id: lot.id})
+    ]
+
+    batches
+    |> Enum.zip(sources)
+    |> Enum.each(fn
+      {_batch, nil} ->
+        Logger.info(
+          "Synthetic setup: a planned pitch source is missing (YB2's count or the SL-1 lot)."
+        )
+
+      {batch, attrs} ->
+        Repo.get!(Batch, batch.id) |> Batch.planned_source_changeset(attrs) |> Repo.update!()
+    end)
+  end
+
+  # D72 Stop 5 (spec §14): a check-off without Added at gets its checked at,
+  # as the Stop 2 migration filled them (brewed turns from before it, or
+  # restored from an old snapshot). Idempotent. Public for its test.
+  @doc false
+  def heal_added_at do
+    Repo.update_all(
+      from(c in RockcutApi.Production.BrewTurnCheck,
+        where: is_nil(c.added_at),
+        update: [set: [added_at: c.checked_at]]
+      ),
+      []
+    )
   end
 
   defp seed_party!(name, role) do
@@ -1896,6 +2602,11 @@ defmodule RockcutApi.Seeds.Synthetic do
     # D49 §3.12: every seeded step's task on the Brewery board, the done
     # ones too (as if they'd been on the board all along).
     TaskLink.sync!(Repo.all(from(s in Step, select: s.id)))
+    # D69 Stop 1: every seeded batch's later lines find their addition steps.
+    RockcutApi.Fermentation.Links.sync!(
+      Repo.all(from(s in Step, where: not is_nil(s.batch_id), distinct: true, select: s.batch_id))
+    )
+
     # The last setup's linked tasks went with their batches (a cascade, so
     # their days didn't close up): the same positions every setup.
     Tasks.compact_lists(Repo.get_by!(Department, key: "brewery"))
@@ -1957,7 +2668,7 @@ defmodule RockcutApi.Seeds.Synthetic do
     lowered = String.downcase(name)
 
     Repo.one(from(b in Brand, where: fragment("lower(?)", b.name) == ^lowered, limit: 1)) ||
-      Repo.insert!(%Brand{name: name, status: "active"})
+      Repo.insert!(%Brand{category_id: RockcutApi.Brewing.ale_id(), name: name, status: "active"})
   end
 
   # The nine tanks with their canonical fields, first in display order and
@@ -2463,6 +3174,28 @@ defmodule RockcutApi.Seeds.Synthetic do
         ] do
       {:ok, _} =
         Tasks.create(brewery, %{attrs | title: "#{@seed_tag} #{attrs.title}"}, mgr, today)
+    end
+  end
+
+  # D71 (Stop 5, probe 2): setup puts the four default Brewery Daily items back,
+  # active and first in their order (the oldest of each name), deleting nothing:
+  # a run that died mid-test can leave them retired or reordered, and only
+  # reset/0 restored them before. [TEST-TEMP] items went in cleanup_temp/0.
+  defp heal_default_daily_items do
+    case Repo.get_by(Department, key: "brewery") do
+      nil ->
+        :ok
+
+      dept ->
+        defaults = DailyItem.defaults()
+
+        Repo.all(from(i in DailyItem, where: i.department_id == ^dept.id and i.name in ^defaults))
+        |> Enum.sort_by(& &1.id)
+        |> Enum.uniq_by(& &1.name)
+        |> Enum.each(fn item ->
+          position = Enum.find_index(defaults, &(&1 == item.name)) + 1
+          item |> Ecto.Changeset.change(position: position, active: true) |> Repo.update!()
+        end)
     end
   end
 

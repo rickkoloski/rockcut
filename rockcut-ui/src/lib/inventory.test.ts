@@ -32,7 +32,8 @@ describe('inventory messages (D60 lead decisions 2)', () => {
 describe('the lot dialog\'s Delete (lead decisions 3 gap 15, lead decisions 4)', () => {
   const first = { id: 1 }
   const later = { id: 2 }
-  const recipe = "A recipe uses this lot, so it can't be deleted"
+  // D68 §14 A6: a recipe line's lot preference.
+  const recipe = "A recipe prefers this lot, so it can't be deleted"
 
   it('is disabled by a later movement in the dialog\'s movements even before the lot refetches', () => {
     expect(lotDeleteBlocked({ delete_blocked: null }, [first, later])).toBe(LATER_MOVEMENTS)

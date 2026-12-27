@@ -774,7 +774,7 @@ defmodule RockcutApi.Production.BatchChanges do
       brew ->
         cond do
           not after?(brew.due_on, day) -> false
-          behavior_of(type) in [nil, "plain"] -> true
+          is_nil(type) or StepType.plain_like?(behavior_of(type)) -> true
           true -> Repo.rollback({:not_before_brew, type_name(type)})
         end
     end

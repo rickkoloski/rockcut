@@ -9,7 +9,7 @@ defmodule RockcutApi.AuthzParity.BrewingTest do
 
   import RockcutApi.PersonaFixtures
 
-  @paths ~w(/api/brands /api/recipes /api/ingredients /api/hop_use_lists?ingredient_id=1 /api/ingredient_categories /api/batches /api/formulas/catalog)
+  @paths ~w(/api/brands /api/ingredients /api/hop_use_lists?ingredient_id=1 /api/ingredient_categories /api/batches /api/formulas/catalog)
 
   setup do
     %{p: personas()}

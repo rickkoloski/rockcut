@@ -68,15 +68,21 @@ async function pickOther(page: Page, d: Locator, maker: { name: string }, typedN
     await expect(search).toBeFocused()
   }
   // Searching narrows the list to the matches, plus the value already chosen (None, Rahr, …).
+  // D66 Stop 0 (D70 carry-in): typed a key at a time, as a person does, the box keeps every key
+  // and its focus while the list narrows (it lost all but the first on Add).
   const before = await shown.textContent()
   const fragment = maker.name.slice(-10)
-  await search.fill(fragment)
+  await search.pressSequentially(fragment, { delay: 150 })
+  await expect(search).toHaveValue(fragment)
+  await expect(search).toBeFocused()
   await expect.poll(async () => (await page.getByRole('option').allTextContents()).filter((o) => !o.includes(fragment) && o !== before)).toEqual([])
-  await expect(page.getByRole('option', { name: maker.name })).toBeVisible()
-  if (phone) await page.getByRole('option', { name: maker.name }).click()
+  const option = page.getByRole('option', { name: maker.name })
+  await expect(option).toBeVisible()
+  if (phone) await option.click()
   else {
-    // By keyboard: the arrows go from the search box into the list (past None on D65), Enter picks.
-    for (let i = 0; i < 3 && (await page.evaluate(() => document.activeElement?.textContent)) !== maker.name; i++) await page.keyboard.press('ArrowDown')
+    // By keyboard: the arrows go from the search box into the list (past None on D65), one Enter picks.
+    for (let i = 0; i < 3 && !(await option.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('ArrowDown')
+    await expect(option).toBeFocused()
     await page.keyboard.press('Enter')
   }
   await expect(page.getByRole('listbox')).toHaveCount(0)
@@ -130,7 +136,7 @@ for (const size of [
     await page.goto('/ingredients')
     await page.getByTestId('ingredients-add-button').click()
     const d = await openDialog(page, page.getByTestId('add-maltster-product'), 'product-dialog')
-    await pick(page, d, 'Grain', '2-Row')
+    await pick(page, d, 'Grain', /^2-Row$/)
     const name = tempTag('new maltster 2-row')
     await d.getByTestId('product-name').fill(name)
     await pickOther(page, d, maltster, name, size.phone)

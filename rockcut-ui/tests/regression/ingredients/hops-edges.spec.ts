@@ -138,6 +138,13 @@ test('E2: two people edit one order with hop lines: the second save is refused (
   await expect(da).toHaveCount(0)
 
   await db.getByTestId('order-reference').fill('PO-HOP-STALE')
+  // D66 DEV gate: a slow refetch after the 409 let a quick reopen open on the old
+  // order (packs 4). Delay B's order reads so the reopen always races it: Cancel
+  // must stay busy until the refetch lands.
+  await b.route(new RegExp(`/api/purchase_orders/${order.id}$`), async (route) => {
+    if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 2000))
+    await route.continue()
+  })
   const refused = b.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/api/purchase_orders/${order.id}`))
   await db.getByRole('button', { name: 'Save' }).click()
   expect((await refused).status()).toBe(409)
@@ -281,7 +288,8 @@ test.describe('bartender1 (Taproom employee)', () => {
   })
 })
 
-test('E8: breweryDevice and bartender1 get 403 on every hop route, reads and writes', async () => {
+// D68 Stop 0b (Matt): the brewhouse device reads (200) and writes nothing (403).
+test('E8: bartender1 gets 403 on every hop route; breweryDevice reads them and gets 403 on every write', async () => {
   // Reads name a seeded hop (Galaxy); writes name a [TEST-TEMP] one, so a
   // gate that let one through could never change the real cooler data.
   const galaxy = await seeded('Lupulin Exchange Galaxy T90 Pellet')
@@ -314,7 +322,7 @@ test('E8: breweryDevice and bartender1 get 403 on every hop route, reads and wri
     const api = await apiAs(who)
     for (const [method, path, data] of calls) {
       const res = await api.fetch(path, { method, data })
-      expect(res.status(), `${who} ${method} ${path}`).toBe(403)
+      expect(res.status(), `${who} ${method} ${path}`).toBe(who === 'breweryDevice' && method === 'GET' ? 200 : 403)
     }
   }
   const after = (await (await brewer.get(`/api/ingredient_products/${temp.id}`)).json()).data as { on_hand: string; origin: string }

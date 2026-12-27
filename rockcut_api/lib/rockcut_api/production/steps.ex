@@ -41,7 +41,7 @@ defmodule RockcutApi.Production.Steps do
   alias RockcutApi.{Accounts, Authz, Repo, Tasks}
   alias RockcutApi.Accounts.User
   alias RockcutApi.Brewing.Batch
-  alias RockcutApi.Production.{Batches, Parts, Phase, Step, StepLink, StepType}
+  alias RockcutApi.Production.{Batches, BrewDay, Parts, Phase, Step, StepLink, StepType}
 
   @answers ~w(move_all move_only)
   # What empties a tank (D48 DEV QA Y2).
@@ -67,7 +67,7 @@ defmodule RockcutApi.Production.Steps do
   def name(%Step{step_type: %StepType{} = type} = s) do
     [
       cond do
-        type.behavior == "plain" and s.name -> s.name
+        StepType.plain_like?(type.behavior) and s.name -> s.name
         type.behavior == "cip" -> RockcutApi.Production.cip_name(type.name, s.cip_method)
         true -> type.name
       end,
@@ -390,7 +390,14 @@ defmodule RockcutApi.Production.Steps do
   custom one (phase markers may not).
   """
   def pre_brew_kind?(%Step{step_type_id: nil, name: name}), do: is_binary(name)
-  def pre_brew_kind?(%Step{} = s), do: behavior(s) == "plain"
+  def pre_brew_kind?(%Step{} = s), do: plain_like?(s)
+
+  @doc """
+  D69: whether `step` schedules as a plain step: `plain` or one of the four
+  D69 behaviors (`addition`, `gravity_check`, `fg_check`, `plug_dump`).
+  Needs `step_type`; a marker or custom step is false.
+  """
+  def plain_like?(%Step{} = s), do: StepType.plain_like?(behavior(s))
 
   # "Set temp", "Transfer", "phase marker": the template's wording (D56).
   defp kind_name(%Step{step_type: %StepType{name: name}}), do: name
@@ -511,6 +518,11 @@ defmodule RockcutApi.Production.Steps do
            |> Enum.map(&brief(&1, plan))}
         end),
       default_answer: plan.default,
+      # D69 §5.1 (L6): the linked lines a moved addition step takes along.
+      lines_moving:
+        RockcutApi.Fermentation.Checks.lines_moving(
+          Enum.map(plan.moved ++ plan.carried ++ plan.following, & &1.id)
+        ),
       # D56: why an answer can't be used (nil when it can).
       refused: per_answer.(&refusal(brew_refusal(graph, &1, done))),
       out_of_order: per_answer.(&preview_out_of_order(graph, plan, &1, done)),
@@ -612,7 +624,8 @@ defmodule RockcutApi.Production.Steps do
     do:
       ~w(done_on batch_number answer result fail_action retest_days) ++
         ~w(yeast_outcome yeast_brink_id yeast_lb yeast_product_ids yeast_generation) ++
-        ~w(yeast_brink_answer yeast_record_id yeast_lock_version yeast_dirty_ok yeast_note)
+        ~w(yeast_brink_answer yeast_record_id yeast_lock_version yeast_dirty_ok yeast_note) ++
+        ~w(no_brew_record lines reading)
 
   @doc """
   Check off `step` (§3.7) as `actor`: `done_on` (default today; not in the
@@ -677,6 +690,14 @@ defmodule RockcutApi.Production.Steps do
       numbering? =
         batch != nil and batch.status == "planned" and first_brew?(step, Map.values(graph.steps))
 
+      # D66 decision 14 (L4, L15): a Brew day with no turn started needs the
+      # brewer's "No brew record"; a batch turn 1 numbered isn't numbered again
+      # (it's `brewing`, so `numbering?` is false) and becomes fermenting.
+      no_record? = batch != nil and behavior(step) == "brew" and BrewDay.needs_no_record?(batch)
+
+      brewing? =
+        batch != nil and batch.status == "brewing" and first_brew?(step, Map.values(graph.steps))
+
       # D56 decision 11: a pre-brew step done on brew day or later stays
       # on its planned day and moves nothing.
       due_on = if late_pre_brew?(graph, step, done_on), do: step.due_on, else: done_on
@@ -685,6 +706,11 @@ defmodule RockcutApi.Production.Steps do
       plan = retest_plan(graph, step, due_on, retest_on)
       if plan, do: refusals!(graph, plan, [step.id])
       leaving = if numbering?, do: [batch.id], else: []
+
+      # D69 §6.4: a reading sent with a preview is checked first, so the
+      # reading form can say what's wrong before the check-off's prompts.
+      if opts[:preview] && is_map(attrs["reading"]),
+        do: preview_reading!(step, batch, attrs["reading"])
 
       if opts[:preview] do
         {:preview,
@@ -698,7 +724,16 @@ defmodule RockcutApi.Production.Steps do
            retest_allowed: retest_allowed?(step),
            retest_on: retest_on,
            needs_yeast: yeast != nil,
-           yeast: yeast && yeast_preview(step)
+           yeast: yeast && yeast_preview(step),
+           needs_no_record: no_record?,
+           # D69 §5.1 (panel 3): an addition step's open lines, drawn as planned.
+           lines: RockcutApi.Fermentation.Checks.preview_lines(step),
+           # D69 §6.4 (decisions 10, 41): Gravity check takes a reading, FG
+           # check a reading too (optional) with Pass / Fail.
+           takes_reading: behavior(step) in ["gravity_check", "fg_check"],
+           needs_reading: behavior(step) == "gravity_check",
+           # D69 §6.3 (decision 9b): the step that starts Crash, with no FG set.
+           fg_missing: fg_missing?(step, batch)
          }}
       else
         number =
@@ -709,6 +744,12 @@ defmodule RockcutApi.Production.Steps do
             end
           end
 
+        if no_record? and attrs["no_brew_record"] not in [true, "true"],
+          do: Repo.rollback(:needs_no_record_approval)
+
+        if no_record? and not Authz.can?(actor, :no_record, {:brew_turn, batch}),
+          do: Repo.rollback(:forbidden)
+
         if plan && plan.following != [] && is_nil(answer),
           do: Repo.rollback({:answer_required, preview(graph, plan, [step.id], leaving)})
 
@@ -716,6 +757,15 @@ defmodule RockcutApi.Production.Steps do
         changes = if plan, do: changes(graph, plan, answer || "move_only"), else: %{}
 
         if reason = plan && brew_refusal(graph, changes, [step.id]), do: Repo.rollback(reason)
+
+        # D69 §5.1 (panel 3): "Check all N as planned" checks its open lines
+        # in this transaction; "Check off the step only" (or none) leaves them.
+        if attrs["lines"] == "all", do: RockcutApi.Fermentation.Checks.step_lines!(step, actor)
+
+        # D69 §6.4: the reading a Gravity check (or an FG check) takes, in
+        # this transaction; an FG check's result goes in the Log with it.
+        reading = reading!(step, batch, attrs["reading"], actor)
+        if behavior(step) == "fg_check", do: fg_check_event!(step, batch, outcome, reading, actor)
 
         {_, renumbered} =
           Batches.with_renumbering(fn ->
@@ -734,12 +784,17 @@ defmodule RockcutApi.Production.Steps do
               yeast_note: yeast && yeast.note
             )
             |> Repo.update!()
+            |> then(fn step -> if no_record?, do: BrewDay.no_record!(step, actor), else: step end)
 
             cond do
               numbering? ->
                 batch
                 |> Changeset.change(status: "fermenting", batch_number: number)
                 |> Repo.update!()
+
+              # D66 L15: turn 1 gave the number; brew day done makes it fermenting.
+              brewing? ->
+                batch |> Changeset.change(status: "fermenting") |> Repo.update!()
 
               batch && behavior(step) == "package" && not step.package_partial ->
                 batch |> Changeset.change(status: "completed") |> Repo.update!()
@@ -765,10 +820,78 @@ defmodule RockcutApi.Production.Steps do
               do: out_of_order_now(step, [retest.id | Map.keys(changes)]),
               else: out_of_order(graph, Map.put(changes, step.id, due_on), [step.id])
             ),
-          retest_id: retest && retest.id
+          retest_id: retest && retest.id,
+          reading_id: reading && reading.id,
+          fg_missing: fg_missing?(step, batch)
         }
       end
     end)
+  end
+
+  # D69 §6.4: a Gravity check needs a reading (`:reading_required`); an FG
+  # check takes one when given (a gravity or a temperature); no other step does.
+  defp reading!(step, batch, given, actor) do
+    given = if is_map(given), do: given, else: %{}
+
+    typed? =
+      Enum.any?(~w(gravity temp_f), &(to_string(Map.get(given, &1, "")) |> String.trim() != ""))
+
+    case behavior(step) do
+      "gravity_check" ->
+        unless typed?, do: Repo.rollback(:reading_required)
+        RockcutApi.Fermentation.Readings.insert!(batch, given, actor, step)
+
+      "fg_check" when typed? ->
+        RockcutApi.Fermentation.Readings.insert!(batch, given, actor, step, event: false)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp preview_reading!(step, batch, given) do
+    typed? =
+      Enum.any?(~w(gravity temp_f), &(to_string(Map.get(given, &1, "")) |> String.trim() != ""))
+
+    cond do
+      behavior(step) == "gravity_check" and not typed? ->
+        Repo.rollback(:reading_required)
+
+      behavior(step) in ["gravity_check", "fg_check"] and typed? ->
+        RockcutApi.Fermentation.Readings.validate!(batch, given)
+
+      true ->
+        :ok
+    end
+  end
+
+  # D69 decision 41: "FG check · Pass · 2.5 °P", or with no new reading
+  # "FG check · Pass · no new reading (latest 2.5 °P, 12/21)".
+  defp fg_check_event!(step, batch, outcome, reading, actor) do
+    readings = RockcutApi.Fermentation.Readings
+    latest = if is_nil(reading), do: readings.latest_gravity(batch.id)
+
+    RockcutApi.Fermentation.Checks.event!(batch, "fg_check", actor, %{
+      step_id: step.id,
+      step: name(step),
+      result: outcome.result,
+      retest_days: outcome.retest_days,
+      reading: reading && readings.payload(reading),
+      latest: latest && readings.payload(latest)
+    })
+  end
+
+  @doc """
+  D69 §6.3 (decision 9b): whether checking off `step` is the Crash
+  reminder's moment: the step starts the Crash phase (its `phase_id`) and
+  the batch has no FG set. Never refuses.
+  """
+  def fg_missing?(%Step{phase_id: nil}, _batch), do: false
+  def fg_missing?(_step, nil), do: false
+
+  def fg_missing?(%Step{phase_id: phase_id}, %Batch{} = batch) do
+    phase_id == RockcutApi.Production.default_crash_phase_id() and is_nil(batch.fg_plato) and
+      batch.status in ~w(planned brewing fermenting conditioning)
   end
 
   # The move a check-off (or a result changed to Fail) makes: the step to
@@ -848,11 +971,19 @@ defmodule RockcutApi.Production.Steps do
             due_on: due_on,
             result: nil,
             yeast_outcome: nil,
-            yeast_note: nil
+            yeast_note: nil,
+            no_brew_record: false,
+            no_brew_record_by_id: nil,
+            no_brew_record_at: nil
           )
           |> Repo.update!()
 
           cond do
+            # D66 L15: a batch whose turns have started keeps its number and brews on.
+            first_brew? and batch.status != "planned" and turns_started?(batch) ->
+              batch |> Changeset.change(status: "brewing") |> Repo.update!()
+              "#{Batches.label(batch, %{})} is brewing again."
+
             first_brew? and batch.status != "planned" ->
               label = Batches.label(batch, %{})
               batch |> Changeset.change(status: "planned", batch_number: nil) |> Repo.update!()
@@ -881,9 +1012,25 @@ defmodule RockcutApi.Production.Steps do
           |> tap(fn _ -> unfill_parts(graph, batch, step) end)
         end)
 
+      # Lead decision 1.1 #2 (D69): an addition step's checked lines stay checked.
+      message =
+        case behavior(step) == "addition" &&
+               RockcutApi.Fermentation.Checks.stay_checked([step.id]) do
+          stays when is_binary(stays) -> if message, do: "#{message} #{stays}", else: stays
+          _ -> message
+        end
+
       %{batch_ids: batch_ids([step.id], graph), renumbered: renumbered, message: message}
     end)
   end
+
+  defp turns_started?(%Batch{id: id}),
+    do:
+      Repo.exists?(
+        from(t in RockcutApi.Brewing.BrewTurn,
+          where: t.batch_id == ^id and t.status != "not_started"
+        )
+      )
 
   # D56 decision 11: `step` is a pre-brew step and `done_on` is on its
   # batch's first Brew day or later.
@@ -1168,7 +1315,7 @@ defmodule RockcutApi.Production.Steps do
   and Set temp; anything else only continues). Needs `step_type`.
   """
   def retest_allowed?(%Step{} = step),
-    do: has_result?(step) and behavior(step) in ["plain", "set_temp"]
+    do: has_result?(step) and (plain_like?(step) or behavior(step) == "set_temp")
 
   # What a check-off records: `result` (nil for a type without one) and, for
   # a Fail with a retest, `retest_days`. Only a preview goes without them.

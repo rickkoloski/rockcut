@@ -70,6 +70,49 @@ defmodule RockcutApi.Release do
     |> IO.puts()
   end
 
+  @doc """
+  D68 §14 A2: import recipes from a JSON file (`RockcutApi.Recipes.Import`
+  has the format). Options: `replace: true` retires and replaces a recipe
+  whose name the brand has already (default: skip it); `dry_run: true`
+  resolves and computes, writes nothing. Prints the report and answers
+  `:ok` or `:error`. Over `fly ssh`:
+
+      /app/bin/rockcut_api eval 'RockcutApi.Release.import_recipes("/tmp/recipes.json", dry_run: true)'
+  """
+  def import_recipes(path, opts \\ []) do
+    result = with_repo(fn -> RockcutApi.Recipes.Import.run(path, opts) end)
+    IO.puts(RockcutApi.Recipes.Import.format(result))
+    if match?({:ok, _}, result), do: :ok, else: :error
+  end
+
+  @doc """
+  D67 L15, at the D66/D67/D68 release only: give each unbrewed batch on
+  the schedule its brand's recipe in use and default turns. **Dry run by
+  default**; `attach_recipes(dry_run: false)` writes.
+  """
+  def attach_recipes(opts \\ []) do
+    result = with_repo(fn -> RockcutApi.Production.AttachRecipes.run(opts) end)
+    IO.puts(RockcutApi.Production.AttachRecipes.format(result))
+    if match?({:ok, _}, result), do: :ok, else: :error
+  end
+
+  @doc """
+  D72 7092: History lines written under a swapped hop's old name
+  (`Production.RepairLineNames`). **Dry run by default**; answers the rows
+  it would change (or changed with `dry_run: false`) and prints them.
+
+      /app/bin/rockcut_api eval 'RockcutApi.Release.repair_line_names()'
+  """
+  def repair_line_names(opts \\ []) do
+    result = with_repo(fn -> RockcutApi.Production.RepairLineNames.run(opts) end)
+    IO.puts(RockcutApi.Production.RepairLineNames.format(result))
+
+    case result do
+      {:ok, %{rows: rows}} -> rows
+      other -> other
+    end
+  end
+
   defp with_repo(fun) do
     load_app()
     [repo | _] = repos()

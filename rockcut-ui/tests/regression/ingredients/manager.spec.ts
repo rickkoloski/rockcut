@@ -12,7 +12,7 @@ test.describe('breweryMgr (Brewery manager)', () => {
   test.use({ storageState: authFile('breweryMgr') })
   test.beforeEach(async () => setQuantityDisplay('breweryMgr', 'packs'))
 
-  test('M1: a total 2 sacks under on-hand comes off the oldest lot; Count by lot (8 and 0) adjusts both, the empty lot is Depleted', async ({ page }) => {
+  test('M1: a total 2 sacks under on-hand comes off the oldest lot; Count by lot (8 and 0) adjusts both, the empty lot is Depleted', { tag: '@smoke' }, async ({ page }) => {
     const product = await makeProduct('M1 count')
     const older = await makeLot(product, 3, 30)
     const newer = await makeLot(product, 10, 7)

@@ -644,7 +644,9 @@ defmodule RockcutApiWeb.D64Stop2Test do
       assert hd(oldest["entries"])["entered_by"]["id"] == c.brewer.id
     end
 
-    test "a bartender and the brewhouse device are refused on every new route", c do
+    # D68 Stop 0b (Matt): the brewhouse device reads the brinks and their
+    # History; every stock action and count is still 403.
+    test "a bartender is refused on every new route; the brewhouse device on every write", c do
       paths = [
         {:get, "/api/yeast/brinks"},
         {:get, "/api/yeast/brinks/#{c.tb.id}/history"},
@@ -661,7 +663,8 @@ defmodule RockcutApiWeb.D64Stop2Test do
 
       for {verb, path} <- paths do
         assert {403, _} = req(c.bartender, verb, path), "bartender #{path}"
-        assert call_device(token, verb, path, %{}).status == 403, "device #{path}"
+        expected = if verb == :get, do: 200, else: 403
+        assert call_device(token, verb, path, %{}).status == expected, "device #{path}"
       end
     end
 

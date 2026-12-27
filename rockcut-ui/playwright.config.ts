@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { activeProfile } from './tests/config/targets'
+import { COPYING_PROJECTS } from './tests/config/test-env'
 
 // Local secrets for login-flow specs (gitignored): SEED_PASSWORD=...
 if (existsSync('.env.test.local')) {
@@ -17,44 +18,57 @@ const profile = activeProfile()
 export default defineConfig({
   testDir: 'tests',
   fullyParallel: true,
+  // One retry on DEV only (spec §3.3); a retried pass is reported as flaky. E2E_RETRIES overrides it
+  // for local checks of the retry path only (tests/RUNNING.md).
+  retries: process.env.E2E_RETRIES !== undefined ? Number(process.env.E2E_RETRIES) : profile.name === 'dev' ? 1 : 0,
   reporter: [['list']],
   use: {
     baseURL: profile.uiUrl,
     trace: 'retain-on-failure',
   },
+  // D70: `pnpm e2e` (scripts/e2e.mjs) runs these projects in stages with
+  // --no-deps, so a failure never skips a later project. Its STAGES list keeps
+  // the order these `dependencies` give; change both together. Why each
+  // project is kept apart, and what a change to it affects, is recorded once
+  // in tests/impact.ts (couplings, with their source); `pnpm e2e --changed`
+  // uses it.
   projects: [
+    // Runner: stage 0 (scripts/e2e.mjs STAGES).
     { name: 'setup', testMatch: /auth\.setup\.ts/ },
+    // Runner: stage 2, after `production` (layout c; scripts/e2e.mjs STAGES).
     {
       name: 'chromium',
       testMatch: /.*\.spec\.ts/,
-      testIgnore: [/beer-board-replace\.spec\.ts/, /task-board-.*\.spec\.ts/, /pwa-update\//, /regression\/production\//, /regression\/ideas\//, /regression\/owners\//, /regression\/d58\//, /regression\/timeoff\//, /regression\/ingredients\//],
+      testIgnore: [/beer-board-replace\.spec\.ts/, /task-board-.*\.spec\.ts/, /pwa-update\//, /regression\/production\//, /regression\/production-solo\//, /regression\/brewery-solo\//, /regression\/ideas\//, /regression\/owners\//, /regression\/d58\//, /regression\/timeoff\//, /regression\/ingredients\//, /regression\/ingredients-solo\//, /regression\/recipes\//],
       dependencies: ['setup'],
       use: { ...devices['Desktop Chrome'] },
     },
-    // D38: the Brewery task board is one shared board, and "Move all to today"
-    // moves every open past task, so its specs run one at a time (beside
-    // `chromium`, which never touches the board). D49: production steps are
-    // tasks on that board, so the production specs' batches would land on it
-    // mid-spec; it runs after `production` (`--no-deps` to run it alone).
+    // After `production` (D38, D49: production steps are tasks on the Brewery board; tests/impact.ts).
+    // Runner: stage 3, after `production` in stage 1 (scripts/e2e.mjs STAGES).
+    // D71: parallel (was one worker). Each worker signs in as its own copies of brewer1, brewer2
+    // and breweryMgr (COPYING_PROJECTS, tests/config/test-env.ts), so per-person settings don't
+    // collide; tests check their own tasks against what was there before (D71 Stop 5); the shared
+    // Daily card takes turns (BREWERY_DAILY, tests/regression/workerLock.ts). At most 4 workers
+    // in the child that runs it: TEST_PARALLEL_INDEX picks the copy (the runner checks).
     {
       name: 'brewery-board',
-      testMatch: /task-board-.*\.spec\.ts/,
+      testMatch: COPYING_PROJECTS['brewery-board'],
       dependencies: ['setup', 'production'],
-      workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D46: tanks, phases, step types and templates are shared lists, and a
-    // reorder names every active row, so the production specs run one at a
-    // time (beside the rest of the suite, which never touches them).
+    // Runner: stage 1, alone (layout c) (scripts/e2e.mjs STAGES).
+    // D71: parallel (was one worker: shared lists, D46). Each worker signs in as its own copies
+    // (COPYING_PROJECTS); tests read only their own rows, or what the page drew (D71 Stop 3); the
+    // tank order takes turns (withTankOrderLock); P13, which renames a shared step type, runs in
+    // `production-solo`. At most 4 workers in the child that runs it (TEST_PARALLEL_INDEX).
     {
       name: 'production',
-      testMatch: /regression\/production\/.*\.spec\.ts/,
+      testMatch: COPYING_PROJECTS.production,
       dependencies: ['setup'],
-      workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D53: the Idea Boards are shared, and a list's position counts every list
-    // on its board, so their specs run one at a time (beside `chromium`).
+    // One worker: shared Idea Boards (D53; tests/impact.ts).
+    // Runner: stage 2, after `production` (layout c; scripts/e2e.mjs STAGES).
     {
       name: 'idea-boards',
       testMatch: /regression\/ideas\/.*\.spec\.ts/,
@@ -62,9 +76,8 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D59: the Owners department. One worker: O2 puts office1 in Owners for a
-    // while (the other files assert office1 isn't), and the Owners boards are
-    // shared by every file here.
+    // One worker: O2 puts office1 in Owners for a while; shared Owners boards (D59; tests/impact.ts).
+    // Runner: stage 2, after `production` (layout c; scripts/e2e.mjs STAGES).
     {
       name: 'owners',
       testMatch: /regression\/owners\/.*\.spec\.ts/,
@@ -72,20 +85,17 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D58: board settings are per account on the server, and these specs
-    // change the personas' own (brewer1, owner, the tablets) and the Brewery
-    // board, as `brewery-board` does: one worker, after it (`--no-deps` to
-    // run it alone).
+    // One worker, after the Brewery board specs (D58, D64; tests/impact.ts).
+    // Runner: stage 6, after `ingredients-solo` in stage 5 (scripts/e2e.mjs STAGES).
     {
       name: 'd58',
       testMatch: /regression\/d58\/.*\.spec\.ts/,
-      dependencies: ['setup', 'ingredients'],
+      dependencies: ['setup', 'ingredients-solo'],
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D44: badge counts are every pending request a person sees, so the time
-    // off specs run one at a time (beside `chromium`, which makes no Taproom
-    // time off; the Brewery board's brewer2 requests don't reach these counts).
+    // One worker: badge counts are every pending request (D44; tests/impact.ts).
+    // Runner: stage 2, after `production` (layout c; scripts/e2e.mjs STAGES).
     {
       name: 'timeoff',
       testMatch: /regression\/timeoff\/.*\.spec\.ts/,
@@ -93,21 +103,59 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D60: the sacks/lb toggle is per account on the server, and the specs
-    // set the same personas' (brewer1, brewer2, breweryMgr), so they run one
-    // at a time (beside `chromium`; their products and lots are their own).
-    // D64: they also brew batches and make board tasks, so they run after the
-    // schedule and board specs, whose seed checks would see them, and before
-    // d58, whose load flakes (5911) would skip them (`--no-deps` to run alone).
+    // After the schedule and board specs (D60, D64; tests/impact.ts).
+    // Runner: stage 4, after `brewery-board` in stage 3 (scripts/e2e.mjs STAGES).
+    // D66 Stop 0 (6711): parallel, each worker as its own copies (COPYING_PROJECTS; was one
+    // worker). At most 4 workers in the child that runs it (TEST_PARALLEL_INDEX).
     {
       name: 'ingredients',
-      testMatch: /regression\/ingredients\/.*\.spec\.ts/,
+      testMatch: COPYING_PROJECTS.ingredients,
       dependencies: ['setup', 'brewery-board'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+    // D66 Stop 0 (6711): one worker, alone, after `ingredients`: the one Brewery settings row
+    // (d63-stop-3) and the one Ready to use set (d67-locations), which recipes and the
+    // production flags read. Original personas (not copying).
+    // Runner: stage 5, alone (scripts/e2e.mjs STAGES; tests/impact.ts).
+    {
+      name: 'ingredients-solo',
+      testMatch: /regression\/ingredients-solo\/.*\.spec\.ts/,
+      dependencies: ['setup', 'ingredients'],
       workers: 1,
       use: { ...devices['Desktop Chrome'] },
     },
-    // D37: Import → Replace clears the whole shared board, so those specs run
-    // alone: one worker, after every other spec has finished.
+    {
+      // D71: one worker, after `ingredients-solo` (so after `production` and `brewery-board`):
+      // P13 renames the shared built-in Transfer step type (tests/impact.ts).
+      // Runner: stage 6, after `ingredients-solo` in stage 5 (scripts/e2e.mjs STAGES).
+      name: 'production-solo',
+      testMatch: /regression\/production-solo\/.*\.spec\.ts/,
+      dependencies: ['setup', 'ingredients-solo'],
+      workers: 1,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    // D71: one worker, alone, after stage 6 (so after `brewery-board`, `ingredients` and `d58`):
+    // S20/S21, S23h and S23i act on a whole shared Brewery board list (every overdue task, every
+    // Future task). Not beside d58, which reads the Brewery board and the same personas. Original
+    // personas (not copying). Runner: stage 7, alone (scripts/e2e.mjs STAGES; tests/impact.ts).
+    {
+      name: 'brewery-solo',
+      testMatch: /regression\/brewery-solo\/.*\.spec\.ts/,
+      dependencies: ['setup', 'recipes', 'd58', 'production-solo'],
+      workers: 1,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      // One worker, after `ingredients-solo`: Brewery settings (D68; tests/impact.ts).
+      // Runner: stage 6, after `ingredients-solo` in stage 5 (scripts/e2e.mjs STAGES).
+      name: 'recipes',
+      testMatch: /regression\/recipes\/.*\.spec\.ts/,
+      dependencies: ['setup', 'ingredients-solo'],
+      workers: 1,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    // Alone, after `chromium`: Replace clears the whole board (D37; tests/impact.ts).
+    // Runner: stage 3, after `chromium` in stage 2 (scripts/e2e.mjs STAGES).
     {
       name: 'board-replace',
       testMatch: /beer-board-replace\.spec\.ts/,
@@ -118,6 +166,7 @@ export default defineConfig({
     // D45: the "New version available" prompt, against two builds behind
     // `vite preview` (:4173). Only with PWA_UPDATE=1: it builds the app twice.
     // See tests/RUNNING.md.
+    // Runner: stage 8, last and alone, only with PWA_UPDATE=1 (scripts/e2e.mjs STAGES).
     ...(process.env.PWA_UPDATE
       ? [
           {

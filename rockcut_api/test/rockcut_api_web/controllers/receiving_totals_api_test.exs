@@ -531,6 +531,7 @@ defmodule RockcutApiWeb.ReceivingTotalsApiTest do
 
       Repo.insert!(%Movement{
         lot_id: lot.id,
+        location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
         kind: "used",
         quantity: Decimal.new(-220),
         occurred_on: today()

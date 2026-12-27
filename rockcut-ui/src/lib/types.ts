@@ -1,6 +1,8 @@
 // TypeScript interfaces matching API JSON shapes (json_helpers.ex)
 
 import type { ColorMode } from './colorMode'
+import type { PlannedNeed } from './plannedNeed'
+import type { NotReadyFix, ShortFix } from './production'
 
 export interface Brand {
   id: number
@@ -10,85 +12,18 @@ export interface Brand {
   target_abv: number | null
   target_ibu: number | null
   target_srm: number | null
+  /** D72 Stop 6e §3: °P. */
+  target_eog?: number | null
   status: string
-  inserted_at: string
-  updated_at: string
-}
-
-export interface Recipe {
-  id: number
-  brand_id: number
-  brand: Brand | null
-  version_major: number
-  version_minor: number
-  version: string
-  batch_size: number
-  batch_size_unit: string
-  boil_time: number
-  efficiency_target: number | null
-  status: string
-  notes: string | null
-  recipe_ingredients: RecipeIngredient[] | null
-  mash_steps: MashStep[] | null
-  process_steps: ProcessStep[] | null
-  water_profile: WaterProfile | null
-  inserted_at: string
-  updated_at: string
-}
-
-export interface RecipeIngredient {
-  id: number
-  recipe_id: number
-  lot_id: number
-  lot: IngredientLot | null
-  amount: number
-  unit: string
-  use: string | null
-  time_minutes: number | null
-  sort_order: number
-  notes: string | null
-  inserted_at: string
-  updated_at: string
-}
-
-export interface MashStep {
-  id: number
-  recipe_id: number
-  step_number: number
-  name: string
-  temperature: number
-  duration: number
-  type: string
-  notes: string | null
-  inserted_at: string
-  updated_at: string
-}
-
-export interface ProcessStep {
-  id: number
-  recipe_id: number
-  step_number: number
-  name: string
-  day: number | null
-  temperature: number | null
-  duration: number | null
-  duration_unit: string
-  notes: string | null
-  inserted_at: string
-  updated_at: string
-}
-
-export interface WaterProfile {
-  id: number
-  recipe_id: number
-  calcium: number | null
-  magnesium: number | null
-  sodium: number | null
-  sulfate: number | null
-  chloride: number | null
-  bicarbonate: number | null
-  ph_target: number | null
-  notes: string | null
+  /** D68 §4.5: Ale or Lager (a brand category), attenuation (may pass 100), overrides, default template. */
+  category_id?: number
+  attenuation_low_pct?: string | null
+  attenuation_typical_pct?: string | null
+  attenuation_high_pct?: string | null
+  knockout_temp_f?: string | null
+  whirlpool_min?: number | null
+  hop_stand_min?: number | null
+  process_template_id?: number | null
   inserted_at: string
   updated_at: string
 }
@@ -221,11 +156,13 @@ export interface IngredientLot {
   features: FeatureValues | null
   /** D62 §3.4: the feature keys whose value is outside the product's typical range. */
   outside_range?: string[]
-  /** D62 §4.8: a hop lot's label for the recipe's lot picker ("YCH Citra T90 Pellet · L-1 · 2025 · 12.4% AA"); null otherwise. */
+  /** D62 §4.8: a hop lot's label for a lot picker ("YCH Citra T90 Pellet · L-1 · 2025 · 12.4% AA"); null otherwise. */
   label?: string | null
   /** The sum of its movements, in the product's unit (decimal string). */
   on_hand: string | null
-  /** Why the lot can't be deleted (later movements, or a recipe uses it), or null (lead decisions 3, gap 15). */
+  /** D67 §8.2: the locations with stock (not 0), by position. */
+  on_hand_by_location?: LocationOnHand[]
+  /** Why the lot can't be deleted (later movements, or a recipe line prefers it, D68), or null (lead decisions 3, gap 15). */
   delete_blocked?: string | null
   /** D61 §3.4: $ per unit (its latest costed receipt, else the offer price: `estimated`), value of the on-hand; `unvalued` with no price. */
   unit_cost?: string | null
@@ -248,6 +185,8 @@ export interface HopUseLot {
   alpha: string | null
   received_date: string | null
   on_hand: string | null
+  /** D67 §8.2: the locations with stock, by position. */
+  on_hand_by_location?: LocationOnHand[]
   pack_name: string | null
   pack_size: string | null
   unit: string | null
@@ -259,6 +198,8 @@ export interface HopUseList {
   form: string | null
   version: string
   lots: HopUseLot[]
+  /** D67 §5.3: the variety + form's planned need (the list read only). */
+  planned_need?: PlannedNeed | null
 }
 
 // ── D60 grain catalog and inventory ──
@@ -360,7 +301,22 @@ export interface SupplierOffer {
 }
 
 /** A product ("Rahr 2-Row"): an ingredient from one manufacturer (the maltster, for grain). */
+/** D67 §6.3: one of a grain product's substitutes (the product read), with its stock in every location. */
+export interface ProductSubstitute {
+  id: number
+  name: string
+  unit: string
+  on_hand: string | number
+  active: boolean
+}
+
 export interface IngredientProduct {
+  /** D67 §5.3: planned need (the product read only). */
+  planned_need?: PlannedNeed | null
+  /** D67 §6.3: a grain product's substitutes in order (the product read only; null on other categories). */
+  substitutes?: ProductSubstitute[] | null
+  /** D67 §6.3: owners and Brewery managers change them. */
+  can_edit_substitutes?: boolean
   id: number
   ingredient_id: number
   ingredient: { id: number; name: string; category: CategorySummary | null; yeast_strain_type_id?: number | null } | null
@@ -386,6 +342,8 @@ export interface IngredientProduct {
   offers: SupplierOffer[] | null
   /** In `unit`. */
   on_hand: string
+  /** D67 §8.2: the locations with stock (not 0), by position. */
+  on_hand_by_location?: LocationOnHand[]
   /** The part of `on_hand` in expired lots. */
   expired: string
   /** D61 §3.5: the reorder point in whole packs (null: none), and on hand (not expired) under it. */
@@ -399,7 +357,31 @@ export interface IngredientProduct {
   updated_at: string
 }
 
-export type MovementKind = 'opening' | 'received' | 'used' | 'traded_out' | 'traded_in' | 'loaned_out' | 'loaned_in' | 'count'
+export type MovementKind = 'opening' | 'received' | 'used' | 'traded_out' | 'traded_in' | 'loaned_out' | 'loaned_in' | 'count' | 'moved'
+
+/** D67 §8.1: a place stock is kept (Warehouse, On-site, …). */
+export interface StockLocation {
+  id: number
+  name: string
+  position: number
+  active: boolean
+}
+
+/** D67 §8.2: a lot's or product's on hand at one location. */
+export interface LocationOnHand {
+  location_id: number
+  name: string
+  on_hand: string
+}
+
+/** D67 §8.3: Brewery settings → Ready to use, one ingredient type. */
+export interface ReadinessType {
+  key: string
+  label: string
+  lead_days: number
+  /** The active locations ticked "available for use". */
+  available: number[]
+}
 
 export interface InventoryMovement {
   id: number
@@ -417,6 +399,9 @@ export interface InventoryMovement {
   purchase_order_id?: number | null
   /** D64 §4.6: the batch a pitch of purchased yeast went into. */
   batch_id?: number | null
+  /** D67 §8.1: where it went in or came out. */
+  location_id?: number
+  location?: string | null
   /** Lead decisions 3, gap 5: a yeast pitch this viewer may take back. */
   can_remove?: boolean
   entered_by: { id: number; name: string } | null
@@ -573,7 +558,8 @@ export interface ShortfallRow {
 export interface ReorderRow {
   product_id: number
   product: ProductSummary
-  min_on_hand_packs: number
+  /** D67 §7: null for a product listed for its planned need only. */
+  min_on_hand_packs: number | null
   /** The reorder offer (the latest order's while active, else the first active); null: no offer. */
   offer: (SupplierOffer & { label: string }) | null
   /** Usable (not expired) on hand in the product's unit. */
@@ -582,6 +568,9 @@ export interface ReorderRow {
   /** On open order lines (any offer); `on_order_packs` is it in the reorder offer's packs (item 20). */
   on_order: string | null
   on_order_packs: number | null
+  /** D67 §7: planned need (the product's unit) and the batches behind it; in the reorder offer's packs. */
+  planned_need: PlannedNeed | null
+  planned_need_packs: number | null
   to_order: number | null
   below_minimum: boolean
 }
@@ -609,13 +598,25 @@ export interface InventoryTotalsRow {
   per_unit: string | null
   estimated: boolean
   unvalued_quantity: string
+  /** D67 §8.2: the quantity per location as of the date (locations with stock), by position. */
+  by_location?: { location_id: number; name: string; quantity: string }[]
+  /** D67 §7: today's planned need in the row's unit (null when none). */
+  planned_need?: string | null
 }
 
 export interface InventoryTotals {
   as_of: string
+  /** D67: the location columns (active, or holding stock that day), by position. */
+  locations?: { id: number; name: string }[]
   rows: InventoryTotalsRow[]
-  /** D62 §3.8: $ over everything, quantities per unit. */
-  total: { by_unit: (UnitQuantity & { expired: string })[]; value: string }
+  /** D62 §3.8: $ over everything, quantities per unit; D67: and per location. */
+  total: {
+    by_unit: (UnitQuantity & { expired: string })[]
+    value: string
+    by_location?: { location_id: number; name: string; by_unit: UnitQuantity[] }[]
+    /** D67 §7: today's planned need per unit (the rows shown). */
+    planned_need_by_unit?: { unit: string; quantity: string }[]
+  }
 }
 
 export interface OrderTotalsRow {
@@ -655,14 +656,23 @@ export interface OrderTotals {
   total: OrderTotalsSum
 }
 
-export interface Batch {
+/** D67 §4: the old batch page's batch carries its recipe too. */
+export interface Batch extends Partial<import('./batchRecipe').BatchRecipeFields> {
   id: number
+  /** D66 Stop 4 (decision 23): a pitch on a turn with no matching record. */
+  yeast_source_needed?: boolean
+  /** D66 L4: approved to go on without a brew record. */
+  no_brew_record?: boolean
   brand_id: number
   brand: Brand | null
   /** Null for a planned batch and a split's part. */
   batch_number: string | null
+  /** D67 QA gap 8: Edit Batch sends it back (409 when someone changed the batch since). */
+  lock_version?: number
   /** The batch page's own read: "#44", "#44.1", "P3"; "" when it's none of them. */
   label?: string
+  /** A split's part (D48): its parent; null otherwise. */
+  split_parent_id: number | null
   status: string
   actual_og: number | null
   actual_fg: number | null
@@ -676,35 +686,11 @@ export interface Batch {
   rating: number | null
   tasting_notes: string | null
   notes: string | null
-  brew_turns: BrewTurn[] | null
-  inserted_at: string
-  updated_at: string
-}
-
-export interface BrewTurn {
-  id: number
-  batch_id: number
-  recipe_id: number
-  recipe: { id: number; version: string; brand: Brand | null } | null
-  turn_number: number
-  brew_date: string | null
-  actual_og: number | null
-  actual_volume: number | null
-  actual_efficiency: number | null
-  notes: string | null
-  inserted_at: string
-  updated_at: string
-}
-
-export interface BatchLogEntry {
-  id: number
-  batch_id: number
-  timestamp: string
-  event_type: string
-  gravity: number | null
-  temperature: number | null
-  ph: number | null
-  notes: string | null
+  /** D69 lead decisions 6_1 #1: the list's OG, FG, ABV and Ferm Start (`GET /api/batches` only). */
+  list_values?: BatchListValues
+  /** D67 §4: the volume beside the turns, and whether it's brewed over two days. */
+  volume_bbl?: number | null
+  brew_two_days?: boolean
   inserted_at: string
   updated_at: string
 }
@@ -790,6 +776,8 @@ export interface Me {
   color_mode?: ColorMode
   // D49: the Brewery board's "Show planned batches" (per person).
   show_planned_batches?: boolean
+  // D72 §6.4: the turn screen's bell (the account's; a device's own).
+  turn_alarm?: 'off' | 'alarm' | 'alarm_wake'
   // D58: each board's saved settings (`{ brewery: { span: 7 } }`), only what was changed.
   board_settings?: Record<string, Record<string, unknown>>
 }
@@ -1203,6 +1191,8 @@ export interface TaskProduction {
   retest_on?: string | null
   /** Its retest is done: Mark not done is refused until that's undone. */
   retest_done?: boolean
+  /** D66 §5.1: a Brew day's turns ("Brew turn 1" …); [] for any other step. */
+  brew_turns?: number[]
 }
 
 /** D39 `GET /api/boards/:dept/tasks/:id/series`: the rule and the open occurrences after this one. */
@@ -1341,6 +1331,34 @@ export interface TaskBoardData {
   future: TaskCardData[]
   /** D59: the owners the assignee picker offers too, on an owners-only board only (else empty). */
   owners?: { id: number; name: string }[]
+  /** D69 Stop 7: the Brewery board's warning cards (empty on every other board). */
+  warnings?: BoardWarning[]
+}
+
+/**
+ * D69 Stop 7 (spec §10): a warning card on the Brewery board, from D67's
+ * Short or Not ready to use flag (`fix` is the Gantt flag's own).
+ */
+export interface BoardWarning {
+  key: string
+  kind: 'ingredient_short' | 'not_ready_to_use'
+  /** The day it shows on: the day before the use day, or today once that's passed. */
+  day: string
+  use_day: string
+  /** The day it first showed, when it moved since (else null). */
+  since: string | null
+  batch_id: number
+  /** "#57", "P3" (null when unscheduled). */
+  number: string | null
+  brand: string | null
+  use: 'brew_day' | 'dry_hop' | 'fermenter'
+  /** The second line: "Citra T90 Pellet short 4 lb", "Mosaic T90 Pellet not On-site". */
+  text: string
+  /** The flag's full sentence (the hover note). */
+  note: string
+  fix: ShortFix | NotReadyFix
+  /** A planned batch's (the board's Show planned batches). */
+  planned: boolean
 }
 
 /** D41 §3.6: a card on the All departments view, with its board's key. */
@@ -1561,4 +1579,14 @@ export interface YeastHistoryRecord {
     can_remove?: boolean
   }[]
   counts: { id: number; counted_on: string; viable_millions_per_ml: string; viability_pct: string; note: string | null; lock_version: number; entered_by: { id: number; name: string } | null; can_change?: boolean }[]
+}
+
+/** D69 lead decisions 6_1 #1: a batch's OG, FG, ABV and Ferm Start in the Batches list and the Dashboard (the typed values from before D69 as the fallback). */
+export interface BatchListValues {
+  og_plato: number | null
+  og_sg: number | null
+  fg_plato: number | null
+  fg_sg: number | null
+  abv: number | null
+  ferm_start: string | null
 }

@@ -33,8 +33,11 @@ import {
 import StepLinks, { type LinkPicks } from './StepLinks'
 import ErrorAlert from '../ErrorAlert'
 import { useFlows } from './flowsContext'
+import useCheckOff from '../../../hooks/useCheckOff'
 import DateField from '../DateField'
 import { retestOf, retestOfText, stepResultText } from '../../../lib/testResults'
+import { Link as RouterLink } from 'react-router-dom'
+import { turnsForStep } from '../../../lib/brewDay'
 
 interface Props {
   step: SchedStep
@@ -68,6 +71,8 @@ const tankOf = (step: SchedStep, batch: SchedBatch | null, tanks: Tank[]) => {
  */
 export default function StepDialog({ step, batch, tree, tanks, brewers, today, sanitizedDirty, onClose }: Props) {
   const flows = useFlows()
+  // D72 Stop 4: the one check-off, shared with the turn screen's Check off now.
+  const { checkOff } = useCheckOff()
   const cip = step.batch_id == null
   const [temperature, setTemperature] = useState(step.temperature != null ? String(step.temperature) : '')
   const [partial, setPartial] = useState(step.package_partial)
@@ -219,6 +224,20 @@ export default function StepDialog({ step, batch, tree, tanks, brewers, today, s
             </Typography>
           )}
         </Box>
+        {/* D66 §5.1: the turn screens of this Brew day (a part's are its parent's). */}
+        {batch && step.behavior === 'brew' && batch.split_parent_id == null && (
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }} data-testid="step-brew-turns">
+            {turnsForStep(
+              step.id,
+              batch.steps.filter((s) => s.behavior === 'brew').sort((a, b) => a.id - b.id),
+              batch,
+            ).map((n) => (
+              <Button key={n} size="small" variant="outlined" component={RouterLink} to={`/batches/${batch.id}/turns/${n}`} data-testid={`step-brew-turn-${n}`}>
+                Brew turn {n}
+              </Button>
+            ))}
+          </Box>
+        )}
         {batch && (
           <StepLinks step={step} tree={family} links={links} choices={choices} picks={picks} onPicks={setPicks} busy={busy} onError={setError} />
         )}
@@ -347,7 +366,7 @@ export default function StepDialog({ step, batch, tree, tanks, brewers, today, s
                 onCommit={setDoneOn}
                 slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: today, 'data-testid': 'step-done-on' } }}
               />
-              <Button variant="contained" disabled={busy || !doneOn} onClick={() => act(() => flows.checkOff(step, doneOn, batch?.label ?? null))} data-testid="step-check-off">
+              <Button variant="contained" disabled={busy || !doneOn} onClick={() => act(() => checkOff(step, doneOn, batch?.label ?? null))} data-testid="step-check-off">
                 Check off
               </Button>
             </Box>

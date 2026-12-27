@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addOutage, apiAs } from './helpers'
-import { addDays, addProcess, batchOf, dayPx, dragBy, followToLane, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { painted } from '../settle'
+import { addDays, addProcess, batchOf, clearTooltips, dayPx, dragBy, followToLane, Made, openGantt, saying, schedule, snack, stepOf, today, type SBatch } from './schedule'
 
 // D47 DEV QA fix cycle 1 (lead decisions 4): M1 typing a date, M2 a batch
 // number with a leading #, M3 a full Package checked off early, and the
@@ -17,6 +18,8 @@ test.afterEach(() => made.cleanup())
 const ALE = '[SEED] Standard ale'
 const tag = () => `T${Date.now().toString(36).slice(-5)}`
 const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000)
+/** "1 day", "3 days": the app's wording for a move of n days. */
+const dayWord = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
 async function ale(label: string, brewOffset: number, brewed = false): Promise<SBatch> {
   const brand = await made.brand(label)
@@ -42,13 +45,15 @@ test('M1: typing 12152026 into a step date opens one prompt, for Dec 15, once co
   // The month part, then the keyboard: every keystroke makes a date ("1" is January).
   await page.mouse.click(box.x + 14, box.y + box.height / 2)
   await page.keyboard.type(`12${'15'}${year}`, { delay: 30 })
-  await page.waitForTimeout(300)
+  // D70: every keystroke is in (was a 300 ms pause); none of them moved anything.
+  await expect(input).toHaveValue(target)
+  await painted(page)
   await expect(page.getByTestId('move-prompt')).toHaveCount(0)
   expect(moves).toEqual([])
 
   await page.keyboard.press('Enter')
   const n = days(fdh.due_on, target)
-  await expect(page.getByTestId('move-prompt')).toContainText(`FDH moved ${n} days later`)
+  await expect(page.getByTestId('move-prompt')).toContainText(`FDH moved ${dayWord(n)} later`)
   expect(moves).toEqual([{ ids: [fdh.id], days: n, preview: true }])
 
   // Cancelled: the field shows the step's date again; nothing moved.
@@ -56,12 +61,14 @@ test('M1: typing 12152026 into a step date opens one prompt, for Dec 15, once co
   await expect(input).toHaveValue(fdh.due_on)
   expect(stepOf(await batchOf(b.id), 'FDH').due_on).toBe(fdh.due_on)
 
-  // Typed again and left by clicking elsewhere: one prompt, applied.
-  await page.mouse.click(box.x + 14, box.y + box.height / 2)
+  // Typed again and left by clicking elsewhere: one prompt, applied. The field is measured again
+  // (D69 Stop 8: the dialog is a row taller with the FG check, and the field moves after Cancel).
+  const again = (await input.boundingBox())!
+  await page.mouse.click(again.x + 14, again.y + again.height / 2)
   await page.keyboard.type(`12${'15'}${year}`, { delay: 30 })
   // Tab stays in the field (its picker button is next); clicking elsewhere leaves it.
   await page.getByTestId('batch-dialog-title').click()
-  await expect(page.getByTestId('move-prompt')).toContainText(`FDH moved ${n} days later`)
+  await expect(page.getByTestId('move-prompt')).toContainText(`FDH moved ${dayWord(n)} later`)
   await page.getByTestId('move-apply').click()
   await expect(page.getByTestId('move-prompt')).toBeHidden()
   await expect(input).toHaveValue(target)
@@ -71,7 +78,8 @@ test('M1: typing 12152026 into a step date opens one prompt, for Dec 15, once co
 test('M2: "#40" is 40: refused as a duplicate at brew day and in the batch dialog; the field shows the saved number', async ({ page }) => {
   const brand = await made.brand('Altruism')
   const a = await made.plan({ brand_id: brand.id, template: ALE, brew_on: today() })
-  const taken = (await schedule()).batches.find((x) => x.batch_number && /^\d+$/.test(x.batch_number))!
+  // A seed batch: another worker's may be deleted under the test (D70 §3.6).
+  const taken = (await schedule()).batches.find((x) => !x.label.includes('[TEST-TEMP]') && x.batch_number && /^\d+$/.test(x.batch_number))!
   await openGantt(page)
   await page.getByTestId(`gantt-step-${stepOf(a, 'Brew day').id}`).click()
   await page.getByTestId('step-check-off').click()
@@ -88,6 +96,7 @@ test('M2: "#40" is 40: refused as a duplicate at brew day and in the batch dialo
   expect((await batchOf(a.id)).batch_number).toBe(n)
 
   // The batch dialog: "#taken" refused; " #new " saved as "new", and the field shows it.
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${a.id}-0`).click()
   await page.getByTestId('batch-number').fill(`#${taken.batch_number}`)
   await page.getByTestId('batch-number-save').click()
@@ -122,6 +131,7 @@ test('M3: a full Package done 5 days early: the bar ends there; Carb left after 
   const bar = (await page.getByTestId(`gantt-bar-${b.id}-0`).boundingBox())!
   const dot = (await page.getByTestId(`gantt-step-${carb.id}`).boundingBox())!
   expect(dot.x).toBeGreaterThan(bar.x + bar.width)
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await expect(page.getByTestId(`batch-step-stranded-${carb.id}`)).toHaveText('after the tank was emptied')
 })
@@ -148,7 +158,8 @@ test('minor 9: a check-off that moves the following steps says so', async ({ pag
   await page.getByTestId(`gantt-step-${fdh.id}`).click()
   await page.getByTestId('step-check-off').click()
   await page.getByTestId('move-apply').click()
-  await expect(snack(page)).toContainText('FDH done · 8 following steps moved 2 days later.')
+  // D69 Stop 8: 9 with the [SEED] ale template's FG check.
+  await expect(snack(page)).toContainText('FDH done · 9 following steps moved 2 days later.')
 })
 
 test('drag hint: a sideways drag shows the day; a row change names the tank, red when it’s out; outside the chart says so', async ({ page }) => {
@@ -232,7 +243,7 @@ test('N7, N2: a bar dragged away and back opens nothing and moves nothing; the h
   const [x, y] = [box.x + 30, box.y + box.height / 2]
   const px = await dayPx(page)
   await page.mouse.move(x, y)
-  await expect(page.getByRole('tooltip')).toContainText(b.label)
+  await expect(page.getByRole('tooltip')).toContainText(saying`${b}`)
   await page.mouse.down()
   await page.mouse.move(x + 6, y, { steps: 3 })
   await page.mouse.move(x + 3 * px, y, { steps: 8 })
@@ -241,14 +252,16 @@ test('N7, N2: a bar dragged away and back opens nothing and moves nothing; the h
   // Back to within half a day of the start, and released.
   await page.mouse.move(x + px / 3, y, { steps: 8 })
   await page.mouse.up()
-  await page.waitForTimeout(300)
+  // D70: the drag is over and drawn (was a 300 ms pause).
+  await expect(page.getByTestId('gantt-drag-hint')).toHaveCount(0)
+  await painted(page)
   for (const id of ['batch-dialog', 'gantt-spot-menu']) await expect(page.getByTestId(id)).toHaveCount(0)
   await expect(page.getByTestId('gantt-snack-text')).toHaveCount(0)
   expect(moves).toEqual([])
   // Not again until the pointer moves.
   await expect(page.getByRole('tooltip')).toHaveCount(0)
   await page.mouse.move(x + 4, y + 1)
-  await expect(page.getByRole('tooltip')).toContainText(b.label)
+  await expect(page.getByRole('tooltip')).toContainText(saying`${b}`)
 })
 
 test('N3: near the window’s right edge the drag hint flips to the left and stays inside', async ({ page }) => {
@@ -285,7 +298,8 @@ test('the plan dialog’s tank menu keeps its rows while open, though a refetch 
   const refetched = page.waitForResponse((r) => r.url().includes('/api/production/schedule') && r.request().method() === 'GET')
   await page.clock.fastForward(61_000)
   await refetched
-  await page.waitForTimeout(200)
+  // D70: the refetch is drawn (the new tank's row is in the grid behind the menu; was a 200 ms pause).
+  await expect(page.getByTestId(`gantt-lane-${added.id}`)).toBeAttached()
   expect(await items.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(before)
   await page.getByTestId(`plan-tank-0-${pick.id}`).click()
   await expect(page.getByTestId('plan-tank-0')).toContainText(pick.name)

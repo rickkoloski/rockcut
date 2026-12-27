@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addTemplateStep, createTemplate, retireAll, stepTypes, template, tempTag } from './helpers'
-import { addDays, batchOf, Made, openGantt, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, Made, openGantt, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D50 §2.6 and §2.7 as breweryMgr: L1 (a template link picked and Saved is
 // kept; a refused Save links nothing), L2 (a batch step's links: add with
@@ -96,6 +96,7 @@ test('L2 (§2.7): add "Comes after" with Save, then Remove another; each Undo pu
 
   // Remove the link into Carb it had (Save closed the dialog).
   await expect(page.getByTestId('step-dialog')).toHaveCount(0)
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-step-${carb.id}`).click()
   await page.getByTestId(`step-link-remove-${into.id}`).click()
   await page.getByRole('button', { name: 'Remove' }).last().click()

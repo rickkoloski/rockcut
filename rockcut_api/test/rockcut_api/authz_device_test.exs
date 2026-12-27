@@ -286,6 +286,39 @@ defmodule RockcutApi.AuthzDeviceTest do
     end
   end
 
+  # D68 Stop 0b (Matt): the brewhouse device sees the Ingredient Library,
+  # view only; it keeps its own packs/total and Hide used-up lots.
+  describe "D68 Stop 0b ingredients" do
+    test "the brewhouse device reads ingredients, contracts and Strain Types; writes nothing" do
+      brewery =
+        RockcutApi.AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse tablet"})
+        |> then(&Accounts.get_user!(&1.id))
+
+      for resource <- [:ingredients, :contracts, :yeast_settings],
+          do: assert(Authz.can?(brewery, :read, resource), inspect(resource))
+
+      refute Authz.can?(brewery, :write, :ingredients)
+      refute Authz.can?(brewery, :write, :contracts)
+      refute Authz.can?(brewery, :manage, :yeast_settings)
+      refute Authz.can?(brewery, :manage, :brewery_settings)
+      assert Authz.can?(brewery, :save, {:board_settings, :ingredients})
+    end
+
+    test "a Taproom (or any other) device reads none of it", %{d: d} do
+      office =
+        RockcutApi.AccountsFixtures.device_fixture(%{home: "office", name: "Office tablet"})
+        |> then(&Accounts.get_user!(&1.id))
+
+      for device <- [d, office], resource <- [:ingredients, :contracts, :yeast_settings] do
+        refute Authz.can?(device, :read, resource)
+        refute Authz.can?(device, :write, resource)
+      end
+
+      for device <- [d, office],
+          do: refute(Authz.can?(device, :save, {:board_settings, :ingredients}))
+    end
+  end
+
   test "anything else is denied (catch-all)", %{d: d} do
     refute Authz.can?(d, :anything, :anything)
     refute Authz.can?(d, :read, %ShiftTemplate{})

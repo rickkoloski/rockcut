@@ -36,6 +36,7 @@ export interface SBatch {
   p_number: string | null
   batch_number: string | null
   status: string
+  pencilled: boolean
   split_parent_id: number | null
   part_number: number | null
   vessels: { vessel_index: number; tank_id: number | null }[]
@@ -52,6 +53,8 @@ export interface SFlag {
   tank_id: number | null
   signed_off: boolean
   was_signed_off: boolean
+  /** D49: a pencilled batch's flags: listed, not counted. */
+  muted?: boolean
 }
 
 export interface Sched {
@@ -66,6 +69,32 @@ export interface Sched {
 
 export const today = () => denverToday()
 export { addDays }
+
+/**
+ * D71: the schedule responses this page gets, newest last; call before the
+ * page loads. The Gantt draws from the newest one, so a check of what it shows
+ * compares with `latest()`, not with a later read of the API, which another
+ * worker's batches can change in between.
+ */
+export function pageSchedules(page: Page) {
+  // A body is gone once the page navigates away: that response is skipped.
+  const seen: Promise<Sched | null>[] = []
+  page.on('response', (r) => {
+    if (r.request().method() === 'GET' && r.ok() && new URL(r.url()).pathname === `${P}/schedule`)
+      seen.push(r.json().then((b: { data: Sched }) => b.data, () => null))
+  })
+  return {
+    /** The newest schedule the page received (and could still read). */
+    latest: async (): Promise<Sched> => {
+      const read = (await Promise.all(seen)).filter((s): s is Sched => s !== null)
+      expect(read.length, 'the page has loaded no schedule').toBeGreaterThan(0)
+      return read[read.length - 1]
+    },
+  }
+}
+
+/** The number on the toolbar's Flags chip for a schedule: every flag but the muted ones (`flagChip` / `counted` in src/lib/gantt.ts). */
+export const chipCount = (s: Sched) => s.flags.filter((f) => !f.muted).length
 
 async function ok<T>(res: Awaited<ReturnType<APIRequestContext['get']>>, status = 200): Promise<T> {
   expect(res.status(), await res.text()).toBe(status)
@@ -87,24 +116,73 @@ export async function pNumbers(): Promise<Map<number, string>> {
   return new Map((await schedule()).batches.filter((b) => b.p_number).map((b) => [b.id, b.p_number!]))
 }
 
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * D70 §3.6: a batch label as a RegExp source with its P- or X-number loose.
+ * Those numbers count every planned batch (D46 §3.5, D49 §3.12b), so another
+ * worker's batch can shift one between a spec reading a label and the page
+ * showing it. The brand (the spec's own [TEST-TEMP] one), the letter, and a
+ * part's ".n" stay exact; a brewed "#40" stays exact.
+ */
+export const labelSource = (label: string) => esc(label).replace(/ ([PX])\d+(?=(\\\.\d+)?$)/, ' $1\\d+')
+
+/**
+ * D71: a linked task's title ("<tank> · <brand> P3 · <step>", a part "P3.1") as a
+ * RegExp source with its P- or X-number loose, for the same reason as `labelSource`.
+ */
+const titleSource = (title: string) => esc(title).replace(/ ([PX])\d+(?=(\\\.\d+)? · )/, ' $1\\d+')
+/** The whole linked-task title, its P- or X-number loose. */
+export const looseTitle = (title: string) => new RegExp(`^${titleSource(title)}$`)
+/** The same, anywhere in the text (toContainText, a checkbox's name). */
+export const looseTitleIn = (title: string) => new RegExp(titleSource(title))
+
+type Said = string | number | { label: string }
+const source = (strings: TemplateStringsArray, values: Said[]) =>
+  strings.reduce((out, s, i) => {
+    const v = values[i - 1]
+    return out + (typeof v === 'object' ? labelSource(v.label) : esc(String(v))) + esc(s)
+  })
+
+/** The whole text, a batch (`${b}`) standing for its label with any number: said`${b} → ${tank.name}.` */
+export const said = (strings: TemplateStringsArray, ...values: Said[]) => new RegExp(`^${source(strings, values)}$`)
+/** The same, anywhere in the text (for toContainText). */
+export const saying = (strings: TemplateStringsArray, ...values: Said[]) => new RegExp(source(strings, values))
+
+/**
+ * The "Batch numbers updated: Enos P2 → P3, …" list in a message, by brand.
+ * The server writes it in the same transaction as the change, so it's exact
+ * even while other batches come and go: the place for relative checks.
+ */
+export function renumberings(text: string): { brand: string; letter: string; from: number; to: number }[] {
+  const list = text.match(/Batch numbers updated: (.*)\.$/)?.[1]
+  if (!list) return []
+  return list.split(', ').map((entry) => {
+    const m = entry.match(/^(.*) ([PX])(\d+) → [PX](\d+)$/)
+    if (!m) throw new Error(`not a renumbering: ${entry}`)
+    return { brand: m[1], letter: m[2], from: Number(m[3]), to: Number(m[4]) }
+  })
+}
+
 export async function templateId(name: string): Promise<number> {
   return (await templates()).find((t) => t.name === name)!.id
 }
 
-/** What a spec made; `cleanup()` in afterAll removes it (brewed batches are un-checked first). */
 /**
- * The seed batches (no `[TEST-TEMP]` in the label) as one line per vessel and
- * step: what a spec must never change (BRIEF rule 4; DEV run 5 found one
- * moved). Compared before and after each test by `Made`.
+ * The seed batches (no `[TEST-TEMP]` in the label) as one line per batch,
+ * vessel and step: what a spec must never change (BRIEF rule 4; DEV run 5
+ * found one moved). Compared before and after each test by `Made`.
  */
 export async function seedState(): Promise<string[]> {
   const sched = await schedule()
   return sched.batches
     .filter((b) => !b.label.includes('[TEST-TEMP]'))
-    // By id, not label: a spec's planned batch may shift the seed's P-numbers (allowed).
+    // By id, never by number: any planned batch, a spec's own or another worker's,
+    // may shift the seed's P- or X-numbers (D70 §3.6; allowed). Its state, tanks and days may not change.
     .flatMap((b) => {
-      const name = `${b.label.replace(/ P\d+(\.\d+)?$/, '')} (batch ${b.id})`
+      const name = `${b.label.replace(/ [PX]\d+(\.\d+)?$/, '')} (batch ${b.id})`
       return [
+        `${name}: ${b.status}${b.pencilled ? ', pencilled' : ''}`,
         ...b.vessels.map((v) => `${name} vessel ${v.vessel_index}: tank ${v.tank_id}`),
         ...b.steps.map((st) => `${name} ${st.name} (step ${st.id}): due ${st.due_on}, done ${st.done_on}`),
       ]
@@ -112,6 +190,7 @@ export async function seedState(): Promise<string[]> {
     .sort()
 }
 
+/** What a spec made; `cleanup()` in afterAll removes it (brewed batches are un-checked first). */
 export class Made {
   brands: number[] = []
   tanks: number[] = []
@@ -139,7 +218,7 @@ export class Made {
     return t
   }
 
-  async plan(attrs: { brand_id: number; template: string; brew_on: string; volume?: number; tank_ids?: (number | null)[]; two_days?: boolean }): Promise<SBatch> {
+  async plan(attrs: { brand_id: number; template: string; brew_on: string; volume?: number; tank_ids?: (number | null)[]; two_days?: boolean; pencilled?: boolean }): Promise<SBatch> {
     await this.before()
     const body = await ok<{ data: { batches: SBatch[] } }>(
       await (await apiAs('brewer1')).post(`${P}/batches`, {
@@ -150,6 +229,7 @@ export class Made {
           volume_bbl: attrs.volume ?? 20,
           brew_two_days: attrs.two_days ?? false,
           tank_ids: attrs.tank_ids ?? [],
+          ...(attrs.pencilled ? { pencilled: true } : {}),
         },
       }),
       201,
@@ -159,9 +239,17 @@ export class Made {
     return b
   }
 
-  /** Check a step off through the API on its own day (a first Brew day takes `number`). */
+  /**
+   * Check a step off through the API on its own day (a first Brew day takes
+   * `number`). D66 Stop 2: a batch with a recipe and no turn brewed is
+   * approved as "No brew record" (the flag is ignored where it isn't asked).
+   */
   async checkOff(step: SStep, number?: string) {
-    return ok(await (await apiAs('brewer1')).post(`${P}/steps/${step.id}/complete`, { data: { done_on: step.due_on, batch_number: number, answer: 'move_only' } }))
+    return ok(
+      await (await apiAs('brewer1')).post(`${P}/steps/${step.id}/complete`, {
+        data: { done_on: step.due_on, batch_number: number, answer: 'move_only', no_brew_record: true },
+      }),
+    )
   }
 
   /**
@@ -233,6 +321,19 @@ export async function openGantt(page: Page) {
   await expect(page.getByTestId('gantt-inner')).toBeVisible()
 }
 
+/**
+ * D71 (layout a, steps P41–P44): move the pointer off the chart (to the top bar) and wait
+ * until no tooltip is open. A dialog closing leaves the pointer where its button was, over
+ * the chart; with other workers' batches on it, that can be another batch's bar, whose
+ * tooltip opens there. A bar's tooltip is interactive and shown under the dot row, so the
+ * next click (a dot, then the step dialog's Close: tooltips sit above dialogs) lands on the
+ * tooltip, which stays open while the pointer is on it.
+ */
+export async function clearTooltips(page: Page) {
+  await page.mouse.move(page.viewportSize()!.width / 2, 2)
+  await expect(page.locator('.MuiTooltip-popper')).toHaveCount(0)
+}
+
 /** Toolbar → Add process ▾ → Plan batch… or CIP & Sanitize… (D48 §3.6). */
 export async function addProcess(page: Page, which: 'plan' | 'cip') {
   await page.getByTestId('gantt-add-process').click()
@@ -247,18 +348,42 @@ export async function dayPx(page: Page): Promise<number> {
   return (await page.getByTestId('gantt-dates').boundingBox())!.width / days
 }
 
+/**
+ * The x the Gantt has drawn `el` at during a drag: its lifted style is
+ * `translate(snapped days × px, …)` (GanttGrid `lifted`). 0 when not lifted.
+ */
+export const liftedX = (el: Locator) => el.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform === 'none' ? '' : getComputedStyle(e).transform).m41)
+
 /** Drag `el` by whole days (and `dy` pixels) with the mouse, in small steps. */
 export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?: { x?: number }) {
+  await clearTooltips(page) // D71: another worker's bar tooltip would take the press
   await el.scrollIntoViewIfNeeded()
-  const box = (await el.boundingBox())!
   const px = await dayPx(page)
-  const x = box.x + (at?.x ?? box.width / 2)
-  const y = box.y + box.height / 2
+  // D71 (probe 11, P55–P57): press only where `el` is the topmost element, its box read
+  // again each time: a dialog's backdrop still fading out, or a refetch that re-laid the
+  // rows (the Unassigned lane stacks every worker's batches), would otherwise take the press.
+  let [x, y] = [0, 0]
+  await expect
+    .poll(async () => {
+      const box = (await el.boundingBox())!
+      ;[x, y] = [box.x + (at?.x ?? box.width / 2), box.y + box.height / 2]
+      const under = await el.evaluate((e, [px, py]) => {
+        const top = document.elementFromPoint(px, py)
+        if (top && (top === e || e.contains(top))) return 'el'
+        return top?.closest('[data-testid="gantt-snack"]') ? 'snack' : 'other'
+      }, [x, y])
+      // D66: the snackbar sits over the grid's bottom rows; when the Unassigned lane fills
+      // the grid (kept batches pile up there until a reseed), the last one is under it.
+      if (under === 'snack') await page.keyboard.press('Escape')
+      return under === 'el'
+    })
+    .toBe(true)
   await page.mouse.move(x, y)
   await page.mouse.down()
   await page.mouse.move(x + Math.sign(days || 1) * 6, y + Math.sign(dy) * 6, { steps: 3 })
   await page.mouse.move(x + days * px, y + dy, { steps: 12 })
-  await page.waitForTimeout(100)
+  // D70: let go once the Gantt has drawn the element at the new day (was a 100 ms pause).
+  await expect.poll(async () => Math.round((await liftedX(el)) / px)).toBe(days)
   await page.mouse.up()
 }
 
@@ -271,6 +396,7 @@ export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?:
  * frames only come when the clock moves.
  */
 export async function dragToLane(page: Page, el: Locator, laneId: string, x = 20, tick?: () => Promise<void>) {
+  await clearTooltips(page) // D71: another worker's bar tooltip would take the press
   await el.scrollIntoViewIfNeeded()
   const box = (await el.boundingBox())!
   const [px, py] = [box.x + x, box.y + box.height / 2]
@@ -278,6 +404,22 @@ export async function dragToLane(page: Page, el: Locator, laneId: string, x = 20
   await page.mouse.down()
   await page.mouse.move(px, py + 6, { steps: 3 })
   await followToLane(page, px, laneId, py, tick)
+}
+
+/**
+ * D70: wait for the grid's auto-scroll to move it (a frame of D48's edge
+ * scroll), at most 1 s, instead of a fixed 40 ms step; the caller then looks
+ * at the lane again.
+ */
+async function nextScroll(page: Page) {
+  await gantt(page).evaluate(
+    (e) =>
+      new Promise<void>((done) => {
+        const [top, left, t0] = [e.scrollTop, e.scrollLeft, performance.now()]
+        const look = () => (e.scrollTop !== top || e.scrollLeft !== left || performance.now() - t0 > 1000 ? done() : requestAnimationFrame(look))
+        requestAnimationFrame(look)
+      }),
+  )
 }
 
 /** During a drag: move to the middle of the row `laneId`, waiting in the edge zone while the grid scrolls to it. */
@@ -305,7 +447,7 @@ export async function followToLane(page: Page, px: number, laneId: string, start
     const y = mid >= bottom ? Math.max(grid.y + grid.height - 8, from + 20) : Math.min(grid.y + 47 + 8, from - 20)
     await page.mouse.move(px, y, { steps: 3 })
     if (tick) await tick()
-    else await page.waitForTimeout(40)
+    else await nextScroll(page)
   }
   throw new Error(`${laneId} never scrolled into the grid`)
 }
@@ -316,4 +458,26 @@ export const snack = (page: Page) => page.getByTestId('gantt-snack-text').last()
 export async function undo(page: Page) {
   await page.getByTestId('gantt-undo').click()
   await expect(snack(page)).toHaveText('Undone.')
+}
+
+/**
+ * A brand from the Plan or batch dialog's Brand menu without depending on where
+ * it sits in the list (Stop 4, lead): [TEST-TEMP] brands with recipes can't be
+ * deleted, so the menu grows between reseeds (on DEV too), and a click on an
+ * option that had to be scrolled to could land on nothing (`:163` failed so).
+ * The option is focused and chosen with Enter, the menu must close and the
+ * select must show the brand; else the pick is tried again.
+ */
+export async function pickBrand(page: Page, select: 'plan-brand' | 'batch-brand', brand: { id: number; name: string }) {
+  await expect(async () => {
+    // A menu left open by a try that didn't take (Escape only then: it would close the dialog).
+    if ((await page.getByRole('listbox').count()) > 0) await page.keyboard.press('Escape')
+    await page.getByTestId(select).click()
+    const item = page.getByTestId(`${select}-${brand.id}`)
+    await expect(item).toBeAttached()
+    await item.focus()
+    await item.press('Enter')
+    await expect(page.getByRole('listbox')).toHaveCount(0, { timeout: 2000 })
+    await expect(page.getByTestId(select)).toHaveText(brand.name, { timeout: 2000 })
+  }).toPass({ timeout: 15_000 })
 }

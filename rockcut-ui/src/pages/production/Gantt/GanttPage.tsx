@@ -50,6 +50,7 @@ import { FlowsProvider } from './flows'
 import { useFlows } from './flowsContext'
 import { useTimelineDrag } from './useTimelineDrag'
 import { shiftMessage } from './scheduleText'
+import { FlagFixContext, type FlagFixHost } from './flagFixContext'
 
 type Open =
   | { kind: 'plan'; tankId: number | null; day: string }
@@ -206,7 +207,7 @@ function GanttScreen() {
 
   // ── Dialogs (§3.5–§3.10). The step dialog can sit over the batch dialog. ──
   const [open, setOpen] = useState<Open>(null)
-  const [batchOpen, setBatchOpen] = useState<{ id: number; flags: boolean } | null>(null)
+  const [batchOpen, setBatchOpen] = useState<{ id: number; flags: boolean; focus?: 'recipe' | 'turns' } | null>(null)
   const [stepOpen, setStepOpen] = useState<number | null>(null)
   const [spot, setSpot] = useState<{ tank: Tank | null; day: string; x: number; y: number } | null>(null)
 
@@ -373,8 +374,18 @@ function GanttScreen() {
     else if (mix.size) setExpanded(new Set(mix))
   }
 
+  // D67 Stop 5: a flag's fix buttons open a batch's Recipe picker or Turns (the Flags list closes first).
+  const fixHost: FlagFixHost = {
+    openBatch: (id, focus) => {
+      setOpen(null)
+      setBatchOpen({ id, flags: false, focus })
+    },
+    batches: data?.batches ?? [],
+  }
+
   return (
-    <Box>
+    <FlagFixContext.Provider value={fixHost}>
+      <Box>
       <PageHeader breadcrumbs={[{ label: 'Production' }]} title="Production" />
       {/* D50: the brewhouse device's "Acting as", shared with the Brewery board's. */}
       {isDevice && <ActingBanner />}
@@ -563,6 +574,7 @@ function GanttScreen() {
           parts={data.batches.filter((b) => b.split_parent_id === openBatch.id)}
           batches={data.batches}
           focusFlags={batchOpen.flags}
+          focus={batchOpen.focus}
           onOpenStep={(s) => setStepOpen(s.id)}
           onClose={() => setBatchOpen(null)}
         />
@@ -581,6 +593,7 @@ function GanttScreen() {
         />
       )}
       <BoardViewNotices rangeNotice={null} notSaved={notSaved} onNotSavedClose={() => setNotSaved(false)} />
-    </Box>
+      </Box>
+    </FlagFixContext.Provider>
   )
 }

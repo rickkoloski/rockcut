@@ -91,20 +91,24 @@ defmodule RockcutApiWeb.IngredientsApiTest do
       end
     end
 
-    test "the brewhouse device gets 403 on every D60 route (breweryDevice)", c do
+    # D68 Stop 0b (Matt): the brewhouse device reads every D60 route and
+    # writes none, a staff code or not; it keeps its own packs/total.
+    test "the brewhouse device reads every D60 route and gets 403 on every write (breweryDevice)",
+         c do
       device = RockcutApi.AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
       token = RockcutApi.AccountsFixtures.device_token_fixture(device, "Brewhouse Tab")
 
-      refused =
-        Enum.reject(d60_routes(c), fn {verb, path} ->
-          call_device(token, verb, path, %{staff_code: "1111"}).status == 403
-        end)
+      wrong =
+        for {verb, path} <- d60_routes(c),
+            status = call_device(token, verb, path, %{staff_code: "1111"}).status,
+            if(verb == :get, do: status == 403 or status >= 500, else: status != 403),
+            do: {verb, path, status}
 
-      assert refused == []
+      assert wrong == []
 
       assert call_device(token, :put, "/api/me/board_settings/ingredients", %{
                quantity_display: "lb"
-             }).status == 403
+             }).status == 200
     end
   end
 
@@ -335,8 +339,9 @@ defmodule RockcutApiWeb.IngredientsApiTest do
       assert ids.("?on_hand=true") == [c.product.id]
     end
 
-    # D65: a sixth, the ingredients' ions (`Ions.by_ingredient/1`).
-    test "the list is six queries however many products", c do
+    # D65: a sixth, the ingredients' ions (`Ions.by_ingredient/1`). D67: a
+    # seventh, the locations' names (stock per location shares the stock query).
+    test "the list is seven queries however many products", c do
       count = fn ->
         ref = make_ref()
         parent = self()
@@ -353,7 +358,7 @@ defmodule RockcutApiWeb.IngredientsApiTest do
         count_messages(ref, 0)
       end
 
-      assert count.() == 6
+      assert count.() == 7
 
       for n <- 1..6 do
         grain =
@@ -363,7 +368,7 @@ defmodule RockcutApiWeb.IngredientsApiTest do
         stocked_lot!(product, day(-n), "55")
       end
 
-      assert count.() == 6
+      assert count.() == 7
     end
 
     test "a product with offers or lots can't be deleted; one without can", c do
@@ -584,7 +589,7 @@ defmodule RockcutApiWeb.IngredientsApiTest do
       assert lot["status"] == "available"
     end
 
-    test "delete: only with just its first movement and no recipe", c do
+    test "delete: only with just its first movement and no recipe line preferring it", c do
       {201, %{"data" => %{"id" => id, "delete_blocked" => nil}}} =
         req(c.brewer, :post, "/api/ingredient_lots", lot_body(c, %{}))
 
@@ -606,18 +611,19 @@ defmodule RockcutApiWeb.IngredientsApiTest do
       assert {200, %{"data" => %{"delete_blocked" => ^later}}} =
                req(c.brewer, :get, "/api/ingredient_lots/#{id}")
 
-      {:ok, brand} = RockcutApi.Brewing.create_brand(%{name: "Lot user"})
-      {:ok, recipe} = RockcutApi.Brewing.create_recipe(%{brand_id: brand.id, batch_size: "15"})
+      # D68 §14 A6: a recipe line's lot preference (any version, a draft too).
+      version = RockcutApi.RecipeFixtures.version!()
 
-      {:ok, ri} =
-        RockcutApi.Brewing.create_recipe_ingredient(%{
-          recipe_id: recipe.id,
-          lot_id: id2,
+      ri =
+        RockcutApi.RecipeFixtures.line!(version, %{
+          section: "grist",
+          product_id: c.product.id,
           amount: 1,
-          unit: "lb"
+          unit: "lb",
+          preferred_lot_id: id2
         })
 
-      assert %{"base" => ["A recipe uses this lot, so it can't be deleted"]} =
+      assert %{"base" => ["A recipe prefers this lot, so it can't be deleted"]} =
                errors(req(c.brewer, :delete, "/api/ingredient_lots/#{id2}"))
 
       blocked =
@@ -629,7 +635,7 @@ defmodule RockcutApiWeb.IngredientsApiTest do
             do: {l["id"], l["delete_blocked"]}
 
       assert blocked[id] == later
-      assert blocked[id2] == "A recipe uses this lot, so it can't be deleted"
+      assert blocked[id2] == "A recipe prefers this lot, so it can't be deleted"
 
       Repo.delete!(ri)
       assert {204, _} = req(c.brewer, :delete, "/api/ingredient_lots/#{id2}")

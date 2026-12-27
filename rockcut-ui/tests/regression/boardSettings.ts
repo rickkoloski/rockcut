@@ -1,7 +1,9 @@
 import { test, expect, request, type APIRequestContext } from '@playwright/test'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { authFile, type PersonaKey } from '../config/test-env'
 import { activeProfile } from '../config/targets'
+import { acquireWorkerLock, releaseWorkerLock } from './workerLock'
 
 /**
  * D58: task board settings live on the server, per account (`/api/me`'s
@@ -95,13 +97,34 @@ export async function resetBoardSettings(...keys: PersonaKey[]) {
  * Reset the board settings of the persona the test signs in as (its
  * `storageState`), and of `others` the test also opens, before and after each
  * test in the file (or describe) that calls it.
+ *
+ * D71 (probe 6): each of those accounts' settings is held under a cross-worker
+ * lock from the first reset to the last. A persona that isn't copied per worker
+ * (`owner`, `floater`, `bartender1`, …) is the same account in every worker, so
+ * another worker's reset (or setting) landed mid-test: S119 at phone width put
+ * the owner's All departments board on One day, and a concurrent S118's reset put
+ * it back before the page loaded. The lock is keyed by the token, so a worker's
+ * own copies never wait on anyone.
  */
 export function resetBoardSettingsAroundEach(others: PersonaKey[] = []) {
-  const reset = async (state: State) => {
-    const token = tokenIn(state)
-    if (token) await resetToken(token)
-    await resetBoardSettings(...others)
+  const tokens = (state: State) => {
+    const own = tokenIn(state)
+    return [...new Set([...(own ? [own] : []), ...others.map(tokenOf)])]
   }
-  test.beforeEach(async ({ storageState }) => reset(storageState as State))
-  test.afterEach(async ({ storageState }) => reset(storageState as State))
+  // Sorted, so two tests holding several of them always take them in the same order.
+  const locks = (state: State) =>
+    tokens(state)
+      .map((t) => `board-settings-${createHash('sha256').update(t).digest('hex').slice(0, 16)}`)
+      .sort()
+  test.beforeEach(async ({ storageState }) => {
+    for (const name of locks(storageState as State)) await acquireWorkerLock(name)
+    for (const token of tokens(storageState as State)) await resetToken(token)
+  })
+  test.afterEach(async ({ storageState }) => {
+    try {
+      for (const token of tokens(storageState as State)) await resetToken(token)
+    } finally {
+      for (const name of locks(storageState as State)) releaseWorkerLock(name)
+    }
+  })
 }

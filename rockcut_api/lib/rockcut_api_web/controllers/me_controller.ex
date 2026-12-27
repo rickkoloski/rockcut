@@ -20,6 +20,8 @@ defmodule RockcutApiWeb.MeController do
         # D37: the board's History tab, import and export.
         beer_board_manage: Authz.can?(user, :history, :beer_board),
         color_mode: user.color_mode,
+        # D72 §6.4: the turn screen's bell (the signed-in account's; a device's own).
+        turn_alarm: user.turn_alarm,
         # D49: the Brewery board's "Show planned batches".
         show_planned_batches: user.show_planned_batches,
         # D58 §3.1: the stored board settings; the UI fills in the defaults.
@@ -38,6 +40,32 @@ defmodule RockcutApiWeb.MeController do
       })
       |> for_viewer(user)
     )
+  end
+
+  @doc """
+  D72 §6.4 (decision 21, L8): `PATCH /api/me` `{turn_alarm}`: the account's
+  own turn alarm. People always; a device its own, with no staff code and
+  not logged, when `Authz` allows `:set_turn_alarm` (the brewhouse device).
+  Only `turn_alarm` is accepted; anything else is 422.
+  """
+  def update(conn, params) do
+    user = conn.assigns.current_user
+    fields = Map.drop(conn.body_params, ["staff_code", "aim"])
+
+    cond do
+      not Authz.can?(user, :set_turn_alarm, user) ->
+        conn |> put_status(:forbidden) |> json(%{error: "Forbidden"})
+
+      Map.keys(fields) != ["turn_alarm"] ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{errors: %{base: ["Only the alarm setting can be changed here."]}})
+
+      true ->
+        with {:ok, user} <- Accounts.set_turn_alarm(user, params["turn_alarm"]) do
+          json(conn, %{turn_alarm: user.turn_alarm})
+        end
+    end
   end
 
   @doc "D43: `PUT /api/me/color_mode` — the person's own theme (people only)."

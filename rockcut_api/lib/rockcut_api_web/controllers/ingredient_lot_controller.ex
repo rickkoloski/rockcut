@@ -7,7 +7,7 @@ defmodule RockcutApiWeb.IngredientLotController do
   use RockcutApiWeb, :controller
 
   alias RockcutApi.Ingredients.Inventory
-  import RockcutApiWeb.JSONHelpers, only: [ingredient_lot: 1]
+  import RockcutApiWeb.JSONHelpers, only: [ingredient_lot: 1, inventory_movement: 1]
 
   action_fallback RockcutApiWeb.FallbackController
 
@@ -30,6 +30,20 @@ defmodule RockcutApiWeb.IngredientLotController do
   def update(conn, %{"id" => id} = params) do
     with {:ok, lot} <- Inventory.update_lot(Inventory.get_lot!(id), Map.delete(params, "id")) do
       json(conn, %{data: ingredient_lot(lot)})
+    end
+  end
+
+  @doc "D67 §8.2: Move stock between locations; answers the `moved` pair and the lot."
+  def move(conn, %{"id" => id} = params) do
+    lot = Inventory.get_lot!(id)
+
+    with {:ok, movements} <- Inventory.move(lot, params, conn.assigns.current_user) do
+      conn
+      |> put_status(:created)
+      |> json(%{
+        data: Enum.map(movements, &inventory_movement/1),
+        lot: ingredient_lot(Inventory.get_lot!(lot.id))
+      })
     end
   end
 

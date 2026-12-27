@@ -1,5 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type ChangeEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { alpha, Box, IconButton, Tooltip, Typography, useTheme } from '@mui/material'
+import { NO_RECIPE } from '../../../lib/batchRecipe'
+import { needTooltip } from '../../../lib/plannedNeed'
 import { ChevronRight, CleaningServices, KeyboardDoubleArrowLeft, KeyboardDoubleArrowRight, MoreHoriz, WarningAmber } from '@mui/icons-material'
 import { addDaysKey } from '../../../lib/datetime'
 import { initials } from '../../../lib/tasks'
@@ -53,6 +55,9 @@ import {
   type TankStatusLine,
 } from '../../../lib/production'
 import type { DropInfo, DragState } from './useTimelineDrag'
+
+/** D66 Stop 4: a pitch with no matching record (the batch page lists it by turn). */
+const YEAST_SOURCE_NEEDED = 'Yeast source needed: a pitch has no record. Link a source on the turn.'
 
 export const LEFT_W = 240
 // D52: 40% narrower than before (124); tanks show their abbreviation here.
@@ -625,14 +630,24 @@ export default function GanttGrid(props: Props) {
     const cut = part.start < from
     // D49 §3.12b: a pencilled batch is drawn fainter and hatched, labeled Pencilled.
     const pencilled = part.planned && part.batch.pencilled
-    const label = `${cut ? '‹ ' : ''}${partLabel(part)}${pencilled ? ' · Pencilled' : ''}`
+    // D66 Stop 4 (decision 23, L3): the flag on the bar; no notification.
+    const yeastNeeded = !!part.batch.yeast_source_needed
+    const label = `${cut ? '‹ ' : ''}${partLabel(part)}${pencilled ? ' · Pencilled' : ''}${yeastNeeded ? ' · Yeast source needed' : ''}`
     const textColor = mode === 'dark' ? '#F1F4EE' : '#172014'
     const showI = showInitials(dayPx)
     return (
       <Box key={part.key} sx={{ position: 'absolute', left: 0, top, width: '100%', height: TRACK_H, pointerEvents: 'none' }}>
         {segs.length > 0 && (
           <Tooltip
-            title={hover(`${part.batch.label}${pencilled ? ' · pencilled in' : part.planned ? ' · planned' : ''} · ${dayLabel(part.start)} – ${dayLabel(part.end)}`)}
+            title={hover(
+              `${part.batch.label}${pencilled ? ' · pencilled in' : part.planned ? ' · planned' : ''} · ${dayLabel(part.start)} – ${dayLabel(part.end)}${
+                // D67 §4.2: a planned batch with no recipe (a part reads its parent's).
+                part.batch.status === 'planned' && part.batch.recipe_version_id == null ? `\n${NO_RECIPE}` : ''
+              }${
+                // D67 §5.3: lines short (the flag itself is Stop 5).
+                needTooltip(part.batch.need) ? `\n${needTooltip(part.batch.need)}` : ''
+              }${yeastNeeded ? `\n${YEAST_SOURCE_NEEDED}` : ''}`,
+            )}
             // D52: shown as low as a step's, under the dot row, so it doesn't cover the steps.
             slotProps={{ popper: { modifiers: [{ name: 'offset', options: { offset: [0, DOT_TOP + DOT - (BAR_TOP + BAR_H)] } }] } }}
           >
@@ -644,10 +659,11 @@ export default function GanttGrid(props: Props) {
                 if (target && rowKey(target.tank) !== rowKey(row.tank)) props.onMoveBar?.(part, target.tank?.id ?? null)
                 else if (snap(d.dx)) props.onShiftBar?.(part, snap(d.dx))
               })}
-              aria-label={`${partLabel(part)}${pencilled ? ', pencilled in' : part.planned ? ', planned' : ''}`}
+              aria-label={`${partLabel(part)}${pencilled ? ', pencilled in' : part.planned ? ', planned' : ''}${yeastNeeded ? ', Yeast source needed' : ''}`}
               data-testid={`gantt-bar-${part.batch.id}-${part.vessel}`}
               data-planned={part.planned || undefined}
               data-pencilled={pencilled || undefined}
+              data-yeast-source-needed={yeastNeeded || undefined}
               sx={{
                 position: 'absolute',
                 top: BAR_TOP,

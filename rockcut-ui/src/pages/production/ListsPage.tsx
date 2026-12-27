@@ -6,6 +6,7 @@ import {
   Chip,
   Collapse,
   FormControlLabel,
+  FormHelperText,
   IconButton,
   MenuItem,
   Paper,
@@ -37,6 +38,7 @@ import {
   type Mode,
   type Phase,
   type StepType,
+  lockedResult,
 } from '../../lib/production'
 import OrderedList from './OrderedList'
 import SetupReadOnlyNote from './SetupReadOnlyNote'
@@ -154,7 +156,9 @@ function StepTypeDialog({
   const [fullName, setFullName] = useState(type?.full_name ?? '')
   const [startsPhase, setStartsPhase] = useState<number | ''>(type?.starts_phase_id ?? '')
   const [onTaskList, setOnTaskList] = useState(type?.on_task_list ?? true)
-  const [hasResult, setHasResult] = useState(type?.has_result ?? false)
+  // D69 L14: Gravity check's and FG check's are fixed by their behavior.
+  const locked = lockedResult(type?.behavior)
+  const [hasResult, setHasResult] = useState(locked?.value ?? type?.has_result ?? false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -165,7 +169,7 @@ function StepTypeDialog({
   const save = async () => {
     if (!name.trim()) return setErrors({ name: 'Give the step type a name.' })
     setBusy(true)
-    const body = { name, full_name: fullName, starts_phase_id: startsPhase === '' ? null : startsPhase, on_task_list: onTaskList, has_result: hasResult }
+    const body = { name, full_name: fullName, starts_phase_id: startsPhase === '' ? null : startsPhase, on_task_list: onTaskList, ...(locked ? {} : { has_result: hasResult }) }
     try {
       if (type) await api.patch(prodPath('step_types', type.id), body)
       else await api.post(prodPath('step_types'), body)
@@ -223,10 +227,18 @@ function StepTypeDialog({
         label="On the Brewery task list by default"
       />
       {/* D56 §3.2: built-in types too. */}
-      <FormControlLabel
-        control={<Switch checked={hasResult} onChange={(e) => setHasResult(e.target.checked)} slotProps={{ input: { 'data-testid': 'step-type-has-result' } as object }} />}
-        label="Has a result (Pass / Fail at check-off)"
-      />
+      <Box>
+        <FormControlLabel
+          disabled={!!locked}
+          control={<Switch checked={hasResult} onChange={(e) => setHasResult(e.target.checked)} slotProps={{ input: { 'data-testid': 'step-type-has-result' } as object }} />}
+          label="Has a result (Pass / Fail at check-off)"
+        />
+        {locked && (
+          <FormHelperText sx={{ mt: -0.5, ml: 6 }} data-testid="step-type-has-result-locked">
+            {locked.text}
+          </FormHelperText>
+        )}
+      </Box>
     </FormDialog>
   )
 }

@@ -749,6 +749,7 @@ defmodule RockcutApiWeb.D63UseOrderTest do
 
           Repo.insert!(%Movement{
             lot_id: lot.id,
+            location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
             kind: "opening",
             quantity: Decimal.new(2),
             occurred_on: day(received)
@@ -766,7 +767,8 @@ defmodule RockcutApiWeb.D63UseOrderTest do
   ## §7
 
   describe "who (§7, D31)" do
-    test "office1, the Taproom and the brewhouse device: 403 on both, before anything is read",
+    # D68 Stop 0b (Matt): the brewhouse device reads the use order; no device reorders.
+    test "office1 and the Taproom device: 403 on both; the brewhouse device reads, 403 reordering",
          c do
       a = lot!(c, "A")
 
@@ -790,7 +792,7 @@ defmodule RockcutApiWeb.D63UseOrderTest do
         token = RockcutApi.AccountsFixtures.device_token_fixture(device, "D63 #{home}")
 
         assert call_device(token, :get, "/api/hop_use_lists", %{"ingredient_id" => c.citra.id}).status ==
-                 403
+                 if(home == "brewery", do: 200, else: 403)
 
         assert call_device(token, :put, "/api/hop_use_lists/order", body).status == 403
 

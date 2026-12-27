@@ -12,7 +12,10 @@ defmodule RockcutApi.BrewerySettings do
 
   @doc "The settings with who last changed them; a missing row is made with the starting values."
   def get do
-    (Repo.get(Settings, 1) || create()) |> Repo.preload(:updated_by)
+    # D66 Stop 5: read once per batch page (`ReadMemo`; no-op elsewhere).
+    RockcutApi.ReadMemo.fetch(:brewery_settings, fn ->
+      (Repo.get(Settings, 1) || create()) |> Repo.preload(:updated_by)
+    end)
   end
 
   # Two first reads at once: the second insert does nothing, and both read the one row.

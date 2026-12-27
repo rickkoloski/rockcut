@@ -50,7 +50,13 @@ defmodule RockcutApi.Production.UndoCipsTest do
   end
 
   defp plan!(template, brew_on, tank_ids, brand \\ "Galactic") do
-    brand = Repo.get_by(Brand, name: brand) || Repo.insert!(%Brand{name: brand, status: "active"})
+    brand =
+      Repo.get_by(Brand, name: brand) ||
+        Repo.insert!(%Brand{
+          category_id: RockcutApi.Brewing.ale_id(),
+          name: brand,
+          status: "active"
+        })
 
     {:ok, {batch, _}} =
       Batches.plan(%{
@@ -173,7 +179,11 @@ defmodule RockcutApi.Production.UndoCipsTest do
       {:ok, _} =
         Steps.complete(
           brew.id,
-          %{"batch_number" => "43", "done_on" => Date.to_iso8601(brew.due_on)},
+          %{
+            "no_brew_record" => true,
+            "batch_number" => "43",
+            "done_on" => Date.to_iso8601(brew.due_on)
+          },
           b,
           today: today
         )
@@ -182,7 +192,12 @@ defmodule RockcutApi.Production.UndoCipsTest do
         s = step_of(batch, name)
 
         {:ok, _} =
-          Steps.complete(s.id, %{"done_on" => Date.to_iso8601(s.due_on)}, b, today: today)
+          Steps.complete(
+            s.id,
+            %{"no_brew_record" => true, "done_on" => Date.to_iso8601(s.due_on)},
+            b,
+            today: today
+          )
       end
 
       # The CIP planned after the Package is removed: nothing cleans the tank.
@@ -220,7 +235,11 @@ defmodule RockcutApi.Production.UndoCipsTest do
       {:ok, _} =
         Steps.complete(
           brew.id,
-          %{"batch_number" => "42", "done_on" => Date.to_iso8601(brew.due_on)},
+          %{
+            "no_brew_record" => true,
+            "batch_number" => "42",
+            "done_on" => Date.to_iso8601(brew.due_on)
+          },
           b,
           today: today
         )
@@ -299,12 +318,13 @@ defmodule RockcutApi.Production.UndoCipsTest do
     assert {:ok, _} = Production.retire_tank(Production.get_tank(fv7.id))
   end
 
-  test "the old Batches page and the Brewery Dashboard don't list schedule batches (lead decisions 2)" do
+  test "the old Batches page and the Brewery Dashboard list schedule batches too (D67 QA gap 2)" do
     scheduled = plan!(template!(), ~D[2026-11-02], [nil])
     brand = Repo.get_by!(Brand, name: "Galactic")
     old = Repo.insert!(%Batch{brand_id: brand.id, batch_number: "7", status: "fermenting"})
-    assert Enum.map(RockcutApi.Brewing.list_batches(), & &1.id) == [old.id]
-    refute scheduled.id == old.id
+
+    assert Enum.sort(Enum.map(RockcutApi.Brewing.list_batches(), & &1.id)) ==
+             Enum.sort([scheduled.id, old.id])
   end
 
   @tag timeout: 120_000

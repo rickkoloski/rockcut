@@ -33,7 +33,9 @@ test.describe('bartender1 (Taproom employee)', () => {
   })
 })
 
-test('R2: breweryDevice gets 403 on every D60 and D61 route', async () => {
+// D68 Stop 0b (Matt): the brewhouse device reads them (a made-up id is 404);
+// every write is still 403. The Taproom device gets 403 on all of it.
+test('R2: breweryDevice reads every D60 and D61 route and writes none; taproomDevice gets 403 on all', async () => {
   const brewer = await apiAs('brewer1')
   const products = (await (await brewer.get('/api/ingredient_products')).json()).data as { id: number; display_name: string; offers: { id: number }[] }[]
   const rahr = products.find((p) => p.display_name === 'Rahr 2-Row')!
@@ -43,6 +45,7 @@ test('R2: breweryDevice gets 403 on every D60 and D61 route', async () => {
 
   const NONE = 987654
   const device = await apiAs('breweryDevice')
+  const taproom = await apiAs('taproomDevice')
   const calls: [string, string][] = [
     ['GET', '/api/ingredient_products'],
     ['GET', `/api/ingredient_products/${rahr.id}`],
@@ -85,7 +88,12 @@ test('R2: breweryDevice gets 403 on every D60 and D61 route', async () => {
     ['GET', '/api/ingredient_reorder'],
   ]
   for (const [method, path] of calls) {
-    const res = await device.fetch(path, { method, data: method === 'GET' || method === 'DELETE' ? undefined : {} })
-    expect(res.status(), `${method} ${path}`).toBe(403)
+    const data = method === 'GET' || method === 'DELETE' ? undefined : {}
+    const read = method === 'GET'
+    const res = await device.fetch(path, { method, data })
+    // A read answers the device as it answers brewer1 (200, a made-up id's 404, a missing filter's 422).
+    expect(res.status(), `breweryDevice ${method} ${path}`).toBe(read ? (await brewer.fetch(path)).status() : 403)
+    if (read) expect(res.status(), `breweryDevice ${method} ${path}`).not.toBe(403)
+    expect((await taproom.fetch(path, { method, data })).status(), `taproomDevice ${method} ${path}`).toBe(403)
   }
 })

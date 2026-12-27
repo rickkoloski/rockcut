@@ -117,6 +117,50 @@ defmodule RockcutApi.Ingredients.Catalog do
     |> ingredient_key()
   end
 
+  @doc """
+  D67 §8.3 (QA fix 1, GAP 8): the Ready to use type key of a category, the
+  one rule every reader uses: its category key, except Other Consumables'
+  children by name (`water_salts`, `process_aids`; the old name Finings
+  too). A category struct or its `{key, name}`.
+  """
+  def type_key(%IngredientCategory{} = c), do: type_key({key(c), c.name})
+
+  def type_key({"consumables", name}) when is_binary(name) do
+    case name |> String.trim() |> String.downcase() do
+      "water salts" -> "water_salts"
+      name when name in ["process aids", "finings"] -> "process_aids"
+      _ -> "consumables"
+    end
+  end
+
+  def type_key({key, _name}), do: key
+  def type_key(_), do: nil
+
+  @doc "`type_key/1` of an ingredient's category (an ingredient id); nil when unknown."
+  def ingredient_type_key(nil), do: nil
+
+  def ingredient_type_key(ingredient_id) do
+    from(i in Ingredient,
+      join: c in IngredientCategory,
+      on: c.id == i.category_id,
+      left_join: p in IngredientCategory,
+      on: p.id == c.parent_id,
+      where: i.id == ^ingredient_id,
+      select: {coalesce(c.key, p.key), c.name}
+    )
+    |> Repo.one()
+    |> type_key()
+  end
+
+  @doc "`type_key/1` of a product's category (a product id); nil when unknown."
+  def product_type_key(nil), do: nil
+
+  def product_type_key(product_id) do
+    from(p in RockcutApi.Ingredients.Product, where: p.id == ^product_id, select: p.ingredient_id)
+    |> Repo.one()
+    |> ingredient_type_key()
+  end
+
   @doc "The ids of the categories with these keys and their children."
   def category_ids(keys) when is_list(keys) do
     from(c in IngredientCategory,
@@ -281,6 +325,23 @@ defmodule RockcutApi.Ingredients.Catalog do
 
   @doc "D64: the count words a refusal or label may use, plural → singular."
   def count_words, do: %{"tablets" => "tablet", "bricks" => "brick", "pitchables" => "pitchable"}
+
+  @doc """
+  D72 Stop 7b gap 9: a count word after its number, singular for exactly 1
+  ("1 pitchable", "2 pitchables", "1 brick"); any other unit as it is.
+  `qty` is the number as it prints.
+  """
+  def count_unit(qty, unit) do
+    one? =
+      case qty do
+        %Decimal{} = d -> Decimal.eq?(d, 1)
+        n when is_number(n) -> n == 1
+        s when is_binary(s) -> String.trim(String.replace(s, ",", "")) in ["1", "1.0", "1.00"]
+        _ -> false
+      end
+
+    if one?, do: Map.get(count_words(), unit, unit), else: unit
+  end
 
   @doc """
   Everything the screens need about a category (with its parent loaded):

@@ -108,6 +108,19 @@ const batch = (b: Partial<SchedBatch>): SchedBatch => ({
   vessels: [{ vessel_index: 0, tank_id: 7 }],
   steps: [],
   links: [],
+  // D67 Stop 2: a batch carries its recipe (none here).
+  recipe_version_id: null,
+  recipe_id: null,
+  recipe_name: null,
+  recipe_version_label: null,
+  recipe_label: null,
+  target_yield_bbl: null,
+  turns: null,
+  day_one_turns: null,
+  turns_by_day: null,
+  recipe_from_parent: false,
+  share: null,
+  recipe_editable: false,
   ...b,
 })
 
@@ -852,6 +865,10 @@ describe('D56 pre-brew steps', () => {
     expect(shiftRefusal([brewed], brewed, -10)).toBeNull()
     expect(shiftRefusal([brewed], brewed, -11)).toBe("A Set temp can't be before brew day.")
     expect(shiftRefusal([galactic], galactic, -11)).toBeNull()
+    // D66 Stop 0 (5910): a finished Set temp's planned day doesn't refuse it; an unfinished Package still does.
+    const setTempDone = { ...brewed, steps: brewed.steps.map((x) => (x.id === 53 ? { ...x, done_on: '2026-12-12' } : x)) } as SchedBatch
+    expect(shiftRefusal([setTempDone], setTempDone, -11)).toBeNull()
+    expect(shiftRefusal([setTempDone], setTempDone, -21)).toBe("A Package can't be before brew day.")
     const [bpart] = buildParts(brewed)
     const hint = { over: true, tanks: [fv7], parts: [...buildParts(altruism), bpart] }
     expect(dragHint({ ...hint, kind: 'bar', days: -11, part: bpart })).toMatchObject({ warn: true, text: expect.stringContaining("A Set temp can't be before brew day") })

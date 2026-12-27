@@ -21,14 +21,26 @@ import {
 } from '../../../lib/production'
 import type { Brand } from '../../../lib/types'
 import { AddRampDialog, AddStepDialog, AddTransferDialog, SplitDialog } from './BatchChangeDialogs'
-import { removeMessage, removeQuestion, removable } from './scheduleText'
+import { removeMessage, removeQuestion, removable, brandChangedText } from './scheduleText'
 import ErrorAlert from '../ErrorAlert'
 import { FlagRow } from './FlagsDialog'
+import { FlagErrorContext } from './flagFixContext'
 import TankSelect from './TankSelect'
 import { dayN } from './scheduleText'
 import { stepResultText } from '../../../lib/testResults'
 import { useFlows } from './flowsContext'
 import DateField from '../DateField'
+import { BatchHistory, BatchRecipeSection } from './BatchRecipeSection'
+import { useBatchSave, type BatchSave } from './batchSave'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import useIsDevice from '../../../hooks/useIsDevice'
+import PlannedSourcePicker, { PlannedSourceLine } from '../../../components/PlannedSourcePicker'
+import { markDeleted } from '../../../lib/deletedRows'
+import { dropWhenLeft } from '../../../lib/dropWhenLeft'
+import { BatchNeedSection } from './BatchNeedSection'
+import { Link as RouterLink } from 'react-router-dom'
+import { brewOffered, getPitchSources, pitchSourcesKey } from '../../../lib/brewDay'
+import useOpenBrew from '../../../hooks/useOpenBrew'
 
 interface Props {
   batch: SchedBatch
@@ -45,6 +57,8 @@ interface Props {
   batches?: SchedBatch[]
   /** Scroll to the flags (opened from a bar's badge). */
   focusFlags?: boolean
+  /** D67 Stop 5: opened from a flag's fix button: the Recipe picker or Turns, scrolled to and focused. */
+  focus?: 'recipe' | 'turns'
   onOpenStep: (step: SchedStep) => void
   onClose: () => void
 }
@@ -194,12 +208,11 @@ function StepLine({
  * D48: a planned batch's brand and template (a new template rebuilds the steps; added ones are kept).
  * Read-only on a split parent and its parts, like the tanks and volume (DEV QA Y3).
  */
-function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: boolean; run: (call: () => Promise<{ ok: boolean; error?: string }>) => Promise<boolean> }) {
-  const flows = useFlows()
+function BrandTemplate({ batch, locked, run, save }: { batch: SchedBatch; locked: boolean; run: (call: () => Promise<{ ok: boolean; error?: string }>) => Promise<boolean>; save: BatchSave }) {
   const brands = (useApiQuery<Brand[]>(['brands'], '/api/brands').data ?? []).filter((b) => b.status !== 'retired' || b.id === batch.brand_id).sort((a, b) => a.name.localeCompare(b.name))
   const templates = (useApiQuery<TemplateSummary[]>(TEMPLATES_KEY, prodPath('templates')).data ?? []).filter((t) => !t.retired_at || t.id === batch.template_id)
   const [template, setTemplate] = useState<TemplateSummary | null>(null)
-  type Changed = { batches?: SchedBatch[]; message?: string }
+  type Changed = { message?: string }
 
   return (
     <>
@@ -210,7 +223,7 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
         value={brands.some((b) => b.id === batch.brand_id) ? batch.brand_id : ''}
         onChange={(e) =>
           run(() =>
-            flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { brand_id: Number(e.target.value) }), (d) => `${batch.label} is now ${d.batches?.[0]?.label ?? 'changed'}.`),
+            save<Changed>({ brand_id: Number(e.target.value) }, (d) => brandChangedText(batch, d.batches?.[0])),
           )
         }
         disabled={locked}
@@ -246,7 +259,7 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
         onConfirm={async () => {
           const t = template!
           setTemplate(null)
-          await run(() => flows.write<Changed>((a) => a.patch(prodPath('batches', batch.id), { template_id: t.id }), (d) => d.message ?? `Now ${t.name}.`))
+          await run(() => save<Changed>({ template_id: t.id }, (d) => d.message ?? `Now ${t.name}.`))
         }}
         title="Change template"
         message={`Rebuild ${batch.label}’s steps from ${template?.name ?? ''}, from the same brew day? Steps you added are kept; added transfers are dropped.`}
@@ -266,12 +279,73 @@ function BrandTemplate({ batch, locked, run }: { batch: SchedBatch; locked: bool
  * pencilled one; Pencil in on a scheduled planned one while nothing in its
  * split is done.
  */
-export default function BatchDialog({ batch, tanks, flags, today, types, phases, brewers, parts: splitParts = [], batches = [], focusFlags, onOpenStep, onClose }: Props) {
+/**
+ * D72 Stop 4 (§7.1, §11): "Planned pitch source" in the batch dialog, through
+ * the one picker; saved with the batch dialog's write (its `lock_version`).
+ * The brewhouse device sees it and changes it on the turn screen only.
+ */
+function PlannedSourceField({ batch, run, save }: { batch: SchedBatch; run: (call: () => Promise<{ ok: boolean; error?: string }>) => Promise<boolean>; save: BatchSave }) {
+  const isDevice = useIsDevice()
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: pitchSourcesKey(batch.id), queryFn: () => getPitchSources(batch.id) })
+  const [picking, setPicking] = useState(false)
+  return (
+    <Box sx={{ gridColumn: '1 / -1', minWidth: 0 }} data-testid="batch-planned-source">
+      <Typography variant="caption" color="text.secondary" component="div">
+        Planned pitch source
+      </Typography>
+      {/* Stop 5 (lead decision 4): the field is two lines tall while loading and once loaded (the
+          detail stays on one line, the whole of it in a tooltip), so nothing under it moves. */}
+      {q.data ? (
+        <>
+          <PlannedSourceLine planned={q.data.planned} onChange={isDevice ? null : () => setPicking(true)} testId="batch-dialog-planned-source" />
+          <Tooltip title={q.data.planned.detail || ''} enterTouchDelay={0} placement="bottom-start">
+            <Typography variant="caption" color="text.secondary" component="div" noWrap data-testid="batch-dialog-planned-detail">
+              {q.data.planned.detail || '\u00a0'}
+            </Typography>
+          </Tooltip>
+        </>
+      ) : (
+        <Box data-testid="batch-dialog-planned-loading" aria-busy="true">
+          <Typography variant="body2" color="text.secondary">
+            …
+          </Typography>
+          <Typography variant="caption" component="div">
+            {'\u00a0'}
+          </Typography>
+        </Box>
+      )}
+      {picking && (
+        <PlannedSourcePicker
+          batchId={batch.id}
+          current={q.data?.planned.key ?? null}
+          onClose={() => setPicking(false)}
+          onPick={async (key) => {
+            let refusal: string | null = null
+            await run(async () => {
+              const r = await save({ planned_pitch_source: key }, 'Planned pitch source saved.')
+              if (!r.ok) refusal = r.error || 'Not saved.'
+              return r
+            })
+            await qc.invalidateQueries({ queryKey: pitchSourcesKey(batch.id) })
+            return refusal
+          }}
+        />
+      )}
+    </Box>
+  )
+}
+
+export default function BatchDialog({ batch, tanks, flags, today, types, phases, brewers, parts: splitParts = [], batches = [], focusFlags, focus, onOpenStep, onClose }: Props) {
   const flows = useFlows()
+  const save = useBatchSave(batch)
+  const qc = useQueryClient()
   usePhoneBackCloses(true, onClose)
   const planned = batch.status === 'planned'
   const [number, setNumber] = useState(batch.batch_number ?? '')
-  const [volume, setVolume] = useState(batch.volume_bbl != null ? String(batch.volume_bbl) : '')
+  // D66 Stop 0 (6896): the typed volume, else the stored one (a refresh after another person's save shows theirs).
+  const [volumeEdit, setVolume] = useState<string | undefined>(undefined)
+  const volume = volumeEdit ?? (batch.volume_bbl != null ? String(batch.volume_bbl) : '')
   const [error, setError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [adding, setAdding] = useState<'step' | 'ramp' | 'transfer' | 'split' | null>(null)
@@ -282,6 +356,11 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
   const flagsRef = useRef<HTMLDivElement>(null)
   const parts = buildParts(batch)
   const brew = firstBrew(batch.steps)
+  // D66 §5.1 (at the gate): Brew on the brew day, and the day before or after.
+  const brewing = useOpenBrew()
+  const brewNow = batch.steps
+    .filter((s) => s.behavior === 'brew')
+    .some((s) => brewOffered({ done: s.done_on != null, day: s.due_on }, batch.status, today, { pencilled: batch.pencilled, part }))
   const myFlags = flags.filter((f) => f.batch_ids.includes(batch.id))
   const steps = [...batch.steps].sort((a, b) => a.due_on.localeCompare(b.due_on) || a.position - b.position || a.id - b.id)
   // Undo split merges back the part that stays, else part 1 (DEV QA X3).
@@ -306,6 +385,17 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
     if (focusFlags) flagsRef.current?.scrollIntoView({ block: 'start' })
   }, [focusFlags])
 
+  // D67 Stop 5: a fix button's Recipe picker or Turns, once the dialog is in.
+  useEffect(() => {
+    if (!focus) return
+    const t = setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="batch-${focus === 'turns' ? 'turns' : 'recipe'}"]`)
+      el?.scrollIntoView({ block: 'center' })
+      el?.focus()
+    }, 50)
+    return () => clearTimeout(t)
+  }, [focus])
+
   // The banner is about the last change: a new one, or another dialog opened from here, clears it (DEV QA R2).
   const run = async (call: () => Promise<{ ok: boolean; error?: string }>) => {
     setError(null)
@@ -325,10 +415,10 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
         </Typography>
       </DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <ErrorAlert error={error} onClose={() => setError(null)} testId="batch-dialog-error" />
+        <ErrorAlert error={error ?? brewing.error} onClose={() => setError(null)} testId="batch-dialog-error" />
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
           {planned ? (
-            <BrandTemplate batch={batch} locked={split} run={run} />
+            <BrandTemplate batch={batch} locked={split} run={run} save={save} />
           ) : (
             <Typography variant="body2" sx={{ gridColumn: '1 / -1' }}>
               Template: {batch.template_name ?? '—'} · Brand: {batch.brand_name ?? '—'}
@@ -338,13 +428,14 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             // A part's number is its parent's plus ".2" (QA minor 8).
             <Typography variant="body2" data-testid="batch-dialog-pnumber">
               {/* A part stays planned until its Split is done; its label has the parent's number once that's brewed (DEV QA N2). */}
-              {partNumber} · {partNumber?.startsWith('#') ? 'the parent’s number' : 'the real number is set when the parent’s brew day is checked off'}
+              {/* D72: D66 numbers a batch when its turn 1 starts, not at check-off. */}
+              {partNumber} · {partNumber?.startsWith('#') ? 'the parent’s number' : 'it gets the parent’s number when the parent’s turn 1 starts'}
             </Typography>
           ) : planned ? (
             <Typography variant="body2" data-testid="batch-dialog-pnumber">
               {batch.pencilled
                 ? `${batch.p_number} · pencilled in: it gets a P-number when it’s scheduled`
-                : `${batch.p_number} · the real number is set when brew day is checked off`}
+                : `${batch.p_number} · the real number is set when turn 1 starts`}
             </Typography>
           ) : (
             <Box sx={{ display: 'flex', gap: 1 }}>
@@ -360,7 +451,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
                 onClick={async () => {
                   const n = plainBatchNumber(number)
                   // Saved: the field shows the number as saved (trimmed, no #).
-                  if (await run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { batch_number: n }), `Batch number is now #${n}.`))) setNumber(n)
+                  if (await run(() => save({ batch_number: n }, `Batch number is now #${n}.`))) setNumber(n)
                 }}
                 data-testid="batch-number-save"
               >
@@ -381,12 +472,20 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             />
             <Button
               disabled={split || volume === '' || Number(volume) === batch.volume_bbl}
-              onClick={() => run(() => flows.write((a) => a.patch(prodPath('batches', batch.id), { volume_bbl: Number(volume) }), 'Volume saved.'))}
+              onClick={() =>
+                run(async () => {
+                  const r = await save({ volume_bbl: Number(volume) }, 'Volume saved.')
+                  if (r.ok || r.status === 409) setVolume(undefined)
+                  return r
+                })
+              }
               data-testid="batch-volume-save"
             >
               Save
             </Button>
           </Box>
+          {/* D72 Stop 4 (§7.1): the batch's planned pitch source (a split's part brews with its parent). */}
+          {!part && <PlannedSourceField batch={batch} run={run} save={save} />}
           {parts.map((p) => (
             <TankSelect
               key={p.key}
@@ -409,12 +508,19 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             />
           ))}
         </Box>
+        {/* D67 §4.2: the recipe it will brew; keyed by the saved values so a change from the server starts it afresh. */}
+        <BatchRecipeSection key={`${batch.brand_id}-${batch.recipe_version_id}-${batch.turns}-${batch.day_one_turns}`} batch={batch} run={run} save={save} />
+        {/* D67 §5.3: what it will use, the lots it would draw, and Short. */}
+        <BatchNeedSection batch={batch} />
         {myFlags.length > 0 && (
           <Box ref={flagsRef} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }} data-testid="batch-flags">
             <Typography variant="subtitle2">Flags</Typography>
-            {myFlags.map((f) => (
-              <FlagRow key={f.key} flag={f} />
-            ))}
+            {/* QA gap 12: a flag's refusal (a stale Set volume) shows in this dialog's alert. */}
+            <FlagErrorContext.Provider value={setError}>
+              {myFlags.map((f) => (
+                <FlagRow key={f.key} flag={f} />
+              ))}
+            </FlagErrorContext.Provider>
           </Box>
         )}
         <Divider />
@@ -461,6 +567,7 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             />
           ))}
         </Box>
+        <BatchHistory batch={batch} />
       </DialogContent>
       <DialogActions>
         {/* Not while split, and never a part on its own: Undo split first (QA M2, minor 8). */}
@@ -494,6 +601,15 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
             Pencil in
           </Button>
         )}
+        {/* D66 §5.1 (at the gate): the batch page (4989), and Brew on its brew day. */}
+        <Button component={RouterLink} to={`/batches/${batch.id}`} data-testid="batch-dialog-open-page">
+          Open batch page
+        </Button>
+        {brewNow && (
+          <Button variant="contained" disabled={brewing.busy != null} onClick={() => void brewing.open(batch.id)} data-testid="batch-dialog-brew">
+            Brew
+          </Button>
+        )}
         <Button onClick={onClose} data-testid="batch-dialog-close">
           Close
         </Button>
@@ -503,7 +619,12 @@ export default function BatchDialog({ batch, tanks, flags, today, types, phases,
         onClose={() => setDeleting(false)}
         onConfirm={async () => {
           setDeleting(false)
-          if (await run(() => flows.write((a) => a.delete(prodPath('batches', batch.id)), `${batch.label} deleted.`))) onClose()
+          if (await run(() => flows.write((a) => a.delete(prodPath('batches', batch.id)), `${batch.label} deleted.`))) {
+            // D66 Stop 0 (D63 carry-in, 6302): its page, from Back or Forward, says "This batch was deleted".
+            markDeleted(['batch', batch.id])
+            dropWhenLeft(qc, ['batch', batch.id])
+            onClose()
+          }
         }}
         title="Delete planned batch"
         message={`Delete ${batch.label} and all its planned steps? Other planned batches may renumber.`}

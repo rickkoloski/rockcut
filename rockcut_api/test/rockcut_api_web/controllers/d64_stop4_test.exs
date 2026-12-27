@@ -142,6 +142,7 @@ defmodule RockcutApiWeb.D64Stop4Test do
 
       {200, _} =
         req(c.brewer, :post, "/api/production/steps/#{named(batch, "Brew day").id}/complete", %{
+          "no_brew_record" => true,
           done_on: iso(-1),
           batch_number: "91"
         })
@@ -209,6 +210,7 @@ defmodule RockcutApiWeb.D64Stop4Test do
 
       Repo.insert!(%RockcutApi.Ingredients.Movement{
         lot_id: lot.id,
+        location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot.id),
         kind: "opening",
         quantity: Decimal.new(3),
         occurred_on: day(-1)

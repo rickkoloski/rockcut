@@ -208,7 +208,8 @@ defmodule RockcutApi.Ingredients.PurchasingSchemasTest do
           quantity: "55",
           occurred_on: ~D[2026-11-18],
           purchase_order_line_id: line.id,
-          unit_cost: "0.8818"
+          unit_cost: "0.8818",
+          location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(lot)
         })
         |> Repo.insert!()
 

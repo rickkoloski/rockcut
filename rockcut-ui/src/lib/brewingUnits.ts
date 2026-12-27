@@ -383,6 +383,8 @@ export interface IngredientSettings {
   quantity_display: QuantityDisplay
   /** D63 §4.4: a hop's use lists leave out the lots with no stock. */
   hide_used_up_lots: boolean
+  /** D66 §8 (4987): the unit brew-day gravity fields open in. */
+  gravity_unit: 'plato' | 'sg'
 }
 
 /** The ingredients settings in `raw` that are valid; anything else is dropped. */
@@ -391,6 +393,7 @@ export function cleanIngredientSettings(raw: unknown): Partial<IngredientSetting
   return {
     ...(r.quantity_display === 'packs' || r.quantity_display === 'lb' ? { quantity_display: r.quantity_display } : {}),
     ...(typeof r.hide_used_up_lots === 'boolean' ? { hide_used_up_lots: r.hide_used_up_lots } : {}),
+    ...(r.gravity_unit === 'plato' || r.gravity_unit === 'sg' ? { gravity_unit: r.gravity_unit } : {}),
   }
 }
 
@@ -399,3 +402,6 @@ export const quantityDisplay = (stored: unknown): QuantityDisplay => cleanIngred
 
 /** D63 §4.4: whether the use lists hide used-up lots: the stored choice, or yes. */
 export const hideUsedUpLots = (stored: unknown): boolean => cleanIngredientSettings(stored).hide_used_up_lots ?? true
+
+/** D66 §8: the gravity unit to open in: the stored one, or °P. */
+export const gravityUnit = (stored: unknown): 'plato' | 'sg' => cleanIngredientSettings(stored).gravity_unit ?? 'plato'

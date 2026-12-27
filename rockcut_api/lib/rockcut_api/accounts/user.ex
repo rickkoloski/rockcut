@@ -24,6 +24,8 @@ defmodule RockcutApi.Accounts.User do
     # D43: "light" | "dark" | "device" (follow the browser). A device account's
     # applies on its tablets.
     field :color_mode, :string, default: "light"
+    # D72 §6.4 (decision 21): the turn screen's bell. People `off`; devices `alarm_wake`.
+    field :turn_alarm, :string, default: "off"
 
     # D49 §3.12: "Show planned batches" on the Brewery board, per person.
     field :show_planned_batches, :boolean, default: true
@@ -101,6 +103,8 @@ defmodule RockcutApi.Accounts.User do
     |> put_change(:schedulable, false)
     |> put_change(:must_reset_password, false)
     |> put_change(:password_hash, Argon2.hash_pwd_salt(random_hex(32)))
+    # D72 decision 21: a brewhouse device rings and keeps its screen on.
+    |> put_change(:turn_alarm, "alarm_wake")
     |> device_common()
     |> RockcutApi.Changeset.validate_parents([:home_department_id])
   end
@@ -121,6 +125,21 @@ defmodule RockcutApi.Accounts.User do
 
   @color_modes ~w(light dark device)
   def color_modes, do: @color_modes
+
+  @turn_alarms ~w(off alarm alarm_wake)
+  def turn_alarms, do: @turn_alarms
+
+  @doc "D72 §6.4: the account's own turn screen bell (a person's, or a device's own)."
+  def turn_alarm_changeset(user, attrs) do
+    user
+    |> cast(attrs, [:turn_alarm], empty_values: [])
+    |> validate_required([:turn_alarm],
+      message: "Pick an alarm setting: off, alarm, or alarm and keep the screen on."
+    )
+    |> validate_inclusion(:turn_alarm, @turn_alarms,
+      message: "Pick an alarm setting: off, alarm, or alarm and keep the screen on."
+    )
+  end
 
   @doc "D43: a person's own theme (the account menu)."
   def color_mode_changeset(user, attrs) do

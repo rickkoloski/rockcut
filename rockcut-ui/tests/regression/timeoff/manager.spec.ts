@@ -25,7 +25,7 @@ import {
 test.use({ storageState: authFile('barMgr') })
 test.afterEach(cleanupTimeOff)
 
-test('M1: approves from the Scheduler with a note; chip and badges update without a reload; Sam is told', async ({ page }) => {
+test('M1: approves from the Scheduler with a note; chip and badges update without a reload; Sam is told', { tag: '@smoke' }, async ({ page }) => {
   const day = addDays(weekMonday(1), 2)
   const r = await requestOwn('bartender1', { first: day, last: day }, tempTag('M1 grid'))
   const note = tempTag('M1 enjoy')
@@ -108,7 +108,7 @@ test('M3: removes approved time off from View Schedule after the confirm step; S
   expect(sent[0].title).toBe('Your time off was denied')
 })
 
-test('M4: approves a pending request from the agenda', async ({ page }) => {
+test('M4: approves a pending request from the agenda', { tag: '@smoke' }, async ({ page }) => {
   const r = await requestOwn('bartender1', { first: dayFrom(1), last: dayFrom(1), from: '14:00', to: '17:00' }, tempTag('M4 agenda'))
 
   await page.goto('/schedule')

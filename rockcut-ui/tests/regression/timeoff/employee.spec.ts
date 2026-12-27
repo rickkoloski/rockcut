@@ -23,7 +23,7 @@ import {
 test.use({ storageState: authFile('bartender1') })
 test.afterEach(cleanupTimeOff)
 
-test('E1: requests PTO; the badge goes up without a reload and stays; reviewers are told, once each', async ({ page }) => {
+test('E1: requests PTO; the badge goes up without a reload and stays; reviewers are told, once each', { tag: '@smoke' }, async ({ page }) => {
   const note = tempTag('E1 trip')
   const before = await apiBadge('bartender1')
 

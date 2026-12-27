@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
-import { authFile } from '../../config/test-env'
+import { authFile, personaName } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, dragBy, Made, openGantt, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, dragBy, Made, openGantt, said, saying, schedule, snack, stepOf, today, undo, type SBatch } from './schedule'
 
 // D48 task 4: splits and Undo split (P75–P82, P89, P110), multi-select and
 // Shift-drag (P85, P86, P88, P113), clean / dirty marks (P114–P117). Each
@@ -26,6 +26,7 @@ async function planned(label: string, tanks: (number | null)[] = [], brewIn = 2)
 
 async function openBatch(page: Page, b: SBatch) {
   await openGantt(page)
+  await clearTooltips(page) // D71: no other worker's bar tooltip over the bar
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
 }
@@ -58,11 +59,11 @@ test('P75, P110: Split - Filter, 12 bbl stays, 8 bbl to another tank: labels, ow
   const rowHeight = async () => (await page.getByTestId(`gantt-row-${fv.id}`).boundingBox())!.height
   const before = await rowHeight()
   await splitThroughDialog(page, { day, method: 'filter', parts: [{ tank: 'stay', volume: 12 }, { tank: s1.id, volume: 8 }] })
-  await expect(snack(page)).toContainText(`${b.label} split on`)
-  await expect(snack(page)).toContainText(`${b.label}.1 (12 bbl) stays in ${fv.name}; ${b.label}.2 (8 bbl) → ${s1.name}.`)
+  await expect(snack(page)).toContainText(saying`${b} split on`)
+  await expect(snack(page)).toContainText(saying`${b}.1 (12 bbl) stays in ${fv.name}; ${b}.2 (8 bbl) → ${s1.name}.`)
 
   const parts = await partsOf(b)
-  expect(parts.map((p) => p.label)).toEqual([`${b.label}.1`, `${b.label}.2`])
+  expect(parts.map((p) => p.label)).toEqual([expect.stringMatching(said`${b}.1`), expect.stringMatching(said`${b}.2`)])
   expect(parts.map((p) => p.vessels[0].tank_id)).toEqual([fv.id, s1.id])
   expect(stepOf(await batchOf(b.id), 'Split - Filter').due_on).toBe(day)
   for (const p of parts) {
@@ -87,7 +88,7 @@ test('P76–P78: the volumes must add up, two parts can’t share a tank; no par
   await openBatch(page, b)
   await splitThroughDialog(page, { day, parts: [{ tank: 'stay', volume: 12 }, { tank: a.id, volume: 6 }] })
   await expect(page.getByTestId('split-total')).toHaveText('Total 18 of 20 bbl')
-  await expect(page.getByTestId('split-dialog-error')).toContainText(`The parts add up to 18 bbl, but ${b.label} is 20 bbl.`)
+  await expect(page.getByTestId('split-dialog-error')).toContainText(saying`The parts add up to 18 bbl, but ${b} is 20 bbl.`)
 
   await pick(page, 'split-tank-0', `split-tank-0-${a.id}`)
   await page.getByTestId('split-volume-1').fill('8')
@@ -127,6 +128,7 @@ test('P79–P82: parts move on their own; planned parts take the number at brew 
   // P81: a part step done (today's Set temp in part 2): Undo split is refused.
   const due = p2.steps.find((s) => s.due_on <= today() && !s.done_on)!
   await made.checkOff(due)
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await page.getByTestId('batch-undo-split').click()
   await page.getByRole('button', { name: 'Undo split' }).last().click()
@@ -136,6 +138,7 @@ test('P79–P82: parts move on their own; planned parts take the number at brew 
   // P80: done step undone, then Undo split merges back with part 1's schedule.
   await api.post(`${P}/steps/${due.id}/uncomplete`)
   await page.reload()
+  await clearTooltips(page) // D71: no other worker's bar tooltip left under the pointer
   await page.getByTestId(`gantt-bar-${p2.id}-0`).click()
   await page.getByTestId('batch-undo-split').click()
   await page.getByRole('button', { name: 'Undo split' }).last().click()
@@ -148,8 +151,12 @@ test('P79–P82: parts move on their own; planned parts take the number at brew 
   // P82: a planned batch's parts are P-numbered, then take its number at brew day.
   const later = await planned('Altruism', [fv.id], 30)
   await api.post(`${P}/batches/${later.id}/split`, { data: { due_on: addDays(later.steps[0].due_on, 16), parts: [{ stays: true, volume_bbl: 10 }, { volume_bbl: 10 }] } })
-  const pn = (await batchOf(later.id)).p_number
-  expect((await partsOf(later)).map((x) => x.label.split(' ').at(-1))).toEqual([`${pn}.1`, `${pn}.2`])
+  // The parent and its parts from one read: another worker's batch may renumber them between two (D70 §3.6).
+  const sched = await schedule()
+  const pn = sched.batches.find((x) => x.id === later.id)!.p_number
+  expect(pn).toMatch(/^P\d+$/)
+  const parts = sched.batches.filter((x) => x.split_parent_id === later.id).sort((x, y) => x.part_number! - y.part_number!)
+  expect(parts.map((x) => x.label.split(' ').at(-1))).toEqual([`${pn}.1`, `${pn}.2`])
 })
 
 test('P85, P86, P88: Ctrl-click selects, the drag moves them together; Assign to…; Shift-click selects a range', async ({ page }) => {
@@ -170,17 +177,19 @@ test('P85, P86, P88: Ctrl-click selects, the drag moves them together; Assign to
   await page.getByTestId('move-only').check()
   await page.getByTestId('move-apply').click()
   await expect(snack(page)).toHaveText('3 steps moved 1 day later.')
+  await clearTooltips(page)
   const after = await batchOf(b.id)
   for (const n of ['PDH', 'FDH', 'Set temp - 58°']) expect(stepOf(after, n).due_on).toBe(addDays(stepOf(b, n).due_on, 1))
   expect(stepOf(after, 'Set temp - 48°').due_on).toBe(stepOf(b, 'Set temp - 48°').due_on)
   await page.getByTestId('gantt-selection-done').click()
   await expect(page.getByTestId('gantt-selection-bar')).toHaveCount(0)
+  await clearTooltips(page)
 
   // P86: four ramp steps → Assign to Riley Wort.
   for (const n of ['Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°']) await dot(n).click({ modifiers: ['ControlOrMeta'] })
   await page.getByTestId('gantt-selection-assign').click()
-  await page.getByRole('menuitem', { name: 'Riley Wort' }).click()
-  await expect(snack(page)).toHaveText('4 steps assigned to Riley Wort.')
+  await page.getByRole('menuitem', { name: personaName('brewer2'), exact: true }).click()
+  await expect(snack(page)).toHaveText(`4 steps assigned to ${personaName('brewer2')}.`)
   const assigned = await batchOf(b.id)
   for (const n of ['Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°']) expect(stepOf(assigned, n).assignee_id).not.toBeNull()
   await page.getByTestId('gantt-selection-done').click()
@@ -250,7 +259,7 @@ test('P115, P114, P117: Mark dirty, a fill flags it; Mark clean with a note clea
   await expect(marker).toHaveAttribute('data-state', 'clean')
   await marker.hover()
   // By its text: the pointer may pass over a bar on its way and leave that tooltip open too.
-  await expect(page.getByRole('tooltip').filter({ hasText: /^Marked clean/ })).toHaveText(/^Marked clean & sanitized by Jake Brewer · .* · “Hosed and sanitized after the gasket job”$/)
+  await expect(page.getByRole('tooltip').filter({ hasText: /^Marked clean/ })).toHaveText(new RegExp(`^Marked clean & sanitized by ${personaName('brewer1')} · .* · “Hosed and sanitized after the gasket job”$`))
 
   // P117: Remove it from History: back to dirty; Undo brings it back.
   await page.getByTestId(`gantt-tank-menu-${tank.id}`).click()

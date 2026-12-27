@@ -1,6 +1,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test'
 import { authFile, type PersonaKey } from '../../config/test-env'
 import {
+  adoptProduct,
   apiAs,
   categoryId,
   cleanupIngredients,
@@ -314,6 +315,8 @@ test.describe('§10 gaps closed in Stop 3', () => {
     let created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/ingredient_products'))
     await d.getByRole('button', { name: 'Save' }).click()
     expect((await created).status()).toBe(201)
+    // D69 Stop 8: the clean-up takes the products made here too, so the salt goes with them.
+    adoptProduct(((await (await created).json()).data as { id: number }).id)
     await expect(page.getByTestId('product-item')).toContainText('Flake · lb · Water Salts')
 
     // A liquid fining in fl oz; its offer starts as a jug.
@@ -327,6 +330,7 @@ test.describe('§10 gaps closed in Stop 3', () => {
     created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/ingredient_products'))
     await d.getByRole('button', { name: 'Save' }).click()
     const liquid = (await (await created).json()).data as { id: number }
+    adoptProduct(liquid.id)
     const o = await openDialog(page, page.getByTestId('product-add-offer'), 'offer-dialog')
     await pick(page, o, 'Supplier', re(supplier.name))
     await expect(o.getByRole('combobox', { name: /Pack/ })).toHaveText('jug')
@@ -386,7 +390,8 @@ test.describe('§10 gaps closed in Stop 3', () => {
 })
 
 test.describe('edges', () => {
-  test('floater and splitRole use the new pages; bartender1 and breweryDevice get 403 on every D65 route', async ({ browser }) => {
+  // D68 Stop 0b (Matt): breweryDevice reads (200) and writes nothing (403).
+  test('floater and splitRole use the new pages; bartender1 gets 403 on every D65 route, breweryDevice on every write', async ({ browser }) => {
     const plum = await makeD65Ingredient('Plum', 'fruits')
     const product = await makeD65Product(plum.id, 'Purée', 'lb')
     const salt = await makeD65Ingredient('Salt', 'Water Salts')
@@ -408,7 +413,8 @@ test.describe('edges', () => {
     ]
     for (const who of ['bartender1', 'breweryDevice'] as PersonaKey[]) {
       const api = await apiAs(who)
-      for (const [method, path, data] of calls) expect((await api.fetch(path, { method, data })).status(), `${who} ${method} ${path}`).toBe(403)
+      for (const [method, path, data] of calls)
+        expect((await api.fetch(path, { method, data })).status(), `${who} ${method} ${path}`).toBe(who === 'breweryDevice' && method === 'GET' ? 200 : 403)
     }
   })
 

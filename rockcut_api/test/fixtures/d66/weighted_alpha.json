@@ -1,0 +1,12 @@
+{
+  "note": "D66 §5.6: a hop check that spilled from H-12 (12.0 % AA, 1.4 lb) into H-14 (14.0 % AA, 0.6 lb). The API (Production.TurnCalc, d66_readings_test) and the client (weightedAlpha in lib/brewDay.ts, vitest) both give 12.6.",
+  "lots": [
+    { "id": 1, "lot_number": "H-12", "alpha": "12.0" },
+    { "id": 2, "lot_number": "H-14", "alpha": "14.0" }
+  ],
+  "check": [
+    { "lot_id": 1, "amount": "1.4" },
+    { "lot_id": 2, "amount": "0.6" }
+  ],
+  "weighted_alpha": 12.6
+}

@@ -170,8 +170,9 @@ ExUnit files are under `rockcut_api/test/`; Playwright under `tests/regression/t
 D38's rows only (spec "Delivery split"): S9g, S32–S37a, S42–S48, S49's staff code and S50 are D40;
 S52–S69 are D39. ExUnit files are under `rockcut_api/test/` (`tasks_test` = the context,
 `placement_test` = `tasks/placement_test`, controller = `task_board_controller_test`);
-Playwright under `tests/regression/brewery/`, all `task-board-*` in the one-worker `brewery-board`
-project (see `RUNNING.md`).
+Playwright under `tests/regression/brewery/`, all `task-board-*` in the `brewery-board`
+project (4 workers since D71, each as its own copies; see `RUNNING.md`). D71 moved S20/S21, S23h and
+S23i to `regression/brewery-solo/unfinished-and-future.spec.ts` (project `brewery-solo`, one worker).
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -207,8 +208,8 @@ project (see `RUNNING.md`).
 | S17 | Empty or 201-character title: inline error, nothing saved | Playwright `task-board-tasks` (S17); ExUnit `tasks_test` (title length) |
 | S18 | Unfinished card first: open past tasks with dates, not done tasks or Daily | Playwright `task-board-range` (S18); ExUnit `placement_test` (overdue list), `task_board_test` (Unfinished ignores the range) |
 | S19 | Drag from the Unfinished card onto day 2 | Playwright `task-board-range` (S19) |
-| S20 | Move all to today: confirm; own tasks first, then oldest-first; 3 moves logged | Playwright `task-board-range` (S20, S21); ExUnit `tasks_test` (S20 order and events), controller (count) |
-| S21 | No open past tasks → no Unfinished card | Playwright `task-board-range` (S20, S21), `task-board-future` (S23h) |
+| S20 | Move all to today: confirm; own tasks first, then oldest-first; 3 moves logged | Playwright `brewery-solo/unfinished-and-future` (S20, S21; D71, was `task-board-range`); ExUnit `tasks_test` (S20 order and events), controller (count) |
+| S21 | No open past tasks → no Unfinished card | Playwright `brewery-solo/unfinished-and-future` (S20, S21, S23h; D71, were `task-board-range`, `task-board-future`) |
 | S22 | All-past range: amber edge, Unfinished still lists them, Previous/Next by its length, Today resets | Playwright `task-board-range` (S22) |
 | S23 | Over 31 days: "Up to 31 days", not applied | Playwright `task-board-range` (S23); ExUnit controller (422 `range_too_long`) |
 | S23a | 1 week is this browser's default (reload, Today); another browser opens on 2 weeks | Playwright `task-board-range` (S23a) |
@@ -218,8 +219,8 @@ project (see `RUNNING.md`).
 | S23e | Drag a day's task onto Future between two; History "→ Future" | Playwright `task-board-future` (S23e); ExUnit `tasks_test` (S23e) |
 | S23f | Change day… from Future 5 weeks out; Move to Future | Playwright `task-board-future` (S23f), `task-board-phone` (sheet); ExUnit `tasks_test` (No day → bottom of Future) |
 | S23g | Check a Future task: no dialog, done on today "from Future"; Mark not done → bottom of Future | Playwright `task-board-future` (S23g); ExUnit `tasks_test` (S23g), `placement_test` |
-| S23h | Open Future tasks only: no Unfinished card, no Move all | Playwright `task-board-future` (S23h). The reminder half is D40 (S32) |
-| S23i | Empty Future list still shows its message | Playwright `task-board-future` (S23i) |
+| S23h | Open Future tasks only: no Unfinished card, no Move all | Playwright `brewery-solo/unfinished-and-future` (S23h; D71). The reminder half is D40 (S32) |
+| S23i | Empty Future list still shows its message | Playwright `brewery-solo/unfinished-and-future` (S23i; D71) |
 | S23j | Phone: the strip's Future stop shows the list and its + Add a task | Playwright `task-board-phone` (S23j) |
 | S24 | Tick Temps, Pressures: 2/4 with who and when; brewer2 sees it; untick → 1/4 | Playwright `task-board-daily` (S24 ×2, incl. a refused tick snapping back); ExUnit `daily_test` (tick/untick, events) |
 | S25 | Tomorrow's checks disabled; API 422 | Playwright `task-board-daily` (S25); ExUnit `daily_test` (S25), controller |
@@ -263,7 +264,7 @@ is D40. ExUnit files are under `rockcut_api/test/` (`series_test` and `series_ed
 `tasks/…`, `recurrence_test` = `scheduling/recurrence_test`, controllers =
 `task_series_controller_test` and `task_followups_controller_test`); Vitest under
 `src/lib/` (`repeat.test`, `tasks.test`); Playwright under `tests/regression/brewery/`, in the
-one-worker `brewery-board` project. `task-board-phone` emulates the Pixel (412 px, touch, CDP
+`brewery-board` project (4 workers since D71). `task-board-phone` emulates the Pixel (412 px, touch, CDP
 long-press); the real gestures on hardware are **Pixel (manual)** on DEV.
 
 | # | Scenario | Layer |
@@ -308,7 +309,7 @@ board), controllers `task_boards_controller_test` (the board in the path, S115 o
 persona × every board, and the All departments view), `device_route_matrix_test` (devices:
 403 on every board route), `seeds/synthetic_test` (the seed). Vitest under `src/lib/`
 (`tasks.test`). Playwright `tests/regression/tasks/task-board-departments.spec.ts` and the
-brewery folder (S117), all in the one-worker `brewery-board` project.
+brewery folder (S117), all in the `brewery-board` project (4 workers since D71).
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -343,7 +344,7 @@ key), `daily_item_delete_test` (§2.4), `task_series_controller_test` (the serie
 `device_route_matrix_test` (the new DELETE route), `rockcut_api/tasks/series_edits_test` ("notes
 only", §2.5 and the keep offer), `rockcut_api/tasks/series_ends_test` (§2.6 and R2, §3). Vitest
 under `src/lib/` (`tasks.test`, `repeat.test`). Playwright
-`tests/regression/tasks/task-board-follow-ups.spec.ts`, in the one-worker `brewery-board` project.
+`tests/regression/tasks/task-board-follow-ups.spec.ts`, in the `brewery-board` project (4 workers since D71).
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -381,8 +382,8 @@ S9g, S32–S37a, S42–S50, S68. ExUnit files are under `rockcut_api/test/`: con
 `authz_test` (the device rows), `rockcut_api_web/device_route_matrix_test` (the routes a tablet reaches),
 `seeds/synthetic_test` (`breweryDevice`, `brewer1`'s code). Vitest: `src/lib/acting.test`,
 `src/hooks/useActing.test`, `src/lib/tasks.test` (todaysTasks). Playwright (written; first run at the local gate):
-`tests/regression/tasks/task-board-tablets.spec.ts` and `task-board-dashboard.spec.ts` (the one-worker
-`brewery-board` project), `taproom/staff-codes.spec.ts` (S48 and D37's rows updated).
+`tests/regression/tasks/task-board-tablets.spec.ts` and `task-board-dashboard.spec.ts` (the
+`brewery-board` project, 4 workers since D71), `taproom/staff-codes.spec.ts` (S48 and D37's rows updated).
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -454,7 +455,7 @@ DEV QA pass 1 fixes (`stepwise_results/d43_dev_qa_report.md`):
 
 ## D46 — Tanks, phases & step types, templates (`specs/d46_production_scheduling_spec.md` §3.1–§3.4; `planning/d46_tanks_templates_plan.md`)
 
-Playwright specs are in `regression/production/`, project `production` (one worker: the lists are shared and a reorder names every active row). Lead decision 1: the Gantt parts of P6–P10 come with D47; out-of-service periods are tested on the Tanks page here.
+Playwright specs are in `regression/production/`, project `production` (one worker until D71, now 4: the lists are shared, so tests read their own rows or what the page drew, and a reorder, which names every active row, takes the tank-order lock; P13 is in `regression/production-solo/`). Lead decision 1: the Gantt parts of P6–P10 come with D47; out-of-service periods are tested on the Tanks page here.
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -470,7 +471,7 @@ Playwright specs are in `regression/production/`, project `production` (one work
 | P10 | Delete a period; its flags clear; Undo | Playwright `production/out-of-service` (Delete on the Tanks page). Flags and Undo → D47 |
 | P11 | Add step type "Hop stand check": in the editor's picker | Playwright `production/lists` (P11); ExUnit `production_test` (always `plain`) |
 | P12 | Retire a type a template uses: hidden from pickers, the template keeps its step | Playwright `production/lists` (P12, a `[TEST-TEMP]` stand-in for Fining so the seed list stays as it is); ExUnit `production_test` (retired type refused when adding; the step stays) |
-| P13 | Transfer: no Retire, rename only | Playwright `production/lists` (P13: Edit with the built-in note, rename and back; API retire 422); ExUnit `production_test`, `production_controller_test` |
+| P13 | Transfer: no Retire, rename only | Playwright `production-solo/step-type-rename` (P13, D71, was `production/lists`: Edit with the built-in note, rename and back; API retire 422); ExUnit `production_test`, `production_controller_test` |
 | P14 | build "Lager with transfer": day order, CIP for the first tank on day 35, preview in color | Playwright `production/templates` (P14: every entry through Add step / Add phase start, notes on Diacetyl test, after a reload; preview phases by day, CIP hatched, task-list dots); ExUnit `production_test` (transfer adds the CIP), `seeds/synthetic_test` (the `[SEED]` copy) |
 | P15 | ramp 58° → 32°, 10°/day, from day 18 after FDH | Playwright `production/templates` (P15: the dialog's preview line, days 18–21, chained `move_all`, the last links to Conditioning, the direct FDH link replaced, Crash on the first); ExUnit `production_test` |
 | P16 | link Carb → Package "move only": "stays by default" | Playwright `production/templates` (P16: the row shows "after Carb · stays" after a reload; a loop is refused in the dialog); ExUnit `production_test` (cycle, order, exists) |
@@ -499,7 +500,7 @@ DEV gate fix cycle 2 (`stepwise_results/d46_qa_report.md`, `prompts/d46_lead_dec
 
 ## D47 — Batch schedule and Gantt (`specs/d46_production_scheduling_spec.md` §3.5–§3.10; `planning/d47_batch_schedule_gantt_plan.md`)
 
-Playwright specs are in `regression/production/` (project `production`, one worker). Each test makes its own `[TEST-TEMP]` brand, tanks and batches (`schedule.ts` `Made`) and removes them; brewed batches are un-checked first. P-number assertions are relative (read before, compare after). P49–P51 read the `[SEED]` schedule; P52 changes Serving 1 and puts it back with Undo. ExUnit: `production/schedule_test` (batches, numbers, moves, check-off), `production/status_flags_test` (pure status and flags), `production/undo_cips_test` (Undo, CIPs, sign-offs, P4, performance), `production_schedule_controller_test` (HTTP, authz), `seeds/synthetic_test` (the D47 seed). Vitest: `src/lib/gantt.test.ts` (layout, ranges, stacking, prefs).
+Playwright specs are in `regression/production/` (project `production`, 4 workers since D71, each as its own copies). Each test makes its own `[TEST-TEMP]` brand, tanks and batches (`schedule.ts` `Made`) and removes them; brewed batches are un-checked first. P-number assertions are relative (read before, compare after). P49–P51 read the `[SEED]` schedule; P52 works on a `[TEST-TEMP]` serving tank of its own (D71; it used to change Serving 1). ExUnit: `production/schedule_test` (batches, numbers, moves, check-off), `production/status_flags_test` (pure status and flags), `production/undo_cips_test` (Undo, CIPs, sign-offs, P4, performance), `production_schedule_controller_test` (HTTP, authz), `seeds/synthetic_test` (the D47 seed). Vitest: `src/lib/gantt.test.ts` (layout, ranges, stacking, prefs).
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -518,7 +519,7 @@ Playwright specs are in `regression/production/` (project `production`, one work
 | P29 | a date in the batch dialog runs the prompt; the dialog stays | Playwright `production/steps` |
 | P30, P31 | drag a bar: planned every step, brewed only unfinished; no prompt; Undo | Playwright `production/batches`; ExUnit `schedule_test` (`shift`) |
 | P32, P33 | drag a part to another tank or Unassigned; No tank flag near its fill | Playwright `production/batches`; ExUnit `schedule_test`, `status_flags_test` (`no_tank`) |
-| P34 | check off Set temp due today: the status line's temperature | Playwright `production/steps`; ExUnit `status_flags_test` |
+| P34 | check off Set temp due today: the status line's temperature (D69: Check off anyway past the "No FG yet" reminder) | Playwright `production/steps`; ExUnit `status_flags_test` |
 | P35 | check off 2 days late: moves, then the prompt | Playwright `production/steps`; ExUnit `schedule_test` (off-plan) |
 | P36–P39 | the brew-day number: suggestion, taken, non-plain note, duplicate ignoring case, un-check frees it, API 422 | Playwright `production/batches`; ExUnit `schedule_test`, `production_schedule_controller_test` |
 | P40 | change a brewed batch's number; a taken one refused | Playwright `production/batches`; ExUnit `schedule_test` |
@@ -528,7 +529,7 @@ Playwright specs are in `regression/production/` (project `production`, one work
 | P47 | « names only, status on hover; remembered | Playwright `production/gantt`; Vitest (`readPrefs`) |
 | P48 | zoom, 4 weeks back, From/To; remembered; 7–730 days | Playwright `production/gantt`; Vitest (`clampRange`, `dayWidth`) |
 | P49–P51 | the seed's FV4, FV5 (red) and Serving 1 status lines and flag | Playwright `production/gantt`; ExUnit `status_flags_test` (every §3.8 row), `seeds/synthetic_test` |
-| P52 | Add CIP & Sanitize already done: Sani 0 days, the flag clears | Playwright `production/flags-cips` (Undo restores the seed); ExUnit `undo_cips_test` |
+| P52 | Add CIP & Sanitize already done: Sani 0 days, the flag clears | Playwright `production/flags-cips` (on its own `[TEST-TEMP]` tank since D71; Undo); ExUnit `undo_cips_test` |
 | P53, P54 | overlap + dirty fill (!2); bigger than the tank | Playwright `production/batches`; ExUnit `status_flags_test` |
 | P55–P57 | sign off with a note; a change reopens it; Remove sign-off | Playwright `production/flags-cips`; ExUnit `status_flags_test` (signatures), `undo_cips_test` |
 | P58, P59 | a CIP while beer is in the tank; drag a standalone CIP, Undo | Playwright `production/flags-cips`; ExUnit `undo_cips_test` |
@@ -592,7 +593,7 @@ Not automated (LIMITATIONS, lead decisions 3): touch long-press drag (450 ms) �
 
 ## D48 — Changing a batch (`specs/d46_production_scheduling_spec.md` §3.11, §3.6 D48 toolbar, §3.8 marks; `planning/d48_batch_changes_plan.md`)
 
-Playwright specs are in `regression/production/` (project `production`, one worker), each on its own `[TEST-TEMP]` data with relative P-number checks.
+Playwright specs are in `regression/production/` (project `production`, 4 workers since D71), each on its own `[TEST-TEMP]` data with relative P-number checks.
 
 | # | Scenario | Layer |
 |---|---|---|
@@ -683,7 +684,7 @@ Playwright specs are in `regression/production/` (project `production`) and, for
 | — | ~~The brewhouse tablet: linked tasks read-only (`linked_task_device`)~~ Replaced by D50 §2.5: on the tablet they work with a staff code (D50 section, D4 and "linked tasks on the device") | — |
 | — | A phase marker has no task-list switch (step dialog, template row, Add phase start) (decision 6.1) | Playwright `d49-task-list` |
 | — | The Dashboard's Today's tasks card: a linked brew day (batch number) opens its step on the schedule, nothing checked off; a CIP checks off in the card (decision 8.3) | Playwright `task-board-linked` |
-| — | Move all to today leaves linked tasks; shift-end reminders list them | Playwright `task-board-range` (S20); ExUnit `task_board_linked_test`, `task_shift_end_reminder_test` |
+| — | Move all to today leaves linked tasks; shift-end reminders list them | Playwright `brewery-solo/unfinished-and-future` (S20; D71, was `task-board-range`); ExUnit `task_board_linked_test`, `task_shift_end_reminder_test` |
 | BB1 | A refused snackbar Undo keeps its button until the token runs out; the same Undo works once another user clears the blocker | Playwright `d49-undo-retry` |
 | BB2 | The Split's Undo after a part's full Package, brew day's in a split family, a Split un-check's after brew day, a late Split's: refused with the rule's own code, then undone once it's cleared (the late Split's parts get their dates back); a real change since is still `undo_stale` | ExUnit `split_moves_test` |
 | P122 | Sani 40 days → Mark… → Clean not sanitized: "Clean no sani 0 days" (amber), a marker, rows ≥ 56 px, the current state greyed; Undo | Playwright `d49-clean-not-sanitized`; ExUnit `clean_not_sanitized_test` |
@@ -1668,3 +1669,766 @@ Spec `docs/current_work/specs/d63_foundations_spec.md`. Playwright `regression/i
 |---|---|
 | Saving a product (1366 and 360 px), ingredient, offer or lot (both lot dialogs) someone else deleted says "This … was deleted, so it can't be saved."; the dialog and the typing stay | F2 (6) **(revert)** |
 | A missing supplier, maker, ingredient, category, strain type or product named in those saves is a 422, so it never reads as the row being deleted | F2 "a missing supplier…" (the API's own answers; nothing to revert) |
+
+## D68: Recipes
+
+Spec `docs/current_work/specs/d68_recipes_spec.md`; plan `docs/current_work/planning/d68_recipes_plan.md`. Playwright `regression/ingredients/d68-stop-0.spec.ts` ("S0") unless named; rows marked **(revert)** were run with the fix reverted and failed.
+
+**Stop 0 (carry-ins, §3)**
+
+| Item | Coverage |
+|---|---|
+| 1 Use order button on a hop product page opens the hop's page scrolled to Use order; the ingredient name on the product page opens the same page; reached by tapping from Home → Brewery → Ingredient Library → Hops → a Citra product (desktop and 360 px) | S0 "Hops → Citra product → Use order…" (2) **(revert** of all three files; and of the scroll alone, which fails at 360 px, the only width where Citra's page scrolls**)** |
+| 1 a grain product's ingredient name opens the grain's page; no Use order button there | S0 "a grain product's ingredient name…" (2) **(revert)** |
+| 1 keyboard: Tab reaches Use order and the ingredient name; Enter follows each | S0 "keyboard…" **(revert)** |
+| 1 the brewhouse device | not reachable: the device has no Ingredient Library (403 on every ingredient route, `refusals` R2, `hops-edges` E8) |
+| 1 a real phone's long-press drag in Use order | **manual-only** (Matt, on DEV): `d63-stop-2` "…the arrows and a long-press move a lot" drives the long-press with CDP touch events at 360 px, but a real finger's hold, scroll, and tolerance on a phone can only be checked on one |
+| 2 db_connection 2.10.3 | `mix hex.audit` clean; full ExUnit |
+| 3 T9: the Add Ingredient dialog resets Category to Grains when its lists arrive; the test waits for both | `brewery/recipe_sort_order` T9 **(revert**: with the lots answer slowed by 1.5 s, the old test fails and the new one passes**)**; 5 runs |
+| 4 `/api/formulas/execute` for a deleted or missing recipe: that call is `not_found`, "Recipe not found"; the batch stays 200 | ExUnit `formula_controller_test` "a deleted or missing recipe…" **(revert)** |
+| 5 Edit offer: Save disabled and Pack empty until the categories arrive | S0 "item 5: Save is disabled…" (categories held) **(revert)**; `d63-fix-2` "an offer" 5 runs |
+| 6 a deleted product's page says "Product not found" (grain and hop) | S0 "item 6: a … product's page says…" (2) **(revert)** |
+| 7 `d63-stop-2` clean-up: an explicit 180 s limit on its `afterAll` | the whole file locally (33 with `d63-fix-2` and S0) |
+| 7 P26 waits for the move's POST answer and the snack, not the prompt closing | `production/steps` P26 **(revert**: with the move slowed by 1.5 s, the old test fails and the new one passes**)**; 5 runs |
+
+**Stop 0b (the brewhouse device sees ingredients, Matt)**
+
+| Item | Coverage |
+|---|---|
+| Brewhouse device: `:read` on `:ingredients`, `:contracts`, `:yeast_settings`, and saving its own `ingredients` board settings; never `:write`/`:manage`; a Taproom or Office device none of it | ExUnit `authz_device_test` "D68 Stop 0b ingredients" (2), `authz_contracts_test`, `authz_yeast_settings_test` **(revert** of `Authz.Device` and the router**)** |
+| Every ingredient, brink, Strain Type and purchasing GET answers the brewhouse device 2xx (real rows); a Taproom device gets the `:brewery` plug's 403; people unchanged | ExUnit `device_route_matrix_test` `@brewery_device_ingredient_reads` (3 tests) **(revert)** |
+| Every write (everything in `@denied`) is the router gate's 403 for the brewhouse device too, with a staff code or without | ExUnit `device_route_matrix_test` "every denied route, the ingredient writes among them…" |
+| Older device refusals now read-allowed, write-refused | ExUnit `ingredients_api_test`, `purchasing_api_test`, `d64_stop1_test`, `d64_stop2_test`, `d63_use_order_test`; Playwright `refusals` R2 (with `taproomDevice` 403 on all), `hops-edges` E8, `d63-stop-2` "office1 and the Taproom device…", `d65-stop2` "…breweryDevice on every write" |
+| Tapped through as `breweryDevice`: Ingredient Library → Hops → a Citra product → Use order; the list shows with no handles or arrows; no Add, Edit, Delete, Record movement, Count, Add lot, Add offer, Add price, minimum Change; a lot row opens nothing; no staff code asked | S0 "Stop 0b: … Use order…" **(revert** of the pages**)** |
+| Purchasing view only: no New order, New contract, Start an order (or its checkboxes), Receive/Edit/Cancel order | S0 "Stop 0b: Purchasing is view only…" **(revert)** |
+| Brinks: Actions shows History only; no Yeast settings gear | S0 "Stop 0b: Brinks: each Actions menu has History only…" (Ingredient Library → Yeast Strains → Brinks; every brink's menu, History opens) **(revert** of the menu filter alone, and of the gear**)** (Stop 6) |
+| `/ingredients/categories` and `/ingredients/companies` on the device: "Not available on a shared device" | S0 "Stop 0b: the categories and companies setup pages say…" (the list, a category, companies; by URL, since the device's library has no settings menu to tap, which S0 "…Use order…" checks) **(revert** of the two device routes**)** (Stop 6) |
+
+**Stop 1 (data and `Recipes.Calc`, §4, §5)**
+
+ExUnit unless named. Calc's fixtures are worked by hand (`Recipes.Samples` A and B, made up; the arithmetic is in `calc_test`'s comments).
+
+| Item | Coverage |
+|---|---|
+| M1 refuses, naming the table, while `recipe_ingredients`, `mash_steps`, `recipe_process_steps`, `water_profiles`, `recipes` or `brew_turns` has a row; nothing changes | `migrations/d68_recipe_tables_test` "M1 refuses old rows" (2) |
+| M1 database checks: section and use, bittering only on a Boil hop and one per version, published numbered and unnamed / draft named and unnumbered, unique (recipe, major, minor), draft names and recipe names unique ignoring case, step types | `d68_recipe_tables_test` "the database's checks" |
+| M2: Ale 68 °F / Lager 53 °F; every brand in Ale with its fields kept; `category_id` required; batches still point at their brands | `d68_recipe_tables_test` "every brand is in Ale…" |
+| M3: one `ibu_equation` (Modified Tinseth), the D63 two dropped; 45 / 15 / 90, 1.0, 8.8 | `d68_recipe_tables_test` "settings…" |
+| `brew_turns.recipe_version_id` nullable, `recipe_id` gone; a missing version is 422 "does not exist" | `d68_recipe_tables_test` "brew turns…"; `missing_parent_test` (brew_turns row) |
+| The three roll back on an empty database and migrate again (also run by hand: `MIX_ENV=test mix ecto.rollback --step 3`, then migrate) | `d68_recipe_tables_test` "the three roll back…"; `d63_brewery_settings_test` (migration) down/up |
+| Range checks on versions, lines, steps, salts and the brand fields (attenuation may pass 100, to 150) | `brewing/ranges_test` (16 new rows) |
+| Publish numbering: first 1.0, x.(y+1), (x+1).0; the name goes, other drafts stay; a published version, another kind or a missing id is refused | `recipes/publish_test` "the rule" (2) |
+| Two publishes at once take different numbers (`BEGIN IMMEDIATE`, six at once over real connections, 5 rounds) | `publish_test` "six drafts published at once…" **(revert** of `mode: :immediate`**)** |
+| The spec's published checks: the 7 bbl chain 7.50 / 7.71 / 0.29 / 8.00 / 8.34; ABV 10.63 % and 5.36 %; the °P cubic both ways; Malowicki 0.673 / 0.174 | `recipes/calc_test` "the spec's published checks" (5) |
+| RC 2026, the workbook's formula (Stop 1 fixes): 1.0 lb, alpha 0.154, pellet, 90 min, V 8.00, evap 0.23, OG SG 1.058954396 → util 0.304881, IBU 22.685; A's and B's RC lines worked again by hand (A 37.636383; B 19.343896, on the undiluted kettle OG `og_kettle`, then diluted once) | `calc_test` "RC 2026: 1.0 lb…", and the A and B IBU tests |
+| Recipe A (single infusion, boil hops, a kettle sugar): volumes, extract, OG / preboil / eOG / FG / ABV, IBU per line in the three equations, SRM, ions, yeast, knockout from the category | `calc_test` "recipe A" (5) |
+| Recipe B (three-step mash, whirlpool and hop stand, fermenter fruit with typical Brix, water to fermenter, bittering, auto Whirlfloc and Clarity Ferm, recipe knockout override): the same, plus eOG below OG, dilution, the suggestion | `calc_test` "recipe B" (5) |
+| Bittering within / still over / no target; the default equation follows the settings; knockout brand and recipe overrides; attenuation over 100 %; target tolerances; whirlpool rest override; units; blank amount or alpha; Amylo300 and zinc | `calc_test` "rules" (10) |
+| Expected lots: grain oldest received with stock, its specs over the product's; expired skipped; a preference used / used up; no stock | `recipes/calc_input_test` "grain" (5) |
+| Hops: use order across makers, spill with a weighted alpha, short, oz converted, used-up and expired skipped, preference first and used up, no-stock alpha fallbacks; `est_ibu` reads it | `calc_input_test` "hops" (8) |
+| Fruit's typical Brix (flagged) and a lot's own; process aids by name; salts' ions; settings; category knockout | `calc_input_test` "the rest of the input" (2) |
+| Read-only: no movement made, on-hand unchanged | `calc_input_test` "read-only…" |
+| `est_og` / `est_ibu` take `recipe_version_id`: Calc's OG (°P) and default IBU; "Recipe version not found" for a deleted or missing one | `formula_controller_test`, `formula_runtime_test`, `formula_catalog_test` |
+| The 19 recipes against the workbook (OG ±0.1 °P, IBU ±0.5) | `recipes/workbook_test`, tagged `:workbook`, **local only** (skipped without `d68_recipes_import.json`; the lead runs it after Stop 5) |
+| Old recipe API gone (schemas, controllers, routes, context, JSON); the route lists follow | `device_route_matrix_test` (30 routes out), `authz_parity/brewing_test`, `wrong_type_ids_sweep_test` and `param_ids_test` (now on `/api/batches`), `missing_parent_test`; old `recipe_ingredient_sort_order_test` and `brewing_calcs_parity_test` removed with the code |
+| A lot delete is refused while a recipe line prefers it: "A recipe prefers this lot, so it can't be deleted" (the lot JSON's `delete_blocked` too) | `ingredients_api_test` "delete: only with just its first movement and no recipe line preferring it" **(revert)**; vitest `inventory.test` (wording). Playwright B10 returns in Stop 2 with the line routes |
+| `Seeds.Synthetic` clean-up: a tagged brand's recipes, versions and brew turns go; a line naming a tagged product goes; a line preferring a tagged lot loses the preference | `seeds/synthetic_test` "removes [TEST-TEMP] … brands…", `seeds/grain_seeds_test` (a real recipe's preferred tagged lot) |
+| Brands made without a category go in Ale | `brewing/brand_test`; every brand fixture (`RockcutApi.Brewing.ale_id/0`) |
+| Settings: one IBU equation and the five new numbers, their limits and refusals | `d63_brewery_settings_test` (5 rows added, "the equation is one of the three"); vitest `d63Stop3.test` "D68 §4.6…" (2); Playwright `d63-stop-3` "the equation, the slurry density, and zinc…" and every value with a Mash heading |
+| Old recipe UI gone: route, pages, dialogs, estimates hook; BrandDetail's list, the Dashboard's Recipes count and Recent Recipes, BatchDetail's Recipe column, BrewTurnDialog's Recipe select | `tsc`, `vite build`; `brand-ranges`, `d52`, `task-board-dashboard`, `d64-local-qa` (batch page). Removed with the pages: T9 `recipe_sort_order`, `brewer` B7, `d65-fix-1` Q13, and the recipe rows of `d63-fix-1` and `d63-stop-0` (the new pages join those lists in Stop 3). Stop 0 item 3 (T9) and item 4 (`recipe_id`) are superseded by these rows |
+| `tsc -p tsconfig.e2e.json` clean (Stop 1 fixes: `d68-stop-0` item 5's party typed with its `name`); in the gate list from now on | `tsc -p tsconfig.e2e.json` |
+| `pnpm lint` 8 → 3: 4084's five recipe-dialog errors went with the dialogs; the 3 left (`BatchLogEntryDialog`, `BrewTurnDialog`, …: setState in an effect) were there before | `pnpm lint` |
+
+**Stop 2 (the recipe API, Authz, `[SEED]` recipes)**
+
+ExUnit unless named. `RecipesApiTest` = `controllers/recipes_api_test`; A and B are built by `Recipes.Samples.build!/3` (the `[SEED]` code path) under "[TEST]".
+
+| Item | Coverage |
+|---|---|
+| Authz `:recipes`: `:read` and `:write` for Brewery members of any role and owners; nobody else | `authz_parity/recipes_test` (every persona, reads and writes, 24 tests) |
+| The brewhouse device reads recipes, a version, the Brew Log and the categories; every write is the router gate's 403; a Taproom device gets the `:brewery` plug's 403 | `device_route_matrix_test` `@brewery_device_recipe_reads` (2xx with real rows), `@denied` (16 writes), "every production route is the module plug's 403"; `RecipesApiTest` "permissions (§9)" (2) |
+| Category knockout: read like the settings (device too), changed only by Brewery managers and owners, 32–100 °F; a brand's recipe fields need `:recipes :write` | `authz_parity/recipes_test` "changes a category's knockout" (8); `RecipesApiTest` "categories…", "brand recipe fields…" |
+| `GET /api/recipes` (brand filter, version in use, drafts, last changed); `GET /api/recipes/:id` (drafts first with base and last changed by, then published newest first); 404 | `RecipesApiTest` "recipes" (the list; show) |
+| New blank recipe: the brand's first named after it, "Draft 1" with rest 45 / vorlauf 15 / lauter 90 and the kept boil and whirlpool; a second needs a name; names unique ignoring case; unknown brand | `RecipesApiTest` "new blank…" |
+| New from a version: "<recipe> 1.0", its draft based on it with the same lines and numbers; unknown `from_version_id` | `RecipesApiTest` "new from a version…"; `missing_parent_test` |
+| Rename and retire; bad status; taken name | `RecipesApiTest` "rename and retire…" |
+| A version: lines by section and position, steps (kept marked), salts, `calc`; 404 | `RecipesApiTest` "lines by section…" |
+| A published version refuses all 12 writes: "Version 1.0 is published. Make a new draft to change it."; nothing changes | `RecipesApiTest` "a published version refuses every write…" |
+| Values and name saved with `calc` in the answer and "last changed by"; `lock_version` required; ranges | `RecipesApiTest` "values…" |
+| Two people on one draft: the stale save is 409 "Someone else changed this draft. Here is the current one." with the current draft and its `calc`, on every kind of draft write | `RecipesApiTest` "two people on one draft…" |
+| Amounts: the parser's table (math, units, blank, refusals, negatives; `5 5` and `5.` refused) | `recipes/amount_test` (5); `RecipesApiTest` "amounts…" (kept as typed, stored in the line's unit, a client's `amount` ignored) |
+| Lines: a section's end, reorder (bad ids 422), delete, another version's line 404 | `RecipesApiTest` "a new line goes at its section's end…" |
+| A product must fit its section; a hop must be an active variety + form | `RecipesApiTest` "a product must fit the section…" |
+| A lot preference must be the line's product's (grain) or hop + form's; `calc` shows it used | `RecipesApiTest` "a lot preference must be…"; `missing_parent_test` (`preferred_lot_id`, `product_id`) |
+| Bittering only on a Boil hop and one per version: sentences, not 500s | `RecipesApiTest` "bittering…" |
+| Defaults: whirlpool / hop stand minutes from the version, brand, settings; mash minutes by type; Whirlfloc starts auto with its calculated amount, typing makes it not auto, clearing makes it auto again | `RecipesApiTest` "defaults…", "mash steps…" |
+| App-kept steps: boil, then hop stand (cooling, at its temperature) and whirlpool (its whirl + rest at the hop stand temperature) with a hop stand line, else whirlpool at the boil temperature; rewritten when boil minutes or hop uses change; can't be typed or changed | `RecipesApiTest` "defaults…" (hop stand), "mash steps…" (boil 75) |
+| Salts: water salts only, each once, empty rows dropped, ranges, a missing ingredient | `RecipesApiTest` "salts…"; `missing_parent_test` "a salt's ingredient…" |
+| Versions (§13): Citra short and Try 152 °F from 1.0; minor → 1.1; Try is "based on 1.0", latest 1.1; major → 2.0; draft names unique ignoring case; bad kind | `RecipesApiTest` "Citra short and Try 152 °F…" |
+| A draft from a draft keeps its lines, steps and salts; the next free "Draft n" | `RecipesApiTest` "a draft from a draft…" |
+| Two publishes at once through the API take 1.1 and 1.2 | `RecipesApiTest` "two publishes at once…" (and Stop 1's real-connection `publish_test`) |
+| Discard: a draft goes, the published version unchanged; the only never-published version can't ("Retire the recipe instead"); once there's another draft it can | `RecipesApiTest` "discard…" |
+| Brew Log for B: header (yield, efficiency, OG, eOG, IBU with the equation's name and the target, SRM), the steps in order with targets (three-step mash, Mash temp = the last rest, boil hops and kettle aids, flame out, hop stand then whirlpool, knockout, pitch lb, fermenter additions, Ferm temp = knockout, Set temp), hops with When and lot / AA, grist, additions, kettle fill rows | `RecipesApiTest` "B: header…" |
+| Brew Log for a draft: its name and base, salts; turn outside 1–3 is 422; 404 | `RecipesApiTest` "a draft prints its name and base…" |
+| Brand fields: category, attenuation (low ≤ typical ≤ high), knockout, an active template (a retired one 422; a missing one 422); FG and knockout follow | `RecipesApiTest` "brand recipe fields…"; `missing_parent_test` (`process_template_id`) |
+| `[SEED]` recipes: A and B on `[SEED]` brands, published 1.0 through `Recipes`, A with "Draft 1"; Calc gives the samples' numbers; setup again rebuilds them; `[TEST-TEMP]` recipes cleaned up | `seeds/synthetic_test` "[SEED] recipes (D68 Stop 2)"; the D64/D65/grain seed counts leave the "[SEED] Sample" rows out (grain: + 16 products, + 21 feature values) |
+| Every new route in the router suites | `device_route_matrix_test` (classified), `wrong_type_ids_sweep_test` (generated from the router), `missing_parent_test` (5 recipe cases + salts) |
+| `recipe_versions.updated_by_id` (migration, additive) | `RecipesApiTest` "values…", "show…"; migrated, rolled back and migrated on the test DB |
+| Playwright B10: a lot a recipe line prefers shows Delete disabled with "A recipe prefers this lot, so it can't be deleted" (the line made through the API) | `brewer` B10 |
+
+**Stop 2 fixes**
+
+| Item | Coverage |
+|---|---|
+| 1 Brew Log: Max temp = the lauter step's temperature (blank without one), Mash temp = the last rest's, Strike temp blank | `RecipesApiTest` "Max temp is the lauter step's temperature…" |
+| 2 `based_on_published`: the nearest published version up the `based_on` chain (version and recipe JSON); 1.0 → Draft 1 → Draft 2, another draft published as 1.1: Draft 2 says based on Draft 1, published base 1.0, latest 1.1; a blank recipe's draft has none | `RecipesApiTest` "stale base through a draft…" |
+| 3 `[SEED]` (and `[TEST]`) sample grain and hop products each have one stocked lot with the samples' specs: Calc's numbers unchanged, the Brew Log's grist and hop lines name a lot, never "short" (and no stray "· false" after the alpha, fixed) | `seeds/synthetic_test` "[SEED] recipes" (exact numbers + lots); `RecipesApiTest` "B: header…" (Magnum "[TEST] Sample Magnum T90 Pellet · 13.0% AA", both grist rows; lots are named after their ingredient and form, never an id, so `D63CatalogTest`'s snapshots stay equal) |
+
+**Stop 3 (the recipe editor)**
+
+Playwright `regression/recipes/` (project `recipes`: one worker, after `ingredients`, because the specs change the shared Brewery settings, Ale's knockout and the [SEED] brands, each put back after; they change no lot). Every screen is reached from the nav; tests that change a recipe work on a `[TEST-TEMP]` copy made through the app's New recipe bar, retired after (there is no recipe delete). "E" = `editor.spec`, "V" = `versions.spec`, "BS" = `brands-settings.spec`, "R" = `refusals.spec`, "L" = `list.spec`.
+
+§13 scenarios:
+
+| §13 scenario | Test |
+|---|---|
+| Editor: `55 x 1.5` in a grain line, Tab: 82.5, OG changes; reload: 82.5, the cell shows `55 x 1.5` | E "55 x 1.5 in a grain line…" (also the live preview "= 82.5 lb") |
+| Editor: add a grain from the empty line, a new empty line appears; reorder by drag and arrows; reload: order holds | E "a grain from the empty line…" (drag, ▲, Alt+↑) |
+| Editor: Esc puts back the old value; Enter keeps the new one | E "Esc puts back the old value…" (amount and a typed cell) |
+| Editor: mark a boil hop bittering: the suggestion under it, gold; "Use x lb" sets it; the hint says within tolerance | E "bittering…" (on B: Use x lb, 3.14 since Stop 5 fixes → "IBU is within 2 of the 55 target.") |
+| Editor: IBU pull-down to RC 2026: the summary changes, the suggestion doesn't | E "bittering…" |
+| Editor: yield 7 → 3.5: the bar offers to scale; Keep: OG rises; Scale: OG returns | E "yield 7 → 3.5…" (×0.546) |
+| Editor: 50 lb fruit in the fermenter: eOG beside OG; ABV uses eOG | E "50 lb of fruit…" (ABV equals calc's, from eOG; "10 °Bx (typical)") |
+| Editor: fold every section and the top bar; the summaries show | E "every section and the top bar fold…" |
+| Editor: at 360 px every section reachable, no page sideways scroll | E "at 360 px…" (grids scroll in their own box) |
+| Versions: drafts "Citra short" and "Try 152 °F" from 1.0; minor → 1.1; Try "Based on 1.0; 1.1 has been published since"; major → 2.0 | V "from 1.0, drafts…" |
+| Versions: a draft copied from another draft has its lines; two drafts can't share a name | V "a draft copied from a draft…" |
+| Versions: 1.0 opens read-only and prints; a draft prints with its name | V "version 1.0 opens read-only…" (Show Brew Log opens the sheet, "Version 1.0 · Turn 1"); BL "from [SEED] A…" (the draft prints) |
+| Versions: brewer1 and brewer2 on one draft: the stale save gets the sentence and the current draft | `two-people.spec` (two contexts; ×10) |
+| Versions: discard a draft: the published version unchanged | V "discard a draft…" (and the never-published refusal sentence) |
+| Brands and settings: brand attenuation 82: FG changes; brand knockout 66, recipe's 64 | BS "the brand page…" (since Stop 6, the Brew Log's Ferm temp: 66, then the copy's 64); CI "a: …" |
+| Brands and settings: IBU equation default to Tinseth: the suggestion follows | BS "the IBU equation default to Tinseth…" (since Stop 6, the Brew Log too) |
+| Refusals: the brewhouse device sees recipes, no edit cells; API writes 403 | R "the brewhouse device…" |
+| Refusals: `bartender1`, `office1`, a Taproom device: no Recipes nav; URL goes Home; API 403 | R (the Taproom tablet gets the app's "Not available on a shared device", D36) |
+| Refusals: a bad amount (`5 x`), a negative, a comma decimal: refused with a sentence | R "bad amounts…"; vitest `amountExpr.test` (every API table case) |
+| Brew Log scenarios | Stop 4, below |
+
+Other items:
+
+| Item | Coverage |
+|---|---|
+| Nav: Brewery → Recipes after Production; "Brands & Recipes" → "Brands"; the device's Recipes, read-only | R, L; `d52` "Brands: Add Brand…" |
+| Recipe list by brand with version in use, draft badge, last changed; New recipe inline (blank: the brand's name; a copy: "<recipe> 1.0"); retired hidden until Show retired; the dashboard's Recipes count | L (2), every `tempCopy` |
+| A brand's recipes on its page; its brewing values (Ale/Lager, attenuation, knockout, rests, template) by Brewery members | BS "the brand page…" |
+| Ale and Lager on Brewery → Settings: managers change the knockout (32–100), others view | BS "Ale and Lager…", "as brewer1…" |
+| Save queue: one write in flight, the newest lock_version; a 409 takes the server's draft and drops the queue; a refusal drops one write; a network failure waits for Retry | vitest `draftQueue.test` (4); `slow-network.spec` (Saving… → Saved, Not saved → Retry; ×10); `two-people.spec` |
+| `amountExpr.ts` agrees with `Recipes.Amount` on every case of its table | vitest `amountExpr.test` (43) |
+| Number display: volumes 2 decimals, efficiency 1, lb at least 1 and more when typed, decimal-aligned | vitest `recipeFormat.test` (4); E "number display…" |
+| ✕ with a 10-second Undo that puts the line back in its place | E "✕ removes a line…" |
+| Key-stat columns (§2.12) | ExUnit `recipes_api_test` "each line's key stats…"; seen in E |
+| The unrouted `pages/Recipes.tsx` demo removed | `tsc`, `vite build` |
+
+**Stop 4 (the Brew Log, and Stop 3 carry-ins)**
+
+Playwright in the same `recipes` project. "BL" = `brew-log.spec`, "CI" = `carry-ins.spec`. "One Letter page" = Chromium's PDF (`page.pdf({ format: 'Letter' })`, the page's `@page letter portrait` with 0.5 in margins) has one page, the sheet says it fits (`data-fits`), nothing is taller than the sheet, and no cell has `scrollWidth > clientWidth`; in print media the nav and the pickers are hidden. With `BREW_LOG_PDF_DIR` set, BL writes A's and the longest copy's PDFs there.
+
+§13 "Brew Log":
+
+| §13 scenario | Test |
+|---|---|
+| From `[SEED]` A (DEV) / Galactic (prod): Show Brew Log → one Letter page; the steps and targets as §7; turn 2 says Turn 2; a draft prints its name and "based on x.y" | BL "from [SEED] A, Show Brew Log…" (every step row: kind, label, target, split; time rows bold, readings indented, no step headers; kettle fill from bbl 3 with four equal columns; Batch #, Date, Brewer blank; the turn picker; the version picker to Draft 1: "Draft 1 · based on 1.0 · Turn 2", one page; Back to the recipe). Galactic is Matt's prod check |
+| A recipe with a three-step mash and a hop stand still fits one page | BL "the longest shape…": a `[TEST-TEMP]` copy of B (three mash rests, a hop stand) grown through the app to 10 hop lines, 6 grains, 4 additions: one Letter page, nothing cut off |
+
+Other items:
+
+| Item | Coverage |
+|---|---|
+| Layout B (§2.35): left 57 % header, salts with Water ppm, grist with Total grist, additions, hops, notes; right 43 % kettle fill and steps | BL "from [SEED] A…" (header lines as the server words them); the PDFs |
+| Fit to one page (§2.34): rows 24 → 14 px, then each cell's text, never wrapping; on load, on fonts ready, and on `beforeprint` | vitest `brewLogFit.test` (8); BL (every printed case) |
+| Print: `@page { size: letter portrait; margin: 0.5in }`, a Print button, the app chrome hidden | BL `printsOnePage` (print media), "the brewhouse device…" (Print calls `window.print`) |
+| Reached from the editor, the recipe list's row action (the version in use), the brewhouse device | BL "from [SEED] A…", "the recipe list has a Brew Log row action…", "the brewhouse device opens the Brew Log and prints it; no edit controls" |
+| The version's notes in the Notes box | `RecipesApiTest` "the version's notes print in the Notes box" |
+| A hop line with no amount: blank target, not a bare "lb" (seen in the longest copy) | `RecipesApiTest` "a hop line with no amount yet…" |
+| Carry-in a: knockout, whirlpool rest, hop stand rest show the value in effect, greyed, with where it comes from ("68 · Ale", "20 · settings", "66 · brand"); typing overrides, clearing inherits | ExUnit `calc_test` "inherited…"; CI "a: …" (published and draft; the Brew Log follows the override); BS "the brand page…", "Ale and Lager…" |
+| Carry-in b: the hop Lot column has room (≥ 200 px at 1280) and a long lot shows in full on hover and keyboard focus | CI "b: …" |
+| Carry-in c: the yeast row's values under their headers (right edges within 2 px); pitch rate in effect ("1.5 · settings", greyed); ferm temp: the product's range, else the recipe's ("66 °F · recipe", greyed) | CI "c: …" |
+| Carry-in d: at 360 px all eight summary values show, wrapping onto further rows; no sideways scroll | CI "d: …" |
+| Carry-in e: Brewery settings drops "Recipes start using these in an upcoming release." | CI "e: …"; `d63-stop-3` "every value…" |
+| Carry-in f: Water lists active salts only (an active product); a salt the version has that isn't active stays, marked "inactive" | CI "f: …" (Hydrous calcium chloride gone; A's two `[SEED]` salts marked) |
+
+**Stop 5 (the recipe import, the importer only)**
+
+ExUnit only (no screen): "IMP" = `rockcut_api/recipes/import_test.exs` against the made-up fixture `test/support/fixtures/d68_import/recipes.json` (two new brands and one existing; an ale with recipe A's values, a lager with a three-step mash, an IPA with a whirlpool, a hop stand, a fermenter fruit, and a lot preference). "WB" = `rockcut_api/recipes/workbook_test.exs` (`:workbook`, local only). The format is `RockcutApi.Recipes.Import`'s moduledoc.
+
+| Item | Coverage |
+|---|---|
+| Create: missing brands made with the file's status; every listed brand's category, template, target IBU, and attenuation set (typical alone → ∓ 3); each recipe one version, published 1.0 through `Recipes`, by the first active owner (not an inactive owner, a later owner, or a device) | IMP "brands made and updated; each recipe published 1.0…" |
+| Lines, mash steps, salts, and notes as the file has them: names resolved case-insensitively, a bare amount stored as its text, `amount_text` kept ("8 oz"), an auto process aid, the bittering line, whirlpool minutes defaulted, a lot preference | IMP "brands made and updated…" |
+| The report's numbers: OG °P, Modified Tinseth IBU, SRM, and ABV per recipe, worked by hand for the ale (recipe A's working: 11.88, 30.6, 5.1, 4.93); `expected` beside them | IMP "the report's numbers…" |
+| Run again: every recipe skipped, brands unchanged, nothing new | IMP "every recipe is skipped…" |
+| `replace: true`: the old recipe retired and renamed "(replaced <date>)", its 1.0 kept; the new one 1.0; a second replace the same day numbers the name | IMP "replace: …" |
+| An unresolved name (product, hop + form, salt, lot, brand): nothing written; the whole list, grouped by kind, with where each is used | IMP "names that don't resolve…" |
+| A missing (retired) template: nothing written; listed under template | IMP "a missing template" |
+| A write the app refuses (amount vs `amount_text`, a changeset refusal) rolls everything back, brands included, naming the recipe and line | IMP "a write the app refuses…" |
+| The file's shape: unknown keys, missing names, duplicates, an unreadable path; no active owner | IMP "the file's shape…", "no active owner: refused" |
+| `--dry-run`: resolves and computes, writes nothing, the same numbers as the real run | IMP "resolves and computes…" |
+| `Release.import_recipes(path, opts)` and `mix rockcut.import_recipes PATH [--replace] [--dry-run]` print the report | IMP "Release.import_recipes and the mix task…" |
+| The workbook check: the real file imported into the test DB after `seeds.exs`; OG ±0.1 °P and Modified Tinseth IBU ±0.5 against the file's own `expected`; skipped when the file isn't there, never in CI | WB (the lead runs it) |
+
+**Stop 5 fixes (Modified Tinseth in clock time)**
+
+| Item | Coverage |
+|---|---|
+| Malowicki's factor scales the rate; the decay runs in clock time from the hop's addition: a boil hop's boil at its averaged gravity, then after flame out (clock continuing) at the end-of-boil gravity; a whirlpool hop from flame out (with a hop stand: the cooling ramp, then the stand); a hop stand hop the stand's whirl + rest. The lead's made-up check table (boil 60 / 15 / 0, whirlpool, hop stand; with and without a hop stand) | ExUnit `calc_test` "Modified Tinseth in clock time: the lead's check" |
+| A and B reworked by hand (A 30.596391, B 29.445606; B's suggestion 3.142236 lb); the Brew Log IBU box (B: 29.4); the import report (30.6) | `calc_test` A and B, "rules"; `recipes_api_test` Brew Log header; IMP "the report's numbers…" |
+
+**Persona scenarios (§13), Stop 6**
+
+Every §13 bullet and the test that walks it. Each Playwright test reaches its screen from Home by tapping through the nav (`openRecipes` / `openRecipe` / `tempCopy` in `regression/recipes/helpers.ts`, `library` in S0); a URL is typed only where the bullet is that a URL is refused. Galactic (prod) is `[SEED]` A here. "(revert)" = proved in Stop 6 by reverting the code and seeing it fail.
+
+| §13 bullet | Test |
+|---|---|
+| **Stop 0:** as `brewer1` on a phone, Hops → Citra → a Citra product → Use order opens the hop's use order; the ingredient name opens the same page; a grain product's ingredient name opens its page | S0 "at 360 px › Hops → Citra product → Use order…", "at 360 px › a grain product's ingredient name…" (and the desktop pair) |
+| **Editor:** `[SEED]` A, `55 x 1.5` in a grain line, Tab: 82.5, OG changes; reload: 82.5, the cell shows `55 x 1.5` when entered | E "55 x 1.5 in a grain line…" |
+| **Editor:** add a grain from the empty line: a new empty line; reorder by drag and by arrows; reload: the order holds | E "a grain from the empty line…" |
+| **Editor:** Esc puts back the old value; Enter keeps the new one | E "Esc puts back the old value…" |
+| **Editor:** mark a boil hop bittering: the suggestion under it, gold; "Use x lb" sets it; the hint says within tolerance | E "bittering…" (on a copy of B; the spec's 1.84 is 3.14 since the Stop 5 fixes) |
+| **Editor:** the IBU pull-down to RC 2026: the summary changes, the suggestion doesn't | E "bittering…" |
+| **Editor:** yield 7 → 3.5: the bar offers to scale; Keep: OG rises; Scale: OG returns | E "yield 7 → 3.5…" |
+| **Editor:** 50 lb fruit in the fermenter: eOG beside OG; ABV uses eOG | E "50 lb of fruit in the fermenter…" |
+| **Editor:** fold every section and the top bar; the summaries show | E "every section and the top bar fold…" |
+| **Editor:** at 360 px every section reachable, no page sideways scroll | E "at 360 px › every section is reachable…" |
+| **Versions:** from 1.0, drafts "Citra short" and "Try 152 °F"; Citra short as minor → 1.1; Try says "Based on 1.0; 1.1 has been published since"; Try as major → 2.0 | V "from 1.0, drafts…"; ExUnit `RecipesApiTest` "Citra short and Try 152 °F…" |
+| **Versions:** a draft copied from another draft has its lines; two drafts can't share a name | V "a draft copied from a draft…" |
+| **Versions:** 1.0 opens read-only and prints; a draft prints with its name | V "version 1.0 opens read-only…" (Show Brew Log: "Version 1.0 · Turn 1"); BL "from [SEED] A…" (1.0 on one Letter page; Draft 1 "· based on 1.0"); BL "the brewhouse device opens the Brew Log and prints it…" (Print) |
+| **Versions:** `brewer1` and `brewer2` on one draft: the second, stale save gets a sentence and the current draft | `two-people.spec` (two browser contexts) |
+| **Versions:** discard a draft: the published version is unchanged | V "discard a draft…" |
+| **Brew Log:** Show Brew Log → one Letter page; the steps and targets as §7; turn 2 says Turn 2; a draft prints its name and "based on x.y" | BL "from [SEED] A, Show Brew Log…". Galactic itself: **manual-only**, Matt's prod check after the import (prod data never comes into tests) |
+| **Brew Log:** a recipe with a three-step mash and a hop stand still fits one page | BL "the longest shape fits one Letter page…" |
+| **Brands and settings:** as `breweryMgr`, the brand's attenuation 82: FG changes on its recipe; brand knockout 66: the Brew Log's Ferm temp target is 66; the recipe's 64: it's 64 | BS "the brand page: attenuation 82…" (Brands → the brand → its recipe → Show Brew Log: 66; a copy's draft at 64 → Show Brew Log: 64) **(revert**: Ferm temp pinned to 68 in `BrewLog`**)**; CI "a: …" |
+| **Brands and settings:** as `breweryMgr`, the IBU equation default to Tinseth: the suggestion and the Brew Log follow | BS "the IBU equation default to Tinseth: the suggestion, the summary, and the Brew Log follow" (the Brew Log's IBU line names Tinseth and its number changes) **(revert**: the Brew Log's equation pinned to Modified Tinseth**)** |
+| **Refusals:** the brewhouse device sees recipes and prints the Brew Log; no edit cells; API writes 403 | R "the brewhouse device › sees Recipes and a version…"; BL "the brewhouse device opens the Brew Log and prints it…"; ExUnit `device_route_matrix_test` (every recipe write 403) |
+| **Refusals:** `bartender1`, `office1`, a Taproom device: no Recipes nav; URL goes Home; API 403 | R "bartender1: …", "office1: …", "taproomDevice: …" (the tablet: "Not available on a shared device"); ExUnit `authz_parity/recipes_test` |
+| **Refusals:** a bad amount (`5 x`), a negative, and a comma decimal are refused with a sentence | R "bad amounts › 5 x, a negative and a comma decimal…"; vitest `amountExpr.test`; ExUnit `recipes/amount_test`, `RecipesApiTest` "amounts…" |
+
+**The plan's Risks table, Stop 6**
+
+| Risk | Guard → test |
+|---|---|
+| Autosave races (fast Tab, two people) | Client write queue: vitest `draftQueue.test` (one write in flight, newest `lock_version`, a 409 drops the queue) and `slow-network.spec`. `lock_version` on every write: `RecipesApiTest` "two people on one draft…" (every kind of draft write). Two browsers: `two-people.spec` |
+| Publish numbering collides | `publish_test` "six drafts published at once…" (real connections, 5 rounds) **(revert** of `mode: :immediate`, Stop 1**)**; `RecipesApiTest` "two publishes at once…" |
+| Brew Log overflows a page on a long recipe | BL "the longest shape fits one Letter page…" (Chromium's Letter PDF has one page; no cell cut off) |
+| Dropping the old tables breaks other suites | `d68_recipe_tables_test` "M1 refuses old rows" (2); full ExUnit at every stop (Stop 6: 3290 passed, 1 excluded, seeds 991444 and 848682) |
+| Recipe data leaks into git | `[SEED]`, `[TEST-TEMP]` and made-up names only; the import fixture is made up; `workbook_test` reads the git-excluded file only when present; the lead's `git diff` check before each landing |
+| Calc drifts from the workbook | `calc_test` (worked by hand), the lead's `:workbook` run (19 recipes, after the Stop 5 fixes) |
+| flags.ex signatures change meaning | Its "recipe version" is the signature format's own (`@signature_version` "v1"), not a D68 recipe; D68 changes nothing it hashes. ExUnit `production/status_flags_test` pins the canonical string ("v1\|7\|30\|35\|2026-10-30\|") and its hash |
+| A run crossing midnight | Process (5911): no long run started after 23:00 |
+
+**Stop 7 (the local QA's 21 gaps)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_report.md`. "S7" = Playwright `regression/recipes/stop7.spec.ts` (project `recipes`); "API7" = ExUnit `controllers/recipes_stop7_test`; vitest `draftQueue.test` ("Q") and `cellRules.test` ("CR"). Every S7 test reaches its screen from Home by tapping (gap 2's typed URLs are the point of it). **Every row was proved by revert**: each fix reverted alone (UI and API separately), its S7 test or API7 describe failed, and passed again restored. The gap 16 test first passed with its fix reverted (it checked the brand page before its list had loaded); it now waits for `[SEED]` A's row and fails on revert.
+
+| Gap | Fix | Test |
+|---|---|---|
+| 1 Brew Log in its own tab | Show Brew Log (editor, brewhouse device) and the list's Brew Log: `target="_blank" rel="noopener"` | S7 "gap 1: Show Brew Log and the list's Brew Log…", "the brewhouse device › gap 1…"; every Brew Log test now reads the new tab (`showBrewLog` in `helpers.ts`) |
+| 2 Taproom device on a typed recipe URL | `/recipes…` goes Home, as people do | S7 "the Taproom device › gap 2…"; R "taproomDevice: …" |
+| 3 An empty amount saved | Client: red, "Enter an amount. To remove the line, use ✕.", nothing sent (an auto process aid may clear). API: refused on update | S7 "gap 3…"; API7 "gap 3" (3) |
+| 4 Minutes and Day bounce off the server | Client rules (`lib/cellRules.ts`, the API's limits) on every number cell: red, a sentence, nothing sent, text kept; a server 422 shows on the cell as a sentence ("Minutes must be between 0 and 600."), never a toast or a snap back | S7 "gap 4…"; CR (5) |
+| 5 Tab stops on the Lot text | Not a tab stop (hover still shows it in full) | S7 "gap 5…"; CI "b: …" (hover only) |
+| 6 Loose pull-down filter; Esc keeps text | Filter on the name and maker, any case; Esc on the empty line clears. **Stop 7b (not fixed at Stop 7):** the filter was right; the extra rows were stale. A name several makers share (2-Row, Pilsner, Rye, Vienna, Wheat, White; Lemon and Lime) is several options with one label, MUI keys its rows by label, and React's repeated keys left rows behind as the list narrowed. Rows are now keyed by the option (`getOptionKey`) | S7 "gap 6…": typed a key at a time (`fill` never showed it), "Crystal" and "Munich" in Grist and "Dextrose" in Sugar and fruit list only rows containing the text; reverted, "Munich" lists the extras |
+| 7 Scale leaves salts unscaled, says Saved | Scale rounds lines to 4 decimals and salts to 3; a refused part keeps the indicator at "Not saved." with Retry (the queue keeps refused writes aside) | S7 "gap 7…" (salts × ratio, ≤ 3 decimals, Saved; then a refused salts write: Not saved until Retry); Q "after a refusal the state stays failed…" |
+| 8 eOG always in the summary | Only with fermenter sugar or fruit (the Brew Log as §7) | S7 "gap 8…"; E "50 lb of fruit…" (shown with it); CI "d: …" |
+| 9 No draft rename | Rename in the title bar (through the save queue); a duplicate shows the API's sentence; none on a published version | S7 "gap 9…" |
+| 10 Discard erases copies' base | API: the copies' `based_on` moves to the discarded draft's base (no migration; the FK stays `nilify_all`) | API7 "gap 10" (a child and a grandchild); S7 "gaps 10, 15…" |
+| 11 Draft discarded by someone else | A 404 stops the queue: "This draft was discarded by someone else." with Back to the recipe; read only; no Saved | S7 "gap 11…"; Q "a 404 says the draft is gone…" |
+| 12 Entering a cell appends | Click, tap or Tab selects the text | S7 "gap 12…" |
+| 13 A pending or failed save shows the old value | Each cell keeps what was sent until its save answers (`cellContext.ts`): the typed value, "Not saved yet." on a failure; Retry sends it | S7 "gap 13…"; Q "a cell's newer write replaces its refused one…" |
+| 14 Long Brew Log cut off (Matt: option a) | Shrink first; still too long at the smallest rows, it continues onto a second page (Stop 7b, gap 23, replaces Stop 7's stacked columns) | S7 "gap 14, S7b gap 23…" (below) |
+| 15 "based on <draft>" | `based on "Draft 1" (from 1.0)` in the editor, the version pickers and the Brew Log (`based_on_draft`, `based_on_published` in its header) | S7 "gaps 10, 15…"; API7 "gap 15" |
+| 16 No Retire | Retire recipe (with a confirm) and Put back in use in the editor; retired recipes leave the list and the brand page until Show retired | S7 "gap 16…" |
+| 17 A retired recipe editable | Read only with a Retired mark (no cells, New draft, Publish, Rename, Discard); its Brew Log prints; the API refuses draft writes, New draft, Publish and Discard with "This recipe is retired. Put it back in use to change it." | S7 "gap 17…"; API7 "gap 17" |
+| 18 Inactive product line uneditable | Marked "inactive"; its amount saves and it can be removed; the API refuses an inactive product only when a line is given it | S7 "gap 18…" (a `[TEST-TEMP]` malt made inactive); API7 "gap 18" |
+| 19 No upper limit | 10,000 lb a line (the same in its unit); salts 160 oz (10 lb) in one place; client and API, with a sentence | S7 "gaps 19, 20…"; API7 "gaps 19, 20" (3); CR |
+| 20 Silent rounding to 0 | A non-zero amount stored as 0 is refused: "The smallest amount is 0.0001 lb."; conversions and expressions round to 4 decimals and the cell shows that | S7 "gaps 19, 20…"; API7 "gaps 19, 20"; CR |
+| 21 Discard offered, then refused | No Discard draft until the recipe has a published version; Retire recipe instead | S7 "gap 21…" |
+
+Existing tests changed by Stop 7: every Brew Log read moves to the new tab (BL, BS, V, CI "a: …"; `showBrewLog`); CI "b: …" hover only (gap 5); CI "d: …" without eOG on A (gap 8); R "taproomDevice: …" goes Home (gap 2); V "a draft copied from a draft…" (`based on "From 1.0" (from 1.0)`, gap 15) and V "discard a draft…" (no Discard draft before the first publish, gap 21); ExUnit `brewing/ranges_test` (a line's amount to 5,000,000 in its unit, the lb limit being `Recipes.Amount`'s; salts their own test, gap 19). ExUnit 3300 passed, 1 excluded (seeds 42803, 233566).
+
+**Stop 7b (the recheck's gaps)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_recheck_report.md`. Same keys as Stop 7; "S7b" tests are in `stop7.spec.ts` too. **Every row was proved by revert** (each fix alone, UI and API separately; its test failed and passed again restored).
+
+| Gap | Fix | Test |
+|---|---|---|
+| 6 (not fixed at Stop 7) | See the gap 6 row above | S7 "gap 6…" |
+| 22 The Rename bar ignores Enter and doesn't take focus | Opens with the cursor in Draft name and the name selected; Enter saves as the button does; Esc cancels | S7b "gap 22…" (focus and selection, typed name + Enter saves, Esc sends nothing); reverted twice: no focus, then no Enter/Esc |
+| 23 A Brew Log that doesn't fit one page prints on 3 | At the smallest rows still too long: each column's pieces are measured on one long sheet and placed page by page (`paginate`); each page is its own Letter sheet with both columns; a table continued on a new page repeats its title ("Hops (continued)") and header row; the header, the salts and the Notes box are never split; rows stay at 14 px; what's on screen is what prints | S7 "gap 14, S7b gap 23…": one `[TEST-TEMP]` copy of B grown to 37 lines / 8 steps (1 page), 40 / 8 and 42 / 11 with every water salt (2 pages), each on turns 1–3: `data-pages`, the notice, both columns on every page, no row or Notes box outside its page, Set temp last, `page.pdf` Letter pages; reverted: 3 pages. vitest `brewLogFit.test` "paginate" (5), "fitAt" |
+| 24 Undo can't restore a removed line whose product is inactive | Undo sends `restore: true`: the line comes back as it was, inactive mark included (the product or hop + form must still exist and fit the section; a plain add of an inactive one is still refused). If Undo is refused anyway, the sentence shows and nothing waits for Retry | S7b "gap 24…" (a `[TEST-TEMP]` malt made inactive: ✕, Undo, Saved, the line back inactive with its amount); API7 "gap 24" (a grain and a hop) |
+| 25 A retired recipe renamed through the API | `PATCH /api/recipes/:id` with a new name on a retired recipe: 422 "This recipe is retired. Put it back in use to change it."; putting it back and renaming in one request works | API7 "gap 25" |
+
+Existing tests changed by Stop 7b: S7 "gap 6…" and "gap 14…" (above); ExUnit `recipes_api_test` "rename and retire…" checks the taken name on a rename that also puts the recipe back in use (gap 25 refuses a plain rename of a retired recipe). ExUnit 3302 passed, 1 excluded (seeds 276519, 188580); vitest 657.
+
+**Stop 7c (recheck 2's minors)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_recheck2_report.md`. Same keys; "S7c" tests are in `stop7.spec.ts`. **Every row was proved by revert** (each fix alone, UI and API separately).
+
+| Gap | Fix | Test |
+|---|---|---|
+| 26 Esc on a line's pull-down keeps the typed text | The picker's text is always controlled: Esc puts the line's name back at once, selected (the next key replaces it), and sends nothing; as the Add pull-down clears | S7c "gap 26…" (a grist line with "Crystal", a hop line with "Mos": Esc, Esc again, then `z`, then Esc and Tab; no write sent) |
+| 27 `restore: true` adds any inactive line (reverses the Stop 7b call) | `Recipes.RemovedLines` (ETS, supervised; no migration) remembers each removed line by draft + line id for 60 s, after the removal commits. Undo sends `restore_of: <removed line id>`; the API skips the inactive check only when that record matches: same draft, same section, same product (or hop variety + form), within the window, once (the record goes with any attempt). `restore: true` and anything else are a plain add. Per API machine, emptied on restart (then Undo is a plain add); a server without the table answers as a plain add, never a 500 | API7 "gap 27" (4): `restore: true` / never removed; another section, and only once; another draft, another product; after the window. API7 and S7b "gap 24" now use `restore_of`; S7b "gap 24" reverted to `restore: true` fails |
+| 28 "Based on 1.0; 1.0 has been published since" on a copy | A base ref in another recipe carries `recipe: {id, name}`; the Brew Log header `based_on_recipe` / `based_on_published_recipe`. The title, picker and Brew Log say `based on "<recipe>" 1.0`; the note compares only this recipe's versions: "Copied from <recipe> 1.0; this recipe's 1.0 has been published since" | S7c "gap 28…"; API7 "gap 28"; vitest `recipesBase.test` (4) |
+
+Existing tests changed by Stop 7c: every `[TEST-TEMP]` copy's Draft 1 now reads `based on "<A or B>" 1.0` (`tempCopy` in `helpers.ts`; BL "the longest shape…", BS knockout, T1 two people, S7 "gap 9", S7b "gap 22"). ExUnit 3307 passed, 1 excluded (seeds 671739, 125839); vitest 661; `recipes` 61/61.
+
+**Stop 7d (recheck 3's gaps)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_recheck3_report.md`. Same keys; "S7d" tests are in `stop7.spec.ts`. **Every row was proved by revert** (each fix alone, UI and API separately). No API restart needed (no new process).
+
+| Gap | Fix | Test |
+|---|---|---|
+| 29 A refused restore uses up the record (reverses the Stop 7c note) | `RemovedLines.match?/4` looks without taking; `forget/2` runs only after a restore is saved. A refused attempt (wrong section, draft, product, or a bad amount) leaves the record, so the right restore inside the window still works, once | API7 "gap 29" (four refused attempts, then the right restore 200, then a second 422); API7 "gap 27 › not into another section… only once" now saves the right restore after the wrong one |
+| 30 A pick that hasn't saved shows the old product | A line's pick goes through the cell entries (gap 13): the picker shows the picked product at once while Saving, after a failure with "Not saved yet." (Retry sends it), and with the API's sentence when refused (Esc then puts the stored product back) | S7d "gap 30…": a slow save (held until released: the pick shows, `data-pending="saving"`, then stays) and a blocked save (the pick shows, "Not saved yet.", Retry stores it, kept after a reload). After 7d: the picker's accessible name follows the pending pick too (`labelFor`); asserted in both, and reverted it reads the stored product |
+| 31 Two removals, one Undo | Each removal is undoable for its own 10 s; the ones still undoable share one bar ("Removed 2 lines"); Undo restores them all, newest first, each in its old place (ids mapped as they come back) | S7d "gap 31…": two active grist lines, then an active line and an inactive one (`[TEST-TEMP]` malt), each back in order with the inactive mark; a removal past its 10 s leaves the bar, and Undo brings back only the other |
+
+ExUnit 3308 passed, 1 excluded (seeds 2766, 748673); vitest 661; `recipes` 63/63.
+
+After Stop 7d: S7 "gaps 19, 20…" checks the salt error on the row it filled, by id. It failed 2 in 10 when it re-found "the first salt row", because the catalog's other salts can render ahead of it after the fill. Pinned, it passed 20 in 20.
+
+**Stop 8 (DEV QA gaps 1 and 3, recheck 4's gaps 32 and 33)**
+
+Reports: `docs/current_work/stepwise_results/d68_dev_qa_report.md` (DEV gaps; gap 2 left as it is, Matt's call: a blank Minutes or Day is allowed) and `d68_local_qa_recheck4_report.md`. "S8" tests are in `stop8.spec.ts`. **Every row was proved by revert** (each fix alone, UI and API separately). DEV 1 adds an API parameter, so the local API needed a restart for S8 "DEV 1" (no migration, no new process).
+
+| Gap | Fix | Test |
+|---|---|---|
+| DEV 1 A second Bittering tick is refused (422) and "Not saved · Retry" sticks | The tick sends `bittering: true, move_bittering: true`: the API clears the other bittering line in the same transaction (a refused line rolls the clear back). A direct write without `move_bittering` keeps the rule (at most one, Boil only). The suggestion row follows the new line (`data-line`) | S8 "DEV 1…" (B's Citra set to Boil, ticked: one PATCH, 200; Citra checked, Magnum not; the row under Citra; kept after a reload); ExUnit `recipes_api_test` "Stop 8 (DEV gap 1)" (plain write 422; a whirlpool hop with the flag 422 and Magnum keeps the mark; with the flag 200, one bittering line, `calc.bittering.line_id`) |
+| DEV 3 A draft published in another tab stays editable; its edit sticks at "Not saved · Retry" | A refusal of the whole draft (`errors.base`) reads the version and the recipe again; if it's published (or the recipe retired) the queue halts, the editor shows the sentence (the conflict alert) and the version as it is, read only: no Publish, Rename, save line or Retry | S8 "DEV 3…" (published through the API, then an amount edit: "Version 1.0 is published. Make a new draft to change it.", the version chip, no cells; then a recipe retired through the API: its sentence and the Retired mark) |
+| DEV 1 + 3, the stuck "Not saved" | `draftQueue`: Retry is only for failures a retry can fix (no answer, a 5xx). A 4xx shows its sentence on the cell (or the page) and the indicator reads "Not saved: see why in red." with no Retry, until a later save goes (then Saved), the cell sends again, or Esc drops it | S8 "stuck Not saved…" (a mocked 422 on an amount: the sentence, no Retry; another amount saves: Saved; a mocked 503: Not saved with Retry, Retry saves); vitest `draftQueue.test` (refused, 5xx, halt, dropping the last failed write) |
+| 32 During a pending or failed pick, the rest of the row shows the old product | While a line's pick is Saving, failed or refused, its row reads as the pick: the picked maker (Maltster / Manufacturer), "…" for what only the saved line can say (extract, °L, °Lintner, lot, IBU, alpha, sugar content, unit, ferm temp), the line's labels, and the section summary. Esc on a failed pick now puts the stored product back (as on a refused one), and with nothing left unsaved the indicator leaves "Not saved" | S8 "gap 32…" (held save: "…" in Extract %, °L, °Lintner and Lot, summary names Munich, then the real values; blocked save: Pilsner's row "…", Esc: Munich's details and summary back, no Retry; Munich after a reload) |
+| 33 Keys typed into a pull-down whose pick is saving are dropped | The pull-down's value keeps its object identity until it names another product (the catalog's options are rebuilt on each editor render, and MUI resets the typed text whenever the value object changes, focused or not). A search typed while a pick saves now survives the save landing; the list is the new search's | S8 "gap 33…" (pick Munich, held; type "Sample", the first save lands, type " Pilsner": the box reads "Sample Pilsner", every option matches, Enter picks [SEED] Sample Pilsner; two PATCHes; kept after a reload). Reverted, the box reads "[SEED] Sample Munich Pilsner" |
+
+Existing tests changed by Stop 8: S7 "gap 4…" (a server refusal now reads "Not saved: see why in red.", no Retry) and S7 "gap 7…" (the salts' failing save is a 503, which Retry fixes; a 422 is no longer retried).
+
+ExUnit 3308 passed, 1 excluded (seeds 919539, 184524); vitest 664; `recipes` 68/68; `d68-stop-0` 12/12.
+
+**Stop 9 (recheck 5's gaps 34 and 35)**
+
+Report: `docs/current_work/stepwise_results/d68_local_qa_recheck5_report.md`. "S9" tests are in `stop9.spec.ts`. **Every row was proved by revert** (the API and UI halves of 34 separately). No migration, no new API parameter.
+
+| Gap | Fix | Test |
+|---|---|---|
+| 34 Undo of a removed bittering hop is refused once another hop was marked; the save line reads Saved | A restore (`restore_of`, Undo) of a bittering line while another line has the mark comes back without it; with no other mark it comes back marked, as before. A plain add keeps the rule. A restore refused anyway stays refused in the queue, so the save line reads "Not saved: see why in red." | S9 "gap 34…" (B's Citra to Boil; ✕ Magnum, tick Citra, Undo: Magnum back in its place with its amount, unmarked, Citra marked, kept after a reload; a stubbed 422 on Undo: the sentence, "Not saved: see why in red.", no Retry); ExUnit `recipes_stop7_test` "gap 34 (Stop 9)" (back marked when none has it; unmarked after another took it; a plain add 422; one bittering line) |
+| 35 The hop Use pull-down shows the old Use while the new one is saving or queued; choosing again sends a second write | Every line's Use / When pull-down (Hops, Sugars, Spices, Process aids), the mash step's type, and the Bittering tick are keyed cell writes: the choice shows at once while Saving, queued, failed ("Not saved yet.", Retry sends it) or refused (the sentence; Esc puts the stored one back). Choosing what's shown sends nothing. Min or day and the Bittering box follow the Use just chosen | S9 "gap 35…" (held saves: Hop stand shows at once, Hop stand again sends nothing, Boil, the tick shows at once; 3 PATCHes in order; queued behind a failed amount: the untick shows with "Not saved yet.", Retry saves it; a stubbed 422: Hop stand with the sentence, "Not saved: see why in red.", Esc back to Whirlpool; kept after a reload). Reverted, the pull-down read "whirlpool" while Hop stand saved |
+
+ExUnit 3309 passed, 1 excluded (seeds 634177, 436755); vitest 664; `recipes` 70/70; `d68-stop-0` 12/12.
+
+## D67: Planned need
+
+Spec `docs/current_work/specs/d67_planned_need_spec.md` §15; plan `docs/current_work/planning/d67_planned_need_plan.md`; record `docs/current_work/stepwise_results/d67_planned_need_COMPLETE.md`. Playwright paths are under `regression/`; ExUnit under `rockcut_api/test/`. **ExUnit only** and **not covered** rows say why. `production` specs run at 4 workers (D71 copies), the `ingredients` and `recipes` ones at one.
+
+| §15 scenario | Playwright | ExUnit |
+|---|---|---|
+| **Recipe on the batch** | | |
+| Plan batch for a brand at 14 bbl: Recipe defaults to its recipe in use, Turns 2; the batch dialog shows it; reload: same | `production/d67-batch-recipe` "Plan batch at 14 bbl…" | `d67_batch_recipe_test` "Plan takes the brand's default…" |
+| Turns 3 on 14 bbl: the dialog says "3 turns × 7 bbl = 21 bbl"; Save is allowed | `d67-batch-recipe` "Turns 3 on 14 bbl…" | `production/batch_recipe_test` "pure rules" (turns; the sentence is the UI's) |
+| The volume mismatch flag; Set volume to 21 bbl clears it; a 15 bbl batch at 2 turns, signed off, reopens at 16 | `d67-batch-recipe` "the volume mismatch flag (Stop 5)…" | `production/need_flags_test` "volume_mismatch (§4.2, L2)" |
+| Change the brand: the recipe clears and the new brand's default is offered | `d67-batch-recipe` "changing the brand clears the recipe…" | `d67_batch_recipe_test` "a brand change through the dialog…" |
+| A brand with no recipe: save works; the bar tooltip says "No recipe: planned need not counted" | `d67-batch-recipe` "changing the brand…" (dialog and bar tooltip), "a brand with no recipe plans without one" (Plan) | `batch_recipe_test` "a retired recipe is skipped; a brand with none plans without a recipe"; `planning/need_test` "no recipe: nothing counted…" |
+| `breweryMgr`, Edit batch on a planned batch with no number and on a split part: both save (6285) | `production/d67-edit-batch` "6285…" | `controllers/batch_edit_number_test` (3: both save; a brewed batch with none is 422) |
+| Split 14 bbl 7 / 7: each part's Need is half the parent's | `d67-batch-recipe` "Need follows the turns by day… and a split part's Need is its share", "a split part shows its parent's recipe and its share, read-only" | `planning/need_test` "a split 7 / 7…"; `batch_recipe_test` "a split's part refuses recipe fields…" |
+| Over two days at 21 bbl: Turns 3, "Day 1: 2 turns · Day 2: 1 turn"; Need two thirds / a third; 1 + 2 kept after reload; untick: all on day 1 | `d67-batch-recipe` "over two days at 21 bbl…", "Need follows the turns by day…" | `d67_batch_recipe_test` "a two-day brew shows its split"; `need_test` "a two-day 2 + 1…"; `batch_recipe_test` "turns by day on a two-day brew" (4) |
+| (deviation) Untick "over two days" on an existing batch | **not covered:** the setting is offered in Plan only (an existing batch's two-day setting can't change; COMPLETE "Deviations", Stop 2). The Plan untick is tested | |
+| **Publish → Move batches** | | |
+| #1, #2 ticked, X1 unticked; untick #2, Move: #1 on 1.1, #2 and X1 on 1.0; History says so | `production/d67-move-batches` "Publish 1.1: #1 and #2 ticked…" | `d67_batch_recipe_test` "Publish → Move batches (§4.3)" (5) |
+| Publish recipe B (no batches): no question | `d67-move-batches` "Not now moves none; a recipe with no batches publishes without a question" | `d67_batch_recipe_test` "…publishing with none asks nothing" |
+| **Planned need** | | |
+| Two planned batches on one hop, stock for the first only: the earlier has no flag, the later is short by the difference, lots in use-list order | `production/d67-planned-need` "two batches on one hop…", "the shortage flag (Stop 5)…" | `need_test` "two batches on one hop…"; `need_flags_test` "ingredient_short (§6.1)" |
+| A day 7 dry hop of an earlier batch and a day 3 boil hop: the day 3 boil hop gets the stock first | `d67-planned-need` "a day 7 dry hop…" | `need_test` "a day 7 dry hop of an earlier batch comes after a day 3 boil hop" |
+| A pencilled batch with a big need: no flag, no change in To order; its dialog says "not counted" | `d67-planned-need` "a pencilled batch with a big need…" | `d67_planned_need_test` "a pencilled batch: worked out, \"not counted\"…" |
+| Turns 2 → 1: the shortage clears | `d67-planned-need` "Turns 2 → 1 clears the shortage" | `need_test` "turns 2 → 1 clears a shortage" |
+| **Shortages and fix buttons** | | |
+| Add to an order: the supplier's open order gets a line in whole packs; the flag says "on order"; receiving clears it | `production/d67-fixes` "Add to an order…" | `d67_fixes_api_test` "whole packs; the single open order, else none; never the device" |
+| Use a substitute: `breweryMgr` lists Pilsner-Barke for Pilsner; `brewer1` chooses it: the flag clears, Need shows it; Undo puts it back | `d67-fixes` "Use a substitute…" (made-up `[TEST-TEMP]` grains, not the named products) | `need_flags_test` "Use a substitute (§6.2 item 2)" (4); `d67_fixes_api_test` (substitutions with Undo and Remove); `migrations/d67_substitutes_test` |
+| Pick another recipe or version from the flag | `d67-fixes` "Pick another recipe or version…" | |
+| Move the batch from the flag | `d67-fixes` "Move the batch: filled with the latest day before its brew day that the stock covers…" | `need_flags_test` "cover_day (§6.2 item 4)"; `d67_fixes_api_test` "cover_day: people and the device" |
+| (deviation) "moving later than a receipt clears the flag" | **not covered:** not offered. Moving later never frees planning's stock (receipts aren't planned), so Move offers the latest covering day before the brew day; a receipt clears the flag by itself (Add to an order's test) | |
+| **To order** | | |
+| Minimum 4 packs, 3 on hand, 0 on order, 2 packs of planned need: To order 3; the Planned need cell opens the two batches | `ingredients/d67-planned-need` "minimum 4, 3 on hand…" | `d67_planned_need_test` "To order (§7)" |
+| No minimum: shows with need above stock; blank with need below | `ingredients/d67-planned-need` "no minimum…" | `d67_planned_need_test` "no minimum…" |
+| (also) a hop's Use order shows the form's planned need; To order at 360 px | `ingredients/d67-planned-need` "a hop's Use order…" | `d67_planned_need_test` "one answer everywhere" |
+| **Locations** | | |
+| After migration: a grain lot all in the Warehouse, a process aid On-site | `ingredients/d67-locations` L1 (on the reseeded DB) | `migrations/d67_stock_locations_test` (the fill rule, and down) |
+| `brewer1` moves 4 lb Warehouse → On-site: both update, totals unchanged; more than is there is refused | `d67-locations` L2 | `d67_locations_test` "Move (§8.2)" (3); `authz_parity/locations_test` (moves) |
+| Receive hops: Warehouse by default; one allocation to On-site | `d67-locations` L3 | `d67_locations_test` "receiving (§8.2, L11)" |
+| Count On-site only: the Warehouse is unchanged | `d67-locations` L4 | `d67_locations_test` "count (§8.2, reading 2)" |
+| `breweryMgr`: add "Cold room", rename it; a location with stock can't be deactivated (lots named) | `d67-locations` L5 | `d67_locations_test` "the Locations list" |
+| (also) Move at 360 px, phone Back closes it | `d67-locations` P1 | |
+| **Ready to use** | | |
+| Hops in the Warehouse brewing tomorrow: not ready on brew day only (grain ready from the Warehouse); Move clears it; Hops lead time 8 flags the dry hop day | `d67-locations` RF1 | `need_flags_test` "not_ready_to_use (§8.3)" (the lead-time window; moving the hops) |
+| Untick Warehouse for Grains: the grain flagged; a new location starts unticked; ticked for Hops with the hops there: no flag | `d67-locations` RF2 | `need_flags_test` "moving the hops on site clears it; unticking…", "a new location starts unticked…"; `d67_locations_test` "add (at the end, unticked for every type)…" |
+| A sugar received into the Warehouse, used within the lead time: flagged | `d67-locations` RF3 | `need_flags_test` "the lead-time window…" (any type by its key) |
+| (also) the settings: seeds, edit, limits, 360 px, brewer1 and the device view only | `d67-locations` R1–R4 | `d67_fixes_api_test` "managers and owners change it; brewers and the device see it" |
+| **Recipe additions** | | |
+| First Wort IBU = the same hop at full boil × 1.1; bittering allowed; the suggestion shows | `recipes/d67-additions` "First Wort: its IBU…" | `recipes/d67_first_wort_calc_test`; `d67_recipe_additions_test` "First Wort (§9.1)" |
+| `breweryMgr` sets the factor to 1.0: the IBU drops to full boil | `d67-additions` "the First Wort factor…" | `d67_recipe_additions_test` "the First Wort factor (§9.1, §11)" |
+| A draft published as "Citra short" shows "1.1 · Citra short"; renamed after a batch uses it | `d67-additions` "a published version keeps its name…" | `d67_recipe_additions_test` "version names (§9.2)" |
+| Delete 1.1 (latest, no batches): gone, with a note; the next minor is 1.1 again; delete 1.2 between 1.1 and 1.3: a gap; 1.0 used by #1 refused naming #1 | `d67-additions` "delete the latest…", "delete is refused for a used version…" | `d67_recipe_additions_test` "delete a version (§9.3, L14)" (the latest, a gap, used, the only version) |
+| (also) the version menu at 360 px | `d67-additions` "360 px…" | |
+| **Refusals** | | |
+| The brewhouse device sees Need and flags; Use a substitute and Move the batch, never Add to an order | `d67-fixes` "the brewhouse device: sees the shortage flag…" | `d67_fixes_api_test` "the schedule's flags carry `fix`; the device sees them" |
+| The device sets a batch recipe with a staff code | **ExUnit only:** `d67_batch_recipe_test` "the brewhouse device (L13)" (2: with a code, recorded as the person; a Taproom person's code can't, another device 403). The device's Recipe picker is the same dialog the people tests use; a Playwright test would only add the staff-code prompt, which D50's specs cover | `d67_batch_recipe_test` |
+| The device: no substitutes list editing, no stock Move, no settings edits (403 with a sentence) | `d67-locations` R4 (settings view only); **the rest ExUnit only** (the device has no Ingredient Library writes since D68 Stop 0b, so there is no button to press) | `d67_fixes_api_test` (substitutes PUT), `authz_parity/locations_test`, `device_route_matrix_test` (the D67 routes classified) |
+| The device chooses a substitute with a staff code | **ExUnit only:** `d67_fixes_api_test` "the device with a staff code (L13); without one 422; a bartender 403". The Playwright device test stops at the buttons shown | `d67_fixes_api_test` |
+| `bartender1`, `office1`, a Taproom device: none of the new screens; API 403 | **ExUnit only.** The new screens sit inside pages those people can't open already (Gantt, Ingredient Library, Brewery settings: D31, D41, D68 Stop 0b Playwright); the new routes' 403s are API checks | `authz_parity/locations_test`, `d67_planned_need_test` "permissions…", `d67_fixes_api_test`, `d67_recipe_additions_test` "permissions (§11)", `device_route_matrix_test` |
+| `brewer1`: Locations list and the two settings view-only; API 403 on writes | `d67-locations` R3 (Ready to use view only) | `authz_parity/locations_test` (adds, renames, reorders, Ready to use only as an owner or Brewery manager) |
+
+**Stop items outside §15**
+
+| Item | Coverage |
+|---|---|
+| Stop 0: schedule and board read timing (`ReadTiming`, `Server-Timing`) | ExUnit `controllers/read_timing_test` (2) |
+| Stop 0: reseed in stages, task 6710 (order, idempotent, a failed stage then a rerun) | ExUnit `seeds/d67_setup_stages_test` (3) |
+| Stop 3 item 0: the recipe editor asks for the product list once per open (was 8; 634 in one DEV run) | `recipes/d67-product-fetches` (`@smoke`) |
+| Stop 4: one planned-need answer in the schedule, product, Use order, To order and Totals | ExUnit `d67_planned_need_test` "one answer everywhere"; `planning/need_input_test` (query ceiling 14) |
+| Stop 5: `tsc -b` clean | `pnpm typecheck` (`tests/RUNNING.md`) |
+
+## D66: Brew day
+
+Spec `docs/current_work/specs/d66_brew_day_spec.md` §15 and §3; plan `docs/current_work/planning/d66_brew_day_plan.md`; record `docs/current_work/stepwise_results/d66_brew_day_COMPLETE.md`. Playwright paths are under `regression/`; ExUnit under `rockcut_api/test/rockcut_api/` (`production/` unless named). The `production` and `ingredients` specs run at 4 workers (D71 copies; `ingredients` since 6711), `recipes` at one. Every D66 spec makes its own `[TEST-TEMP]` products, lots, brinks, brands, recipes and batches: §15's names (#P, YB2, H-14, Ana) are the test's own rows, not the seed's. **GAP** = no automated test of the screen step: the QA agent starts with these.
+
+| §15 scenario | Playwright | ExUnit |
+|---|---|---|
+| **The batch's own recipe** | | |
+| Batch page → Recipe → boil hop 2.0 → 2.5 lb: "Own recipe · from A 1.0"; Need 5.0 lb; Publish 1.1: Move batches doesn't list it | `production/d66-own-recipe` "a hop changed on the batch…" | `d66_batch_copy_test` "batch scope: the first change copies…", "lists a following batch; not one with its own copy…" |
+| The batch's recipe changed to B: "Replace this batch's own recipe?"; No keeps it | `d66-own-recipe` "Edit Batch to another recipe asks first…" (Edit Batch; the Gantt's batch dialog asks the same through the API's 422 and has no test of its own) | `d66_batch_copy_test` "asks first when the batch has its own copy…", "a batch without a copy changes without asking"; `controllers/d66_batch_recipe_api_test` |
+| Skip Whirlfloc, split the base malt, replace a hop with another variety: Need follows; planned against used shows each | `d66-own-recipe` "skip, put back, and split a line…" (skip, Put back, split); `d66-batch-page` "the sections from one read…" (planned 600 lb against used 300 lb). **Replace a hop: ExUnit only** (no spec drives the batch editor's product cell) | `d66_batch_copy_test` "skip: kept and marked…", "split: two lines from one, both in Need; replace: another variety" |
+| Turn 2 on A 1.1 on the Turns list: Need per turn, "Mixed recipes" | `d66-own-recipe` "turn 2 on 1.1 from the Turns list…" | `d66_batch_copy_test` "set, clear, refused for a draft and once the turn is finished; Need per turn; Mixed recipes" |
+| Start turn 2 offers A 1.1; Other recipes… → B: targets and Brew Log are B's | **GAP (Playwright):** no test picks Other recipes… in Start turn | `d66_brew_day_test` "turn 2 offers turn 1's own pick…"; `d66_batch_copy_test` "a turn on another recipe gets its own copy…"; `d66_batch_page_test` "for a started turn and one not started" (the turn's own sheet) |
+| After turn 2's first check-off its recipe can't change; the batch to C: only turns not started without a pick follow | **GAP (Playwright)** | `d66_brew_day_test` "the first check fixes the turn's recipe"; `d66_batch_copy_test` "asks first… turns with a pick keep it" |
+| **Brewing a turn** | | |
+| Start turn 1: batch number, Brewing; grain 6 sacks + 15 lb; on hand drops | `production/d66-brew-turn` "Brew from the batch page: start, grain and hop spill…" | `d66_brew_day_test` "turn 1 numbers the batch, sets Brewing, makes the copy…", "grain by sacks + loose…" |
+| The mash salts checked | **ExUnit only:** the spec's recipes have no salts; Stop 2 checks a salt per part the same way as a line | `d66_brew_day_test` (salt parts through `turn_lines`, "Need: …"); `d66_batch_page_test` "every line with an amount and every salt…" |
+| Need stops counting turn 1's grain; turn 2's still counts | **ExUnit only** (the spec's Need reads are D67's, unchanged) | `d66_brew_day_test` "Need: a turn's checked line stops counting; the other turn's still counts" |
+| Hop spill: "Switched to lot H-14 for 0.6 lb", weighted alpha, IBU | `d66-brew-turn` "Brew from the batch page…" (spill sentence); IBU on `d66-batch-page` (Turns' IBU, the Brew Log's per hop) | `d66_brew_day_test` "a hop spills into the next lot…"; `d66_readings_test` "a spill's weighted alpha, the turn's total so far, and the batch average" |
+| 0.5 lb in all lots for 2.0 lb: checked, **Source needed** 1.5 lb | **GAP (Playwright):** the screen's Source needed line isn't asserted | `d66_brew_day_test` "not enough in all lots: checked, Source needed…"; `d66_batch_page_test` "Source needed shows when a check couldn't be covered" |
+| Un-check: stock back; after a count, refused with the count's date | `d66-brew-turn` "Brew from the batch page…" (Un-check). **The count refusal: ExUnit only** | `d66_brew_day_test` "un-check puts the stock back; after a count it's refused with the count's date" |
+| Pre-boil 13.2 °P at 8.3 bbl → sugar offer → 20 lb → check → expected OG up; 1.059 SG = 14.5 °P | `production/d66-readings` "pre-boil 13.2 °P at 8.3 bbl → sugar offer…" | `d66_readings_test` "§15: pre-boil 13.2 °P…", "Calc.plato/1 and sg/1 against the table vitest reads too"; vitest `gravity.test.ts` |
+| Finish turn 1 with OG blank: asked, Finish anyway | `d66-brew-turn` "Brew from the batch page…" | `d66_brew_day_test` "finish lists what's missing…"; `d66_readings_test` "Finish lists OG and knockout volume from the readings table" |
+| Turn 2: lots continue from turn 1; Aim for | `d66-readings` "turn 2: Aim for…". **Lots continue: ExUnit only** | `d66_brew_day_test` "later turns continue the lot the previous turn ended on"; `d66_readings_test` "turn 2: aim for…" |
+| Finish turn 2: "Check off Brew day?" Yes: Fermenting; the Gantt's step done | **GAP (Playwright):** the specs finish turn 1 of 2 only | `d66_brew_day_test` "finish lists what's missing; the step is offered after the day's last turn" |
+| 360 px: no sideways scroll | `d66-brew-turn` "one column, no sideways scroll…"; `d66-readings` "readings in one column…" | |
+| Phone Back from the turn screen with a Not saved line asks | **GAP (Playwright):** `d66-unsaved` covers the guard on the recipe editor and the batch's own recipe, not the turn screen | |
+| **Brewhouse device** | | |
+| Brew turn 1 → code → "Brewing: …"; no new question for 30 min; after 30 idle minutes, asked | `d66-brew-turn` "Start asks a code; checks send it…", "30 idle minutes…" (fast-forwarded clock). The spec opens the turn by URL, not the step dialog | `d66_brew_day_test` "the device starts and checks only with a code, as that person"; `authz_parity/brew_turn_test` |
+| "Not … ? Enter your code" → another code: the line shows them | `d66-brew-turn` "Start asks a code…" | |
+| Hand over: header changes; History shows both | `d66-brew-turn` "Start asks a code…" (`handed_over` once) | `d66_brew_day_test` "hand over: the holder changes and History shows both" |
+| A Taproom device can't open `/batches/:id/turns/1` | `devices/d66-taproom-brewery-urls` (local QA gap 11: `/batches`, a batch, its turn and Brew Log go Home) | `device_route_matrix_test` (every route × `taproomDevice`); `d66_batch_page_test` "… a taproom device can't" |
+| **Slow network and two people** | | |
+| Three quick checks on a slow network: Saving → Saved in order | `d66-brew-turn` "a double tap on a slow network writes one check…" (one line, two taps) | `d66_brew_day_test` "the same client id twice writes one check…", "a check through the route with the screen's UUID client id…" |
+| Network dropped: Not saved and Retry; Retry saves once; leaving asks (6895 recheck) | **GAP (Playwright):** QA on the device, devtools offline | the client id test above |
+| Two people on one turn: different lines, both see both; the same line: stale sentence and reload | **GAP (Playwright)** | `d66_brew_day_test` "a line someone checked already is a stale check naming them", "… a stale check is 409 with the sentence"; `d66_readings_test` "per-reading staleness…" |
+| **Corrections** | | |
+| `breweryMgr` on a finished turn: 315 → 300 lb; lot +15; History; packaged: Edit gone | `d66-brew-turn` "Brew from the batch page…" (a correction by `brewer1` on a turn in progress). **A finished turn and a packaged batch: ExUnit only** | `d66_brew_day_test` "correct 345 → 330 lb: the lot goes up 15, History keeps old and new", "a packaged batch's turns can't change" |
+| **No brew record** | | |
+| Check off a batch with no turns: "No brew record… Check off anyway?" → Yes; nothing left stock; Need stops; then Brew turn 1 is allowed | **GAP (Playwright):** the Gantt question isn't clicked by any spec (`Made.checkOff` in `production/schedule.ts` sends the approval through the API) | `d66_brew_day_test` "no turn started: needs_no_record_approval; approved, Need stops counting brew-day lines" |
+| **Yeast** | | |
+| Pitch from a brink: weight from its count, changed to 30, saved; on hand drops; the batch page shows it under turn 1 | `production/d66-yeast` "pitch from a brink…" | `d66_yeast_test` "from a brink: D64's pitch with the batch…", "the screen: a brink's weight from its count…", "pure: both turns…" |
+| No record → Yeast source needed on the batch page and bar → Add yeast from "A batch" → Link a source: flag clears, drawn on the pitch day | `d66-yeast` "No record → flagged on the batch page and the bar → Link a source…" | `d66_yeast_test` "no record: …", "a brink: the draw dated the pitch day, the flag clears", "from a batch: strains and generation default…" |
+| Add yeast before a record ("replaced by"); inside one with a later count: refused | `d66-yeast` "Add yeast from a brink: dated before its record…" | `d66_yeast_test` "dated before an existing record…", "inside a record with a later count…"; `yeast/backdating_test` (each branch) |
+| Purchased bricks: "Draw down lot … by 2?" Yes / No | `d66-yeast` "a purchased lot…" | `d66_yeast_test` "lab yeast: generation 0…; draw down yes, no, and no lot" |
+| (also) the device pitches with the held code; 360 px and phone Back | `d66-yeast` "a pitch with the held code…", "the Pitch section and Add yeast: no sideways scroll…" | `d66_yeast_test` "the brewhouse device pitches and adds yeast only with a staff code" |
+| **Batch page and Brew Log** | | |
+| The page's sections; Show Brew Log for turn 1; print preview one page | `production/d66-batch-page` "the sections from one read, then Show Brew Log…" | `d66_batch_page_test` "summary, recipe planned against used…", "a turn before brewing is the blank sheet…" |
+| Deleted on the Gantt, Back: "This batch was deleted" (D63); phone Forward: the same (6302) | `production/d66-deleted-batch` (both tests) | |
+| (also) Add note in Denver time (4986); recipe-less Brew Log (6712); 360 px; the device view only with Add note by code | `d66-batch-page` "Add note in Denver time…", "a recipe-less turn…", "no sideways scroll…", "view only; Add note asks for the code…" | `d66_batch_page_test` "notes and the turns' events in time order, in Denver time", "a recipe-less turn: the same sheet…", "Add note on the brewhouse device…" |
+
+**§3 carry-ins (Stop 0) and the stop items**
+
+| Task / item | Coverage |
+|---|---|
+| 6507 bittering hop Use | `recipes/d66-carry-ins` (2) |
+| 6895 two saves in one batch dialog | `production/d66-batch-dialog` "6895…"; QA rechecks on the device on a slow network |
+| 6896 stale recipe save | `d66-batch-dialog` "6896…" (two people) |
+| 6897 Batches list at 360 px | `production/d66-batches-list` (per status) |
+| 6898 Taproom device typed Brewery URLs | `devices/d66-taproom-brewery-urls` |
+| 6899 Record movement's Location help | vitest `src/lib/d66StopZero.test.ts` (`drawOrderHelp`, each lot order); `ingredients/d63-stop-2` "Record movement: In use order by default…" (the hop case it caught) |
+| D70's 3 `react-hooks` lint errors; 4084 | `pnpm lint`: 0 errors, none in `src/` (Stop 5) |
+| Maker search loses typing | `ingredients/d65-fix-3` (the D70 carry-in test; the retry removed) |
+| 4986 log time in Denver | `d66-batch-page` "Add note in Denver time…"; `d66_batch_page_test` (winter and summer) |
+| 5203 labelled selects | `production/d66-batch-form` "5203…" (D72 Stop 7a: waits for Edit Batch's Back entry to come off before the `goto`) |
+| 4989 batch form checks | `d66-batch-form` "4989: /batches/new…", "4989: Rating refuses 0 and 2.5…" |
+| D63 carry-in, 6302 deleted batch | `production/d66-deleted-batch` |
+| 6303 missing ingredient on a yeast product | `ingredients/d63-fix-2` "6303…"; `rockcut_api_web/controllers/d66_stop0_test` |
+| 5910 a finished step doesn't block the drag | **ExUnit only:** `production/test_results_test` "5910: …" (2). The drag is D47's, unchanged in the UI; the hint reads the same rule (`gantt.ts`) |
+| 3856 repo telemetry | **ExUnit only:** `repo_health_test` (a log line, no UI) |
+| Code splitting | `app/d66-lazy-chunk` (2); bundle sizes in the record |
+| 6711 `ingredients` at 4 workers | the full runs (record: Runs, "`ingredients` at 4 workers") |
+| `pickBrand`, `[TEST-TEMP]` brands with recipes | the five specs that use it; `seeds/d66_cleanup_test` |
+| `impact.ts` couplings | `pnpm e2e --changed --dry-run` self-check |
+| 6503 Not saved on leaving | `production/d66-unsaved` (2) |
+| 6712 recipe-less Brew Log | `d66-batch-page` "a recipe-less turn…"; `d66_batch_page_test` |
+| 4987 °Plato | `d66-readings` (°P and SG); `d66_readings_test`; vitest `gravity.test.ts` |
+| Add line on a recipe-less turn (L8) | `d66-readings` "Add line on a recipe-less turn…"; `d66_readings_test` |
+| Undo start (LEAD 4) | `d66-brew-turn` "the holder undoes a start from the menu…"; `d66_brew_day_test` "Undo start" (6) |
+| Batch mash steps editable (Stop 5) | **ExUnit only:** `d66_batch_page_test` "add, change, reorder and remove…"; QA taps it |
+| Recipe Scale in one write | `recipes/stop7` "S7 gap 7: Scale ingredients…"; `d66_batch_page_test` "every line with an amount and every salt, one lock_version step" |
+| Bittering default draft | **ExUnit only:** `d66_readings_test` "after a hop lot change: offered at those lots' alpha; Yes makes a draft" |
+
+**Local QA fixes** (`stepwise_results/d66_local_qa_report.md`; each in the record's "Local QA fixes")
+
+| Gap | Coverage |
+|---|---|
+| 20 reseed with brewed `[TEST-TEMP]` batches | **ExUnit only:** `seeds/d66_cleanup_test` "a [TEST-TEMP] batch's brew day and a check on a [TEST-TEMP] product's line go with setup…" |
+| 1 auto lines' planned amount | **ExUnit only:** `d66_batch_page_test` (gap 1) |
+| 4 °P kept to two decimals | `d66-readings` "readings in one column…" (14.22 after a reload); `d66_readings_test` (gap 4); vitest `gravity.test.ts` (round trip) |
+| 5, 15 expected OG and Need's target | **ExUnit only:** `d66_readings_test` (gaps 5 and 15) |
+| 6 two people change the same line | `d66-brew-turn` "two people change the same line…"; `d66_brew_day_test` (gap 6) |
+| 3 Change… swaps product and Use | `d66-brew-turn` "Change… swaps a hop to Whirlpool and the grain…"; `d66_brew_day_test` "Change… changes a hop's Use and a grain line's product…" |
+| 9 no Add Batch on the device | `d66-brew-entry` (the device has no `batches-add-button`) |
+| 12 a finished turn keeps its specs | **ExUnit only:** `d66_readings_test` (gap 12) |
+| 8 the bittering default offer | **ExUnit only:** `d66_readings_test` (gap 8) |
+| 10 History's Denver date | **ExUnit only:** `d66_brew_day_test` "History: the Denver date beside the Denver time" |
+| 13 Add yeast from a batch, Strain blank | **ExUnit only:** `d66_yeast_test` "from a batch with Strain blank…" |
+| 16 phone Back on Make a draft | `d66-batch-page` "no sideways scroll; phone Back closes Add note and Make a draft" |
+| 17 a taken batch number | **ExUnit only:** `d66_stop0_test` "Edit Batch with another batch's number…" |
+| 18 (6303) a missing ingredient | **ExUnit only:** `d66_stop0_test` 6303 "Add", "Edit" (the sentence) |
+| 19 a delete held by checked lines | **ExUnit only:** `d66_brew_day_test` "a batch with a checked line: the delete says so…" |
+| 7 the Add line amount hint | `d66-readings` "Add line on a recipe-less turn…" (the hint, a refusal as a sentence, `55 x 2`) |
+| 11 (6898) the Taproom device's batch URLs | `devices/d66-taproom-brewery-urls` (four `/batches…` URLs) |
+| 14 the Log's reading names; the changed line | vitest `d66StopTwo.test.ts` "names every reading key and the changed line"; `d66_brew_day_test` gap 3 test (the payload) |
+| LEAD 3 the Gantt batch dialog's "Replace this batch's own recipe?" | `d66-batch-dialog` "the Gantt batch dialog: Save recipe on a batch with its own recipe asks first…" |
+
+**Added at the gate (spec §5.1, Matt, 2026-12-16)**
+
+| Scenario | Playwright | ExUnit / vitest |
+|---|---|---|
+| Brewery → Batches after Production opens the list (brewer1) | `production/d66-brew-entry` "Brewery → Batches after Production opens the list" | `production/d66_brew_queue_test` "… the Batches list → 200 / 403" (every persona) |
+| The brewhouse device: Dashboard and Batches in its nav, the list view only | `d66-brew-entry` "Dashboard and Batches in its nav; the Brew card opens Start…" | `d66_brew_queue_test` "the brewhouse device reads all three; a Taproom tablet doesn't"; `device_route_matrix_test` (`GET /api/batches`, `…/next_turn`, `…/brew_queue` in `@brewery_device_ok`) |
+| The Taproom tablet: no Batches or Dashboard | `d66-brew-entry` "no Brewery heading, so no Batches or Dashboard" | the same two (403) |
+| The turn screen's batch number opens the batch page (people, device) | `d66-brew-entry` (brewer1 from the Gantt, the device from the Brew card); `d66-brew-turn` "Brew from the batch page…", "Start asks a code…" | |
+| The Gantt batch dialog's "Open batch page" | `d66-brew-entry` "the Gantt batch dialog: Brew on the brew day…" | |
+| Brew on the Gantt batch dialog: turn 1 with Start open | `d66-brew-entry` "the Gantt batch dialog: Brew on the brew day…" | vitest `src/lib/d66Gate.test.ts` (`brewTarget`) |
+| ± 1 day: Brew the day before and after, not two days off | `d66-brew-entry` "± 1 day…" (the Gantt dialog) | vitest `d66Gate.test.ts` (`inBrewWindow`, `brewOffered`); `d66_brew_queue_test` "in_window?…" |
+| Brew on the board's brew-day card; tapping the card still opens its menu | `d66-brew-entry` "the board's brew-day card…" | |
+| The next unfinished turn; none left | **ExUnit only** for turn 2 and none left (the spec's batches have one turn) | `d66_brew_queue_test` "next_of…", "the answers: … null once every turn is finished" |
+| Dashboard's Brew card: today's batch, the rest by brew day, each opens its next turn | `d66-brew-entry` "Brewery → Dashboard's Brew card…" | `d66_brew_queue_test` "today's window and the rest, by brew day…", "never a pencilled batch, a No brew record batch…", "a batch with no recipe: turn 1", query count 2 vs 6 |
+| The device's Brew card; Start still asks a code | `d66-brew-entry` (the card opens Start; saving it with a code is `d66-brew-turn`'s device test) | |
+| Brew on the board on the brewhouse device | **GAP (Playwright):** the same `TaskCard` as people's; QA taps it | |
+
+**GAPs for the QA agent first:** Start turn 2 → Other recipes…; a turn's recipe locked after its first check; Source needed on the turn screen; Finish the day's last turn → "Check off Brew day?" → Fermenting and the step done on the Gantt; phone Back from the turn screen with a Not saved line; the network dropped (Not saved, Retry once); two people on one turn; a finished turn's correction by `breweryMgr` and Edit gone once packaged; No brew record from the Gantt, then Brew turn 1; a Taproom device typing `/batches/<id>/turns/1`; the batch copy's mash steps; Brew on the board's card on the brewhouse device.
+
+## D72: Brew turn screen
+
+Spec `docs/current_work/specs/d72_turn_screen_redesign_spec.md` §15 (and §3, §14); plan `docs/current_work/planning/d72_turn_screen_redesign_plan.md`; record `docs/current_work/stepwise_results/d72_turn_screen_COMPLETE.md`. Playwright paths are under `regression/production/` unless named; ExUnit under `rockcut_api/test/rockcut_api/` (`production/` unless named). Every D72 spec makes its own `[TEST-TEMP]` products, lots, brinks, brands, recipes, batches and staff (codes): §15's names (Ana, YB2, YB4, Hop A) are the test's own rows, not the seed's. The `production` project runs at 4 workers. **GAP** = no automated test of the screen step: the Stop 6 QA agent starts with these.
+
+| §15 scenario | Playwright | ExUnit / vitest |
+|---|---|---|
+| **Stop 0 carry-ins** | | |
+| Hop B → Change… → Hop A → Check: Hop A on the line, History, the batch page and the Brew Log; Hop B's used unchanged; other batches' Need and flags unchanged (7092) | `d72-carry-ins` "7092: a hop swapped on turn 1…" (the turn screen and its batch page row). **Need, flags and the repair: ExUnit only** | `d72_line_names_test` "QA's repro…", "a dry run lists the seeded mismatch…" |
+| YB4 planned (1,500 M/mL): the header, Post Boil and the Brew Log say the Pitch form's weight; cleared: Selection needed (7093) | `d72-pitch-flow` "Planned source on the batch page…", "a brink with no count: Count needed; none: Selection needed" | `d72_pitch_weight_test` (each §7.2 row; the five places agree) |
+| Bittering prompt: Yes twice quickly → one draft, "Draft … made · Open", one Turn log line; No on another turn stays gone after a reload (7094) | **GAP (Playwright):** no spec taps Yes twice | `d72_carry_ins_test` "Yes twice at once makes one draft…", "No is kept…", "people only…"; `d72_turn_sentences_test` "7094…" |
+| Make a draft from a turn: used amounts unscaled; Whirlfloc whole (7095) | **ExUnit only** | `d72_carry_ins_test` "380 lb stays 380 and Whirlfloc 15 stays 15…" |
+| No-record pitch 20 lb → Link a source → a bricks lot: asks how many, nothing filled in; the record isn't replaced (7096) | `d72-carry-ins` "7096: Link a source asks how many were pitched…" | `d72_carry_ins_test` "a lot: the amount is required…", "a brink: the recorded lb and cells stay…" |
+| A lot-only change says only the lot; Save with no change writes nothing (7097); °P 14.22 and 14.2 as typed (7098) | 7098: `d66-readings` phone "…" types 14.22 then 14.2 in °P and reads "14.22 °P (1.058) → 14.2 °P (1.058)" in History (Stop 6a gap 12: the screen now sends what was typed). **7097: ExUnit only** | `d72_turn_sentences_test` "7097…", "7098…", "a lot-only correction…", "°P typed 14.22 and 14.2…" |
+| `breweryDevice`: no Recipe button on the batch page (7099); 360 px Edit Batch → Back closes it (7100) | `d72-carry-ins` "7099…", "7100…", "Show Brew Log is reachable; phone Back closes Edit Batch" | |
+| Two people on one checked line: the second save gets "… changed this line at 22:00. It shows what it is now." (7101) | `d66-brew-turn` "two people change the same line…" | `d72_turn_sentences_test` "the stale sentence names the line's newest event…" |
+| (also) the Gantt's numbering sentence; "Show Brew Log" at 1366 px | `d48-fix-cycle-1`; `d72-carry-ins` "Show Brew Log fits in the Turns table…" | |
+| **Layouts** | | |
+| Desktop 1440 as `brewer1`, in progress: header and Targets open, Boil open with Now; collapse Boil, open Mash; kept through refresh | `d72-shell` "the desktop layout; the stages and the open rules…" | vitest `stages.test.ts` (open rules, chips), `Stage.test.ts`, `useLayout.test.ts` |
+| Tablet 800 × 1154 and 1154 × 800 as `breweryDevice` with a code: two-row header, Targets one line, 48 px; ⋮ "Asks for a staff code" | `d72-shell` "the tablet layout: two header rows at 48 px…" (both sizes, as `brewer1`); `d72-lines` tablet "the row with the lot under the name; ⋮ says 'Asks for a staff code'…" (`breweryDevice`) | `useLayout.test.ts` |
+| Phone 360 × 780 as `brewer2`: stacked header, timers side by side, Targets sideways, lines as cards, the kettle-fill grid scrolls inside Lauter, nothing wider than the screen | `d72-shell` "the phone layout…"; `d72-lines` "lines as cards…" | `LineRow.test.ts` |
+| `breweryDevice` on a 1440 window: desktop layout with Hand over and staff codes | **GAP (Playwright):** the layout is by width only (`useLayout.test.ts`); no spec signs the device in at 1440 | `useLayout.test.ts` |
+| **Two people** | | |
+| Device (Ana's code) and `brewer2` on a phone: each sees "also here"; Ana checks a hop, the phone shows it within 15 s; brewer2's half-typed reading isn't overwritten | `d72-shell` "the refresh doesn't overwrite typing; the other person's change shows after blur" (two browser contexts, one machine) | `d72_turn_presence_test` (60 s window, per turn, person and device); `useLiveRefresh.test.ts` (the edit guard) |
+| **Added at and IBU** | | |
+| Boil 09:48; Columbus at 09:50 "58 min to flame out · … IBU"; Correct to 09:55: IBU drops, "Changed Columbus added at: 09:50 → 09:55"; flame out at 10:50 updates; 30 min ahead refused | `d72-lines` "Check with Added at a few minutes back…" (check, Correct, the Turn log). **Flame out recorded later and the refusals: ExUnit only** | `d72_added_at_test` "the §15 scenario…", "30 minutes in the future, before the start, and 24 hours after it are refused", "First Wort…", "D66's IBUs are the same…" |
+| **Timers and alarm** | | |
+| Boil running: "BOIL · 60 MIN / 10:48 · 42:10 left"; NEXT; the bell on: banner and tone a minute before Dextrose; Dismiss; not again on reload; "Boil done"; "2:10 over" in amber | `d72-timers` "boil running: the step and NEXT; the alarm…" (fake clock) | `timers.test.ts`, `turnTimers.test.ts`, `useAlarm.test.ts`; `d72_added_at_test` "boil end = boil start + …" |
+| `brewer1` (off): slashed → outline (saved) → filled (screen on) → off; another device: the same setting | `d72-timers` "'No step running' and 'NEXT · —'; the bell…" (a reload keeps it). **Another device: ExUnit only** | `controllers/d72_turn_alarm_test` "a person: off by default; PATCH saves it; GET /api/me returns it" |
+| `breweryDevice` (filled): Ana holds it, her own setting off; the device still rings and stays awake | `d72-timers` tablet "'Tap to turn on alarms' before any gesture; Join with a code; the device keeps its filled bell…" | `controllers/d72_turn_alarm_test` "held with a staff code, the device keeps its own setting"; `migrations/d72_turn_alarm_test` |
+| **Pitch** | | |
+| Batch page → Planned source → YB2: the weight; on Post Boil the device (code) changes it to a lot: the count; Pitch opens on it | `d72-pitch-flow` "Planned source on the batch page…"; device "changes the planned source on the Post Boil line to a lab lot; Pitch opens on it" (pitchables: a bricks lot has no pitch size, Stop 4 lead decision 1) | `d72_pitch_weight_test` "changed on the turn screen…", "a pitchables lot…", "a bricks lot…" |
+| Device, Staff 1: Pitch → No record 20 lb; Staff 2: Link a source → YB4: pitched by Staff 1, linked by Staff 2; History "Staff 2 linked the source: YB4 (20 lb)" | `d72-pitch-flow` "one person pitches No record, another links the source…" (two people, not the device) | `d72_carry_ins_test` "another person links…", "the same person links…", "the brewhouse device with Staff 2's code…" |
+| Recipe editor → Yeast: "Est. slurry lb" with the Brewery setting in its tooltip | `d72-pitch-flow` "the recipe editor: 'Est. slurry lb'…"; `recipes/carry-ins` "c: the yeast row…" | |
+| (also) the Gantt batch dialog doesn't move when the planned source loads (Stop 4 lead decision 4) | `d72-pitch-flow` "the Gantt batch dialog: nothing moves…" (the sources held back, a step date's box read before and after); `d47-qa-fixes` "M1…" unchanged | |
+| **Flow** | | |
+| Finish the last turn → "Check off Brew day?" → Check off now: checked today (a late brew asks first); Fermenting. Not now: "Brew day not checked off · Check off" on the header and batch page | `d72-pitch-flow` "Finish the last turn → Check off now; another batch: Not now…". **The late brew's question: ExUnit only** | `d72_flow_test` "only after the day's last turn…", "today: checked as today…", "a late brew asks its question first", "the brewhouse device…" |
+| No brew record approved → Start turn 1 clears the marks; History keeps the approval | `d72-pitch-flow` "No brew record approved → Start turn 1…" | `d72_flow_test` "Start turn 1 clears the marks…" (and Undo start puts them back, Stop 5), "the stuck path: start, un-check Brew day, Undo start → Planned and deletable" |
+| A turn not started: ⋮ → Change amount or time… works; Check disabled until Start | `d72-lines` "before Start: ⋮ Change amount or time… saves; Check is disabled with its reason" | `d72_added_at_test` "a person changes amount and time…", "the device changes before Start with a staff code…" |
+| **Finished turn** | | |
+| A finished turn: no timers, "Brewed 07:02–11:52", stages collapsed, "1 reading not recorded" on Post Boil; Edit turns on the ⋮ menus; a correction saves and logs; Edit off | `d72-finished` "a finished turn: no timers, 'Brewed …'…" (desktop, also Turn 2 →); tablet "Edit on the brewhouse device: each correction asks for a staff code"; "turned (1154 × 800)…"; phone "the phone header on the last turn…" (Batch page); `d72-shell` "a finished turn: no stage open…" | `d72_added_at_test` "a finished turn's corrections…" (a person; the device with a code; without one, 422 `staff_code_required`); vitest `stages.test.ts` "Stop 5 (§4.5): a finished turn tags what a stage is missing…" |
+| **Stop 6a: local QA fixes** (`d72_local_qa_report.md`, gaps 1–13) | | |
+| 1: Targets "under" compares the projected IBU with the recipe's; within tolerance says so, green | | vitest `targetsText.test.ts` |
+| 2: a stage before Now (or a finished turn's) shows Done only when nothing in it is missing | `d72-shell` (the chips) | vitest `stages.test.ts` |
+| 3: no boil-addition timers once flame out is recorded | | vitest `timers.test.ts` "after flame out, boil additions stop counting down…" |
+| 4: every tablet touch target is 48 px, in the dialogs and menus too | `d72-shell` tablet "every touch target is 48 px or more…" (portrait and landscape: the turn, its menu, History, a line menu, Change, Planned pitch source, Finish) | |
+| 5: phone Back closes the turn menu and stays on the turn | `d72-shell` phone "Back with the turn menu open…" | |
+| 6: phone Back with a Not saved line, Stay keeps the page's URL | `d72-shell` phone "Back with a reading not saved: Not saved → Stay…"; `d66-unsaved` | |
+| 7: a planned lot or brink of another strain: the Pitch form opens on its strain | `d72-pitch-flow` "a planned lot of another strain…" | vitest `pitchStrainDefault.test.ts` |
+| 8: a No record pitch's cells with thousands commas | | `d72_pitch_weight_test` "cells still needed with no weight to give are grouped…" |
+| 9: the live refresh applies while a reading is typed in (only that field and unsaved lines kept) | `d72-shell` "the refresh doesn't overwrite typing; the other person's change shows while typing", "\"also here\"…" (a check from the other person shows within 15 s while typing) | vitest `livePins.test.ts` |
+| 10: a this-turn-only hop swap doesn't feed the bittering offer | | `d72_carry_ins_test` "D72 Stop 6a gap 10…" |
+| 11: Make a draft's wording (the turn's amounts, not scaled) | `d66-batch-page` | |
+| 12: °P typed is what's saved and shown (14.2 after 14.22) | `d66-readings` phone (above, 7098) | vitest `gravity.test.ts` (`gravityReadingBody`, `typedNumber`) |
+| 13: Undo start only for the holder or a Brewery manager; others don't see it, the API's 403 says who can | `d66-brew-turn` "another member's turn: no Undo start…" | `authz_parity/brew_turn_test` "undo_start parity"; `d66_brew_day_test`; vitest `turnText.test.ts` |
+| **Stop 6b: local QA fixes, round 2** (`d72_local_qa_recheck1_report.md`, gaps 9, 12, 14–19) | | |
+| 9: another person's change shows within 15 s while a reading is typed, Saving or Not saved; the stage that was Now stays open when their change moves Now | `d72-shell` phone "when someone moves Now on, the stage that was Now stays open…"; "the device's checks show on the phone within 15 s, all stages open, not boiling / boil running / after flame out: typing, Saving, Not saved" (the brewhouse device with a staff code; a held POST; an aborted one); `--repeat-each=10` | vitest `stages.test.ts` "keptOnMove…" |
+| 12: a reading typed in SG shows in SG as typed (1.0577) in the Turn log, History, batch Log and Brew Log | `d66-readings` phone "readings in one column…" (switched to SG, 1.0612 typed: "14.2 °P (1.058) → 1.0612 (15.x °P)" in History) | `d72_turn_sentences_test` "SG typed 1.0577…" (History and batch Log "1.0577 (14.2 °P)", Brew Log "1.0577 SG", Cleared, no unit as before); vitest `gravity.test.ts` `gravityReadingBody` |
+| 14: Recipe expected (and the Brew Log's figures) stay at the recipe: a this-turn Change moves the turn, an edit to the batch's own recipe moves both | | `d72_carry_ins_test` "D72 Stop 6b gap 14…" |
+| 15: the tablet's title link and "Turn on" are 48 px; the touch test measures every focusable, interactive-role or clickable element, the alarm banner included | `d72-shell` tablet "every touch target is 48 px or more…" (`smallTargets`, no exceptions; the bell on) | |
+| 16: the Brew Log's Pitch row names the planned (or pitched) source's strain and where from | | `d72_pitch_weight_test` (the pitchables lot of another strain, the brink, the pitched brink) |
+| 17: numbers grouped ("2,610 lb on hand") on the turn screen, batch page, Brew Log and Turn log; fields ungrouped | | vitest `d72Stop6b.test.ts`; `number_text_test` (doctest, the sentence) |
+| 18: the bittering Yes draft prefers the lot its weight was sized for; its own calc suggests nothing | | `d72_carry_ins_test` "the Yes draft prefers the lot…" |
+| 19: Finish → Check off now titles the question with the step's name ("Brew day done 3 days late") | | `d66_brew_day_test` "finish lists what's missing…" (the `check_off` name) |
+| **Stop 6c: local QA fixes, round 3** (`d72_local_qa_recheck2_report.md`, gaps 20–25) | | |
+| 20: on a shared device every app-bar control is 48 px or more (Open / Expand navigation, Sign out); a personal sign-in's bar unchanged | `d72-shell` tablet "on the brewhouse device the app bar's controls are 48 px or more" (portrait, landscape; `smallTargets` on `header.MuiAppBar-root`); `devices/device_header` (Sign out 48 px, one line) | |
+| 21: a Change's event stores plain amounts ("1250"); the Turn log, History and batch Log say "390 → 1,250 lb"; an event stored grouped in Stop 6b still reads whole; the Brew Log's Lb cell compares grouped words as numbers | `d72-lines` "gap 22…" (the Turn log: "200 → 1,250 lb (this turn)") | `d72_turn_sentences_test` "D72 Stop 6c gap 21…" (1,250 and 9,500 through History and the batch Log; 12,500 g pure; the grouped Stop 6b event); vitest `d72Stop6c.test.ts` (`usedText` 1,250.0 / 12,500.0) |
+| 22: after a Change (own, or another person's by the live refresh) an unchecked line's check field shows the new planned amount and Check draws it; text typed there stays | `d72-lines` desktop "gap 22: after a Change, own or by refresh…" (own 2 → 2.5; brewer2's 1 → 1.25 and grain 200 → 1,250 with loose lb typed) | |
+| 23: the Brew Log's Total grist follows the rows: used where checked, the plan where not | | `d72_carry_ins_test` "D72 Stop 6c gap 23: Total grist" (380.0, 1,250.0 after a Change, 390.0 after 390 is checked) |
+| 24: the bittering Yes draft's weight is sized for the lot it carries (drawn most): the draft reads on target with no new suggestion; drawn most from the recipe's own lot, no question | | `d72_carry_ins_test` "gap 24: after a split (0.49/0.51, 0.3/0.7) or one lot…" |
+| 25: an amount-only correction of a split check keeps the split, scaled (2 places, counted units whole; the rest on the lot drawn most); the dialog shows the lots first; a lot short of its share is refused and Save waits for a pick | `d72-lines` desktop "gap 25: correcting only the amount of a split check keeps the split, scaled…" | `d72_turn_sentences_test` "D72 Stop 6c gap 25…" (on a turn: 1.5 → 1.1 = 0.73 + 0.37, the sentence, the refusal leaves the check, a picked lot); "the scaled shares, pure"; vitest `d72Stop6c.test.ts` `scaledSplit` |
+| **Stop 6d: local QA fixes, round 4** (`d72_local_qa_recheck3_report.md`, gaps 26–29, 31; gap 30 to the backlog) | | |
+| 26: a Change on an auto line (Whirlfloc) is planned, logged ("16 → 18 each") and drawn: This turn, All remaining turns and the batch's recipe; the turn's other lines unchanged; every line kind on the turn plans what a Change types | | `d72_stop6d_test` "gap 26…" (planned, the event's before/after, the Brew Log addition, Need, the check's movement; remaining; batch; every line kind) |
+| 27: a salt entered in oz reads in oz (planned, field, check, Turn log, batch page and its lots); the lot is drawn in lb (2 oz = 0.125 lb); a correction in oz | | `d72_stop6d_test` "gap 27…" (the screen's salt unit and planned, the check JSON's lot amount, the `checked` event, stock, a correction to 3 oz, the batch page row) |
+| 28: the Lot field shows its choice: "Same lots, scaled" on a split check's Correct…, "Use order" in Change… | `d72-lines` desktop "gap 28: the Lot field shows…" | |
+| 29: a finished turn's Recipe expected (Targets IBU, OG, ABV, SRM; the Brew Log header's IBU calc, OG, SRM, ABV) stays at the recipe's lots: a lot of other alpha, a split, a Change of lot this turn; the actual follows the lots; an open turn of the same recipe reads the same | | `d72_stop6d_test` "gap 29…" (open, finished and turn 2; a this-turn lot Change) |
+| 31: the Hop / Product field in Change… can be searched while the screen refreshes; picking a match swaps the hop (Add line's field the same) | `d72-lines` desktop "gap 31: the Hop field in Change… can be searched…" (types, waits for a live refresh, one match, swap in History) | |
+| **Stop 6e: local QA fixes, round 5, and the Brew Log changes** (`d72_local_qa_recheck4_report.md`, gaps 32–33; Matt 2026-12-23) | | |
+| 32: an open turn's hop IBUs and the Brew Log's % extract follow the grist lot drawn (the same numbers open and finished; Finish moves none); a second turn at the recipe's lot reads lower | | `d72_stop6e_test` "gap 32…" (G-2 at 76 %: screen IBU so far and projected, expected OG, the header, the grist extract, each hop's Calc and Act, before and after Finish; a second batch from G-1) |
+| §1: the Brew Log header's calc is the turn as planned (the lots drawn on a checked line); the turn screen's Recipe expected stays the recipe; a this-turn Change moves the Brew Log's calc to the turn's projection; a brew-day sugar raises Calc OG, the steps' OG target stays | | `d72_stop6e_test` "§1–2…"; `d72_stop6d_test` "gap 29…" (log figures the same open and finished); `d72_carry_ins_test` "gap 14…"; `d66_readings_test` "an accepted brew-day sugar…" |
+| §2: "Calc OG & Effective OG (°P)" `9.9 • 9.9 on 10.8 brand target` / ", no brand target"; "Calc Color (SRM)" `3.1 on 5.0 brand target`; no °P after the numbers | `d72-brew-log` "a turn part-way…"; `recipes/brew-log` "from [SEED] A…" (the labels and values) | vitest `d72Stop6e.test.ts` (`ogText`, `srmText`); `recipes_api_test` "brew log (§7) B…" (`og`, `eog`, `eog_target`) |
+| §3: `brands.target_eog` (0–40 °P) in the brand dialog and page; the recipe summary's Brand column on OG (Effective OG when it shows); a recipe more than 1.0 °P off is flagged | `d72-brew-log` "the brand's Effective OG target…" (the field refuses 41; 12.5 saved and shown; Brand 12.5 on OG; ± 0.9 not flagged, + 1.5 flagged) | `d72_stop6e_test` "§3…" (the range, `Calc` targets `eog`, the ± 1.0 flag) |
+| §4: hops IBU in Calc and Act under one two-row header one row tall; Calc from the start (dry hops none), Act once checked; Totals (lb used where checked else the plan, dry hops in; the header's calc and actual) | `d72-brew-log` "a turn part-way…" (1.0 lb plan, 1.1 lb used: Act / Calc ≈ 1.1, Totals 1.1 lb, totals = header); `recipes/brew-log` "from [SEED] A…" (head, Calc, Act blank, Totals), "the longest shape…" (2 + 10 + 1 rows); `d66-batch-page` "the sections from one read…" | `d72_stop6e_test` "§4…"; `recipes_api_test` "brew log (§7) B…" (`calc_ibu` adds up to the header, `hop_total_lb`) |
+| §5 and 33: a ✓ at the left of each amount checked (grist, salts by step, additions, hops; none on totals); the salt as checked "2.5 (plan 2.0)"; the sugar "22.0 (plan 20.0)"; When "Kettle • 15 min", "Ferm • day 5", "Kettle", "Ferm" | `d72-brew-log` "a turn part-way…" (each cell, the ✓ at the box's left, none on Totals); `d66-batch-page` (✓300.0, ✓2.0) | `d72_stop6e_test` "§5 and gap 33…"; `recipes_api_test` "brew log (§7) B…" (When); vitest `d72Stop6e.test.ts` (`saltText`) |
+| §6: no addition rows in the steps; one Temp / pH split row per rest, the first rest's too (the turn screen's Rest pH reading for rest 1, saved and printed); the kettle fill gravity first (the turn screen's order unchanged) | `d72-brew-log` "a turn part-way…"; `recipes/brew-log` "from [SEED] A…" (the step list, `bblG-gravG-pHK-gravK-pH`) | `d72_stop6e_test` "§6…" (rows, `rest_1_ph` saved, the sheet's values); `recipes_api_test` "brew log (§7) B…"; `d67_recipe_additions_test` (no First Wort row); `d66_batch_page_test` (fill values order) |
+| Lead decisions 1 (Matt 2026-12-23): on the Brew Log only, the hop form short ("T90", "Cryo", "Leaf") and no "AA" in the lot text; the turn screen, History, Need and flags keep "T90 Pellet" | `d72-brew-log` "a turn part-way…" (Hop cell `/ T90$/`, lot "… · 12.0%"); `d66-batch-page` (lot "… · 12.0%"); `recipes/brew-log` (every printed sheet: no "T90 Pellet" / "Whole leaf" in a Hop cell, no "% AA" in a Lot / AA cell) | `d72_stop6e_test` "lead decisions 1…" (`short_form/1`, `hop_name/2`; open and checked lot text); `d72_line_names_test`; `recipes_api_test` B; `d66_batch_page_test` |
+| Lead decisions 1: nothing cut off in the hops' Hop and Lot / AA cells at the 6 px floor with the seeded names (the seed's hop lots SMP-<variety>-24<form>) and the longest real lot "ERH.MAG.20241209 · 12.0%" (fits at 7 px) | `recipes/brew-log` (5 seeded sheets and the longest shape; annotation `hop-font-min`); `d72-brew-log` "the longest real-style lot…" (annotation `long-lot-font`) | `recipes_api_test` "each line's key stats…", B (the hop lot numbers); `seeds/synthetic_test` "[SEED] recipes…" |
+| **Stop 6f: local QA fixes, round 6** (`d72_local_qa_recheck5_report.md`, gaps 34–37; Matt 2026-12-23) | | |
+| 34: the turn screen's Current turn SRM follows the lots drawn while open, the same as the Brew Log's Calc Color; every number `TurnCalc.build/5` gives (rows, targets, ledger, hops, batch) is the same open and finished; Recipe expected unchanged | | `d72_stop6e_test` "Stop 6f gap 34…" (G-2 at 6 °L; open against finished) |
+| 35 (Matt: not a gap): a lot set in a saved Change… This turn counts in the Brew Log's Calc before the check (line and header); nothing moves before it | | `d72_stop6e_test` "Stop 6f gap 35…" |
+| 37: no Undo start once the turn's Brew day is checked off: the menu doesn't offer it (desktop manager, the device), the API refuses with "Brew day is checked off, so turn N's start can't be undone. Mark Brew day not done on Brewery → Production first."; offered before the check-off and after Mark not done; 1 and 2 turns; a No brew record start keeps its Undo start | `d72-pitch-flow` "Undo start after Brew day is checked off (breweryMgr)", the device's "1 turn, Brew day checked off…" | `d72_flow_test` "Stop 6f gap 37…" (3); `d72_flow_test` "No brew record…" (the exception) |
+| **Stop 6g: local QA fixes, round 7** (`d72_local_qa_recheck6_report.md`, gaps 38–39; Matt 2026-12-23) | | |
+| 38: the batch's yeast need follows the turn as planned (the lots drawn on a checked line) while open, the same as once finished: the need (cells), the Pitch section's need, brink weights and lot counts, the planned weight, the planned source's sentence, the targets rows' Pitch and the Brew Log's pitch row; Finish moves none of them | | `d72_stop6e_test` "Stop 6g gap 38…" (G-2 at 76 % lowers the need while open; every yeast figure the same open and finished) |
+| 39: Start and Undo start bring the Brewery board's linked tasks up to date in the same write: the started batch's "#N" (or its P-number again), the planned batches renumbered by it, every stored title as `TaskLink.want/1` makes it | | `d72_flow_test` "Stop 6g gap 39…" |
+| **Stop 7b: DEV QA fixes** (`d72_dev_qa_report.md`, gaps 4–12; Matt 2026-12-24: 1–3 not gaps, the calc rule in the COMPLETE doc) | | |
+| 4: a turn not started with no saved Change (no copy yet) lists the recipe's salts (mash, lauter, kettle), as after a Change or Start; `GET …/turns/n` has them | `d72-stop7b` "gap 4…" | `d72_stop7b_test` "gap 4…" |
+| 5: the Brew Log's split box: the gravity half is the wide one (66 %): "16.25 °P" and "1.0577 SG" whole on screen and in print, the pH half "5.25"; one Letter page | `d72-stop7b` "gaps 5 and 6…" (each half's `scrollWidth ≤ clientWidth`, screen and print media) | |
+| 6: a long hop name on the Brew Log: the Hop cell shrinks to 7 px, then the name shortens (…); the form ("T90", "Leaf") always shows whole; one Letter page | `d72-stop7b` "gaps 5 and 6…" (a 40-character hop: the form inside the cell, the name ellipsized, 7 px); `recipes/brew-log` (the seeded sheets, nothing overflows) | vitest `d72Stop7b.test.ts` "gap 6…" (the 7 px floor, then the clip; other cells still 6 px) |
+| 7: Link a source by the person who pitched records `linked_by`, `linked_at` and the device, as by someone else; the Turn log line stays "Linked a source: …" | **ExUnit only** (the row's "linked by …" is the same component as a link by someone else, `d72-carry-ins`) | `d72_stop7b_test` "gap 7…"; `d72_carry_ins_test` "the same person links: recorded…" |
+| 8: on the brewhouse device a reload in the same tab keeps the held code for the rest of its 30 minutes (sessionStorage, never localStorage; per account and turn; unpairing clears it) | `d72-stop7b` "gap 8…" (reload → a check with no code, recorded as the holder; nothing in localStorage) | vitest `d72Stop7b.test.ts` "gap 8…" (read back after a reload, gone after 30 min, Forget, unpairing) |
+| 9: "1 pitchable" / "1 brick" for one (the pitch row, the pitched summary, the Turn log, the planned count, the lot pickers); "2 pitchables" for more | | `d72_stop7b_test` "gap 9…"; vitest `d72Stop7b.test.ts` "gap 9…" |
+| 10: at 360 px the title keeps the batch number and "· Turn 1 of 1"; a long brand name is what shortens (…); no sideways scroll | `d72-stop7b` "gap 10…" (brewer2) | |
+| 11: after the 30-minute hold (or a new tab), the code given becomes the turn's holder on the server as a Join does ("Took over from <name> on <device>" in the Turn log), so the device, the API and another person's phone name the same brewer; the next write asks nothing; the same person again on the same device joins nothing | `d72-stop7b` "gap 11…" (Ana → 31 min → Ben's code: holder Ben, one "joined", brewer2's phone "Brewing: Ben on Brewhouse tablet") | |
+| 12 (not a bug): the bittering prompt needs the **recipe's** hop ticked Bittering (not the batch's own recipe), a recipe hop checked from a lot of another alpha, a brand target IBU, the recipe missing it at that alpha by more than the tolerance, and a suggestion ≥ 0.05 lb away (spec decision 26) | | `d72_stop7b_test` "gap 12…" (ticked on the batch only, QA's PATCH: nothing; ticked on the recipe, the same lot: asked) |
+| **§14 Reseed and clean-up** | | |
+| [SEED] planned sources (a brink with a count, a lot, none); Added at on brewed turns' checks | (every spec runs on the seed) | `seeds/d72_seeds_test` "setup gives the [SEED] batches a brink, a lot and none…", "the setup's Added at heal…" |
+| `cleanup_temp/0`: a `[TEST-TEMP]` batch's brew-day salt, bittering answer, pitch with linked by and planned source go; a `[SEED]` batch that planned a `[TEST-TEMP]` brink or lot keeps its row, the source cleared | | `seeds/d72_seeds_test` "cleanup_temp removes a [TEST-TEMP] batch's D72 rows…" |
+
+**GAPs for the Stop 6 QA brief** (only a person can check these):
+
+- **Sound and vibration:** the alarm's tone (Web Audio, every 2 s until Dismiss) and a phone's vibration, with sound on, on the brewhouse tablet and a phone. The specs check the banner, the ledger and "Tap to turn on alarms", not what comes out of the speaker.
+- **The wake lock on a real Android Chrome:** the filled bell keeps the screen on while the turn is in progress; it asks again when the page comes back; where the browser refuses, the tooltip says the screen may sleep.
+- **The tablets as they are used:** 800 × 1154 in portrait and 1154 × 800 turned, with touch (48 px targets, measured by `d72-shell` since Stop 6a gap 4, the ⋮ menus, the code dialog with the on-screen keyboard), including Edit on a finished turn asking a code for each correction.
+- **Slow network on the brewhouse device:** Saving / Not saved / Retry on a check, a reading and a correction; the live refresh never overwrites a Saving or Not saved line; the Gantt batch dialog's step dates don't move while the planned source loads.
+- **Two real devices on one turn:** the brewhouse tablet (a code held) and a phone: "also here" on each, a check on one showing on the other within 15 s, a half-typed reading on the phone kept; one person in Edit on a finished turn while the other's screen refreshes.
+- **The brewhouse device on a 1440 px laptop window:** the desktop layout with Hand over and staff codes (decision 17).
+- **Screen steps with no spec:** the bittering prompt's Yes tapped twice quickly (one draft), the late brew's question from Check off now, and Make a draft from a batch (unscaled, Whirlfloc whole).
+
+## D69: Fermentation
+
+Spec `docs/current_work/specs/d69_fermentation_spec.md`; plan `docs/current_work/planning/d69_fermentation_plan.md`; record `docs/current_work/stepwise_results/d69_fermentation_COMPLETE.md`. Playwright paths are under `regression/production/`; ExUnit under `rockcut_api/test/rockcut_api/production/`. Each spec makes its own `[TEST-TEMP]` products, lots, brands, recipes and batches.
+
+| Scenario | Playwright | ExUnit / vitest |
+|---|---|---|
+| **Stop 0 carry-ins (D72)** | | |
+| Gap 13: Yes on the bittering prompt (the bittering hop drawn from a 20 % lot, the recipe's expected lot 12 %, the brand's target the recipe's own IBU) reads "Draft n made · Open", never "Draft Draft n"; the same after a reload; Open goes to the draft | `d72-carry-ins` "D72 gap 13: Yes on the bittering prompt…" (Yes tapped once; twice quickly is still ExUnit only) | `d72_carry_ins_test` "Yes twice at once makes one draft…" (the screen's `bittering_drafts`: label "Draft n", `status` "draft"); vitest `turnText.test` "bitteringMadeText" (a default draft, a renamed one, published since) |
+| Option B: a checked boil hop before the boil has a time: "Boil · 60 min · … IBU (plan …)" on the scheduled minutes; once the boil has a time: "Added HH:MM · … min to flame out · … IBU (plan …)"; unchecked unchanged | `d72-lines` "option B: a boil hop checked before the boil starts…" | vitest `lineText.test` "D69 Stop 0 (option B)…" (boil, First Wort, the full form, unchecked) |
+| **Stop 1: data and the Gantt link** | | |
+| Step behaviors: PDH, FDH, Dry hop, Addition, Amylo and Fining are `addition`, Gravity check `gravity_check` (no Pass / Fail), Plug dump `plug_dump`, a new FG check `fg_check` (Pass / Fail), all built in; scheduling, moves, pre-brew, splits and check-off treat them as `plain` (`Steps.plain_like?/1`) | | `d69_step_behaviors_test` (8); `migrations/d69_step_types_test` (3); `production_test` (the 20 types) |
+| The has_result lock: Gravity check and FG check show the box disabled with "Takes a reading" / "Takes a reading and Pass / Fail"; the API refuses a change with a sentence | `lists` "D69: Gravity check and FG check show Takes a result locked, with the reason" | `d69_step_behaviors_test` "the has_result lock…" |
+| An old failed Gravity check no longer flags; FG check Fail adds a retest | | `d69_step_behaviors_test` |
+| Links: a day-7 dry hop links to FDH (fill gaps only, L4); a day-3 addition with no step stays unlinked; a moved step keeps its link (the effective day moves); a deleted step unlinks; a step added later on the day fills the gap | `d69-ferm-screen` "a moved PDH takes its lines…", "Not on the Gantt…" (Stop 2) | `fermentation/d69_checks_test` "links (L4–L6)", "an addition step added later on day 3…" |
+| Lines sum the brewed turns once Brew day is checked off (3 planned, 2 brewed → 2 turns) | | `fermentation/d69_checks_test`; `planning/need_test` "D69: links and brewed turns…" |
+| Need: a linked line counts on its step's day, until checked; unchecked past its day still counts; checked leaves it | | `planning/need_test` "D69…"; `fermentation/d69_checks_test` "the need (L5)" |
+| Check a group: lots in use order with spill, Source needed when stock runs out, one `ferm_checked` event and its sentence on the batch page's Log, the step checks itself off (L7); a repeat client_id answers the first; an already-checked line is 409 | | `fermentation/d69_checks_test` "a group draws its lots…"; `fermentation_controller_test` |
+| Correct and un-check per line (stale lock_version 409); un-check re-opens the step; packaged refuses; not before Brew day; Added at not in the future | | `fermentation/d69_checks_test` "correct and un-check…", "not before Brew day…" |
+| The Gantt check-off of an addition step with open lines asks Check all N as planned / Open the Fermentation screen / Check off the step only; Check all checks them as planned | `d69-ferm-screen` "the Gantt: PDH asks…" (Stop 2) | `fermentation/d69_checks_test` "the Gantt's check-off (§5.1, panel 3)"; vitest `fermentation.test` |
+| A moved linked step says "FDH's 3 hops move to day 9" (move prompt and snackbar) | **GAP** (kept: vitest only, Stop 2 Follow-Up; `d69-ferm-screen` "a moved PDH…" checks the lines move, not the words) | vitest `fermentation.test` "says where a moved step takes its lines" |
+| Routes: Brewery members and owners, others 403; the brewhouse device reads and writes with a staff code (422 without); a Taproom tablet 403 | | `authz_parity/fermentation_test` (13); `device_route_matrix_test`; `fermentation_controller_test` (from the device with a code) |
+| The lot draw moved from BrewDay to `Production.Draw` with no behavior change | the D66 / D72 turn specs (lead's full run) | the 21 D66 / D72 draw test files, 304 before and after |
+| **Stop 2: the Fermentation screen** | | |
+| The payload: Day N, the stages' steps from brew day (no Brew day, markers, plug dumps or harvests) with due / overdue / later / done, NEXT, the phase and set temperature; lines summed over the brewed turns (No brew record: all planned) with per-turn parts, groups, their step, draws, Not on the Gantt; a check's shape; nothing before Brew day; read-only once packaged; a split part its share (planned until the Split, going by its parent, L13) and the parent's parts | `d69-ferm-screen` "the screen…", "before Brew day…" | `fermentation/d69_screen_test` (7) |
+| Header: title, "Day 7", the two black boxes (PDH due today with its hops; NEXT FDH · day 13 · in 6 days), Fermenting; Targets open on desktop, minimized on the tablet and phone, three rows; stages Log, Readings, Yeast, then the day stages; Readings and today open, today Now, the next Up next; red names for due and overdue (the name only) | `d69-ferm-screen` "the screen…" (1440), "staff codes…" (800 × 1154), "the phone…" (360 × 780) | vitest `fermStages.test` (13: order, groups, chips, red names, summaries, open by default, per turn, countdown, boxes, Check text, done and held lines) |
+| A group: each line ticked with its lot and amount; untick counts down ("Check 1 · 4 lb", the hint); ⋮ Change amount or lot… first; one Check; the step stays open until the rest is in, then checks itself off; "✓ All 2 added …"; ⋮ Correct (a dated Added at) and Un-check (the step re-opens); Remove from this batch (event, the step checks itself off when nothing is left) | `d69-ferm-screen` "additions…" | `fermentation/d69_screen_test` "Remove from this batch…", "Remove the last open line…" |
+| Not on the Gantt: checkable as it is; + Add to the Gantt adds an Addition step that day (D48 add step) | `d69-ferm-screen` "Not on the Gantt…" | |
+| Ways in: the batch page's Open Fermentation, the Gantt prompt's Open the Fermentation screen (nothing checked off), a linked task's ⋮ Open Fermentation | `d69-ferm-screen` "the screen…", "the Gantt…"; `task-board-d69-warnings` "Stop 2 carry-in: the linked PDH task's Open Fermentation…" (Stop 7) | |
+| Staff codes: the brewhouse device's Check asks for a code, "Acting as … · Done" (the boards' 5-minute session), the next write doesn't ask, Done ends it; checks recorded as the person on the device; a Taproom person is sent Home | `d69-ferm-screen` "staff codes…", "before Brew day…" | `authz_parity/fermentation_test` (screen and remove rows); `device_route_matrix_test` |
+| Two people: another person's Check shows by the 12 s refresh, held while a dialog of the screen's is open | `d69-ferm-screen` "two people…" | |
+| **Stop 3: readings, FG and + Add addition** | | |
+| + Add reading (header, "+ Reading" on the phone; and the Readings stage): gravity in the viewer's unit (kept as typed), temperature, pH, Taken at (now by default), note; the live line "ABV … % · attenuation … %"; refused empty and pH alone (L11); the row with ABV and attenuation on the knockout OG; the chart gets a point | `d69-readings` "readings…" (1440), "+ Add reading asks for a staff code…" (800 × 1154, `breweryDevice`), "the phone…" (360 × 780: an SG reading shows in °P) | `fermentation/d69_readings_test` "°P as typed, SG as typed…", "refusals…"; vitest `fermReadings.test` (units, ABV = `Recipes.Calc.abv/2`, attenuation, the live line) |
+| As a person whose unit is SG: every gravity on the screen in SG only (table, chart, summary, FG box, Log via `text_sg`) | `d69-readings` "a person whose unit is SG sees every gravity in SG only…" (Stop 8: `brewer2`'s worker copy set to SG and back; found the Log stage's "Newest: …" in °P, fixed) | vitest `fermReadings.test` "gravity in the viewer unit", "in SG, every gravity…"; `d69_readings_test` (the Log's `text_sg`) |
+| The summary ("1 reading + 2 knockouts · latest …, … % ABV, … % attenuation, 70°F, today HH:MM · FG not set"); the table (Day, When, Gravity, ABV, Atten., Temp, pH, By, Note) with knockout rows from the turns, not editable, "—" for ABV and attenuation; ⋮ Change… and Remove…, each logged | `d69-readings` "readings…" | `d69_readings_test` "client_id answers the first; a stale lock_version is a conflict; change and remove are logged"; vitest `fermReadings.test` (summary, table rows) |
+| FermChart: gravity and temperature panels on one day axis (no second y-scale), ABV on the gravity panel's left grid, expected FG dashed, the Gantt's steps marked through the crash, today shaded, knockouts hollow; three sizes | `d69-readings` (points, today; screenshots at the three sizes) | vitest `fermReadings.test` "the chart data" (days with the time, knockouts at brew day, through the crash, SG ranges, no temperature panel) |
+| FermChart's step labels never overlap at any width: staggered in two rows, skipped when neither fits, every dashed mark kept (lead decisions 3_2 #2) | `d69-readings` phone (no two labels' boxes overlap; marks ≥ labels) | vitest `fermReadings.test` "the chart step labels" (`placeStepLabels`) |
+| Tablet (800 × 1154): the Readings table fits the stage with no sideways scroll; By short (first name · device's first word), the knockout note on one line without its chip (lead decisions 3_2 #1) | `d69-readings` tablet (table's right edge inside the stage; ` · Brewhouse`; "Turn 1 knockout" nowrap) | |
+| Set FG…: the latest reading filled in, "Typed by you." once changed, the ABV it saves; the FG box "FG 2.5 °P · 6.5 % ABV · <name> 12/25", Change…, History; the summary says FG; the Log "Set FG …" | `d69-readings` "readings…" | `d69_readings_test` "Set FG…" (from a reading, typed SG, changed: `fg_changed`, refusals); vitest `fgBoxText`, `differText` ("they differ") |
+| Set FG with two differing readings shows "The last two readings differ by 0.2 °P"; Change… to 2.4 keeps both in History | `d69-readings` "Set FG… with the last two readings 2.6 and 2.4 notes they differ…" (Stop 8; the batch page's Summary FG and ABV too) | vitest `differText`; `d69_readings_test` (`fg_changed` with old and new) |
+| Crash: the stage's "No FG yet · Set it" and its warning; checking off the step that starts Crash asks (Set FG… / Check off anyway), never refused; the Log shows the step check-off (lead decision 2_1 #2) | `d69-readings` "Crash…" | `d69_readings_test` "the Crash check-off returns fg_missing…", "the Log…" |
+| Gravity check: the check-off opens the reading form (no Pass / Fail); a reading required; saving checks the step off; the reading in the table with its step | `d69-readings` "Gravity check…" (from the screen; the Gantt and the board use the same `flows.checkOff`) | `d69_readings_test` "Gravity check…"; `production/d69_step_behaviors_test` (with a reading) |
+| FG check: Pass / Fail required, the latest reading as context, the reading optional; Pass with none → "FG check · Pass · no new reading (latest 6.0 °P, m/d)" in the Log; Set FG… offered, Not now leaves FG not set | `d69-readings` "Gravity check…" | `d69_readings_test` "FG check: Pass with a reading, Pass with none…, Fail with a retest", "FG check with no readings" |
+| FG check Fail with Retest after 2 days; Pass → Set FG… with that reading filled in | `d69-readings` "FG check Fail with Retest after 2 days adds a retest FG check 2 days on…" (Stop 8) | `d69_readings_test` (the retest step 2 days on; `reading_id` in the reply) |
+| + Add addition (decision 43): the same hop on its day adds to the recipe line ("2 turns × 2 lb + 1 lb added", 5 lb); ⋮ Remove takes only the added part; a new item joins its day ("Added to this batch") and the Log; counts as need until checked; refused once checked ("… already checked on day 9…"), packaged, or on a parent with parts (the button hidden there) | `d69-readings` "+ Add addition…" | `d69_readings_test` "+ Add addition…" (one turn + need + remove; a double batch; a moved step's day; the refusals); vitest `addedText`, `removeLabel` |
+| **Stop 4: yeast (Add to pitch, plug dumps, harvests)** | | |
+| Pitches saved on the batch: `brew_turn_pitches.brew_turn_id` nullable, `batch_id` not null, backfilled from each pitch's turn (two batches, one with two turns); down then up keeps them; a movement keeps its pitch | | `migrations/d69_batch_pitches_test` |
+| + Add to pitch (panel 6): the Pitch form with nothing filled in, dated today, the planned source first; from a brink (drawn, on hand drops), several, a lot (a movement), No record (Yeast source needed); the row "Day N · Add to pitch · US-05", the source, the amount, "✓ Pitched m/d HH:MM · name"; the Log "Added to the pitch: …" | `d69-yeast` "PITCH…" (1440), "+ Add to pitch asks for a staff code…" (800 × 1154, `breweryDevice`), "the phone…" (360 × 780) | `fermentation/d69_yeast_test` "from a brink…", "from a lot…"; vitest `fermYeast.test` (pitch rows) |
+| Add to pitch: D64's generation (max + 1 over the brinks drawn), the pitch day not in the future or before brew day, a client_id repeat answers the first, refused before Brew day, once packaged and on a parent with parts; a split part's own pitch, its harvest counting the parent's (L13) | | `d69_yeast_test` "the pitch day…", "refused before Brew day…", "a split part…" |
+| ⋮ Change… / Remove… / Link a source… on an Add to pitch row (D66's dialogs): the draw follows; a stale lock_version is a 409; the brink's History refuses it ("Remove it there"); the turn routes don't take it | `d69-yeast` "PITCH…" (Remove) | `d69_yeast_test` "change and remove…" |
+| PLUG DUMPS AND HARVESTS: one row per step in day order, several of each; a plug dump's Check off asks (panel 7) and checks the Gantt step off ("✓ Dumped …"); Harvest… opens D64's dialog as it is and the row shows "YB3 · 38 lb · US-05 gen N · ✓ Harvested …"; the stage's summary, tag ("Harvest day N") and red name when due or overdue | `d69-yeast` "PLUG DUMPS AND HARVESTS…" | `d69_yeast_test` "steps in day order…"; vitest `fermYeast.test` (step rows, summary, tag, alert) |
+| + Plug dump: added today and checked off in one write, one Undo takes both back; + Yeast harvest: added today (D48), the Harvest dialog opens, Cancel leaves the step unchecked on the Gantt | `d69-yeast` "PLUG DUMPS AND HARVESTS…" (+ Plug dump, + Yeast harvest cancelled), tablet (+ Plug dump in the code window) | `d69_yeast_test` "+ Plug dump…", "+ Yeast harvest…" |
+| The Log: Add to pitch, its change / removal / link, plug dumps and harvests one sentence each; a harvest step isn't doubled as "Checked off Yeast harvest" | `d69-yeast` (the API's log) | `d69_yeast_test` "+ Yeast harvest…" |
+| Routes: Brewery members; the brewhouse device with a staff code; a Taproom person's code and a Taproom tablet refused | `d69-yeast` tablet | `d69_yeast_test` "the routes…"; `authz_parity/fermentation_test`; `device_route_matrix_test` |
+| The synthetic clean-up takes a [TEST-TEMP] batch with an Add to pitch from a lot (its movement), and the lot gets its stock back | | `d69_yeast_test` "the synthetic clean-up" |
+| **Stop 5: OG and eOG** | | |
+| The ledger: each turn's knockout (°P or SG as typed), the checked sugars and fruit (Calc's extract; fruit by Brix; gal adds nothing), the blend; #57 eOG 15.2 → 15.6 °P from day 6 with readings before keeping their ABV; #61 turn 3 the next day (OG 15.2 → 15.0, volume 29.6 → 44.6 bbl, the ABV dips); no knockout gravity: OG —, no ABV; a split part from the parent's eOG at the split | `d69-og` "This batch: OG "turns 1–2", eOG "+ … day 0"…", "Targets minimized…", "Targets sideways…" (1440, 800 × 1154, 360 × 780) | `fermentation/d69_og_test` (Og.compute: #57, #61, single turn, no knockout, split parts, fruit; the loader: SG knockouts and + Add addition, an un-checked addition ripples, a stored FG's ABV) |
+| **Stop 6: the batch page, Edit Batch, + Add note, one Log** | | |
+| The batch page's Summary (Phase, OG and eOG from the ledger, FG, ABV, Attenuation, Next), the Fermentation section, Open Fermentation; the Batches list and the Dashboard | `d69-batch-page` "the Summary from the ledger…", "6_1 #1: the Batches list and the Dashboard…", tablet "the Summary and section fit…" | `fermentation/d69_batch_page_test` (fermenting, before Brew day, packaged); `fermentation/d69_list_values_test` |
+| Edit Batch: the seven fields gone; an older typed FG read-only ("typed before D69"); a PATCH with `actual_fg` 422 with a sentence | `d69-batch-page` "Edit Batch without the seven fields…" | `d69_batch_page_test` "a changed value is refused with a sentence…", "nothing in the app, its seeds or its imports writes them" |
+| + Add note on the Log stage (the batch page's Add note): on both Logs, the readings unchanged; one sentence writer (L19) | `d69-batch-page` "§14 Notes: Log → + Add note with a staff code…" | `d69_batch_page_test` "Add note from the brewhouse device…", "every fermentation kind says the same…" |
+| **Stop 7: task board warnings** | | |
+| Cards on the Brewery board: Not ready "dry hop today" on today since yesterday (not on yesterday), the note on hover, Move… On-site clears it; Short "brews tomorrow" with Order… and Substitute…; Show planned batches hides them; tap opens the batch; the Taproom board none; the device: Substitute… with a code, never Order…; one-day and vertical views; no "· None" | `tasks/task-board-d69-warnings` (8 tests, 1440 / 800 × 1154 / 360) | `fermentation/warnings_test` (10); `d69_board_warnings_test` (4) |
+| **Stop 8: reseed and close-out** | | |
+| The reseed: #44 (FV10, day 11: FDH due today with its hops not On-site, PDH and Amylo checked on their days, the day 3 dextrose not on the Gantt, readings, an Add to pitch with no record, plug dumps days 4 and 7, no FG), #45 (FV11, FG check Pass yesterday, FG set, Crash today), #46 (FV12, a double brew, turn 3 the next day); an FG check the day before Crash in the [SEED] templates; the Not ready and Short cards; setup twice the same | | `seeds/d69_seeds_test` "the reseed" (6) |
+| `cleanup_temp/0` over the D69 tables: a `[TEST-TEMP]` batch's checks (their movements, the stock back), added lines, readings, links, events and Add to pitch; a `[TEST-TEMP]` product checked and added on a `[SEED]` batch | | `seeds/d69_seeds_test` "cleanup_temp/0 over the D69 tables" (2) |
+| The D72 water-salt leak: `d72-brew-log` and `d72-stop7b` delete their salted 1.1 after the batch, so `cleanupIngredients` deletes the salt; `recipes/stop7` gap 14 adds the library's salts only; `pnpm e2e` prints "Left on the dev DB ([TEST-TEMP], before → after)" and a new `[TEST-TEMP]` water salt is a problem (FAIL) | the specs themselves (Stop 8 runs: water salts 0 → 0) | `mix rockcut.synthetic.leftovers` (`Synthetic.leftovers/0`) |
+
+### D69 persona scenarios (§14): the test for each
+
+| §14 group: scenario | Test |
+|---|---|
+| Stop 0: Yes → "Draft … made · Open"; the 60 min boil hop "(plan …)" then the full form | `d72-carry-ins` "D72 gap 13…"; `d72-lines` "option B…" |
+| The screen: #57 at 1440 (header, NEXT, open stages, red names, sticky header and Targets, minimize) | `d69-ferm-screen` "the screen…" |
+| The screen: `breweryDevice` at 800 × 1154 (Targets on one line, 48 px, lots under the line) | `d69-ferm-screen` "staff codes…"; `d69-og` "Targets minimized…" |
+| The screen: `brewer2` at 360 × 780 (boxes side by side, + Reading, Targets sideways, no sideways scroll) | `d69-ferm-screen` "the phone…"; `d69-readings` "the phone…"; `d69-og` "Targets sideways…" |
+| The screen: `bartender1` refused | `d69-ferm-screen` "before Brew day: …a Taproom person is sent Home"; `authz_parity/fermentation_test` |
+| Additions: untick Mosaic → Check 2; Check Mosaic checks the step off; lots drawn; need | `d69-ferm-screen` "additions…"; `d69_checks_test` "a group draws its lots…", "a checked line leaves the need…" |
+| Additions: ⋮ Change amount or lot… then Check; Correct after (the movement adjusts, the Log) | `d69-ferm-screen` "additions…"; `d69_checks_test` "correct and un-check per line…" |
+| Additions: drag FDH day 8 → 9 (the stage and D67's need move) | `d69-ferm-screen` "a moved PDH takes its lines…"; `planning/need_test` "D69…" |
+| Additions: PDH from the Gantt: Check all 3 as planned / step only | `d69-ferm-screen` "the Gantt: PDH asks…"; `d69_checks_test` "the preview lists open lines…" |
+| Additions: dextrose, purée, coriander and Amylo on one day (three groups, Amylo alone) | vitest `fermStages.test` "groups a day…" (no Playwright: the grouping is the payload's, drawn by the same group component) |
+| Additions: 2 turns × 2 lb; 3 planned, 2 brewed: 4 lb, To order 4 | `d69-readings` "+ Add addition…" ("2 turns × 2 lb"); `d69_checks_test` "lines sum the brewed turns…"; `need_test` |
+| Additions: Not on the Gantt, + Add to the Gantt | `d69-ferm-screen` "Not on the Gantt…" |
+| Readings and FG: + Add reading (°P) with ABV and attenuation, the chart point; brewer2 in SG | `d69-readings` "readings…", "a person whose unit is SG…" |
+| Readings and FG: Set FG… with 2.6 and 2.4 (differ), 2.5 with a note, the box and Summary; Change… to 2.4 | `d69-readings` "Set FG… with the last two readings 2.6 and 2.4…" |
+| Readings and FG: Crash with no FG (No FG yet · Set it; Check off anyway) | `d69-readings` "Crash…"; `steps` P34 |
+| Readings and FG: Gravity check from the Gantt takes a reading, no Pass / Fail; an old Gravity check's Pass in History | `d69-readings` "Gravity check takes a reading…" (from the screen; the Gantt uses the same `flows.checkOff`); `d69_step_behaviors_test` "an old Gravity check with a Pass and a Fail chain still reads right…" |
+| Readings and FG: FG check Fail → retest 2 days on; Pass → Set FG… filled in; Not now | `d69-readings` "FG check Fail with Retest…", "Gravity check takes a reading…" (Not now) |
+| Readings and FG: FG check with no new reading → "no new reading (latest …)"; Set FG… on a batch with no readings opens empty | `d69-readings` "Gravity check takes a reading…"; `d69_readings_test` "FG check with no readings" |
+| Readings and FG: Production → Lists, the two boxes disabled; Diacetyl test still toggles and asks Pass / Fail | `lists` "D69: Gravity check and FG check show Takes a result locked…"; `d69_step_behaviors_test` "Diacetyl test and every other type keep the checkbox"; `test-results` (D56) |
+| OG and eOG: #57 dextrose day 6; #61 turn 3 the next day | `d69-og` (This batch, the ledger, readings on the eOG then); `d69_og_test` "#57…", "#61…" (the turn added later: ExUnit only) |
+| Yeast: + Add to pitch from YB2 as `breweryDevice` with a code; plug dump day 4 and + Plug dump; Harvest… and + Yeast harvest | `d69-yeast` (4 tests) |
+| Staff codes: the code once, then a reading and Set FG without asking; 5 idle minutes ask again; a Taproom person's code "can't do this here", not counted | `d69-ferm-screen` "staff codes…"; `d69-readings` and `d69-yeast` tablet; vitest `acting.test` (the 5 idle minutes); `d69_yeast_test` "the routes…" (a Taproom person's code) |
+| Batch page and Edit Batch | `d69-batch-page` (5 tests) |
+| Task board: Not ready (since Tue, Move… On-site), Short with Order… and Substitute…, tap opens the batch; Taproom none | `task-board-d69-warnings` (8 tests) |
+| Notes: + Add note on the device, both Logs, readings unchanged | `d69-batch-page` "§14 Notes…" |
+| Two people: the device checks the FDH group; the phone shows it within 15 s; a half-typed reading isn't overwritten | `d69-ferm-screen` "two people…" (a dialog open holds the refresh: the same edit guard as the reading form) |
+
+GAPs left in D69: the moved-step words ("FDH's 3 hops move to day 9", vitest only), #61's turn added the next day in a browser (ExUnit `d69_og_test` only), and the 5-minute idle expiry on the Fermentation screen itself (vitest `acting.test` and D40's board tests share the session).

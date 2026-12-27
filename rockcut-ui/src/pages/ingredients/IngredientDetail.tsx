@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { afterBackCloses } from '../../hooks/useBackCloses'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Paper, Typography, Grid, Box, Button, IconButton, Tooltip, Alert, CircularProgress, List, ListItemButton, ListItemText } from '@mui/material'
 import EditIcon from '@mui/icons-material/Edit'
@@ -22,6 +23,7 @@ import ItemNotFound from '../../components/ItemNotFound'
 import { httpStatus, retryUnless404 } from '../../lib/notFound'
 import parseApiError from '../../lib/parseApiError'
 import { libraryHref } from '../../lib/libraryView'
+import useIsDevice from '../../hooks/useIsDevice'
 
 export default function IngredientDetail() {
   const { id } = useParams()
@@ -32,6 +34,7 @@ export default function IngredientDetail() {
   const [editingLot, setEditingLot] = useState<IngredientLotSummary | undefined>()
   const [productOpen, setProductOpen] = useState(false)
   const { mode } = useQuantityDisplay()
+  const readOnly = useIsDevice()
 
   const ingredientId = Number(id)
 
@@ -51,7 +54,7 @@ export default function IngredientDetail() {
   // D65: and every managed category (fruits, spices, sugars, other consumables).
   const isGrain = isManagedKey(key)
   const productsLabel = `${productLabel(key)}s`
-  const { data: products = [] } = useApiList<IngredientProduct>(
+  const { data: products = [], isSuccess: productsLoaded } = useApiList<IngredientProduct>(
     ['ingredient_products', { ingredient_id: ingredientId }],
     '/api/ingredient_products',
     { ingredient_id: ingredientId },
@@ -68,7 +71,9 @@ export default function IngredientDetail() {
   const handleDelete = async () => {
     try {
       await deleteIngredient.mutateAsync(ingredientId)
-      navigate(libraryHref())
+      // D66 Stop 0 (6302): the confirm's phone Back entry off first.
+      setDeleteOpen(false)
+      afterBackCloses(() => navigate(libraryHref()))
     } catch (err) {
       setDeleteOpen(false)
       setDeleteError(parseApiError(err))
@@ -111,6 +116,7 @@ export default function IngredientDetail() {
         backTo={libraryHref()}
         backLabel="Back to Ingredients"
         testId="ingredient-not-found"
+        rowKey={['ingredient', ingredientId]}
       />
     )
   }
@@ -128,7 +134,9 @@ export default function IngredientDetail() {
           { label: ingredient.name },
         ]}
         title={ingredient.name}
+        // D68 Stop 0b: the brewhouse device views; no Edit or Delete.
         toolbar={
+          readOnly ? undefined : (
           <Box sx={{ display: 'flex', gap: 0.5 }}>
             <Tooltip title="Edit Ingredient"><IconButton onClick={() => setEditOpen(true)}><EditIcon /></IconButton></Tooltip>
             {/* D65 lead decisions 1 (gap 13): disabled with the API's reason while it has products, as Categories does.
@@ -153,6 +161,7 @@ export default function IngredientDetail() {
               </Typography>
             )}
           </Box>
+          )
         }
       />
 
@@ -203,9 +212,11 @@ export default function IngredientDetail() {
         <>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
             <Typography variant="h6">{productsLabel}</Typography>
-            <Button variant="outlined" onClick={() => setProductOpen(true)} data-testid="grain-add-product">
-              Add {productLabel(key).toLowerCase()}
-            </Button>
+            {!readOnly && (
+              <Button variant="outlined" onClick={() => setProductOpen(true)} data-testid="grain-add-product">
+                Add {productLabel(key).toLowerCase()}
+              </Button>
+            )}
           </Box>
           <Paper variant="outlined" sx={{ mb: 3 }}>
             {products.length === 0 ? (
@@ -223,15 +234,17 @@ export default function IngredientDetail() {
             )}
           </Paper>
           {/* D63 §4.4: which lot is used next. */}
-          {key === 'hops' && <UseOrderSection ingredientId={ingredientId} />}
+          {key === 'hops' && <UseOrderSection ingredientId={ingredientId} ready={productsLoaded} readOnly={readOnly} />}
         </>
       ) : (
       <>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
         <Typography variant="h6">Lots</Typography>
-        <Button variant="outlined" onClick={handleAddLot}>
-          Add Lot
-        </Button>
+        {!readOnly && (
+          <Button variant="outlined" onClick={handleAddLot}>
+            Add Lot
+          </Button>
+        )}
       </Box>
 
       <Paper variant="outlined" sx={{ mb: 3 }}>
@@ -241,8 +254,8 @@ export default function IngredientDetail() {
           columnVisibilityToggle={{ storageKey: 'rockcut:ingredient:lots' }}
           autoHeight
           disableRowSelectionOnClick
-          onRowClick={(params) => handleEditLot(params.row as IngredientLotSummary)}
-          sx={{ '& .MuiDataGrid-row': { cursor: 'pointer' } }}
+          onRowClick={readOnly ? undefined : (params) => handleEditLot(params.row as IngredientLotSummary)}
+          sx={readOnly ? undefined : { '& .MuiDataGrid-row': { cursor: 'pointer' } }}
         />
       </Paper>
       </>

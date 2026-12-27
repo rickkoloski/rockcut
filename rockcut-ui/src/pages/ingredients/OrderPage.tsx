@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import useIsDevice from '../../hooks/useIsDevice'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink, useParams } from 'react-router-dom'
 import {
@@ -43,6 +44,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US'
  * or cancelled it's read-only and says who and when.
  */
 export default function OrderPage() {
+  const readOnly = useIsDevice()
   const { id } = useParams()
   const orderId = Number(id)
   const [open, setOpen] = useState<'edit' | 'cancel' | 'receive' | null>(null)
@@ -91,8 +93,9 @@ export default function OrderPage() {
           { label: `Order · ${order.supplier?.name ?? ''}` },
         ]}
         title={`Order · ${order.supplier?.name ?? ''} · ${order.ordered_on}`}
+        // D68 Stop 0b: no Receive, Edit or Cancel on the brewhouse device.
         toolbar={
-          isOpen && (
+          isOpen && !readOnly && (
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
               <Button variant="contained" onClick={() => setOpen('receive')} data-testid="order-receive">
                 Receive

@@ -26,7 +26,9 @@ defmodule RockcutApiWeb.WrongTypeIdsSweepTest do
     "key" => "all",
     "token" => "not-a-token",
     "on_date" => "2026-11-10",
-    "index" => "0"
+    "index" => "0",
+    # D66 Stop 1: a turn's number (`/api/batches/:id/turns/:number/recipe`).
+    "number" => "1"
   }
 
   setup do
@@ -118,7 +120,7 @@ defmodule RockcutApiWeb.WrongTypeIdsSweepTest do
           shape <- @shapes,
           not (shape == [] and String.ends_with?(key, "ids")),
           result =
-            req(as_token(token), :post, "/api/recipes", %{key => shape, "batch_size" => 15}),
+            req(as_token(token), :post, "/api/batches", %{key => shape}),
           result != {422, %{"errors" => %{key => ["is invalid"]}}},
           do: "#{key}=#{inspect(shape)} → #{inspect(result)}"
 

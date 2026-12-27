@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+import { RouterProvider, createBrowserRouter } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
 import queryClient from './lib/queryClient'
 import './index.css'
@@ -15,9 +15,12 @@ if (import.meta.env.VITE_BUILD_ID) document.documentElement.dataset.build = impo
 // D51 (task 4669): the commit it was built from (VITE_GIT_SHA), the same way.
 if (import.meta.env.VITE_GIT_SHA) document.documentElement.dataset.sha = import.meta.env.VITE_GIT_SHA
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <BrowserRouter>
+// D66 Stop 1 (6503): a data router, so a page can ask before leaving
+// (`useBlocker`). One splat route: App's own <Routes> do the routing as before.
+const router = createBrowserRouter([
+  {
+    path: '*',
+    element: (
       <QueryClientProvider client={queryClient}>
         <ThemeRoot>
           <AppErrorBoundary>
@@ -27,6 +30,12 @@ createRoot(document.getElementById('root')!).render(
           <UpdatePrompt />
         </ThemeRoot>
       </QueryClientProvider>
-    </BrowserRouter>
+    ),
+  },
+])
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <RouterProvider router={router} />
   </StrictMode>,
 )

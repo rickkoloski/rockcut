@@ -40,6 +40,8 @@ export default defineConfig({
       },
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+        // D67: the main bundle passed the 2 MiB default (and the build fails over it); code splitting is backlog.
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },
       // Don't run the service worker during `pnpm dev` (avoids cache-trapping HMR).
       devOptions: { enabled: false },
@@ -61,6 +63,11 @@ export default defineConfig({
     },
   },
   server: {
+    // D71 Stop 5: the E2E runner's results (scripts/e2e.mjs writes e2e-results/<ts>/, outside
+    // test-results/, which Vite already ignores). A failure's trace has .html files, and Vite
+    // full-reloaded every open page for them, failing tests in other workers. Added to Vite's
+    // own ignore list (.git, node_modules, test-results, its cache), not replacing it.
+    watch: { ignored: ['**/e2e-results/**'] },
     proxy: {
       '/api': {
         target: 'http://localhost:4002',

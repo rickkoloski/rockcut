@@ -88,7 +88,10 @@ defmodule RockcutApi.Seeds.D65SeedsTest do
       Repo.aggregate(
         from(p in Product,
           join: i in assoc(p, :ingredient),
-          where: i.category_id in ^Catalog.category_ids(["hops"])
+          # D68 Stop 2: not the [SEED] recipes' samples.
+          where:
+            i.category_id in ^Catalog.category_ids(["hops"]) and
+              not like(i.name, "[SEED] Sample %")
         ),
         :count
       )
@@ -97,7 +100,10 @@ defmodule RockcutApi.Seeds.D65SeedsTest do
       Repo.aggregate(
         from(p in Product,
           join: i in assoc(p, :ingredient),
-          where: i.category_id in ^Catalog.category_ids(["grains"])
+          # D68 Stop 2: not the [SEED] recipes' samples.
+          where:
+            i.category_id in ^Catalog.category_ids(["grains"]) and
+              not like(i.name, "[SEED] Sample %")
         ),
         :count
       )
@@ -119,7 +125,9 @@ defmodule RockcutApi.Seeds.D65SeedsTest do
     assert Repo.aggregate(
              from(p in Product,
                join: i in assoc(p, :ingredient),
-               where: i.category_id in ^Catalog.category_ids(["hops"])
+               where:
+                 i.category_id in ^Catalog.category_ids(["hops"]) and
+                   not like(i.name, "[SEED] Sample %")
              ),
              :count
            ) == hops
@@ -127,7 +135,9 @@ defmodule RockcutApi.Seeds.D65SeedsTest do
     assert Repo.aggregate(
              from(p in Product,
                join: i in assoc(p, :ingredient),
-               where: i.category_id in ^Catalog.category_ids(["grains"])
+               where:
+                 i.category_id in ^Catalog.category_ids(["grains"]) and
+                   not like(i.name, "[SEED] Sample %")
              ),
              :count
            ) == grain
@@ -256,7 +266,7 @@ defmodule RockcutApi.Seeds.D65SeedsTest do
           # D64 adds two [SEED] yeast products of its own (`d64_seeds_test`),
           # D63 a [SEED] hop's (`hop_seeds_test`).
           where:
-            like(i.name, "[SEED]%") and
+            like(i.name, "[SEED]%") and not like(i.name, "[SEED] Sample %") and
               i.category_id not in ^RockcutApi.Ingredients.Catalog.category_ids(["yeast", "hops"]),
           order_by: i.name,
           preload: [:lots, offers: :prices],

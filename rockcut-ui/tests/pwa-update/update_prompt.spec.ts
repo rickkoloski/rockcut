@@ -80,12 +80,14 @@ test.describe('S173: breweryMgr', () => {
 
   test('a half-filled Add task dialog stays until the person reloads', async ({ page }) => {
     const today = denverToday()
+    // D70: past the tablet's 10 s reload delay (TABLET_RELOAD_DELAY_MS) on page.clock, not 12 real seconds.
+    await page.clock.install()
     await openOnA(page, '/tasks/brewery')
     await page.getByTestId(`day-add-${today}`).click()
     await page.getByTestId('task-title-input').fill('half-typed')
     await deployBAndLook(page)
     await expect(prompt(page)).toBeVisible()
-    await page.waitForTimeout(12_000)
+    await page.clock.fastForward(12_000)
     await expect(page.getByTestId('task-title-input')).toHaveValue('half-typed')
     expect(await runningBuild(page)).toBe('A')
     await page.keyboard.press('Escape')
@@ -126,18 +128,21 @@ test.describe('S177: breweryDevice', () => {
 
   test('a dialog open: no reload until it closes', async ({ page }) => {
     const today = denverToday()
+    // D70: the tablet's 10 s delay and 30 s recheck (TABLET_RELOAD_DELAY_MS, TABLET_RECHECK_MS) on page.clock.
+    await page.clock.install()
     await openOnA(page, '/tasks/brewery')
     await page.getByTestId(`day-add-${today}`).click()
     await page.getByTestId('task-title-input').fill('half-typed')
     await deployBAndLook(page)
     await expect(prompt(page)).toBeVisible()
-    await page.waitForTimeout(15_000)
+    await page.clock.fastForward(15_000)
     await expect(page.getByTestId('task-title-input')).toHaveValue('half-typed')
     expect(await runningBuild(page)).toBe('A')
 
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('task-dialog')).toHaveCount(0)
-    await expect.poll(() => runningBuild(page), { timeout: 45_000 }).toBe('B')
+    await page.clock.fastForward(30_000)
+    await expect.poll(() => runningBuild(page), { timeout: 15_000 }).toBe('B')
   })
 
   test('"Acting as": no reload until Done', async ({ page }) => {
@@ -148,6 +153,7 @@ test.describe('S177: breweryDevice', () => {
     brewer = { person, code }
 
     const today = denverToday()
+    await page.clock.install() // D70: as above
     await openOnA(page, '/tasks/brewery')
     await page.getByTestId(`day-add-${today}`).click()
     await page.getByTestId('task-title-input').fill(tempTag('D45 acting'))
@@ -161,11 +167,12 @@ test.describe('S177: breweryDevice', () => {
 
     await deployBAndLook(page)
     await expect(prompt(page)).toBeVisible()
-    await page.waitForTimeout(15_000)
+    await page.clock.fastForward(15_000)
     expect(await runningBuild(page)).toBe('A')
 
     await page.getByTestId('acting-done').click()
-    await expect.poll(() => runningBuild(page), { timeout: 45_000 }).toBe('B')
+    await page.clock.fastForward(30_000)
+    await expect.poll(() => runningBuild(page), { timeout: 15_000 }).toBe('B')
   })
 })
 
@@ -174,6 +181,8 @@ test.describe('S189: brewer1, first rollout', () => {
 
   test('a page on the last release reloads itself once into D45; the next build prompts', async ({ page }) => {
     serve('OLD')
+    // D70: the page's own timers (the 5 s reload fallback) on page.clock, not 5 and 3 real seconds.
+    await page.clock.install()
     await page.goto('/schedule')
     await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 20_000 })
     expect(await runningBuild(page)).toBeUndefined()
@@ -186,14 +195,14 @@ test.describe('S189: brewer1, first rollout', () => {
     await expect.poll(() => runningBuild(page), { timeout: 20_000 }).toBe('A')
     await expect(page.locator('header h1')).toHaveText('Schedule')
     // Once, no tap, and no loop.
-    await page.waitForTimeout(5_000)
+    await page.clock.fastForward(5_000)
     expect(loads).toBe(1)
     await expect(prompt(page)).toHaveCount(0)
 
     // Every build after that waits for the prompt.
     await deployBAndLook(page)
     await expect(prompt(page)).toBeVisible()
-    await page.waitForTimeout(3_000)
+    await page.clock.fastForward(3_000)
     expect(await runningBuild(page)).toBe('A')
     expect(loads).toBe(1)
   })

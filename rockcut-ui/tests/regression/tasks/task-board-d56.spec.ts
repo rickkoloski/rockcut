@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { addDays, apiAs, card, getBoard, openBoard, type ApiCard } from '../brewery/taskBoardHelpers'
-import { batchOf, Made, openGantt, stepOf, today, type SBatch } from '../production/schedule'
+import { batchOf, looseTitle, Made, openGantt, stepOf, today, type SBatch } from '../production/schedule'
 import { setSetting } from '../settingsMenu'
 
 // D56 on the Brewery board: S17 (§3.4, the settings refresh when the app
@@ -66,7 +66,8 @@ test('S17: Show planned batches changed in browser A; browser B picks it up when
 
     // Back within the minute: no read. A minute on: read, and the card goes, with no reload.
     await backOnScreen(pageB)
-    await pageB.waitForTimeout(300)
+    // D70: no pause (was 300 ms). A read started here would also be counted
+    // by the `loads.me` of 1 checked after the minute below.
     expect(loads.me).toBe(0)
     await expect(card(pageB, c.id, c.due_on!)).toBeVisible()
     await pageB.clock.fastForward('01:01')
@@ -77,10 +78,14 @@ test('S17: Show planned batches changed in browser A; browser B picks it up when
     // A shows them again, but B's /api/me fails: B stays as it was, quietly.
     await setSetting(page, 'board-settings', 'board-hide-planned', false)
     await pageB.route('**/api/me', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }))
+    // D70: the failed answer has arrived and been handled (was a 500 ms pause).
+    const failed = pageB.waitForResponse((r) => new URL(r.url()).pathname === '/api/me' && r.status() === 500)
     await pageB.clock.fastForward('01:01')
     await backOnScreen(pageB)
     await expect.poll(() => loads.me).toBe(2)
-    await pageB.waitForTimeout(500)
+    await failed
+    // A task queued after React's render of that answer (React schedules through MessageChannel, which page.clock doesn't fake).
+    await pageB.evaluate(() => new Promise<void>((done) => { const c = new MessageChannel(); c.port1.onmessage = () => done(); c.port2.postMessage(0) }))
     await expect(pageB.getByTestId('server-unreachable')).toHaveCount(0)
     await expect(pageB.getByRole('alert')).toHaveCount(0)
     await expect(card(pageB, c.id, c.due_on!)).toHaveCount(0)
@@ -121,7 +126,8 @@ test('S19 (5211): take a linked task off the list: the step is still on the Gant
   await page.getByTestId('step-dialog-save').click()
   await expect(page.getByTestId('step-dialog')).toBeHidden()
 
-  await expect.poll(async () => (await linked(fdh.id))?.title).toBe(c.title)
+  // D71 (probe 5): the P-number loose (other workers' planned batches renumber it).
+  await expect.poll(async () => (await linked(fdh.id))?.title).toMatch(looseTitle(c.title))
   const back = (await linked(fdh.id))!
   await openBoard(page, { from: addDays(back.due_on!, -3), to: addDays(back.due_on!, 3) })
   await expect(card(page, back.id, back.due_on!)).toBeVisible()

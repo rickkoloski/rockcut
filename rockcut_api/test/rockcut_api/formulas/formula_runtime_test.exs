@@ -48,75 +48,10 @@ defmodule RockcutApi.Formulas.FormulaRuntimeTest do
     }
   end
 
+  # D68: a recipe version with stock behind it (`RecipeFixtures.stocked_version!/0`).
   defp create_recipe_with_ingredients(_context) do
-    # Create categories
-    hop_cat = RockcutApi.IngredientFixtures.keyed_category!("Hops", "hops")
-    grain_cat = RockcutApi.IngredientFixtures.keyed_category!("Grains", "grains")
-
-    # Create ingredients
-    {:ok, cascade} = Brewing.create_ingredient(%{name: "Cascade", category_id: hop_cat.id})
-    {:ok, pale_malt} = Brewing.create_ingredient(%{name: "Pale Malt", category_id: grain_cat.id})
-
-    # Create lots with brewing calc fields
-    {:ok, hop_lot} =
-      Brewing.create_ingredient_lot(%{
-        ingredient_id: cascade.id,
-        lot_number: "HOP-001",
-        status: "available"
-      })
-
-    lot_features!(hop_lot, alpha_acid_pct: "5.5")
-
-    {:ok, grain_lot} =
-      Brewing.create_ingredient_lot(%{
-        ingredient_id: pale_malt.id,
-        lot_number: "GRAIN-001",
-        status: "available"
-      })
-
-    lot_features!(grain_lot, extract_fgdb: "80.0")
-
-    # Create brand and recipe
-    {:ok, brand} = Brewing.create_brand(%{name: "Test IPA"})
-
-    {:ok, recipe} =
-      Brewing.create_recipe(%{
-        brand_id: brand.id,
-        batch_size: Decimal.new("5.0"),
-        batch_size_unit: "gallons",
-        boil_time: 60
-      })
-
-    # Add recipe ingredients
-    {:ok, hop_ri} =
-      Brewing.create_recipe_ingredient(%{
-        recipe_id: recipe.id,
-        lot_id: hop_lot.id,
-        amount: Decimal.new("2.0"),
-        unit: "oz",
-        use: "boil",
-        time_minutes: 60
-      })
-
-    {:ok, grain_ri} =
-      Brewing.create_recipe_ingredient(%{
-        recipe_id: recipe.id,
-        lot_id: grain_lot.id,
-        amount: Decimal.new("10.0"),
-        unit: "lb",
-        use: "mash"
-      })
-
-    %{
-      recipe: recipe,
-      brand: brand,
-      hop_lot: hop_lot,
-      grain_lot: grain_lot,
-      hop_ri: hop_ri,
-      grain_ri: grain_ri,
-      hop_cat: hop_cat,
-      grain_cat: grain_cat
-    }
+    %{version: version} = RockcutApi.RecipeFixtures.stocked_version!()
+    %{version: version}
   end
 
   # ── Execute unknown function ───────────────────────────────────────
@@ -162,8 +97,8 @@ defmodule RockcutApi.Formulas.FormulaRuntimeTest do
   describe "execute/3 with est_ibu" do
     setup :create_recipe_with_ingredients
 
-    test "returns {:ok, ...} with a plausible IBU value", %{recipe: recipe} do
-      result = FormulaRuntime.execute("est_ibu", %{"recipe_id" => recipe.id}, @context)
+    test "returns {:ok, ...} with a plausible IBU value", %{version: version} do
+      result = FormulaRuntime.execute("est_ibu", %{"recipe_version_id" => version.id}, @context)
 
       assert {:ok, %{value: ibu, duration_ms: duration}} = result
       # IBU should be a positive number for a recipe with hops
@@ -180,15 +115,13 @@ defmodule RockcutApi.Formulas.FormulaRuntimeTest do
   describe "execute/3 with est_og" do
     setup :create_recipe_with_ingredients
 
-    test "returns {:ok, ...} with a plausible OG value", %{recipe: recipe} do
-      result = FormulaRuntime.execute("est_og", %{"recipe_id" => recipe.id}, @context)
+    test "returns {:ok, ...} with a plausible OG value", %{version: version} do
+      result = FormulaRuntime.execute("est_og", %{"recipe_version_id" => version.id}, @context)
 
       assert {:ok, %{value: og, duration_ms: duration}} = result
-      # OG should be in the 1.0XX range for a typical beer
-      og_float = if is_struct(og, Decimal), do: Decimal.to_float(og), else: og
-      assert og_float >= 1.0
-      # sanity check
-      assert og_float < 1.200
+      # D68: OG is °P (4987), Recipes.Calc's
+      assert og > 1 and og < 30
+      assert og == Float.round(RockcutApi.Recipes.calc(version).gravity.og, 2)
       assert is_integer(duration)
     end
   end
@@ -228,8 +161,9 @@ defmodule RockcutApi.Formulas.FormulaRuntimeTest do
   describe "result format" do
     setup :create_recipe_with_ingredients
 
-    test "successful results include duration_ms as non-negative integer", %{recipe: recipe} do
-      {:ok, result} = FormulaRuntime.execute("est_ibu", %{"recipe_id" => recipe.id}, @context)
+    test "successful results include duration_ms as non-negative integer", %{version: version} do
+      {:ok, result} =
+        FormulaRuntime.execute("est_ibu", %{"recipe_version_id" => version.id}, @context)
 
       assert Map.has_key?(result, :value)
       assert Map.has_key?(result, :duration_ms)

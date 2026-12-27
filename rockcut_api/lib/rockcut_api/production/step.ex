@@ -45,6 +45,10 @@ defmodule RockcutApi.Production.Step do
     # the `yeast_harvest_entries` row with this step) or `dumped`, and the note.
     field :yeast_outcome, :string
     field :yeast_note, :string
+    # D66 decision 14 (§6.1, L4): a Brew day checked off with no turn started,
+    # approved as "No brew record" (who and when).
+    field :no_brew_record, :boolean, default: false
+    field :no_brew_record_at, :utc_datetime
 
     belongs_to :batch, RockcutApi.Brewing.Batch
     belongs_to :tank, RockcutApi.Production.Tank
@@ -56,6 +60,7 @@ defmodule RockcutApi.Production.Step do
     belongs_to :assignee, RockcutApi.Accounts.User
     belongs_to :template_step, RockcutApi.Production.TemplateStep
     belongs_to :retest_of, __MODULE__
+    belongs_to :no_brew_record_by, RockcutApi.Accounts.User
     # D56 §3.2: the retest a Fail added (at most one per test).
     has_one :retest, __MODULE__, foreign_key: :retest_of_id
 

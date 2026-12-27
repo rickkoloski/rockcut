@@ -20,10 +20,16 @@ export const refreshDue = (last: number | null, now: number, gap = REFRESH_GAP_M
  */
 export type StoredSettings = Partial<BoardSettings> & Partial<GanttSettings> & Partial<IngredientSettings>
 
+/** D72 §6.4: the turn screen's bell. */
+export type TurnAlarm = 'off' | 'alarm' | 'alarm_wake'
+export const isTurnAlarm = (v: unknown): v is TurnAlarm => v === 'off' || v === 'alarm' || v === 'alarm_wake'
+
 export interface Refreshed {
   colorMode: ColorMode | null
   showPlannedBatches: boolean
   boardSettings: Record<string, StoredSettings>
+  /** D72 §6.4 (the account's: a device's own). */
+  turnAlarm?: TurnAlarm
 }
 
 /** The key a local write is recorded under: `color_mode`, `show_planned_batches`, `board:<board>:<setting>`. */
@@ -46,6 +52,7 @@ export function mergeRefresh(local: Refreshed, server: Refreshed, written: (key:
     colorMode: written('color_mode') ? local.colorMode : server.colorMode,
     showPlannedBatches: written('show_planned_batches') ? local.showPlannedBatches : server.showPlannedBatches,
     boardSettings,
+    ...(local.turnAlarm !== undefined || server.turnAlarm !== undefined ? { turnAlarm: written('turn_alarm') ? local.turnAlarm : server.turnAlarm } : {}),
   }
 }
 

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link as RouterLink, useLocation } from 'react-router-dom'
 import { Alert, Box, Button, Chip, CircularProgress, Link, Paper, Typography } from '@mui/material'
 import { useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/api'
@@ -12,10 +12,15 @@ import { useQuantityDisplay } from '../../hooks/useQuantityDisplay'
 import { formatFeature, formatQuantity, type QuantityDisplay } from '../../lib/brewingUnits'
 import { toggleLabels } from '../../lib/ingredientFeatures'
 import { inUseId, reorderError, splitUsedUp } from '../../lib/inventory'
+import { byLocationText } from '../../lib/locations'
 import parseApiError from '../../lib/parseApiError'
 import { saveQueue } from '../../lib/saveQueue'
 import type { ApiResponse, HopUseList, HopUseLot } from '../../lib/types'
 import OrderedList from '../production/OrderedList'
+import PlannedNeedButton from './PlannedNeedButton'
+
+/** D68 Stop 0: the hop page's anchor for the product page's Use order button. */
+const USE_ORDER_ANCHOR = 'use-order'
 
 const lotName = (l: HopUseLot) => `Lot ${l.lot_number ?? `#${l.id}`}`
 
@@ -24,12 +29,23 @@ const lotName = (l: HopUseLot) => `Lot ${l.lot_number ?? `#${l.id}`}`
  * makers. Brewing takes the first lot with stock that isn't expired ("In
  * use"). Drag by the handle, or the arrows; saved at once.
  */
-export default function UseOrderSection({ ingredientId }: { ingredientId: number }) {
+export default function UseOrderSection({ ingredientId, ready = true, readOnly = false }: { ingredientId: number; ready?: boolean; readOnly?: boolean }) {
   const key = ['hop_use_lists', ingredientId]
   // Read again each time the page opens: an order someone changed is a 409 to move.
   const { data: lists = [], isLoading, error, refetch } = useApiList<HopUseList>(key, '/api/hop_use_lists', { ingredient_id: ingredientId }, { staleTime: 0 })
+  // D68 Stop 0: a product page's Use order button opens `#use-order`. Scroll
+  // here once the lists (and, through `ready`, what's above) are in, so
+  // nothing loading later pushes the section away; once per visit.
+  const { hash, key: visit } = useLocation()
+  const box = useRef<HTMLDivElement>(null)
+  const scrolled = useRef<string | null>(null)
+  useEffect(() => {
+    if (hash !== `#${USE_ORDER_ANCHOR}` || isLoading || !ready || scrolled.current === visit) return
+    scrolled.current = visit
+    box.current?.scrollIntoView({ block: 'start' })
+  }, [hash, isLoading, ready, visit])
   return (
-    <Box sx={{ mb: 3 }} data-testid="use-order">
+    <Box ref={box} id={USE_ORDER_ANCHOR} sx={{ mb: 3, scrollMarginTop: 72 }} data-testid="use-order">
       <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1 }}>
         <Typography variant="h6">Use order</Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 1 }}>
@@ -51,13 +67,14 @@ export default function UseOrderSection({ ingredientId }: { ingredientId: number
           No lots yet.
         </Typography>
       ) : (
-        lists.map((list) => <UseList key={list.form ?? ''} ingredientId={ingredientId} list={list} />)
+        lists.map((list) => <UseList key={list.form ?? ''} ingredientId={ingredientId} list={list} readOnly={readOnly} />)
       )}
     </Box>
   )
 }
 
-function UseList({ ingredientId, list }: { ingredientId: number; list: HopUseList }) {
+// D68 Stop 0b: `readOnly` (the brewhouse device): the order shown, no handles or arrows.
+function UseList({ ingredientId, list, readOnly }: { ingredientId: number; list: HopUseList; readOnly: boolean }) {
   const qc = useQueryClient()
   const { mode } = useQuantityDisplay()
   const { hide } = useHideUsedUpLots()
@@ -77,7 +94,8 @@ function UseList({ ingredientId, list }: { ingredientId: number; list: HopUseLis
       async (lotIds, version) => {
         const { data } = await api.put<ApiResponse<HopUseList>>('/api/hop_use_lists/order', { ingredient_id: ingredientId, form, lot_ids: lotIds, version })
         // Only this form's list: the other's may be saving.
-        qc.setQueryData<HopUseList[]>(['hop_use_lists', ingredientId], (lists) => lists?.map((l) => (l.form === form ? data.data : l)))
+        // D67: the write's answer has no planned need; keep the list's.
+        qc.setQueryData<HopUseList[]>(['hop_use_lists', ingredientId], (lists) => lists?.map((l) => (l.form === form ? { ...data.data, planned_need: l.planned_need } : l)))
         return data.data
       },
       () => {
@@ -100,6 +118,8 @@ function UseList({ ingredientId, list }: { ingredientId: number; list: HopUseLis
       <Typography variant="subtitle1" sx={{ mb: 0.75 }}>
         {form ?? 'No form'}
       </Typography>
+      {/* D67 §5.3: this variety + form's planned need, opening the batches. */}
+      <PlannedNeedButton need={list.planned_need} title={form ?? 'this hop'} testId={`${testId}-planned-need`} />
       <OrderedList
         items={items}
         onReorder={reorder}
@@ -107,6 +127,7 @@ function UseList({ ingredientId, list }: { ingredientId: number; list: HopUseLis
         render={(lot, ids) => <LotRow lot={lot} place={ids.indexOf(lot.id) + 1} inUse={inUseId(ids, items) === lot.id} mode={mode} />}
         errorText={reorderError}
         testId={testId}
+        readOnly={readOnly}
       />
       {items.length === 0 && (
         <Typography variant="body2" color="text.secondary">
@@ -160,6 +181,12 @@ function LotRow({ lot, place, inUse, mode }: { lot: HopUseLot; place: number | n
           {inUse && <Chip size="small" color="primary" label="In use" data-testid={`use-order-in-use-${lot.id}`} />}
           {lot.status === 'expired' && <StatusChip status="expired" domain="lot" />}
         </Box>
+        {/* D67 §8.2: where the lot is. */}
+        {(lot.on_hand_by_location ?? []).length > 0 && (
+          <Typography variant="caption" color="text.secondary" component="div" data-testid={`use-order-locations-${lot.id}`}>
+            {byLocationText(lot, { name: lot.pack_name, size: lot.pack_size }, lot.unit ?? 'lb', mode)}
+          </Typography>
+        )}
       </Box>
     </Box>
   )

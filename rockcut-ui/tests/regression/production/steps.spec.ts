@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
-import { authFile } from '../../config/test-env'
-import { addDays, batchOf, dragBy, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
-import { resetGanttView } from './d56'
+import { authFile, personaName, personaInitials } from '../../config/test-env'
+import { addDays, batchOf, clearTooltips, dragBy, Made, openGantt, said, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { resetGanttView, resetGanttViewAfter } from './d56'
 
 // D47 §3.5/§3.7 moving and checking off steps, and the step dialog: P25–P29,
 // P34, P35, P41–P45. "[SEED] Standard ale": Brew day 0, PDH 7, FDH 13 (after
@@ -13,7 +13,9 @@ test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1
 const made = new Made()
 test.afterAll(() => made.cleanup())
 // D56 decisions 18, 19: the open tanks are on brewer1's account; none left behind.
-test.afterEach(() => resetGanttView())
+// D71: and none found either (another test's late save; resetGanttViewAfter).
+test.beforeEach(() => resetGanttView())
+test.afterEach(({ page }) => resetGanttViewAfter(page))
 
 const ALE = '[SEED] Standard ale'
 const tag = () => `T${Date.now().toString(36).slice(-5)}`
@@ -28,7 +30,7 @@ async function ale(label: string, brewOffset: number, brewed = false): Promise<S
 
 const dot = (page: Page, id: number) => page.getByTestId(`gantt-step-${id}`)
 
-test('P25: drag FDH 2 days later: "Move all following steps" by default, listing them; Apply moves them all', async ({ page }) => {
+test('P25: drag FDH 2 days later: "Move all following steps" by default, listing them; Apply moves them all', { tag: '@smoke' }, async ({ page }) => {
   const b = await ale('Galactic', 1)
   const fdh = stepOf(b, 'FDH')
   await openGantt(page)
@@ -37,11 +39,12 @@ test('P25: drag FDH 2 days later: "Move all following steps" by default, listing
   await expect(prompt).toContainText('FDH moved 2 days later')
   await expect(page.getByTestId('move-default-move_all')).toBeVisible()
   await expect(page.getByTestId('move-all')).toBeChecked()
-  const following = ['Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°', 'Conditioning', 'Carb', 'Package', 'CIP & Sanitize']
+  // D69 Stop 8: the [SEED] ale template has an FG check the day before Crash.
+  const following = ['FG check', 'Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°', 'Conditioning', 'Carb', 'Package', 'CIP & Sanitize']
   for (const name of following) await expect(page.getByTestId('move-following')).toContainText(name)
   await page.getByTestId('move-apply').click()
   await expect(prompt).toBeHidden()
-  await expect(snack(page)).toContainText('FDH moved 2 days later, with 8 following steps.')
+  await expect(snack(page)).toContainText('FDH moved 2 days later, with 9 following steps.')
   const after = await batchOf(b.id)
   for (const name of ['FDH', ...following]) expect(stepOf(after, name).due_on, name).toBe(addDays(stepOf(b, name).due_on, 2))
   expect(stepOf(after, 'PDH').due_on).toBe(stepOf(b, 'PDH').due_on)
@@ -53,10 +56,18 @@ test('P26: "Move only FDH" past the ramp warns; after Apply the "Steps out of or
   await dragBy(page, dot(page, stepOf(b, 'FDH').id), 6)
   await page.getByTestId('move-only').check()
   await expect(page.getByTestId('move-only-warning')).toHaveText('Some of them would then come before the step they follow. They’ll be flagged.')
+  // D68 Stop 0: Apply closes the prompt, then posts the move; the flags are
+  // read once that answer is in (the prompt closing isn't the save).
+  const moved = page.waitForResponse((r) => {
+    if (r.request().method() !== 'POST' || !r.url().endsWith('/steps/move')) return false
+    return !(r.request().postDataJSON() as { preview?: boolean }).preview
+  })
   await page.getByTestId('move-apply').click()
   await expect(page.getByTestId('move-prompt')).toBeHidden()
+  expect((await moved).status()).toBe(200)
+  await expect(snack(page)).toContainText('FDH moved 6 days later')
   const flags = (await schedule()).flags.filter((f) => f.kind === 'out_of_order' && f.batch_ids.includes(b.id))
-  expect(flags.map((f) => f.message)).toContain(`${b.label}: Set temp - 58° is before FDH, the step it follows.`)
+  expect(flags.map((f) => f.message)).toContainEqual(expect.stringMatching(said`${b}: Set temp - 58° is before FDH, the step it follows.`))
   expect(stepOf(await batchOf(b.id), 'Set temp - 58°').due_on).toBe(stepOf(b, 'Set temp - 58°').due_on)
 })
 
@@ -85,7 +96,7 @@ test('P29: a date changed in the batch dialog runs the same prompt; the dialog s
   await expect(page.getByTestId(`batch-step-date-${fdh.id}`)).toHaveValue(addDays(fdh.due_on, 1))
 })
 
-test('P34: checking off "Set temp - 58°" due today sets the tank’s temperature', async ({ page }) => {
+test('P34: checking off "Set temp - 58°" due today (Check off anyway past the No FG reminder) sets the tank’s temperature', { tag: '@smoke' }, async ({ page }) => {
   const b = await ale('Crusher', -18, true)
   const tankId = b.vessels[0].tank_id!
   const setTemp = stepOf(b, 'Set temp - 58°')
@@ -94,6 +105,9 @@ test('P34: checking off "Set temp - 58°" due today sets the tank’s temperatur
   await expect(page.getByTestId(`gantt-status-${tankId}`)).toHaveText('Day 18 · Fermentation · 68° · set to 58° today')
   await dot(page, setTemp.id).click()
   await page.getByTestId('step-check-off').click()
+  // D69 §6.3: it starts the Crash phase and the batch has no FG: a reminder, never a block.
+  await expect(page.getByTestId('ferm-crash-no-fg')).toContainText('No FG yet.')
+  await page.getByTestId('ferm-crash-anyway').click()
   await expect(page.getByTestId('step-dialog')).toBeHidden()
   await expect(snack(page)).toContainText('Set temp - 58° done.')
   await expect(page.getByTestId(`gantt-status-${tankId}`)).toHaveText('Day 18 · Crash · 58°')
@@ -125,13 +139,16 @@ test('P41–P44: add to the name, a temperature, an assignee (initials), notes',
   await dot(page, pdh.id).click()
   await page.getByTestId('step-detail').fill('#2')
   await page.getByTestId('step-assignee').click()
-  await page.getByRole('option', { name: 'Riley Wort' }).click()
+  await page.getByRole('option', { name: personaName('brewer2'), exact: true }).click()
   await page.getByTestId('step-notes').fill('Watch the glycol on FV4')
   await page.getByTestId('step-dialog-save').click()
   await expect(page.getByTestId('step-dialog')).toBeHidden()
+  // D71: the pointer, left where Save was, can be over another worker's batch bar.
+  await clearTooltips(page)
 
   await dot(page, st.id).click()
   await page.getByTestId('step-temperature').fill('52')
+  await clearTooltips(page)
   await page.getByTestId('step-dialog-close').click()
   await expect(page.getByTestId('step-dialog')).toBeHidden()
 
@@ -139,12 +156,12 @@ test('P41–P44: add to the name, a temperature, an assignee (initials), notes',
   const after = await batchOf(b.id)
   expect(after.steps.find((s) => s.id === pdh.id)).toMatchObject({ name: 'PDH - #2', notes: 'Watch the glycol on FV4' })
   expect(after.steps.find((s) => s.id === st.id)!.name).toBe('Set temp - 52°')
-  await expect(dot(page, pdh.id)).toHaveAttribute('aria-label', /^PDH - #2 · .* · Riley Wort · Watch the glycol on FV4$/)
-  await expect(page.getByTestId(`gantt-initials-${pdh.id}`)).toHaveText('RW')
+  await expect(dot(page, pdh.id)).toHaveAttribute('aria-label', new RegExp(`^PDH - #2 · .* · ${personaName('brewer2')} · Watch the glycol on FV4$`))
+  await expect(page.getByTestId(`gantt-initials-${pdh.id}`)).toHaveText(personaInitials('brewer2'))
   await expect(dot(page, st.id)).toHaveAttribute('aria-label', /^Set temp - 52° ·/)
   // Expanded: the step's line shows its name and initials.
   await page.getByTestId(`gantt-caret-${b.vessels[0].tank_id}`).click()
-  await expect(page.getByTestId(`gantt-diamond-${pdh.id}`)).toContainText('PDH - #2 · RW')
+  await expect(page.getByTestId(`gantt-diamond-${pdh.id}`)).toContainText(`PDH - #2 · ${personaInitials('brewer2')}`)
   await page.getByTestId(`gantt-caret-${b.vessels[0].tank_id}`).click()
 })
 

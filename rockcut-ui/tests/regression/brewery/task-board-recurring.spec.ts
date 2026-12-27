@@ -14,6 +14,7 @@ import {
   moveTask,
   mouseDrag,
   openBoard,
+  originalId,
   setBoardCheck,
   tempTag,
   toggleAssignees,
@@ -340,7 +341,8 @@ test('S60, S69, S61: "Just this one" and "This and all following"; ones changed 
   await page.reload()
   await openMenu(page, w2.id, w2.due_on!)
   await page.getByTestId('task-menu-edit').click()
-  const brewer2 = await userId(await apiAs('brewer2'))
+  // D71: the picker offers the original brewer2, not this worker's copy.
+  const brewer2 = await originalId('brewer2')
   await toggleAssignees(page, [brewer2])
   await saveDialog(page).click()
   const following = boardWrite(page, new RegExp(`^/api/boards/brewery/tasks/${w2.id}$`), 'PATCH')
@@ -454,14 +456,15 @@ test('G1: Edit series… from before a split reaches the occurrences after it', 
   created.push(after.id)
   expect(after.series_id).not.toBe(first.series_id)
 
-  const me = await userId(api)
+  // D71: the picker offers the original brewer1, not this worker's copy.
+  const brewer1 = await originalId('brewer1')
   await openBoard(page)
   await openMenu(page, w1.id, w1.due_on!)
   await page.getByTestId('task-menu-edit-series').click()
-  await toggleAssignees(page, [me])
+  await toggleAssignees(page, [brewer1])
   const saved = boardWrite(page, new RegExp(`^/api/boards/brewery/tasks/${w1.id}$`), 'PATCH')
   await saveDialog(page).click()
-  expect((await saved).request().postDataJSON()).toEqual({ assignee_ids: [me], scope: 'following' })
+  expect((await saved).request().postDataJSON()).toEqual({ assignee_ids: [brewer1], scope: 'following' })
   await expect(page.getByTestId('task-dialog')).toHaveCount(0)
 
   // Every open one from w1 on, past the split too, is brewer1's.
@@ -470,7 +473,7 @@ test('G1: Edit series… from before a split reaches the occurrences after it', 
     ...(await occurrences(api, after.series_id!, addDays(t, 40), addDays(t, 130))),
   ]
   expect(later.filter((o) => o.series_id === after.series_id).length).toBeGreaterThanOrEqual(2)
-  for (const o of later) expect([o.due_on, o.assignee_id]).toEqual([o.due_on, me])
+  for (const o of later) expect([o.due_on, o.assignee_id]).toEqual([o.due_on, brewer1])
 })
 
 test('R1: a rule change from before a split, Ends left alone, keeps repeating past the split', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Box, FormControlLabel, Switch, TextField, Typography } from '@mui/material'
+import { Box, FormControl, FormControlLabel, FormHelperText, InputLabel, MenuItem, Select, Switch, TextField, Typography } from '@mui/material'
 import FormDialog from '../../components/FormDialog'
 import QuantityInput, { type QuantityValue } from '../../components/QuantityInput'
 import { useApiCreate } from '../../hooks/useApiMutation'
@@ -8,6 +8,7 @@ import parseApiError from '../../lib/parseApiError'
 import { formatQuantity, productPack, productShortName } from '../../lib/brewingUnits'
 import { FUTURE_DATE, GRAIN_KEYS, lotChoice } from '../../lib/inventory'
 import { onHandText, unitLabel } from '../../lib/ingredientFeatures'
+import { defaultLocationId, mostLocationId, onHandAt, useStockLocations } from '../../lib/locations'
 import { coloradoToday } from '../../lib/tasks'
 import type { IngredientLot, IngredientProduct, InventoryMovement } from '../../lib/types'
 
@@ -24,6 +25,11 @@ interface CountDialogProps {
  * lot**: one box per lot with stock (expired lots included); a box left empty
  * isn't changed. A count that matches on-hand is still saved: the history
  * shows "Counted, no change" (gap 11).
+ *
+ * D67 §8.2 (lead, Stop 3 reading 2): a count is of one location. The
+ * location starts on the one with the most of the product (none: its
+ * category's default); the totals and each lot's box are that location's,
+ * and only that location changes ("Counted, no change" there).
  */
 export default function CountDialog(props: CountDialogProps) {
   return props.open ? <CountForm {...props} /> : null
@@ -36,11 +42,16 @@ function CountForm({ onClose, product, lots }: CountDialogProps) {
   const [total, setTotal] = useState<QuantityValue>({ quantity: null, valid: true })
   const [perLot, setPerLot] = useState<Record<number, QuantityValue>>({})
   const [error, setError] = useState<string | null>(null)
+  const { active: locations, isLoading: locationsLoading } = useStockLocations()
+  const [locationChoice, setLocationChoice] = useState<number | ''>('')
+  const locationId = locationChoice !== '' ? locationChoice : (mostLocationId(product) ?? defaultLocationId(product.category_key, locations))
+  const location = locations.find((x) => x.id === locationId) ?? null
 
   const pack = productPack(product.offers, lots)
   // D63 §4.4: a hop's shortfall comes off in use order.
   const auto = lotChoice(product.category_key)
-  const counted = [...lots].filter((l) => Number(l.on_hand ?? 0) > 0 || l.status === 'expired').sort(auto.sort)
+  const counted = [...lots].filter((l) => onHandAt(l, locationId) > 0 || l.status === 'expired').sort(auto.sort)
+  const here = onHandAt(product, locationId)
   const create = useApiCreate<InventoryMovement[]>(`/api/ingredient_products/${product.id}/count`, { invalidateKeys: GRAIN_KEYS })
   const valid = byLot ? Object.values(perLot).every((v) => v.valid) : total.valid
 
@@ -50,10 +61,10 @@ function CountForm({ onClose, product, lots }: CountDialogProps) {
     if (byLot) {
       const entries = Object.entries(perLot).filter(([, v]) => v.quantity != null)
       if (entries.length === 0) return setError('Enter the count for at least one lot')
-      body = { mode: 'by_lot', counted_on: date, lots: entries.map(([id, v]) => ({ lot_id: Number(id), counted: v.quantity })) }
+      body = { mode: 'by_lot', counted_on: date, location_id: locationId, lots: entries.map(([id, v]) => ({ lot_id: Number(id), counted: v.quantity })) }
     } else {
       if (total.quantity == null) return setError('Enter the total counted')
-      body = { mode: 'total', counted_on: date, counted: total.quantity }
+      body = { mode: 'total', counted_on: date, location_id: locationId, counted: total.quantity }
     }
     try {
       await create.mutateAsync(body)
@@ -72,12 +83,37 @@ function CountForm({ onClose, product, lots }: CountDialogProps) {
       onSubmit={submit}
       loading={create.isPending}
       error={error}
-      submitDisabled={!valid}
+      submitDisabled={!valid || locationsLoading || locationId == null}
       testId="count-dialog"
       submitLabel="Save count"
     >
+      <FormControl fullWidth>
+        <InputLabel id="count-location-label">Location</InputLabel>
+        <Select
+          labelId="count-location-label"
+          id="count-location"
+          label="Location"
+          value={location ? location.id : ''}
+          onChange={(e) => {
+            setLocationChoice(Number(e.target.value))
+            setPerLot({})
+          }}
+          data-testid="count-location"
+        >
+          {locations.map((x) => (
+            <MenuItem key={x.id} value={x.id}>
+              {x.name}
+            </MenuItem>
+          ))}
+        </Select>
+        <FormHelperText>Only this location changes</FormHelperText>
+      </FormControl>
       <Typography variant="body2">
-        On hand: <strong data-testid="count-on-hand">{onHandText(product, mode, pack)}</strong>
+        On hand{location ? ` in ${location.name}` : ''}:{' '}
+        <strong data-testid="count-on-hand">
+          {/* All of it in one place: the header's words (usable · expired); else this location's. */}
+          {(product.on_hand_by_location ?? []).length <= 1 ? onHandText(product, mode, pack) : formatQuantity(here, pack?.name ?? null, pack?.size ?? null, unitLabel(product), mode)}
+        </strong>
       </Typography>
       <FormControlLabel
         control={
@@ -118,14 +154,14 @@ function CountForm({ onClose, product, lots }: CountDialogProps) {
               productName={productShortName(product)}
               label={`Lot ${l.lot_number ?? `#${l.id}`}${l.status === 'expired' ? ' (Expired)' : ''}`}
               onChange={(v) => setPerLot((p) => ({ ...p, [l.id]: v }))}
-              helperText={`On hand: ${formatQuantity(l.on_hand, l.pack_name, l.pack_size, unitLabel(product), mode)}; leave empty if unchanged`}
+              helperText={`On hand: ${formatQuantity(onHandAt(l, locationId), l.pack_name, l.pack_size, unitLabel(product), mode)}; leave empty if unchanged`}
               testId={`count-lot-${l.id}`}
             />
           </Box>
         ))}
       {byLot && counted.length === 0 && (
         <Typography variant="body2" color="text.secondary">
-          No lots with stock.
+          No lots with stock{location ? ` in ${location.name}` : ''}.
         </Typography>
       )}
       <TextField

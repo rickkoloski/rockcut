@@ -12,10 +12,14 @@ import {
   StopCircleOutlined,
   Update,
 } from '@mui/icons-material'
+import { useNavigate } from 'react-router-dom'
 import { FermentersIcon } from '../../components/NavIcons'
 import { useBackCloses } from '../../hooks/useBackCloses'
 import { cardPeople, formatTaskDay } from '../../lib/tasks'
 import type { TaskCardData } from '../../lib/types'
+import { fermPath } from '../../lib/fermentation'
+
+const FERM_OPEN = ['fermenting', 'conditioning']
 
 export type TaskAction = 'edit' | 'edit-series' | 'stop-repeating' | 'extend' | 'notes' | 'toggle' | 'change-day' | 'up' | 'down' | 'delete' | 'open-schedule'
 
@@ -56,6 +60,9 @@ export default function TaskMenu({ anchor, card, canMoveUp, canMoveDown, sheet, 
   useBackCloses(!!sheet, dismiss)
 
   const linked = !!card.production
+  const navigate = useNavigate()
+  // D66 §5.1: a Brew day's turns, each its turn screen.
+  const brewTurns = card.production?.batch_id != null ? (card.production.brew_turns ?? []) : []
   // D49: a finished step stays on its day, as a task finished elsewhere does.
   const fixed = card.locked || (linked && card.done)
   // An array, not a fragment: Menu and MenuList walk their children for focus.
@@ -121,6 +128,33 @@ export default function TaskMenu({ anchor, card, canMoveUp, canMoveDown, sheet, 
         <ListItemText>Open in schedule</ListItemText>
       </MenuItem>
     ),
+    // D69 Stop 2 (§3): a linked task on a fermenting batch opens its Fermentation screen.
+    card.production?.batch_id != null && FERM_OPEN.includes(card.production.batch_status ?? '') && (
+      <MenuItem
+        key="open-fermentation"
+        onClick={() => {
+          onClose()
+          navigate(fermPath(card.production!.batch_id!))
+        }}
+        data-testid="task-menu-open-fermentation"
+      >
+        <ListItemIcon><FermentersIcon fontSize="small" /></ListItemIcon>
+        <ListItemText>Open Fermentation</ListItemText>
+      </MenuItem>
+    ),
+    ...brewTurns.map((n) => (
+      <MenuItem
+        key={`brew-turn-${n}`}
+        onClick={() => {
+          onClose()
+          navigate(`/batches/${card.production!.batch_id}/turns/${n}`)
+        }}
+        data-testid={`task-menu-brew-turn-${n}`}
+      >
+        <ListItemIcon><FermentersIcon fontSize="small" /></ListItemIcon>
+        <ListItemText>Brew turn {n}</ListItemText>
+      </MenuItem>
+    )),
     fixed && (
       <Typography key="locked" variant="caption" color="text.secondary" sx={{ px: 2, display: 'block' }} data-testid="task-menu-locked-hint">
         Mark not done first to move it
@@ -141,7 +175,7 @@ export default function TaskMenu({ anchor, card, canMoveUp, canMoveDown, sheet, 
         open
         onClose={dismiss}
         disableRestoreFocus
-        slotProps={{ paper: { 'data-testid': 'task-menu', 'data-variant': 'sheet', sx: { borderTopLeftRadius: 12, borderTopRightRadius: 12, pb: 1 } } as object }}
+        slotProps={{ paper: { 'data-testid': 'task-menu', 'data-variant': 'sheet', sx: { borderTopLeftRadius: 12, borderTopRightRadius: 12, pb: 1 } }, backdrop: { 'data-testid': 'task-menu-backdrop' } } as object}
       >
         <MenuList autoFocusItem>{items}</MenuList>
       </Drawer>

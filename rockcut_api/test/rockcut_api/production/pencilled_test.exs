@@ -100,7 +100,10 @@ defmodule RockcutApi.Production.PencilledTest do
       brewed = plan(ctx, "Crusher", ~D[2026-10-10])
 
       {:ok, _} =
-        Steps.complete(named(brewed, "Brew day").id, %{"batch_number" => "40"}, ctx.brewer,
+        Steps.complete(
+          named(brewed, "Brew day").id,
+          %{"no_brew_record" => true, "batch_number" => "40"},
+          ctx.brewer,
           today: ~D[2026-10-10]
         )
 
@@ -114,12 +117,22 @@ defmodule RockcutApi.Production.PencilledTest do
       brew = named(x, "Brew day")
 
       assert {:error, :schedule_first} =
-               Steps.complete(brew.id, %{}, ctx.brewer, today: @today, preview: true)
+               Steps.complete(brew.id, %{"no_brew_record" => true}, ctx.brewer,
+                 today: @today,
+                 preview: true
+               )
 
       assert {:error, :schedule_first} =
-               Steps.complete(brew.id, %{"batch_number" => "41"}, ctx.brewer, today: @today)
+               Steps.complete(
+                 brew.id,
+                 %{"no_brew_record" => true, "batch_number" => "41"},
+                 ctx.brewer,
+                 today: @today
+               )
 
-      assert {:error, :schedule_first} = Steps.complete(named(x, "FDH").id, %{}, ctx.brewer)
+      assert {:error, :schedule_first} =
+               Steps.complete(named(x, "FDH").id, %{"no_brew_record" => true}, ctx.brewer)
+
       assert is_nil(named(x, "Brew day").done_on)
 
       {:ok, _} = Batches.schedule(x)
@@ -127,7 +140,7 @@ defmodule RockcutApi.Production.PencilledTest do
       assert {:ok, _} =
                Steps.complete(
                  brew.id,
-                 %{"batch_number" => "41", "answer" => "move_only"},
+                 %{"no_brew_record" => true, "batch_number" => "41", "answer" => "move_only"},
                  ctx.brewer,
                  today: brew.due_on
                )

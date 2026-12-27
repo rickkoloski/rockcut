@@ -20,7 +20,7 @@ test.describe('dualMgr, viewing next week', () => {
     await cleanupTemp(await apiAs('dualMgr'), tag, monday, sunday)
   })
 
-  test('Add shift defaults to that week and saves there', async ({ page }) => {
+  test('Add shift defaults to that week and saves there', { tag: '@smoke' }, async ({ page }) => {
     await openScheduler(page, 1)
     await page.getByRole('button', { name: 'Add shift' }).click()
 

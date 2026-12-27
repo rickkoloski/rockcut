@@ -56,10 +56,7 @@ defmodule RockcutApiWeb.ProductionTestResultsControllerTest do
       ctx.p["brewer1"],
       :post,
       "/api/production/steps/#{named(batch, "Brew day").id}/complete",
-      %{
-        done_on: iso(-12),
-        batch_number: "40"
-      }
+      %{"no_brew_record" => true, done_on: iso(-12), batch_number: "40"}
     )
     |> json_response(200)
 
@@ -84,7 +81,8 @@ defmodule RockcutApiWeb.ProductionTestResultsControllerTest do
 
     types = call(mgr, :get, "/api/production/step_types") |> json_response(200)
     on = for t <- types["data"], t["has_result"], do: t["name"]
-    assert Enum.sort(on) == ["Diacetyl test", "Gravity check", "Rouse"]
+    # D69: Gravity check takes a reading now; FG check has the result.
+    assert Enum.sort(on) == ["Diacetyl test", "FG check", "Rouse"]
 
     # Built in too: it isn't the behavior.
     set_temp = type!("Set temp")

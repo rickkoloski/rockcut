@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { addDays, batchOf, dragBy, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, batchOf, dragBy, Made, openGantt, pickBrand, said, saying, schedule, snack, stepOf, templateId, today, type SBatch } from './schedule'
 import { apiAs } from '../scheduler/helpers'
 import { doneActing, enterCode, firstName, retireCoded, staffWithCode, type Coded } from './device'
 
@@ -115,7 +115,8 @@ test('P106: Tanks, Templates and Phases & steps open read-only', async ({ page }
   await expect(page.getByTestId('setup-read-only')).toBeVisible()
   await expect(page.getByTestId('template-new')).toHaveCount(0)
   await expect(page.locator('[data-testid^="template-duplicate-"], [data-testid^="template-retire-"]')).toHaveCount(0)
-  await page.locator('[data-testid^="template-link-"]').first().click()
+  // D71: a seed template (the first link could be another worker's [TEST-TEMP] one, retired meanwhile).
+  await page.getByTestId(`template-link-${await templateId('[SEED] Standard ale')}`).click()
   await expect(page.getByTestId('template-entries')).toBeVisible()
   await expect(page.getByTestId('setup-read-only')).toBeVisible()
   for (const id of ['template-add-step', 'template-add-marker', 'template-add-ramp', 'template-rename']) await expect(page.getByTestId(id)).toHaveCount(0)
@@ -129,8 +130,7 @@ test('D1: Plan batch with a code; its P-number and its linked tasks on the Brewe
   await openGantt(page)
   await page.getByTestId('gantt-add-process').click()
   await page.getByTestId('gantt-plan').click()
-  await page.getByTestId('plan-brand').click()
-  await page.getByTestId(`plan-brand-${brand.id}`).click()
+  await pickBrand(page, 'plan-brand', brand)
   await page.getByTestId('plan-template').click()
   await page.getByRole('option', { name: ALE, exact: true }).click()
   await page.getByTestId('plan-brew-on').fill(brewOn)
@@ -147,7 +147,7 @@ test('D1: Plan batch with a code; its P-number and its linked tasks on the Brewe
   expect(b.p_number).toMatch(/^P\d+$/)
   const board = (await (await apiAs('brewer1')).get(`/api/boards/brewery/tasks?from=${brewOn}&to=${addDays(brewOn, 30)}`)).json()
   const titles = JSON.stringify(await board)
-  expect(titles).toContain(`${b.label} · Brew day`)
+  expect(titles).toMatch(saying`${b} · Brew day`)
 })
 
 test('D2: Mark OK on a flag with a code: signed off by that person, on the device', async ({ page }) => {
@@ -212,7 +212,7 @@ test('D7: Add step to a batch with a code', async ({ page }) => {
   await page.getByTestId('add-step-day').fill(addDays(today(), 12))
   await page.getByTestId('add-step-dialog-save').click()
   await enterCode(page, brewerA!.code)
-  await expect(snack(page)).toHaveText(`Dry hop 2 added to ${b.label}.`)
+  await expect(snack(page)).toHaveText(said`Dry hop 2 added to ${b}.`)
   expect(stepOf(await batchOf(b.id), 'Dry hop 2').due_on).toBe(addDays(today(), 12))
 })
 
@@ -249,10 +249,12 @@ test('L4: link two steps in the step dialog with a code; recorded as the person'
 test.describe('the Taproom tablet', () => {
   test.use({ storageState: authFile('taproomDevice') })
 
-  test('P107: a typed /brewery/production is "Not available on a shared device"; no Production in the nav', async ({ page }) => {
+  // D66 Stop 0 (6898): Home, as for people outside the Brewery (was "Not available on a shared device").
+  test('P107: a typed /brewery/production goes Home; no Production in the nav', async ({ page }) => {
     for (const url of ['/brewery/production', '/brewery/production/tanks']) {
       await page.goto(url)
-      await expect(page.getByTestId('device-not-available')).toBeVisible()
+      await expect(page).toHaveURL(/\/$/)
+      await expect(page.getByTestId('device-not-available')).toHaveCount(0)
     }
     await expect(page.locator('.MuiDrawer-paper:visible').getByText('Production', { exact: true })).toHaveCount(0)
   })

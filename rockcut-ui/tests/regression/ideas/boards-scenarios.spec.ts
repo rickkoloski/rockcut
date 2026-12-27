@@ -594,8 +594,9 @@ test.describe('fix cycle 1 (DEV QA)', () => {
     await page.getByTestId('idea-list-rename').click()
     const input = page.getByTestId(`idea-list-name-input-${list.id}`)
     await expect(input).toBeFocused()
-    // Still there once the menu has gone (DEV QA: it closed by itself).
-    await page.waitForTimeout(800)
+    // Still there once the menu has gone (DEV QA: it closed by itself). D70:
+    // wait for the menu to be gone, not 800 ms.
+    await expect(page.getByTestId(`idea-list-menu-items-${list.id}`)).toHaveCount(0)
     await expect(input).toBeFocused()
     await input.fill('[TEST-TEMP] G1 renamed')
     const saved = written(page, 'PATCH', new RegExp(`/lists/${list.id}$`))

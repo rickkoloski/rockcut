@@ -16,7 +16,8 @@ import { FUTURE_DATE, GRAIN_KEYS, ORDER_KEYS } from '../../lib/inventory'
 import { emptySplitText, lineForError, lotChoiceLabel, offerPackText, parsePacks, previousLot, receivableLots, sharedPackName, splitSummary } from '../../lib/purchasing'
 import { formatFeature, packLabel, packPlural } from '../../lib/brewingUnits'
 import { coloradoToday } from '../../lib/tasks'
-import type { ApiResponse, FeatureType, FeatureValues, IngredientLot, IngredientProduct, PurchaseOrder, PurchaseOrderLine } from '../../lib/types'
+import type { ApiResponse, FeatureType, FeatureValues, IngredientLot, IngredientProduct, PurchaseOrder, PurchaseOrderLine, StockLocation } from '../../lib/types'
+import { defaultLocationId, useStockLocations } from '../../lib/locations'
 
 const BEFORE_ORDER = "The received date can't be before the order date"
 
@@ -31,6 +32,9 @@ const BEFORE_ORDER = "The received date can't be before the order date"
  * the order received (decision 44: no back-order). D62 §4.4: a new hop lot
  * asks for its crop year (this year to start) and alpha acid right on the
  * line, beta and oil beside them, with the product's typical ranges.
+ *
+ * D67 §8.2 (L11): each lot row names its location; the default is the
+ * Warehouse for grain and hops and On-site for everything else.
  */
 export default function ReceiveDialog({ open, ...props }: { open: boolean; onClose: () => void; order: PurchaseOrder }) {
   return open ? <ReceiveForm {...props} /> : null
@@ -48,11 +52,13 @@ interface Row {
   specsOpen: boolean
   /** D62: a new hop lot's crop year, as typed. */
   cropYear: string
+  /** D67: the location chosen; null: the product's default. */
+  location: number | null
 }
 
 // React keys for lot rows: unique for the page's life.
 let rowKeys = 0
-const row = (target: Row['target'] = null): Row => ({ key: rowKeys++, target, number: '', packs: '', drafts: null, specsOpen: false, cropYear: coloradoToday().slice(0, 4) })
+const row = (target: Row['target'] = null): Row => ({ key: rowKeys++, target, number: '', packs: '', drafts: null, specsOpen: false, cropYear: coloradoToday().slice(0, 4), location: null })
 
 interface LineState {
   received: string
@@ -83,15 +89,16 @@ function ReceiveForm({ onClose, order }: { onClose: () => void; order: PurchaseO
     })),
   })
   const { data: types = [], isLoading: typesLoading } = useApiList<FeatureType>(['feature_types'], '/api/feature_types')
+  const { active: locations, isLoading: locationsLoading } = useStockLocations()
   // Lead decisions 2 (item 7): Save waits for every line's lots and product and the feature types,
   // so a new lot never goes out without its standard features.
-  const listsLoading = typesLoading || [...lotQueries, ...productQueries].some((q) => q.isLoading)
+  const listsLoading = typesLoading || locationsLoading || [...lotQueries, ...productQueries].some((q) => q.isLoading)
 
   const views = new Map(
     order.lines.map((l) => {
       const i = productIds.indexOf(l.offer.product_id)
       const lots = lotQueries[i]?.data
-      return [l.id, lineView(l, state[l.id], Array.isArray(lots) ? lots : null, productQueries[i]?.data ?? null, types)]
+      return [l.id, lineView(l, state[l.id], Array.isArray(lots) ? lots : null, productQueries[i]?.data ?? null, types, locations)]
     }),
   )
   // Not before the order date (lead decisions 1, gap 12).
@@ -162,6 +169,7 @@ function ReceiveForm({ onClose, order }: { onClose: () => void; order: PurchaseO
           error={lineErrors[l.id]}
           onChange={(s) => setState((all) => ({ ...all, [l.id]: s }))}
           newRow={row}
+          locations={locations}
         />
       ))}
     </FormDialog>
@@ -191,6 +199,8 @@ interface LineView {
   summary: { text: string; ok: boolean }
   /** What the line sends, or null while something is missing. */
   body: Record<string, unknown> | null
+  /** D67: a row's location (its own, else the product's default). */
+  locationOf: (r: Row) => number | null
 }
 
 /**
@@ -198,7 +208,9 @@ interface LineView {
  * default is the previous lot, A3, else a new lot number), its packs (the
  * packs received when it's the only row), and the body Receive sends.
  */
-function lineView(line: PurchaseOrderLine, state: LineState, lots: IngredientLot[] | null, product: IngredientProduct | null, types: FeatureType[]): LineView {
+function lineView(line: PurchaseOrderLine, state: LineState, lots: IngredientLot[] | null, product: IngredientProduct | null, types: FeatureType[], locations: StockLocation[]): LineView {
+  const fallback = defaultLocationId(product?.category_key, locations)
+  const locationOf = (r: Row) => r.location ?? fallback
   const hops = product?.category_key === 'hops'
   // D65 §5.4: Brix (fruit, Liquid sugars; optional) and extract (sugars; prefilled) on the line, as hops'.
   const d65 = isD65Key(product?.category_key)
@@ -236,20 +248,22 @@ function lineView(line: PurchaseOrderLine, state: LineState, lots: IngredientLot
       packs_received: received,
       allocations: state.rows.map((r, i) => {
         const t = targetOf(r)
+        const location_id = locationOf(r)
         // An existing lot # sends no values: the API refuses ones that differ from the lot's.
-        if (t === NEW && existingOf(r)) return { lot_number: r.number.trim(), packs: rowPacks[i] }
+        if (t === NEW && existingOf(r)) return { lot_number: r.number.trim(), packs: rowPacks[i], location_id }
         return t === NEW
           ? {
               lot_number: r.number.trim(),
               packs: rowPacks[i],
+              location_id,
               features: featuresPayload(draftsOf(r), hops ? null : d65 ? basis.standard : product?.features),
               ...(hops ? { crop_year: parseCropYear(r.cropYear, today).year } : {}),
             }
-          : { lot_id: t, packs: rowPacks[i] }
+          : { lot_id: t, packs: rowPacks[i], location_id }
       }),
     }
 
-  return { loading: !lots, product, hops, d65, basis, featureTypes, required, choices, received, split, targetOf, existingOf, draftsOf, summary, body }
+  return { loading: !lots, product, hops, d65, basis, featureTypes, required, choices, received, split, targetOf, existingOf, draftsOf, summary, body, locationOf }
 }
 
 /**
@@ -281,10 +295,11 @@ interface ReceiveLineProps {
   error?: string
   onChange: (s: LineState) => void
   newRow: (target?: Row['target']) => Row
+  locations: StockLocation[]
 }
 
 /** One line: packs received and the lot rows. */
-function ReceiveLine({ index, line, state, view, featureTypes, error, onChange, newRow }: ReceiveLineProps) {
+function ReceiveLine({ index, line, state, view, featureTypes, error, onChange, newRow, locations }: ReceiveLineProps) {
   const { mode } = useQuantityDisplay()
   const { choices, received, split, targetOf, existingOf, draftsOf, summary, product } = view
   // Decisions 5, gap 3: a split of 0 says why Receive waits.
@@ -337,6 +352,23 @@ function ReceiveLine({ index, line, state, view, featureTypes, error, onChange, 
                       </MenuItem>
                     ))}
                     <MenuItem value={NEW}>New lot #</MenuItem>
+                  </Select>
+                </FormControl>
+                {/* D67 §8.2: where this lot's packs go. */}
+                <FormControl size="small" sx={{ flex: '0 1 150px', minWidth: 120 }}>
+                  <InputLabel id={`receive-${index}-${ri}-location-label`}>Location</InputLabel>
+                  <Select
+                    labelId={`receive-${index}-${ri}-location-label`}
+                    label="Location"
+                    value={locations.some((x) => x.id === view.locationOf(r)) ? view.locationOf(r)! : ''}
+                    onChange={(e) => setRow(r.key, { location: Number(e.target.value) })}
+                    data-testid={`receive-line-${index}-row-${ri}-location`}
+                  >
+                    {locations.map((x) => (
+                      <MenuItem key={x.id} value={x.id}>
+                        {x.name}
+                      </MenuItem>
+                    ))}
                   </Select>
                 </FormControl>
                 {split && (

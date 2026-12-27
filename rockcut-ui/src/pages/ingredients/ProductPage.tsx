@@ -1,4 +1,5 @@
 import { Fragment, useState, type ReactNode } from 'react'
+import { afterBackCloses } from '../../hooks/useBackCloses'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom'
 import {
   Alert,
@@ -46,11 +47,16 @@ import GrainLotDialog from './GrainLotDialog'
 import MovementDialog from './MovementDialog'
 import CountDialog from './CountDialog'
 import PitchDialog from './PitchDialog'
+import MoveDialog from './MoveDialog'
+import SubstitutesSection from './SubstitutesSection'
+import { byLocationText } from '../../lib/locations'
 import { libraryHref } from '../../lib/libraryView'
+import useIsDevice from '../../hooks/useIsDevice'
+import PlannedNeedButton from './PlannedNeedButton'
 
 const money = (v: string | number | null | undefined, digits = 2) => (v == null ? '—' : `$${Number(v).toFixed(digits)}`)
 
-type Open = 'edit' | 'delete' | 'offer' | 'price' | 'lot' | 'movement' | 'count' | 'pitch' | null
+type Open = 'edit' | 'delete' | 'offer' | 'price' | 'lot' | 'movement' | 'count' | 'pitch' | 'move' | null
 
 /**
  * D60 §4.2: a product (a maltster's, for grain): its standard specs, supplier
@@ -67,6 +73,7 @@ export default function ProductPage() {
   const productId = Number(id)
   const navigate = useNavigate()
   const { mode } = useQuantityDisplay()
+  const readOnly = useIsDevice()
   const [open, setOpen] = useState<Open>(null)
   const [offer, setOffer] = useState<SupplierOffer | null>(null)
   const [lotId, setLotId] = useState<number | null>(null)
@@ -97,7 +104,7 @@ export default function ProductPage() {
   const batchLabel = new Map(batches.map((b) => [b.id, b.label]))
 
   if (!product && httpStatus(error) === 404) {
-    return <ItemNotFound what="Maltster product" backTo={libraryHref()} backLabel="Back to Ingredients" testId="product-not-found" />
+    return <ItemNotFound what="Product" backTo={libraryHref()} backLabel="Back to Ingredients" testId="product-not-found" rowKey={['ingredient_product', productId]} />
   }
   if (!product && error) return <Alert severity="error">{parseApiError(error)}</Alert>
   if (!product) return <CircularProgress />
@@ -152,7 +159,9 @@ export default function ProductPage() {
   const handleDelete = async () => {
     try {
       await remove.mutateAsync(product.id)
-      navigate(libraryHref())
+      // D66 Stop 0 (6302): the confirm's phone Back entry off first.
+      setOpen(null)
+      afterBackCloses(() => navigate(libraryHref()))
     } catch (err) {
       setOpen(null)
       setDeleteError(parseApiError(err))
@@ -172,18 +181,37 @@ export default function ProductPage() {
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
             {/* Gap 1: no toggle when every pack is the unit ("Bricks + bricks"). */}
             {!unitPacks && <QuantityToggle {...toggleLabels(minimumPack, unit)} />}
-            <Button variant="contained" onClick={() => setOpen('movement')} disabled={lots.length === 0} data-testid="product-record-movement">
-              Record movement
-            </Button>
-            <Button variant="outlined" onClick={() => setOpen('count')} disabled={lots.length === 0} data-testid="product-count">
-              Count
-            </Button>
+            {/* D68 Stop 0b: the brewhouse device views; no writes on this page. */}
+            {!readOnly && (
+              <Button variant="contained" onClick={() => setOpen('movement')} disabled={lots.length === 0} data-testid="product-record-movement">
+                Record movement
+              </Button>
+            )}
+            {!readOnly && (
+              <Button variant="outlined" onClick={() => setOpen('count')} disabled={lots.length === 0} data-testid="product-count">
+                Count
+              </Button>
+            )}
+            {/* D67 §8.2: Move stock of a lot between locations. */}
+            {!readOnly && (
+              <Button variant="outlined" onClick={() => setOpen('move')} disabled={!lots.some((l) => Number(l.on_hand ?? 0) > 0)} data-testid="product-move">
+                Move
+              </Button>
+            )}
             {/* D64 §6.4: pitch bricks or pitchables into a batch. */}
-            {yeastProduct && (
+            {yeastProduct && !readOnly && (
               <Button variant="outlined" onClick={() => setOpen('pitch')} disabled={!(Number(product.on_hand) > 0)} data-testid="product-pitch">
                 Pitch
               </Button>
             )}
+            {/* D68 Stop 0: a hop's use order is on the hop's page, across makers. */}
+            {hops && (
+              <Button variant="outlined" component={RouterLink} to={`/ingredients/${product.ingredient_id}#use-order`} data-testid="product-use-order">
+                Use order
+              </Button>
+            )}
+            {!readOnly && (
+            <>
             <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setOpen('lot')} data-testid="product-add-lot">
               Add lot
             </Button>
@@ -197,6 +225,8 @@ export default function ProductPage() {
                 <DeleteIcon />
               </IconButton>
             </Tooltip>
+            </>
+            )}
           </Box>
         }
       />
@@ -221,27 +251,47 @@ export default function ProductPage() {
             <Typography variant="h6" data-testid="product-on-hand">
               {onHandText(product, mode, pack)}
             </Typography>
+            {/* D67 §8.2: on hand per location. */}
+            {(product.on_hand_by_location ?? []).length > 0 && (
+              <Typography variant="body2" color="text.secondary" data-testid="product-on-hand-by-location">
+                {byLocationText(product, pack, unit, mode)}
+              </Typography>
+            )}
+            {/* D67 §5.3: "Planned need: 42 lb over 3 batches", opening the batches. */}
+            <PlannedNeedButton need={product.planned_need} title={product.display_name ?? 'this product'} testId="product-planned-need" />
             {/* D61 §3.5: the minimum and the mark when on hand (not expired) is under it. */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               {product.below_minimum && <Chip size="small" color="warning" label="Below minimum" data-testid="product-below-minimum" />}
               <Typography variant="body2" color="text.secondary" data-testid="product-minimum-text">
                 Minimum: {product.min_on_hand_packs != null ? `${product.min_on_hand_packs} ${packWord(minimumPack, product.min_on_hand_packs)}` : 'none'}
               </Typography>
-              <Button size="small" onClick={() => setOpen('edit')} data-testid="product-minimum-edit">
-                {product.min_on_hand_packs != null ? 'Change' : 'Set'}
-              </Button>
+              {!readOnly && (
+                <Button size="small" onClick={() => setOpen('edit')} data-testid="product-minimum-edit">
+                  {product.min_on_hand_packs != null ? 'Change' : 'Set'}
+                </Button>
+              )}
             </Box>
           </Grid>
           <Grid size={{ xs: 6, sm: 4 }}>
             <Typography variant="subtitle2" color="text.secondary">
               {itemLabel(key)}
             </Typography>
+            {/* D68 Stop 0: the ingredient's name opens its page (a hop's has the Use order). */}
             <Typography data-testid="product-item">
-              {hops
-                ? [product.ingredient?.name, product.form, product.origin].filter(Boolean).join(' · ')
+              {product.ingredient ? (
+                <Link component={RouterLink} to={`/ingredients/${product.ingredient_id}`} data-testid="product-ingredient-link">
+                  {product.ingredient.name}
+                </Link>
+              ) : null}
+              {(hops
+                ? [product.form, product.origin]
                 : d65
-                  ? [product.ingredient?.name, product.form, unit, product.category?.name, ...headerSpecs].filter(Boolean).join(' · ')
-                  : `${product.ingredient?.name} · ${product.category?.name}`}
+                  ? [product.form, unit, product.category?.name, ...headerSpecs]
+                  : [product.category?.name]
+              )
+                .filter(Boolean)
+                .map((part) => ` · ${part}`)
+                .join('')}
             </Typography>
           </Grid>
           <Grid size={{ xs: 6, sm: 4 }}>
@@ -272,9 +322,12 @@ export default function ProductPage() {
         </Grid>
       </Paper>
 
+      {/* D67 §6.3: a grain product's substitutes (null on other categories). */}
+      {product.substitutes != null && <SubstitutesSection product={product} />}
+
       {/* D65: no features until Stop 2, so no empty section. */}
       {(!d65 || featureTypes.length > 0) && (
-      <Section title={hops || (d65 && featureTypes.every(ranged)) ? 'Typical ranges' : 'Standard specs'} action={<Button onClick={() => setOpen('edit')}>Edit</Button>}>
+      <Section title={hops || (d65 && featureTypes.every(ranged)) ? 'Typical ranges' : 'Standard specs'} action={readOnly ? undefined : <Button onClick={() => setOpen('edit')}>Edit</Button>}>
         <Grid container spacing={2} sx={{ p: 2 }} data-testid="product-specs">
           {featureTypes.map((t) => {
             const v = product.features?.[t.key]
@@ -301,9 +354,11 @@ export default function ProductPage() {
       <Section
         title="Supplier offers"
         action={
-          <Button startIcon={<AddIcon />} onClick={() => setOpen('offer')} data-testid="product-add-offer">
-            Add offer
-          </Button>
+          readOnly ? undefined : (
+            <Button startIcon={<AddIcon />} onClick={() => setOpen('offer')} data-testid="product-add-offer">
+              Add offer
+            </Button>
+          )
         }
       >
         <Table size="small" data-testid="product-offers">
@@ -342,33 +397,37 @@ export default function ProductPage() {
                   </TableCell>
                   {!unitOffers && <TableCell align="right">{money(o.current_price?.price_per_unit, 4)}</TableCell>}
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    <Button
-                      size="small"
-                      onClick={() => {
-                        setOffer(o)
-                        setOpen('price')
-                      }}
-                      data-testid={`offer-add-price-${o.id}`}
-                    >
-                      Add price
-                    </Button>
+                    {!readOnly && (
+                      <Button
+                        size="small"
+                        onClick={() => {
+                          setOffer(o)
+                          setOpen('price')
+                        }}
+                        data-testid={`offer-add-price-${o.id}`}
+                      >
+                        Add price
+                      </Button>
+                    )}
                     <Tooltip title="Price history">
                       <IconButton size="small" onClick={() => toggleHistory(o.id)} aria-label="Price history" data-testid={`offer-history-${o.id}`}>
                         <HistoryIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Edit offer">
-                      <IconButton
-                        size="small"
-                        aria-label="Edit offer"
-                        onClick={() => {
-                          setOffer(o)
-                          setOpen('offer')
-                        }}
-                      >
-                        <EditIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
+                    {!readOnly && (
+                      <Tooltip title="Edit offer">
+                        <IconButton
+                          size="small"
+                          aria-label="Edit offer"
+                          onClick={() => {
+                            setOffer(o)
+                            setOpen('offer')
+                          }}
+                        >
+                          <EditIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                   </TableCell>
                 </TableRow>
                 {history.has(o.id) && (
@@ -419,12 +478,16 @@ export default function ProductPage() {
               return (
                 <TableRow
                   key={l.id}
-                  hover
-                  sx={{ cursor: 'pointer' }}
-                  onClick={() => {
-                    setLotId(l.id)
-                    setOpen('lot')
-                  }}
+                  hover={!readOnly}
+                  sx={readOnly ? undefined : { cursor: 'pointer' }}
+                  onClick={
+                    readOnly
+                      ? undefined
+                      : () => {
+                          setLotId(l.id)
+                          setOpen('lot')
+                        }
+                  }
                   data-testid={`lot-row-${l.id}`}
                 >
                   <TableCell>{l.lot_number ?? '—'}</TableCell>
@@ -452,8 +515,14 @@ export default function ProductPage() {
                       </TableCell>
                     )
                   })}
-                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} data-testid={`lot-on-hand-${l.id}`}>
-                    {formatQuantity(l.on_hand, l.pack_name, l.pack_size, unit, mode)}
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <span data-testid={`lot-on-hand-${l.id}`}>{formatQuantity(l.on_hand, l.pack_name, l.pack_size, unit, mode)}</span>
+                    {/* D67 §8.2: where it is. */}
+                    {(l.on_hand_by_location ?? []).length > 0 && (
+                      <Typography variant="caption" color="text.secondary" component="div" data-testid={`lot-locations-${l.id}`}>
+                        {byLocationText(l, { name: l.pack_name, size: l.pack_size }, unit, mode)}
+                      </Typography>
+                    )}
                   </TableCell>
                   {/* D61 §3.4: at the latest price paid; "est." at the offer price; "—" with no price. */}
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} data-testid={`lot-cost-${l.id}`}>
@@ -531,6 +600,7 @@ export default function ProductPage() {
               <TableCell>Date</TableCell>
               <TableCell>Kind</TableCell>
               <TableCell>Lot</TableCell>
+              <TableCell>Location</TableCell>
               <TableCell align="right">Quantity</TableCell>
               <TableCell>Partner</TableCell>
               <TableCell>Note</TableCell>
@@ -540,7 +610,7 @@ export default function ProductPage() {
           <TableBody>
             {movements.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7}>
+                <TableCell colSpan={8}>
                   <Typography variant="body2" color="text.secondary">
                     No movements yet
                   </Typography>
@@ -552,6 +622,7 @@ export default function ProductPage() {
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{m.occurred_on}</TableCell>
                 <TableCell data-testid={`movement-kind-${m.id}`}>{movementKindLabel(m)}</TableCell>
                 <TableCell>{m.lot_number ?? `#${m.lot_id}`}</TableCell>
+                <TableCell data-testid={`movement-location-${m.id}`}>{m.location ?? ''}</TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   {Number(m.quantity) === 0
                     ? '—'
@@ -564,7 +635,7 @@ export default function ProductPage() {
                 </TableCell>
                 <TableCell>
                   {m.entered_by?.name ?? ''}
-                  {m.can_remove && (
+                  {m.can_remove && !readOnly && (
                     <Button size="small" color="error" sx={{ ml: 1, minWidth: 0, py: 0 }} onClick={() => setRemovingPitch(m)} data-testid={`movement-remove-${m.id}`}>
                       Remove
                     </Button>
@@ -605,7 +676,15 @@ export default function ProductPage() {
       />
       <PriceDialog open={open === 'price'} onClose={close} offer={offer} unit={unit} />
       <AddLotDialog open={open === 'lot' && lotId == null} onClose={close} product={product} />
-      <GrainLotDialog open={open === 'lot' && !!lot} onClose={close} product={product} lot={lot} movements={lot ? movements.filter((m) => m.lot_id === lot.id) : []} />
+      <GrainLotDialog
+        open={open === 'lot' && !!lot}
+        onClose={close}
+        product={product}
+        lot={lot}
+        movements={lot ? movements.filter((m) => m.lot_id === lot.id) : []}
+        onMove={() => setOpen('move')}
+      />
+      <MoveDialog open={open === 'move'} onClose={close} product={product} lots={lots} lotId={lotId} />
       <MovementDialog open={open === 'movement'} onClose={close} product={product} lots={lots} />
       <CountDialog open={open === 'count'} onClose={close} product={product} lots={lots} />
       <PitchDialog open={open === 'pitch'} onClose={close} product={product} lots={lots} />

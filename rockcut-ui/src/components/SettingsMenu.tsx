@@ -1,6 +1,6 @@
 // D52: one look for a page's top row: its controls on the left, its actions
 // and a settings gear on the right, straight on the page background. Used by
-// the task boards, View Schedule, the Scheduler, the Gantt, Brands & Recipes,
+// the task boards, View Schedule, the Scheduler, the Gantt, Brands,
 // the Ingredient Library and the Buy-a-Beer Board.
 import { Children, Fragment, isValidElement, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Badge, Box, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Switch, Tooltip } from '@mui/material'
@@ -74,7 +74,7 @@ export function SettingsGear({
         disableRestoreFocus
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { minWidth } } }}
+        slotProps={{ paper: { sx: { minWidth } }, backdrop: { 'data-testid': 'settings-menu-backdrop' } as object }}
       >
         {flatten(children(close))}
       </Menu>

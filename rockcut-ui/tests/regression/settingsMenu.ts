@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test'
 
 /**
  * D52: the page settings gear (task boards, View Schedule, the Scheduler, the
- * Gantt, Brands & Recipes, the Ingredient Library, the Buy-a-Beer Board). Its
+ * Gantt, Brands, the Ingredient Library, the Buy-a-Beer Board). Its
  * menu holds choices (a heading that opens its options), switches and plain
  * items. These helpers open the gear when it's closed and leave it as the app
  * does: choices and switches keep the menu open, so `closeSettings` ends a run.
@@ -37,11 +37,11 @@ export async function closeSettings(page: Page) {
   if (!(await menu(page).isVisible())) return
   await page.keyboard.press('Escape')
   // A pick that changes the URL can take focus out of the menu; then a click
-  // outside it (the backdrop) closes it.
+  // outside it (the backdrop) closes it. D70: the named backdrop's corner (was the page's (2, 2)).
   try {
     await expect(menu(page)).toBeHidden({ timeout: 1000 })
   } catch {
-    await page.mouse.click(2, 2)
+    await page.getByTestId('settings-menu-backdrop').click({ position: { x: 2, y: 2 } })
     await expect(menu(page)).toBeHidden()
   }
 }

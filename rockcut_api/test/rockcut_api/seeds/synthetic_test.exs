@@ -90,12 +90,12 @@ defmodule RockcutApi.Seeds.SyntheticTest do
     end
 
     test "is idempotent" do
-      assert {:ok, 20} = Synthetic.setup()
+      assert {:ok, 32} = Synthetic.setup()
       first = counts()
-      assert {:ok, 20} = Synthetic.setup()
+      assert {:ok, 32} = Synthetic.setup()
       assert counts() == first
-      # 18 people + 2 tablets (D33, D40; D59's ownersAsst).
-      assert first[User] == 20
+      # 18 people + 2 tablets (D33, D40; D59's ownersAsst) + D71's 12 worker copies.
+      assert first[User] == 32
     end
 
     test "every active persona authenticates; inactive does not" do
@@ -141,7 +141,8 @@ defmodule RockcutApi.Seeds.SyntheticTest do
 
     test "removes [TEST-TEMP] events, series, brands and people; keeps real ones (D36-F)" do
       alias RockcutApi.Scheduling.{ScheduleEvent, ScheduleEventSeries}
-      alias RockcutApi.Brewing.{Batch, Brand, BrewTurn, Recipe}
+      alias RockcutApi.Brewing.{Batch, Brand, BrewTurn}
+      alias RockcutApi.Recipes.{Recipe, Version}
 
       {:ok, _} = Synthetic.setup()
       bar = Repo.get_by!(Department, key: "bar")
@@ -168,11 +169,16 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       event.("[TEST-TEMP] one-off", %{})
       keep_event = event.("Real staff meeting", %{})
 
-      brand = Repo.insert!(%Brand{name: "[TEST-TEMP] Brand"})
-      recipe = Repo.insert!(%Recipe{brand_id: brand.id, batch_size: Decimal.new(10)})
+      brand =
+        Repo.insert!(%Brand{category_id: RockcutApi.Brewing.ale_id(), name: "[TEST-TEMP] Brand"})
+
+      recipe = Repo.insert!(%Recipe{brand_id: brand.id, name: "[TEST-TEMP] Brand"})
+      version = RockcutApi.RecipeFixtures.version!(recipe)
       batch = Repo.insert!(%Batch{brand_id: brand.id, batch_number: "T-1"})
-      Repo.insert!(%BrewTurn{batch_id: batch.id, recipe_id: recipe.id, turn_number: 1})
-      keep_brand = Repo.insert!(%Brand{name: "Real Brand"})
+      Repo.insert!(%BrewTurn{batch_id: batch.id, recipe_version_id: version.id, turn_number: 1})
+
+      keep_brand =
+        Repo.insert!(%Brand{category_id: RockcutApi.Brewing.ale_id(), name: "Real Brand"})
 
       temp_person =
         AccountsFixtures.user_fixture(%{
@@ -187,6 +193,7 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       assert Repo.get(ScheduleEvent, keep_event.id)
       refute Repo.get(Brand, brand.id)
       refute Repo.get(Recipe, recipe.id)
+      refute Repo.get(Version, version.id)
       assert Repo.get(Brand, keep_brand.id)
       refute Repo.get(User, temp_person.id)
       assert Accounts.get_user_by_email("bartender1@rockcut-test.com")
@@ -266,6 +273,125 @@ defmodule RockcutApi.Seeds.SyntheticTest do
     end
   end
 
+  describe "[SEED] recipes on the unbrewed batches (D67 Stop 2)" do
+    test "Altruism P1, Enos and Oktoberfest X1 each on a [SEED] recipe of their brand, 1.0, default turns; setup again rebuilds them" do
+      alias RockcutApi.Brewing.Batch
+      alias RockcutApi.Production.BatchRecipe
+
+      RockcutApi.IngredientFixtures.grain_catalog!()
+      RockcutApi.IngredientFixtures.d65_catalog!()
+      RockcutApi.IngredientFixtures.yeast_catalog!()
+
+      for round <- 1..2 do
+        {:ok, _} = Synthetic.setup()
+
+        got =
+          Repo.all(
+            from(b in Batch,
+              where:
+                like(b.notes, "[SEED]%") and b.status == "planned" and is_nil(b.split_parent_id),
+              order_by: b.id,
+              preload: [:brand, recipe_version: :recipe]
+            )
+          )
+          |> Enum.map(
+            &{&1.brand.name, &1.pencilled, BatchRecipe.label(&1.recipe_version), &1.turns}
+          )
+
+        assert got == [
+                 {"Altruism", false, "[SEED] Altruism 1.0", 3},
+                 {"Enos", false, "[SEED] Enos 1.0", 3},
+                 {"Oktoberfest", true, "[SEED] Oktoberfest 1.0", 3}
+               ],
+               "round #{round}"
+
+        # Brewed batches stay without one (but D69's fermenting Galactic
+        # batches, brewed on "[SEED] Galactic": `SyntheticD69`).
+        assert Repo.aggregate(
+                 from(b in Batch,
+                   where:
+                     like(b.notes, "[SEED]%") and b.status != "planned" and
+                       not is_nil(b.recipe_version_id) and
+                       b.batch_number not in ~w(44 45 46)
+                 ),
+                 :count
+               ) == 0
+      end
+    end
+  end
+
+  describe "[SEED] recipes (D68 Stop 2)" do
+    test "A and B on [SEED] brands, published 1.0 through Recipes; A has Draft 1; Calc gives the samples' numbers; setup again rebuilds them" do
+      alias RockcutApi.Recipes
+      alias RockcutApi.Recipes.{Calc, Recipe, Samples, Version}
+
+      c = RockcutApi.IngredientFixtures.grain_catalog!()
+      _ = c
+      RockcutApi.IngredientFixtures.d65_catalog!()
+      RockcutApi.IngredientFixtures.yeast_catalog!()
+
+      for round <- 1..2 do
+        {:ok, _} = Synthetic.setup()
+
+        recipes =
+          Repo.all(
+            from(r in Recipe,
+              join: b in assoc(r, :brand),
+              where: like(b.name, "[SEED]%"),
+              order_by: r.name,
+              preload: [:brand, :versions]
+            )
+          )
+
+        assert Enum.map(recipes, & &1.name) == [
+                 "[SEED] Sample Bramble IPA",
+                 "[SEED] Sample Trail Pale"
+               ],
+               "round #{round}"
+
+        for {r, which} <- Enum.zip(recipes, [:b, :a]) do
+          [published] = Enum.filter(r.versions, &(&1.status == "published"))
+          assert {published.major, published.minor} == {1, 0}
+
+          drafts = for v <- r.versions, v.status == "draft", do: v.name
+          assert drafts == if(which == :a, do: ["Draft 1"], else: [])
+
+          got = Recipes.calc(published)
+          want = Calc.calculate(Samples.calc_input(which))
+
+          for {label, g, w} <- [
+                {"og", got.gravity.og, want.gravity.og},
+                {"eog", got.gravity.eog, want.gravity.eog},
+                {"rc", got.ibu.rc_2026, want.ibu.rc_2026},
+                {"tinseth", got.ibu.tinseth, want.ibu.tinseth},
+                {"modified", got.ibu.modified_tinseth, want.ibu.modified_tinseth},
+                {"srm", got.srm, want.srm},
+                {"abv", got.abv, want.abv},
+                {"slurry", got.yeast.slurry_lb, want.yeast.slurry_lb},
+                {"ca", got.ions["ca"], want.ions["ca"]}
+              ] do
+            assert_in_delta g, w, 1.0e-6, "#{which} #{label}"
+          end
+
+          assert Enum.map(got.lines, & &1.auto_amount) |> Enum.reject(&is_nil/1) ==
+                   Enum.map(want.lines, & &1.auto_amount) |> Enum.reject(&is_nil/1)
+
+          assert got.knockout_temp_f == want.knockout_temp_f
+
+          # Stop 2 fixes (3): every grist and hop line has a stocked lot, not "short".
+          log = RockcutApi.Recipes.BrewLog.build(Recipes.get_version(published.id), 1)
+
+          # D72 Stop 6e lead decisions 1: a hop lot's number is short, shaped like a real one.
+          for row <- log.grist, do: assert(row.lot =~ "[SEED] Sample ", inspect(row))
+          for row <- log.hops, do: assert(row.lot =~ ~r/^SMP-[A-Z]{3}-240[1-4] · /, inspect(row))
+          for row <- log.grist ++ log.hops, do: refute(row.lot =~ "short", inspect(row))
+
+          assert Repo.get!(Version, published.id).published_by_id
+        end
+      end
+    end
+  end
+
   describe "reset/0" do
     test "removes persona-owned data and restores the canonical set" do
       {:ok, _} = Synthetic.setup()
@@ -273,7 +399,7 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       bartender = Accounts.get_user_by_email("bartender1@rockcut-test.com")
       Repo.insert!(%Message{channel_key: "all", user_id: bartender.id, body: "agent chatter"})
 
-      assert {:ok, 20} = Synthetic.reset()
+      assert {:ok, 32} = Synthetic.reset()
       assert counts() == baseline
     end
   end
@@ -302,8 +428,8 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       {:ok, _} = Synthetic.setup()
       tokens = Synthetic.mint_tokens()
       # 17 active people + the taproomDevice and breweryDevice tablets (D33,
-      # D40) + D34's spare sessions.
-      assert map_size(tokens) == 20
+      # D40) + D34's spare sessions + D71's 12 worker copies.
+      assert map_size(tokens) == 32
       assert %{email: "bartender2@rockcut-test.com", tokens: spares} = tokens["spares"]
       assert length(spares) == 40 and length(Enum.uniq(spares)) == 40
       assert "dev_" <> _ = tokens["taproomDevice"].token
@@ -1000,7 +1126,7 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       {tanks, templates}
     end
 
-    test "seeds thirteen tanks, Serving 2's periods and three complete [SEED] templates" do
+    test "seeds sixteen tanks (D69: FV10–FV12), Serving 2's periods and three complete [SEED] templates" do
       {:ok, _} = Synthetic.setup()
       today = Tasks.today()
       tanks = Production.list_tanks()
@@ -1018,6 +1144,9 @@ defmodule RockcutApi.Seeds.SyntheticTest do
                {"FV7", "unitank", 30, "brewhouse"},
                {"FV8", "unitank", 20, "brewhouse"},
                {"FV9", "unitank", 20, "brewhouse"},
+               {"FV10", "unitank", 30, "brewhouse"},
+               {"FV11", "unitank", 20, "brewhouse"},
+               {"FV12", "unitank", 30, "brewhouse"},
                {"Serving 1", "serving", 30, "walk_in"},
                {"Serving 2", "serving", 30, "walk_in"},
                {"Serving 3", "serving", 30, "walk_in"},
@@ -1056,6 +1185,8 @@ defmodule RockcutApi.Seeds.SyntheticTest do
                  {"Fermentation", 2, 0},
                  {"Set temp - 65°", 12, 0},
                  {"Diacetyl test", 15, 0},
+                 # D69 Stop 8: the last check before Crash.
+                 {"FG check", 15, 0},
                  {"Set temp - 40°", 16, 0},
                  {"Lagering", 17, 0},
                  {"Set temp - 30°", 31, 0},
@@ -1116,7 +1247,7 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       {:ok, temp_tank} =
         Production.create_tank(%{"name" => "[TEST-TEMP] FV8", "capacity_bbl" => 30})
 
-      {:ok, real_tank} = Production.create_tank(%{"name" => "FV10", "capacity_bbl" => 30})
+      {:ok, real_tank} = Production.create_tank(%{"name" => "FV20", "capacity_bbl" => 30})
 
       {:ok, phase} =
         Production.create_phase(%{"name" => "[TEST-TEMP] Souring", "color" => "rose"})
@@ -1174,7 +1305,12 @@ defmodule RockcutApi.Seeds.SyntheticTest do
     end
 
     test "seeds batches in every state; statuses, numbers, a signed-off flag (P36, P49–P51)" do
-      brand = Repo.insert!(%Brand{name: "Old brand", status: "active"})
+      brand =
+        Repo.insert!(%Brand{
+          category_id: RockcutApi.Brewing.ale_id(),
+          name: "Old brand",
+          status: "active"
+        })
 
       legacy =
         Repo.insert!(%Batch{brand_id: brand.id, batch_number: "D1-7", status: "fermenting"})
@@ -1373,7 +1509,13 @@ defmodule RockcutApi.Seeds.SyntheticTest do
     test "cleanup_temp removes a [TEST-TEMP] brand's split batch and its parts" do
       {:ok, _} = Synthetic.setup(@today)
       [template | _] = Production.list_templates()
-      brand = Repo.insert!(%Brand{name: "[TEST-TEMP] Split brand"})
+
+      brand =
+        Repo.insert!(%Brand{
+          category_id: RockcutApi.Brewing.ale_id(),
+          name: "[TEST-TEMP] Split brand"
+        })
+
       fv = Repo.get_by!(RockcutApi.Production.Tank, name: "FV6")
 
       {:ok, {batch, _}} =

@@ -2,8 +2,8 @@ defmodule RockcutApi.AuthzContractsTest do
   @moduledoc """
   D61 decision 25: malt contracts are read by any Brewery member and written
   by owners and Brewery managers only. A manager of another department who
-  is an employee in Brewery (`splitRole`) reads but doesn't write; no device
-  does either (decision 26).
+  is an employee in Brewery (`splitRole`) reads but doesn't write; the brewhouse
+  device reads (D68 Stop 0b), no device writes.
   """
   use RockcutApi.DataCase, async: false
 
@@ -31,10 +31,16 @@ defmodule RockcutApi.AuthzContractsTest do
     end
   end
 
-  test "no device reads or writes contracts" do
-    device = RockcutApi.AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
-    device = RockcutApi.Accounts.get_user!(device.id)
-    refute Authz.can?(device, :read, :contracts)
-    refute Authz.can?(device, :write, :contracts)
+  # D68 Stop 0b (Matt): the brewhouse device reads them; no device writes.
+  test "the brewhouse device reads contracts, never writes; a Taproom device neither" do
+    brewhouse = RockcutApi.AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
+    brewhouse = RockcutApi.Accounts.get_user!(brewhouse.id)
+    assert Authz.can?(brewhouse, :read, :contracts)
+    refute Authz.can?(brewhouse, :write, :contracts)
+
+    taproom = RockcutApi.AccountsFixtures.device_fixture(%{home: "bar", name: "Taproom"})
+    taproom = RockcutApi.Accounts.get_user!(taproom.id)
+    refute Authz.can?(taproom, :read, :contracts)
+    refute Authz.can?(taproom, :write, :contracts)
   end
 end

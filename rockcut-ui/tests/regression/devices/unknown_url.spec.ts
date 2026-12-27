@@ -22,8 +22,9 @@ test.describe('taproomDevice', () => {
     })
   }
 
-  // Gated pages a person may have, and pages with parameters.
-  for (const path of ['/profile', '/brewery/production', '/ingredients/categories/1', '/settings/categories/1', '/activity']) {
+  // Gated pages a person may have, and pages with parameters. D66 Stop 0
+  // (6898): the Brewery's pages go Home instead (`d66-taproom-brewery-urls`).
+  for (const path of ['/profile', '/settings/categories/1', '/activity']) {
     test(`T6: ${path} keeps "Not available on a shared device"`, async ({ page }) => {
       await page.goto(path)
       await expect(page.getByTestId('device-not-available')).toBeVisible()

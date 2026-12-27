@@ -36,7 +36,6 @@ defmodule RockcutApiWeb.ParamIdsTest do
             RockcutApi.Scheduling.Shift,
             RockcutApi.TimeOff.Request,
             RockcutApi.Scheduling.ScheduleEvent,
-            RockcutApi.Brewing.Recipe,
             RockcutApi.Brewing.Batch,
             RockcutApi.Accounts.User
           ],
@@ -65,7 +64,7 @@ defmodule RockcutApiWeb.ParamIdsTest do
            %{department_id: @huge, title: "x", starts_at: "2026-11-10T15:00:00Z"},
            "department_id"},
           {:post, "/api/devices", %{name: "x", home_department_id: @huge}, "home_department_id"},
-          {:post, "/api/recipes", %{brand_id: @huge, batch_size: 15}, "brand_id"},
+          {:post, "/api/batches", %{brand_id: @huge}, "brand_id"},
           {:post, "/api/production/batches", %{template_id: @huge}, "template_id"},
           {:post, "/api/production/cips", %{tank_id: @huge, on: "2026-11-10"}, "tank_id"},
           {:post, "/api/production/steps/move", %{ids: [1, @huge], days: 1}, "ids"},
@@ -83,7 +82,7 @@ defmodule RockcutApiWeb.ParamIdsTest do
   test "query ids past the range: 422 on that key", %{owner: owner} do
     for {path, key} <- [
           {"/api/shifts?department_id=#{@huge_s}&#{@window}", "department_id"},
-          {"/api/recipe_ingredients?recipe_id=#{@huge_s}", "recipe_id"},
+          {"/api/batches?brand_id=#{@huge_s}", "brand_id"},
           {"/api/time_off?user_id=#{@huge_s}", "user_id"}
         ] do
       assert {422, %{"errors" => %{^key => ["is out of range"]}}} = req(owner, :get, path), path
@@ -97,12 +96,12 @@ defmodule RockcutApiWeb.ParamIdsTest do
        %{owner: owner} do
     for bad <- ["abc", "12abc", 1.5, true, [], %{}, [1]] do
       assert {422, %{"errors" => %{"brand_id" => ["is invalid"]}}} =
-               req(owner, :post, "/api/recipes", %{brand_id: bad, batch_size: 15}),
+               req(owner, :post, "/api/batches", %{brand_id: bad}),
              inspect(bad)
     end
 
     for good <- [0, -1, 12_345, "12345"] do
-      {status, resp} = req(owner, :post, "/api/recipes", %{brand_id: good, batch_size: 15})
+      {status, resp} = req(owner, :post, "/api/batches", %{brand_id: good})
       assert status == 422, inspect(good)
       assert resp["errors"]["brand_id"] == ["does not exist"], inspect(good)
     end

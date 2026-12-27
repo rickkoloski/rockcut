@@ -198,6 +198,7 @@ defmodule RockcutApi.Seeds.HopSeedsTest do
 
     Repo.insert!(%Movement{
       lot_id: galaxy.id,
+      location_id: RockcutApi.Ingredients.Locations.default_id_for_lot(galaxy.id),
       kind: "used",
       quantity: Decimal.new("-10.0"),
       occurred_on: ~D[2026-11-20]
@@ -250,6 +251,38 @@ defmodule RockcutApi.Seeds.HopSeedsTest do
 
       assert Repo.aggregate(from(i in Ingredient, where: like(i.name, "[SEED] Summit%")), :count) ==
                1
+    end
+
+    # D67 Stop 3: one [SEED] grain lot and one [SEED] hop lot hold stock in
+    # both locations (a `moved` pair from the default); every seeded lot's
+    # total is as before, and every reference lot is where the migration's rule puts it.
+    test "the split lots: Rahr 2-Row B and Summit Cone C in both locations, totals unchanged" do
+      seed!()
+      {:ok, _} = Synthetic.setup()
+      {:ok, _} = Synthetic.setup()
+      alias RockcutApi.Ingredients.{Inventory, Locations}
+      [w, o] = Enum.map(Locations.active(), & &1.id)
+
+      at = fn number ->
+        lot = Repo.get_by!(IngredientLot, lot_number: number)
+        by = Locations.on_hand([lot.id])[lot.id]
+
+        {Decimal.to_integer(Decimal.normalize(Inventory.on_hand_by_lot([lot.id])[lot.id])),
+         Map.new(by, fn {k, q} -> {k, Decimal.to_integer(Decimal.normalize(q))} end)}
+      end
+
+      assert at.("[SEED] Rahr 2-Row B") == {550, %{w => 385, o => 165}}
+      assert at.("[SEED] Summit Cone C") == {33, %{w => 22, o => 11}}
+      assert at.("[SEED] Rahr 2-Row A") == {165, %{w => 165}}
+
+      # The reference lots (hops) all in the Warehouse.
+      assert from(m in RockcutApi.Ingredients.Movement,
+               join: l in subquery(hop_lots()),
+               on: l.id == m.lot_id,
+               where: m.location_id != ^w,
+               select: count(m.id)
+             )
+             |> Repo.one() == 0
     end
 
     test "without the hop companies: no hop, no error" do

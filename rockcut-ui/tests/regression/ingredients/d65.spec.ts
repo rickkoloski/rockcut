@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { painted } from '../settle'
 import {
   adoptParty,
   adoptProduct,
@@ -216,10 +217,12 @@ test('Stop 3: while the products load, a products view shows a loading state, no
     await held
     await route.continue()
   })
+  // D70: the ingredients' answer, drawn (was a 500 ms pause): only the products are held.
+  const ingredients = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/ingredients' && r.ok())
   await page.goto(`/ingredients?category=${await categoryId('fruits')}`)
-  // The categories are in (and the ingredients): only the products are held.
   await expect(page.getByRole('combobox', { name: 'Category' })).toHaveText('Fruits')
-  await page.waitForTimeout(500)
+  await ingredients
+  await painted(page)
   await expect(page.getByTestId('ingredients-loading')).toBeVisible()
   await expect(page.getByText('No products', { exact: true })).toHaveCount(0)
   release()

@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { painted } from '../settle'
 import { apiAs, board, cleanupIdeas, listColumn, openIdeas, tempList, written } from './helpers'
 
 // D58 §3.16 (5193): on desktop an Idea Board list drags left or right by its
@@ -62,7 +63,8 @@ test.describe('bartender1 on the Taproom board', () => {
     const before = await order('bar')
     await openIdeas(page, '/boards/bar')
     await dragHeader(page, page.getByTestId(`idea-list-header-${a.id}`), listColumn(page, b.id), 'right')
-    await page.waitForTimeout(500)
+    // D70: the drop is drawn (was a 500 ms pause); nothing moved, here or on the server.
+    await painted(page)
     expect(await order('bar')).toEqual(before)
   })
 })

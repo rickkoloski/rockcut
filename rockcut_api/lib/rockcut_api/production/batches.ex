@@ -28,6 +28,8 @@ defmodule RockcutApi.Production.Batches do
   alias RockcutApi.Production
 
   alias RockcutApi.Production.{
+    BatchHistory,
+    BatchRecipe,
     BatchVessel,
     Parts,
     Step,
@@ -247,6 +249,18 @@ defmodule RockcutApi.Production.Batches do
     with {:ok, fields} <- Changeset.apply_action(changeset, :insert) do
       Repo.transaction(fn ->
         template = plannable_template!(fields.template_id)
+
+        # D67 §4.2: the recipe named, else the brand's default.
+        recipe =
+          %Batch{
+            brand_id: fields.brand_id,
+            status: "planned",
+            volume_bbl: fields.volume_bbl,
+            brew_two_days: fields.brew_two_days
+          }
+          |> BatchRecipe.resolve(attrs, new: true)
+          |> ok_or_rollback()
+
         vessels = template.steps |> Enum.map(& &1.vessel_index) |> Enum.max(fn -> 0 end)
         tanks = tank_ids!(attrs["tank_ids"], vessels)
 
@@ -259,7 +273,10 @@ defmodule RockcutApi.Production.Batches do
                 status: "planned",
                 volume_bbl: fields.volume_bbl,
                 brew_two_days: fields.brew_two_days,
-                pencilled: fields.pencilled
+                pencilled: fields.pencilled,
+                recipe_version_id: recipe.recipe_version_id,
+                turns: recipe.turns,
+                day_one_turns: recipe.day_one_turns
               })
 
             for k <- 0..vessels,
@@ -271,6 +288,8 @@ defmodule RockcutApi.Production.Batches do
                   })
 
             copy_steps!(batch, template, fields.brew_on, fields.brew_two_days)
+            # D66: a row per turn.
+            RockcutApi.Production.BrewTurns.sync!(batch)
             # D48 DEV QA N1: no tank twice in a row among the tanks picked.
             RockcutApi.Production.BatchChanges.no_tank_twice!(batch, :all)
             batch
@@ -480,21 +499,80 @@ defmodule RockcutApi.Production.Batches do
   starts, and nothing changes.
   """
   def yeast_blocked(batch_ids) do
-    held = RockcutApi.Yeast.Generations.batches_with_yeast(batch_ids)
+    # D66 (LEAD 2): yeast added by hand "from a batch" names the brink record.
+    case source_record(batch_ids) do
+      nil -> pitched_or_harvested(batch_ids)
+      found -> found
+    end
+  end
 
-    case Enum.find(batch_ids, &MapSet.member?(held, &1)) do
+  defp source_record(batch_ids) do
+    Repo.one(
+      from h in RockcutApi.Yeast.Harvest,
+        join: b in assoc(h, :brink),
+        join: e in RockcutApi.Yeast.Entry,
+        on: e.harvest_id == h.id and e.kind in ["harvested"],
+        where: h.source_batch_id in ^batch_ids and h.status != "voided",
+        order_by: [e.occurred_on, e.id],
+        limit: 1,
+        select: {h.source_batch_id, b.name, e.occurred_on}
+    )
+    |> case do
       nil ->
         nil
 
-      id ->
+      {id, brink, on} ->
         batch = Repo.get!(Batch, id) |> Repo.preload([:brand, :split_parent])
-        {:batch_has_yeast, String.trim(label(batch, p_numbers()))}
+        {:batch_yeast_source, String.trim(label(batch, p_numbers())), brink, on}
     end
+  end
+
+  defp pitched_or_harvested(batch_ids) do
+    held = RockcutApi.Yeast.Generations.batches_with_yeast(batch_ids)
+
+    case Enum.find(batch_ids, &MapSet.member?(held, &1)) do
+      nil -> stock_used(batch_ids)
+      id -> {:batch_has_yeast, batch_label(id)}
+    end
+  end
+
+  # D66 local QA gap 19: other stock movements naming a batch (brew-day
+  # check-offs, or anything else used for it) hold it too, and the refusal
+  # says so instead of naming yeast.
+  defp stock_used(batch_ids) do
+    Repo.all(
+      from m in RockcutApi.Ingredients.Movement,
+        where: m.batch_id in ^batch_ids,
+        group_by: m.batch_id,
+        select: {m.batch_id, max(m.brew_turn_check_id)}
+    )
+    |> Enum.sort_by(fn {id, _} -> Enum.find_index(batch_ids, &(&1 == id)) end)
+    |> case do
+      [] -> nil
+      [{id, nil} | _] -> {:batch_has_stock, batch_label(id)}
+      [{id, _check} | _] -> {:batch_has_checks, batch_label(id)}
+    end
+  end
+
+  defp batch_label(id) do
+    batch = Repo.get!(Batch, id) |> Repo.preload([:brand, :split_parent])
+    String.trim(label(batch, p_numbers()))
   end
 
   @doc "The refusal's sentence."
   def yeast_message({:batch_has_yeast, label}),
     do: "#{label} has yeast pitched into it or harvested from it. Remove those first."
+
+  def yeast_message({:batch_has_checks, label}),
+    do: "#{label} has ingredients checked off on brew day. Un-check them on its turns first."
+
+  def yeast_message({:batch_has_stock, label}),
+    do: "#{label} has stock used from inventory for it. Remove those movements first."
+
+  def yeast_message({:batch_yeast_source, label, brink, on}),
+    do:
+      "#{label} is where the yeast added to #{brink} on #{on.month}/#{on.day} came from. " <>
+        "Remove that record from #{brink}'s History first."
 
   @doc "`yeast_blocked/1` inside a transaction: rolls it back with the refusal."
   def yeast_blocked!(batch_ids) do
@@ -631,7 +709,9 @@ defmodule RockcutApi.Production.Batches do
     split = if batch.split_parent_id, do: Enum.find(tree, &(Steps.behavior(&1) == "split"))
     before? = &(Date.compare(&1, &2) == :lt)
 
-    for s <- open, s.id != (brew && brew.id) do
+    # D66 Stop 0 (5910): only unfinished steps can refuse; a finished one's
+    # planned day moves with the drag (decision 28 keeps its done day).
+    for s <- open, s.id != (brew && brew.id), is_nil(s.done_on) do
       to = Date.add(s.due_on, d)
 
       cond do
@@ -712,9 +792,13 @@ defmodule RockcutApi.Production.Batches do
 
   @doc """
   Change `volume_bbl` (`:volume_invalid`) and, once brewed, `batch_number`
-  (`check_number/2`'s errors; a planned batch's is `:not_brewed`).
+  (`check_number/2`'s errors; a planned batch's is `:not_brewed`), and
+  (D67 §4.2) the recipe: `recipe_version_id`, `turns`, `day_one_turns`
+  (`BatchRecipe.resolve/3`; 422 sentences). Options: `brand_changed: true`
+  after a brand change (the new brand's default recipe unless named),
+  `actor` (who the History lines are by).
   """
-  def update(%Batch{} = batch, attrs) do
+  def update(%Batch{} = batch, attrs, opts \\ []) do
     attrs = stringify(attrs)
 
     Repo.transaction(fn ->
@@ -748,8 +832,145 @@ defmodule RockcutApi.Production.Batches do
             acc
         end)
 
-      batch |> Changeset.change(changes) |> Repo.update!()
+      batch = batch |> Changeset.change(changes) |> Repo.update!()
+
+      # D66 §4.1: the batch dialog's answer to "Replace this batch's own recipe?".
+      opts = Keyword.put(opts, :replace_copy, attrs["replace_copy"] in [true, "true"])
+      set_recipe!(batch, Map.take(attrs, BatchRecipe.fields()), opts)
     end)
+  end
+
+  @doc """
+  D67 §4.2: set `batch`'s recipe fields from `attrs` (`BatchRecipe.resolve/3`)
+  with their History lines (`actor:`). `{:ok, batch}` or a 422.
+  """
+  def set_recipe(%Batch{} = batch, attrs, opts \\ []) do
+    case BatchRecipe.resolve(batch, attrs, brand_changed: opts[:brand_changed]) do
+      {:ok, _} -> {:ok, set_recipe!(batch, attrs, opts)}
+      error -> error
+    end
+  end
+
+  # The recipe fields after the write, with their History lines.
+  defp set_recipe!(batch, attrs, opts) do
+    recipe =
+      batch
+      |> BatchRecipe.resolve(attrs, brand_changed: opts[:brand_changed])
+      |> ok_or_rollback()
+
+    before = Map.take(batch, [:recipe_version_id, :turns, :day_one_turns, :brew_two_days])
+
+    if Map.take(before, Map.keys(recipe)) == recipe do
+      batch
+    else
+      lines = BatchRecipe.history(before, Map.merge(before, recipe))
+
+      changed_version? =
+        Map.get(recipe, :recipe_version_id, before.recipe_version_id) != before.recipe_version_id
+
+      if changed_version?, do: replace_own_recipe!(batch, opts)
+
+      batch = batch |> Changeset.change(recipe) |> Repo.update!()
+      BatchHistory.add!(batch.id, lines, opts[:actor])
+
+      # D67 Stop 5: substitutions name the old version's lines.
+      if changed_version?,
+        do: RockcutApi.Production.Substitutions.clear!(batch.id, opts[:actor])
+
+      # D66: the turn rows follow the turns (a started turn is never dropped).
+      RockcutApi.Production.BrewTurns.sync!(batch)
+      batch
+    end
+  end
+
+  # D66 §4.1, L16: a batch with its own copy of its recipe asks first
+  # (`replace_copy`, else `:replace_own_recipe`). Turns that have started keep
+  # the old recipe (it becomes their own pick); the old copy goes unless such
+  # a turn still reads it. Turns with their own pick keep it.
+  defp replace_own_recipe!(%Batch{recipe_version_id: nil}, _opts), do: :ok
+
+  defp replace_own_recipe!(%Batch{} = batch, opts) do
+    alias RockcutApi.Brewing.BrewTurn
+    alias RockcutApi.Production.BatchCopy
+
+    old = batch.recipe_version_id
+
+    if BatchCopy.copied?(batch.id, old) and !opts[:replace_copy],
+      do: Repo.rollback(:replace_own_recipe)
+
+    started =
+      from(t in BrewTurn,
+        where:
+          t.batch_id == ^batch.id and is_nil(t.recipe_version_id) and
+            t.status != "not_started"
+      )
+
+    kept = Repo.update_all(started, set: [recipe_version_id: old]) |> elem(0)
+
+    still_read =
+      kept > 0 or
+        Repo.exists?(
+          from(t in BrewTurn, where: t.batch_id == ^batch.id and t.recipe_version_id == ^old)
+        )
+
+    unless still_read, do: BatchCopy.drop_copies!(batch.id, [old])
+    :ok
+  end
+
+  @doc false
+  def replace_own_recipe_sentence, do: "Replace this batch's own recipe? Its changes are lost."
+
+  defp ok_or_rollback({:ok, value}), do: value
+  defp ok_or_rollback({:error, reason}), do: Repo.rollback(reason)
+
+  ## Versions (D67 QA gap 8)
+
+  @stale "Someone changed this batch since you opened it. Its current values are shown; make your change again."
+
+  @doc """
+  D67 QA gap 8: the batch dialog's, Edit batch's and Set volume's writes send
+  back the `lock_version` they opened. `:ok` when it's the batch's version now
+  (read inside the write's transaction) or none was sent; else
+  `{:error, {:conflict, sentence}}` (409). Drags, moves, check-offs, the
+  substitute fix and Undo don't send one, but every batch write bumps it
+  (`bump_versions!/1`: `Undo.track/4` after each schedule write, Undo after
+  it restores, the old Edit Batch, Publish → Move batches).
+  """
+  def check_version(batch_id, given) do
+    case parse_version(given) do
+      nil ->
+        :ok
+
+      :invalid ->
+        {:error, {:invalid, %{lock_version: ["is invalid"]}}}
+
+      version ->
+        now = Repo.one(from(b in Batch, where: b.id == ^batch_id, select: b.lock_version))
+        if now == version, do: :ok, else: {:error, {:conflict, @stale}}
+    end
+  end
+
+  @doc "The stale-save sentence (409)."
+  def stale_message, do: @stale
+
+  defp parse_version(nil), do: nil
+  defp parse_version(v) when is_integer(v), do: v
+
+  defp parse_version(v) when is_binary(v) do
+    case Integer.parse(String.trim(v)) do
+      {i, ""} -> i
+      _ -> :invalid
+    end
+  end
+
+  defp parse_version(_), do: :invalid
+
+  @doc "Add 1 to the `lock_version` of the batches `ids` (inside the caller's transaction)."
+  def bump_versions!([]), do: :ok
+
+  def bump_versions!(ids) do
+    Repo.update_all(from(b in Batch, where: b.id in ^Enum.uniq(ids)), inc: [lock_version: 1])
+    :ok
   end
 
   ## Helpers

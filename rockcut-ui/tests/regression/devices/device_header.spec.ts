@@ -21,7 +21,9 @@ for (const [w, h] of [
     const header = (await page.getByRole('banner').boundingBox())!
     const btn = (await button.boundingBox())!
     expect(header.height).toBeLessThanOrEqual(64)
-    expect(btn.height).toBeLessThanOrEqual(36) // one line
+    // One line; D72 Stop 6c gap 20: a 48 px touch target on a shared device (two lines would be taller).
+    expect(btn.height).toBeLessThanOrEqual(48)
+    expect(btn.height).toBeGreaterThanOrEqual(47.5)
 
     const logo = page.getByRole('img', { name: 'Rockcut Brewing Co' }).locator('visible=true').first()
     if (await logo.count()) {

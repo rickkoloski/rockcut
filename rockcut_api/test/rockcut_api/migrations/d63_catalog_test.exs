@@ -697,6 +697,9 @@ defmodule RockcutApi.Migrations.D63CatalogTest do
 
       insert!("inventory_movements", %{
         "lot_id" => lot,
+        # D67: every movement names its location.
+        "location_id" =>
+          hd(hd(Repo.query!("SELECT id FROM stock_locations WHERE name = 'Warehouse'").rows)),
         "kind" => "used",
         "quantity" => -1.4,
         "occurred_on" => "2026-11-21"

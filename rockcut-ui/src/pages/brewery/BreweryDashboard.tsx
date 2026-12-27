@@ -5,41 +5,46 @@ import { useNavigate } from 'react-router-dom'
 import { useApiQuery } from '../../hooks/useApiQuery'
 import StatusChip from '../../components/StatusChip'
 import PageHeader from '../../components/PageHeader'
-import type { Brand, Batch, Recipe } from '../../lib/types'
+import type { Brand, Batch } from '../../lib/types'
+import type { RecipeListItem } from '../../lib/recipes'
 import useAuth from '../../hooks/useAuth'
 import TodaysTasksCard from './TodaysTasksCard'
+import BrewCard from './BrewCard'
+import { filterBatches } from '../../lib/batchFilter'
+import { listColumns } from '../../lib/batchListValues'
+import useGravityUnit from '../../hooks/useGravityUnit'
 
 export default function BreweryDashboard() {
   const navigate = useNavigate()
   // D40: the Brewery board's Today's tasks card (Brewery members and owners).
   const { taskBoards } = useAuth()
+  // D66 §5.1 (at the gate): the brewhouse device sees the Dashboard, view only.
+  const isDevice = useAuth((s) => s.user?.kind === 'device')
   const hasBoard = taskBoards.some((b) => b.key === 'brewery')
+  const { unit } = useGravityUnit()
   const { data: brands } = useApiQuery<Brand[]>(['brands'], '/api/brands')
   const { data: batches } = useApiQuery<Batch[]>(['batches'], '/api/batches')
-  const { data: recipes } = useApiQuery<Recipe[]>(['recipes'], '/api/recipes')
+  const { data: recipes } = useApiQuery<RecipeListItem[]>(['recipes'], '/api/recipes')
 
-  const activeBatches = batches?.filter(b => b.status !== 'completed' && b.status !== 'dumped') ?? []
+  const activeBatches = filterBatches(batches ?? [], 'active')
 
   const batchColumns: GridColDef[] = [
-    { field: 'batch_number', headerName: 'Batch #', flex: 1 },
+    // D67 QA gap 2: "#40", "P3", "X1" or "#40.1" (a planned batch has no number yet).
+    { field: 'batch_number', headerName: 'Batch #', flex: 1, valueGetter: (_value: unknown, row: Batch) => row.label || row.batch_number || '' },
     { field: 'brand_name', headerName: 'Brand', flex: 1, valueGetter: (_value: unknown, row: Batch) => row.brand?.name ?? '' },
     { field: 'status', headerName: 'Status', width: 130, renderCell: (params) => <StatusChip status={params.value} domain="batch" /> },
-    { field: 'actual_og', headerName: 'OG', width: 90 },
-    { field: 'ferm_start_date', headerName: 'Ferm Start', width: 120 },
+    // D69 lead decisions 6_1 #1: from the ledger, in the viewer's unit (typed before D69 as the fallback).
+    ...listColumns(['og', 'ferm_start'], unit),
   ]
 
-  const recipeColumns: GridColDef[] = [
-    { field: 'brand_name', headerName: 'Brand', flex: 1, valueGetter: (_value: unknown, row: Recipe) => row.brand?.name ?? '' },
-    { field: 'version', headerName: 'Version', width: 100 },
-    { field: 'status', headerName: 'Status', width: 110, renderCell: (params) => <StatusChip status={params.value} domain="recipe" /> },
-    { field: 'batch_size', headerName: 'Batch Size', width: 110 },
-  ]
-
+  // D68 Stop 3: the Recipes count again, to Brewery → Recipes.
   const stats = [
-    { label: 'Brands', value: brands?.length ?? 0, path: '/brands' },
-    { label: 'Recipes', value: recipes?.length ?? 0, path: '/brands' },
-    { label: 'Active Batches', value: activeBatches.length, path: '/batches' },
-    { label: 'Completed', value: batches?.filter(b => b.status === 'completed').length ?? 0, path: '/batches' },
+    // The device has no Brands page.
+    ...(isDevice ? [] : [{ key: 'brands', label: 'Brands', value: brands?.length ?? 0, path: '/brands' }]),
+    { key: 'recipes', label: 'Recipes', value: recipes?.length ?? 0, path: '/recipes' },
+    // D67 QA gap 13: each opens the list filtered to the batches it counts.
+    { key: 'active', label: 'Active Batches', value: activeBatches.length, path: '/batches?status=active' },
+    { key: 'completed', label: 'Completed', value: filterBatches(batches ?? [], 'completed').length, path: '/batches?status=completed' },
   ]
 
   return (
@@ -51,10 +56,11 @@ export default function BreweryDashboard() {
           <Grid key={s.label} size={{ xs: 6, sm: 3 }}>
             <Card
               onClick={() => navigate(s.path)}
+              data-testid={`dashboard-stat-${s.key}`}
               sx={{ cursor: 'pointer', '&:hover': { boxShadow: 3 }, transition: 'box-shadow 0.2s' }}
             >
               <CardContent sx={{ textAlign: 'center', py: 2 }}>
-                <Typography variant="h3" color="primary">{s.value}</Typography>
+                <Typography variant="h3" color="primary" data-testid={`dashboard-stat-${s.key}-value`}>{s.value}</Typography>
                 <Typography variant="body2" color="text.secondary">{s.label}</Typography>
               </CardContent>
             </Card>
@@ -62,10 +68,13 @@ export default function BreweryDashboard() {
         ))}
       </Grid>
 
+      {/* D66 §5.1 (at the gate): Brew today, and every batch with turns left. */}
+      <BrewCard />
+
       {hasBoard && <TodaysTasksCard />}
 
       <Typography variant="h5" gutterBottom>Active Batches</Typography>
-      <Paper elevation={0} sx={{ border: '1px solid', borderColor: 'divider', mb: 4 }}>
+      <Paper elevation={0} sx={{ border: '1px solid', borderColor: 'divider' }}>
         <DataGridExtended
           rows={activeBatches}
           columns={batchColumns}
@@ -79,23 +88,6 @@ export default function BreweryDashboard() {
         />
       </Paper>
 
-      <Typography variant="h5" gutterBottom>Recent Recipes</Typography>
-      <Paper elevation={0} sx={{ border: '1px solid', borderColor: 'divider' }}>
-        <DataGridExtended
-          rows={recipes?.slice(0, 10) ?? []}
-          columns={recipeColumns}
-          columnVisibilityToggle={{ storageKey: 'rockcut:brewery:recent-recipes' }}
-          autoHeight
-          disableRowSelectionOnClick
-          onRowClick={(params) => {
-            const recipe = recipes?.find(r => r.id === params.id)
-            if (recipe) navigate(`/brands/${recipe.brand_id}/recipes/${recipe.id}`)
-          }}
-          pageSizeOptions={[5, 10, 25]}
-          initialState={{ pagination: { paginationModel: { pageSize: 5 } } }}
-          sx={{ cursor: 'pointer' }}
-        />
-      </Paper>
     </Box>
   )
 }

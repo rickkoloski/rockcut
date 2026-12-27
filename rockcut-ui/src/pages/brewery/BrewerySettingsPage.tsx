@@ -7,12 +7,14 @@ import PageHeader from '../../components/PageHeader'
 import parseApiError from '../../lib/parseApiError'
 import { SETTING_GROUPS, fieldShown, fieldText, lastChanged, type BrewerySettingsReply } from '../../lib/brewerySettings'
 import BrewerySettingsDialog from './BrewerySettingsDialog'
+import AleLagerSection from './AleLagerSection'
+import ReadyToUseSection from './ReadyToUseSection'
 import { BREWERY_SETTINGS_KEY } from './brewerySettingsKey'
 
 /**
  * D63 §6.2: Brewery → Settings (`/brewery/settings`). Brewery members and the
  * brewhouse device see every value; Brewery managers and owners
- * (`can_manage`) get Edit.
+ * (`can_manage`) get Edit. D67 §8.3: Ready to use (its own Edit).
  */
 export default function BrewerySettingsPage() {
   const [editing, setEditing] = useState(false)
@@ -39,7 +41,6 @@ export default function BrewerySettingsPage() {
       />
       <Box sx={{ mb: 2 }} data-testid="brewery-settings-notes">
         <Typography sx={{ fontWeight: 600 }}>Used by recipes.</Typography>
-        <Typography color="text.secondary">Recipes start using these in an upcoming release.</Typography>
       </Box>
       {!settings ? (
         error ? (
@@ -74,7 +75,10 @@ export default function BrewerySettingsPage() {
                 ))}
               </Paper>
             ))}
+            <AleLagerSection canManage={!!reply?.can_manage} />
           </Box>
+          {/* D67 §8.3: which locations each type is used from, and the lead time. */}
+          <ReadyToUseSection />
         </>
       )}
       {editing && settings && <BrewerySettingsDialog settings={settings} onClose={() => setEditing(false)} />}

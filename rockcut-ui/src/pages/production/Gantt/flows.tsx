@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
+  Alert,
   Box,
   Button,
   Chip,
@@ -46,6 +48,14 @@ import { FlowsContext, type StepRef } from './flowsContext'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import HarvestDialog, { type HarvestSendResult } from '../HarvestDialog'
 import { harvestDoneText, type HarvestForm, type HarvestPreview } from '../../../lib/harvest'
+import { fermPath, linesMovingText, type LinesMoving, type OpenLine } from '../../../lib/fermentation'
+import FermLinesPrompt, { type LinesAnswer } from './FermLinesPrompt'
+import ReadingDialog, { type ReadingSave } from '../../batches/fermentation/ReadingDialog'
+import SetFgDialog, { type SetFgBody } from '../../batches/fermentation/SetFgDialog'
+import { fetchReadings, type ReadingBody } from '../../../lib/fermentationApi'
+import type { FermReadings } from '../../../lib/fermentation'
+import useGravityUnit from '../../../hooks/useGravityUnit'
+import { gravityShown, md, readingGravity } from '../../batches/fermentation/fermReadings'
 import { fitAbove, isUndoShortcut, snackAutoHide, undoHint } from '../../../lib/undoSnack'
 
 // D47 §3.7: every schedule write goes through here. It refetches the
@@ -77,6 +87,8 @@ export interface MovePreview {
   refused?: Record<Answer, { error: string; message: string } | null>
   out_of_order: Record<Answer, { from_name: string; to_name: string }[]>
   renumbered: Record<Answer, Renumber[]>
+  /** D69 §5.1 (L6): the linked lines a moved addition step takes along. */
+  lines_moving?: LinesMoving[]
 }
 
 interface CompletePreview extends ResultPreview {
@@ -84,17 +96,30 @@ interface CompletePreview extends ResultPreview {
   done_on: string
   needs_batch_number: boolean
   next_batch_number: string | null
+  /** D66 §5.4 (L4): a batch with a recipe and no turn started; the check-off says so first. */
+  needs_no_record?: boolean
   /** D64 §5: a Yeast harvest step; `yeast` is what the Harvest dialog shows. */
   needs_yeast?: boolean
   yeast?: HarvestPreview | null
+  /** D69 §5.1 (Dialogs panel 3): an addition step's open lines, drawn as planned. */
+  lines?: OpenLine[]
+  /** D69 §6.4: a Gravity check (needs a reading) or an FG check (takes one, optional). */
+  takes_reading?: boolean
+  needs_reading?: boolean
+  /** D69 §6.3 (decision 9b): the step that starts Crash, with no FG set. */
+  fg_missing?: boolean
 }
 
-export type Failure = { ok: false; error: string; code?: string; body?: Record<string, unknown> }
+export type Failure = { ok: false; error: string; code?: string; body?: Record<string, unknown>; /** The HTTP status (D66 6896: a 409 resets a dialog's choice). */ status?: number }
 export type Result<T = Record<string, unknown>> = { ok: true; data: T } | Failure
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const daysWord = (days: number) => `${plural(Math.abs(days), 'day')} ${days > 0 ? 'later' : 'earlier'}`
 const andList = (items: string[]) => (items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`)
+
+/** D69 §5.1 (L6): "FDH's 3 hops move to day 9" for the steps `answer` moves, or null. */
+const movingText = (pre: MovePreview, answer: Answer) =>
+  linesMovingText(pre.lines_moving, [...pre.moved, ...(pre.carried ?? []), ...(answer === 'move_all' ? pre.following : [])])
 
 /** The parts a moved Split takes along ("Galactic P5.1 and Galactic P5.2"), or null. */
 const carriedLabels = (pre: MovePreview) => {
@@ -112,14 +137,21 @@ const bodyOf = (err: unknown) => (err as { response?: { data?: Record<string, un
 function failure(err: unknown): Failure {
   if (isActingCancelled(err)) return { ok: false, error: '', code: 'cancelled' }
   const res = bodyOf(err)
-  return { ok: false, error: prodError(err), code: res?.data?.error as string | undefined, body: res?.data }
+  return { ok: false, error: prodError(err), code: res?.data?.error as string | undefined, body: res?.data, status: res?.status }
 }
 
 // The server keeps an Undo token for 2 minutes (Undo's @ttl_seconds).
 const UNDO_TTL_MS = 120_000
 
-/** One request, with the device's staff code when it's the brewhouse device (`useActing`). */
-const coded = <T,>(call: (a: CodedApi) => Promise<T>) => actingRun((code) => call(codedApi(code)))
+/**
+ * D72 Stop 4: what runs a flow's requests: `actingRun` (the board's and the
+ * Gantt's staff-code dialog) unless the provider is given another (the turn
+ * screen's hold code). A cancelled code dialog throws `ActingCancelled`.
+ */
+export type CodeRun = <T>(write: (code: string | undefined) => Promise<T>) => Promise<T>
+
+/** One request, with the device's staff code when it's the brewhouse device (`run`, else `useActing`). */
+const coded = <T,>(run: CodeRun | undefined, call: (a: CodedApi) => Promise<T>) => (run ?? actingRun)((code) => call(codedApi(code)))
 
 /** The snackbar: `refused` is a refused Undo, shown until its token runs out (D49 BB1). */
 type Snack = { message: string; token: string | null; key: number; expiresAt: number; refused?: boolean }
@@ -135,9 +167,22 @@ const HINT = undoHint(
 type Prompt =
   | { kind: 'move'; preview: MovePreview; title: string; retestOn: string | null; resolve: (a: Answer | null) => void }
   | { kind: 'schedule'; label: string; resolve: (ok: boolean) => void }
-  | { kind: 'number'; label: string; value: string; error: string | null; suggestion: string; resolve: (n: string | null) => void }
+  | { kind: 'number'; label: string; value: string; error: string | null; suggestion: string; note?: string | null; resolve: (n: string | null) => void }
   | { kind: 'result'; name: string; question: ResultQuestion; failOnly: boolean; resolve: (o: Outcome | null) => void }
   | { kind: 'confirm'; title: string; message: string; confirmLabel: string; resolve: (ok: boolean) => void }
+  | { kind: 'lines'; name: string; lines: OpenLine[]; resolve: (a: LinesAnswer | null) => void }
+  | {
+      kind: 'reading'
+      title: string
+      mode: 'gravity_check' | 'fg_check'
+      data: FermReadings
+      retest: { allowed: boolean; days: number }
+      send: (s: ReadingSave) => Promise<string | null>
+      resolve: () => void
+    }
+  | { kind: 'crash'; name: string; data: FermReadings | null; resolve: (a: 'set' | 'anyway' | null) => void }
+  | { kind: 'setfg'; title: string; data: FermReadings; presetId: number | null; send: (b: SetFgBody) => Promise<string | null>; resolve: (ok: boolean) => void }
+  | { kind: 'fgoffer'; name: string; resolve: (yes: boolean) => void }
   | {
       kind: 'harvest'
       name: string
@@ -147,12 +192,20 @@ type Prompt =
       resolve: (r: Result | null) => void
     }
 
-export function FlowsProvider({ children }: { children: ReactNode }) {
+export function FlowsProvider({ children, run }: { children: ReactNode; run?: CodeRun }) {
   const qc = useQueryClient()
+  const navigate = useNavigate()
+  const location = useLocation()
+  // D72 Stop 4: the turn screen's runner (its hold code); kept in a ref so the flows stay the same functions.
+  const runRef = useRef<CodeRun | undefined>(run)
+  useLayoutEffect(() => {
+    runRef.current = run
+  })
   const [snack, setSnack] = useState<Snack | null>(null)
   const [prompt, setPrompt] = useState<Prompt | null>(null)
   const [undoing, setUndoing] = useState(false)
   const counter = useRef(0)
+  const gravity = useGravityUnit()
 
   // D49: production steps are tasks on the Brewery board (and the Task list panel), so those follow too.
   const refresh = useCallback(
@@ -234,7 +287,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
   const write = useCallback(
     async <T,>(call: (a: CodedApi) => Promise<AxiosResponse>, message: string | ((data: T) => string)): Promise<Result<T>> => {
       try {
-        const res = await coded(call)
+        const res = await coded(runRef.current, call)
         const data = (res.data?.data ?? {}) as T
         const renumbered = ((data as { renumbered?: Renumber[] }).renumbered ?? []) as Renumber[]
         const text = typeof message === 'function' ? message(data) : message
@@ -242,7 +295,10 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
         await refresh()
         return { ok: true, data }
       } catch (err) {
-        return failure(err)
+        const f = failure(err)
+        // D67 QA gap 8: someone changed the batch since: show what it is now.
+        if (bodyOf(err)?.status === 409 && !f.code) await refresh()
+        return f
       }
     },
     [notify, refresh],
@@ -253,20 +309,53 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
 
   const askSchedule = (label: string) => new Promise<boolean>((resolve) => setPrompt({ kind: 'schedule', label, resolve }))
 
-  const askNumber = (label: string, value: string, suggestion: string, error: string | null = null) =>
-    new Promise<string | null>((resolve) => setPrompt({ kind: 'number', label, value, error, suggestion, resolve }))
+  const askNumber = (label: string, value: string, suggestion: string, error: string | null = null, note: string | null = null) =>
+    new Promise<string | null>((resolve) => setPrompt({ kind: 'number', label, value, error, suggestion, note, resolve }))
 
   const askResult = (name: string, question: ResultQuestion, failOnly = false) =>
     new Promise<Outcome | null>((resolve) => setPrompt({ kind: 'result', name, question, failOnly, resolve }))
 
+  const askLines = (name: string, lines: OpenLine[]) =>
+    new Promise<LinesAnswer | null>((resolve) => setPrompt({ kind: 'lines', name, lines, resolve }))
   const askConfirm = (title: string, message: string, confirmLabel: string) =>
     new Promise<boolean>((resolve) => setPrompt({ kind: 'confirm', title, message, confirmLabel, resolve }))
+
+  // D69 Stop 3 (§6.3): Set FG… from a check-off (the Crash reminder, an FG check's Pass). True when saved.
+  const setFg = useCallback(async (batchId: number, batchLabel: string | null, presetId: number | null, data?: FermReadings): Promise<boolean> => {
+    let d = data
+    if (!d) {
+      try {
+        d = await fetchReadings(batchId)
+      } catch {
+        return false
+      }
+    }
+    const loaded = d
+    return new Promise<boolean>((resolve) =>
+      setPrompt({
+        kind: 'setfg',
+        title: `Set FG${batchLabel ? ` · ${batchLabel}` : ''}`,
+        data: loaded,
+        presetId,
+        send: async (body) => {
+          const r = await write((a) => a.post(prodPath('batches', batchId, 'fermentation', 'fg'), body), 'FG set.')
+          if (r.ok) {
+            void qc.invalidateQueries({ queryKey: ['fermentation', batchId] })
+            resolve(true)
+            return null
+          }
+          return r.code === 'cancelled' ? '' : r.error
+        },
+        resolve,
+      }),
+    )
+  }, [write, qc])
 
   const moveSteps = useCallback(
     async (ids: number[], days: number): Promise<Result | null> => {
       let pre: MovePreview
       try {
-        pre = (await coded((a) => a.post<{ data: { preview: MovePreview } }>(prodPath('steps', 'move'), { ids, days, preview: true }))).data.data.preview
+        pre = (await coded(runRef.current, (a) => a.post<{ data: { preview: MovePreview } }>(prodPath('steps', 'move'), { ids, days, preview: true }))).data.data.preview
       } catch (err) {
         const f = failure(err)
         if (f.code === 'cancelled') return null
@@ -289,7 +378,9 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
             carriedText(pre),
             preBrew.length > 0 && andList(preBrew),
           ].filter(Boolean)
-          return withParts.length ? `${title}, with ${andList(withParts as string[])}.` : `${title}.`
+          const lines = movingText(pre, answer ?? 'move_only')
+          const said = withParts.length ? `${title}, with ${andList(withParts as string[])}.` : `${title}.`
+          return lines ? `${said} ${lines}.` : said
         },
       )
       if (!r.ok) notify(r.error)
@@ -299,11 +390,12 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
   )
 
   const checkOff = useCallback(
-    async (step: StepRef, doneOn: string, batchLabel: string | null): Promise<Result | null> => {
+    async (step: StepRef, doneOnAsked: string, batchLabel: string | null): Promise<Result | null> => {
+      let doneOn = doneOnAsked
       const path = prodPath('steps', step.id, 'complete')
       let pre: CompletePreview
       const preview = async () =>
-        (await coded((a) => a.post<{ data: { preview: CompletePreview } }>(path, { done_on: doneOn, preview: true }))).data.data.preview
+        (await coded(runRef.current, (a) => a.post<{ data: { preview: CompletePreview } }>(path, { done_on: doneOn, preview: true }))).data.data.preview
       try {
         pre = await preview()
       } catch (err) {
@@ -324,19 +416,78 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
           return failure(again)
         }
       }
+      // D69 §6.3 (decision 9b, Dialogs panel 4): the step that starts Crash
+      // with no FG set reminds; Set FG… or Check off anyway, never a block.
+      if (pre.fg_missing && step.batch_id != null) {
+        let data: FermReadings | null = null
+        try {
+          data = await fetchReadings(step.batch_id)
+        } catch {
+          data = null
+        }
+        const a = await new Promise<'set' | 'anyway' | null>((resolve) => setPrompt({ kind: 'crash', name: step.name, data, resolve }))
+        if (!a) return null
+        if (a === 'set' && !(await setFg(step.batch_id, batchLabel, null, data ?? undefined))) return null
+      }
       // D56 §3.2: Pass / Fail first, and on a Fail, Retest or Continue.
       let outcome: Outcome | null = null
-      const question = resultQuestion(pre)
+      let retestOn: string | null = null
+      // D69 §6.4 (Dialogs panel 2; decisions 10, 41): a Gravity check takes a
+      // reading; an FG check Pass / Fail and, optionally, a reading. The form's
+      // Save previews the check-off with them (the API checks the reading).
+      let readingBody: { reading?: ReadingBody } = {}
+      let fgPass = false
+      const readingStep = pre.takes_reading && step.batch_id != null
+      if (readingStep) {
+        let data: FermReadings
+        try {
+          data = await fetchReadings(step.batch_id!)
+        } catch (err) {
+          return failure(err)
+        }
+        const fgCheck = !pre.needs_reading
+        const got = await new Promise<{ save: ReadingSave; again: CompletePreview } | null>((resolve) =>
+          setPrompt({
+            kind: 'reading',
+            title: `${step.name}${batchLabel ? ` · ${batchLabel}` : ''}`,
+            mode: fgCheck ? 'fg_check' : 'gravity_check',
+            data,
+            retest: { allowed: !!pre.retest_allowed, days: pre.retest_days ?? 2 },
+            send: async (save) => {
+              try {
+                const again = (
+                  await coded(runRef.current, (a) =>
+                    a.post<{ data: { preview: CompletePreview } }>(path, { done_on: save.date, preview: true, ...outcomeBody(save.outcome), ...(save.reading ? { reading: save.reading } : {}) }),
+                  )
+                ).data.data.preview
+                resolve({ save, again })
+                return null
+              } catch (err) {
+                const f = failure(err)
+                return f.code === 'cancelled' ? '' : f.error
+              }
+            },
+            resolve: () => resolve(null),
+          }),
+        )
+        if (!got) return null
+        doneOn = got.save.date
+        pre = { ...pre, move: got.again.move }
+        outcome = got.save.outcome ?? null
+        retestOn = got.again.retest_on ?? null
+        readingBody = got.save.reading ? { reading: got.save.reading } : {}
+        fgPass = fgCheck && outcome?.result === 'pass'
+      }
+      const question = readingStep ? null : resultQuestion(pre)
       if (question) {
         outcome = await askResult(step.name, question)
         if (!outcome) return null
       }
-      let retestOn: string | null = null
-      if (needsRepreview(outcome)) {
+      if (!readingStep && needsRepreview(outcome)) {
         // The retest moves the steps after the test: one move prompt for it (and any lateness).
         try {
           const again = (
-            await coded((a) => a.post<{ data: { preview: CompletePreview } }>(path, { done_on: doneOn, preview: true, ...outcomeBody(outcome) }))
+            await coded(runRef.current, (a) => a.post<{ data: { preview: CompletePreview } }>(path, { done_on: doneOn, preview: true, ...outcomeBody(outcome) }))
           ).data.data.preview
           pre = { ...pre, move: again.move }
           retestOn = again.retest_on ?? null
@@ -346,11 +497,28 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
         }
       }
       let number: string | undefined
+      // D66 §5.4 (L4): no turn was brewed on the turn screen. The number
+      // prompt says so when it opens anyway; otherwise a question of its own.
+      const noRecord = pre.needs_no_record ? NO_RECORD_QUESTION : null
       if (pre.needs_batch_number) {
-        const n = await askNumber(`${step.name} for ${batchLabel ?? 'this batch'}`, pre.next_batch_number ?? '', pre.next_batch_number ?? '')
+        const n = await askNumber(`${step.name} for ${batchLabel ?? 'this batch'}`, pre.next_batch_number ?? '', pre.next_batch_number ?? '', null, noRecord)
         if (n == null) return null
         number = n
+      } else if (noRecord && !(await askConfirm('No brew record', noRecord, 'Check off anyway'))) return null
+      const recordBody = noRecord ? { no_brew_record: true } : {}
+      // D69 §5.1 (Dialogs panel 3): an addition step with lines still to do.
+      let linesBody: { lines?: 'all' } = {}
+      if (pre.lines?.length) {
+        const a = await askLines(step.name, pre.lines)
+        if (!a) return null
+        // D69 Stop 2: Open the Fermentation screen: nothing checked off here.
+        if (a === 'screen') {
+          if (step.batch_id != null) navigate(fermPath(step.batch_id))
+          return null
+        }
+        if (a === 'all') linesBody = { lines: 'all' }
       }
+      const linesText = linesBody.lines ? ` · ${pre.lines!.length === 1 ? '1 line' : `${pre.lines!.length} lines`} checked as planned` : ''
       let answer: Answer | undefined
       let move = pre.move
       if (needsMovePrompt(pre.move)) {
@@ -372,7 +540,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
           return `${step.name} done, ${plural(Math.abs(off), 'day')} ${off > 0 ? 'late' : 'early'}. ${andList(moved)} moved with it`
         }
         const result = outcome ? ` · ${outcomeWords(outcome, retestOn)}` : ''
-        return following ? `${step.name} done${result} · ${following} moved ${daysWord(move!.days)}` : `${step.name} done${result}`
+        return following ? `${step.name} done${result}${linesText} · ${following} moved ${daysWord(move!.days)}` : `${step.name} done${result}${linesText}`
       }
       // D64 §5.2: a Yeast harvest step saves from the Harvest dialog, which
       // asks its own questions and resends; it closes when the write is done.
@@ -381,7 +549,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
         let last: Result | null = null
         const send = async (fields: Record<string, unknown>, form: HarvestForm): Promise<HarvestSendResult | null> => {
           const r = await write<Record<string, unknown>>(
-            (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome), ...fields }),
+            (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome), ...recordBody, ...fields }),
             () => `${harvestDoneText(step.name, form, yeast.brinks)}.`,
           )
           if (!r.ok && r.code === 'cancelled') return null
@@ -395,12 +563,18 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
       }
       for (;;) {
         const r = await write<Record<string, unknown>>(
-          (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome) }),
+          (a) => a.post(path, { done_on: doneOn, batch_number: number, answer, ...outcomeBody(outcome), ...recordBody, ...linesBody, ...readingBody }),
           () => (number ? `${doneText()}. ${batchLabel?.replace(/ P\d+$/, '') ?? 'The batch'} is #${plainBatchNumber(number)}.` : `${doneText()}.`),
         )
+        if (r.ok && readingStep) void qc.invalidateQueries({ queryKey: ['fermentation', step.batch_id] })
+        // D69 decision 41: an FG check's Pass offers Set FG… with its reading (else the latest).
+        if (r.ok && fgPass && step.batch_id != null) {
+          const yes = await new Promise<boolean>((resolve) => setPrompt({ kind: 'fgoffer', name: step.name, resolve }))
+          if (yes) await setFg(step.batch_id, batchLabel, (r.data.reading_id as number | null | undefined) ?? null)
+        }
         if (r.ok) return r
         if (number !== undefined && r.code?.startsWith('batch_number')) {
-          const n = await askNumber(`${step.name} for ${batchLabel ?? 'this batch'}`, number, pre.next_batch_number ?? '', r.error)
+          const n = await askNumber(`${step.name} for ${batchLabel ?? 'this batch'}`, number, pre.next_batch_number ?? '', r.error, noRecord)
           if (n == null) return null
           number = n
           continue
@@ -415,7 +589,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
         return r
       }
     },
-    [write],
+    [write, navigate, qc, setFg],
   )
 
   // D56 decision 8: a failed test's retest goes with it, so that's asked first.
@@ -434,7 +608,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
       const path = prodPath('steps', step.id, 'result')
       if (to === 'pass') return write<Record<string, unknown>>((a) => a.patch(path, { result: 'pass' }), `${step.name}: Pass.`)
       const preview = async (body: Record<string, unknown>) =>
-        (await coded((a) => a.patch<{ data: { preview: CompletePreview } }>(path, { ...body, preview: true }))).data.data.preview
+        (await coded(runRef.current, (a) => a.patch<{ data: { preview: CompletePreview } }>(path, { ...body, preview: true }))).data.data.preview
       let pre: CompletePreview
       try {
         pre = await preview({ result: 'fail' })
@@ -474,8 +648,10 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
     setUndoing(true)
     try {
       // D50: on the device, the person whose change it was (their code; another's is refused).
-      await coded((a) => a.post(prodPath('undo', token)))
-      notify('Undone.')
+      const res = await coded(runRef.current, (a) => a.post<{ data?: { message?: string | null } }>(prodPath('undo', token)))
+      // D69 lead decision 1.1 #2: "FDH's 3 checked lines stay checked; …" when a check-off undone leaves them.
+      const stays = res.data?.data?.message
+      notify(stays ? `Undone. ${stays}` : 'Undone.')
       await refresh()
     } catch (err) {
       // A cancelled staff-code dialog: the Undo is still there to press.
@@ -515,6 +691,10 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
     if (!prompt) return
     if (prompt.kind === 'move') prompt.resolve(value)
     else if (prompt.kind === 'schedule' || prompt.kind === 'confirm') prompt.resolve(false)
+    else if (prompt.kind === 'lines') prompt.resolve(null)
+    else if (prompt.kind === 'reading') prompt.resolve()
+    else if (prompt.kind === 'crash') prompt.resolve(null)
+    else if (prompt.kind === 'setfg' || prompt.kind === 'fgoffer') prompt.resolve(false)
     else prompt.resolve(value)
     setPrompt(null)
   }
@@ -564,6 +744,7 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
           initial={prompt.value}
           suggestion={prompt.suggestion}
           error={prompt.error}
+          note={prompt.note ?? null}
           onCancel={() => close(null)}
           onSave={(n) => {
             prompt.resolve(n)
@@ -592,6 +773,79 @@ export function FlowsProvider({ children }: { children: ReactNode }) {
           onCancel={() => close(null)}
           onDone={() => {
             prompt.resolve({ ok: true, data: {} })
+            setPrompt(null)
+          }}
+        />
+      )}
+      {prompt?.kind === 'reading' && (
+        <ReadingDialog
+          title={prompt.title}
+          mode={prompt.mode}
+          unit={gravity.unit}
+          onUnitChange={gravity.setUnit}
+          eog={prompt.data.eog}
+          latest={prompt.data.readings.at(-1) ?? null}
+          retest={prompt.retest}
+          onClose={() => close(null)}
+          onSave={async (save) => {
+            const err = await prompt.send(save)
+            if (err == null) setPrompt(null)
+            return err || null
+          }}
+        />
+      )}
+      {prompt?.kind === 'setfg' && (
+        <SetFgDialog
+          title={prompt.title}
+          readings={prompt.data.readings}
+          fg={prompt.data.fg}
+          eog={prompt.data.eog}
+          unit={gravity.unit}
+          onUnitChange={gravity.setUnit}
+          presetId={prompt.presetId}
+          onClose={() => close(null)}
+          onSave={async (body) => {
+            const err = await prompt.send(body)
+            if (err == null) setPrompt(null)
+            return err || null
+          }}
+        />
+      )}
+      {prompt?.kind === 'crash' && (
+        <CrashPrompt
+          name={prompt.name}
+          data={prompt.data}
+          unit={gravity.unit}
+          onAnswer={(a) => {
+            prompt.resolve(a)
+            setPrompt(null)
+          }}
+        />
+      )}
+      {prompt?.kind === 'fgoffer' && (
+        <ConfirmDialog
+          open
+          title="Set FG?"
+          message={`${prompt.name} passed. Set this as the batch's FG?`}
+          confirmLabel="Set FG…"
+          confirmColor="primary"
+          cancelLabel="Not now"
+          testId="ferm-fg-offer"
+          onConfirm={() => {
+            prompt.resolve(true)
+            setPrompt(null)
+          }}
+          onClose={() => close(null)}
+        />
+      )}
+      {prompt?.kind === 'lines' && (
+        <FermLinesPrompt
+          canOpenScreen={!location.pathname.endsWith('/fermentation')}
+          name={prompt.name}
+          lines={prompt.lines}
+          onCancel={() => close(null)}
+          onAnswer={(a) => {
+            prompt.resolve(a)
             setPrompt(null)
           }}
         />
@@ -692,6 +946,7 @@ function MovePrompt({
     preview.default_answer === a ? <Chip label="Default" size="small" color="primary" variant="outlined" sx={{ ml: 1, height: 20 }} data-testid={`move-default-${a}`} /> : null
   const renum = renumberText(preview.renumbered[answer] ?? [])
   const carried = carriedText(preview)
+  const moving = movingText(preview, answer)
   // Steps in several batches: say how many, and list what follows under each batch (QA minor 10).
   const batches = preview.batches ?? []
   const many = batches.length > 1
@@ -724,6 +979,11 @@ function MovePrompt({
         {carried && (
           <Typography variant="body2" sx={{ mb: 1 }} data-testid="move-carried">
             {carried} move{carried.includes(' and ') ? '' : 's'} with it either way.
+          </Typography>
+        )}
+        {moving && (
+          <Typography variant="body2" sx={{ mb: 1 }} data-testid="move-ferm-lines">
+            {moving}.
           </Typography>
         )}
         {preBrew.length > 0 && (
@@ -828,6 +1088,7 @@ function NumberPrompt({
   initial,
   suggestion,
   error,
+  note,
   onCancel,
   onSave,
 }: {
@@ -835,6 +1096,8 @@ function NumberPrompt({
   initial: string
   suggestion: string
   error: string | null
+  /** D66 L4: "No brew record for this batch. Check off anyway?" */
+  note?: string | null
   onCancel: () => void
   onSave: (n: string) => void
 }) {
@@ -858,6 +1121,11 @@ function NumberPrompt({
       >
         <DialogTitle>{label}</DialogTitle>
         <DialogContent sx={{ pt: '8px !important' }}>
+          {note && (
+            <Alert severity="warning" sx={{ mb: 2 }} data-testid="number-no-record">
+              {note}
+            </Alert>
+          )}
           <TextField
             autoFocus
             fullWidth
@@ -884,6 +1152,9 @@ function NumberPrompt({
     </Dialog>
   )
 }
+
+/** D66 §5.4 (L4): the server's own sentence for `needs_no_record_approval`. */
+export const NO_RECORD_QUESTION = 'No brew record for this batch. Check off anyway?'
 
 /**
  * D56 §3.2: Pass or Fail, and on a Fail, "Retest in [N] days" or "Continue
@@ -978,6 +1249,34 @@ function ResultPrompt({
         </Button>
         <Button variant="contained" disabled={!outcome} onClick={() => outcome && onApply(outcome)} data-testid="result-apply">
           {failOnly ? 'Save' : 'Check off'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+/**
+ * D69 §6.3 (decision 9b, Dialogs panel 4): checking off the step that starts
+ * Crash with no FG set. A reminder, never a block: Set FG… or Check off anyway.
+ */
+function CrashPrompt({ name, data, unit, onAnswer }: { name: string; data: FermReadings | null; unit: 'plato' | 'sg'; onAnswer: (a: 'set' | 'anyway' | null) => void }) {
+  usePhoneBackCloses(true, () => onAnswer(null))
+  const latest = data?.readings.filter((r) => r.gravity_plato != null).at(-1)
+  return (
+    <Dialog open onClose={() => onAnswer(null)} maxWidth="xs" fullWidth data-testid="ferm-crash-prompt">
+      <DialogTitle>Check off {name}</DialogTitle>
+      <DialogContent>
+        <Alert severity="warning" data-testid="ferm-crash-no-fg">
+          <b>No FG yet.</b> {latest ? `Latest reading ${gravityShown(readingGravity(latest), unit)} on ${md(latest.date)}.` : 'No readings yet.'} Set it now, or check off the crash and set it later.
+        </Alert>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => onAnswer(null)}>Cancel</Button>
+        <Button onClick={() => onAnswer('anyway')} data-testid="ferm-crash-anyway">
+          Check off anyway
+        </Button>
+        <Button variant="contained" onClick={() => onAnswer('set')} data-testid="ferm-crash-set-fg">
+          Set FG…
         </Button>
       </DialogActions>
     </Dialog>

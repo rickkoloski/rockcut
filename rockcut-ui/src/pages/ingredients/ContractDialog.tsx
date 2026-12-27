@@ -160,8 +160,10 @@ function ContractForm({ onClose, contract, year: pageYear }: Omit<ContractDialog
       onClose()
     } catch (err) {
       // The person's input stays; the page behind refetches, so reopening shows the change.
+      // As in ProductDialog (D62 decision 4): Save and Cancel stay busy until the refetch
+      // lands, so a quick close and reopen can't open on the old contract (a second 409).
       setError(parseApiError(err))
-      if (httpStatus(err) === 409) keys.forEach((key) => qc.invalidateQueries({ queryKey: key }))
+      if (httpStatus(err) === 409) await Promise.all(keys.map((key) => qc.invalidateQueries({ queryKey: key })))
     }
   }
 

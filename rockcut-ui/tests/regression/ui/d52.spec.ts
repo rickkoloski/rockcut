@@ -129,17 +129,21 @@ test.describe('owner', () => {
 
   test('Ingredient Library: Add left of the gear in the search row; the gear opens the categories', async ({ page }) => {
     await page.goto('/ingredients')
-    const add = (await page.getByTestId('ingredients-add-button').boundingBox())!
-    const gear = (await page.getByTestId('ingredients-settings').boundingBox())!
-    expect(add.x).toBeLessThan(gear.x)
-    expect(Math.abs(add.y + add.height / 2 - (gear.y + gear.height / 2))).toBeLessThanOrEqual(4)
+    // D70 DEV run 2: read once, as the page first drew, Add and the gear were 52 px apart; the row
+    // settles after that. So the positions are read until they settle, then checked.
+    const place = async () => {
+      const add = (await page.getByTestId('ingredients-add-button').boundingBox())!
+      const gear = (await page.getByTestId('ingredients-settings').boundingBox())!
+      return { addLeftOfGear: add.x < gear.x, centresWithin4px: Math.abs(add.y + add.height / 2 - (gear.y + gear.height / 2)) <= 4 }
+    }
+    await expect.poll(place).toEqual({ addLeftOfGear: true, centresWithin4px: true })
     await openSettings(page, 'ingredients-settings')
     await page.getByTestId('ingredients-settings-categories').click()
     await expect(page).toHaveURL(/\/ingredients\/categories$/)
     await expect(page.locator('.MuiDataGrid-row').first()).toBeVisible()
   })
 
-  test('Brands & Recipes: Add Brand beside the gear; the gear has no settings yet', async ({ page }) => {
+  test('Brands: Add Brand beside the gear; the gear has no settings yet', async ({ page }) => {
     await page.goto('/brands')
     await expect(page.getByTestId('brands-add-button')).toBeVisible()
     await openSettings(page, 'brands-settings')

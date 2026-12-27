@@ -7,7 +7,8 @@ defmodule RockcutApi.Production.Schedule do
   standalone CIPs in it, the Brewery members (assignee pickers), the
   P-numbers and the next batch number, each tank's status line and the
   flags, and the tanks' clean / dirty marks (D48), and the done Sanitize
-  steps that found their tank dirty (D49 §3.12a).
+  steps that found their tank dirty (D49 §3.12a), and planned need (D67
+  §5, `Planning.need/1`: every planned batch, not only those in range).
 
   Everything is loaded in a fixed number of queries, whatever the range.
   `batches/1` loads given batches the same way, for write responses.
@@ -24,6 +25,7 @@ defmodule RockcutApi.Production.Schedule do
     ConditionMarks,
     Flags,
     Parts,
+    ReadTiming,
     Signoffs,
     Step,
     StepLink,
@@ -50,9 +52,19 @@ defmodule RockcutApi.Production.Schedule do
     if days < @min_days or days > @max_days do
       {:error, :range_invalid}
     else
-      since = Date.add(today, -@history_days)
+      # D71 (probe 9): one transaction, so every query sees the same moment. On
+      # one SQLite connection another request's write could otherwise run between
+      # two reads (a batch deleted after its vessels were read and before its
+      # steps: a part with no start, and Flags raised). The write waits instead.
+      Repo.transaction(fn -> read(from, to, today) end)
+    end
+  end
 
-      in_range =
+  defp read(from, to, today) do
+    since = Date.add(today, -@history_days)
+
+    in_range =
+      t(:in_range, fn ->
         Repo.all(
           from(s in Step,
             where: not is_nil(s.batch_id),
@@ -61,8 +73,10 @@ defmodule RockcutApi.Production.Schedule do
             select: s.batch_id
           )
         )
+      end)
 
-      going =
+    going =
+      t(:going, fn ->
         Repo.all(
           from(s in Step,
             join: b in Batch,
@@ -72,12 +86,22 @@ defmodule RockcutApi.Production.Schedule do
             select: s.batch_id
           )
         )
+      end)
 
-      pnums = Batches.p_numbers()
-      entries = batches(Enum.uniq(in_range ++ going), pnums)
-      shown = MapSet.new(in_range)
+    pnums = t(:p_numbers, fn -> Batches.p_numbers() end)
+    # D67 §5: planned need, in the same transaction as the flags will read it (Stop 5).
+    need =
+      t(:need, fn ->
+        RockcutApi.Planning.need(today: today, p_numbers: pnums, readiness: true)
+      end)
 
-      cips =
+    # Stop 5: "(2 packs on order)" on a shortage flag (one query, short items only).
+    on_order = t(:on_order, fn -> short_on_order(need) end)
+    entries = t(:batches, fn -> batches(Enum.uniq(in_range ++ going), pnums) end)
+    shown = MapSet.new(in_range)
+
+    cips =
+      t(:cips, fn ->
         Repo.all(
           from(s in Step,
             where: is_nil(s.batch_id) and (s.due_on >= ^since or is_nil(s.done_on)),
@@ -85,40 +109,71 @@ defmodule RockcutApi.Production.Schedule do
             preload: [:step_type, :phase, :assignee, :done_by, :done_on_device]
           )
         )
+      end)
 
-      tanks = Production.list_tanks() |> Enum.filter(&is_nil(&1.retired_at))
-      phases = Production.list_phases()
-      parts = Parts.build(entries)
-      marks = ConditionMarks.list()
+    tanks = t(:tanks, fn -> Production.list_tanks() |> Enum.filter(&is_nil(&1.retired_at)) end)
+    phases = t(:phases, fn -> Production.list_phases() end)
+    step_types = t(:step_types, fn -> Production.list_step_types() end)
+    parts = t(:parts, fn -> Parts.build(entries) end)
+    marks = t(:marks, fn -> ConditionMarks.list() end)
+    signoffs = t(:signoffs, fn -> Signoffs.list() end)
 
-      {:ok,
-       %{
-         from: from,
-         to: to,
-         today: today,
-         tanks: tanks,
-         phases: phases,
-         step_types: Production.list_step_types(),
-         batches: Enum.filter(entries, &MapSet.member?(shown, &1.batch.id)),
-         cips:
-           Enum.filter(
-             cips,
-             &(Date.compare(&1.due_on, from) != :lt and Date.compare(&1.due_on, to) != :gt)
-           ),
-         statuses: statuses(tanks, parts, cips, marks, today, phases),
-         flags:
-           Flags.compute(
-             %{parts: parts, cips: cips, marks: marks, tanks: tanks, today: today},
-             Signoffs.list()
-           ),
-         marks: marks,
-         sanitize_on_dirty: sanitize_on_dirty(tanks, parts, cips, marks),
-         p_numbers: pnums,
-         next_batch_number: Batches.next_batch_number(),
-         brewers: brewers()
-       }}
-    end
+    %{
+      from: from,
+      to: to,
+      today: today,
+      tanks: tanks,
+      phases: phases,
+      step_types: step_types,
+      batches: Enum.filter(entries, &MapSet.member?(shown, &1.batch.id)),
+      cips:
+        Enum.filter(
+          cips,
+          &(Date.compare(&1.due_on, from) != :lt and Date.compare(&1.due_on, to) != :gt)
+        ),
+      statuses: t(:statuses, fn -> statuses(tanks, parts, cips, marks, today, phases) end),
+      flags:
+        t(:flags, fn ->
+          Flags.compute(
+            %{
+              parts: parts,
+              cips: cips,
+              marks: marks,
+              tanks: tanks,
+              today: today,
+              need: need,
+              on_order: on_order
+            },
+            signoffs
+          )
+        end),
+      marks: marks,
+      sanitize_on_dirty: t(:sanitize, fn -> sanitize_on_dirty(tanks, parts, cips, marks) end),
+      p_numbers: pnums,
+      need: need,
+      next_batch_number: t(:next_number, fn -> Batches.next_batch_number() end),
+      brewers: t(:brewers, fn -> brewers() end)
+    }
   end
+
+  @doc """
+  `Reorder.on_order/1` over the products of the items some batch is short
+  of, for the shortage flag's "(2 packs on order)"; no query when nothing
+  is short. D69 Stop 7: the Brewery board's warning cards read it too.
+  """
+  def short_on_order(need) do
+    ids =
+      for e <- need.entries,
+          Decimal.gt?(e.short, 0),
+          pid <- need.item_info |> Map.get(e.item, %{}) |> Map.get(:product_ids, []),
+          uniq: true,
+          do: pid
+
+    if ids == [], do: %{}, else: RockcutApi.Ingredients.Reorder.on_order(ids)
+  end
+
+  # D67 Stop 0: a named part of the read, timed when ReadTiming is on.
+  defp t(name, fun), do: ReadTiming.part(name, fun)
 
   defp statuses(tanks, parts, cips, marks, today, phases) do
     parts_by_tank = Enum.group_by(parts, & &1.tank_id)
@@ -171,7 +226,17 @@ defmodule RockcutApi.Production.Schedule do
     pnums = pnums || Batches.p_numbers()
 
     batches =
-      Repo.all(from(b in Batch, where: b.id in ^ids, preload: [:brand, :template, :split_parent]))
+      Repo.all(
+        from(b in Batch,
+          where: b.id in ^ids,
+          preload: [
+            :brand,
+            :template,
+            recipe_version: :recipe,
+            split_parent: [recipe_version: :recipe]
+          ]
+        )
+      )
 
     vessels =
       Repo.all(from(v in BatchVessel, where: v.batch_id in ^ids, order_by: v.vessel_index))
@@ -195,6 +260,8 @@ defmodule RockcutApi.Production.Schedule do
       |> Enum.group_by(&batch_of[&1.from_step_id])
 
     origins = origins(batches)
+    # D66 Stop 4 (L3): Yeast source needed on the bar, one grouped query.
+    yeast_needed = RockcutApi.Production.TurnPitches.source_needed_ids(ids)
 
     batches
     |> Enum.filter(&Map.has_key?(vessels, &1.id))
@@ -206,7 +273,8 @@ defmodule RockcutApi.Production.Schedule do
         label: Batches.label(b, pnums),
         vessels: vessels[b.id],
         steps: Map.get(steps, b.id, []),
-        links: Map.get(links, b.id, [])
+        links: Map.get(links, b.id, []),
+        yeast_source_needed: MapSet.member?(yeast_needed, b.id)
       }
     end)
     |> Enum.sort_by(fn %{batch: b, steps: s} ->

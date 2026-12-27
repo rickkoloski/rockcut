@@ -6,7 +6,8 @@ import { useApiDelete } from '../hooks/useApiMutation'
 import { GRAIN_KEYS } from '../lib/inventory'
 import { goneOr } from '../lib/notFound'
 
-const KEYS = [...GRAIN_KEYS, ['yeast_batch']]
+// D66 Stop 5: the batch page (under ['batch']) shows the pitch too.
+const KEYS = [...GRAIN_KEYS, ['yeast_batch'], ['batch']]
 
 /**
  * D64 lead decisions 3, gap 5: take back a mistaken pitch of purchased yeast

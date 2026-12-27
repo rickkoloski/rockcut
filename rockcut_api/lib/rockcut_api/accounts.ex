@@ -214,6 +214,14 @@ defmodule RockcutApi.Accounts do
   end
 
   @doc """
+  D72 §6.4: the account's own turn alarm (`off`, `alarm`, `alarm_wake`). A
+  screen setting: no change-log entry (L8).
+  """
+  def set_turn_alarm(%User{} = user, value) do
+    user |> User.turn_alarm_changeset(%{turn_alarm: value}) |> Repo.update()
+  end
+
+  @doc """
   D43: set the person's own theme. A display preference: no change-log entry.
   """
   def set_color_mode(%User{} = user, mode) do

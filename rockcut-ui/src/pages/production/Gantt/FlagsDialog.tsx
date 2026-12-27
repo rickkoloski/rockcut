@@ -4,6 +4,8 @@ import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 import { prodPath, type Flag } from '../../../lib/production'
 import ErrorAlert from '../ErrorAlert'
 import { useFlows } from './flowsContext'
+import FlagFixes from './FlagFixes'
+import { FlagErrorContext, useFlagErrorSink } from './flagFixContext'
 
 const signedDay = (iso: string) =>
   new Intl.DateTimeFormat('en-US', { timeZone: 'America/Denver', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(iso))
@@ -19,11 +21,15 @@ export function FlagRow({ flag }: { flag: Flag }) {
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // QA gap 12: inside a dialog, its alert shows the refusal (it outlives a refresh that changes this row).
+  const sink = useFlagErrorSink()
+  const report = sink ?? setError
   const run = async (call: () => Promise<{ ok: boolean; error?: string }>) => {
     setBusy(true)
+    report(null)
     const r = await call()
     setBusy(false)
-    setError(r.ok ? null : (r.error ?? null))
+    report(r.ok ? null : (r.error ?? null))
   }
   const by = flag.signoff?.user_name ?? 'someone'
 
@@ -39,6 +45,8 @@ export function FlagRow({ flag }: { flag: Flag }) {
       <Typography variant="body2" sx={{ fontWeight: flag.signed_off || flag.muted ? 400 : 600 }}>
         {flag.message}
       </Typography>
+      {/* D67 Stop 5: a planned-need flag's fix buttons. */}
+      <FlagFixes flag={flag} />
       {flag.muted ? (
         <Typography variant="caption" color="text.secondary" component="div" data-testid="flag-muted">
           Pencilled batch: this counts once it’s scheduled.
@@ -90,14 +98,18 @@ export function FlagRow({ flag }: { flag: Flag }) {
 export default function FlagsDialog({ flags, onClose }: { flags: Flag[]; onClose: () => void }) {
   usePhoneBackCloses(true, onClose)
   const sorted = [...flags].sort((a, b) => Number(a.muted) - Number(b.muted) || Number(a.signed_off) - Number(b.signed_off))
+  const [error, setError] = useState<string | null>(null)
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth data-testid="flags-dialog">
       <DialogTitle>Flags</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <ErrorAlert error={error} onClose={() => setError(null)} testId="flags-dialog-error" />
         {!sorted.length && <Typography variant="body2">Nothing is flagged.</Typography>}
-        {sorted.map((f) => (
-          <FlagRow key={f.key} flag={f} />
-        ))}
+        <FlagErrorContext.Provider value={setError}>
+          {sorted.map((f) => (
+            <FlagRow key={f.key} flag={f} />
+          ))}
+        </FlagErrorContext.Provider>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} data-testid="flags-close">

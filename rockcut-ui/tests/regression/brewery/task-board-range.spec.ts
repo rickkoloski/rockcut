@@ -10,21 +10,21 @@ import {
   createTask,
   denverToday,
   fitViewportToBoard,
-  getBoard,
   listKeys,
   mouseDrag,
-  moveTask,
   openBoard,
+  pageBoards,
   tempTag,
-  type ApiCard,
 } from './taskBoardHelpers'
 import { pickSetting, settingValue } from '../settingsMenu'
 import { resetBoardSettingsAroundEach } from '../boardSettings'
 
-// D38 §3.8, scenarios S18–S23b: the Unfinished card, Move all to today, the
+// D38 §3.8, scenarios S18–S23b: the Unfinished card, the
 // range (URL, Previous / Today / Next, 1 week / 2 weeks) and the narrow layout.
 // D52: the From / To picker is gone (a custom range still comes from the URL),
 // and Days shown is in the board's settings gear; S23 (its 31-day message) went with it.
+// D71: S20/S21 (Move all to today moves every overdue task on the shared board) runs
+// alone in `brewery-solo` (regression/brewery-solo/unfinished-and-future.spec.ts).
 
 const GEAR = 'board-settings'
 
@@ -38,7 +38,6 @@ test.afterEach(async () => {
 })
 
 const today = () => denverToday()
-const titlesIn = (cards: ApiCard[]) => cards.map((c) => c.title)
 
 test('S18: the Unfinished card comes first and lists open past tasks with their dates, not finished ones or Daily checks', async ({ page }) => {
   const api = await apiAs('brewer1')
@@ -49,6 +48,7 @@ test('S18: the Unfinished card comes first and lists open past tasks with their 
   created.push(a.id, b.id, done.id)
   await completeTask(api, done.id, 'planned_day')
 
+  const drawn = pageBoards(page)
   await openBoard(page)
   const unfinished = page.getByTestId('unfinished-card')
   await expect(card(page, a.id, 'unfinished')).toBeVisible()
@@ -61,9 +61,9 @@ test('S18: the Unfinished card comes first and lists open past tasks with their 
   const u = (await unfinished.boundingBox())!
   const t = (await page.getByTestId(`day-${today()}`).boundingBox())!
   expect(u.x).toBeLessThan(t.x)
-  // Its order is the API's: oldest day first.
-  const board = await getBoard(api, today(), today())
-  await expect.poll(() => listKeys(page, 'unfinished-list')).toEqual(board.unfinished.map((c) => c.key))
+  // Its order is the API's: oldest day first. D71 (probe 1): the board the page drew, not a later
+  // read (other workers' overdue tasks come and go meanwhile).
+  await expect(async () => expect(await listKeys(page, 'unfinished-list')).toEqual((await drawn.latest()).unfinished.map((c) => c.key))).toPass()
 })
 
 test('S19: dragging a task out of the Unfinished card onto day 2 moves it there', async ({ page }) => {
@@ -124,54 +124,6 @@ test('a task dragged over the Unfinished card gets no spot there, and stays on i
   await expect(card(page, task.id, today())).toBeVisible()
   await expect(card(page, task.id, 'unfinished')).toHaveCount(0)
   expect(moves).toBe(0)
-})
-
-test.describe('Move all to today', () => {
-  // Every open past task moves, the seed's too; they go back afterwards.
-  let restore: ApiCard[] = []
-  test.afterEach(async () => {
-    const api = await apiAs('breweryMgr')
-    for (const c of restore.filter((c) => !c.title.startsWith('[TEST-TEMP]'))) await moveTask(api, c.id, c.due_on)
-    restore = []
-  })
-
-  test('S20, S21: confirm, then today has its own tasks first and the others oldest-first; the card goes away', async ({ page }) => {
-    const api = await apiAs('brewer1')
-    const t3 = await createTask(api, { title: tempTag('S20 three days ago'), due_on: addDays(today(), -3) })
-    const t2 = await createTask(api, { title: tempTag('S20 two days ago'), due_on: addDays(today(), -2) })
-    const t1 = await createTask(api, { title: tempTag('S20 yesterday'), due_on: addDays(today(), -1) })
-    created.push(t3.id, t2.id, t1.id)
-    const before = await getBoard(api, today(), today())
-    // D49: the linked tasks (the seed's steps) stay; they move with their steps.
-    const [movable, linked] = [before.unfinished.filter((c) => !c.production), before.unfinished.filter((c) => c.production)]
-    restore = movable
-    const ownToday = before.days[0].cards.filter((c) => c.due_on === today())
-    const n = movable.length
-
-    await openBoard(page)
-    await page.getByTestId('unfinished-move-all').click()
-    const confirm = page.getByRole('dialog').filter({ hasText: `Move ${n} unfinished tasks to today?` })
-    await expect(confirm).toBeVisible()
-    const moved = boardWrite(page, /\/move_overdue_to_today$/)
-    await confirm.getByRole('button', { name: 'Move' }).click()
-    expect((await (await moved).json()).moved).toBe(n)
-    await page.reload()
-    await expect(page.getByTestId(`day-${today()}`)).toBeVisible()
-    // S21: the card goes away, unless linked tasks are still on it (then Move all does).
-    if (linked.length === 0) await expect(page.getByTestId('unfinished-card')).toHaveCount(0)
-    else {
-      await expect.poll(() => listKeys(page, 'unfinished-list')).toEqual(linked.map((c) => c.key))
-      await expect(page.getByTestId('unfinished-move-all')).toHaveCount(0)
-    }
-
-    const after = (await getBoard(api, today(), today())).days[0].cards.filter((c) => c.due_on === today())
-    expect(titlesIn(after)).toEqual([...titlesIn(ownToday), ...titlesIn(movable)])
-    const mine = titlesIn(after).filter((t) => [t3.title, t2.title, t1.title].includes(t))
-    expect(mine).toEqual([t3.title, t2.title, t1.title])
-
-    const history = (await (await (await apiAs('breweryMgr')).get('/api/boards/brewery/tasks/history')).json()).data as { task_id: number; action: string }[]
-    for (const t of [t3, t2, t1]) expect(history.filter((e) => e.task_id === t.id && e.action === 'moved')).toHaveLength(1)
-  })
 })
 
 test('S22: an all-past range shows open tasks with the amber edge; Previous / Next move by its length; Today resets', async ({ page }) => {

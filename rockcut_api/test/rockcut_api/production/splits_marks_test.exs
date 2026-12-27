@@ -247,7 +247,10 @@ defmodule RockcutApi.Production.SplitsMarksTest do
       {:ok, %{part_ids: [p1, p2]}} = split(ctx.batch, [stays("12"), into(ctx.fv6, "8")])
 
       {:ok, _} =
-        Steps.complete(named(ctx.batch, "Brew day").id, %{"batch_number" => "45"}, ctx.brewer,
+        Steps.complete(
+          named(ctx.batch, "Brew day").id,
+          %{"no_brew_record" => true, "batch_number" => "45"},
+          ctx.brewer,
           today: @brew
         )
 
@@ -255,12 +258,20 @@ defmodule RockcutApi.Production.SplitsMarksTest do
       assert Repo.get!(Batch, p2).status == "planned"
 
       {:ok, _} =
-        Steps.complete(named(ctx.batch, "Set temp - 58°").id, %{}, ctx.brewer,
+        Steps.complete(
+          named(ctx.batch, "Set temp - 58°").id,
+          %{"no_brew_record" => true},
+          ctx.brewer,
           today: ~D[2026-11-12]
         )
 
       split_step = named(ctx.batch, "Split - Transfer")
-      {:ok, _} = Steps.complete(split_step.id, %{}, ctx.brewer, today: ~D[2026-11-13])
+
+      {:ok, _} =
+        Steps.complete(split_step.id, %{"no_brew_record" => true}, ctx.brewer,
+          today: ~D[2026-11-13]
+        )
+
       assert reload(ctx.batch).status == "completed"
       assert Enum.map(parts(ctx.batch), & &1.status) == ["fermenting", "fermenting"]
 

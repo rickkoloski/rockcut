@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, dragBy, gantt, Made, openGantt, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, clearTooltips, dragBy, gantt, Made, openGantt, saying, snack, stepOf, today, type SBatch } from './schedule'
 import { closeSettings, openSettings } from '../settingsMenu'
 
 // D48 DEV gate fix cycle 1 (lead decisions 2): days outside the beer's stay
@@ -23,6 +23,7 @@ async function planned(label: string, tanks: (number | null)[] = [], brewIn = 21
 }
 
 async function openBatch(page: Page, b: SBatch) {
+  await clearTooltips(page) // D71: no other worker's bar tooltip over the bar
   await page.getByTestId(`gantt-bar-${b.id}-0`).click()
   await expect(page.getByTestId('batch-dialog')).toBeVisible()
 }
@@ -82,16 +83,23 @@ test('M2, minors 6 and 8: a split parent can’t be deleted or resized; a part s
   await expect(page.getByTestId('batch-delete-split-note')).toHaveText('Undo the split first to delete it.')
   await expect(page.getByTestId('batch-volume')).toHaveAttribute('readonly', '')
   await expect(page.getByTestId('batch-dialog')).toContainText('Undo the split first to change it')
+  const close = (await page.getByTestId('batch-dialog-close').boundingBox())!
   await page.getByTestId('batch-dialog-close').click()
   // The grid swallows a click within 500 ms and 6 px of a press in a dialog (the second half of a
-  // double-click, useTimelineDrag CLICK_THROUGH_MS). With a tall chart the part's bar can sit right
-  // under where Close was (DEV, D52), so let that window pass before clicking it.
+  // double-click, useTimelineDrag CLICK_THROUGH_MS / CLICK_THROUGH_PX). With a tall chart the part's
+  // bar can sit right under where Close was (DEV, D52). D70: click the bar more than 6 px from that
+  // press (was a 600 ms pause for the window to pass).
   await expect(page.getByTestId('batch-dialog')).toHaveCount(0)
-  await page.waitForTimeout(600)
-
-  await page.getByTestId(`gantt-bar-${p2}-0`).click()
-  const pn = (await batchOf(b.id)).p_number
-  await expect(page.getByTestId('batch-dialog-pnumber')).toHaveText(`${pn}.2 · the real number is set when the parent’s brew day is checked off`)
+  await clearTooltips(page)
+  const bar = page.getByTestId(`gantt-bar-${p2}-0`)
+  const box = (await bar.boundingBox())!
+  const [cx, cy] = [close.x + close.width / 2, close.y + close.height / 2]
+  const xs = [4, box.width / 2, box.width - 4].filter((x) => x >= 0 && x <= box.width)
+  const x = xs.reduce((best, x) => (Math.abs(box.x + x - cx) > Math.abs(box.x + best - cx) ? x : best))
+  expect(Math.hypot(box.x + x - cx, box.y + box.height / 2 - cy)).toBeGreaterThan(6)
+  await bar.click({ position: { x, y: box.height / 2 } })
+  // The parent's P-number, any one: another worker's batch may renumber it (D70 §3.6).
+  await expect(page.getByTestId('batch-dialog-pnumber')).toHaveText(/^P\d+\.2 · it gets the parent’s number when the parent’s turn 1 starts$/) // D72 wording
   await expect(page.getByTestId('batch-delete')).toHaveCount(0)
   await page.getByTestId('batch-dialog-close').click()
 
@@ -143,8 +151,8 @@ test('minors 9, 10, 11: the zoom tooltip; a two-batch move names both; Ctrl+Spac
   await expect(page.getByTestId('gantt-selection-count')).toHaveText('2 steps selected')
   await dragBy(page, cFdh, 1)
   await expect(page.getByTestId('move-prompt-sub')).toHaveText('2 batches · 2 steps moved 1 day later')
-  await expect(page.getByTestId(`move-following-batch-${a.id}`)).toContainText(a.label)
-  await expect(page.getByTestId(`move-following-batch-${c.id}`)).toContainText(c.label)
+  await expect(page.getByTestId(`move-following-batch-${a.id}`)).toContainText(saying`${a}`)
+  await expect(page.getByTestId(`move-following-batch-${c.id}`)).toContainText(saying`${c}`)
   await page.getByTestId('move-cancel').click()
 })
 
@@ -164,8 +172,12 @@ test.describe('a phone', () => {
     expect(box.y + box.height).toBeLessThanOrEqual(915)
     const bar = page.getByTestId(`gantt-bar-${b.id}-0`)
     await bar.scrollIntoViewIfNeeded()
-    // Room to scroll: the grid a little up from its end, the bar still on screen.
-    await grid.evaluate((e) => (e.scrollTop = Math.max(0, e.scrollHeight - e.clientHeight - 150)))
+    // Room to scroll: the bar 150 px above the grid's bottom (at most the grid's end less
+    // 150 px), on screen however many rows are under it (D66: the Unassigned lane grows).
+    await grid.evaluate((e, id) => {
+      const bottom = e.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().bottom - e.getBoundingClientRect().top + e.scrollTop
+      e.scrollTop = Math.max(0, Math.min(e.scrollHeight - e.clientHeight - 150, bottom - e.clientHeight + 150))
+    }, `gantt-bar-${b.id}-0`)
     const at = (await bar.boundingBox())!
     expect(at.y + at.height).toBeLessThan(915 - 60)
     const top = await grid.evaluate((e) => e.scrollTop)
