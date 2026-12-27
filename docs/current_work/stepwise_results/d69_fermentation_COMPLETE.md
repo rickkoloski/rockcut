@@ -1,10 +1,10 @@
-# D69: Fermentation — Complete (in progress)
+# D69: Fermentation — Complete
 
 **Spec:** `docs/current_work/specs/d69_fermentation_spec.md`
 **Plan:** `docs/current_work/planning/d69_fermentation_plan.md`
 **Branch:** `d69-fermentation` (from `develop`)
 **Fallback point:** local tag `pre-d69-2026-12-24` on `ed939fc3` (the plan commit).
-**Completed:** —
+**Completed:** 2026-12-27. Stops 0–8 built 2026-12-24/25; local gate PASS, local QA pass 1 and rechecks 1–3 with QA fixes 1–4 through 2026-12-26; the DEV gate on `e6989929` (Playwright, DEV fixes 1–2), the DEV QA pass and rechecks 1–3 with DEV fixes 3–4, final DEV build `876d114c`; merged to `develop` (Matt: close out, 2026-12-27). Matt's Samsung tablet check is still to do, before the prod release.
 
 ---
 
@@ -41,10 +41,23 @@
 
 ### Status
 
-Stops 0–8 are done locally; Stop 9 (the gate) is the lead's. Stop 8 (this stop): the reseed's fermenting batches,
-the clean-up over the D69 tables, the D72 water-salt leak and a leftover check in `pnpm e2e`, the three Stop 3
-browser GAPs (which found a bug: the Log stage's newest entry in °P to an SG viewer), the coverage sweep, the
-clock-dependent test pinned, and this record.
+**Complete.** The gate, in order:
+
+- **Local gate:** PASS (Stop 8, 1,391 / 0).
+- **Local QA:** pass 1, then rechecks 1 and 2 failed, with QA fixes 1–3. Recheck 3 passed. QA fix 4 covered gap 27
+  and the split past an overdue step.
+- **DEV Playwright** on `e6989929` (2 CPU / 2 GB, `--workers=2`, reseeded, 139.3 min): 1,390 passed, 12 failed and
+  5 flaky. 17 of the 18 passed alone. The last one, `d56-gantt:118`, was a test problem, fixed in DEV fixes 1 and 2;
+  the menu itself was right. The DEV-load tests are in `KNOWN_FLAKES` and task 5911.
+- **DEV QA** (`~/src/rockcut-d69-devqa/results/`):
+  - **pass 1** on `e698992` failed with 12 gaps: 9 real, and gaps 2, 5 and 10 not gaps;
+  - **DEV fix 3** fixed the nine (and `d63-fix-1:70` went into `KNOWN_FLAKES`);
+  - **recheck 1** on `a55d679` passed all nine and found gap 13 (the chart's °F axis). Its gap 14 was QA's setup;
+  - **recheck 2** passed the bittering "Draft 1 made · Open" offer (D72 gap 13 carry-in);
+  - **DEV fix 4** fixed gap 13;
+  - **recheck 3** on `876d114` passed it, with one new minor gap 15 (the chart hover), backlogged as task 7248 (Matt).
+- **Still open, before the prod release:** Matt's Samsung tablet check (alarm sound, vibration, wake lock). It is the
+  D72 carry-in, done on DEV at `876d114`.
 
 ---
 
@@ -991,8 +1004,14 @@ Local work only (DEV QA running). UI only: no API change, so no `mix test`.
   (`inDialog(e.relatedTarget)` on blur). If an App-level dialog ever takes focus from it, its live refresh would
   stick the same way. For the lead.
 
-- [ ] D69 Stop 0 carry-in still open: Matt's Samsung tablet check (alarm sound, vibration, wake lock) on DEV during
-  D69's gate.
+- [ ] D69 Stop 0 carry-in still open: Matt's Samsung tablet check (alarm sound, vibration, wake lock). Matt does it
+  later, before the prod release (2026-12-27).
+- [ ] DEV QA recheck 3 gap 15 (minor): the Readings chart's hover shows one reading per day, not the dot under the
+  pointer, and a tap shows nothing on touch. Backlog task 7248 (Matt, 2026-12-27).
+- [ ] DEV QA pass gap 5: Collapse navigation at 30 × 30 on the device in landscape. Already backlogged with D72
+  (task 7165).
+- [ ] Every e2e run's `setup` mints tokens, and minting resets every synthetic persona's `board_settings`. Don't run
+  e2e on DEV during a DEV QA pass, or use `E2E_TOKENS_JSON` minted before it (task 5911 note).
 - [x] `d72_added_at_test` "HH:MM is the turn's day…" fails 00:00–00:10 Denver (clock-dependent, D72's test): pin
   its times off midnight. Found in D69 Stop 1's full run. **Done in Stop 8.**
 - [x] Stop 2: Playwright for the links on screen and the Gantt's lines prompt (`d69-ferm-screen`). The move
