@@ -60,10 +60,7 @@ defmodule RockcutApi.Yeast.LotPitches do
           do: Repo.rollback(:forbidden)
 
         if movement.brew_turn_pitch_id && opts[:as] != :brew_turn,
-          do:
-            Repo.rollback(
-              {:conflict, "This pitch was recorded on the turn screen. Remove it there."}
-            )
+          do: Repo.rollback({:conflict, pitch_screen_sentence(movement.brew_turn_pitch_id)})
 
         if sentence = refusal(movement, product, last_counts([product.id])),
           do: Repo.rollback({:conflict, sentence})
@@ -72,6 +69,16 @@ defmodule RockcutApi.Yeast.LotPitches do
       end,
       mode: :immediate
     )
+  end
+
+  # D69 Stop 4: an Add to pitch (no turn) is taken back on the Fermentation screen.
+  defp pitch_screen_sentence(pitch_id) do
+    if Repo.exists?(
+         from p in RockcutApi.Production.BrewTurnPitch,
+           where: p.id == ^pitch_id and is_nil(p.brew_turn_id)
+       ),
+       do: "This pitch was added on the Fermentation screen. Remove it there.",
+       else: "This pitch was recorded on the turn screen. Remove it there."
   end
 
   # D66 (LEAD 3): a count dated after the pitch, the same day by id (a

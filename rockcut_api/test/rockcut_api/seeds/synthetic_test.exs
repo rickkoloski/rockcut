@@ -305,12 +305,14 @@ defmodule RockcutApi.Seeds.SyntheticTest do
                ],
                "round #{round}"
 
-        # Brewed batches stay without one.
+        # Brewed batches stay without one (but D69's fermenting Galactic
+        # batches, brewed on "[SEED] Galactic": `SyntheticD69`).
         assert Repo.aggregate(
                  from(b in Batch,
                    where:
                      like(b.notes, "[SEED]%") and b.status != "planned" and
-                       not is_nil(b.recipe_version_id)
+                       not is_nil(b.recipe_version_id) and
+                       b.batch_number not in ~w(44 45 46)
                  ),
                  :count
                ) == 0
@@ -1124,7 +1126,7 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       {tanks, templates}
     end
 
-    test "seeds thirteen tanks, Serving 2's periods and three complete [SEED] templates" do
+    test "seeds sixteen tanks (D69: FV10–FV12), Serving 2's periods and three complete [SEED] templates" do
       {:ok, _} = Synthetic.setup()
       today = Tasks.today()
       tanks = Production.list_tanks()
@@ -1142,6 +1144,9 @@ defmodule RockcutApi.Seeds.SyntheticTest do
                {"FV7", "unitank", 30, "brewhouse"},
                {"FV8", "unitank", 20, "brewhouse"},
                {"FV9", "unitank", 20, "brewhouse"},
+               {"FV10", "unitank", 30, "brewhouse"},
+               {"FV11", "unitank", 20, "brewhouse"},
+               {"FV12", "unitank", 30, "brewhouse"},
                {"Serving 1", "serving", 30, "walk_in"},
                {"Serving 2", "serving", 30, "walk_in"},
                {"Serving 3", "serving", 30, "walk_in"},
@@ -1180,6 +1185,8 @@ defmodule RockcutApi.Seeds.SyntheticTest do
                  {"Fermentation", 2, 0},
                  {"Set temp - 65°", 12, 0},
                  {"Diacetyl test", 15, 0},
+                 # D69 Stop 8: the last check before Crash.
+                 {"FG check", 15, 0},
                  {"Set temp - 40°", 16, 0},
                  {"Lagering", 17, 0},
                  {"Set temp - 30°", 31, 0},
@@ -1240,7 +1247,7 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       {:ok, temp_tank} =
         Production.create_tank(%{"name" => "[TEST-TEMP] FV8", "capacity_bbl" => 30})
 
-      {:ok, real_tank} = Production.create_tank(%{"name" => "FV10", "capacity_bbl" => 30})
+      {:ok, real_tank} = Production.create_tank(%{"name" => "FV20", "capacity_bbl" => 30})
 
       {:ok, phase} =
         Production.create_phase(%{"name" => "[TEST-TEMP] Souring", "color" => "rose"})

@@ -2,6 +2,7 @@
 
 import type { ColorMode } from './colorMode'
 import type { PlannedNeed } from './plannedNeed'
+import type { NotReadyFix, ShortFix } from './production'
 
 export interface Brand {
   id: number
@@ -685,6 +686,8 @@ export interface Batch extends Partial<import('./batchRecipe').BatchRecipeFields
   rating: number | null
   tasting_notes: string | null
   notes: string | null
+  /** D69 lead decisions 6_1 #1: the list's OG, FG, ABV and Ferm Start (`GET /api/batches` only). */
+  list_values?: BatchListValues
   /** D67 §4: the volume beside the turns, and whether it's brewed over two days. */
   volume_bbl?: number | null
   brew_two_days?: boolean
@@ -1328,6 +1331,34 @@ export interface TaskBoardData {
   future: TaskCardData[]
   /** D59: the owners the assignee picker offers too, on an owners-only board only (else empty). */
   owners?: { id: number; name: string }[]
+  /** D69 Stop 7: the Brewery board's warning cards (empty on every other board). */
+  warnings?: BoardWarning[]
+}
+
+/**
+ * D69 Stop 7 (spec §10): a warning card on the Brewery board, from D67's
+ * Short or Not ready to use flag (`fix` is the Gantt flag's own).
+ */
+export interface BoardWarning {
+  key: string
+  kind: 'ingredient_short' | 'not_ready_to_use'
+  /** The day it shows on: the day before the use day, or today once that's passed. */
+  day: string
+  use_day: string
+  /** The day it first showed, when it moved since (else null). */
+  since: string | null
+  batch_id: number
+  /** "#57", "P3" (null when unscheduled). */
+  number: string | null
+  brand: string | null
+  use: 'brew_day' | 'dry_hop' | 'fermenter'
+  /** The second line: "Citra T90 Pellet short 4 lb", "Mosaic T90 Pellet not On-site". */
+  text: string
+  /** The flag's full sentence (the hover note). */
+  note: string
+  fix: ShortFix | NotReadyFix
+  /** A planned batch's (the board's Show planned batches). */
+  planned: boolean
 }
 
 /** D41 §3.6: a card on the All departments view, with its board's key. */
@@ -1548,4 +1579,14 @@ export interface YeastHistoryRecord {
     can_remove?: boolean
   }[]
   counts: { id: number; counted_on: string; viable_millions_per_ml: string; viability_pct: string; note: string | null; lock_version: number; entered_by: { id: number; name: string } | null; can_change?: boolean }[]
+}
+
+/** D69 lead decisions 6_1 #1: a batch's OG, FG, ABV and Ferm Start in the Batches list and the Dashboard (the typed values from before D69 as the fallback). */
+export interface BatchListValues {
+  og_plato: number | null
+  og_sg: number | null
+  fg_plato: number | null
+  fg_sg: number | null
+  abv: number | null
+  ferm_start: string | null
 }

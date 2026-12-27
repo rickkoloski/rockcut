@@ -15,9 +15,10 @@ const SAMPLE = '[SEED] Sample Trail Pale'
 
 export type NeedLine =
   | { section: 'grist'; product_id: number; amount: number }
-  | { section: 'hop_brew_day'; ingredient_id: number; form: string; amount: number; use?: 'boil' | 'first_wort' | 'whirlpool'; minutes?: number }
+  | { section: 'hop_brew_day'; ingredient_id: number; form: string; amount: number; use?: 'boil' | 'first_wort' | 'whirlpool'; minutes?: number; bittering?: boolean }
   | { section: 'hop_dry'; ingredient_id: number; form: string; amount: number; day: number }
-  | { section: 'sugar'; product_id: number; amount: number }
+  /** D69 Stop 2: `use: 'fermenter'` with its `day` (an addition in fermentation); kettle by default. */
+  | { section: 'sugar'; product_id: number; amount: number; use?: 'kettle' | 'fermenter'; day?: number }
   /** D66 Stop 4: the recipe's yeast (its strain is the Pitch section's default; the rate in million cells/mL/°P). */
   | { section: 'yeast'; product_id: number; pitch_rate?: number }
 
@@ -52,11 +53,11 @@ export class NeedRecipes {
     for (const l of lines) {
       const body =
         l.section === 'grist' || l.section === 'sugar'
-          ? { section: l.section, product_id: l.product_id, amount_text: String(l.amount), ...(l.section === 'sugar' ? { use: 'kettle' } : {}) }
+          ? { section: l.section, product_id: l.product_id, amount_text: String(l.amount), ...(l.section === 'sugar' ? (l.use === 'fermenter' ? { use: 'fermenter', day: l.day ?? 3 } : { use: 'kettle' }) : {}) }
           : l.section === 'yeast'
             ? { section: 'yeast', product_id: l.product_id, use: 'pitch', pitch_rate: l.pitch_rate ?? 0.75 }
             : l.section === 'hop_brew_day'
-              ? { section: 'hop_brew_day', ingredient_id: l.ingredient_id, form: l.form, use: l.use ?? 'boil', amount_text: String(l.amount), minutes: l.minutes ?? 60 }
+              ? { section: 'hop_brew_day', ingredient_id: l.ingredient_id, form: l.form, use: l.use ?? 'boil', amount_text: String(l.amount), minutes: l.minutes ?? 60, ...(l.bittering ? { bittering: true } : {}) }
               : { section: 'hop_dry', ingredient_id: l.ingredient_id, form: l.form, amount_text: String(l.amount), day: l.day }
       await write('post', '/lines', body)
     }

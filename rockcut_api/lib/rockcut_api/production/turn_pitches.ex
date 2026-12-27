@@ -26,6 +26,17 @@ defmodule RockcutApi.Production.TurnPitches do
   with yeast in them (the count on or before the pitch day, on hand, the
   weight to pitch, `Recipes.Ledger.pitch_needed/2`), the purchased lots, and
   the batch's pitches by turn.
+
+  D69 Stop 4 (§8, L13, L15): **Add to pitch**. `add_to_pitch/3` records a
+  pitch on the batch with no turn (the Fermentation screen's Yeast stage),
+  through the same draws, so D64's generation rules see it as any pitch
+  into the batch (a split part's own pitches are the part's; its harvests
+  count the parent's too, `Yeast.Generations.family/1`). `correct/3`,
+  `remove/3` and `link/3` take either kind; a turn-less pitch's changes go
+  in the batch's `batch_events` (`pitch_added`, `pitch_added_corrected`,
+  `pitch_added_removed`, `pitch_added_linked`) instead of `turn_events`.
+  `for_batch/1` and the turn screen read brew-day pitches only, by turn, as
+  before; `added_for_batch/1` reads the batch's Add to pitch rows.
   """
   import Ecto.Query
 
@@ -38,6 +49,18 @@ defmodule RockcutApi.Production.TurnPitches do
   alias RockcutApi.Yeast.{Brink, Count, Counts, Entry, Harvest, Harvests, LotPitches}
 
   @max_lb Decimal.new(10_000)
+  @open ~w(fermenting conditioning)
+
+  @preloads [
+    :pitched_by,
+    :device,
+    :linked_by,
+    :linked_by_device,
+    :yeast_brink,
+    brew_turn: [],
+    product: [:manufacturer, ingredient: :category],
+    lot: [product: [:manufacturer, ingredient: :category]]
+  ]
 
   ## Reads
 
@@ -49,31 +72,34 @@ defmodule RockcutApi.Production.TurnPitches do
         on: t.id == p.brew_turn_id,
         where: t.batch_id == ^batch_id,
         order_by: [t.turn_number, p.id],
-        preload: [
-          :pitched_by,
-          :device,
-          :linked_by,
-          :linked_by_device,
-          :yeast_brink,
-          brew_turn: [],
-          product: [:manufacturer, ingredient: :category],
-          lot: [product: [:manufacturer, ingredient: :category]]
-        ]
+        preload: ^@preloads
       )
     )
   end
 
-  @doc "Which of `batch_ids` have a Yeast source needed pitch (one grouped query)."
+  @doc "D69 Stop 4: the batch's Add to pitch rows (no turn), in pitch-day order."
+  def added_for_batch(batch_id) do
+    Repo.all(
+      from(p in BrewTurnPitch,
+        where: p.batch_id == ^batch_id and is_nil(p.brew_turn_id),
+        order_by: [p.pitched_on, p.id],
+        preload: ^@preloads
+      )
+    )
+  end
+
+  @doc """
+  Which of `batch_ids` have a Yeast source needed pitch (one grouped query):
+  a brew-day pitch or, D69 Stop 4, an Add to pitch.
+  """
   def source_needed_ids([]), do: MapSet.new()
 
   def source_needed_ids(batch_ids) do
     Repo.all(
       from(p in BrewTurnPitch,
-        join: t in BrewTurn,
-        on: t.id == p.brew_turn_id,
-        where: t.batch_id in ^batch_ids and p.source == "none",
+        where: p.batch_id in ^batch_ids and p.source == "none",
         distinct: true,
-        select: t.batch_id
+        select: p.batch_id
       )
     )
     |> MapSet.new()
@@ -112,6 +138,31 @@ defmodule RockcutApi.Production.TurnPitches do
       # picker reads its options when it opens: `pitch_sources`).
       planned_source: PlannedPitch.json(batch, day),
       pitched_text: pitched_text(batch, turn, pitches)
+    }
+  end
+
+  @doc """
+  D69 Stop 4 (§8, panel 6): the Pitch form for Add to pitch on `batch` (a
+  split's parent: its brew-day need and source), dated `day`: the shape of
+  `screen/3`'s (strains, brinks with yeast, lots, the planned source), with
+  no pitches and nothing to prefill (the amount stays empty). The strain is
+  the brew-day pitch's (`first`), else the planned source's.
+  """
+  def add_form(%Batch{} = batch, %Date{} = day, first \\ nil) do
+    settings = BrewerySettings.get()
+    density = settings.slurry_density_lb_per_gal
+    need = need(batch, [])
+
+    %{
+      day: day,
+      strain_id: first && first.product_id,
+      strains: Harvests.yeast_products(),
+      density: density,
+      need: Map.take(need, [:needed, :pitched, :left, :volume_bbl]),
+      brinks: brinks(day, need, density),
+      lots: lots(need),
+      pitches: [],
+      planned_source: PlannedPitch.json(batch, day)
     }
   end
 
@@ -502,14 +553,97 @@ defmodule RockcutApi.Production.TurnPitches do
     end)
   end
 
+  @doc """
+  D69 Stop 4 (§8, decision 21, L15): **Add to pitch** on `batch` as `actor`,
+  saved on the batch with no turn. `attrs` as `pitch/4`'s (`source`,
+  `brink_id` + `lb` + the record's `lock_version`, `lot_id` + `quantity`,
+  or `none` with the strain and an amount); `pitched_on` (default today; not
+  in the future, not before the first brew day); `note`; `client_id` (a
+  repeat for the batch answers the first). Only while the batch ferments
+  (Brew day checked off, not packaged, L1); a parent split into parts
+  refuses (each part has its own, L13). `{:ok, %{pitch, repeat}}`.
+  """
+  def add_to_pitch(%Batch{} = batch, attrs, %User{} = actor) do
+    attrs = stringify(attrs)
+
+    transaction(fn ->
+      batch = fermenting!(batch)
+      client_id = blank(attrs["client_id"])
+
+      case client_id &&
+             Repo.one(
+               from(p in BrewTurnPitch,
+                 where:
+                   p.batch_id == ^batch.id and is_nil(p.brew_turn_id) and
+                     p.client_id == ^client_id
+               )
+             ) do
+        %BrewTurnPitch{} = p ->
+          %{pitch: load(p.id), repeat: true}
+
+        nil ->
+          pitch = write_pitch!(batch, nil, attrs, actor, client_id)
+          event!(batch, nil, "pitched", actor, event_payload(pitch))
+          %{pitch: pitch, repeat: false}
+      end
+    end)
+  end
+
+  # D69 Stop 4 (L1, L13): an Add to pitch goes on a fermenting batch, a split part's own.
+  defp fermenting!(%Batch{} = batch) do
+    batch = Repo.get(Batch, batch.id) || Repo.rollback(:not_found)
+
+    cond do
+      batch.status in ["completed", "dumped"] ->
+        invalid!("This batch is packaged, so its yeast can't change.")
+
+      RockcutApi.Fermentation.Checks.status(batch) not in @open ->
+        invalid!("Add to the pitch after Brew day is checked off.")
+
+      is_nil(batch.split_parent_id) and
+          Repo.exists?(from(b in Batch, where: b.split_parent_id == ^batch.id)) ->
+        invalid!("Add it on a part (" <> parts_text(batch) <> ").")
+
+      true ->
+        batch
+    end
+  end
+
+  defp parts_text(batch) do
+    pnums = RockcutApi.Production.Batches.p_numbers()
+
+    Repo.all(from(b in Batch, where: b.split_parent_id == ^batch.id, order_by: b.part_number))
+    |> Enum.map(&RockcutApi.Production.Batches.number_label(&1, pnums))
+    |> case do
+      [one] -> one
+      list -> Enum.join(Enum.drop(list, -1), ", ") <> " or " <> List.last(list)
+    end
+  end
+
+  # A turn's change goes in its `turn_events`; an Add to pitch's in the
+  # batch's `batch_events`, as `pitch_added…`.
+  defp event!(_batch, %BrewTurn{} = turn, kind, actor, payload),
+    do: BrewDay.event!(turn, kind, actor, payload)
+
+  defp event!(batch, nil, kind, actor, payload),
+    do: RockcutApi.Fermentation.Checks.event!(batch, batch_kind(kind), actor, payload)
+
+  defp batch_kind("pitched"), do: "pitch_added"
+  defp batch_kind("pitch_removed"), do: "pitch_added_removed"
+  defp batch_kind("pitch_corrected"), do: "pitch_added_corrected"
+  defp batch_kind("source_linked"), do: "pitch_added_linked"
+
   # `existing`: a correction keeps its row (and id); nil makes a new one.
+  # `turn` nil: an Add to pitch (D69 Stop 4), dated on or after the first brew day.
   defp write_pitch!(batch, turn, attrs, actor, client_id, existing \\ nil) do
     on = day!(attrs["pitched_on"], turn)
+    if is_nil(turn), do: not_before_brew!(on, batch)
     note = note(attrs["note"])
 
     base = %BrewTurnPitch{
       id: existing && existing.id,
-      brew_turn_id: turn.id,
+      brew_turn_id: turn && turn.id,
+      batch_id: batch.id,
       pitched_on: on,
       pitched_by_id: actor.id,
       device_id: actor.on_device_id,
@@ -522,6 +656,18 @@ defmodule RockcutApi.Production.TurnPitches do
       "lot" -> pitch_lot!(base, batch, attrs, actor, existing)
       "none" -> pitch_none!(base, attrs, existing)
       _ -> invalid!("Pick where the yeast came from.")
+    end
+  end
+
+  defp not_before_brew!(on, batch) do
+    case RockcutApi.Fermentation.Links.first_brew_on(batch) do
+      %Date{} = brew_on ->
+        if Date.before?(on, brew_on),
+          do:
+            invalid!("The pitch day can't be before brew day (#{brew_on.month}/#{brew_on.day}).")
+
+      nil ->
+        :ok
     end
   end
 
@@ -665,18 +811,18 @@ defmodule RockcutApi.Production.TurnPitches do
   Take back pitch `id` (`lock_version` in `attrs`): its brink entry through
   `Harvests.remove_entry/3`, its lot movements through `LotPitches.remove/3`
   (D64's refusals: a later entry or count); a `none` pitch is just deleted.
-  `{:ok, turn}`.
+  `{:ok, turn}` (an Add to pitch: `{:ok, batch}`).
   """
   def remove(id, attrs, %User{} = actor) do
     attrs = stringify(attrs)
 
     transaction(fn ->
-      {pitch, turn} = writable_pitch!(id)
+      {pitch, turn, batch} = writable_pitch!(id)
       lock!(pitch, attrs["lock_version"])
       undraw!(pitch, actor)
       Repo.delete!(pitch)
-      BrewDay.event!(turn, "pitch_removed", actor, event_payload(pitch))
-      turn
+      event!(batch, turn, "pitch_removed", actor, event_payload(pitch))
+      turn || batch
     end)
   end
 
@@ -691,9 +837,8 @@ defmodule RockcutApi.Production.TurnPitches do
     attrs = stringify(attrs)
 
     transaction(fn ->
-      {old, turn} = writable_pitch!(id)
+      {old, turn, batch} = writable_pitch!(id)
       lock!(old, attrs["lock_version"])
-      batch = Repo.get!(Batch, turn.batch_id)
       undraw!(old, actor)
 
       merged =
@@ -719,7 +864,7 @@ defmodule RockcutApi.Production.TurnPitches do
 
       new = write_pitch!(batch, turn, merged, actor, nil, old)
 
-      BrewDay.event!(turn, "pitch_corrected", actor, %{
+      event!(batch, turn, "pitch_corrected", actor, %{
         old: event_payload(old),
         new: event_payload(new)
       })
@@ -746,13 +891,11 @@ defmodule RockcutApi.Production.TurnPitches do
     attrs = stringify(attrs)
 
     transaction(fn ->
-      {pitch, turn} = writable_pitch!(id)
+      {pitch, turn, batch} = writable_pitch!(id)
       lock!(pitch, attrs["lock_version"])
 
       unless pitch.source == "none",
         do: invalid!("This pitch has its source already.")
-
-      batch = Repo.get!(Batch, turn.batch_id)
 
       linked =
         case attrs["source"] do
@@ -839,7 +982,7 @@ defmodule RockcutApi.Production.TurnPitches do
           do: Map.put(event_payload(linked), :linked_by, actor.name),
           else: event_payload(linked)
 
-      BrewDay.event!(turn, "source_linked", actor, payload)
+      event!(batch, turn, "source_linked", actor, payload)
       %{pitch: linked}
     end)
   end
@@ -878,37 +1021,50 @@ defmodule RockcutApi.Production.TurnPitches do
   ## Helpers
 
   @doc false
-  def load(id) do
-    Repo.one(
-      from(p in BrewTurnPitch,
-        where: p.id == ^id,
-        preload: [
-          :pitched_by,
-          :device,
-          :linked_by,
-          :linked_by_device,
-          :yeast_brink,
-          brew_turn: [],
-          product: [:manufacturer, ingredient: :category],
-          lot: [product: [:manufacturer, ingredient: :category]]
-        ]
-      )
-    )
-  end
+  def load(id),
+    do: Repo.one(from(p in BrewTurnPitch, where: p.id == ^id, preload: ^@preloads))
 
+  # A brew-day pitch by the turn's rules (`BrewDay.open!/1`); an Add to
+  # pitch by the batch's (D69 Stop 4: fermenting, not packaged; L1).
   defp writable_pitch!(id) do
     id = RockcutApi.Ids.parse(to_string(id)) || Repo.rollback(:not_found)
     pitch = load(id) || Repo.rollback(:not_found)
-    turn = Repo.get!(BrewTurn, pitch.brew_turn_id)
-    batch = Repo.get!(Batch, turn.batch_id)
-    BrewDay.open!(batch)
-    {pitch, turn}
+
+    case pitch.brew_turn_id do
+      nil ->
+        batch = Repo.get!(Batch, pitch.batch_id)
+
+        if batch.status in ["completed", "dumped"],
+          do: invalid!("This batch is packaged, so its yeast can't change.")
+
+        {pitch, nil, batch}
+
+      turn_id ->
+        turn = Repo.get!(BrewTurn, turn_id)
+        batch = Repo.get!(Batch, turn.batch_id)
+        BrewDay.open!(batch)
+        {pitch, turn, batch}
+    end
   end
 
-  @doc "The batch and turn of pitch `id`, for the controller's reply; nil when it's gone."
+  @doc "D69 Stop 4: the batch of Add to pitch `id` (a pitch with no turn); nil for any other."
+  def added_batch_of(id) do
+    with pid when is_integer(pid) <- RockcutApi.Ids.parse(to_string(id)),
+         %BrewTurnPitch{brew_turn_id: nil, batch_id: batch_id} <- Repo.get(BrewTurnPitch, pid) do
+      Repo.get(Batch, batch_id)
+    else
+      _ -> nil
+    end
+  end
+
+  @doc """
+  The batch and turn of pitch `id`, for the controller's reply; nil when
+  it's gone (or, D69 Stop 4, is an Add to pitch: the turn routes don't take one).
+  """
   def turn_of(id) do
     with pid when is_integer(pid) <- RockcutApi.Ids.parse(to_string(id)),
-         %BrewTurnPitch{} = p <- Repo.get(BrewTurnPitch, pid) do
+         %BrewTurnPitch{brew_turn_id: turn_id} = p when not is_nil(turn_id) <-
+           Repo.get(BrewTurnPitch, pid) do
       turn = Repo.get!(BrewTurn, p.brew_turn_id)
       {Repo.get!(Batch, turn.batch_id), turn}
     else
@@ -937,7 +1093,8 @@ defmodule RockcutApi.Production.TurnPitches do
       unit: j[:unit],
       brink: j[:brink],
       lot: j[:lot_number],
-      pitched_on: p.pitched_on && Date.to_iso8601(p.pitched_on)
+      pitched_on: p.pitched_on && Date.to_iso8601(p.pitched_on),
+      note: p.note
     }
   end
 

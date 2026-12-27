@@ -156,9 +156,12 @@ defmodule RockcutApi.Production.Schedule do
     }
   end
 
-  # `Reorder.on_order/1` over the products of the items some batch is short
-  # of; no query when nothing is short.
-  defp short_on_order(need) do
+  @doc """
+  `Reorder.on_order/1` over the products of the items some batch is short
+  of, for the shortage flag's "(2 packs on order)"; no query when nothing
+  is short. D69 Stop 7: the Brewery board's warning cards read it too.
+  """
+  def short_on_order(need) do
     ids =
       for e <- need.entries,
           Decimal.gt?(e.short, 0),

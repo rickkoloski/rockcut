@@ -113,6 +113,7 @@ defmodule RockcutApi.Seeds.D72SeedsTest do
     pitch =
       Repo.insert!(%BrewTurnPitch{
         brew_turn_id: turn.id,
+        batch_id: batch.id,
         source: "none",
         lb: Decimal.new(20),
         pitched_on: Date.utc_today(),

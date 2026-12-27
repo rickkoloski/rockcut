@@ -145,7 +145,10 @@ defmodule RockcutApi.Planning.Need do
 
     entries =
       input.batches
-      |> Enum.flat_map(&batch_entries(&1, input.versions, input.items, today))
+      |> Enum.flat_map(
+        &(batch_entries(&1, input.versions, input.items, today) ++
+            added_entries(&1, input.items, today))
+      )
       |> Enum.sort_by(&sort_key/1)
 
     ctx = %{
@@ -187,11 +190,13 @@ defmodule RockcutApi.Planning.Need do
       (`batch.done`, see `batch_entries/4`): on hand has dropped by what
       was recorded. Once brew day is checked off (fermenting and later) its
       brew-day lines don't count;
-    * **L5 interim (D69):** a brewed batch's dry hop and fermenter lines
-      count until their day has passed. D69 replaces it. Keep the rule here
-      only.
+    * **D69 §5.3 (replaces D67's L5 interim rule):** a brewed batch's dry
+      hop and fermenter lines count **until checked off** (a checked one is
+      `counted: false`, reason `"checked"`, see `own/8`); an unchecked
+      line past its day still counts. `use_day` and `today` are no longer
+      read; they stay for the callers.
   """
-  def counts(batch, kind, use_day, today) do
+  def counts(batch, kind, _use_day, _today) do
     cond do
       batch.pencilled -> {false, "pencilled"}
       kind == :brew_day and Map.get(batch, :no_record, false) -> {false, "no_record"}
@@ -199,7 +204,6 @@ defmodule RockcutApi.Planning.Need do
       batch.status in ["completed", "dumped"] -> {false, "packaged"}
       kind == :brew_day and batch.status == "brewing" -> {true, nil}
       kind == :brew_day -> {false, "brewed"}
-      Date.compare(use_day, today) == :lt -> {false, "used"}
       true -> {true, nil}
     end
   end
@@ -233,8 +237,12 @@ defmodule RockcutApi.Planning.Need do
       |> Enum.group_by(fn {key, n} -> {key, if(n <= t1, do: 1, else: 2)} end)
       |> Enum.sort_by(fn {{_key, day}, list} -> {day, list |> hd() |> elem(1)} end)
 
+    # D69 L9: after Brew day, only the turns brewed.
+    brewed = Map.get(batch, :brewed_turns)
+
     later_groups =
       turns
+      |> Enum.filter(fn {_key, n} -> is_nil(brewed) or n in brewed end)
       |> Enum.group_by(fn {key, _n} -> key end)
       |> Enum.sort_by(fn {_key, list} -> list |> hd() |> elem(1) end)
 
@@ -277,7 +285,7 @@ defmodule RockcutApi.Planning.Need do
                   batch,
                   line,
                   :later,
-                  [{nil, Date.add(day_one, line.day || 0), Enum.map(list, &elem(&1, 1))}],
+                  [{nil, later_on(batch, day_one, line), Enum.map(list, &elem(&1, 1))}],
                   share,
                   items,
                   today,
@@ -311,11 +319,52 @@ defmodule RockcutApi.Planning.Need do
           []
 
         true ->
-          use_day = Date.add(day_one, line.day || 0)
-          own(batch, line, kind, [{nil, use_day, batch.turns}], share, items, today, false)
+          # D69 L9: after Brew day, only the turns brewed.
+          turns =
+            case Map.get(batch, :brewed_turns) do
+              nil -> batch.turns
+              brewed -> length(brewed)
+            end
+
+          own(
+            batch,
+            line,
+            kind,
+            [{nil, later_on(batch, day_one, line), turns}],
+            share,
+            items,
+            today,
+            false
+          )
       end
     end)
   end
+
+  # D69 Stop 3 (decision 43): a batch's + Add addition lines, each the
+  # batch's total (one "turn", no share), on its effective day, until checked.
+  defp added_entries(
+         %{ferm_added: [_ | _] = added, brew_days: [day_one | _]} = batch,
+         items,
+         today
+       ) do
+    if Map.get(batch, :has_parts),
+      do: [],
+      else:
+        Enum.flat_map(added, fn line ->
+          own(
+            batch,
+            line,
+            :later,
+            [{nil, later_on(batch, day_one, line), 1}],
+            Decimal.new(1),
+            items,
+            today,
+            false
+          )
+        end)
+  end
+
+  defp added_entries(_batch, _items, _today), do: []
 
   defp own(batch, line, kind, days, share, items, today, on_parent) do
     # D67 Stop 5: a substitute takes the line's place for this batch (L10).
@@ -342,7 +391,21 @@ defmodule RockcutApi.Planning.Need do
       {turns, turn_numbers} = if is_list(turns), do: {length(turns), turns}, else: {turns, nil}
 
       {counted, reason} =
-        if on_parent, do: {false, "on_parent"}, else: counts(batch, kind, use_day, today)
+        cond do
+          on_parent ->
+            {false, "on_parent"}
+
+          # D69 §5.3: a checked later line stops counting.
+          ferm_checked?(batch, line, kind) and counts(batch, kind, use_day, today) == {true, nil} ->
+            {false, "checked"}
+
+          true ->
+            counts(batch, kind, use_day, today)
+        end
+
+      link =
+        if kind == :later,
+          do: Map.get(Map.get(batch, :ferm_links, %{}), {line.day || 0, ferm_kind(line)})
 
       amount =
         if line.amount,
@@ -372,6 +435,10 @@ defmodule RockcutApi.Planning.Need do
         turn_day: turn_day,
         turn_numbers: turn_numbers,
         kind: kind,
+        # D69 §5.1: a later line's recipe day, kind and the step it's tied to (nil: none).
+        recipe_day: if(kind == :later, do: line.day || 0),
+        ferm_kind: if(kind == :later, do: ferm_kind(line)),
+        step_id: link && link.step_id,
         counted: counted,
         reason: reason,
         on_parent: on_parent,
@@ -386,6 +453,28 @@ defmodule RockcutApi.Planning.Need do
       }
     end
   end
+
+  # D69 §5.1 (decision 3): a later line's day is its link's step's due day
+  # (it moves with the step), else first brew day + its recipe day.
+  defp later_on(batch, day_one, line) do
+    case Map.get(Map.get(batch, :ferm_links, %{}), {line.day || 0, ferm_kind(line)}) do
+      %{due_on: due} -> due
+      nil -> Date.add(day_one, line.day || 0)
+    end
+  end
+
+  defp ferm_kind(%{section: "hop_dry"}), do: "dry_hop"
+  defp ferm_kind(_line), do: "other"
+
+  # D69 §5.3: a later line checked off on the batch (item, recipe day, kind).
+  defp ferm_checked?(batch, line, :later),
+    do:
+      MapSet.member?(
+        Map.get(batch, :ferm_checked, MapSet.new()),
+        {line.day || 0, ferm_kind(line), line.item}
+      )
+
+  defp ferm_checked?(_batch, _line, _kind), do: false
 
   # D66: `done` is `%{turn => :all | MapSet of line keys}` (a copy line's
   # `batch_line_id`; a salt's negative id) for a brewing batch's turns.

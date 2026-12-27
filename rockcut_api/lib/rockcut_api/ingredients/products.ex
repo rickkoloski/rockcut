@@ -240,6 +240,20 @@ defmodule RockcutApi.Ingredients.Products do
 
   def display_name(_), do: nil
 
+  @doc ~S"""
+  A line's name as a sentence says it (D69 lead decisions 6_1 #3 and 7_1 #3):
+  a product with no manufacturer reads "Dextrose Dry · None" in the library
+  (`display_name/1`, D65 decision 8), and a sentence names it without the
+  maker: "Dextrose Dry". Only a trailing " · None" goes; nil stays nil.
+
+      iex> RockcutApi.Ingredients.Products.line_name("Dextrose Dry · None")
+      "Dextrose Dry"
+      iex> RockcutApi.Ingredients.Products.line_name("Rahr 2-Row")
+      "Rahr 2-Row"
+  """
+  def line_name(name) when is_binary(name), do: String.replace_suffix(name, " · None", "")
+  def line_name(name), do: name
+
   defp default_display_name(%Product{ingredient: %{name: ingredient}} = p, maker) do
     item = Enum.join(Enum.reject([ingredient, blank(p.form)], &is_nil/1), " ")
 

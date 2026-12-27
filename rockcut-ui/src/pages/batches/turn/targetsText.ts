@@ -1,4 +1,4 @@
-import { platoText, sgText } from '../../../lib/gravity'
+import { abvText, platoText, sgText } from '../../../lib/gravity'
 import { num, type TurnTargets } from '../../../lib/brewDay'
 
 // D72 Stop 1: the targets table's words and differences (TargetsTable.tsx);
@@ -6,7 +6,8 @@ import { num, type TurnTargets } from '../../../lib/brewDay'
 
 export const dash = '—'
 export const ibuText = (v: number | null | undefined) => (v == null ? dash : num(v, 1))
-export const pct = (v: number | null | undefined) => (v == null ? dash : `${num(v, 1)}%`)
+// D69 QA fix 2: ABV one way everywhere (`abvText`, "6.0 %").
+export const pct = (v: number | null | undefined) => (v == null ? dash : abvText(v))
 export const srmText = (v: number | null | undefined) => (v == null ? dash : num(v, 1))
 export const bbl = (v: number | null | undefined) => (v == null ? dash : `${num(v, 2)} bbl`)
 

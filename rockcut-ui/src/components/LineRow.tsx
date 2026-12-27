@@ -42,6 +42,8 @@ export interface LineRowProps {
   when: string
   /** Stop 3: a live countdown ("in 27:10") shown in place of `when`. */
   countdown?: string | null
+  /** D69 Stop 2: a control in `when`'s place (a group line's tick box). */
+  lead?: ReactNode
   name: ReactNode
   detail?: ReactNode
   /** The lot text (a link that opens the lot picker), or null for none. */
@@ -148,7 +150,11 @@ export default function LineRow(props: LineRowProps) {
   // Decision 8 / 37: 32 px on desktop, 48 px on the tablet, 44 px on a phone.
   const size = tablet ? 48 : phone ? 44 : 36
 
-  const when = (
+  const when = props.lead ? (
+    <Box sx={{ display: 'flex', alignItems: 'center' }} data-testid={`${testId}-when`}>
+      {props.lead}
+    </Box>
+  ) : (
     <Typography component="span" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: props.done ? 'success.dark' : 'text.primary', fontSize: phone ? 13 : 14 }} data-testid={`${testId}-when`}>
       {props.countdown ?? props.when}
     </Typography>

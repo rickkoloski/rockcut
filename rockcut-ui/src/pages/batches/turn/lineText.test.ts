@@ -31,6 +31,15 @@ describe('hopDetail (§5.2)', () => {
   it('First Wort: the boil minutes', () => {
     expect(hopDetail(line({ use: 'first_wort', minutes: null, check: check() }), { ...hop, minutes_actual: 60 })).toBe('Added 09:50 · 60 min boil · 17.8 IBU (plan 18.2)')
   })
+  it('D69 Stop 0 (option B): checked before the boil times are known: the scheduled minutes, IBU and the plan', () => {
+    const early = { ...hop, ibu: 21, planned_ibu: 16.8, minutes_actual: null }
+    expect(hopDetail(line({ check: check() }), early)).toBe('Boil · 60 min · 21 IBU (plan 16.8)')
+    expect(hopDetail(line({ use: 'first_wort', minutes: null, check: check() }), early)).toBe('First Wort · 21 IBU (plan 16.8)')
+    // Once the times are known: the full form, unchanged.
+    expect(hopDetail(line({ check: check({ added_time: '16:21' }) }), { ...early, minutes_actual: 58.7 })).toBe('Added 16:21 · 58.7 min to flame out · 21 IBU (plan 16.8)')
+    // Unchecked: unchanged.
+    expect(hopDetail(line(), { ...early, checked: false })).toBe('Boil · 60 min · planned 1.5 lb')
+  })
   it('unchecked, or whirlpool: the use, the minutes and the plan', () => {
     expect(hopDetail(line(), { ...hop, checked: false, minutes_actual: null })).toBe('Boil · 60 min · planned 1.5 lb')
     expect(hopDetail(line({ use: 'whirlpool', minutes: '20', check: check() }), { ...hop, minutes_actual: null })).toBe('Whirlpool · 20 min · planned 1.5 lb · 17.8 IBU')

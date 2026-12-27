@@ -517,6 +517,34 @@ defmodule RockcutApiWeb.Router do
     # D72 Stop 4 (§7.1): the planned pitch source from the turn screen (the
     # brewhouse device with a staff code).
     put "/batches/:id/turns/:number/planned_pitch_source", BrewDayController, :planned_source
+    # D69 Stop 1 (§5, §11): a batch's dry hop and fermenter lines, checked off
+    # with their stock (the brewhouse device with a staff code; `Authz`
+    # `:fermentation`).
+    get "/batches/:id/fermentation/lines", FermentationController, :lines
+    # D69 Stop 2 (§4, §5): the Fermentation screen in one read, and ⋮ → Remove
+    # from this batch (a staff code on the brewhouse device).
+    get "/batches/:id/fermentation", FermentationController, :screen
+    delete "/batches/:id/fermentation/lines/:key", FermentationController, :remove_line
+    post "/batches/:id/fermentation/checks", FermentationController, :check
+    patch "/fermentation_checks/:id", FermentationController, :correct
+    delete "/fermentation_checks/:id", FermentationController, :uncheck
+    # D69 Stop 3 (§6, decision 43): readings, Set FG and + Add addition (a
+    # staff code on the brewhouse device).
+    get "/batches/:id/fermentation/readings", FermentationController, :readings
+    post "/batches/:id/fermentation/readings", FermentationController, :add_reading
+    patch "/fermentation_readings/:id", FermentationController, :change_reading
+    delete "/fermentation_readings/:id", FermentationController, :remove_reading
+    post "/batches/:id/fermentation/fg", FermentationController, :set_fg
+    post "/batches/:id/fermentation/added_lines", FermentationController, :add_line
+    # D69 Stop 4 (§8, decision 37): the Yeast stage: Add to pitch (the
+    # Pitch form's sources, add, change, remove, link a source) and + Plug
+    # dump (a staff code on the brewhouse device).
+    get "/batches/:id/fermentation/pitch_form", FermentationController, :pitch_form
+    post "/batches/:id/fermentation/pitches", FermentationController, :add_pitch
+    patch "/fermentation_pitches/:id", FermentationController, :correct_pitch
+    delete "/fermentation_pitches/:id", FermentationController, :remove_pitch
+    post "/fermentation_pitches/:id/link", FermentationController, :link_pitch
+    post "/batches/:id/fermentation/plug_dumps", FermentationController, :add_plug_dump
     post "/yeast/add", YeastBrinkController, :add_yeast
     # D67 Stop 5: Use a substitute (a schedule write) and Move the batch's date.
     post "/batches/:id/substitutions", ProductionScheduleController, :use_substitute

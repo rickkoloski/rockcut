@@ -497,6 +497,8 @@ defmodule RockcutApi.Production.Flags do
 
   # D56 §3.2: per retest chain, the Fails in a row up to its latest
   # recorded result; three or more is a flag, keyed by the chain's first test.
+  # D69 decision 38: only types that take Pass / Fail now (Gravity check's
+  # old results stay on their steps but no longer count).
   defp failed_tests(parts) do
     for {batch_id, [p | _]} <- Enum.group_by(parts, & &1.batch_id),
         by_id = Map.new(p.batch_steps, &{&1.id, &1}),
@@ -505,6 +507,7 @@ defmodule RockcutApi.Production.Flags do
         not MapSet.member?(retested, last.id),
         chain = chain(last, by_id),
         length(chain) >= 3,
+        Steps.has_result?(hd(chain)),
         fails =
           chain
           |> Enum.reverse()
@@ -558,13 +561,15 @@ defmodule RockcutApi.Production.Flags do
           |> Enum.filter(&((&1.counted or &1.reason == "pencilled") and Decimal.gt?(&1.short, 0)))
           |> Enum.group_by(& &1.item) do
       first = Enum.min_by(es, &Date.to_gregorian_days(&1.use_day))
+      # D69 7_1 #3: "Dextrose Dry short 60 lb", not "Dextrose Dry · None".
+      name = RockcutApi.Ingredients.Products.line_name(first.name)
       unit = first.unit
       short = es |> Enum.map(& &1.short_raw) |> sum() |> RockcutApi.Planning.Need.display(unit)
       ordered = packs_on_order(item, need.item_info, on_order)
 
       flag(:ingredient_short, [batch_id, item_key(item)], [item_key(item), short, first.use_day],
         message:
-          "#{title(b)}: #{first.name || "An ingredient"} short #{amount(short, unit)} on #{short_day(first.use_day)}" <>
+          "#{title(b)}: #{name || "An ingredient"} short #{amount(short, unit)} on #{short_day(first.use_day)}" <>
             if(ordered > 0,
               do: " (#{ordered} #{if ordered == 1, do: "pack", else: "packs"} on order)",
               else: ""
@@ -574,7 +579,7 @@ defmodule RockcutApi.Production.Flags do
         fix: %{
           type: "short",
           item: item_key(item),
-          name: first.name,
+          name: name,
           type_key: first.type_key,
           product_id: first.short_product_id,
           short: num(short),
@@ -618,6 +623,10 @@ defmodule RockcutApi.Production.Flags do
   # §8.3: one per batch, ingredient type and use day, from use day − the
   # type's lead time through the use day (Colorado's today), while any stock
   # that day's lines would draw is in a location not available for the type.
+  # D69 QA fix 3 (GAP 26, L17): a dry hop or fermenter line still to do past
+  # its use day still counts, so its flag stays (with its moves) until it's
+  # checked or moved; the board shows it on today. Brew-day lines end on
+  # their use day.
   defp not_ready_to_use(%{readiness: %{types: types, locations: locations}} = need, today) do
     available = Map.new(types, &{&1.key, MapSet.new(&1.available)})
     lead = Map.new(types, &{&1.key, &1.lead_days})
@@ -629,11 +638,11 @@ defmodule RockcutApi.Production.Flags do
         {{type, day}, es} <-
           entries
           |> Enum.filter(
-            &((&1.counted or &1.reason == "pencilled") and Map.has_key?(lead, &1.type_key))
+            &((&1.counted or &1.reason == "pencilled") and Map.has_key?(lead, &1.type_key) and
+                in_window?(&1, today))
           )
           |> Enum.group_by(&{&1.type_key, &1.use_day}),
         Date.compare(today, Date.add(day, -lead[type])) != :lt,
-        Date.compare(today, day) != :gt,
         bad = not_ready(es, available[type]),
         bad != [] do
       to = Enum.find(locations, &MapSet.member?(available[type], &1.id))
@@ -669,6 +678,12 @@ defmodule RockcutApi.Production.Flags do
 
   defp not_ready_to_use(_need, _today), do: []
 
+  # GAP 26: a later line's flag has no end while it's still to do; a brew-day
+  # line's ends on its use day.
+  # authz-boundary: data invariant (a need entry's kind, not a user's)
+  defp in_window?(%{kind: :later}, _today), do: true
+  defp in_window?(%{use_day: day}, today), do: Date.compare(today, day) != :gt
+
   # The draws from locations not available, per lot and location (amounts
   # at the unit's places, those that round to 0 left out), by lot.
   defp not_ready(entries, available) do
@@ -685,7 +700,7 @@ defmodule RockcutApi.Production.Flags do
         lot_number: d.lot_number,
         product_id: d.product_id,
         location_id: loc,
-        name: name,
+        name: RockcutApi.Ingredients.Products.line_name(name),
         unit: unit,
         amount:
           list

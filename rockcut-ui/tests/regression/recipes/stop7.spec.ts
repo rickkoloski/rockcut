@@ -802,8 +802,11 @@ test.describe('Brew Log', () => {
     await apiWrite(vid, 'patch', '', { notes: 'S7b gap 23: the Notes box prints whole.' })
     await check('40 lines, 8 steps', 2)
     await grow(42, 11)
-    // Every water salt, in all three places.
-    const saltIds = ((await (await api.get('/api/ingredients', { params: { category_id: child('water salts') } })).json()).data as { id: number }[]).map((s) => s.id)
+    // Every water salt, in all three places: the library's own, not another spec's [TEST-TEMP] one (D69 Stop 8:
+    // those left on the dev DB pushed this log to 3 pages).
+    const saltIds = ((await (await api.get('/api/ingredients', { params: { category_id: child('water salts') } })).json()).data as { id: number; name: string }[])
+      .filter((s) => !s.name.startsWith('[TEST-TEMP]'))
+      .map((s) => s.id)
     await apiWrite(vid, 'put', '/salts', { salts: saltIds.map((id) => ({ ingredient_id: id, mash_oz: '1.5', lauter_oz: '0.5', kettle_oz: '0.25' })) })
     await check('42 lines, 11 steps', 2)
     await expect(log.getByTestId('brew-log-notes')).toHaveText('S7b gap 23: the Notes box prints whole.')

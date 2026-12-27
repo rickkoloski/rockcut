@@ -1026,7 +1026,7 @@ defmodule RockcutApi.Production do
   # tank, goes before brew day; each refusal says which (DEV gap 5).
   defp pre_brew!(%TemplateStep{day_offset: day} = entry, type) when day < 0 do
     cond do
-      behavior_of(type) != "plain" ->
+      not StepType.plain_like?(behavior_of(type)) ->
         Repo.rollback({:not_before_brew, (type && type.name) || "phase marker"})
 
       entry.phase_id != nil ->

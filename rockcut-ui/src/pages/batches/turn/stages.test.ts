@@ -123,7 +123,7 @@ const byId = (s: TurnScreen) => Object.fromEntries(buildStages(s).map((x) => [x.
 describe('buildStages: order and content', () => {
   it('orders the stages Turn log, Mash, Lauter, Boil, Post Boil, Notes, Later', () => {
     const s = screen({ lines: [line('mash', 'Grain A'), line('later', 'Dry hop A', { day: 5 })] })
-    expect(buildStages(s).map((x) => x.name)).toEqual(['Turn log', 'Mash', 'Lauter', 'Boil', 'Post Boil', 'Notes', 'Later (D69)'])
+    expect(buildStages(s).map((x) => x.name)).toEqual(['Turn log', 'Mash', 'Lauter', 'Boil', 'Post Boil', 'Notes', 'After brew day'])
   })
 
   it('leaves Later out when nothing comes after brew day', () => {

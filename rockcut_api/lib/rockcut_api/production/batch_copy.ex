@@ -1369,6 +1369,8 @@ defmodule RockcutApi.Production.BatchCopy do
         open!(batch)
         result = fun.(batch)
         Batches.bump_versions!([batch.id])
+        # D69 Stop 1: a changed line day finds its addition step (gaps only).
+        RockcutApi.Fermentation.Links.sync!([batch.id])
         result
       end,
       mode: :immediate

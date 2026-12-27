@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Box, ButtonBase, Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Box, ButtonBase, Paper, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import { platoText, sgText } from '../../../lib/gravity'
 import type { TurnTargets } from '../../../lib/brewDay'
@@ -196,21 +196,148 @@ export default function TargetsTable({
       )}
     </>
   )
-  if (bare) return open ? <Box data-testid="turn-targets">{table}</Box> : null
   return (
-    <Box data-testid="turn-targets" data-open={open ? 'true' : 'false'}>
+    <TargetsFrame open={open} onToggle={onToggle} bare={bare} touch={touch} line={projectionsText(targets)}>
+      {table}
+    </TargetsFrame>
+  )
+}
+
+/**
+ * D69 Stop 2: the Targets caret, the closed line and, open, the table, for
+ * the turn screen and the Fermentation screen. `bare`: the table only (the
+ * phone header has its own Targets button).
+ */
+export function TargetsFrame({ open, onToggle, bare = false, touch = false, line, testId = 'turn-targets', children }: { open: boolean; onToggle: () => void; bare?: boolean; touch?: boolean; line: string; testId?: string; children: ReactNode }) {
+  if (bare) return open ? <Box data-testid={testId}>{children}</Box> : null
+  return (
+    <Box data-testid={testId} data-open={open ? 'true' : 'false'}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-        <ButtonBase onClick={onToggle} aria-expanded={open} data-testid="turn-targets-toggle" sx={{ minHeight: touch ? 48 : 32, gap: 0.5, fontWeight: 700, fontSize: 13, borderRadius: 1, pr: 0.5 }}>
+        <ButtonBase onClick={onToggle} aria-expanded={open} data-testid={`${testId}-toggle`} sx={{ minHeight: touch ? 48 : 32, gap: 0.5, fontWeight: 700, fontSize: 13, borderRadius: 1, pr: 0.5 }}>
           <ChevronRightIcon aria-hidden fontSize="small" sx={{ color: 'text.secondary', transform: open ? 'rotate(90deg)' : 'none' }} />
           Targets
         </ButtonBase>
         {!open && (
-          <Typography variant="body2" color="text.secondary" data-testid="turn-targets-line">
-            {projectionsText(targets)}
+          <Typography variant="body2" color="text.secondary" data-testid={`${testId}-line`}>
+            {line}
           </Typography>
         )}
       </Box>
-      {open && table}
+      {open && children}
     </Box>
+  )
+}
+
+/** One cell of a generic targets grid: the value, and a small note under it ("measured", "FG not set"). */
+export interface TargetCell {
+  text: string
+  note?: string | null
+  /** D69 Stop 5: a hover / tap note on the value (the OG cell's ledger). */
+  tip?: ReactNode
+}
+
+/**
+ * D69 Stop 2: a targets grid the screen fills: rows (Brand target, Recipe
+ * expected, This batch) by columns (OG, eOG, FG, ABV, IBU, Volume in FV);
+ * sideways on a phone (columns become rows). The last row is shaded, as the
+ * turn screen's Current turn.
+ */
+export function TargetsGrid({ cols, rows, form, testId }: { cols: { key: string; label: string; short?: string }[]; rows: { key: string; label: string; short?: string; sub?: string | null; cells: Record<string, TargetCell> }[]; form: 'wide' | 'sideways'; testId: string }) {
+  const last = rows[rows.length - 1]?.key
+  const cell = (c: TargetCell | undefined, strong: boolean) => (
+    <>
+      {c?.tip ? (
+        <Tooltip
+          title={c.tip}
+          enterTouchDelay={0}
+          leaveTouchDelay={8000}
+          slotProps={{ tooltip: { sx: { bgcolor: 'background.paper', color: 'text.primary', boxShadow: 4, maxWidth: 'calc(100vw - 16px)', boxSizing: 'border-box', p: 1.5, border: 1, borderColor: 'divider' } } }}
+        >
+          <Typography
+            component="span"
+            variant="body2"
+            tabIndex={0}
+            data-testid={`${testId}-tip`}
+            sx={{ fontWeight: strong ? 700 : 600, fontVariantNumeric: 'tabular-nums', fontSize: form === 'wide' ? undefined : 12, textDecoration: 'underline dotted', textUnderlineOffset: 3, cursor: 'help' }}
+          >
+            {c.text}
+          </Typography>
+        </Tooltip>
+      ) : (
+        <Typography component="span" variant="body2" sx={{ fontWeight: strong ? 700 : 600, fontVariantNumeric: 'tabular-nums', fontSize: form === 'wide' ? undefined : 12 }} color={!c || c.text === dash ? 'text.secondary' : undefined}>
+          {c?.text ?? dash}
+        </Typography>
+      )}
+      {c?.note && (
+        <Typography component="div" variant="caption" color="text.secondary" sx={{ fontSize: form === 'wide' ? undefined : 10, lineHeight: 1.3 }}>
+          {c.note}
+        </Typography>
+      )}
+    </>
+  )
+  if (form === 'wide') {
+    return (
+      <Box sx={{ overflowX: 'auto' }}>
+        <Table size="small" sx={{ '& td, & th': { verticalAlign: 'top' } }} data-testid={`${testId}-table`}>
+          <TableHead>
+            <TableRow>
+              <TableCell component="th" scope="col" sx={{ width: '18%' }} />
+              {cols.map((c) => (
+                <TableCell key={c.key} component="th" scope="col" sx={{ fontSize: 12, fontWeight: 600, color: 'text.secondary', py: 0.5 }}>
+                  {c.label}
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.key} data-testid={`${testId}-${r.key}`} sx={r.key === last ? { bgcolor: 'action.hover' } : undefined}>
+                <TableCell component="th" scope="row" sx={{ fontWeight: 700 }}>
+                  {r.label}
+                  {r.sub && (
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      {r.sub}
+                    </Typography>
+                  )}
+                </TableCell>
+                {cols.map((c) => (
+                  <TableCell key={c.key} data-testid={`${testId}-${r.key}-${c.key}`}>
+                    {cell(r.cells[c.key], r.key === last)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Box>
+    )
+  }
+  return (
+    <Table size="small" sx={{ '& td, & th': { px: 0.75, py: 0.5, fontSize: 12, verticalAlign: 'top' } }} data-testid={`${testId}-table`}>
+      <TableHead>
+        <TableRow>
+          <TableCell sx={{ width: '22%' }} />
+          {rows.map((r) => (
+            <TableCell key={r.key} sx={{ color: 'text.secondary', bgcolor: r.key === last ? 'action.hover' : undefined }}>
+              {r.short ?? r.label}
+            </TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {cols.map((c) => (
+          <TableRow key={c.key} data-testid={`${testId}-row-${c.key}`}>
+            <TableCell component="th" scope="row" sx={{ fontWeight: 700 }}>
+              {c.short ?? c.label}
+            </TableCell>
+            {rows.map((r) => (
+              <TableCell key={r.key} sx={{ bgcolor: r.key === last ? 'action.hover' : undefined }} data-testid={`${testId}-${r.key}-${c.key}`}>
+                {cell(r.cells[c.key], r.key === last)}
+              </TableCell>
+            ))}
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   )
 }

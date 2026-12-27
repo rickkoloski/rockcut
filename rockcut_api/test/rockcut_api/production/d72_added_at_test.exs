@@ -95,6 +95,13 @@ defmodule RockcutApi.Production.D72AddedAtTest do
   defp ago(minutes), do: DateTime.add(DateTime.utc_now(:second), -minutes * 60, :second)
   defp iso(dt), do: DateTime.to_iso8601(dt)
 
+  # Today's 00:00 in Denver, in UTC.
+  defp denver_midnight do
+    zone = RockcutApi.Scheduling.Recurrence.zone()
+    today = DateTime.now!(zone) |> DateTime.to_date()
+    today |> DateTime.new!(~T[00:00:00], zone) |> DateTime.shift_zone!("Etc/UTC")
+  end
+
   defp clock(dt),
     do:
       dt
@@ -154,7 +161,9 @@ defmodule RockcutApi.Production.D72AddedAtTest do
 
     test "HH:MM is the turn's day in Denver; ISO is as given", ctx do
       start!(ctx.batch, ctx.user)
-      at = ago(10)
+      # D69 Stop 8: pinned off midnight. HH:MM is read as today in Denver, so
+      # 10 minutes ago is yesterday's clock 00:00–00:10; then today's 00:00.
+      at = Enum.max([ago(10), denver_midnight()], DateTime)
       c = check!(ctx.batch, "boil", ctx.user, %{added_at: clock(at)})
       assert clock(c.added_at) == clock(at)
 

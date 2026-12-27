@@ -39,11 +39,12 @@ test('P25: drag FDH 2 days later: "Move all following steps" by default, listing
   await expect(prompt).toContainText('FDH moved 2 days later')
   await expect(page.getByTestId('move-default-move_all')).toBeVisible()
   await expect(page.getByTestId('move-all')).toBeChecked()
-  const following = ['Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°', 'Conditioning', 'Carb', 'Package', 'CIP & Sanitize']
+  // D69 Stop 8: the [SEED] ale template has an FG check the day before Crash.
+  const following = ['FG check', 'Set temp - 58°', 'Set temp - 48°', 'Set temp - 38°', 'Set temp - 32°', 'Conditioning', 'Carb', 'Package', 'CIP & Sanitize']
   for (const name of following) await expect(page.getByTestId('move-following')).toContainText(name)
   await page.getByTestId('move-apply').click()
   await expect(prompt).toBeHidden()
-  await expect(snack(page)).toContainText('FDH moved 2 days later, with 8 following steps.')
+  await expect(snack(page)).toContainText('FDH moved 2 days later, with 9 following steps.')
   const after = await batchOf(b.id)
   for (const name of ['FDH', ...following]) expect(stepOf(after, name).due_on, name).toBe(addDays(stepOf(b, name).due_on, 2))
   expect(stepOf(after, 'PDH').due_on).toBe(stepOf(b, 'PDH').due_on)
@@ -95,7 +96,7 @@ test('P29: a date changed in the batch dialog runs the same prompt; the dialog s
   await expect(page.getByTestId(`batch-step-date-${fdh.id}`)).toHaveValue(addDays(fdh.due_on, 1))
 })
 
-test('P34: checking off "Set temp - 58°" due today sets the tank’s temperature', { tag: '@smoke' }, async ({ page }) => {
+test('P34: checking off "Set temp - 58°" due today (Check off anyway past the No FG reminder) sets the tank’s temperature', { tag: '@smoke' }, async ({ page }) => {
   const b = await ale('Crusher', -18, true)
   const tankId = b.vessels[0].tank_id!
   const setTemp = stepOf(b, 'Set temp - 58°')
@@ -104,6 +105,9 @@ test('P34: checking off "Set temp - 58°" due today sets the tank’s temperatur
   await expect(page.getByTestId(`gantt-status-${tankId}`)).toHaveText('Day 18 · Fermentation · 68° · set to 58° today')
   await dot(page, setTemp.id).click()
   await page.getByTestId('step-check-off').click()
+  // D69 §6.3: it starts the Crash phase and the batch has no FG: a reminder, never a block.
+  await expect(page.getByTestId('ferm-crash-no-fg')).toContainText('No FG yet.')
+  await page.getByTestId('ferm-crash-anyway').click()
   await expect(page.getByTestId('step-dialog')).toBeHidden()
   await expect(snack(page)).toContainText('Set temp - 58° done.')
   await expect(page.getByTestId(`gantt-status-${tankId}`)).toHaveText('Day 18 · Crash · 58°')

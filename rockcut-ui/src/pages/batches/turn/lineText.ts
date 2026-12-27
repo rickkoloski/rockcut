@@ -17,11 +17,15 @@ export function lineWhen(line: Pick<TurnLine, 'group' | 'section' | 'use' | 'min
   return lineUseText(line.use) || '—'
 }
 
+const BOIL_USES = new Set(['boil', 'kettle', 'first_wort'])
+
 /**
  * The line's detail. A checked boil hop with its times (spec §5.2): "Added
  * 09:50 · 58 min to flame out · 17.8 IBU (plan 18.2)"; First Wort: "Added
  * 07:40 · 60 min boil · 9.1 IBU (plan 9.1)". Otherwise the use, the
- * minutes and the plan ("Boil · 10 min · planned 2 lb").
+ * minutes and the plan ("Boil · 10 min · planned 2 lb"). D69 Stop 0: a
+ * checked boil or First Wort hop whose times aren't known yet: "Boil · 60
+ * min · 21 IBU (plan 16.8)", on the recipe's minutes.
  */
 export function hopDetail(line: TurnLine, hop?: HopNumbers | null): string {
   const c = line.check
@@ -29,6 +33,12 @@ export function hopDetail(line: TurnLine, hop?: HopNumbers | null): string {
     const ibu = `${num(hop.ibu, 1)} IBU (plan ${num(hop.planned_ibu, 1)})`
     const mins = line.use === 'first_wort' ? `${num(hop.minutes_actual, 1)} min boil` : `${num(hop.minutes_actual, 1)} min to flame out`
     return [`Added ${c.added_time ?? c.time ?? ''}`.trim(), mins, ibu].join(' · ')
+  }
+  // D69 Stop 0 (D72 option B): a checked boil hop shows its plan before the
+  // boil's times are known, on the scheduled minutes: "Boil · 60 min · 21 IBU (plan 16.8)".
+  if (hop && c && line.section === 'hop_brew_day' && BOIL_USES.has(line.use ?? '')) {
+    const when = [lineUseText(line.use), line.minutes != null ? `${num(line.minutes)} min` : null]
+    return [...when, `${num(hop.ibu, 1)} IBU (plan ${num(hop.planned_ibu, 1)})`].filter(Boolean).join(' · ')
   }
   const parts = [line.use && line.group !== 'mash' ? lineUseText(line.use) : null, line.minutes != null ? `${num(line.minutes)} min` : null, line.planned != null ? `planned ${num(line.planned)} ${line.unit ?? ''}`.trim() : null]
   if (hop && c && line.section === 'hop_brew_day') parts.push(`${num(hop.ibu, 1)} IBU`)

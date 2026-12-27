@@ -547,6 +547,153 @@ export const ENTRIES: Entry[] = [
     source: 'D72',
   },
   {
+    id: 'board-warnings',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/fermentation/warnings.ex`,
+        `${API}/production/{flags,schedule}.ex`,
+        `${API}/tasks.ex`,
+        `${UI}/pages/production/Gantt/FlagFixes.tsx`,
+        `${UI}/pages/tasks/{WarningCard,DayColumn,TaskBoard}.tsx`,
+        `${UI}/lib/boardWarnings.ts`,
+      ],
+    },
+    run: { specs: [`${T}/tasks/task-board-d69-warnings.spec.ts`, `${T}/production/d67-fixes.spec.ts`] },
+    why: "D69 Stop 7: the Brewery board's warning cards are D67's Short and Not ready to use flags (Flags.compute over the schedule read's need) and open the Gantt flag's fix dialogs (FlagFixes.tsx)",
+    source: 'D69',
+  },
+  {
+    id: 'fermentation-links-and-checks',
+    kind: 'coupling',
+    when: { paths: [`${API}/fermentation.ex`, `${API}/fermentation/**`, `${CTL}/fermentation_controller.ex`] },
+    run: { projects: ['production', 'brewery-board'], specs: [`${T}/ingredients/d67-planned-need.spec.ts`] },
+    why: "links sync after every schedule write and Undo, the step check-off and move previews carry their lines, a check moves stock and checks the linked step (and its board task) off, and the need reads the links",
+    source: 'D69',
+  },
+  {
+    id: 'fermentation-screen',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/fermentation/**`,
+        `${UI}/lib/fermentationApi.ts`,
+        // D69 Stop 4: the Yeast stage shows the planned pitch source (also under planned-pitch-source).
+        `${UI}/components/PlannedSourcePicker.tsx`,
+        // D72's blocks the screen reuses (also under turn-screen-shell).
+        `${UI}/components/{Stage,LineRow}.tsx`,
+        `${UI}/hooks/{useLayout,useLiveRefresh,useSessionState,useCheckOff}.ts`,
+        `${UI}/pages/production/Gantt/FermLinesPrompt.tsx`,
+        `${UI}/pages/tasks/TaskMenu.tsx`,
+        `${API}/fermentation/screen.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/{d69-ferm-screen,d69-readings,d69-yeast,d69-dev-fix-3}.spec.ts`] },
+    why: "D69 Stop 2: the Fermentation screen's one read, its stages and groups, the Gantt's Open the Fermentation screen and the board task's Open Fermentation. Stop 3: the Readings stage, Set FG, the chart and + Add addition on the same screen. Stop 4: the Yeast stage",
+    source: 'D69',
+  },
+  {
+    id: 'fermentation-readings',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/fermentation/{readings,reading,fg,og,added,added_line,lines,links}.ex`,
+        `${API}/production/{steps,turn_sentences,batch_log}.ex`,
+        `${API}_web/controllers/fermentation_controller.ex`,
+        `${UI}/pages/production/Gantt/flows.tsx`,
+        `${UI}/pages/batches/turn/AddLineDialog.tsx`,
+        // An area file of fermentation-screen; flows.tsx imports it for the reading prompt (fetchReadings).
+        `${UI}/lib/fermentationApi.ts`,
+      ],
+    },
+    run: { specs: [`${T}/production/d69-readings.spec.ts`] },
+    why: "D69 Stop 3: readings, Set FG, the Gravity check / FG check check-off (flows.tsx's reading prompt), the Crash reminder, the Log's step check-offs and + Add addition (AddLineDialog's fermentation mode)",
+    source: 'D69',
+  },
+  {
+    id: 'fermentation-batch-page',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${UI}/pages/batches/{BatchDetail,BatchPageSections,BatchFermentationSection,BatchFormDialog}.tsx`,
+        `${UI}/pages/batches/batchFerm.ts`,
+        // Lead decisions 6_1 #1: the list's and the Dashboard's OG, FG, ABV and Ferm Start.
+        `${UI}/pages/batches/BatchesList.tsx`,
+        `${UI}/pages/brewery/BreweryDashboard.tsx`,
+        `${UI}/lib/batchListValues.ts`,
+        `${API}/fermentation/list_values.ex`,
+        `${UI}/pages/batches/fermentation/{FermLog,FermentationScreen,OgLedgerTable}.tsx`,
+        `${API}/fermentation/{batch_section,screen,og,og_input,fg}.ex`,
+        `${CTL}/batch_controller.ex`,
+        `${API}/production/{batch_page,batch_log,turn_sentences}.ex`,
+        `${API}/brewing/batch.ex`,
+        `${CTL}/batch_page_controller.ex`,
+      ],
+    },
+    run: { specs: [`${T}/production/{d69-batch-page,d66-batch-page,d66-batch-form,d66-batch-dialog,d69-ferm-screen,d69-og}.spec.ts`] },
+    why: "D69 Stop 6: the batch page's Summary (the OG ledger, Phase, eOG, FG / ABV, Attenuation, Next) and Fermentation section come from the Fermentation screen's reads; Edit Batch lost the seven typed fields (the Batch changeset refuses them); + Add note on the Log stage is the batch page's Add note; the Log stage and the batch page's Log say the same sentences (L19)",
+    source: 'D69',
+  },
+  {
+    id: 'fermentation-og',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/fermentation/{og,og_input}.ex`,
+        `${API}/recipes/{calc,calc_input,ledger}.ex`,
+        `${API}/production/{batch_page,turn_calc,brew_turn_reading}.ex`,
+        `${UI}/pages/batches/fermentation/fermTargets.ts`,
+        `${UI}/pages/batches/fermentation/{OgLedgerTable,FermHeader}.tsx`,
+        `${UI}/pages/batches/turn/TargetsTable.tsx`,
+      ],
+    },
+    run: { specs: [`${T}/production/{d69-og,d69-readings,d69-dev-fix-3}.spec.ts`, `${T}/recipes/{editor,carry-ins}.spec.ts`] },
+    why: "D69 Stop 5: the OG / eOG ledger (each turn's knockout and the checked sugars and fruit, Calc's extract) sets every reading's ABV and attenuation, Set FG's ABV and Targets This batch; Calc's math is the recipe editor's too",
+    source: 'D69',
+  },
+  {
+    id: 'fermentation-yeast',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/fermentation/yeast.ex`,
+        `${API}/production/{turn_pitches,brew_turn_pitch,turn_sentences}.ex`,
+        `${API}/yeast/**`,
+        `${API}/production/batch_changes.ex`,
+        `${CTL}/fermentation_controller.ex`,
+        `${UI}/pages/batches/turn/{TurnPitch,usePitchForm,PitchStrainSelect}.tsx`,
+        `${UI}/lib/pitchSource.ts`,
+        `${UI}/pages/production/HarvestDialog.tsx`,
+        `${UI}/pages/production/Gantt/flows.tsx`,
+      ],
+    },
+    run: { specs: [`${T}/production/{d69-yeast,d66-yeast,d72-pitch-flow,d64-harvest,d64-harvest-touch}.spec.ts`] },
+    why: "D69 Stop 4: Add to pitch reuses D66's Pitch form and pitch writer (pitches saved on the batch), the Yeast stage's harvests open D64's Harvest dialog through the shared check-off, and + Plug dump / + Yeast harvest use D48's add step",
+    source: 'D69',
+  },
+  {
+    id: 'step-check-off-prompts',
+    kind: 'coupling',
+    when: {
+      paths: [
+        // The one check-off flow (flows.checkOff) and the step dialog's Check off.
+        `${UI}/pages/production/Gantt/{flows,StepDialog}.tsx`,
+        `${UI}/hooks/useCheckOff.ts`,
+        // The check-off preview's prompts: the Crash rule (fg_missing), takes_reading / needs_reading, results.
+        `${API}/production/steps.ex`,
+        `${API}/fermentation/{checks,screen}.ex`,
+      ],
+    },
+    run: {
+      specs: [
+        `${T}/production/{steps,d50-brewhouse-device,d50-brewhouse-touch,test-results,d69-readings,d69-ferm-screen}.spec.ts`,
+        `${T}/tasks/task-board-linked.spec.ts`,
+      ],
+    },
+    why: "a new prompt in the check-off (D69 Stop 3's Crash reminder) changes every UI check-off of that step: the Gantt's step dialog (steps P34 was a Miss, lead decisions 3_3), the board's linked task, the brewhouse device, and D56's result prompt",
+    source: 'D69 Stop 3',
+  },
+  {
     id: 'batch-copy-names',
     kind: 'coupling',
     when: { paths: [`${API}/production/{batch_copy,batch_turn_override,repair_line_names}.ex`, `${API}/planning/need_input.ex`] },
@@ -568,7 +715,7 @@ export const ENTRIES: Entry[] = [
         `${UI}/hooks/useTurnHold.ts`,
         `${UI}/components/Stage.tsx`,
         `${UI}/components/stageChip.ts`,
-        // Stop 2: the line row (only turn/ imports it; D69's fermentation lines will too).
+        // Stop 2: the line row (turn/ and D69's fermentation/ import it).
         `${UI}/components/LineRow.tsx`,
         // Stop 3: the timers, the alarm, the bell and the wake lock (D69's fermentation screen reuses them).
         `${UI}/lib/{timers,alarmBell}.ts`,
@@ -578,10 +725,10 @@ export const ENTRIES: Entry[] = [
     },
     run: {
       specs: [
-        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b}.spec.ts`,
+        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b,d69-ferm-screen}.spec.ts`,
       ],
     },
-    why: 'the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it',
+    why: "the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it. D69 Stop 2: the Fermentation screen reuses Stage, LineRow, the targets frame, the black boxes, CorrectDialog and the live refresh",
     source: 'D72',
   },
   {
@@ -639,7 +786,7 @@ export const ENTRIES: Entry[] = [
       ],
     },
     // Stop 5: d47-qa-fixes M1 clicks a step date in the Gantt batch dialog; the field's height moved it (lead decision 4).
-    run: { specs: [`${T}/production/{d72-pitch-flow,d66-yeast,d66-batch-page,d66-batch-form,d66-batch-dialog,d47-qa-fixes}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    run: { specs: [`${T}/production/{d72-pitch-flow,d66-yeast,d66-batch-page,d66-batch-form,d66-batch-dialog,d47-qa-fixes,d69-yeast}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
     why: "one planned pitch source, picked in one picker on the batch page, Edit Batch, the Gantt batch dialog and the Post Boil line, gives the one pitch weight everywhere; the dialog's layout must not move under a click",
     source: 'D72',
   },
@@ -959,21 +1106,21 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/production/steps.spec.ts`,
-    line: 52,
+    line: 53,
     dependsOn: 'DEV load',
     source: 'D63 DEV run',
     note: "P26: 5 of 5 rested; its wait fixed in D68 Stop 0",
   },
   {
     spec: `${T}/ingredients/d65-stop2.spec.ts`,
-    line: 180,
+    line: 181,
     dependsOn: 'DEV load',
     source: 'D65 DEV run (db7595e)',
     note: 'one of the three long D65 tests timed out (the record doesn\'t say which); test.slow() added, 5e7029f',
   },
   {
     spec: `${T}/ingredients/d65-stop2.spec.ts`,
-    line: 298,
+    line: 299,
     dependsOn: 'DEV load',
     source: 'D65 DEV run (db7595e)',
     note: 'as above',
@@ -1110,6 +1257,121 @@ export const KNOWN_FLAKES: Flake[] = [
     dependsOn: 'timing',
     source: 'D67 DEV run 1 (20261215-103122, API shared-cpu-2x, 2 GB); 5911',
     note: 'X2: the second dragToLane (line 73, after a refused drop) never showed gantt-drag-hint, likely the Gantt still redrawing; passed on retry and 3 of 3 alone on DEV',
+  },
+  {
+    spec: `${T}/production/d66-readings.spec.ts`,
+    line: 262,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'phone (360 px): readings in one column: failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d66-readings.spec.ts`,
+    line: 309,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'the brewhouse device: a reading with the held code: failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d66-yeast.spec.ts`,
+    line: 160,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'pitch from a brink: failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d66-yeast.spec.ts`,
+    line: 194,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'No record → Link a source: failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d69-readings.spec.ts`,
+    line: 256,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'Gravity check; FG check Pass offers Set FG…: flaky (passed on retry) under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d72-lines.spec.ts`,
+    line: 282,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'gap 31: the Hop field in Change… can be searched: flaky (passed on retry) under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d72-lines.spec.ts`,
+    line: 312,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'the row; the ⋮ items; + Add addition: failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d72-lines.spec.ts`,
+    line: 379,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'option B: a boil hop checked before the boil starts: failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d72-lines.spec.ts`,
+    line: 397,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'Check with Added at a few minutes back: failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d72-lines.spec.ts`,
+    line: 445,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'tablet: the row with the lot under the name: failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d72-shell.spec.ts`,
+    line: 561,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'phone: the device’s checks show within 15 s (the boil running case of the three on this line): failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d72-stop7b.spec.ts`,
+    line: 257,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'gap 11: after the 30-minute hold a new code: flaky (passed on retry) under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d72-timers.spec.ts`,
+    line: 159,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'boil running: the step and NEXT; the alarm: flaky (passed on retry) under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/production/d72-timers.spec.ts`,
+    line: 220,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'Stop 4 (A2): the NEXT box keeps its width: flaky (passed on retry) under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    spec: `${T}/tasks/task-board-linked.spec.ts`,
+    line: 239,
+    dependsOn: 'DEV load',
+    source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
+    note: 'P99, P100: Delete takes it off the task list: failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
+  },
+  {
+    // D69 DEV fix 3. 'timing' so it matches local and DEV runs. The title is
+    // the loop's static prefix (the spec builds "(batch)" etc. from WHATS, and
+    // the self-check reads titles from the source), so it covers all five cases.
+    spec: `${T}/ingredients/d63-fix-1.spec.ts`,
+    title: 'Back after deleting',
+    dependsOn: 'timing',
+    source: 'D69 (D72 Runs 2026-12-22, D69 Stop 0, QA fix 4, DEV fix 1 and DEV fix 3 full --changed runs); 5911',
+    note: 'd63-fix-1:70, Back after deleting (batch) and (brand), 360 px and 1366 px: a read-count race ("reads" 0, not 1); 49 of 50 alone (DEV fix 3), failed in every recent full --changed run',
   },
 ]
 

@@ -14,7 +14,9 @@ import { openTurnStages } from './turn'
 //     cells unless asked;
 //   * 7099: the brewhouse device has no Recipe button on the batch page;
 //   * 7100: Back closes Edit Batch and stays on the batch page (desktop, 360 px);
-//   * the Turns table's Show Brew Log fits at 1366 px and is reachable at 360 px.
+//   * the Turns table's Show Brew Log fits at 1366 px and is reachable at 360 px;
+//   * D69 Stop 0 (D72 gap 13): Yes on the bittering prompt reads "Draft 1 made · Open"
+//     (the draft's own label; never "Draft Draft 1"), also after a reload.
 // Worker-safe (D71): the test's own [TEST-TEMP] products, lots, brands,
 // recipes and batches; clean-up by exact id (checks un-checked, pitches
 // removed and starts undone by a Brewery manager, then the batches deleted).
@@ -150,6 +152,46 @@ test.describe('desktop (brewer1)', () => {
     await expect(b.getByTestId('batch-page-line-planned')).toHaveText('2 lb')
     await expect(b.getByTestId('batch-page-line-used')).not.toContainText('2 lb')
     await expect(page.getByTestId('batch-log-text').filter({ hasText: 'Checked' }).first()).toContainText('D72 Swap hopA')
+  })
+
+  test('D72 gap 13: Yes on the bittering prompt reads "Draft n made · Open", also after a reload', async ({ page }) => {
+    const api = await apiAs('brewer1')
+    const label = 'D72 Bitter'
+    const grain = await makeProduct(`${label} malt`)
+    await makeLot(grain, 12, 30)
+    const hop = await makeHopProduct(`${label} hop`)
+    await makeHopLot(hop, '10', 30, '12')
+    const high = await makeHopLot(hop, '10', 20, '20')
+    const brand = await recipes.brand(label)
+    const r = await recipes.recipe(brand.id, `${label} recipe`, [
+      { section: 'grist', product_id: grain.id, amount: 300 },
+      { section: 'hop_brew_day', ingredient_id: hop.ingredient_id!, form: 'T90 Pellet', amount: 1.5, bittering: true },
+    ])
+    // The brand's target is the recipe's own IBU at the expected 12 % lot: drawn at 20 % it misses it.
+    const calc = ((await ok(await api.get(`/api/recipe_versions/${r.v10}`))).data as { calc: { ibu: { default: number } } }).calc
+    await ok(await api.patch(`/api/brands/${brand.id}`, { data: { target_ibu: String(Math.round(calc.ibu.default)) } }))
+    const made = await ok(
+      await api.post(`${P}/batches`, { data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: today(), volume_bbl: 14, tank_ids: [], recipe_version_id: r.v10, turns: 2 } }),
+      201,
+    )
+    const batchId = (made.data as { batches: { id: number }[] }).batches[0].id
+    batches.push(batchId)
+    await startTurnOne(batchId)
+    const hopLine = (await screenOf(batchId)).lines.find((l) => l.section === 'hop_brew_day')!
+    await ok(await api.post(`${P}/batches/${batchId}/turns/1/checks`, { data: { line_id: hopLine.id, amount: '1.5', lots: [{ lot_id: high.id, amount: '1.5' }] } }))
+
+    await page.goto(`/batches/${batchId}/turns/1`)
+    await openTurnStages(page)
+    await expect(page.getByTestId('turn-bittering-default')).toBeVisible()
+    await page.getByTestId('turn-bittering-yes').click()
+    const madeLine = page.getByTestId('turn-bittering-made')
+    await expect(madeLine).toHaveText(/^Draft \d+ made · Open$/)
+    await expect(madeLine).not.toContainText('Draft Draft')
+    const text = await madeLine.textContent()
+    await page.reload()
+    await openTurnStages(page)
+    await expect(madeLine).toHaveText(text!)
+    await expect(page.getByTestId('turn-bittering-open')).toHaveAttribute('href', /\/recipes\/\d+\/versions\/\d+$/)
   })
 
   test('7096: Link a source asks how many were pitched and keeps the recorded cells', async ({ page }) => {

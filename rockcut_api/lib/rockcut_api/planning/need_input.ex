@@ -77,9 +77,12 @@ defmodule RockcutApi.Planning.NeedInput do
     subs = substitutions(roots)
     {copy_lines, copy_salts, override_refs} = copy_refs(sets)
 
+    # D69 Stop 3 (decision 43): lines added with + Add addition (one query).
+    added = added_lines(Enum.map(batches, & &1.id))
+
     products =
       products(
-        lines ++ copy_lines ++ override_refs,
+        lines ++ copy_lines ++ override_refs ++ Enum.map(added, &{&1, nil}),
         salts ++ copy_salts,
         Enum.map(subs, & &1.product_id)
       )
@@ -99,12 +102,20 @@ defmodule RockcutApi.Planning.NeedInput do
         sets
       )
 
+    # D69 Stop 1 (§5.1, §5.3, L9): where each later line goes (its link's
+    # step), the later lines checked off, and the turns actually brewed.
+    ids = Enum.map(batches, & &1.id)
+    ferm = ferm(ids, batches)
+    added_maps = added_maps(added, products)
+
     input = %{
       today: today,
       batches:
         batch_maps(batches, by_id, brew_days, pnums, versions, subs_by_batch)
         |> Enum.map(&put_turn_sets(&1, turn_sets))
-        |> Enum.map(&put_brewed(&1, no_record, done)),
+        |> Enum.map(&put_brewed(&1, no_record, done))
+        |> Enum.map(&put_ferm(&1, ferm))
+        |> Enum.map(&Map.put(&1, :ferm_added, Map.get(added_maps, &1.id, []))),
       versions:
         resolved
         |> Map.new(fn {id, {lines, _}} -> {id, lines} end)
@@ -113,7 +124,9 @@ defmodule RockcutApi.Planning.NeedInput do
         Map.merge(
           substitute_items(subs, products),
           items(
-            Map.to_list(resolved) ++ Enum.map(copied, fn {k, ls} -> {k, {ls, nil}} end),
+            Map.to_list(resolved) ++
+              Enum.map(copied, fn {k, ls} -> {k, {ls, nil}} end) ++
+              [{:added, {added_maps |> Map.values() |> List.flatten(), nil}}],
             products,
             fallback
           )
@@ -251,6 +264,109 @@ defmodule RockcutApi.Planning.NeedInput do
 
       Map.update(acc, b, %{n => value}, &Map.put(&1, n, value))
     end)
+  end
+
+  # D69 Stop 3 (decision 43): the batches' + Add addition lines.
+  defp added_lines([]), do: []
+
+  defp added_lines(ids),
+    do:
+      Repo.all(
+        from(a in RockcutApi.Fermentation.AddedLine, where: a.batch_id in ^ids, order_by: a.id)
+      )
+
+  # Each as a version line's map (`line/4`), the batch's total on one turn.
+  # Negative ids past the salts': an added line isn't a recipe line.
+  defp added_maps(added, products) do
+    inames = Map.new(Map.values(products), &{&1.ingredient_id, &1.ingredient.name})
+
+    added
+    |> Enum.map(fn a ->
+      raw = %{
+        id: -(10_000_000 + a.id),
+        section: a.section,
+        use: a.use,
+        day: a.recipe_day,
+        position: 20_000 + a.id,
+        ingredient_id: a.ingredient_id,
+        product_id: a.product_id,
+        form: a.form,
+        amount: a.amount,
+        unit: a.unit,
+        preferred_lot_id: a.preferred_lot_id,
+        auto: false
+      }
+
+      {a.batch_id, line(raw, Map.get(inames, a.ingredient_id), products, nil)}
+    end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  # D69: `%{links, checked, brewed}` per batch (three queries).
+  defp ferm(ids, batches) do
+    links = RockcutApi.Fermentation.Links.by_batch(ids)
+
+    checked =
+      Repo.all(
+        from(c in RockcutApi.Fermentation.Check,
+          where: c.batch_id in ^ids,
+          select: {c.batch_id, c.recipe_day, c.kind, c.product_id, c.ingredient_id, c.form}
+        )
+      )
+      |> Enum.reduce(%{}, fn {b, day, kind, pid, iid, form}, acc ->
+        item = if kind == "dry_hop", do: {:hop, iid, form}, else: {:product, pid}
+        Map.update(acc, b, MapSet.new([{day, kind, item}]), &MapSet.put(&1, {day, kind, item}))
+      end)
+
+    # L9: a root whose Brew day is checked off counts the turns brewed; one
+    # with no turn started (No brew record) its planned turns.
+    brewed_roots =
+      for b <- batches,
+          is_nil(b.split_parent_id),
+          b.status in ~w(fermenting conditioning completed dumped),
+          do: b.id
+
+    turns =
+      if brewed_roots == [],
+        do: %{},
+        else:
+          Repo.all(
+            from(t in RockcutApi.Brewing.BrewTurn,
+              where: t.batch_id in ^brewed_roots,
+              select: {t.batch_id, t.turn_number, t.status}
+            )
+          )
+          |> Enum.group_by(&elem(&1, 0))
+          |> Enum.flat_map(fn {b, rows} ->
+            case for({_, n, st} <- rows, st != "not_started", do: n) do
+              # No turn brewed on the screen (No brew record): the planned turns.
+              [] -> []
+              brewed -> [{b, Enum.sort(brewed)}]
+            end
+          end)
+          |> Map.new()
+
+    %{links: links, checked: checked, brewed: turns}
+  end
+
+  defp put_ferm(batch, ferm) do
+    root = batch.parent_id || batch.id
+
+    batch
+    |> Map.put(:ferm_links, Map.get(ferm.links, batch.id, %{}))
+    # D69 QA fix 2 (GAP 19): a part's lines checked on its parent before the
+    # split count as checked for the part (they stay on the parent's record).
+    |> Map.put(
+      :ferm_checked,
+      MapSet.union(
+        Map.get(ferm.checked, batch.id, MapSet.new()),
+        if(batch.parent_id,
+          do: Map.get(ferm.checked, batch.parent_id, MapSet.new()),
+          else: MapSet.new()
+        )
+      )
+    )
+    |> Map.put(:brewed_turns, Map.get(ferm.brewed, root))
   end
 
   defp put_brewed(batch, no_record, done) do
@@ -845,19 +961,8 @@ defmodule RockcutApi.Planning.NeedInput do
   `process_aids`; the old name Finings too). The product needs
   `ingredient: [category: :parent]`.
   """
-  def type_key(%Product{ingredient: %{category: %IngredientCategory{} = c}}) do
-    case RockcutApi.Ingredients.Catalog.key(c) do
-      "consumables" ->
-        case c.name |> String.trim() |> String.downcase() do
-          "water salts" -> "water_salts"
-          name when name in ["process aids", "finings"] -> "process_aids"
-          _ -> "consumables"
-        end
-
-      key ->
-        key
-    end
-  end
+  def type_key(%Product{ingredient: %{category: %IngredientCategory{} = c}}),
+    do: RockcutApi.Ingredients.Catalog.type_key(c)
 
   def type_key(_product), do: nil
 

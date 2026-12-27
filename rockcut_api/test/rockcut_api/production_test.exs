@@ -40,7 +40,7 @@ defmodule RockcutApi.ProductionTest do
   defp codes(t), do: Enum.map(t.issues, & &1.code)
 
   describe "seeded lists" do
-    test "the nine phases and nineteen step types, in order" do
+    test "the nine phases and twenty step types (D69: FG check), in order" do
       assert Enum.map(Production.list_phases(), & &1.name) == [
                "Brew day",
                "Lag",
@@ -54,7 +54,7 @@ defmodule RockcutApi.ProductionTest do
              ]
 
       types = Production.list_step_types()
-      assert length(types) == 19
+      assert length(types) == 20
       assert hd(types).name == "Brew day"
       assert List.last(types).name == "Package"
 
@@ -70,7 +70,17 @@ defmodule RockcutApi.ProductionTest do
                  "CIP & Sanitize",
                  # D64 §4.8: the Yeast harvest step type's behavior.
                  "Yeast harvest",
-                 "Package"
+                 "Package",
+                 # D69 §12: addition, gravity_check, fg_check and plug_dump.
+                 "PDH",
+                 "FDH",
+                 "Dry hop",
+                 "Addition",
+                 "Amylo",
+                 "Fining",
+                 "Gravity check",
+                 "FG check",
+                 "Plug dump"
                ])
 
       assert type!("Carb").starts_phase_id == phase!("Carbonating").id
@@ -351,13 +361,13 @@ defmodule RockcutApi.ProductionTest do
 
     test "a retired step type can't be added; the template keeps its step (P12)" do
       t = template!()
-      t = add!(t, %{"step_type_id" => type!("Fining").id, "day_offset" => 10})
-      {:ok, _} = Production.retire_step_type(type!("Fining"))
+      t = add!(t, %{"step_type_id" => type!("Rouse").id, "day_offset" => 10})
+      {:ok, _} = Production.retire_step_type(type!("Rouse"))
 
       assert {:error, :retired} =
-               Production.add_step(t, %{"step_type_id" => type!("Fining").id, "day_offset" => 11})
+               Production.add_step(t, %{"step_type_id" => type!("Rouse").id, "day_offset" => 11})
 
-      assert step(Production.get_template(t.id), "Fining")
+      assert step(Production.get_template(t.id), "Rouse")
     end
 
     test "a Transfer starts a later tank and adds a CIP for the tank it leaves (P14)" do

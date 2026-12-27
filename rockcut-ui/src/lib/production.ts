@@ -46,7 +46,29 @@ export interface Phase {
   retired_at: string | null
 }
 
-export type Behavior = 'plain' | 'brew' | 'set_temp' | 'transfer' | 'split' | 'cip' | 'package' | 'yeast_harvest'
+export type Behavior =
+  | 'plain'
+  | 'brew'
+  | 'set_temp'
+  | 'transfer'
+  | 'split'
+  | 'cip'
+  | 'package'
+  | 'yeast_harvest'
+  // D69 (spec §6.4): these schedule as `plain` does (`plainLike`).
+  | 'addition'
+  | 'gravity_check'
+  | 'fg_check'
+  | 'plug_dump'
+
+const PLAIN_LIKE: readonly (Behavior | null | undefined)[] = ['plain', 'addition', 'gravity_check', 'fg_check', 'plug_dump']
+
+/** D69: `plain` or one of the four D69 behaviors (they schedule as plain steps: pre-brew, retests, names, add step). */
+export const plainLike = (b: Behavior | string | null | undefined) => PLAIN_LIKE.includes(b as Behavior)
+
+/** D69 L14 (decision 41): the "Has a result" a behavior fixes, and its helper text; null when the brewer chooses. */
+export const lockedResult = (b: Behavior | null | undefined): { value: boolean; text: string } | null =>
+  b === 'gravity_check' ? { value: false, text: 'Takes a reading' } : b === 'fg_check' ? { value: true, text: 'Takes a reading and Pass / Fail' } : null
 
 export interface StepType {
   id: number
@@ -267,6 +289,15 @@ export interface ShortFix {
   lines: { line_id: number; product_id: number | null }[]
 }
 
+/**
+ * D67 Stop 5: the grain lines Use a substitute changes (substitutes are
+ * listed on a grain product only); none when the shortage isn't a grain's.
+ * D69 Stop 7: the board's warning cards offer it by the same rule.
+ */
+export function substituteLines(fix: ShortFix): ShortFix['lines'] {
+  return fix.type_key === 'grains' ? fix.lines.filter((l) => l.product_id != null) : []
+}
+
 /** D67 Stop 5: a Not ready to use flag's lots, each a Move to the first available location. */
 export interface NotReadyFix {
   type: 'not_ready'
@@ -421,6 +452,10 @@ export const BEHAVIOR_LABELS: Record<Behavior, string> = {
   cip: 'Cleans the tank',
   package: 'Packages the beer',
   yeast_harvest: 'Records a yeast harvest',
+  addition: 'Takes the dry hops and fermenter additions',
+  gravity_check: 'Takes a gravity reading',
+  fg_check: 'Checks FG (Pass / Fail)',
+  plug_dump: 'Records a plug dump',
 }
 
 /** A batch number as saved: leading `#`s and spaces dropped ("#40" is 40), as the API does (D47 QA M2). */

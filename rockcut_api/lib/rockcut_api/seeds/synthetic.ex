@@ -370,6 +370,12 @@ defmodule RockcutApi.Seeds.Synthetic do
          heal_added_at()
          seed_welcome_notifications(c.users, c.now)
          %{}
+       end},
+      # D69 Stop 8: fermenting batches (`RockcutApi.Seeds.SyntheticD69`).
+      {:scenario_fermentation,
+       fn c ->
+         RockcutApi.Seeds.SyntheticD69.seed(c.users, c.today)
+         %{}
        end}
     ]
   end
@@ -428,6 +434,40 @@ defmodule RockcutApi.Seeds.Synthetic do
     Guard.guard!()
     cleanup_temp_rows()
     delete_temp_people()
+  end
+
+  @doc """
+  D69 Stop 8 (the D72 water-salt leak): how many `[TEST-TEMP]` rows a run
+  left behind, for `pnpm e2e`'s before-and-after line (`mix
+  rockcut.synthetic.leftovers`): products (by their own name or their
+  ingredient's), ingredients, the water salts among them, and recipes.
+  Read-only.
+  """
+  def leftovers do
+    Guard.guard!()
+    tag = "#{@temp_tag}%"
+    tagged = from(i in Ingredient, where: like(i.name, ^tag))
+
+    salts =
+      from(i in tagged,
+        join: c in IngredientCategory,
+        on: c.id == i.category_id,
+        where: fragment("lower(?)", c.name) == "water salts"
+      )
+
+    products =
+      from(p in Product,
+        join: i in Ingredient,
+        on: i.id == p.ingredient_id,
+        where: like(p.name, ^tag) or like(i.name, ^tag)
+      )
+
+    %{
+      products: Repo.aggregate(products, :count),
+      ingredients: Repo.aggregate(tagged, :count),
+      water_salts: Repo.aggregate(salts, :count),
+      recipes: Repo.aggregate(from(r in Recipe, where: like(r.name, ^tag)), :count)
+    }
   end
 
   # Everything cleanup_temp/0 removes but the throwaway people.
@@ -597,8 +637,9 @@ defmodule RockcutApi.Seeds.Synthetic do
       from(m in Movement,
         where:
           m.brew_turn_pitch_id in subquery(
+            # D69 Stop 4: and an Add to pitch's (no turn, the batch's own).
             from(p in RockcutApi.Production.BrewTurnPitch,
-              where: p.brew_turn_id in subquery(turn_ids),
+              where: p.brew_turn_id in subquery(turn_ids) or p.batch_id in subquery(batch_ids),
               select: p.id
             )
           )
@@ -606,7 +647,36 @@ defmodule RockcutApi.Seeds.Synthetic do
     )
 
     Repo.delete_all(from(t in BrewTurn, where: t.id in subquery(turn_ids)))
+    delete_fermentation_rows(batch_ids)
     :ok
+  end
+
+  # D69 Stop 8 (spec §12): what a batch's fermentation wrote, for the batches
+  # `batch_ids` (a query of ids). Each would cascade with its batch, but a
+  # check's movements only lose the check (`fermentation_check_id` nilifies),
+  # leaving the draw on the lot, and checks and added lines restrict their
+  # product: so the movements and checks go first, then the added lines,
+  # readings (the batch's FG reading id nilifies), links and events. A
+  # pitch saved on the batch (Add to pitch) went with the turns above.
+  defp delete_fermentation_rows(batch_ids) do
+    alias RockcutApi.Fermentation.{AddedLine, Check, Link, Reading}
+
+    delete_ferm_checks(from(c in Check, where: c.batch_id in subquery(batch_ids), select: c.id))
+    Repo.delete_all(from(l in AddedLine, where: l.batch_id in subquery(batch_ids)))
+    Repo.delete_all(from(r in Reading, where: r.batch_id in subquery(batch_ids)))
+    Repo.delete_all(from(l in Link, where: l.batch_id in subquery(batch_ids)))
+
+    Repo.delete_all(
+      from(e in RockcutApi.Production.BatchEvent, where: e.batch_id in subquery(batch_ids))
+    )
+
+    :ok
+  end
+
+  # D69: fermentation checks (a query of ids) and the movements they made.
+  defp delete_ferm_checks(check_ids) do
+    Repo.delete_all(from(m in Movement, where: m.fermentation_check_id in subquery(check_ids)))
+    Repo.delete_all(from(c in RockcutApi.Fermentation.Check, where: c.id in subquery(check_ids)))
   end
 
   # D66: check-offs and the movements they made (`brew_turn_check_id` would
@@ -1278,6 +1348,21 @@ defmodule RockcutApi.Seeds.Synthetic do
       )
     )
 
+    # D69 Stop 8: fermentation checks and + Add addition lines of those
+    # (any batch) go too: both restrict the product and the ingredient.
+    delete_ferm_checks(
+      from(c in RockcutApi.Fermentation.Check,
+        where: c.product_id in ^product_ids or c.ingredient_id in subquery(grain_ids),
+        select: c.id
+      )
+    )
+
+    Repo.delete_all(
+      from(l in RockcutApi.Fermentation.AddedLine,
+        where: l.product_id in ^product_ids or l.ingredient_id in subquery(grain_ids)
+      )
+    )
+
     Repo.delete_all(
       from(o in BatchTurnOverride,
         where: o.product_id in ^product_ids or o.ingredient_id in subquery(grain_ids)
@@ -1462,6 +1547,10 @@ defmodule RockcutApi.Seeds.Synthetic do
     # D48: the split and added-filter batches and the marks use these.
     {"FV8", "unitank", 20, "brewhouse"},
     {"FV9", "unitank", 20, "brewhouse"},
+    # D69 Stop 8: the fermenting batches (`SyntheticD69`).
+    {"FV10", "unitank", 30, "brewhouse"},
+    {"FV11", "unitank", 20, "brewhouse"},
+    {"FV12", "unitank", 30, "brewhouse"},
     {"Serving 1", "serving", 30, "walk_in"},
     {"Serving 2", "serving", 30, "walk_in"},
     {"Serving 3", "serving", 30, "walk_in"},
@@ -1501,6 +1590,8 @@ defmodule RockcutApi.Seeds.Synthetic do
         if(amylo, do: [{:amylo, "Amylo", amylo, after: [brew: "move_all"]}], else: []) ++
         [
           {:fdh, "FDH", fdh, after: [brew: "move_all"]},
+          # D69 Stop 8: the last check before Crash.
+          {:fg, "FG check", ramp - 1, after: [fdh: "move_all"]},
           {:ramp, :crash, ramp, 58, 32, 10, [fdh: "move_all"]},
           {:cond, {:marker, "Conditioning"}, cond, after: [crash: "move_all"]},
           {:carb, "Carb", cond + 1, after: [cond: "move_all"]},
@@ -1515,6 +1606,8 @@ defmodule RockcutApi.Seeds.Synthetic do
       {:ferm, {:marker, "Fermentation"}, 2, after: [lag: "move_all"]},
       {:dr, "Set temp", 12, temperature: 65, phase: "Diacetyl rest", after: [brew: "move_all"]},
       {:dt, "Diacetyl test", 15, notes: @diacetyl_notes, after: [dr: "move_all"]},
+      # D69 Stop 8: the last check before Crash.
+      {:fg, "FG check", 15, after: [dr: "move_all"]},
       {:c1, "Set temp", 16, temperature: 40, phase: "Crash", after: [dt: "move_all"]},
       {:lagm, {:marker, "Lagering"}, 17, after: [c1: "move_all"]},
       {:c2, "Set temp", 31, temperature: 30, phase: "Crash", after: [lagm: "move_all"]},
@@ -2509,6 +2602,11 @@ defmodule RockcutApi.Seeds.Synthetic do
     # D49 §3.12: every seeded step's task on the Brewery board, the done
     # ones too (as if they'd been on the board all along).
     TaskLink.sync!(Repo.all(from(s in Step, select: s.id)))
+    # D69 Stop 1: every seeded batch's later lines find their addition steps.
+    RockcutApi.Fermentation.Links.sync!(
+      Repo.all(from(s in Step, where: not is_nil(s.batch_id), distinct: true, select: s.batch_id))
+    )
+
     # The last setup's linked tasks went with their batches (a cascade, so
     # their days didn't close up): the same positions every setup.
     Tasks.compact_lists(Repo.get_by!(Department, key: "brewery"))

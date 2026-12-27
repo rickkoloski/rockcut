@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Box, Button, Chip, Paper, Typography } from '@mui/material'
 import { Add } from '@mui/icons-material'
 import type { ContainerSlot } from '../../components/dnd/SortableLists'
@@ -16,14 +17,17 @@ interface Props {
   onAdd: (date: string) => void
   onDailyToggle: (date: string, item: DailyCardItem) => void
   onEditDailyItems?: () => void
+  /** D69 Stop 7: the Brewery board's warning cards for the day (not tasks: outside the list). */
+  warnings?: ReactNode
 }
 
 /**
  * D38 §3.8 day column: title and open count, header, Daily card, tasks, "+ Add a task".
  * D41: no Daily card on a day the board has no Daily items for (S107).
  * D42: a day before today is dimmed, and works as any other.
+ * D69 Stop 7: the Brewery board's warning cards under the header.
  */
-export default function DayColumn({ day, today, openCount, hideShifts, slot: { setNodeRef, isOver, items }, onAdd, onDailyToggle, onEditDailyItems }: Props) {
+export default function DayColumn({ day, today, openCount, hideShifts, slot: { setNodeRef, isOver, items }, onAdd, onDailyToggle, onEditDailyItems, warnings }: Props) {
   const isToday = day.date === today
   const isPast = day.date < today
   return (
@@ -52,6 +56,7 @@ export default function DayColumn({ day, today, openCount, hideShifts, slot: { s
         <Chip size="small" label={openCount} data-testid={`day-count-${day.date}`} aria-label={`${openCount} open`} sx={{ height: 20 }} />
       </Box>
       {day.header && <DayHeader date={day.date} header={day.header} hideShifts={hideShifts} />}
+      {warnings}
       {day.daily.items.length > 0 && (
         <DailyCard daily={day.daily} today={today} onToggle={onDailyToggle} onEditItems={onEditDailyItems} />
       )}

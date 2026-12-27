@@ -57,7 +57,9 @@ defmodule RockcutApi.Production.Undo do
   # D67: a batch's History lines (`batch_history`) and substitutions
   # (`batch_substitutions`, Stop 5) follow their batch.
   # D66: its turn rows and its own copy of its recipe too.
-  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks batch_history batch_substitutions brew_turns batch_recipe_lines batch_recipe_salts batch_recipe_steps batch_turn_overrides)
+  # D69 Stop 1: its fermentation links, checks, their stock movements and
+  # events too (the Gantt's "Check all N as planned" is one tracked write).
+  @order ~w(batches batch_vessels production_steps production_step_links tank_outages flag_signoffs tank_condition_marks batch_history batch_substitutions brew_turns batch_recipe_lines batch_recipe_salts batch_recipe_steps batch_turn_overrides fermentation_links fermentation_added_lines fermentation_checks inventory_movements batch_events)
 
   @doc """
   Run `fun` (returning `{:ok, result}` or an error) as `user`, tracking the
@@ -72,6 +74,11 @@ defmodule RockcutApi.Production.Undo do
 
       case fun.() do
         {:ok, result} ->
+          # D69 Stop 1: the batches' lines find their addition steps (gaps only).
+          RockcutApi.Fermentation.Links.sync!(
+            with_parts(Map.get(merge(scope, after_scope.(result)), :batches, []))
+          )
+
           after_ = rows(merge(scope, after_scope.(result)))
           entries = entries(before, after_)
           # D49 §3.12: the Brewery board's linked tasks follow, in this transaction.
@@ -165,6 +172,15 @@ defmodule RockcutApi.Production.Undo do
             hash(row("production_steps", String.to_integer(id))) != h
           end)
 
+      # D69 Stop 1: the lots of the stock movements it deletes or puts back.
+      movement_lots =
+        for e <- entries,
+            e["table"] == "inventory_movements",
+            row = e["before"] || row("inventory_movements", e["id"]),
+            row != nil,
+            uniq: true,
+            do: row["lot_id"]
+
       try do
         put_back!(entries, user)
       rescue
@@ -188,12 +204,28 @@ defmodule RockcutApi.Production.Undo do
       # D49: the linked tasks follow what was put back (they aren't tracked).
       TaskLink.sync!(step_ids(Enum.map(entries, &{&1["table"], &1["id"]})))
 
+      # D69 Stop 1: stock a check's movements took or gave back; links' gaps.
+      RockcutApi.Ingredients.Inventory.sync_status!(movement_lots)
+
+      RockcutApi.Fermentation.Links.sync!(entry_batches(entries, %{}))
+
       # D67 QA gap 8: Undo bumps the version (never puts an old one back).
       Batches.bump_versions!(for(id <- entry_batches(entries, %{}), Repo.get(Batch, id), do: id))
 
       Repo.delete!(record)
 
+      # Lead decision 1.1 #2 (D69): a check-off undone leaves the step's
+      # checked lines (checked on their own) as they are; say so.
+      reopened =
+        for e <- entries,
+            e["table"] == "production_steps",
+            e["before"] && is_nil(e["before"]["done_on"]),
+            row = row("production_steps", e["id"]),
+            row && is_nil(row["done_on"]),
+            do: e["id"]
+
       %{
+        message: RockcutApi.Fermentation.Checks.stay_checked(reopened),
         batch_ids:
           entries
           |> Enum.flat_map(fn e ->
@@ -304,6 +336,7 @@ defmodule RockcutApi.Production.Undo do
 
     steps = batch_steps ++ select("production_steps", "id", step_ids)
     all_step_ids = Enum.map(steps, & &1["id"])
+    checks = select("fermentation_checks", "batch_id", batch_ids)
 
     [
       {"batches", select("batches", "id", batch_ids)},
@@ -315,6 +348,13 @@ defmodule RockcutApi.Production.Undo do
       {"batch_recipe_salts", select("batch_recipe_salts", "batch_id", batch_ids)},
       {"batch_recipe_steps", select("batch_recipe_steps", "batch_id", batch_ids)},
       {"batch_turn_overrides", select("batch_turn_overrides", "batch_id", batch_ids)},
+      {"fermentation_links", select("fermentation_links", "batch_id", batch_ids)},
+      # D69 QA fix 2 (GAP 19): a split and Undo split change the added lines.
+      {"fermentation_added_lines", select("fermentation_added_lines", "batch_id", batch_ids)},
+      {"fermentation_checks", checks},
+      {"inventory_movements",
+       select("inventory_movements", "fermentation_check_id", Enum.map(checks, & &1["id"]))},
+      {"batch_events", select("batch_events", "batch_id", batch_ids)},
       {"production_steps", steps},
       {"production_step_links",
        select("production_step_links", "from_step_id", all_step_ids) ++

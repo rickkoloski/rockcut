@@ -133,6 +133,13 @@ problem, exit 2), then lists the whole run once (`--list --no-deps` with its fil
 **Output:**
 - `=== E2E WARNING: started 23:… ===` before stage 0: an unfiltered run started at 23:00 Denver or later
   may cross midnight, and date-dependent tests may fail (5911). It's a warning; the run goes on.
+  Two D69 specs skip themselves 00:00–00:30 Denver: `d69-og` and `d69-batch-page` brew a batch with
+  knockouts and readings 25 minutes back, which must fall on today (`needs 30 minutes of today in Denver`).
+  The other D69 specs date their batches from today (`d69-ferm-screen` "Day 7", `d69-readings` and
+  `d69-yeast` read the `day-0` stage, "Taken at today HH:MM" and "Pitched on today", `task-board-d69-warnings`
+  reads the cards' days from the server's today): they fail only if midnight falls inside the test (a
+  minute or so), which the 23:00 warning covers. ExUnit: `d72_added_at_test` "HH:MM is the turn's day…"
+  is pinned off midnight (D69 Stop 8; it failed 00:00–00:10 before).
 - Each stage under `=== E2E stage <n>/<N>: … ===`; a stage with lanes (stage 1 in layouts a and b, and
   the `brewery-board` stage) adds a `--- E2E stage <n> lane <id>: … · workers <w> ---` line per lane, and
   the lanes' lines interleave. Lines in parentheses are the runner's own:

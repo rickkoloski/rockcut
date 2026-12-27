@@ -61,8 +61,10 @@ test('M1: typing 12152026 into a step date opens one prompt, for Dec 15, once co
   await expect(input).toHaveValue(fdh.due_on)
   expect(stepOf(await batchOf(b.id), 'FDH').due_on).toBe(fdh.due_on)
 
-  // Typed again and left by clicking elsewhere: one prompt, applied.
-  await page.mouse.click(box.x + 14, box.y + box.height / 2)
+  // Typed again and left by clicking elsewhere: one prompt, applied. The field is measured again
+  // (D69 Stop 8: the dialog is a row taller with the FG check, and the field moves after Cancel).
+  const again = (await input.boundingBox())!
+  await page.mouse.click(again.x + 14, again.y + again.height / 2)
   await page.keyboard.type(`12${'15'}${year}`, { delay: 30 })
   // Tab stays in the field (its picker button is next); clicking elsewhere leaves it.
   await page.getByTestId('batch-dialog-title').click()
@@ -156,7 +158,8 @@ test('minor 9: a check-off that moves the following steps says so', async ({ pag
   await page.getByTestId(`gantt-step-${fdh.id}`).click()
   await page.getByTestId('step-check-off').click()
   await page.getByTestId('move-apply').click()
-  await expect(snack(page)).toContainText('FDH done · 8 following steps moved 2 days later.')
+  // D69 Stop 8: 9 with the [SEED] ale template's FG check.
+  await expect(snack(page)).toContainText('FDH done · 9 following steps moved 2 days later.')
 })
 
 test('drag hint: a sideways drag shows the day; a row change names the tank, red when it’s out; outside the chart says so', async ({ page }) => {

@@ -4,11 +4,28 @@ import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 import { checkText, num, numEntry, scaledSplit, type ItemLot, type TurnCheck } from '../../../lib/brewDay'
 import { AUTO, LotSelect } from './TurnLines'
 
-export default function CorrectDialog({ name, unit, check, lots, onClose, onSave }: { name: string; unit: string | null; check: TurnCheck; lots: ItemLot[]; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<string | null> }) {
+export default function CorrectDialog({
+  name,
+  unit,
+  check,
+  lots,
+  onClose,
+  onSave,
+  added,
+}: {
+  name: string
+  unit: string | null
+  check: TurnCheck
+  lots: ItemLot[]
+  onClose: () => void
+  onSave: (body: Record<string, unknown>) => Promise<string | null>
+  /** D69 Stop 2: the Fermentation screen's Added at, a day as well ("2026-12-18 09:10"); the turn's is HH:MM. */
+  added?: { shown: string; helper: string }
+}) {
   const [amount, setAmount] = useState(numEntry(check.amount, 4))
   const [lot, setLot] = useState(AUTO)
   // D72 §5.1: when it went in ("09:50"); sent only when changed.
-  const shownAdded = check.added_time ?? check.time ?? ''
+  const shownAdded = added?.shown ?? check.added_time ?? check.time ?? ''
   const [addedAt, setAddedAt] = useState(shownAdded)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -65,7 +82,7 @@ export default function CorrectDialog({ name, unit, check, lots, onClose, onSave
               Lot {shortShare.lot_number} has {num(available(shortShare.lot_id))} {unit}, less than its share of the new amount ({num(shortShare.amount)} {unit}). Pick the lot to draw from.
             </Alert>
           )}
-          <TextField label="Added at" helperText="HH:MM, when it went in" value={addedAt} onChange={(e) => setAddedAt(e.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'turn-correct-added-at' } }} />
+          <TextField label="Added at" helperText={added?.helper ?? 'HH:MM, when it went in'} value={addedAt} onChange={(e) => setAddedAt(e.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'turn-correct-added-at' } }} />
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose} data-testid="turn-correct-cancel">

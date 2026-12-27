@@ -17,6 +17,9 @@ import { FermentersIcon } from '../../components/NavIcons'
 import { useBackCloses } from '../../hooks/useBackCloses'
 import { cardPeople, formatTaskDay } from '../../lib/tasks'
 import type { TaskCardData } from '../../lib/types'
+import { fermPath } from '../../lib/fermentation'
+
+const FERM_OPEN = ['fermenting', 'conditioning']
 
 export type TaskAction = 'edit' | 'edit-series' | 'stop-repeating' | 'extend' | 'notes' | 'toggle' | 'change-day' | 'up' | 'down' | 'delete' | 'open-schedule'
 
@@ -123,6 +126,20 @@ export default function TaskMenu({ anchor, card, canMoveUp, canMoveDown, sheet, 
       <MenuItem key="open-schedule" onClick={pick('open-schedule')} data-testid="task-menu-open-schedule">
         <ListItemIcon><FermentersIcon fontSize="small" /></ListItemIcon>
         <ListItemText>Open in schedule</ListItemText>
+      </MenuItem>
+    ),
+    // D69 Stop 2 (§3): a linked task on a fermenting batch opens its Fermentation screen.
+    card.production?.batch_id != null && FERM_OPEN.includes(card.production.batch_status ?? '') && (
+      <MenuItem
+        key="open-fermentation"
+        onClick={() => {
+          onClose()
+          navigate(fermPath(card.production!.batch_id!))
+        }}
+        data-testid="task-menu-open-fermentation"
+      >
+        <ListItemIcon><FermentersIcon fontSize="small" /></ListItemIcon>
+        <ListItemText>Open Fermentation</ListItemText>
       </MenuItem>
     ),
     ...brewTurns.map((n) => (

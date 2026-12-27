@@ -10,6 +10,7 @@ import type { Batch } from './types'
 import type { BatchRecipeBody } from './recipes'
 import type { BatchNeed } from './plannedNeed'
 import type { YeastBatchPage } from './harvest'
+import type { FermFg, FermLine, FermOgLedger, FermStep } from './fermentation'
 
 export interface PagePerson {
   id: number
@@ -69,24 +70,69 @@ export interface PageTurn {
 export interface PageSummary {
   tanks: { id: number; name: string; abbreviation: string | null }[]
   brew_dates: string[]
-  /** The finished turns blended (L13), °P and SG; null before any is finished. */
+  /** D69 Stop 6: the OG ledger's OG (each brewed turn's measured knockout, blended), °P and SG; null: "—" (`og_reason` says why). */
   og: number | null
   og_sg: number | null
+  og_measured?: boolean
+  og_turns?: number[]
+  /** Lead decisions 5_2 #1: "Turn 2 has no knockout gravity". */
+  og_reason?: string | null
   volume: number | null
   blended_turns: number
   ibu: number | null
   source_needed: boolean
+  /** D69 Stop 6 (§9): eOG (°P) and what's in it. */
+  eog?: number | null
+  eog_additions?: { name: string; day: number | null; amount: string | number | null; unit: string | null }[]
+  /** DEV fix 3 (gap 1): checked sugars and fruits with no extract set (not in the eOG). */
+  eog_no_extract?: import('./fermentation').FermNoExtract[]
+  /** The Gantt's phase and the day from the first brew day. */
+  phase?: string | null
+  day?: number | null
+  /** FG (°P) and ABV from Set FG, else the latest reading's (`fg_latest`). */
+  fg?: number | null
+  fg_typed_unit?: 'plato' | 'sg' | null
+  fg_typed_text?: string | null
+  abv?: number | null
+  /** QA fix 1 (GAP 6): the ABV the stored FG gives now, when it differs from `abv`. */
+  abv_now?: number | null
+  attenuation?: number | null
+  fg_latest?: boolean
+  /** The steps due today, then the next one. */
+  next?: { name: string; due_on: string; today: boolean }[]
 }
+
+/** D69 Stop 6 (§9): the batch page's Fermentation section. */
+export type PageFermentation =
+  | { state: 'not_yet' }
+  | {
+      state: 'fermenting' | 'packaged'
+      phase: string | null
+      day: number | null
+      of_days: number | null
+      latest_reading: { id: number; date: string; time: string; day: number | null; gravity_plato: string | null; typed_unit: 'plato' | 'sg' | null; typed_text: string | null; temp_f: string | null; ph: string | null; abv: number | null; attenuation: number | null } | null
+      fg: Omit<FermFg, 'history'> | null
+      expected_fg: number | null
+      due_steps: FermStep[]
+      due_lines: FermLine[]
+      counts: { addition_days: number; addition_days_done: number; readings: number; pitches: number; plug_dumps: number; plug_dumps_done: number; harvests: number; harvests_done: number }
+    }
+
+/** D69 Stop 6 (L16): Edit Batch's old typed values, only those set. */
+export type PageTyped = Partial<Record<'actual_og' | 'actual_fg' | 'actual_abv' | 'actual_volume' | 'ferm_start_date' | 'ferm_end_date' | 'ferm_temp', string | number>>
 
 /** A log row: a note, or a turn's event. `date`/`time` are Denver wall clock (4986). */
 export interface LogEntry {
-  source: 'note' | 'turn'
+  /** D69: `batch` (fermentation events), `step` (Gantt check-offs), `ledger` (eOG changes). */
+  source: 'note' | 'turn' | 'batch' | 'step' | 'ledger'
   id: number
   at: string
   turn: number | null
   kind: string
   payload: Record<string, unknown>
   text: string | null
+  /** D69 (decision 17): the sentence with its gravities in SG (null: the same in either unit). */
+  text_sg?: string | null
   gravity: string | null
   temperature: string | null
   ph: string | null
@@ -111,6 +157,10 @@ export interface BatchPage {
     planned_pitch_source?: PlannedSource | null
   }
   summary: PageSummary
+  /** D69 Stop 6. */
+  fermentation?: PageFermentation
+  og_ledger?: FermOgLedger
+  typed?: PageTyped
   recipe: BatchRecipeBody & { lines: PageLine[] }
   turns: PageTurn[]
   yeast: YeastBatchPage | null
@@ -144,8 +194,8 @@ export async function getBatchPage(batchId: number): Promise<BatchPage> {
 }
 
 /** Add note (4986: `at` is Denver wall clock, "YYYY-MM-DD HH:MM", or blank for now). The device sends a staff code. */
-export async function addNote(batchId: number, notes: string, at: string, code?: string | null): Promise<{ data: LogEntry; recorded_as?: string }> {
-  const body = withCode({ notes, at: at.trim() || 'now' }, code ?? undefined)
+export async function addNote(batchId: number, notes: string, at: string, code?: string | null, clientId?: string): Promise<{ data: LogEntry; recorded_as?: string }> {
+  const body = withCode({ notes, at: at.trim() || 'now', ...(clientId ? { client_id: clientId } : {}) }, code ?? undefined)
   return (await api.post<{ data: LogEntry; recorded_as?: string }>(`/api/production/batches/${batchId}/log_entries`, body)).data
 }
 
@@ -206,9 +256,14 @@ export function lineTurnText(t: PageLineTurn, unit: string | null): string {
   return `Turn ${t.number}: ${amountText(t.used, unit)}${lots}${source}${tail}`
 }
 
-/** A log row's words: a note's text (with any readings), a turn event as the turn's History says it. */
-export function logText(e: LogEntry): string {
+/**
+ * A log row's words: a note's text (with any readings), a turn event as the
+ * turn's History says it, a fermentation entry as the Fermentation screen's
+ * Log says it (D69 L19), its gravities in the viewer's unit (decision 17).
+ */
+export function logText(e: LogEntry, unit: 'plato' | 'sg' = 'plato'): string {
   if (e.source === 'turn') return `Turn ${e.turn}: ${eventText({ text: e.text, kind: e.kind })}`
+  if (e.source !== 'note') return (unit === 'sg' && e.text_sg ? e.text_sg : e.text) ?? e.kind
   const readings = [
     e.gravity != null ? `gravity ${e.gravity}` : null,
     e.temperature != null ? `${plain(e.temperature, 1)} °F` : null,

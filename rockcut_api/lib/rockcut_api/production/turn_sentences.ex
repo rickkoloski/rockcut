@@ -31,11 +31,31 @@ defmodule RockcutApi.Production.TurnSentences do
   alias RockcutApi.Recipes.Calc
   alias RockcutApi.Scheduling.Recurrence
 
-  @doc "A turn event's sentence (`%TurnEvent{}`, or its kind and payload)."
+  @doc "A turn event's sentence (`%TurnEvent{}`, or its kind and payload); D69: a batch event's too."
   def text(%TurnEvent{kind: kind, payload: payload}), do: text(kind, payload)
+
+  def text(%RockcutApi.Production.BatchEvent{kind: kind, payload: payload}),
+    do: text(kind, payload)
 
   def text(kind, payload) when is_map(payload), do: sentence(kind, stringify(payload))
   def text(kind, _), do: sentence(kind, %{})
+
+  # D69 Stop 3 (decision 17): the batch events that carry a gravity, said in
+  # either unit; the screen shows the viewer's.
+  @gravity_kinds ~w(ferm_reading_added ferm_reading_changed ferm_reading_removed fg_set fg_changed fg_check
+                    eog_changed turn_joined)
+
+  @doc "Whether a batch event's sentence carries a gravity (it has an SG form too)."
+  def gravity_kind?(kind), do: kind in @gravity_kinds
+
+  @doc """
+  D69 (decision 17): a batch event's sentence with its gravities in `unit`
+  (`:plato` or `:sg`); `text/2` is the °P one.
+  """
+  def text(kind, payload, unit) when kind in @gravity_kinds and is_map(payload),
+    do: ferm_sentence(kind, stringify(payload), unit)
+
+  def text(kind, payload, _unit), do: text(kind, payload)
 
   @doc """
   The batch History's words for an event that has its own there (Stop 5):
@@ -154,7 +174,306 @@ defmodule RockcutApi.Production.TurnSentences do
 
   defp sentence("bittering", p), do: "Bittering default: kept #{p["was"]} lb"
 
+  # D69 Stop 1 (§5.2): fermentation checks, on the batch. One line:
+  # "Checked Citra T90: 6 lb (CT-24-02)"; a group: "Checked FDH: Citra T90
+  # 6 lb (CT-24-02), Mosaic T90 4 lb (MO-24-03)".
+  defp sentence("ferm_checked", %{"lines" => [one]} = p) when is_map(one) do
+    one = stringify(one)
+    "Checked #{one["line"] || p["group"]}: #{ferm_line(one)}"
+  end
+
+  defp sentence("ferm_checked", %{"lines" => lines} = p) when is_list(lines) do
+    "Checked #{p["group"] || "additions"}: " <>
+      Enum.map_join(lines, ", ", fn l ->
+        l = stringify(l)
+        "#{l["line"]} #{ferm_line(l)}"
+      end)
+  end
+
+  defp sentence("ferm_corrected", p), do: corrected(p["line"], p["old"] || %{}, p["new"] || %{})
+
+  defp sentence("ferm_unchecked", p),
+    do: "Un-checked #{p["line"]} (was #{amount(p["amount"], p["unit"])})"
+
+  # D69 Stop 2 (§5.2): ⋮ → Remove from this batch on the Fermentation screen.
+  defp sentence("ferm_removed", %{"added" => true} = p),
+    do: "Removed the #{amount(p["amount"], p["unit"])} of #{p["line"]} added (day #{p["day"]})"
+
+  defp sentence("ferm_removed", p) do
+    what = if p["amount"], do: " #{amount(p["amount"], p["unit"])}", else: ""
+    "Removed #{p["line"]}#{what} from this batch (day #{p["day"]})"
+  end
+
+  # D69 Stop 3 (decision 43): + Add addition, and Remove of its part.
+  defp sentence("ferm_added", p) do
+    where = Enum.reject(["day #{p["day"]}", p["step"]], &is_nil/1) |> Enum.join(", ")
+    "Added #{p["line"]} #{amount(p["amount"], p["unit"])} to this batch (#{where})"
+  end
+
+  # D69 Stop 4 (§8, L15): Add to pitch, on the batch ("Added to the pitch:
+  # 12 lb US-05 from YB4"), its changes, its removal and its source linked.
+  defp sentence("pitch_added", p),
+    do: "Added to the pitch: #{pitch_text(p)}" <> note_text(p["note"])
+
+  defp sentence("pitch_added_corrected", p),
+    do: "Changed the added pitch: #{pitch_text(p["old"])} → #{pitch_text(p["new"])}"
+
+  defp sentence("pitch_added_removed", p), do: "Removed the added pitch: #{pitch_text(p)}"
+
+  defp sentence("pitch_added_linked", %{"linked_by" => by} = p) when is_binary(by),
+    do: "#{by} linked the added pitch's source: #{linked_text(p)}"
+
+  defp sentence("pitch_added_linked", p), do: "Linked the added pitch's source: #{pitch_text(p)}"
+
+  # D69 Stop 4 (§8, decision 26): a Yeast harvest step checked off, read
+  # from the step and its D64 entry ("Yeast harvest: 38 lb US-05 gen 4 into
+  # YB3"; "Yeast harvest: yeast dumped").
+  defp sentence("yeast_harvest", %{"outcome" => "dumped"} = p),
+    do: "#{p["step"] || "Yeast harvest"}: yeast dumped" <> note_text(p["note"])
+
+  defp sentence("yeast_harvest", p) do
+    what =
+      [
+        p["lb"] && "#{num(p["lb"])} lb",
+        p["strains"] |> List.wrap() |> Enum.reject(&is_nil/1) |> Enum.join(" + ") |> blank_nil(),
+        p["generation"] && "gen #{p["generation"]}"
+      ]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" ")
+
+    into = if p["brink"], do: " into #{p["brink"]}", else: ""
+    "#{p["step"] || "Yeast harvest"}: #{if what == "", do: "harvested", else: what}#{into}"
+  end
+
+  # D69 Stop 3 (lead decision 2_1 #2): a Gantt step checked off in the
+  # fermentation period, read from the step ("Checked off Crash"; an old
+  # Gravity check's result, "Checked off Gravity check · Pass").
+  # DEV fix 3 (gap 1): a checked fermentable whose extract (fruit: Brix) isn't set.
+  defp sentence("eog_no_extract", p) do
+    what = Enum.reject([p["name"], p["day"] && "day #{p["day"]}"], &is_nil/1) |> Enum.join(" ")
+    spec = if p["kind"] == "fruit", do: "no Brix set", else: "no extract set"
+    "eOG unchanged · #{what}: #{spec}, so it isn't counted"
+  end
+
+  defp sentence("step_checked", p) do
+    result =
+      if p["result"] in ["pass", "fail"], do: " · #{String.capitalize(p["result"])}", else: ""
+
+    "Checked off #{p["step"]}#{result}"
+  end
+
+  defp sentence(kind, p) when kind in @gravity_kinds, do: ferm_sentence(kind, p, :plato)
+
   defp sentence(kind, _p), do: to_string(kind)
+
+  ## D69 Stop 3: readings, FG and FG check (decisions 8, 17, 41)
+
+  defp ferm_sentence("ferm_reading_added", p, unit) do
+    "#{p["step"] || "Reading"}: #{reading_text(p, unit)}" <> note_text(p["note"])
+  end
+
+  defp ferm_sentence("ferm_reading_changed", p, unit) do
+    old = p["old"] || %{}
+    new = p["new"] || %{}
+
+    changes =
+      [
+        old["gravity_plato"] != new["gravity_plato"] &&
+          "#{grav(old, unit) || "no gravity"} → #{grav(new, unit) || "no gravity"}",
+        old["temp_f"] != new["temp_f"] &&
+          "#{temp(old["temp_f"]) || "no temperature"} → #{temp(new["temp_f"]) || "no temperature"}",
+        old["ph"] != new["ph"] && "pH #{old["ph"] || "—"} → #{new["ph"] || "—"}",
+        (old["date"] != new["date"] or old["time"] != new["time"]) &&
+          "taken #{when_text(old)} → #{when_text(new)}",
+        old["note"] != new["note"] && "note changed"
+      ]
+      |> Enum.filter(&is_binary/1)
+
+    "Changed the reading of #{when_text(old)}: " <>
+      if(changes == [], do: "no change", else: Enum.join(changes, "; "))
+  end
+
+  defp ferm_sentence("ferm_reading_removed", p, unit),
+    do: "Removed the reading of #{when_text(p)} (#{reading_text(p, unit)})"
+
+  defp ferm_sentence("fg_set", p, unit) do
+    "Set FG #{fg_text(p, unit)}" <> from_text(p) <> note_text(p["note"])
+  end
+
+  defp ferm_sentence("fg_changed", p, unit) do
+    old = p["old"] || %{}
+    new = p["new"] || %{}
+
+    "Changed FG #{fg_text(old, unit)} → #{fg_text(new, unit)}" <>
+      from_text(new) <> note_text(new["note"])
+  end
+
+  defp ferm_sentence("fg_check", p, unit) do
+    result =
+      case p["result"] do
+        "pass" ->
+          "Pass"
+
+        "fail" ->
+          if p["retest_days"], do: "Fail · retest in #{p["retest_days"]} days", else: "Fail"
+
+        _ ->
+          "checked"
+      end
+
+    reading =
+      case {p["reading"], p["latest"]} do
+        {%{} = r, _} ->
+          reading_text(r, unit)
+
+        {_, %{} = l} ->
+          "no new reading (latest #{grav(l, unit) || reading_text(l, unit)}, #{short_date(l["date"])})"
+
+        _ ->
+          "no new reading"
+      end
+
+    "#{p["step"] || "FG check"} · #{result} · #{reading}"
+  end
+
+  # D69 Stop 6 (§4.3): the eOG's changes, from the OG ledger (not stored:
+  # an un-checked addition takes its line away). "eOG 15.2 → 15.6 °P ·
+  # Dextrose day 6"; a turn into a tank already fermenting: "Turn 3 into
+  # FV4 · OG 15.2 → 15.0 °P (turns 1–3) · 29.6 → 44.6 bbl".
+  defp ferm_sentence("eog_changed", p, unit) do
+    # QA fix 2: a group Check's fermentables are named together ("Dextrose
+    # day 6, Mango day 6").
+    what =
+      (p["names"] || [p])
+      |> Enum.map(fn n ->
+        Enum.reject([n["name"], n["day"] && "day #{n["day"]}"], &is_nil/1) |> Enum.join(" ")
+      end)
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.join(", ")
+
+    "eOG #{pair(p["old"], p["new"], unit)}" <> if(what == "", do: "", else: " · #{what}")
+  end
+
+  defp ferm_sentence("turn_joined", p, unit) do
+    into = if p["tank"], do: " into #{p["tank"]}", else: ""
+    turns = p["turns"] |> List.wrap()
+
+    turns_text =
+      case turns do
+        [] -> ""
+        [one] -> " (turn #{one})"
+        list -> " (turns #{List.first(list)}–#{List.last(list)})"
+      end
+
+    og =
+      if p["old_og"] && p["new_og"],
+        do: " · OG #{pair(p["old_og"], p["new_og"], unit)}#{turns_text}",
+        else: " · OG unknown#{turns_text}"
+
+    eog =
+      if p["old_eog"] && p["new_eog"] && p["old_eog"] != p["old_og"],
+        do: " · eOG #{pair(p["old_eog"], p["new_eog"], unit)}",
+        else: ""
+
+    volume =
+      if p["old_volume"] && p["new_volume"],
+        do: " · #{bbl(p["old_volume"])} → #{bbl(p["new_volume"])} bbl",
+        else: ""
+
+    "Turn #{p["turn"]}#{into}#{og}#{eog}#{volume}"
+  end
+
+  defp pair(old, new, :sg),
+    do: "#{sg3(old)} → #{sg3(new)} SG"
+
+  defp pair(old, new, _plato), do: "#{p1(old)} → #{p1(new)} °P"
+
+  defp p1(v), do: :erlang.float_to_binary(parse(v) / 1, decimals: 1)
+  defp sg3(v), do: :erlang.float_to_binary(Calc.sg(parse(v) / 1), decimals: 3)
+  defp bbl(v), do: :erlang.float_to_binary(parse(v) / 1, decimals: 1)
+
+  defp reading_text(p, unit) do
+    [grav(p, unit), temp(p["temp_f"]), p["ph"] && "pH #{p["ph"]}"]
+    |> Enum.reject(&(&1 in [nil, false]))
+    |> Enum.join(", ")
+  end
+
+  defp fg_text(p, unit) do
+    g =
+      grav(
+        %{
+          "gravity_plato" => p["fg_plato"],
+          "typed_unit" => p["typed_unit"],
+          "typed_text" => p["typed_text"]
+        },
+        unit
+      )
+
+    if p["abv"], do: "#{g} · #{abv(p["abv"])} % ABV", else: g || "—"
+  end
+
+  # QA fix 2: ABV with one decimal everywhere ("6.0 %"), as the screens.
+  defp abv(v) do
+    case Decimal.cast(v) do
+      {:ok, d} -> d |> Decimal.round(1, :half_up) |> Decimal.to_string(:normal)
+      :error -> to_string(v)
+    end
+  end
+
+  defp from_text(%{"reading_date" => d}) when is_binary(d), do: " (reading #{short_date(d)})"
+  defp from_text(_), do: ""
+
+  defp note_text(n) when is_binary(n) and n != "", do: " · #{n}"
+  defp note_text(_), do: ""
+
+  @doc """
+  D69 (decision 17, D72 gap 12): a gravity in `unit`: as typed when typed
+  in that unit ("3.05 °P", "1.0121 SG"), else converted ("3.0 °P" to 1
+  decimal, "1.012 SG" to 3). `p` has `gravity_plato`, `typed_unit`,
+  `typed_text`. Nil without a gravity.
+  """
+  def grav(%{} = p, unit) do
+    case parse(p["gravity_plato"]) do
+      nil ->
+        nil
+
+      plato ->
+        typed = p["typed_text"]
+
+        case {unit, p["typed_unit"]} do
+          {:plato, "plato"} when is_binary(typed) -> "#{typed} °P"
+          {:sg, "sg"} when is_binary(typed) -> "#{typed} SG"
+          {:plato, _} -> "#{:erlang.float_to_binary(plato / 1, decimals: 1)} °P"
+          {:sg, _} -> "#{:erlang.float_to_binary(Calc.sg(plato / 1), decimals: 3)} SG"
+        end
+    end
+  end
+
+  defp temp(nil), do: nil
+  defp temp(v), do: "#{num(v)}°F"
+
+  defp when_text(p), do: String.trim("#{short_date(p["date"])} #{p["time"]}")
+
+  defp short_date(nil), do: ""
+
+  defp short_date(iso) when is_binary(iso) do
+    case Date.from_iso8601(iso) do
+      {:ok, d} -> "#{d.month}/#{d.day}"
+      _ -> iso
+    end
+  end
+
+  defp ferm_line(l) do
+    lots = lots_with_amounts(l["lots"])
+    lots = if lots == "no lot", do: "", else: " (#{lots})"
+
+    short =
+      if positive?(l["source_needed"]),
+        do: ", Source needed #{amount(l["source_needed"], l["unit"])}",
+        else: ""
+
+    amount(l["amount"], l["unit"]) <> lots <> short
+  end
 
   ## Corrections (decision 27)
 
@@ -163,21 +482,39 @@ defmodule RockcutApi.Production.TurnSentences do
   defp corrected(line, old, new) do
     time_changed? = added_changed?(old, new)
 
-    if time_changed? and not changed?(Map.delete(old, "added_at"), Map.delete(new, "added_at")),
-      do: "Changed #{line} added at: #{old["added_at"]} → #{new["added_at"]}",
+    rest = &Map.drop(&1, ["added_at", "added_on"])
+    {was, now} = added_texts(old, new)
+
+    if time_changed? and not changed?(rest.(old), rest.(new)),
+      do: "Changed #{line} added at: #{was} → #{now}",
       else:
         corrected_amounts(line, old, new) <>
           if(time_changed?,
-            do: "; added at #{old["added_at"]} → #{new["added_at"]}",
+            do: "; added at #{was} → #{now}",
             else: ""
           )
   end
 
   # Events written before Stop 2 have no `added_at`: nothing to compare.
+  # DEV fix 3 (gap 3): a moved day counts (`added_on`, D69's events).
   defp added_changed?(old, new),
     do:
       old["added_at"] not in [nil, ""] and new["added_at"] not in [nil, ""] and
-        old["added_at"] != new["added_at"]
+        (old["added_at"] != new["added_at"] or added_day_changed?(old, new))
+
+  defp added_day_changed?(old, new),
+    do:
+      is_binary(old["added_on"]) and is_binary(new["added_on"]) and
+        old["added_on"] != new["added_on"]
+
+  # "17:04 → 10:00" on the same day; "12/26 17:04 → 12/19 10:00" when the day moved.
+  defp added_texts(old, new) do
+    if added_day_changed?(old, new),
+      do:
+        {"#{short_date(old["added_on"])} #{old["added_at"]}",
+         "#{short_date(new["added_on"])} #{new["added_at"]}"},
+      else: {old["added_at"], new["added_at"]}
+  end
 
   defp corrected_amounts(line, old, new) do
     amount_changed? = num(old["amount"]) != num(new["amount"])
@@ -202,6 +539,14 @@ defmodule RockcutApi.Production.TurnSentences do
       amount_changed? ->
         "Changed #{line}: #{num(old["amount"])} → #{amount(new["amount"], unit)}" <>
           if(new_lots != "", do: " (#{new_lots})", else: "")
+
+      # QA fix 1 (GAP 16): the same one lot, another share of it: the amount drawn changed.
+      lots_changed? and lot_set(old["lots"]) == lot_set(new["lots"]) and
+          length(List.wrap(new["lots"])) == 1 ->
+        [o] = old["lots"]
+        [n] = new["lots"]
+
+        "Changed #{line}: #{num(o["amount"])} → #{amount(n["amount"], unit)} (#{n["lot_number"]})"
 
       lots_changed? ->
         "Changed #{line} lot: #{lots_with_amounts(old["lots"])} → #{lots_with_amounts(new["lots"])} (#{amount(new["amount"], unit)})"
@@ -577,6 +922,9 @@ defmodule RockcutApi.Production.TurnSentences do
 
   defp pitch_text(_), do: ""
 
+  defp blank_nil(""), do: nil
+  defp blank_nil(v), do: v
+
   # "YB4 (49 lb)", "WLP001 lot 4417 (3 bricks)".
   defp linked_text(p) do
     source = p["brink"] || p["lot"] || "a source"
@@ -667,8 +1015,17 @@ defmodule RockcutApi.Production.TurnSentences do
   defp clock(%NaiveDateTime{} = at), do: clock(DateTime.from_naive!(at, "Etc/UTC"))
 
   defp stringify(m) when is_map(m) and not is_struct(m),
-    do: Map.new(m, fn {k, v} -> {to_string(k), stringify(v)} end)
+    do: Map.new(m, fn {k, v} -> line_name(to_string(k), stringify(v)) end)
 
   defp stringify(l) when is_list(l), do: Enum.map(l, &stringify/1)
   defp stringify(v), do: v
+
+  # D69 lead decisions 6_1 #3: a product with no manufacturer is "… · None"
+  # in the library (D65 decision 8); a sentence names it without the maker
+  # ("Checked Dextrose Dry: 40 lb", not "Dextrose Dry · None: 40 lb"). Read
+  # here, so events saved before say it the same way.
+  defp line_name("line", v) when is_binary(v),
+    do: {"line", RockcutApi.Ingredients.Products.line_name(v)}
+
+  defp line_name(k, v), do: {k, v}
 end

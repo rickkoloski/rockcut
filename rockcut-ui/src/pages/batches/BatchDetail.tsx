@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { afterBackCloses } from '../../hooks/useBackCloses';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Typography, Box, Alert, CircularProgress, IconButton, Tooltip } from '@mui/material';
+import { Box, Alert, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,6 +16,9 @@ import api from '../../lib/api';
 import { pitchSourcesKey } from '../../lib/brewDay';
 import { BatchRecipeSummary, BatchTurnsSection } from './BatchRecipeSection';
 import { LogSection, NeedListSection, RecipeLinesSection, SummarySection } from './BatchPageSections';
+import BatchFermentationSection from './BatchFermentationSection';
+import useGravityUnit from '../../hooks/useGravityUnit';
+import { coloradoToday } from '../../lib/tasks';
 import ItemNotFound from '../../components/ItemNotFound';
 import { httpStatus, retryUnless404 } from '../../lib/notFound';
 import { wasDeleted } from '../../lib/deletedRows';
@@ -27,7 +30,9 @@ import parseApiError from '../../lib/parseApiError';
 // (planned against used, turn by turn on expand; Edit and Make a draft
 // recipe), Turns (Brew / Open, Show Brew Log), Yeast, Log (Add note) and
 // Need. The old turn and log-entry dialogs are gone (§16). The brewhouse
-// device sees it view only, with Add note (a staff code).
+// device sees it view only, with Add note (a staff code). D69 Stop 6 (§9):
+// the Summary's fermentation cells, the Fermentation section after Turns
+// (Open Fermentation), and Yeast and Log side by side on a wide screen.
 
 export default function BatchDetail() {
   const { id } = useParams<{ id: string }>();
@@ -50,6 +55,7 @@ export default function BatchDetail() {
     { invalidateKeys: [['batches']], rowKey: (rowId) => ['batch', rowId] },
   );
 
+  const { unit } = useGravityUnit();
   const [editOpen, setEditOpen] = useState(false);
   // D72 Stop 4 (§7.1): the Yeast section's planned source picker.
   const [pickingSource, setPickingSource] = useState(false);
@@ -140,16 +146,25 @@ export default function BatchDetail() {
         {/* D66 Stop 1, Stop 5: a row per turn: status, date, brewer, OG, volume, IBU. */}
         <BatchTurnsSection batchId={batch.id} rows={page.turns} canPick={can.pick_turn_recipe} canBrew={can.brew} />
 
-        {/* D64 §6.6, D66 Stop 4: what was pitched into the batch and harvested from it. */}
-        <BatchYeastSection
-          batchId={batch.id}
-          data={page.yeast}
-          canRemove={!can.device}
-          planned={batch.planned_pitch_source}
-          onChangePlanned={can.planned_source && !batch.packaged ? () => setPickingSource(true) : null}
-        />
+        {/* D69 Stop 6 (§9): the Fermentation section, Open Fermentation once Brew day is checked off. */}
+        <BatchFermentationSection page={page} unit={unit} today={coloradoToday()} />
 
-        <LogSection page={page} />
+        {/* The mock's batch page: Yeast and Log side by side on a wide screen. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(2, minmax(0, 1fr))' }, columnGap: 3, alignItems: 'start' }}>
+          <Box sx={{ minWidth: 0 }}>
+            {/* D64 §6.6, D66 Stop 4: what was pitched into the batch and harvested from it. */}
+            <BatchYeastSection
+              batchId={batch.id}
+              data={page.yeast}
+              canRemove={!can.device}
+              planned={batch.planned_pitch_source}
+              onChangePlanned={can.planned_source && !batch.packaged ? () => setPickingSource(true) : null}
+            />
+          </Box>
+          <Box sx={{ minWidth: 0 }}>
+            <LogSection page={page} />
+          </Box>
+        </Box>
         <NeedListSection page={page} />
       </Box>
 

@@ -3,7 +3,8 @@ defmodule RockcutApi.Production.BatchLog do
   D66 Stop 5 (spec decision 26, §9 "Log", §11; task 4986): a batch's log
   timeline. `batch_log_entries` stay the batch's own log (notes now, D69's
   readings later); the turns' `turn_events` (brew-day events, corrections,
-  hand-overs, readings, pitches) are merged in, oldest first.
+  hand-overs, readings, pitches) and (D69) the batch's `batch_events`
+  (fermentation checks, `source: "batch"`) are merged in, oldest first.
 
   Times are Denver wall-clock on the way in and out (L2, 4986): a note's
   `at` is `"now"` (the default), `"YYYY-MM-DDTHH:MM"` or `"HH:MM"` (today)
@@ -21,9 +22,9 @@ defmodule RockcutApi.Production.BatchLog do
   alias RockcutApi.Scheduling.Recurrence
 
   @doc """
-  The batch's timeline, oldest first: `[%{source: "note" | "turn", id, at,
+  The batch's timeline, oldest first: `[%{source: "note" | "turn" | "batch", id, at,
   date, time, turn, kind, payload, text, gravity, temperature, ph, by,
-  device}]`. Two queries, whatever the number of turns.
+  device}]`. Three queries, whatever the number of turns.
   """
   def timeline(batch_id) do
     entries =
@@ -49,13 +50,25 @@ defmodule RockcutApi.Production.BatchLog do
       )
       |> Enum.map(fn {e, n} -> event(e, n) end)
 
-    (entries ++ events)
+    # D69 Stop 1: the batch's own events (fermentation checks), one query.
+    batch_events =
+      Repo.all(
+        from(e in RockcutApi.Production.BatchEvent,
+          where: e.batch_id == ^batch_id,
+          order_by: [e.at, e.id],
+          preload: [:by, :device]
+        )
+      )
+      |> Enum.map(&batch_event/1)
+
+    (entries ++ events ++ batch_events)
     |> Enum.sort_by(&{DateTime.to_unix(&1.at), &1.order})
     |> Enum.map(&Map.delete(&1, :order))
   end
 
   @doc """
-  Add a note to the batch's log (`attrs`: `notes`, `at`), as `actor` (the
+  Add a note to the batch's log (`attrs`: `notes`, `at`, `client_id`: a
+  repeat answers the first), as `actor` (the
   person; on the brewhouse device the staff code's, `actor.on_device_id`
   the device). `{:ok, entry}`; a blank note, a bad time or a time in the
   future is `{:error, {:invalid, …}}`.
@@ -64,6 +77,26 @@ defmodule RockcutApi.Production.BatchLog do
     attrs = Map.new(attrs, fn {k, v} -> {to_string(k), v} end)
     text = if is_binary(attrs["notes"]), do: String.trim(attrs["notes"]), else: ""
 
+    client_id =
+      case attrs["client_id"] do
+        id when is_binary(id) and id != "" -> String.slice(id, 0, 64)
+        _ -> nil
+      end
+
+    # D69 QA fix 1 (GAP 10): a note sent again (Save again after a lost
+    # answer) with its client id answers the first; nothing new.
+    case client_id &&
+           Repo.get_by(BatchLogEntry,
+             batch_id: batch.id,
+             client_id: client_id,
+             event_type: "note"
+           ) do
+      %BatchLogEntry{} = first -> {:ok, Repo.preload(first, [:entered_by, :device])}
+      nil -> insert_note(batch, attrs, text, client_id, actor)
+    end
+  end
+
+  defp insert_note(batch, attrs, text, client_id, actor) do
     with :ok <- if(text == "", do: invalid(:notes, "Write the note first."), else: :ok),
          {:ok, at} <- parse_at(attrs["at"]) do
       %BatchLogEntry{entered_by_id: actor.id, device_id: Map.get(actor, :on_device_id)}
@@ -71,7 +104,8 @@ defmodule RockcutApi.Production.BatchLog do
         batch_id: batch.id,
         timestamp: at,
         event_type: "note",
-        notes: text
+        notes: text,
+        client_id: client_id
       })
       |> Repo.insert()
       |> case do
@@ -179,12 +213,38 @@ defmodule RockcutApi.Production.BatchLog do
     |> with_clock()
   end
 
-  defp with_clock(%{at: %DateTime{} = at} = m) do
+  defp batch_event(%RockcutApi.Production.BatchEvent{} = e) do
+    %{
+      source: "batch",
+      id: e.id,
+      order: 2,
+      at: e.at,
+      turn: nil,
+      kind: e.kind,
+      payload: e.payload,
+      text: RockcutApi.Production.TurnSentences.text(e),
+      # D69 Stop 3 (decision 17): a reading's or FG's sentence in SG, for a
+      # viewer whose unit is SG (nil: the same in either unit).
+      text_sg:
+        if(RockcutApi.Production.TurnSentences.gravity_kind?(e.kind),
+          do: RockcutApi.Production.TurnSentences.text(e.kind, e.payload, :sg)
+        ),
+      gravity: nil,
+      temperature: nil,
+      ph: nil,
+      by: person(e.by),
+      device: name(e.device)
+    }
+    |> with_clock()
+  end
+
+  @doc false
+  def with_clock(%{at: %DateTime{} = at} = m) do
     local = DateTime.shift_zone!(at, Recurrence.zone())
     Map.merge(m, %{date: DateTime.to_date(local), time: Calendar.strftime(local, "%H:%M")})
   end
 
-  defp with_clock(m), do: Map.merge(m, %{date: nil, time: nil})
+  def with_clock(m), do: Map.merge(m, %{date: nil, time: nil})
 
   defp person(%User{id: id, name: name}), do: %{id: id, name: name}
   defp person(_), do: nil

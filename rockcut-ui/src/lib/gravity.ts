@@ -23,8 +23,28 @@ export function sg(p: number): number {
 
 export type GravityUnit = 'plato' | 'sg'
 
+/**
+ * D69 QA fix 1 (GAP 4): `x` to `places` decimals, half up, as the API rounds:
+ * SG 3, °P 1. `toFixed` alone works on the float, so 1.0115 converted to °P
+ * and back (1.01149999…) read 1.011 in one place and 1.012 in another.
+ */
+export function fixedHalfUp(x: number, places: number): string {
+  const f = 10 ** places
+  const clean = Number(x.toPrecision(12))
+  return (Math.sign(clean) * Math.round(Math.abs(clean) * f) / f).toFixed(places)
+}
+
+/**
+ * D69 QA fix 2: ABV, one way everywhere: one decimal, half up, a space
+ * before the sign ("6.0 %", "6.5 %"); "—" when unknown.
+ */
+export function abvText(n: number | string | null | undefined): string {
+  const v = n == null || n === '' ? NaN : Number(n)
+  return Number.isFinite(v) ? `${fixedHalfUp(v, 1)} %` : '—'
+}
+
 /** "14.5 °P" (1 decimal). */
-export const platoText = (p: number | null | undefined) => (p == null || !Number.isFinite(p) ? '' : `${p.toFixed(1)} °P`)
+export const platoText = (p: number | null | undefined) => (p == null || !Number.isFinite(p) ? '' : `${fixedHalfUp(p, 1)} °P`)
 
 /**
  * D66 local QA gap 4: a gravity as a field shows it, so what was typed comes
@@ -45,7 +65,7 @@ const roundSg = (s: number) => Math.round(s * 1e6) / 1e6
 export const sgToSend = (s: number) => s.toFixed(SG_PLACES)
 
 /** "1.059" (3 decimals). */
-export const sgText = (s: number | null | undefined) => (s == null || !Number.isFinite(s) ? '' : s.toFixed(3))
+export const sgText = (s: number | null | undefined) => (s == null || !Number.isFinite(s) ? '' : fixedHalfUp(s, 3))
 
 /** "14.5 °P (1.059)": °P with SG beside it, from an SG. */
 export function gravityText(sgValue: number | string | null | undefined): string {

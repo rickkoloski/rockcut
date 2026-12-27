@@ -62,12 +62,12 @@ test('4989: Rating refuses 0 and 2.5 in the browser; a refused save shows its se
   // The API's refusal (a range sentence), shown once.
   await page.route(`**/api/batches/${b.id}`, (route) =>
     route.request().method() === 'PUT'
-      ? route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ errors: { actual_volume: ['must be between 0 and 10,000'] } }) })
+      ? route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ errors: { rating: ['must be a whole number from 1 to 5'] } }) })
       : route.continue(),
   )
   await rating.fill('4')
   await d.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByTestId('batch-form-error')).toContainText('must be between 0 and 10,000')
+  await expect(page.getByTestId('batch-form-error')).toContainText('must be a whole number from 1 to 5')
   await expect(page.getByRole('alert')).toHaveCount(1)
   await expect(d).toBeVisible()
 })

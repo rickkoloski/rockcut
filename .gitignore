@@ -12,3 +12,7 @@
 .env.local
 docs/current_work/specs/d38_ref/
 .playwright-mcp/
+
+# SQLite (a stray DB at the root made --changed select the full suite)
+*.db
+*.db-*

@@ -6,6 +6,10 @@ defmodule RockcutApi.Production.BrewTurnPitch do
   source needed**: saved with the strain and amount, nothing drawn, until
   Link a source). `cells_billions` is what the pitch gave toward the batch's
   need (L10). Written only by `Production.TurnPitches`.
+
+  D69 Stop 4 (§8, L15): every pitch names its `batch`. A brew-day pitch has
+  its turn too; an **Add to pitch** (the Fermentation screen's Yeast stage)
+  has the batch only (`brew_turn_id` nil).
   """
   use Ecto.Schema
 
@@ -22,6 +26,7 @@ defmodule RockcutApi.Production.BrewTurnPitch do
     field :lock_version, :integer, default: 1
 
     belongs_to :brew_turn, RockcutApi.Brewing.BrewTurn
+    belongs_to :batch, RockcutApi.Brewing.Batch
     belongs_to :product, RockcutApi.Ingredients.Product
     belongs_to :yeast_brink, RockcutApi.Yeast.Brink
     belongs_to :yeast_entry, RockcutApi.Yeast.Entry

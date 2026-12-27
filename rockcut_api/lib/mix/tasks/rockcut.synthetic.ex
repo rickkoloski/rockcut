@@ -83,3 +83,19 @@ defmodule Mix.Tasks.Rockcut.Synthetic.PairCode do
     Mix.shell().info(RockcutApi.Seeds.Synthetic.pairing_code(List.first(args) || "taproomDevice"))
   end
 end
+
+defmodule Mix.Tasks.Rockcut.Synthetic.Leftovers do
+  @shortdoc "Count the [TEST-TEMP] rows left on the local DB (JSON, one line)"
+  @moduledoc """
+  D69 Stop 8: `{"products", "ingredients", "water_salts", "recipes"}` as the
+  last line of the output. `pnpm e2e` runs it before and after a local run.
+  Read-only.
+  """
+  use Mix.Task
+
+  @impl true
+  def run(_args) do
+    Mix.Task.run("app.start")
+    Mix.shell().info(Jason.encode!(RockcutApi.Seeds.Synthetic.leftovers()))
+  end
+end

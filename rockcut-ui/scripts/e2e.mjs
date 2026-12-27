@@ -526,6 +526,26 @@ function run(args, env, { quiet = false } = {}) {
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
+// D69 Stop 8: `mix rockcut.synthetic.leftovers` on the local API (its last line is the JSON), or
+// null on DEV (E2E_TARGET), with E2E_NO_LEFTOVERS set, or when it can't run.
+const LEFTOVER_KEYS = ['products', 'ingredients', 'water_salts', 'recipes']
+function leftovers() {
+  if ((process.env.E2E_TARGET || 'local') !== 'local' || process.env.E2E_NO_LEFTOVERS) return null
+  try {
+    const out = execFileSync('mix', ['rockcut.synthetic.leftovers'], {
+      cwd: path.resolve(ROOT, '..', 'rockcut_api'),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 120_000,
+    })
+    const json = JSON.parse(out.trim().split('\n').filter((l) => l.startsWith('{')).pop())
+    return LEFTOVER_KEYS.every((k) => Number.isInteger(json[k])) ? json : null
+  } catch {
+    console.log('(leftovers: `mix rockcut.synthetic.leftovers` did not answer; no before/after count)')
+    return null
+  }
+}
+
 function stamp(d) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
@@ -754,6 +774,9 @@ async function main() {
     console.log(`=== E2E WARNING: started ${t.hour}:${t.minute} ${TZ}; a full run may cross midnight and date-dependent tests may fail (5911) ===`)
   }
 
+  // D69 Stop 8 (the D72 water-salt leak): [TEST-TEMP] rows on the local dev DB before the run.
+  const leftBefore = leftovers()
+
   const N = stages[stages.length - 1].n
   const rows = [] // one per project
   const failed = []
@@ -932,6 +955,15 @@ async function main() {
   body.push(['', 'TOTAL', tot.passed, tot.failed, tot.flaky, tot.skipped, tot.notRun, mins(wallMs), `${total} tests`])
   const table = [head, head.map(() => '---'), ...body].map((r) => `| ${r.join(' | ')} |`)
 
+  // D69 Stop 8: what the run left. A new [TEST-TEMP] water salt is a problem (a spec's clean-up
+  // leaves its salts: recipes/stop7's 2-page Brew Log grows); the rest is a count to watch.
+  const leftAfter = leftBefore && !interrupted ? leftovers() : null
+  const leftLine = leftAfter
+    ? `Left on the dev DB ([TEST-TEMP], before → after): ${LEFTOVER_KEYS.map((k) => `${k.replace('_', ' ')} ${leftBefore[k]} → ${leftAfter[k]}`).join(', ')}`
+    : null
+  if (leftAfter && leftAfter.water_salts > leftBefore.water_salts) {
+    problems.push(`[TEST-TEMP] water salts left: ${leftBefore.water_salts} → ${leftAfter.water_salts} (a spec's clean-up leaves its salts)`)
+  }
   const ok = tot.failed === 0 && tot.notRun === 0 && problems.length === 0 && !interrupted
   const lines = [
     '=== E2E SUMMARY ===',
@@ -943,6 +975,7 @@ async function main() {
     `Started: ${t.year}-${t.month}-${t.day} ${t.hour}:${t.minute} ${TZ} · args: ${process.argv.slice(2).join(' ') || '(none)'} · target: ${process.env.E2E_TARGET || 'local'}`,
     ...(sel.line ? [`Selection: ${sel.line}`] : []),
     `Results: ${path.relative(ROOT, outDir)}/`,
+    ...(leftLine ? [leftLine] : []),
     '',
     `Failed (${failed.length}):`,
     ...(failed.length ? failed.map((l) => `  ${l}`) : ['  none']),

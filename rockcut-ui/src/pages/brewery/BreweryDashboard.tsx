@@ -11,6 +11,8 @@ import useAuth from '../../hooks/useAuth'
 import TodaysTasksCard from './TodaysTasksCard'
 import BrewCard from './BrewCard'
 import { filterBatches } from '../../lib/batchFilter'
+import { listColumns } from '../../lib/batchListValues'
+import useGravityUnit from '../../hooks/useGravityUnit'
 
 export default function BreweryDashboard() {
   const navigate = useNavigate()
@@ -19,6 +21,7 @@ export default function BreweryDashboard() {
   // D66 §5.1 (at the gate): the brewhouse device sees the Dashboard, view only.
   const isDevice = useAuth((s) => s.user?.kind === 'device')
   const hasBoard = taskBoards.some((b) => b.key === 'brewery')
+  const { unit } = useGravityUnit()
   const { data: brands } = useApiQuery<Brand[]>(['brands'], '/api/brands')
   const { data: batches } = useApiQuery<Batch[]>(['batches'], '/api/batches')
   const { data: recipes } = useApiQuery<RecipeListItem[]>(['recipes'], '/api/recipes')
@@ -30,8 +33,8 @@ export default function BreweryDashboard() {
     { field: 'batch_number', headerName: 'Batch #', flex: 1, valueGetter: (_value: unknown, row: Batch) => row.label || row.batch_number || '' },
     { field: 'brand_name', headerName: 'Brand', flex: 1, valueGetter: (_value: unknown, row: Batch) => row.brand?.name ?? '' },
     { field: 'status', headerName: 'Status', width: 130, renderCell: (params) => <StatusChip status={params.value} domain="batch" /> },
-    { field: 'actual_og', headerName: 'OG', width: 90 },
-    { field: 'ferm_start_date', headerName: 'Ferm Start', width: 120 },
+    // D69 lead decisions 6_1 #1: from the ledger, in the viewer's unit (typed before D69 as the fallback).
+    ...listColumns(['og', 'ferm_start'], unit),
   ]
 
   // D68 Stop 3: the Recipes count again, to Brewery → Recipes.

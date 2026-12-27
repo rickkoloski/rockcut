@@ -44,6 +44,10 @@ import { ibuText, ogText, volumeText, dayText, type PageTurn } from '../../lib/b
 // Log. On the brewhouse device they're view only (no picks, no draft).
 
 
+
+// D69 6_1 #2: below 900 px (the 800 px brewhouse tablet, a phone) the Turns table drops Brew date, Brewer and IBU (the turn screen has them), so its buttons aren't cut off.
+const WIDE = { display: { xs: 'none', md: 'table-cell' } } as const
+
 export function BatchRecipeSummary({ batchId, canDraft = true, canOpen = true }: { batchId: number; canDraft?: boolean; canOpen?: boolean }) {
   const q = useBatchRecipeSummary(batchId)
   const navigate = useNavigate()
@@ -219,12 +223,12 @@ export function BatchTurnsSection({ batchId, rows, canPick = true, canBrew = tru
               <TableRow>
                 <TableCell>Turn</TableCell>
                 <TableCell>Status</TableCell>
-                <TableCell sx={{ minWidth: 160 }}>Recipe</TableCell>
-                <TableCell>Brew date</TableCell>
-                <TableCell>Brewer</TableCell>
+                <TableCell sx={{ minWidth: { xs: 120, md: 160 } }}>Recipe</TableCell>
+                <TableCell sx={WIDE}>Brew date</TableCell>
+                <TableCell sx={WIDE}>Brewer</TableCell>
                 <TableCell>OG</TableCell>
                 <TableCell>Volume</TableCell>
-                <TableCell>IBU</TableCell>
+                <TableCell sx={WIDE}>IBU</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -233,7 +237,7 @@ export function BatchTurnsSection({ batchId, rows, canPick = true, canBrew = tru
                 const row = rows.find((r) => r.number === t.number)
                 return (
                   <TableRow key={t.number} hover data-testid={`batch-page-turn-${t.number}`}>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                    <TableCell sx={{ whiteSpace: { md: 'nowrap' } }}>
                       Turn {t.number}
                       {row?.source_needed && <Chip size="small" color="warning" label="Source needed" sx={{ ml: 1 }} data-testid={`batch-page-turn-source-${t.number}`} />}
                     </TableCell>
@@ -248,18 +252,19 @@ export function BatchTurnsSection({ batchId, rows, canPick = true, canBrew = tru
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell data-testid={`batch-page-turn-date-${t.number}`}>{row?.brew_date ? dayText(row.brew_date) : '—'}</TableCell>
-                    <TableCell data-testid={`batch-page-turn-brewer-${t.number}`}>{row?.brewer?.name ?? '—'}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }} data-testid={`batch-page-turn-og-${t.number}`}>
+                    <TableCell sx={WIDE} data-testid={`batch-page-turn-date-${t.number}`}>{row?.brew_date ? dayText(row.brew_date) : '—'}</TableCell>
+                    <TableCell sx={WIDE} data-testid={`batch-page-turn-brewer-${t.number}`}>{row?.brewer?.name ?? '—'}</TableCell>
+                    <TableCell sx={{ whiteSpace: { md: 'nowrap' } }} data-testid={`batch-page-turn-og-${t.number}`}>
                       {row && row.status !== 'not_started' ? ogText(row.og, row.og_sg, row.og_measured) : '—'}
                     </TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }} data-testid={`batch-page-turn-volume-${t.number}`}>
                       {row && row.status !== 'not_started' ? volumeText(row.volume, row.volume_measured) : '—'}
                     </TableCell>
-                    <TableCell data-testid={`batch-page-turn-ibu-${t.number}`}>{row ? ibuText(row.ibu) : '—'}</TableCell>
+                    <TableCell sx={WIDE} data-testid={`batch-page-turn-ibu-${t.number}`}>{row ? ibuText(row.ibu) : '—'}</TableCell>
                     {/* D72: the buttons wrap rather than widen the table ("Show Brew Log" clipped at 1366 px). */}
                     <TableCell>
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, justifyContent: 'flex-end' }}>
+                      {/* D69 6_1 #2: stacked below 900 px, so the tablet (800) shows them whole. */}
+                      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, flexWrap: 'wrap', gap: 0.5, justifyContent: 'flex-end', alignItems: { xs: 'flex-end', md: 'center' } }}>
                       {/* D66 §5.1: the turn screen. Brew before it starts, Open after. */}
                       {!batch.part && canBrew && (
                         <Button

@@ -10,7 +10,15 @@ import useOptionInput from './useOptionInput'
 
 // D72 Stop 3 (lead decision 4): Salt is a section of its own (water salts, D66's salt parts and kettle timings).
 const SECTIONS = [...LINE_SECTIONS, { key: 'salt' as const, label: 'Salt', uses: [] as string[] }]
-type SectionKey = (typeof SECTIONS)[number]['key']
+// D69 Stop 3 (decision 43): + Add addition in a fermentation day stage. No
+// use or minutes: a dry hop, or anything else at the fermenter use.
+const FERM_SECTIONS = [
+  { key: 'hop_dry' as const, label: 'Dry hop', uses: [] as string[] },
+  { key: 'sugar' as const, label: 'Sugar or fruit', uses: [] as string[] },
+  { key: 'spice' as const, label: 'Spice', uses: [] as string[] },
+  { key: 'process_aid' as const, label: 'Process aid', uses: [] as string[] },
+]
+type SectionKey = (typeof SECTIONS)[number]['key'] | 'hop_dry'
 
 const SALT_TIMINGS: { key: SaltTiming; label: string }[] = [
   { key: 'mash', label: 'Mash' },
@@ -26,8 +34,20 @@ export interface AddLinePreset {
   saltTiming?: SaltTiming
 }
 
-export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () => void; onAdd: (body: Record<string, unknown>) => Promise<string | null>; preset?: AddLinePreset | null }) {
+export default function AddLineDialog({
+  onClose,
+  onAdd,
+  preset,
+  ferm,
+}: {
+  onClose: () => void
+  onAdd: (body: Record<string, unknown>) => Promise<string | null>
+  preset?: AddLinePreset | null
+  /** D69 decision 43: a fermentation day's + Add addition ("Add an addition · Day 9"). */
+  ferm?: { title: string; help: string }
+}) {
   usePhoneBackCloses(true, onClose)
+  const sections: { key: SectionKey; label: string; uses: string[] }[] = ferm ? FERM_SECTIONS : SECTIONS
   const catalog = useRecipeCatalog()
   const [section, setSection] = useState<SectionKey>(preset?.section ?? 'grist')
   const [timing, setTiming] = useState<SaltTiming>(preset?.saltTiming ?? 'mash')
@@ -37,15 +57,15 @@ export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () 
   const [minutes, setMinutes] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const s = SECTIONS.find((x) => x.key === section)!
+  const s = sections.find((x) => x.key === section) ?? sections[0]
   const salt = section === 'salt'
   const options: CatalogOption[] = salt
     ? catalog.salts.map((x) => ({ key: `salt:${x.id}`, label: x.name, ingredientId: x.id }))
     : (catalog.options[section] ?? [])
   const chosen = options.find((o) => o.key === pick) ?? null
   const search = useOptionInput(chosen?.label ?? '')
-  const hop = section === 'hop_brew_day'
-  const needsMinutes = hop && use !== 'first_wort'
+  const hop = section === 'hop_brew_day' || section === 'hop_dry'
+  const needsMinutes = section === 'hop_brew_day' && use !== 'first_wort'
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -59,7 +79,7 @@ export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () 
       if (err) setError(err)
       return
     }
-    const body: Record<string, unknown> = { section, amount_text: amount.trim(), use }
+    const body: Record<string, unknown> = ferm ? { section, amount_text: amount.trim() } : { section, amount_text: amount.trim(), use }
     if (chosen.productId) body.product_id = chosen.productId
     if (chosen.ingredientId) {
       body.ingredient_id = chosen.ingredientId
@@ -74,7 +94,7 @@ export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () 
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth data-testid="turn-add-line-dialog">
       <Box component="form" onSubmit={submit} noValidate>
-        <DialogTitle>Add a line</DialogTitle>
+        <DialogTitle>{ferm?.title ?? 'Add a line'}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
           {error && (
             <Alert severity="error" data-testid="turn-add-line-error">
@@ -87,14 +107,14 @@ export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () 
             label="Section"
             value={section}
             onChange={(e) => {
-              const next = SECTIONS.find((x) => x.key === e.target.value)!
+              const next = sections.find((x) => x.key === e.target.value)!
               setSection(next.key)
               setUse(next.uses[0] ?? '')
               setPick(null)
             }}
             slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'turn-add-line-section' } as object } }}
           >
-            {SECTIONS.map((x) => (
+            {sections.map((x) => (
               <MenuItem key={x.key} value={x.key}>
                 {x.label}
               </MenuItem>
@@ -124,7 +144,7 @@ export default function AddLineDialog({ onClose, onAdd, preset }: { onClose: () 
             renderInput={(params) => <TextField {...params} size="small" label={hop ? 'Hop' : salt ? 'Water salt' : 'Product'} slotProps={{ htmlInput: { ...params.inputProps, 'data-testid': 'turn-add-line-product' } }} />}
           />
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <TextField size="small" label={salt ? 'Amount (oz)' : 'Amount'} helperText={salt ? 'In oz, as in the recipe' : 'In the line’s unit, as in the recipe: 55, 55 x 1.5, or 8 oz'} value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ flex: '1 1 140px' }} slotProps={{ htmlInput: { 'data-testid': 'turn-add-line-amount' } }} />
+            <TextField size="small" label={salt ? 'Amount (oz)' : 'Amount'} helperText={ferm ? ferm.help : salt ? 'In oz, as in the recipe' : 'In the line’s unit, as in the recipe: 55, 55 x 1.5, or 8 oz'} value={amount} onChange={(e) => setAmount(e.target.value)} sx={{ flex: '1 1 140px' }} slotProps={{ htmlInput: { 'data-testid': 'turn-add-line-amount' } }} />
             {salt && (
               <TextField select size="small" label="When" value={timing} onChange={(e) => setTiming(e.target.value as SaltTiming)} sx={{ flex: '1 1 120px' }} slotProps={{ select: { SelectDisplayProps: { 'data-testid': 'turn-add-line-timing' } as object } }}>
                 {SALT_TIMINGS.map((t) => (

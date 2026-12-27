@@ -112,9 +112,9 @@ defmodule RockcutApi.Production.TestResultsTest do
   end
 
   describe "types and templates (decisions 3, 5)" do
-    test "the migration switches on Diacetyl test and Gravity check only" do
+    test "the migration switches on Diacetyl test and Gravity check only; D69 moves Gravity check's to FG check" do
       on = Repo.all(from(t in StepType, where: t.has_result, select: t.name))
-      assert Enum.sort(on) == ["Diacetyl test", "Gravity check"]
+      assert Enum.sort(on) == ["Diacetyl test", "FG check"]
     end
 
     test "has_result is editable on any type, built in too" do

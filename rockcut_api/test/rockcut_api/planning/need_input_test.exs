@@ -160,8 +160,10 @@ defmodule RockcutApi.Planning.NeedInputTest do
     assert two == twelve
     # A fixed handful, whatever the batches (18 here, auto amounts, Stop 5's
     # substitutions, the draw order's Ready to use and D66's turn picks and
-    # copy lines included): see NeedInput's moduledoc.
-    assert twelve <= 18
+    # copy lines included; D69's links and fermentation checks, 2 more): see
+    # NeedInput's moduledoc.
+    # D69 Stop 3: + the added lines (`fermentation_added_lines`), one query.
+    assert twelve <= 21
     assert map_size(need().batches) >= 12
   end
 
@@ -192,7 +194,8 @@ defmodule RockcutApi.Planning.NeedInputTest do
     twelve = count_queries(fn -> need() end)
 
     assert two == twelve
-    assert twelve <= 19
+    # D69: + links and fermentation checks; Stop 3: + the added lines.
+    assert twelve <= 22
   end
 
   # D66 Stop 2: brewing batches with check-offs add one query (the turns and
@@ -221,7 +224,9 @@ defmodule RockcutApi.Planning.NeedInputTest do
     twelve = count_queries(fn -> need() end)
 
     assert two == twelve
-    assert twelve <= 20
+    # D69: + links and fermentation checks.
+    # D69 Stop 3: + the added lines.
+    assert twelve <= 23
   end
 
   test "amounts per turn × turns in the product's unit; yeast out, salts in; auto amounts are Calc's",

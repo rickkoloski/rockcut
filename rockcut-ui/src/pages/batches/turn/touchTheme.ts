@@ -30,7 +30,8 @@ export function touchTheme(outer: Theme): Theme {
       MuiToggleButton: root('MuiToggleButton', { minHeight: TOUCH, minWidth: TOUCH }),
       // MUI drops a menu item's minimum height from 600 px up (in a media query, so it outranks a plain one).
       MuiMenuItem: root('MuiMenuItem', { minHeight: TOUCH, [outer.breakpoints.up('sm')]: { minHeight: TOUCH } }),
-      MuiInputBase: root('MuiInputBase', { minHeight: TOUCH }),
+      // QA fix 1 (GAP 2): a small field's own input is the 48 px target too (8.5 px padding made it 40).
+      MuiInputBase: root('MuiInputBase', { minHeight: TOUCH, '& .MuiInputBase-inputSizeSmall:not(textarea)': { paddingTop: 12.5, paddingBottom: 12.5 } }),
       // A small outlined field's label sits in the middle of the taller box until it shrinks.
       MuiInputLabel: root('MuiInputLabel', { '&.MuiInputLabel-sizeSmall:not(.MuiInputLabel-shrink)': { transform: 'translate(14px, 13px) scale(1)' } }),
       MuiCheckbox: root('MuiCheckbox', { minHeight: TOUCH, minWidth: TOUCH }),

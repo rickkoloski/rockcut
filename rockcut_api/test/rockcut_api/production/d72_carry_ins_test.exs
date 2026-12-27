@@ -206,8 +206,12 @@ defmodule RockcutApi.Production.D72CarryInsTest do
         call(ctx.user, :get, "/api/production/batches/#{batch.id}/turns/1")
         |> json_response(200)
 
-      assert [%{"version_id" => vid, "label" => label}] = screen["data"]["bittering_drafts"]
+      assert [%{"version_id" => vid, "label" => label, "status" => "draft"}] =
+               screen["data"]["bittering_drafts"]
+
       assert vid == a["version_id"] and label == a["label"]
+      # D69 Stop 0 (D72 gap 13): the draft's own label already says Draft.
+      assert label =~ ~r/^Draft \d+$/
 
       [e] = events(batch, 1, "bittering")
       draft = Repo.get!(Version, vid)
