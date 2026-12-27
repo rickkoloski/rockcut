@@ -189,6 +189,8 @@ non-deterministic test.
 | 2026-12-26 16:1x | local | `e6989929` + the work tree (= `dbb4341b`) | 4, `--repeat-each=2` | `production`: `d56-gantt`, `d48-batch-changes`, `d66-batch-dialog`, `d48-split-select`, `steps` | 64 | 0 | 0 | 0 | 2.9 | 0 | — | The Gantt batch-dialog specs twice (32 × 2). Log `d69-devfix1-gantt2x.log`. |
 | 2026-12-26 16:14 | local | `dbb4341b` | 4 | `pnpm e2e --changed` (full suite: the branch's SHARED files, as in QA fix 4) | 1,408 | 1 | 0 | 0 (3 skipped) | ~65 | 0 | 0 | Results `rockcut-ui/e2e-results/20261226-161416/`, log `/tmp/claude-501/pwlogs/d69-devfix1-changed.log`. All `production` 412 green, `d56-gantt` DEV gap 1's 4 cases included. The 1: `brewery/task-board-phone:615` S74, a long-press drag onto Future (the same flake as QA fix 4's run, 2026-12-26 08:47); no D69 code there. Next row. |
 | 2026-12-26 17:2x | local | the same | 1, `--repeat-each=2`, `--retries=0` | `brewery-board` (`--no-deps`): S74 × 2 | 2 | 0 | 0 | 0 | 0.6 | 1 | — | S74 2 of 2 alone: flake (touch-drag timing at 4 workers). Log `d69-devfix1-s74.log`. |
+| 2026-12-26 17:49 | DEV (lead) | `dbb4341b` (DEV's build unchanged; the test from the work tree) | 1, `--retries=0` | `production`: `d56-gantt` "DEV gap 1", 4 cases (+ setup) | 4 | 1 | 0 | 0 | 0.4 | 0 | — | Log `/tmp/claude-501/pwlogs/d69-dev-d56gap1.log`. **1366 × 768 failed at the scroll check** (`expected false, received true`): DEV's 19 step types scroll at 768 too. The menu's bottom above the snackbar (the line before) passed. The other 3 sizes passed. DEV fix 2. |
+| 2026-12-26 17:5x | local | `b3d78881` + the work tree (DEV fix 2) | 4, `--repeat-each=2`, `--retries=0` | `production`: `d56-gantt.spec.ts` whole | 12 | 0 | 0 | 0 | 0.6 | 0 | — | DEV fix 2: the scroll check required only at 1366 × 480. 6 tests × 2 (+ setup). Log `d69-devfix2-d56x2.log`. |
 
 ---
 
@@ -839,6 +841,16 @@ QA was running); UI tests only, no API change, so no `mix test`.
 - Runs: vitest 951 passed; `pnpm typecheck` clean; lint 0 errors (`d56-gantt` 3 warnings, as before); the
   Gantt batch-dialog specs twice, 64 passed; `pnpm e2e --changed` 1,408 passed and 1 failed (S74, the known touch-drag
   flake, 2 of 2 alone). See Runs, 2026-12-26 11:37–17:2x.
+
+## DEV fix 2 (DEV gap 1's new test, on DEV)
+
+Brief: `prompts/d69_builder_brief_dev_fix_2.md`. The lead ran DEV fix 1's test on DEV (Runs, 2026-12-26 17:49). At
+1366 × 768 the menu ended above the snackbar, as it should. The test then expected the list not to scroll, which only
+holds for our seed's count: DEV's 19 step types scroll at 768 too, and prod will have its own count.
+
+| Item | Result | Commit | Test |
+|---|---|---|---|
+| The scroll check tied to the seed's step-type count | **Fixed in the test.** The case's flag is now `mustScroll`, which is true only at 1366 × 480. That screen is shorter than any list of step types the seed or DEV has, so it is sure to scroll with our seed and still exercises the scroll path locally. At the other sizes the list may scroll or not, and the test doesn't check which. Every other check stays at all 4 sizes: the menu above the snackbar; scroll to "Something else"; it's above the snackbar, under its own centre and clickable; Undo still there. These hold whether the list scrolls or not. No product change. | (this commit) | `d56-gantt` "DEV gap 1 … (W × H)". The whole spec twice locally: 12 of 12. The case DEV failed, 1366 × 768 with a scrolling list, now passes the same way as 1366 × 480 does locally. |
 
 ---
 

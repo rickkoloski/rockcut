@@ -119,10 +119,12 @@ test('S20 (4950): Pencil in from the batch dialog, then Ctrl/Cmd+Z with the dial
 // moved up above the snackbar (16–688, the snackbar at 696) and scrolled; the
 // last option sat below the fold inside it (708), and this measured it there.
 // Now the menu's own bottom is measured, and the option once scrolled to. The
-// short screen makes the seed's list scroll, as DEV's did.
-for (const [width, height, scrolls] of [
-  [1366, 768, false], // QA's screen (DEV's list scrolled here; the seed's fits)
-  [1366, 480, true], // shorter than the list: DEV's case, with our seed
+// short screen makes the seed's list scroll, as DEV's did. DEV fix 2: whether
+// the other sizes scroll depends on how many step types there are (DEV's 19
+// scroll at 768, the seed's don't), so only 480 has to; the rest hold either way.
+for (const [width, height, mustScroll] of [
+  [1366, 768, false], // QA's screen
+  [1366, 480, true], // shorter than any list of step types: always scrolls
   [800, 1154, false], // the brewhouse tablet, portrait
   [1154, 800, false], // and landscape
 ] as const) {
@@ -150,7 +152,8 @@ test(`DEV gap 1: with the Undo snackbar up, the batch dialog’s Add step → St
   // The menu ends above the snackbar; a list too long for that room scrolls inside it.
   const paper = (await menu.boundingBox())!
   expect(paper.y + paper.height).toBeLessThanOrEqual(bar.y)
-  expect(await menu.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(scrolls)
+  const scrolls = await menu.evaluate((el) => el.scrollHeight > el.clientHeight)
+  expect(scrolls || !mustScroll, 'at 1366 × 480 the Step list scrolls').toBe(true)
   await last.scrollIntoViewIfNeeded()
   const opt = (await last.boundingBox())!
   expect(opt.y + opt.height).toBeLessThanOrEqual(bar.y)
