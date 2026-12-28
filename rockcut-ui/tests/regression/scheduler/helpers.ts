@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test'
 import { authFile, authFileOf, type PersonaKey } from '../../config/test-env'
 import { activeProfile } from '../../config/targets'
+import { tagRequests } from '../../config/e2eTag'
 import { localInputToUtc } from '../../../src/lib/datetime'
 
 // Shared helpers for the D32 scheduler specs.
@@ -37,11 +38,14 @@ function clientFor(file: string): Promise<APIRequestContext> {
   if (!client) {
     const state = JSON.parse(readFileSync(file, 'utf8'))
     const token = state.origins[0].localStorage.find((e: { name: string }) => e.name === 'rockcut_token').value
-    client = request.newContext({
-      baseURL: activeProfile().apiUrl,
-      extraHTTPHeaders: { Authorization: `Bearer ${token}` },
-      timeout: API_TIMEOUT_MS,
-    })
+    // D74: each call names the test that made it (x-e2e-test), for the API's request timing log.
+    client = request
+      .newContext({
+        baseURL: activeProfile().apiUrl,
+        extraHTTPHeaders: { Authorization: `Bearer ${token}` },
+        timeout: API_TIMEOUT_MS,
+      })
+      .then(tagRequests)
     clients.set(file, client)
   }
   return client

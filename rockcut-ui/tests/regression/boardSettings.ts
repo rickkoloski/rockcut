@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { authFile, type PersonaKey } from '../config/test-env'
 import { activeProfile } from '../config/targets'
+import { tagRequests } from '../config/e2eTag'
 import { acquireWorkerLock, releaseWorkerLock } from './workerLock'
 
 /**
@@ -42,7 +43,7 @@ const clients = new Map<string, Promise<APIRequestContext>>()
 function client(token: string): Promise<APIRequestContext> {
   let c = clients.get(token)
   if (!c) {
-    c = request.newContext({ baseURL: activeProfile().apiUrl, extraHTTPHeaders: { Authorization: `Bearer ${token}` }, timeout: 20_000 })
+    c = request.newContext({ baseURL: activeProfile().apiUrl, extraHTTPHeaders: { Authorization: `Bearer ${token}` }, timeout: 20_000 }).then(tagRequests)
     clients.set(token, c)
   }
   return c
