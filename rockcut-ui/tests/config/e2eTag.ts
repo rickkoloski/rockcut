@@ -30,6 +30,19 @@ export function testTagHeaders(): Record<string, string> {
   return tag ? { [E2E_TAG_HEADER]: tag } : {}
 }
 
+/**
+ * For the browser: `{ 'x-e2e-test': 'e2e-worker/<parallel index>:<worker index>' }` in a
+ * Playwright worker (playwright.config.ts `use.extraHTTPHeaders`, read when the worker loads
+ * the config), else `{}`. A per-test value would need a fixture in every spec; a worker runs
+ * one test at a time, so the report (scripts/request-timing-report.mjs) finds the test from
+ * the worker and the time. Local and DEV only.
+ */
+export function workerTagHeaders(): Record<string, string> {
+  const worker = process.env.TEST_WORKER_INDEX
+  if (worker === undefined || !TAGGED_PROFILES.has(activeProfile().name)) return {}
+  return { [E2E_TAG_HEADER]: `e2e-worker/${process.env.TEST_PARALLEL_INDEX ?? 0}:${worker}` }
+}
+
 type Options = { headers?: Record<string, string> } | undefined
 const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'fetch'])
 

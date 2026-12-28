@@ -13,8 +13,9 @@
 //   - per route: count, p50, p95 and max ms, max queue ms, errors;
 //   - the slowest 20 requests with their test;
 //   - per failed or flaky test: its requests from 10 s before to 2 s after each
-//     failure, slowest first (by its x-e2e-test tag; untagged requests in that
-//     window are listed apart, as they may be any running test's).
+//     failure, slowest first. A request's test comes from its x-e2e-test header:
+//     the spec:line from an API client, or the browser's worker (the test that
+//     worker was running then); requests with neither are listed apart.
 // Only log lines inside the run's window are counted, unless --all.
 // Node only, no dependencies.
 import fs from 'node:fs'
@@ -47,6 +48,7 @@ function main(argv) {
   let lines = readLog(logPath)
   const read = lines.length
   if (!all && run.start !== null) lines = lines.filter((l) => l.t >= run.start - MARGIN_MS && l.t <= run.end + MARGIN_MS)
+  attribute(lines, run)
 
   const md = report(lines, run, { read, all, logPath, resultsDir })
   const out = path.join(resultsDir, 'request-timing.md')
@@ -125,11 +127,42 @@ function toTest(spec, test, titles) {
     .filter((r) => r.status !== 'interrupted' || r.duration)
     .map((r) => {
       const s = Date.parse(r.startTime)
-      return { status: r.status, retry: r.retry, worker: r.parallelIndex ?? r.workerIndex, start: s, end: s + (r.duration || 0) }
+      return { status: r.status, retry: r.retry, worker: r.parallelIndex ?? r.workerIndex, workerIndex: r.workerIndex, start: s, end: s + (r.duration || 0) }
     })
     .filter((r) => !Number.isNaN(r.start))
   const name = titles.slice(1).filter(Boolean).join(' › ')
   return { tag: `${spec.file}:${spec.line}`, name, project: test.projectName, status: test.status, results }
+}
+
+/**
+ * Each line's test: `owner` (a spec:line) and `via`. API contexts send their test's tag
+ * (`api`); the browser sends `e2e-worker/<parallel>:<worker index>` (playwright.config.ts),
+ * and a worker runs one test at a time, so the test is the one that worker was running
+ * when the request started (`browser`).
+ */
+function attribute(lines, run) {
+  const byWorker = new Map()
+  for (const t of run.tests) {
+    for (const r of t.results) {
+      if (!byWorker.has(r.workerIndex)) byWorker.set(r.workerIndex, [])
+      byWorker.get(r.workerIndex).push({ start: r.start, end: r.end, tag: t.tag })
+    }
+  }
+  for (const l of lines) {
+    l.owner = null
+    l.via = null
+    const w = /^e2e-worker\/\d+:(\d+)$/.exec(l.test || '')
+    if (w) {
+      const hit = (byWorker.get(Number(w[1])) || []).find((r) => l.t >= r.start && l.t <= r.end)
+      if (hit) {
+        l.owner = hit.tag
+        l.via = 'browser'
+      }
+    } else if (l.test) {
+      l.owner = l.test
+      l.via = 'api'
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -154,7 +187,8 @@ function report(lines, run, { read, all, logPath, resultsDir }) {
   const queueMs = sum(lines.map((l) => l.queue_ms || 0))
   const dbMs = sum(lines.map((l) => l.db_ms || 0))
   const outside = Math.max(0, totalMs - queueMs - dbMs)
-  const tagged = lines.filter((l) => l.test).length
+  const tagged = lines.filter((l) => l.owner).length
+  const browser = lines.filter((l) => l.via === 'browser').length
   const errors = lines.filter(isError).length
 
   out.push('# Request timing', '')
@@ -165,7 +199,7 @@ function report(lines, run, { read, all, logPath, resultsDir }) {
       : `The run went from ${when(run.start)} to ${when(run.end)} (${n1((run.end - run.start) / 60000)} min)`
   out.push(
     `${windowText}; ${lines.length} API requests${all || run.start === null ? '' : ` (of ${read} in the log)`}, ` +
-      `${tagged} of them tagged with their test, ${errors} with an error. Of ${n1(totalMs / 1000)} s of request time, ` +
+      `${tagged} of them tied to their test (${tagged - browser} from the specs' API clients, ${browser} from the browser), ${errors} with an error. Of ${n1(totalMs / 1000)} s of request time, ` +
       `${share(queueMs, totalMs)} was waiting for the database connection (queue), ${share(dbMs, totalMs)} in queries, and ` +
       `${share(outside, totalMs)} outside the database (the app's own work, JSON, the machine).`,
     '',
@@ -212,17 +246,17 @@ function report(lines, run, { read, all, logPath, resultsDir }) {
       const from = r.end - BEFORE_MS
       const to = r.end + AFTER_MS
       const inWindow = lines.filter((l) => l.t <= to && l.end >= from)
-      const own = inWindow.filter((l) => l.test === t.tag).sort((a, b) => b.ms - a.ms)
-      const untagged = inWindow.filter((l) => !l.test).sort((a, b) => b.ms - a.ms)
+      const own = inWindow.filter((l) => l.owner === t.tag).sort((a, b) => b.ms - a.ms)
+      const untagged = inWindow.filter((l) => !l.owner).sort((a, b) => b.ms - a.ms)
       const others = run.tests.filter((o) => o !== t && o.results.some((x) => x.start <= to && x.end >= from)).length
       out.push(
         `Try ${r.retry + 1} (${r.status}, worker ${r.worker}) ended ${when(r.end)}; ` +
-          `requests from 10 s before to 2 s after: ${own.length} tagged with this test, ${untagged.length} untagged ` +
-          `(browser requests, from this test or one of the ${others} other test(s) running then).`,
+          `requests from 10 s before to 2 s after: ${own.length} from this test, ${untagged.length} from no known test ` +
+          `(${others} other test(s) were running then).`,
         '',
       )
-      if (own.length) out.push('Tagged with this test:', '', requestTable(own), '')
-      if (untagged.length) out.push('Untagged in the window:', '', requestTable(untagged.slice(0, 20)), '')
+      if (own.length) out.push('From this test:', '', requestTable(own), '')
+      if (untagged.length) out.push('From no known test, in the window:', '', requestTable(untagged.slice(0, 20)), '')
     }
   }
   return out.join('\n')
@@ -232,7 +266,7 @@ function requestTable(ls) {
   const rows = ['| At (UTC) | Route | Status | ms | db ms | queue ms | Queries | Slowest | Error | Test |', '|---|---|---:|---:|---:|---:|---:|---|---|---|']
   for (const l of ls) {
     rows.push(
-      `| ${whenMs(l.t)} | \`${cell(routeOf(l))}\` | ${l.status ?? '—'} | ${n1(l.ms)} | ${n1(l.db_ms)} | ${n1(l.queue_ms)} | ${l.queries ?? 0} | ${cell(l.slowest)} | ${cell(l.error)} | ${l.test ? `\`${cell(l.test)}\`` : '—'} |`,
+      `| ${whenMs(l.t)} | \`${cell(routeOf(l))}\` | ${l.status ?? '—'} | ${n1(l.ms)} | ${n1(l.db_ms)} | ${n1(l.queue_ms)} | ${l.queries ?? 0} | ${cell(l.slowest)} | ${cell(l.error)} | ${l.owner ? `\`${cell(l.owner)}\`${l.via === 'browser' ? ' (browser)' : ''}` : '—'} |`,
     )
   }
   return rows.join('\n')
