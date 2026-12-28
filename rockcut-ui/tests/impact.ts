@@ -154,6 +154,9 @@ export const SHARED: string[] = [
   `${API}/{accounts,authz,sessions,staff_codes}/**`,
   `${API}/{application,repo,changeset,ids,release}.ex`,
   `${WEB}/{router,endpoint,telemetry,gettext}.ex`,
+  // D74: the request timing log sees every request (on in dev and DEV).
+  `${WEB}/request_timing.ex`,
+  `${WEB}/request_timing/**`,
   'rockcut_api/lib/{rockcut_api,rockcut_api_web}.ex',
   `${WEB}/plugs/{auth_plug,device_gate,module_access_plug,param_ids,parsers,password_reset_gate,path_ids}.ex`,
   `${CTL}/{fallback_controller,error_json,json_helpers,staff_code_acting,staff_code_controller,session_controller,me_controller,health_controller}.ex`,
@@ -184,9 +187,9 @@ export const NO_TESTS: string[] = [
   'rockcut_api/rel/**',
   'rockcut-ui/nginx.conf',
   // Tooling with no tests of its own: a bundle check, the icon generator, the
-  // selector log (tests/SELECTOR_LOG.md). The runner's own scripts (e2e.mjs,
+  // selector log (tests/SELECTOR_LOG.md), the request timing report (D74). The runner's own scripts (e2e.mjs,
   // e2e-select.mjs) are in SHARED: a change to them runs the full suite.
-  'rockcut-ui/scripts/{check-bundle-versions.mjs,gen-pwa-icons.cjs,selector-log.mjs}',
+  'rockcut-ui/scripts/{check-bundle-versions.mjs,gen-pwa-icons.cjs,selector-log.mjs,request-timing-report.mjs}',
   'rockcut_api/priv/static/**',
   // This file: a change to it is checked by `pnpm e2e --dry-run` (the D-check).
   'rockcut-ui/tests/impact.ts',
