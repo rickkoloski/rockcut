@@ -4,7 +4,7 @@
 **Plan:** `docs/current_work/planning/d74_qa_gate_flakes_plan.md`
 **Branch:** `d74-qa-gate-flakes` (from `develop` @ `4a45aaf7`)
 **Fallback point:** local tag `pre-d74-2026-12-28` on `c1767761` (the plan and Stop 1 brief commit).
-**Status:** in progress. Stop 1 built 2026-12-28.
+**Status:** in progress. Stops 1 and 2 built 2026-12-28.
 
 ---
 
@@ -66,6 +66,51 @@ per URL. Adding `X-E2E-Test` to the allowed headers adds none. The measuring run
 
 ---
 
+## Stop 2: small fixes and `KNOWN_FLAKES` upkeep (spec §3.5, §3.6)
+
+**What changed**
+
+- **Task 7251:** the D39 seed test (`seeds/synthetic_test.exs`) no longer looks for a Glycol check inside the
+  board window today −3 to +27. It checks the series' rule (`weekday`, last week, Friday) and that its first
+  occurrence is the next last Friday on or after today (worked out in the test), then that occurrence is on the
+  board on its own day. The Keg Wash checks are unchanged. The seed is unchanged.
+- **Dates tried:** the date is frozen by passing it to `Synthetic.setup/1`, which takes `today` (default
+  `Tasks.today()`) and uses it for every row it seeds, the series included. The test runs at today, plus eight
+  frozen dates: 2026-12-27, 2026-12-31, 2027-01-02, 2027-01-30, 2027-02-28, 2027-03-01, 2027-12-31 and
+  2028-02-29. All pass, and so does today (Dec 28, inside the Dec 26 – Jan 1 range the old test failed in).
+- **Seeds in the gate:** `three_environment_workflow.md` §3 (the `mix test` line) says each run records its
+  seed and failing names in the Runs table, and a first-run failure is replayed with `mix test --seed N`
+  before it's called a flake. §4 runs no ExUnit, so it's unchanged. The same rule is one line in
+  `docs/templates/cc_prompt_template.md` (Success Criteria).
+- **Wrapper:** `rockcut_api/scripts/test_summary.sh [mix test args]` runs `MIX_ENV=test mix test` as usual,
+  tees it to `rockcut_api/tmp/mix_test_<time>.log`, and prints the seed, the result line and each failing test
+  (name, module, file:line) at the end. It exits with mix's status. Checked with a throwaway failing test (the
+  failure was named with its line; exit 2). In `impact.ts` `NO_TESTS`.
+- **`KNOWN_FLAKES`:** 48 → **63** (Stop 1 changed none). The hotfix DEV gate's 14 (task 7268) as `DEV load`,
+  `source: '7268 (v2026.12.27-2 DEV gate, c1701d82)'`, each note giving the failure from the log: failed
+  `d66-yeast:316`, `d69-ferm-screen:324`, `d72-finished:216`, `:253`, `d72-lines:153`, `:179`,
+  `d72-shell:426`, `:447`, `:498`, `:529`; flaky `d69-ferm-screen:378`, `d72-carry-ins:157`,
+  `task-board-follow-ups:332`, `d64:80`. Every line still points at the same test on this branch (none moved).
+  `d72-shell:426` is a test in a loop (portrait and landscape), and the line covers both. P123
+  (`d49-clean-not-sanitized:99`) as `shared data`, which matches on both targets.
+- **Check:** `pnpm e2e --dry-run` passes the runner's self-check (each entry points at a test line in the tree).
+  The runner's own `knownFlake()` (what the summary calls) gives `DEV load` for `d72-shell:498` and `d64:80`
+  with target `dev` and nothing with `local`, `shared data` for P123 with both, and nothing for a line not
+  listed (`d72-shell:500`). There's no vitest over `tests/impact.ts` (vitest reads `src/` only), so none was added.
+
+**Checks**
+
+- ExUnit: `seeds/synthetic_test.exs` 67 / 67 (8 new). Full `mix test` twice through the wrapper, both green:
+  4,113 / 4,113 (1 doctest, 4,112 tests, 1 excluded), seeds **260810** (344.3 s) and **99416** (335.8 s).
+  `mix compile --warnings-as-errors` clean.
+- UI: `pnpm typecheck` clean, `pnpm lint` 0 errors (695 warnings, unchanged), vitest 962 / 962.
+  `pnpm e2e --changed --dry-run`: the wrapper, the seed test and `impact.ts` → no tests (the branch still
+  gets the full suite from Stop 1's shared files).
+
+**Commits:** `49b15670` (7251), `1247dce2` (workflow, template, wrapper), `4cf3b0f2` (`KNOWN_FLAKES`).
+
+---
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
@@ -75,3 +120,5 @@ failure can be replayed with `mix test --seed N`.
 
 | When (Denver) | Where | SHA | Workers | Projects | Passed | Failed | Flaky | Not run | Min | Reruns | Misses | ExUnit seed | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-28 13:50 | local | 4cf3b0f2 | ExUnit | `mix test` (run 1 of 2) | 4,113 | 0 | 0 | 0 | 5.7 | 0 | 0 | 260810 | Stop 2: 7251 fixed; via `scripts/test_summary.sh` |
+| 2026-12-28 13:56 | local | 4cf3b0f2 | ExUnit | `mix test` (run 2 of 2) | 4,113 | 0 | 0 | 0 | 5.6 | 0 | 0 | 99416 | Stop 2 |
