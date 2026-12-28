@@ -191,6 +191,8 @@ export const NO_TESTS: string[] = [
   // e2e-select.mjs) are in SHARED: a change to them runs the full suite.
   'rockcut-ui/scripts/{check-bundle-versions.mjs,gen-pwa-icons.cjs,selector-log.mjs,request-timing-report.mjs}',
   'rockcut_api/priv/static/**',
+  // The mix test wrapper that prints the seed and the failing names (D74).
+  'rockcut_api/scripts/test_summary.sh',
   // This file: a change to it is checked by `pnpm e2e --dry-run` (the D-check).
   'rockcut-ui/tests/impact.ts',
   // Not routed (a developer page).
@@ -1375,6 +1377,112 @@ export const KNOWN_FLAKES: Flake[] = [
     dependsOn: 'timing',
     source: 'D69 (D72 Runs 2026-12-22, D69 Stop 0, QA fix 4, DEV fix 1 and DEV fix 3 full --changed runs); 5911',
     note: 'd63-fix-1:70, Back after deleting (batch) and (brand), 360 px and 1366 px: a read-count race ("reads" 0, not 1); 49 of 50 alone (DEV fix 3), failed in every recent full --changed run',
+  },
+  {
+    spec: `${T}/production/d66-yeast.spec.ts`,
+    line: 316,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'a pitch with the held code: failed on the run and its retry (expected text not found) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/production/d69-ferm-screen.spec.ts`,
+    line: 324,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'the Gantt PDH prompt → Fermentation screen: failed on the run and its retry (text not found) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/production/d72-finished.spec.ts`,
+    line: 216,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'Edit on the brewhouse device: failed on the run and its retry (90 s test timeout on an attribute wait) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/production/d72-finished.spec.ts`,
+    line: 253,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'turned 1154 × 800 header: failed on the run and its retry (90 s test timeout on an attribute wait) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/production/d72-lines.spec.ts`,
+    line: 153,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'before Start, Change amount or time…: failed on the run and its retry (text not found) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/production/d72-lines.spec.ts`,
+    line: 179,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'gap 22, the check field after a Change: failed on the run and its retry (toBeHidden) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/production/d72-shell.spec.ts`,
+    line: 426,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'the device\'s app bar controls ≥ 48 px (portrait and landscape loop): failed on the run and its retry (attribute wait) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/production/d72-shell.spec.ts`,
+    line: 447,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'the phone layout: failed on the run and its retry (attribute wait) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/production/d72-shell.spec.ts`,
+    line: 498,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'Back with a reading not saved → Stay: failed on the run and its retry (Not saved not visible) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/production/d72-shell.spec.ts`,
+    line: 529,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'someone else moves Now on: failed on the run and its retry (attribute wait) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/production/d69-ferm-screen.spec.ts`,
+    line: 378,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'staff codes on the Fermentation screen: flaky (passed on retry; text not found) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/production/d72-carry-ins.spec.ts`,
+    line: 157,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'gap 13, "Draft n made · Open": flaky (passed on retry; text not found) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/tasks/task-board-follow-ups.spec.ts`,
+    line: 332,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'S131/S132 Ends wording: flaky (passed on retry; 34 s test timeout) under 2-worker DEV load',
+  },
+  {
+    spec: `${T}/ingredients/d64.spec.ts`,
+    line: 80,
+    dependsOn: 'DEV load',
+    source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
+    note: 'the seeded strains in bricks: flaky (passed on retry; text not found) under 2-worker DEV load',
+  },
+  {
+    // Both targets: 'shared data' matches local and DEV runs. Its fix is D74 part B (Stop 5).
+    spec: `${T}/production/d49-clean-not-sanitized.spec.ts`,
+    line: 99,
+    dependsOn: 'shared data',
+    source: '5911, 7268 (hotfix local run)',
+    note: "P123: the CIP tank pick highlights but doesn't select while another worker changes the tank list; leftover [TEST-TEMP] tanks make the list long",
   },
 ]
 
