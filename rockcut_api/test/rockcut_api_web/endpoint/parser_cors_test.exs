@@ -29,7 +29,7 @@ defmodule RockcutApiWeb.ParserCorsTest do
   test "oversize body from an allowed origin: 413 JSON with CORS headers", %{conn: conn} do
     body = ~s({"x":") <> String.duplicate("a", 8_100_000) <> ~s("})
     conn = send_body(conn, @allowed, body)
-    assert json_response(conn, 413) == %{"errors" => %{"detail" => "Request Entity Too Large"}}
+    assert json_response(conn, 413) == %{"errors" => %{"detail" => "Content Too Large"}}
     assert acao(conn) == [@allowed]
   end
 
