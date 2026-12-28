@@ -24,3 +24,24 @@ decide whether D73 is dropped or narrowed.**
    Wanted: skip a recipe line on one part only (need, the screen, and the Log follow; the other parts unchanged; Undo).
    Workaround until then: leave the item out of the recipe and use + Add addition on the part that gets it.
 3. (Original scope) a **Brite use** on recipe lines and the beer's tank after a transfer: likely not needed (above).
+4. **"On schedule" on time readings** (Matt, 2026-12-28; an idea, not scoped). A time reading on the turn screen is a
+   typed time or **Now** (`turn/Readings.tsx`). Add a third button, **On schedule**, that enters the time the thing was
+   supposed to happen. Raw material: the turn screen's timers (`lib/timers.ts`) already know each step's planned end,
+   which is the next step's planned start (e.g. Vorlauf at Mash in + the mash rest minutes; Flame out at Boil + the boil
+   minutes). Open questions for scoping: what "scheduled" means for the first step (Mash in) and for readings with no
+   timed predecessor; whether it should show the time it would enter before you press it.
+5. **A day selector on typed times; past-midnight turns** (Matt, 2026-12-28; an idea, not scoped). Times are typed as
+   HH:MM only, with no day. How it works today (checked in `production/brew_day.ex`, 2026-12-28):
+   - **Readings** (Mash in, Boil, Flame out and the other time rows; `time!/2`): a typed HH:MM always lands on the turn's
+     **brew date** (Denver). There's no next-day roll and no check against the turn's start or now. So on a turn
+     started 22:00 that runs past midnight, typing 00:30 stores 00:30 on the brew date, about a day early, and the
+     timers and the Brew Log follow it. **Now** stores the real instant, so it's right past midnight.
+   - **Added at on a check** (`added_at!/3`): a typed HH:MM lands on the brew date, or **the day after** when that's
+     before the turn's start (the past-midnight case). It must be after the start, not in the future (2 min of grace),
+     and at most 24 h after the start. So a check forgotten until the next morning works if it's within 24 h of the
+     start; past that it's refused, with no way to pick a day.
+   - The API already takes a full ISO time for both; only the screen lacks a day.
+   Wanted: a way to set the day (e.g. a day selector next to the time, defaulting to the brew date, or to the
+   next day when the time is before the start), the same rule for readings and checks, and an answer for a turn
+   that runs past midnight (does it stay on the brew date, or move to the new day?). Both readings and checks need
+   to come out right.
