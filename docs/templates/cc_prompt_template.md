@@ -47,6 +47,7 @@ Implement [feature name] according to the spec.
 - [ ] Criterion 1
 - [ ] Criterion 2
 - [ ] All tests pass
+- [ ] Each `mix test` run reports its seed and failing test names (`rockcut_api/scripts/test_summary.sh`); a first-run failure is replayed with `mix test --seed N` before it's called a flake
 
 ---
 
