@@ -56,8 +56,10 @@
   - **recheck 2** passed the bittering "Draft 1 made · Open" offer (D72 gap 13 carry-in);
   - **DEV fix 4** fixed gap 13;
   - **recheck 3** on `876d114` passed it, with one new minor gap 15 (the chart hover), backlogged as task 7248 (Matt).
-- **Still open, before the prod release:** Matt's Samsung tablet check (alarm sound, vibration, wake lock). It is the
-  D72 carry-in, done on DEV at `876d114`.
+- **Matt's Samsung tablet check (the D72 carry-in): passed 2026-12-28**, after the prod release, on DEV at the hotfix
+  build `c1701d82` (the same turn screen as prod), on the D72 turn screen (Altruism #16652, turn 1, backdated Boil time).
+  The alarm tone played, the screen stayed on with the filled bell (wake lock), and the tablet has no vibration motor,
+  so vibration has nothing to test there.
 
 ---
 
@@ -1004,8 +1006,8 @@ Local work only (DEV QA running). UI only: no API change, so no `mix test`.
   (`inDialog(e.relatedTarget)` on blur). If an App-level dialog ever takes focus from it, its live refresh would
   stick the same way. For the lead.
 
-- [ ] D69 Stop 0 carry-in still open: Matt's Samsung tablet check (alarm sound, vibration, wake lock). Matt does it
-  later, before the prod release (2026-12-27).
+- [x] D69 Stop 0 carry-in: Matt's Samsung tablet check passed 2026-12-28 on DEV (`c1701d82`): tone yes, wake lock
+  yes, vibration n/a (no motor on the tablet).
 - [ ] DEV QA recheck 3 gap 15 (minor): the Readings chart's hover shows one reading per day, not the dot under the
   pointer, and a tap shows nothing on touch. Backlog task 7248 (Matt, 2026-12-27).
 - [ ] DEV QA pass gap 5: Collapse navigation at 30 × 30 on the device in landscape. Already backlogged with D72

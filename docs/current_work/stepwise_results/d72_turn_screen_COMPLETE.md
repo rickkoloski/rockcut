@@ -1076,3 +1076,5 @@ a refused code (would mean guessing one), unpairing (the seeded device is off li
 
 **Also carried to D69 (Matt, 2026-12-24): Matt's check on the Samsung tablet** of the alarm sound, the vibration and the
 screen wake lock (headless QA couldn't settle the wake lock). Do it on DEV during D69's gate, on the D72 turn screen.
+**Done 2026-12-28 (passed):** on DEV at `c1701d82`: the tone played, the screen stayed on with the filled bell, and
+the Samsung has no vibration motor (vibration n/a).
