@@ -29,6 +29,9 @@ config :rockcut_api, RockcutApi.Reminders.Scheduler, enabled: false
 # D66 Stop 0 (3856): no repo health logging in tests (its ExUnit drives the functions).
 config :rockcut_api, RockcutApi.Repo.Health, enabled: false
 
+# D74: no request timing file in tests (its ExUnit turns it on per test).
+config :rockcut_api, :request_timing, false
+
 # Disable swoosh api client as it is only required for production adapters
 config :swoosh, :api_client, false
 

@@ -50,7 +50,11 @@ defmodule RockcutApiWeb.Endpoint do
     origin: &RockcutApiWeb.Endpoint.cors_origins/0,
     credentials: true,
     # X-Rockcut-Device marks a sign-in made on a paired tablet (D34 §3.3).
-    headers: ["Authorization", "Content-Type", "Accept", "X-Rockcut-Device"]
+    # X-E2E-Test names the Playwright test that sent a request; only the
+    # request timing log reads it (D74, `RockcutApiWeb.RequestTiming`).
+    headers: ["Authorization", "Content-Type", "Accept", "X-Rockcut-Device", "X-E2E-Test"],
+    # Preflights cached for 2 hours (Chrome's cap).
+    max_age: 7200
 
   plug RockcutApiWeb.Parsers,
     parsers: [:urlencoded, :multipart, :json],

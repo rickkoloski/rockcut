@@ -51,6 +51,28 @@ config :rockcut_api,
           _ -> deploy_env == "dev"
         end)
 
+# D74 (spec §3.1): one JSON line per API request (`RockcutApiWeb.RequestTiming`),
+# for the QA gate's slowness. On in local dev and on DEV, off in prod and test;
+# REQUEST_TIMING=1 or 0 overrides (never in test: tests turn it on per test).
+# The file: REQUEST_TIMING_PATH, else DEV's volume on Fly, else tmp/ here.
+if config_env() != :test do
+  config :rockcut_api,
+         :request_timing,
+         (case System.get_env("REQUEST_TIMING") do
+            "1" -> true
+            "0" -> false
+            _ -> deploy_env == "dev"
+          end)
+
+  config :rockcut_api, RockcutApiWeb.RequestTiming.Writer,
+    path:
+      System.get_env("REQUEST_TIMING_PATH") ||
+        if(deploy_env == "dev" and System.get_env("FLY_APP_NAME") not in [nil, ""],
+          do: "/data/request_timing.log",
+          else: Path.expand("tmp/request_timing.log")
+        )
+end
+
 # D66 Stop 0 (3856): the repo health line (`RockcutApi.Repo.Health`), every
 # 15 minutes; REPO_HEALTH_INTERVAL_MS overrides (the window follows it).
 if interval = System.get_env("REPO_HEALTH_INTERVAL_MS") do
