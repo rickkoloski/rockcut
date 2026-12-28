@@ -876,9 +876,24 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       )
     end
 
+    # Task 7251: the series and its first occurrence, not a fixed board window
+    # (which missed the next last Friday Dec 26 - Jan 1 and in some months).
+    # Today, plus dates frozen through setup/1's `today`, including the ones
+    # the old window failed on.
     test "seeds three recurring tasks, Keg Wash with two open past Wednesdays (D39)" do
-      {:ok, _} = Synthetic.setup()
-      today = Tasks.today()
+      assert_d39_seed(Tasks.today())
+    end
+
+    for date <-
+          ~w(2026-12-27 2026-12-31 2027-01-02 2027-01-30 2027-02-28 2027-03-01 2027-12-31 2028-02-29) do
+      @frozen Date.from_iso8601!(date)
+      test "D39 recurring seed with today frozen at #{date} (7251)" do
+        assert_d39_seed(@frozen)
+      end
+    end
+
+    defp assert_d39_seed(today) do
+      {:ok, _} = Synthetic.setup(today)
 
       assert [
                {"[SEED] Calibrate pH meter", "quarterly", ^today, _},
@@ -890,14 +905,42 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       assert Date.diff(today, keg_start) in 8..14
       assert keg_count >= 54
 
+      glycol = Repo.get_by!(TaskSeries, title: "[SEED] Glycol check")
+
+      assert {glycol.month_rule, glycol.week_of_month, glycol.weekday} ==
+               {"weekday", -1, 5}
+
+      first_glycol =
+        Repo.one!(from(t in Task, where: t.series_id == ^glycol.id, select: min(t.due_on)))
+
+      assert first_glycol == next_last_friday(today)
+
       {:ok, board} = Tasks.board(brewery_board(), Date.add(today, -3), Date.add(today, 27), today)
       keg = Enum.filter(board.unfinished, &(&1.task.title == "[SEED] Keg Wash"))
       assert length(keg) == 2
       assert Enum.all?(keg, & &1.task.series_id)
 
       cards = Enum.flat_map(board.days, & &1.cards)
-      assert Enum.any?(cards, &(&1.task.title == "[SEED] Glycol check" and &1.task.series_id))
       assert Enum.any?(cards, &(&1.task.title == "[SEED] Keg Wash" and &1.task.series_id))
+
+      # The first Glycol check is on the board on its own day.
+      {:ok, board} = Tasks.board(brewery_board(), first_glycol, first_glycol, today)
+      cards = Enum.flat_map(board.days, & &1.cards)
+      assert Enum.any?(cards, &(&1.task.title == "[SEED] Glycol check" and &1.task.series_id))
+    end
+
+    # The last Friday of today's month if it's today or later, else next month's.
+    defp next_last_friday(today) do
+      last_friday = fn date ->
+        last = Date.end_of_month(date)
+        Date.add(last, -rem(Date.day_of_week(last) - 5 + 7, 7))
+      end
+
+      this_month = last_friday.(today)
+
+      if Date.compare(this_month, today) == :lt,
+        do: last_friday.(today |> Date.end_of_month() |> Date.add(1)),
+        else: this_month
     end
 
     test "setup twice gives the same series; cleanup_temp removes [TEST-TEMP] series" do
