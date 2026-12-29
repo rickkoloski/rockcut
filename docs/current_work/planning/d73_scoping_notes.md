@@ -45,3 +45,12 @@ decide whether D73 is dropped or narrowed.**
    next day when the time is before the start), the same rule for readings and checks, and an answer for a turn
    that runs past midnight (does it stay on the brew date, or move to the new day?). Both readings and checks need
    to come out right.
+6. **A recorded ABV for blended beers** (Matt, 2026-12-28; an idea, not scoped). Canyon Crusher is blended after
+   fermentation, with water and with another beer that has alcohol, so its OG and FG no longer describe what's in the
+   tank: its FG reads about 0.2 °P, so the formula gives 7–8%, while the true ABV is about 4% (brew history 2026
+   batches 2611 and 2631). Today a batch's actual ABV is worked out only from its eOG and FG (D69 §6.3;
+   `Recipes.Calc.abv/2`, the workbook's Calcs-tab formula, which matched Matt's own 14.1% on batch 2508), and a
+   typed `actual_abv` is refused (`Brewing.Batch` `refuse_typed`). Wanted: a way to record a measured or blended ABV that
+   overrides the calculated one, shown as such wherever ABV appears, for brewing from now on and for the brew-history
+   import. Open questions for scoping: does the blend itself get recorded (what was added, how much), or only the
+   resulting ABV; and whether the same override covers a lab-measured ABV.
