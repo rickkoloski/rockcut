@@ -211,6 +211,9 @@ lots. Skipped fields: **none** (two runs of the same render are identical). It p
 and after every commit. Since step 6 it compares against the saved files with that step's entries removed and
 lists them: 26 entries, 3 lots: `D74-USED` (never drawn) on 14 cases, `D74-OLD` (drawn only by b6) on the 8
 b13–b15 cases, and `[SEED] DX-1` (drawn by b6, b13 and b14) on the 4 b15 cases.
+The scripts stay in the repo as the next turn-page change's safety net. **After an intended change** to the page,
+run `scripts/d74_turn_golden.sh build` (only if the states should change), then `save` to rebuild the saved files,
+and `check` to confirm; drop the step 6 filter in `check` (`step6/3`) once the files are saved after it.
 
 **Used-up lots (step 6; Matt 2026-12-29):** the turn page's lot lists (`lots` in the JSON: Change lot, Split
 lots) leave out a `depleted` lot unless the batch uses or points to it. The exception list (`LotPool.kept/0`):
