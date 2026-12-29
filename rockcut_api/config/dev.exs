@@ -2,7 +2,9 @@ import Config
 
 # Configure your database
 config :rockcut_api, RockcutApi.Repo,
-  database: Path.expand("../rockcut_api_dev.db", __DIR__),
+  # D74 Stop 4: DATABASE_PATH points a run at another file (the history
+  # load set, a golden copy); unset, the dev DB as before.
+  database: System.get_env("DATABASE_PATH") || Path.expand("../rockcut_api_dev.db", __DIR__),
   # One connection, as in prod (see runtime.exs, D32 G1).
   pool_size: 1,
   stacktrace: true,
