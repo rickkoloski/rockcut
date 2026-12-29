@@ -92,10 +92,11 @@ for (const [size, use] of [
           expect((await gone).status()).toBe(204)
           await expect(page).toHaveURL(row.lands)
           await expect(confirm).toHaveCount(0)
-          // D74: the page has left. Route pages are lazy chunks (D66 Stop 0) and the
-          // router keeps the old page up while the list's chunk loads; Back before
-          // then never unmounts the detail page, so its cached row is never dropped.
-          await expect(page.getByRole('button', { name: row.button })).toHaveCount(0)
+          // D74: the detail page has gone (unmounted, not just hidden). Route pages are lazy
+          // chunks (D66 Stop 0): while the list's chunk loads, Suspense hides the detail page
+          // but keeps it mounted, so Back then shows it again with its cached row, which is
+          // only dropped once nothing shows it (`dropWhenLeft`), and never reads it.
+          await expect(page.getByRole('button', { name: row.button, includeHidden: true })).toHaveCount(0)
           expect(await page.evaluate(() => (window as unknown as { flashed: boolean }).flashed)).toBe(false)
 
           await page.goBack()
