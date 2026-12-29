@@ -6,6 +6,10 @@ defmodule RockcutApi.Production.D74TurnPageTest do
       `depleted` lot unless the batch uses or points to it (drawn by a check
       on any of its turns, a line's preferred lot); the check and its
       correction still draw from it (`Draw` unchanged).
+    * Query budgets: a 1-turn and a 3-turn page and a check-off stay under a
+      ceiling, counted over the whole request (auth included) with the
+      repo's telemetry. Each ceiling is about 25% over the count measured
+      when it was set (in the comment beside it).
 
   Made-up `[TEST]` recipes and stock.
   """
@@ -18,7 +22,7 @@ defmodule RockcutApi.Production.D74TurnPageTest do
   alias RockcutApi.{IngredientFixtures, RecipeFixtures, Recipes, Repo}
   alias RockcutApi.Brewing.IngredientLot
   alias RockcutApi.Ingredients.{Locations, Movement}
-  alias RockcutApi.Production.BatchRecipeLine
+  alias RockcutApi.Production.{BatchRecipeLine, BrewDay}
   alias RockcutApi.Tasks
 
   setup do
@@ -162,6 +166,90 @@ defmodule RockcutApi.Production.D74TurnPageTest do
       )
 
       assert listed(page(ctx, batch, 1), ctx) == ["G-USED", "G-1", "G-2"]
+    end
+  end
+
+  ## Query budgets (brief step 10)
+
+  defp queries(fun) do
+    me = self()
+    id = "d74-budget-#{System.unique_integer()}"
+
+    :telemetry.attach(
+      id,
+      [:rockcut_api, :repo, :query],
+      fn _, _, _, _ -> if self() == me, do: Process.put(:d74_q, Process.get(:d74_q, 0) + 1) end,
+      nil
+    )
+
+    Process.put(:d74_q, 0)
+
+    try do
+      fun.()
+      Process.get(:d74_q)
+    after
+      :telemetry.detach(id)
+    end
+  end
+
+  # Ceilings: the count measured on 2026-12-29 (D74 Stop 4) plus about 25%.
+  # Before Stop 4 the same tests made 343, 1,337 and 416.
+  # measured 99
+  @one_turn_page 124
+  # measured 117
+  @three_turn_page 146
+  # measured 140
+  @check_off 175
+
+  describe "query budgets (step 10)" do
+    test "a 1-turn page", ctx do
+      batch = plan(ctx, 1)
+      start!(ctx, batch, 1)
+      n = queries(fn -> page(ctx, batch, 1) end)
+      assert n <= @one_turn_page, "a 1-turn page made #{n} queries (ceiling #{@one_turn_page})"
+    end
+
+    test "a 3-turn page (turn 3, two finished before it)", ctx do
+      batch = plan(ctx, 3)
+
+      for t <- 1..2 do
+        start!(ctx, batch, t)
+        line = grist(page(ctx, batch, t))
+
+        call(ctx.user, :post, "/api/production/batches/#{batch.id}/turns/#{t}/checks", %{
+          line_id: line["id"],
+          amount: "100"
+        })
+        |> json_response(200)
+
+        turn = BrewDay.get_turn(reload(batch), t)
+
+        {:ok, _} =
+          BrewDay.finish_turn(reload(batch), t, %{lock_version: turn.lock_version}, ctx.user)
+      end
+
+      start!(ctx, batch, 3)
+      n = queries(fn -> page(ctx, batch, 3) end)
+
+      assert n <= @three_turn_page,
+             "a 3-turn page made #{n} queries (ceiling #{@three_turn_page})"
+    end
+
+    test "a check-off", ctx do
+      batch = plan(ctx, 1)
+      start!(ctx, batch, 1)
+      line = grist(page(ctx, batch, 1))
+
+      n =
+        queries(fn ->
+          call(ctx.user, :post, "/api/production/batches/#{batch.id}/turns/1/checks", %{
+            line_id: line["id"],
+            amount: "100"
+          })
+          |> json_response(200)
+        end)
+
+      assert n <= @check_off, "a check-off made #{n} queries (ceiling #{@check_off})"
     end
   end
 end
