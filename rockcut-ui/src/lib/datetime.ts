@@ -112,6 +112,17 @@ export function mondayKeyOf(dateKey?: string): string {
   return addDaysKey(key, -sinceMonday)
 }
 
+/**
+ * D74 (Matt): the Monday of the week a `?week=YYYY-MM-DD` names (any day of it); this
+ * week's when it's missing or isn't a real date.
+ */
+export function mondayOfWeekParam(value: string | null | undefined): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return mondayKeyOf()
+  const d = new Date(`${value}T12:00:00Z`)
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== value) return mondayKeyOf()
+  return mondayKeyOf(value)
+}
+
 /** Seven day keys Monday→Sunday starting at `mondayKey`. */
 export function weekDayKeys(mondayKey: string): string[] {
   return Array.from({ length: 7 }, (_, i) => addDaysKey(mondayKey, i))

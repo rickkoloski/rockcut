@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
@@ -28,7 +29,7 @@ import { PageToolbar, SettingsChoices, SettingsGear } from '../../components/Set
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { useApiList } from '../../hooks/useApiQuery'
 import api from '../../lib/api'
-import { addDaysKey, defaultDayKeyForWeek, formatDayHeading, formatWeekRange, localDayKey, localInputToUtc, mondayKeyOf, utcToLocalInput, weekDayKeys } from '../../lib/datetime'
+import { addDaysKey, defaultDayKeyForWeek, formatDayHeading, formatWeekRange, localDayKey, localInputToUtc, mondayKeyOf, mondayOfWeekParam, utcToLocalInput, weekDayKeys } from '../../lib/datetime'
 import type { RosterEntry, ScheduleTemplate, Shift } from '../../lib/types'
 import PositionsDialog from './PositionsDialog'
 import TemplatesDialog from './TemplatesDialog'
@@ -38,7 +39,27 @@ import { NO_FILTERS, useScheduleData, useScheduleDialogs } from './useScheduleDa
 /** `/scheduler`: managers build and publish the week on the grid. */
 export default function Scheduler() {
   const qc = useQueryClient()
-  const [mondayKey, setMondayKey] = useState<string>(mondayKeyOf())
+  // D74 (Matt): `?week=YYYY-MM-DD` opens that week (none or not a date: this week); moving
+  // between weeks keeps the address in step without a history entry per week.
+  const [params, setParams] = useSearchParams()
+  const [mondayKey, setMonday] = useState<string>(() => mondayOfWeekParam(params.get('week')))
+  const moved = useRef(false)
+  const setMondayKey = (next: string | ((k: string) => string)) => {
+    moved.current = true
+    setMonday(next)
+  }
+  useEffect(() => {
+    if (!moved.current) return
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p)
+        n.set('week', mondayKey)
+        return n
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the week changes
+  }, [mondayKey])
   const [filters, setFilters] = useState(NO_FILTERS)
   // A dot on the gear while a filter narrows the grid, since the filters are out of sight.
   const filtered = !!(filters.department_id || filters.position_id)
