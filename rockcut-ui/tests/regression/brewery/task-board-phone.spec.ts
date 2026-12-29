@@ -617,7 +617,10 @@ test.describe(VERTICAL, () => {
     const task = await createTask(api, { title: tempTag('S74 Order CO2'), due_on: today() })
     created.push(task.id)
 
-    await openBoard(page)
+    // D74: today only, so Future is just below today's list. Over two weeks of a long board
+    // (other workers' tasks, warning cards) the finger at the edge was still scrolling the page
+    // toward Future at 20 s (local run 2: "target at 1151, still scrolling").
+    await openBoard(page, { from: today(), to: today() })
     const moved = boardWrite(page, new RegExp(`/${task.id}/move$`))
     await touchDrag(page, card(page, task.id, today()), page.getByTestId('future-items'))
     expect((await moved).request().postDataJSON()).toMatchObject({ due_on: null })
