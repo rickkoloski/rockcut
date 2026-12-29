@@ -566,6 +566,11 @@ defmodule RockcutApi.Production.TurnCalc do
   def lots_by_id([]), do: %{}
 
   def lots_by_id(ids) do
+    # D74 Stop 4: from the read's lot pool when it holds them all (`LotPool`).
+    RockcutApi.Ingredients.LotPool.by_ids(ids) || read_lots_by_id(ids)
+  end
+
+  defp read_lots_by_id(ids) do
     Repo.all(
       from(l in IngredientLot, where: l.id in ^ids, preload: [feature_values: :feature_type])
     )

@@ -72,7 +72,12 @@ defmodule RockcutApi.Ingredients.UseOrder do
   # §4.2: the lots a brewer orders: stock above 0, Expired included.
   defp shown?(lot), do: Decimal.gt?(lot.on_hand, 0)
 
+  # D74 Stop 4: from the read's lot pool when one is loaded (`LotPool`).
   defp lots_of(ingredient_id) do
+    RockcutApi.Ingredients.LotPool.by_ingredient(ingredient_id) || read_lots_of(ingredient_id)
+  end
+
+  defp read_lots_of(ingredient_id) do
     from(l in IngredientLot,
       where: l.ingredient_id == ^ingredient_id,
       preload: [:supplier, product: :manufacturer, feature_values: :feature_type]

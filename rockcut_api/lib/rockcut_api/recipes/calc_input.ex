@@ -195,13 +195,23 @@ defmodule RockcutApi.Recipes.CalcInput do
   end
 
   defp read_product_lots(product_id, preferred_lot_id) do
+    # D74 Stop 4: from the read's lot pool when one is loaded (`LotPool`).
+    lots =
+      case RockcutApi.Ingredients.LotPool.by_product(product_id) do
+        nil ->
+          from(l in IngredientLot,
+            where: l.product_id == ^product_id and l.status != "expired",
+            preload: [feature_values: :feature_type]
+          )
+          |> Repo.all()
+          |> Inventory.put_on_hand()
+
+        pooled ->
+          Enum.filter(pooled, &(&1.status != "expired"))
+      end
+
     stocked =
-      from(l in IngredientLot,
-        where: l.product_id == ^product_id and l.status != "expired",
-        preload: [feature_values: :feature_type]
-      )
-      |> Repo.all()
-      |> Inventory.put_on_hand()
+      lots
       |> Enum.filter(&Decimal.gt?(&1.on_hand, 0))
       |> Enum.sort_by(&{received(&1), &1.id})
 
