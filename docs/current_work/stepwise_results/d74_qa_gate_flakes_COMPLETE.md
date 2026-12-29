@@ -4,7 +4,7 @@
 **Plan:** `docs/current_work/planning/d74_qa_gate_flakes_plan.md`
 **Branch:** `d74-qa-gate-flakes` (from `develop` @ `4a45aaf7`)
 **Fallback point:** local tag `pre-d74-2026-12-28` on `c1767761` (the plan and Stop 1 brief commit).
-**Status:** in progress. Stops 1 and 2 built 2026-12-28.
+**Status:** in progress. Stops 1 and 2 built 2026-12-28; Stop 3 run 2026-12-29; Stop 4 built 2026-12-29.
 
 ---
 
@@ -149,6 +149,230 @@ d64-local-qa:323.
 settings) would spread the same work over more connections; option c (a DEV-only wait helper) would hide it.
 Matt decides.
 
+## Stop 4: the turn page's queries (spec §3.3, option a)
+
+Brief `prompts/d74_builder_brief_stop4.md`; Matt's pick (2026-12-29) and his step 6 decision (used-up lots,
+2026-12-29). Performance only, except step 6 (below), which changes the turn page's lot lists.
+
+**What changed**
+
+- **Load once (step 3):** `BrewDayController.screen/4` runs inside `ReadMemo.run/1`, as the batch page does, so the
+  screen and the ~20 writes that answer with it (`reply/5`) read each version, turn's checks and readings once.
+  `Ingredients.LotPool` (new) loads every lot the batch's recipes can name (its lines and salts, every turn's,
+  and its recipe versions') in one query per table, with on hand in one `put_on_hand/1` call. The line lot lists,
+  `CalcInput.product_lots` (the expected lot), `UseOrder` (hop use order) and `TurnCalc.lots_by_id` (drawn lots)
+  read from it inside the memo; outside a memo each reads as before (the recipe editor, writes, Draw).
+  `Catalog.product_key/1` and `ingredient_key/1` memoized; the continued lots in one query
+  (`BrewDay.continued_lots/3`). `CalcInput.build/1` itself is unchanged.
+- **Other turns (step 4):** `turn_summaries/2` uses the batch page's summary build (`build/5` with `summary: true`:
+  no swap, sugar or bittering prompts), over the page's shared reads. Same three numbers; it still runs each
+  other turn's calculation (about 7 queries a turn), rather than a second, separate calculation.
+- **Writes (step 5):** a check-off on the small seed 1,761 → 257 queries; at size 1,154 / 2,418 → 170 / 176
+  (1-turn / 3-turn).
+- **On hand in the database, exactly (step 7):** `Inventory.exact_sums/2` (behind `on_hand_by_lot/1`,
+  `Locations.on_hand/1`, and `put_on_hand/1`, which now reads the movements once and adds a lot's location sums).
+  See "On hand" below.
+- **Used-up lots (step 6, Matt):** see below.
+- **Large set (step 8):** `mix rockcut.history_load`. See below.
+- **Budgets (step 10):** `test/rockcut_api/production/d74_turn_page_test.exs`.
+
+**Before and after** (`count.exs`, a scratch script: one request through the controller on a fresh copy of the
+file, queries counted with the repo's telemetry; DB ms = query + queue time; same machine, quiet; "before" is
+`dfec736e` in a separate worktree on the same file):
+
+| Data | Request | Before: queries | Before: DB ms | After: queries | After: DB ms |
+|---|---|---:|---:|---:|---:|
+| small (golden copy) | 1-turn page, finished (b14 t1) | 1,059 | 51 | 124 | 11 |
+| small | 3-turn page, finished (b15 t2) | 3,901 | 171 | 138 | 9 |
+| small | 3-turn page, in progress (b6 t1) | 1,820 | 89 | 164 | 10 |
+| small | check-off, 3-turn (b12 t1) | 1,761 | 89 | 257 | 14 |
+| large (2,000 batches) | 1-turn page, in progress (b2521 t1) | 956 | 218 | 121 | 17 |
+| large | 3-turn page, in progress (b2522 t1) | 2,220 | 538 | 127 | 14 |
+| large | 1-turn page, finished (b14 t1) | 1,059 | 282 | 124 | 12 |
+| large | 3-turn page, finished (b15 t2) | 3,901 | 947 | 138 | 16 |
+| large | check-off, 1-turn (b2521 t1) | 1,154 | 296 | 170 | 21 |
+| large | check-off, 3-turn (b2522 t1) | 2,418 | 565 | 176 | 24 |
+
+The page at size: 160 KB before step 6 (every used-up lot in the lists), 27 KB after. Before step 6 the large
+set's pages were identical before and after the changes (the decoded JSON compared; a check-off differs only in
+its own `checked_at`/`added_at`).
+
+**The golden check (step 2):** `rockcut_api/scripts/d74_turn_golden.sh build | save | check` (script
+`d74_turn_golden.exs`). `build` copies the dev DB (`sqlite3 .backup`, read only) to
+`rockcut_api/tmp/d74_turn_golden/golden.db` (git-ignored) and makes the states the seed lacks through the
+controller's own actions; `save` and `check` each run on a fresh copy of that file. **27 cases** (26 turn pages
+and one 404): not started (1-, 2- and 3-turn batches, turns 2 and 3 after a started turn 1, so continued lots);
+in progress (b6 t1: checks, a spill over two lots, a correction, Source needed ×2, readings in SG, °P and a time,
+Change… this turn, an added line, notes, a brink pitch; b7 t2 with a No record pitch; b12 t1 just started);
+finished (b7 t1 with every line checked, a lot pitch and its frozen `finish_specs`; the seed's b13–b15); a
+recipe-less turn (b1), a packaged one (b5), a split's parent (b9) and a split part (b10, 404); the brewhouse
+device and a Brewery manager as the viewer; `?aim=batch_average` on four turn-2 pages; items with 0-on-hand
+lots. Skipped fields: **none** (two runs of the same render are identical). It passed before the first change
+and after every commit. Since step 6 it compares against the saved files with that step's entries removed and
+lists them: 26 entries, 3 lots: `D74-USED` (never drawn) on 14 cases, `D74-OLD` (drawn only by b6) on the 8
+b13–b15 cases, and `[SEED] DX-1` (drawn by b6, b13 and b14) on the 4 b15 cases.
+
+**Used-up lots (step 6; Matt 2026-12-29):** the turn page's lot lists (`lots` in the JSON: Change lot, Split
+lots) leave out a `depleted` lot unless the batch uses or points to it. The exception list (`LotPool.kept/0`):
+
+- lots drawn by a check (or its correction) on any of the batch's turns;
+- lots of any other movement of the batch (`batch_id`: fermentation additions, pitch draws);
+- a line's preferred lot: the batch's own lines (every turn's) and its recipe versions' lines;
+- the batch's pitches' lots and its planned yeast lot;
+- the specs kept at Finish (`finish_specs`) are values by line, not lots, so they add none.
+
+In the JSON only: each line's `expected_lot_id`, `pack_size` and `pack_name` still read the whole list (so no
+other field changes); `Draw.item_lots/1`, the draw check (`draw.ex:136`: a correction onto a lot used up since
+still works, tested) and Draw's allocation are unchanged; the recipe editor's lists (`CalcInput.product_lots`
+outside a turn page, `preferred_lot_id`) still have every lot. The pool adds up on hand only for the lots a page
+lists; a used-up lot it doesn't list is taken as 0 (its status says it's at 0 or below, and the page reads no
+more of it than "above 0 or not"), so history doesn't grow the page. If a lot's status were ever out of step with
+its movements (it's set by `sync_status!` on every movement write), such a lot would be missing from the list
+while Draw could still draw from it. **The fermentation screen's lot lists are unchanged**; the same rule could
+apply there.
+
+**On hand (step 7): exact, in the database.** SQLite keeps a `DECIMAL` as an INTEGER or a REAL, and Ecto reads a
+REAL with `Decimal.from_float/1`, so a plain `SUM` is float arithmetic (0.1 + 0.2 = 0.30000000000000004).
+`exact_sums/2` adds up whole millionths instead, but only for rows the database proves are what Ecto reads: an
+INTEGER (exponent 0), or a REAL that is the nearest float to `k / 10^d` for d of 1–6 (exponent −d), under 1e9.
+A group's result is that integer sum at the smallest exponent, which is what `Decimal.add/2` keeps. A group with
+any other row (more decimals, 1e9 and over, TEXT) is read and added up row by row as before. (A whole-number REAL
+can't be stored: the column's NUMERIC affinity keeps it as an INTEGER.) Shown by
+`test/rockcut_api/ingredients/d74_on_hand_exact_test.exs` (struct equality, so coefficient and exponent too:
+0.1 + 0.2, 3-decimal hop amounts, whole numbers, negatives, a 0 sum, 7 decimals, 2e9, no movements) and by a
+scratch comparison over every lot of the large set (1,681 lots, 21,688 movements) and the golden copy: 0
+differences by lot, by location and from `put_on_hand/1`.
+
+**The large set (step 8):** `DATABASE_PATH=tmp/history_load.db mix rockcut.history_load [--batches 2000]
+[--years 8]` (from `rockcut_api`). It copies the dev DB (read only) into `DATABASE_PATH`, which must be set and
+must not be the dev DB, and refuses on Fly (`FLY_APP_NAME`), with `ROCKCUT_ENV` `dev`/`prod`, or outside
+`MIX_ENV=dev`. `config/dev.exs` takes `DATABASE_PATH` (default unchanged). It adds 2,000 completed batches from
+Dec 2018 to Nov 2026 (1–3 finished turns each on the seed's versions 4–7: 3,692 turns, 18,369 checks drawing
+oldest lot first, 11,076 readings), with about 50 deliveries a year of each base malt, 15 of other grain, 12 of
+each hop and 8 of sugar (1,584 lots: 400 for each base malt, 99% `depleted`), then plans and starts a 1-turn and a 3-turn batch
+with two lines checked. **4.6 s to build; 35 MB** (17.9 MB file + 17.3 MB WAL).
+
+**Index (Matt, 2026-12-29):** `brew_turn_checks (brew_turn_id)`, plain, migration
+`20261229120000_d74_brew_turn_checks_turn_index.exs` (`down` drops it). The table's three indexes on
+`brew_turn_id` are partial (a line, a salt, a client id), so SQLite scanned every check ever made for one turn's.
+On the large set (18,369 checks), before → after:
+
+| Query | Plan before | Plan after | Time before | Time after |
+|---|---|---|---:|---:|
+| a turn's checks (`BrewDay.checks/1`) | `SCAN brew_turn_checks` | `SEARCH … USING INDEX brew_turn_checks_brew_turn_id_index (brew_turn_id=?)` | 0.9 ms | 0.02 ms |
+| a batch's earlier draws (`continued_lots/3`) | `SCAN m` (every movement) | `SEARCH c USING COVERING INDEX brew_turn_checks_brew_turn_id_index`, then `SEARCH m USING INDEX inventory_movements_brew_turn_check_id_index` | 1.5 ms | 0.03 ms |
+
+Pages at size, DB ms without → with (two runs each, same counts): 3-turn finished 15.5 → 10.4, 3-turn in
+progress 13.5 → 10.6, 1-turn in progress 16 → 13, check-off 21 → 18. `ingredient_lots (product_id, status)` was
+not added: the pool reads every lot of the page's ingredients whatever its status (what it skips is their
+movements), so it wouldn't be used. **D74 now has a migration.** It only adds an index (no data changes), so
+rolling back needs no snapshot: `mix ecto.rollback` (or the previous release, which ignores the index) is
+enough. Checked on a copy of the large set: migrate, rollback (the index is gone), migrate again.
+
+**Budgets (step 10):** `test/rockcut_api/production/d74_turn_page_test.exs`.
+
+**Before and after** (`count.exs`, a scratch script: one request through the controller on a fresh copy of the
+file, queries counted with the repo's telemetry; DB ms = query + queue time; same machine, quiet; "before" is
+`dfec736e` in a separate worktree on the same file):
+
+| Data | Request | Before: queries | Before: DB ms | After: queries | After: DB ms |
+|---|---|---:|---:|---:|---:|
+| small (golden copy) | 1-turn page, finished (b14 t1) | 1,059 | 51 | 124 | 11 |
+| small | 3-turn page, finished (b15 t2) | 3,901 | 171 | 138 | 9 |
+| small | 3-turn page, in progress (b6 t1) | 1,820 | 89 | 164 | 10 |
+| small | check-off, 3-turn (b12 t1) | 1,761 | 89 | 257 | 14 |
+| large (2,000 batches) | 1-turn page, in progress (b2521 t1) | 956 | 218 | 121 | 17 |
+| large | 3-turn page, in progress (b2522 t1) | 2,220 | 538 | 127 | 14 |
+| large | 1-turn page, finished (b14 t1) | 1,059 | 282 | 124 | 12 |
+| large | 3-turn page, finished (b15 t2) | 3,901 | 947 | 138 | 16 |
+| large | check-off, 1-turn (b2521 t1) | 1,154 | 296 | 170 | 21 |
+| large | check-off, 3-turn (b2522 t1) | 2,418 | 565 | 176 | 24 |
+
+The page at size: 160 KB before step 6 (every used-up lot in the lists), 27 KB after. Before step 6 the large
+set's pages were identical before and after the changes (the decoded JSON compared; a check-off differs only in
+its own `checked_at`/`added_at`).
+
+**The golden check (step 2):** `rockcut_api/scripts/d74_turn_golden.sh build | save | check` (script
+`d74_turn_golden.exs`). `build` copies the dev DB (`sqlite3 .backup`, read only) to
+`rockcut_api/tmp/d74_turn_golden/golden.db` (git-ignored) and makes the states the seed lacks through the
+controller's own actions; `save` and `check` each run on a fresh copy of that file. **27 cases** (26 turn pages
+and one 404): not started (1-, 2- and 3-turn batches, turns 2 and 3 after a started turn 1, so continued lots);
+in progress (b6 t1: checks, a spill over two lots, a correction, Source needed ×2, readings in SG, °P and a time,
+Change… this turn, an added line, notes, a brink pitch; b7 t2 with a No record pitch; b12 t1 just started);
+finished (b7 t1 with every line checked, a lot pitch and its frozen `finish_specs`; the seed's b13–b15); a
+recipe-less turn (b1), a packaged one (b5), a split's parent (b9) and a split part (b10, 404); the brewhouse
+device and a Brewery manager as the viewer; `?aim=batch_average` on four turn-2 pages; items with 0-on-hand
+lots. Skipped fields: **none** (two runs of the same render are identical). It passed before the first change
+and after every commit. Since step 6 it compares against the saved files with that step's entries removed and
+lists them: 26 entries, 3 lots: `D74-USED` (never drawn) on 14 cases, `D74-OLD` (drawn only by b6) on the 8
+b13–b15 cases, and `[SEED] DX-1` (drawn by b6, b13 and b14) on the 4 b15 cases.
+
+**Used-up lots (step 6; Matt 2026-12-29):** the turn page's lot lists (`lots` in the JSON: Change lot, Split
+lots) leave out a `depleted` lot unless the batch uses or points to it. The exception list (`LotPool.kept/0`):
+
+- lots drawn by a check (or its correction) on any of the batch's turns;
+- lots of any other movement of the batch (`batch_id`: fermentation additions, pitch draws);
+- a line's preferred lot: the batch's own lines (every turn's) and its recipe versions' lines;
+- the batch's pitches' lots and its planned yeast lot;
+- the specs kept at Finish (`finish_specs`) are values by line, not lots, so they add none.
+
+In the JSON only: each line's `expected_lot_id`, `pack_size` and `pack_name` still read the whole list (so no
+other field changes); `Draw.item_lots/1`, the draw check (`draw.ex:136`: a correction onto a lot used up since
+still works, tested) and Draw's allocation are unchanged; the recipe editor's lists (`CalcInput.product_lots`
+outside a turn page, `preferred_lot_id`) still have every lot. The pool adds up on hand only for the lots a page
+lists; a used-up lot it doesn't list is taken as 0 (its status says it's at 0 or below, and the page reads no
+more of it than "above 0 or not"), so history doesn't grow the page. If a lot's status were ever out of step with
+its movements (it's set by `sync_status!` on every movement write), such a lot would be missing from the list
+while Draw could still draw from it. **The fermentation screen's lot lists are unchanged**; the same rule could
+apply there.
+
+**On hand (step 7): exact, in the database.** SQLite keeps a `DECIMAL` as an INTEGER or a REAL, and Ecto reads a
+REAL with `Decimal.from_float/1`, so a plain `SUM` is float arithmetic (0.1 + 0.2 = 0.30000000000000004).
+`exact_sums/2` adds up whole millionths instead, but only for rows the database proves are what Ecto reads: an
+INTEGER (exponent 0), or a REAL that is the nearest float to `k / 10^d` for d of 1–6 (exponent −d), under 1e9.
+A group's result is that integer sum at the smallest exponent, which is what `Decimal.add/2` keeps. A group with
+any other row (more decimals, 1e9 and over, TEXT) is read and added up row by row as before. (A whole-number REAL
+can't be stored: the column's NUMERIC affinity keeps it as an INTEGER.) Shown by
+`test/rockcut_api/ingredients/d74_on_hand_exact_test.exs` (struct equality, so coefficient and exponent too:
+0.1 + 0.2, 3-decimal hop amounts, whole numbers, negatives, a 0 sum, 7 decimals, 2e9, no movements) and by a
+scratch comparison over every lot of the large set (1,681 lots, 21,688 movements) and the golden copy: 0
+differences by lot, by location and from `put_on_hand/1`.
+
+**The large set (step 8):** `DATABASE_PATH=tmp/history_load.db mix rockcut.history_load [--batches 2000]
+[--years 8]` (from `rockcut_api`). It copies the dev DB (read only) into `DATABASE_PATH`, which must be set and
+must not be the dev DB, and refuses on Fly (`FLY_APP_NAME`), with `ROCKCUT_ENV` `dev`/`prod`, or outside
+`MIX_ENV=dev`. `config/dev.exs` takes `DATABASE_PATH` (default unchanged). It adds 2,000 completed batches from
+Dec 2018 to Nov 2026 (1–3 finished turns each on the seed's versions 4–7: 3,692 turns, 18,369 checks drawing
+oldest lot first, 11,076 readings), with about 50 deliveries a year of each base malt, 15 of other grain, 12 of
+each hop and 8 of sugar (1,584 lots: 400 for each base malt, 99% `depleted`), then plans and starts a 1-turn and a 3-turn batch
+with two lines checked. **4.6 s to build; 35 MB** (17.9 MB file + 17.3 MB WAL).
+
+**Index (optional):** not added. `ingredient_lots (product_id, status)` wouldn't help: the pool reads every lot
+of the page's ingredients whatever its status (what it skips is their movements). What the counts did show:
+`brew_turn_checks` has no index on `brew_turn_id` alone (its three indexes are partial), so SQLite scans the
+checks table (or the movements) for a batch's checks: about 2–3 ms at 18,000 checks, and growing with history.
+`CREATE INDEX … ON brew_turn_checks (brew_turn_id)` took that query under 0.1 ms in a scratch copy. A migration,
+so left to the lead.
+
+**Budgets (step 10):** in `d74_turn_page_test.exs`, counted over the whole request (auth included) on small
+test data: a 1-turn page **124** (measured 99), a 3-turn page (turn 3 after two finished) **146** (117), a
+check-off **175** (140). The same tests on `dfec736e`: 343, 1,337 and 416.
+
+**Left as they were:** `TurnPitches.stock_lots/0` (the yeast lots, one bulk read of its own) and the remaining
+fixed tail of about 100 small reads (users, events, the brew-day step, settings), which don't grow with lines,
+turns or history. Out of scope and untouched: the fermentation page, the task boards, the Gantt, the batch list.
+
+**Checks:** the golden check 27 / 27 on the final commit. ExUnit twice before the index and twice after it (Runs
+table). `mix compile --warnings-as-errors` clean. No UI change, so no `pnpm` checks. Playwright, the turn-screen
+specs (`d66-brew-turn`, `d66-readings`, `d66-yeast`, `d72-*`, `d69-ferm-screen`: 12 files) at 4 workers, once:
+104 / 104 (Runs table).
+
+**Commits:** `675f3620` (the saved output and check; `DATABASE_PATH`), `856b1449` (load once: `ReadMemo`,
+`LotPool`), `b12826e7` (other turns' totals), `c1ef70b2` (on hand exactly), `e7586f1a` (step 6, used-up lots),
+`43e37426` (budgets), `96d31041` (`mix rockcut.history_load`), `bfb50c48` (the index).
+
+---
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
@@ -164,3 +388,8 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-28 15:36 | local | ee132bbb | 4 | full `pnpm e2e` (run 2, `caffeinate`) | 1,406 | 13 | 0 | 0 | 77.7 | 0 | 0 | — | No sleep, but battery at ~5% at the start. 3 known (P123, d63-fix-1:70 ×2). Seed dates stale: gantt:46, gantt:64 (seed "today" now "late"). Year-end week: timeoff/dev-fixes:214. Timeouts in the first 4 min while the API answered in 2–100 ms: batches:83, d48-fix-cycle-4:106, d48-toolbar:62; then tanks:122. Also hops:51 and d64-local-qa:323 (both failed in run 1 too) and task-board-phone:615 (touch drag). Leftover [TEST-TEMP] rows had grown to 1,589 products. `e2e-results/20261228-153649/` |
 | 2026-12-28 21:11 | local | ee132bbb | 4 | full `pnpm e2e` (run 3, `caffeinate`, fresh `mix ecto.reset`, battery full) | 1,418 | 2 | 0 | 0 | 58.3 | 0 | 0 | — | **The local gate run of record.** 58.3 min vs D72's 57.5: the timing log costs no visible time. timeoff/dev-fixes:214 fails Dec 28 – Jan 3 (the week label must carry both years: a test bug, fix in D74). d64-scenarios:231 `page.goto: net::ERR_ABORTED` at /ingredients/brinks (also failed in run 1): a race for §3.4. Timing report `e2e-results/20261228-211109/request-timing.md` |
 | 2026-12-29 00:01 | DEV | 9b37fff2 | 2 | full `E2E_TARGET=dev pnpm e2e` (Stop 3 measuring run; API 2x / 2 GB; reseeded 00:01) | 1,398 | 8 | 9 | 0 | 151.0 | 0 | 0 | — | Production stage 84.0 min. Failed: d66-brew-turn:435, d72-carry-ins:126, :157 (known DEV load), :197, d72-finished:149, d72-pitch-flow:427, d72-shell:561 (known DEV load), timeoff/dev-fixes:214 (year-end week). Flaky: d66-brew-turn:284, :363, d66-readings:262, d72-brew-log:232, d72-finished:216, d72-lines:179, d72-pitch-flow:318, d72-shell:338, d64-local-qa:323. See Stop 3 |
+| 2026-12-29 09:27 | local | 96d31041 | ExUnit | `mix test` (run 1 of 2) | 4,120 | 0 | 0 | 0 | 5.5 | 0 | 0 | 578090 | Stop 4, before the index; `scripts/test_summary.sh` |
+| 2026-12-29 09:33 | local | 96d31041 | ExUnit | `mix test` (run 2 of 2) | 4,120 | 0 | 0 | 0 | 5.5 | 0 | 0 | 712640 | Stop 4, before the index |
+| 2026-12-29 09:39 | local | 96d31041 | 4 | `pnpm e2e --workers=4` on the 12 turn-screen spec files (production) | 105 | 0 | 0 | 0 | 7.2 | 0 | 0 | — | Stop 4: 104 tests + setup; `e2e-results/20261229-093905/` |
+| 2026-12-29 09:47 | local | bfb50c48 | ExUnit | `mix test` (run 1 of 2) | 4,120 | 0 | 0 | 0 | 5.6 | 0 | 0 | 718939 | Stop 4, after the index |
+| 2026-12-29 09:52 | local | bfb50c48 | ExUnit | `mix test` (run 2 of 2) | 4,120 | 0 | 0 | 0 | 5.7 | 0 | 0 | 416251 | Stop 4, after the index |
