@@ -73,12 +73,109 @@ defmodule RockcutApi.Ingredients.Inventory do
 
   @doc "On hand for each of `lot_ids` (0 for a lot with no movements)."
   def on_hand_by_lot(lot_ids) do
-    sums =
-      from(m in Movement, where: m.lot_id in ^lot_ids, select: {m.lot_id, m.quantity})
-      |> Repo.all()
-      |> sum_by()
-
+    sums = exact_sums(lot_ids, :lot)
     Map.new(lot_ids, &{&1, Map.get(sums, &1, Decimal.new(0))})
+  end
+
+  # D74 Stop 4 (brief step 7): the movements' sum per lot (`:lot`) or per lot
+  # and location (`:lot_location`), added up in the database and exactly the
+  # `Decimal.add/2` sum of the rows as Ecto reads them, to the last digit and
+  # exponent. SQLite keeps a `DECIMAL` as an INTEGER or a REAL (a float), and
+  # Ecto reads a REAL with `Decimal.from_float/1`, so a plain `SUM` would be
+  # float arithmetic. Instead each row is taken as a whole number of
+  # millionths when the database can prove that is what Ecto would read: an
+  # INTEGER (exponent 0), or a REAL that is the nearest float to `k / 10^d`
+  # for its `d` of 1–6 decimal places (exponent `-d`), under 1e9 in size. A
+  # group's sum is those whole numbers added (exact integers) at the smallest
+  # exponent, as `Decimal.add/2` keeps it. A group with any other row (a
+  # whole-number REAL, more decimals, TEXT) is read and added up row by row
+  # as before.
+  defmacrop places(q) do
+    quote do
+      fragment(
+        """
+        CASE
+          WHEN typeof(?) = 'integer' AND abs(?) < 1000000000 THEN 0
+          WHEN typeof(?) = 'real' AND abs(?) < 1000000000 AND round(?) <> ? THEN
+            CASE
+              WHEN round(? * 10) / 10.0 = ? THEN 1
+              WHEN round(? * 100) / 100.0 = ? THEN 2
+              WHEN round(? * 1000) / 1000.0 = ? THEN 3
+              WHEN round(? * 10000) / 10000.0 = ? THEN 4
+              WHEN round(? * 100000) / 100000.0 = ? THEN 5
+              WHEN round(? * 1000000) / 1000000.0 = ? THEN 6
+            END
+        END
+        """,
+        unquote_splicing(List.duplicate(q, 18))
+      )
+    end
+  end
+
+  defmacrop millionths(q) do
+    quote do
+      fragment("CAST(round(? * 1000000) AS INTEGER)", unquote(q))
+    end
+  end
+
+  @doc false
+  def exact_sums([], _by), do: %{}
+
+  def exact_sums(lot_ids, by) do
+    grouped =
+      case by do
+        :lot ->
+          from(m in Movement,
+            where: m.lot_id in ^lot_ids,
+            group_by: m.lot_id,
+            select:
+              {m.lot_id, sum(millionths(m.quantity)), max(places(m.quantity)), count(m.id),
+               count(places(m.quantity))}
+          )
+
+        :lot_location ->
+          from(m in Movement,
+            where: m.lot_id in ^lot_ids,
+            group_by: [m.lot_id, m.location_id],
+            select:
+              {{m.lot_id, m.location_id}, sum(millionths(m.quantity)), max(places(m.quantity)),
+               count(m.id), count(places(m.quantity))}
+          )
+      end
+      |> Repo.all()
+
+    {exact, rest} =
+      Enum.split_with(grouped, fn {_key, sum, places, n, proven} ->
+        n == proven and rem(sum, Integer.pow(10, 6 - places)) == 0
+      end)
+
+    sums =
+      Map.new(exact, fn {key, sum, places, _, _} ->
+        coef = div(abs(sum), Integer.pow(10, 6 - places))
+        {key, Decimal.new(if(sum < 0, do: -1, else: 1), coef, -places)}
+      end)
+
+    case rest do
+      [] -> sums
+      _ -> Map.merge(sums, row_sums(Enum.map(rest, &elem(&1, 0)), by))
+    end
+  end
+
+  # The groups the database couldn't add up exactly: their rows, added up here.
+  defp row_sums(keys, :lot) do
+    from(m in Movement, where: m.lot_id in ^keys, select: {m.lot_id, m.quantity})
+    |> Repo.all()
+    |> sum_by()
+  end
+
+  defp row_sums(keys, :lot_location) do
+    lots = keys |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+    wanted = MapSet.new(keys)
+
+    from(m in Movement, where: m.lot_id in ^lots, select: {{m.lot_id, m.location_id}, m.quantity})
+    |> Repo.all()
+    |> Enum.filter(fn {key, _} -> MapSet.member?(wanted, key) end)
+    |> sum_by()
   end
 
   @doc "On hand for each of `product_ids` in its unit: the sum over their lots."
@@ -162,9 +259,19 @@ defmodule RockcutApi.Ingredients.Inventory do
   """
   def put_on_hand(lots) when is_list(lots) do
     ids = Enum.map(lots, & &1.id)
-    on_hand = on_hand_by_lot(ids)
-    blocked = delete_blocked(ids)
     by_location = Locations.on_hand(ids)
+    # D74 Stop 4: a lot's on hand is its locations' sums added up (the same
+    # Decimal as `on_hand_by_lot/1`'s: exact, the smallest exponent), so the
+    # movements are read once.
+    on_hand =
+      Map.new(by_location, fn {id, sums} ->
+        case Map.values(sums) do
+          [] -> {id, Decimal.new(0)}
+          [first | rest] -> {id, Enum.reduce(rest, first, &Decimal.add(&2, &1))}
+        end
+      end)
+
+    blocked = delete_blocked(ids)
     locations = Locations.list()
 
     Enum.map(

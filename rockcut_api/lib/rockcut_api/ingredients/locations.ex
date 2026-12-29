@@ -255,14 +255,12 @@ defmodule RockcutApi.Ingredients.Locations do
 
   @doc "`%{lot_id => %{location_id => on_hand}}` for `lot_ids` (a lot with no movements: `%{}`)."
   def on_hand(lot_ids) do
+    # D74 Stop 4: added up in the database, exactly (`Inventory.exact_sums/2`).
     sums =
-      from(m in Movement,
-        where: m.lot_id in ^lot_ids,
-        select: {m.lot_id, m.location_id, m.quantity}
-      )
-      |> Repo.all()
-      |> Enum.reduce(%{}, fn {lot, loc, q}, acc ->
-        Map.update(acc, lot, %{loc => q}, &Map.update(&1, loc, q, fn s -> Decimal.add(s, q) end))
+      lot_ids
+      |> RockcutApi.Ingredients.Inventory.exact_sums(:lot_location)
+      |> Enum.reduce(%{}, fn {{lot, loc}, q}, acc ->
+        Map.update(acc, lot, %{loc => q}, &Map.put(&1, loc, q))
       end)
 
     Map.new(lot_ids, &{&1, Map.get(sums, &1, %{})})
