@@ -1,7 +1,7 @@
 import { test, expect, request, type APIRequestContext } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { authFile, type PersonaKey } from '../config/test-env'
+import { authFile, authFileOf, type PersonaKey } from '../config/test-env'
 import { activeProfile } from '../config/targets'
 import { tagRequests } from '../config/e2eTag'
 import { acquireWorkerLock, releaseWorkerLock } from './workerLock'
@@ -106,11 +106,17 @@ export async function resetBoardSettings(...keys: PersonaKey[]) {
  * the owner's All departments board on One day, and a concurrent S118's reset put
  * it back before the page loaded. The lock is keyed by the token, so a worker's
  * own copies never wait on anyone.
+ *
+ * D74 (Stop 5): `originals` are personas the test opens as the original account
+ * (`authFileOf`), not this worker's copy: `others` resolves to the copy in a
+ * copying project. S7 (`task-board-tasks`) set the original brewer1's View to
+ * My tasks and only the copy was reset, so d58 S15, later in the same run as
+ * the original brewer1, didn't see its unassigned task.
  */
-export function resetBoardSettingsAroundEach(others: PersonaKey[] = []) {
+export function resetBoardSettingsAroundEach(others: PersonaKey[] = [], originals: PersonaKey[] = []) {
   const tokens = (state: State) => {
     const own = tokenIn(state)
-    return [...new Set([...(own ? [own] : []), ...others.map(tokenOf)])]
+    return [...new Set([...(own ? [own] : []), ...others.map(tokenOf), ...originals.map((key) => tokenIn(authFileOf(key))!)])]
   }
   // Sorted, so two tests holding several of them always take them in the same order.
   const locks = (state: State) =>

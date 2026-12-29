@@ -28,7 +28,8 @@ import { resetBoardSettingsAroundEach } from '../boardSettings'
 test.use({ storageState: authFile('brewer1'), viewport: { width: 1600, height: 1000 } })
 // D58: the View filter and Hide completed are each persona's own, on the
 // server (S6b also opens brewer1's board beside brewer2's).
-resetBoardSettingsAroundEach(['brewer1'])
+// D74: S7 opens the original brewer1 (its My tasks check); the file's own storageState is this worker's copy.
+resetBoardSettingsAroundEach([], ['brewer1'])
 
 const created: number[] = []
 test.afterEach(async () => {
