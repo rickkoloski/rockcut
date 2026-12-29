@@ -450,6 +450,13 @@ rest each had their own.
 (d64-scenarios), `de24497f` (app fix 1), `18207b9d` (`openScheduler` by address), `4ed3ac09` (app fix 2),
 `b2141674` (`KNOWN_FLAKES`), `0b2d2c9e` (S7's original brewer1).
 
+**Lead local QA of the two app fixes (2026-12-29, decision 4):** a scratch spec (not committed) at phone 360×780
+with the service worker off, run with `week_url.spec.ts` and `d63-fix-1.spec.ts` at 4 workers: 28 passed.
+Scheduler: two Next presses moved "Dec 28, 2026 – Jan 3, 2027" to "Jan 11 – 17, 2027" with the address
+`/scheduler?week=2027-01-11`; that link opened the same week in a fresh tab; one Back left the Scheduler.
+Back after a delete: a brand deleted with the brands list held back 2.5 s, then Back at once, showed "This brand was
+deleted" with no Delete button, never the brand. Screenshots looked right. Result: pass.
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
