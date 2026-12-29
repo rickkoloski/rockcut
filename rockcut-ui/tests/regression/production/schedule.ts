@@ -408,11 +408,14 @@ export async function dragToLane(page: Page, el: Locator, laneId: string, x = 20
   // D74 (X2): after a refused drop the snackbar and the refetch's re-laid rows can sit
   // where the box was read; press only where `el` is on top, as `dragBy` does.
   const [px, py] = await topmostPoint(el, (box) => [box.x + x, box.y + box.height / 2])
+  // The press started a drag: the element is drawn lifted (GanttGrid `lifted`: a transform, a
+  // shadow). No hint yet: a move of 0 days in its own row has none.
+  const look = () => el.evaluate((e) => `${getComputedStyle(e).transform} ${getComputedStyle(e).boxShadow}`)
+  const resting = await look()
   await page.mouse.move(px, py)
   await page.mouse.down()
   await page.mouse.move(px, py + 6, { steps: 3 })
-  // The press started a drag: its hint follows the pointer.
-  await expect(page.getByTestId('gantt-drag-hint'), `the press on ${laneId}'s way didn't start a drag`).toBeVisible()
+  await expect.poll(look, { message: `the press on its way to ${laneId} didn't start a drag` }).not.toBe(resting)
   await followToLane(page, px, laneId, py, tick)
 }
 
@@ -432,6 +435,23 @@ async function nextScroll(page: Page) {
   )
 }
 
+/** Where `followToLane` left the pointer, for `keepOnLane`. */
+let [pointerX, pointerY] = [0, 0]
+
+/**
+ * D74 (X2 repeats): during a drag, after `followToLane`: the pointer is still on the row
+ * `laneId`, else it moves to the row's middle again. Another worker's new tank re-lays the
+ * rows (each schedule refetch), so the row can move from under a pointer that got there.
+ * True when it was still there.
+ */
+export async function keepOnLane(page: Page, laneId: string) {
+  const lane = (await page.getByTestId(laneId).boundingBox())!
+  if (pointerY > lane.y + 2 && pointerY < lane.y + lane.height - 2) return true
+  pointerY = lane.y + Math.min(lane.height, 54) / 2
+  await page.mouse.move(pointerX, pointerY, { steps: 3 })
+  return false
+}
+
 /** During a drag: move to the middle of the row `laneId`, waiting in the edge zone while the grid scrolls to it. */
 export async function followToLane(page: Page, px: number, laneId: string, startY?: number, tick?: () => Promise<void>) {
   const grid = (await gantt(page).boundingBox())!
@@ -442,6 +462,7 @@ export async function followToLane(page: Page, px: number, laneId: string, start
     const mid = lane.y + Math.min(lane.height, 54) / 2
     if (mid > top && mid < bottom) {
       await page.mouse.move(px, mid, { steps: 6 })
+      ;[pointerX, pointerY] = [px, mid]
       return
     }
     // The last (or first) row can't leave the edge zone: once the grid
@@ -451,6 +472,7 @@ export async function followToLane(page: Page, px: number, laneId: string, start
       const [lo, hi] = [Math.max(lane.y, grid.y + 48), Math.min(lane.y + lane.height, grid.y + scroll.view - 2)]
       if (hi - lo < 8) throw new Error(`${laneId} is out of the grid's reach`)
       await page.mouse.move(px, (lo + hi) / 2, { steps: 6 })
+      ;[pointerX, pointerY] = [px, (lo + hi) / 2]
       return
     }
     // In the edge zone, and far enough from the press to count as heading there.

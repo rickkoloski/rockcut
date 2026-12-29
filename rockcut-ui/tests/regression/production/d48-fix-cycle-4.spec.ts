@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, batchOf, clearTooltips, dragToLane, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
+import { addDays, batchOf, clearTooltips, dragToLane, keepOnLane, Made, openGantt, schedule, snack, stepOf, today, type SBatch } from './schedule'
 
 // D48 DEV gate fix cycle 4 (lead decisions 5): on a split, the parent's and
 // the staying part's tanks are locked (Matt), the other pickers and a bar
@@ -63,7 +63,13 @@ test('X2 and the lock: on a split, the parent’s and the staying part’s tanks
   const refused = `Part 2 can't go into ${a.name}: part 1 stays there`
   await dragToLane(page, page.getByTestId(`gantt-bar-${p2.id}-0`), `gantt-lane-${a.id}`)
   const hint = page.getByTestId('gantt-drag-hint')
-  await expect(hint).toContainText(`→ ${a.name} · ${refused}`)
+  // D74: the hint for the row under the pointer, kept on its row while other workers' tanks re-lay the rows.
+  const hintOn = (laneId: string, text: string) =>
+    expect(async () => {
+      await keepOnLane(page, laneId)
+      await expect(hint).toContainText(text, { timeout: 1000 })
+    }).toPass({ timeout: 10_000 })
+  await hintOn(`gantt-lane-${a.id}`, `→ ${a.name} · ${refused}`)
   await expect(hint).toHaveAttribute('data-warn', 'true')
   await page.mouse.up()
   await expect(snack(page)).toHaveText(`${refused}.`)
@@ -71,7 +77,7 @@ test('X2 and the lock: on a split, the parent’s and the staying part’s tanks
 
   // The parent's bar onto e's row: locked, in the hint and on the drop.
   await dragToLane(page, page.getByTestId(`gantt-bar-${b.id}-0`), `gantt-lane-${e.id}`)
-  await expect(hint).toContainText(`→ ${e.name} · ${locked}`)
+  await hintOn(`gantt-lane-${e.id}`, `→ ${e.name} · ${locked}`)
   await page.mouse.up()
   await expect(snack(page)).toHaveText('Undo the split first.')
   expect([tankOf(await batchOf(b.id)), tankOf(await batchOf(p1.id))]).toEqual([a.id, a.id])
