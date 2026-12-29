@@ -533,7 +533,13 @@ defmodule RockcutApiWeb.BrewDayController do
         editable: batch.status not in ["completed", "dumped"],
         lines: Enum.map(lines, &line_json(&1, lots, continued)),
         salts: Enum.map(salts, &salt_json/1),
-        lots: lots |> Map.new(fn {key, ls} -> {item_key(key), Enum.map(ls, &lot_json/1)} end),
+        # D74 Stop 4 (step 6, Matt): the lot lists leave out used-up lots
+        # the batch doesn't use or point to (`LotPool.listed?/1`); the
+        # line's expected lot and pack still read the whole list.
+        lots:
+          Map.new(lots, fn {key, ls} ->
+            {item_key(key), ls |> Enum.filter(&LotPool.listed?/1) |> Enum.map(&lot_json/1)}
+          end),
         readings: Map.new(readings, fn {k, r} -> {k, reading_json(r)} end),
         rows: calc.rows,
         targets: calc.targets,

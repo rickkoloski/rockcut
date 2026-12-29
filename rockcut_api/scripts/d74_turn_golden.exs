@@ -7,7 +7,8 @@
 #            readings, Change… this turn, an added line, notes, pitches by
 #            brink, lot and No record, finished turns);
 #   save   — render every case below and write tmp/d74_turn_golden/<case>.json;
-#   check  — render every case again and diff it against the saved files.
+#   check  — render every case again and diff it against the saved files,
+#            with the entries step 6 drops removed from them (listed).
 #
 # Volatile fields skipped by check: none (see @volatile).
 Logger.configure(level: :warning)
@@ -298,10 +299,69 @@ defmodule D74Golden do
     IO.puts("saved #{length(cases())} cases in #{@dir}")
   end
 
+  # Step 6 (Matt, 2026-12-29): the saved files were made before it, so
+  # `check` compares against them with only the entries it drops removed:
+  # in each `lots` list, a `depleted` lot the batch doesn't use or point to.
+  # Written apart from the code's rule (`LotPool.kept/0`), in SQL.
+  @kept_sql """
+  SELECT m.lot_id FROM inventory_movements m
+    LEFT JOIN brew_turn_checks c ON c.id = m.brew_turn_check_id
+    LEFT JOIN brew_turns t ON t.id = c.brew_turn_id
+    WHERE m.batch_id = ?1 OR t.batch_id = ?1
+  UNION SELECT preferred_lot_id FROM batch_recipe_lines WHERE batch_id = ?1
+  UNION SELECT rl.preferred_lot_id FROM recipe_lines rl WHERE rl.version_id IN (
+    SELECT recipe_version_id FROM batches WHERE id = ?1
+    UNION SELECT recipe_version_id FROM brew_turns WHERE batch_id = ?1
+    UNION SELECT recipe_version_id FROM batch_recipe_lines WHERE batch_id = ?1)
+  UNION SELECT p.lot_id FROM brew_turn_pitches p LEFT JOIN brew_turns t ON t.id = p.brew_turn_id
+    WHERE p.batch_id = ?1 OR t.batch_id = ?1
+  UNION SELECT planned_yeast_lot_id FROM batches WHERE id = ?1
+  """
+
+  defp step6(
+         %{"status" => 200, "body" => %{"data" => %{"lots" => lots} = d} = body} = saved,
+         b,
+         name
+       ) do
+    depleted =
+      Repo.query!("SELECT id FROM ingredient_lots WHERE status = 'depleted'").rows
+      |> List.flatten()
+      |> MapSet.new()
+
+    kept = Repo.query!(@kept_sql, [b]).rows |> List.flatten() |> MapSet.new()
+
+    lots =
+      Map.new(lots, fn {item, ls} ->
+        {drop, keep} =
+          Enum.split_with(
+            ls,
+            &(MapSet.member?(depleted, &1["id"]) and not MapSet.member?(kept, &1["id"]))
+          )
+
+        for l <- drop,
+            do:
+              Process.put(:d74_dropped, [
+                {name, item, l["id"], l["lot_number"]} | Process.get(:d74_dropped, [])
+              ])
+
+        {item, keep}
+      end)
+
+    %{saved | "body" => %{body | "data" => %{d | "lots" => lots}}}
+  end
+
+  defp step6(saved, _b, _name), do: saved
+
   def check do
     results =
-      for {name, _, _, _, _} = c <- cases() do
-        saved = @dir |> Path.join(name <> ".json") |> File.read!() |> Jason.decode!()
+      for {name, b, _, _, _} = c <- cases() do
+        saved =
+          @dir
+          |> Path.join(name <> ".json")
+          |> File.read!()
+          |> Jason.decode!()
+          |> step6(b, name)
+
         now = c |> render() |> Jason.encode!() |> Jason.decode!()
         {name, diff(drop(saved), drop(now), [])}
       end
@@ -312,6 +372,15 @@ defmodule D74Golden do
       IO.puts("DIFF #{name}:")
       d |> Enum.take(15) |> Enum.each(&IO.puts("  " <> &1))
     end
+
+    dropped = Process.get(:d74_dropped, []) |> Enum.reverse()
+    IO.puts("step 6: #{length(dropped)} used-up lot entries removed from the saved lists:")
+
+    dropped
+    |> Enum.group_by(fn {_, item, id, number} -> {item, id, number} end, &elem(&1, 0))
+    |> Enum.each(fn {{item, id, number}, names} ->
+      IO.puts("  #{item} lot #{id} #{number}: #{length(names)} cases (#{Enum.join(names, ", ")})")
+    end)
 
     IO.puts("#{length(results) - length(bad)}/#{length(results)} cases match")
     if bad != [], do: System.halt(1)

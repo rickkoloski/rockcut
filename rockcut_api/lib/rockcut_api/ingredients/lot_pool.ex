@@ -49,7 +49,7 @@ defmodule RockcutApi.Ingredients.LotPool do
   salts (every turn's) and those of each recipe version it or its turns use.
   Three queries. A no-op outside a memo.
   """
-  def prefill_batch(%{id: batch_id, recipe_version_id: vid}) do
+  def prefill_batch(%{id: batch_id, recipe_version_id: vid} = batch) do
     if ReadMemo.on?() do
       versions =
         Repo.all(
@@ -66,11 +66,85 @@ defmodule RockcutApi.Ingredients.LotPool do
         )
 
       vids = Enum.uniq(Enum.reject([vid | versions], &is_nil/1))
+      ReadMemo.put(:lot_pool_keep, keep(batch, vids))
       lines = line_ingredients(batch_id, vids)
       prefill(lines)
     end
 
     :ok
+  end
+
+  @doc """
+  D74 Stop 4 (brief step 6, Matt 2026-12-29): the used-up (`depleted`) lots
+  the batch's turn page still lists: those the batch uses or points to.
+  Lots drawn by a check (or its correction) on any of its turns or by any
+  other movement of the batch (a pitch, an addition), a line's preferred
+  lot (the batch's own lines, every turn's, and its recipe versions'), its
+  pitches' lots and its planned yeast lot. (The specs kept at Finish are
+  values by line, not lots.) `nil` before `prefill_batch/1`.
+  """
+  def kept, do: ReadMemo.get(:lot_pool_keep)
+
+  defp keep(batch, vids) do
+    batch_id = batch.id
+
+    # The batch's movements, and its turns' checks' (each by its index).
+    drawn =
+      from(m in RockcutApi.Ingredients.Movement,
+        where: m.batch_id == ^batch_id,
+        select: m.lot_id
+      )
+
+    checked =
+      from(t in RockcutApi.Brewing.BrewTurn,
+        join: c in RockcutApi.Production.BrewTurnCheck,
+        on: c.brew_turn_id == t.id,
+        join: m in RockcutApi.Ingredients.Movement,
+        on: m.brew_turn_check_id == c.id,
+        where: t.batch_id == ^batch_id,
+        select: m.lot_id
+      )
+
+    preferred =
+      from(l in RockcutApi.Production.BatchRecipeLine,
+        where: l.batch_id == ^batch_id and not is_nil(l.preferred_lot_id),
+        select: l.preferred_lot_id
+      )
+
+    version_preferred =
+      from(l in RockcutApi.Recipes.Line,
+        where: l.version_id in ^vids and not is_nil(l.preferred_lot_id),
+        select: l.preferred_lot_id
+      )
+
+    pitched =
+      from(p in RockcutApi.Production.BrewTurnPitch,
+        left_join: t in RockcutApi.Brewing.BrewTurn,
+        on: t.id == p.brew_turn_id,
+        where: (p.batch_id == ^batch_id or t.batch_id == ^batch_id) and not is_nil(p.lot_id),
+        select: p.lot_id
+      )
+
+    drawn
+    |> union_all(^checked)
+    |> union_all(^preferred)
+    |> union_all(^version_preferred)
+    |> union_all(^pitched)
+    |> Repo.all()
+    |> Enum.concat(Enum.reject([Map.get(batch, :planned_yeast_lot_id)], &is_nil/1))
+    |> MapSet.new()
+  end
+
+  @doc """
+  Whether a turn page lists `lot` (step 6): every lot not used up, and a
+  used-up one the batch uses or points to (`kept/0`). Everything outside a
+  turn page's memo.
+  """
+  def listed?(lot) do
+    case kept() do
+      nil -> true
+      keep -> lot.status != "depleted" or MapSet.member?(keep, lot.id)
+    end
   end
 
   defp line_ingredients(batch_id, vids) do
@@ -181,7 +255,7 @@ defmodule RockcutApi.Ingredients.LotPool do
         preload: ^@preloads
       )
       |> Repo.all()
-      |> Inventory.put_on_hand()
+      |> with_on_hand()
 
     # A lot under its own ingredient and its product's (the same one in
     # practice; the readers filter by the key their query used).
@@ -209,6 +283,19 @@ defmodule RockcutApi.Ingredients.LotPool do
         Map.new(lots, &{&1.product_id, &1.product && &1.product.ingredient_id})
       )
     )
+  end
+
+  # On hand, added up for every lot a turn page lists (`listed?/1`); a
+  # used-up lot it doesn't list is at 0 or below (its status says so), and
+  # nothing on the page reads more of it than that (a lot with stock is one
+  # above 0), so its movements aren't read: history doesn't grow the page.
+  defp with_on_hand(lots) do
+    {summed, skipped} = Enum.split_with(lots, &listed?/1)
+    zero = Decimal.new(0)
+
+    (Inventory.put_on_hand(summed) ++
+       Enum.map(skipped, &%{&1 | on_hand: zero, on_hand_by_location: []}))
+    |> Enum.sort_by(& &1.id)
   end
 
   @doc "Received date order as SQLite sorts it (no date first), then id."

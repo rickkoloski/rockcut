@@ -746,23 +746,25 @@ defmodule RockcutApi.Production.BrewDay do
   def continued_lots(%Batch{} = batch, %BrewTurn{} = turn, ids_by_item) do
     all = ids_by_item |> Map.values() |> List.flatten() |> Enum.uniq()
 
+    # From the batch's earlier turns' draws (by their indexes), not by lot.
+    wanted = MapSet.new(all)
+
     drawn =
       if all == [] do
         []
       else
         Repo.all(
-          from(m in Movement,
+          from(t in BrewTurn,
             join: c in BrewTurnCheck,
-            on: c.id == m.brew_turn_check_id,
-            join: t in BrewTurn,
-            on: t.id == c.brew_turn_id,
-            where:
-              t.batch_id == ^batch.id and t.turn_number < ^turn.turn_number and
-                m.lot_id in ^all,
+            on: c.brew_turn_id == t.id,
+            join: m in Movement,
+            on: m.brew_turn_check_id == c.id,
+            where: t.batch_id == ^batch.id and t.turn_number < ^turn.turn_number,
             order_by: [desc: t.turn_number, desc: m.id],
             select: m.lot_id
           )
         )
+        |> Enum.filter(&MapSet.member?(wanted, &1))
       end
 
     Map.new(ids_by_item, fn {item, ids} ->
