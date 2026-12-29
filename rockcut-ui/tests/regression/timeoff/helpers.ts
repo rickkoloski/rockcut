@@ -1,6 +1,6 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import type { PersonaKey } from '../../config/test-env'
-import { addDays, apiAs, denverToday, denverUtc, tempTag } from '../scheduler/helpers'
+import { addDays, apiAs, denverToday, denverUtc, mondayOf, tempTag } from '../scheduler/helpers'
 import { localDayKey } from '../../../src/lib/datetime'
 
 // D44: time off specs. Every request made here carries a `[TEST-TEMP]` note
@@ -167,3 +167,41 @@ export async function freeDays(persona: PersonaKey, start: number, n = 1, step =
   }
   throw new Error(`no free days for ${persona}`)
 }
+
+/**
+ * D74 (D7): the Scheduler's week labels around next New Year, for `todayKey` (the
+ * browser's today). This week carries no year unless it spans two (Dec 28 – Jan 3 says
+ * both); the week across next New Year says both years (or "Jan 1 – 7, <next>" when
+ * Jan 1 is a Monday); the week after it carries next year. It failed Dec 28 – Jan 3
+ * every year: it expected no year on this week. Opens /scheduler itself.
+ */
+export async function checkNewYearWeekLabels(page: Page, todayKey: string) {
+  const year = Number(todayKey.slice(0, 4))
+  const monday = mondayOf(todayKey)
+  const [y0, y1] = [monday.slice(0, 4), addDays(monday, 6).slice(0, 4)]
+  const newYear = `${year + 1}-01-01`
+  let weeks = 0
+  while (addDays(addDays(monday, 7 * weeks), 6) < newYear) weeks++
+  test.setTimeout(test.info().timeout + weeks * 1_000)
+  await page.goto('/scheduler')
+  const label = page.getByTestId('scheduler-week-label')
+  // This week.
+  if (y0 !== y1) await expect(label).toHaveText(new RegExp(`^Dec \\d+, ${y0} – Jan \\d+, ${y1}$`))
+  else {
+    await expect(label).toHaveText(/^\w{3} \d+ – /)
+    await expect(label).not.toContainText(y0)
+  }
+  // On to the week across next New Year; each step waits for its label.
+  for (let i = 1; i <= weeks; i++) {
+    await page.getByRole('button', { name: 'Next week' }).click()
+    const m = addDays(monday, 7 * i)
+    await expect(label).toHaveText(new RegExp(`^${monthDay(m)}[ ,]`))
+  }
+  const across = addDays(monday, 7 * weeks) < newYear
+  await expect(label).toHaveText(across ? new RegExp(`^Dec \\d+, ${year} – Jan \\d+, ${year + 1}$`) : new RegExp(`^Jan 1 – 7, ${year + 1}$`))
+  await page.getByRole('button', { name: 'Next week' }).click()
+  await expect(label).toHaveText(new RegExp(`^Jan \\d+ – \\d+, ${year + 1}$`))
+}
+
+/** "Dec 28" for "2026-12-28". */
+const monthDay = (key: string) => `${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short' }).format(new Date(`${key}T12:00:00Z`))} ${Number(key.slice(8))}`
