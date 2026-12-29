@@ -132,6 +132,8 @@ there:
 | `ui/d52.spec.ts:195` 4232 (Publish week asks first) | Likely the Scheduler event specs publish barMgr's same week in parallel. | Its own week, or serial with those specs. |
 | `ui/schedule.spec.ts:121` S160 (Move mode) | Collided with the theme spec's parallel `[TEST-TEMP]` person. | Its own person or a lock (`SHARED_STATE`). |
 
+**Two app fixes added in Stop 5 (Matt, 2026-12-29):** the Scheduler opens a week from the URL (`?week=`, replace on week changes), so S16 can open its week directly; and Back after a delete never shows the deleted row from cache (fixed where the five pages share it). Both change what a person sees, so each gets a short local QA (decision 4).
+
 A race whose cause can't be found in reasonable time stays in `KNOWN_FLAKES` with what was learned, and the
 COMPLETE record says so.
 
