@@ -4,7 +4,7 @@
 **Plan:** `docs/current_work/planning/d74_qa_gate_flakes_plan.md`
 **Branch:** `d74-qa-gate-flakes` (from `develop` @ `4a45aaf7`)
 **Fallback point:** local tag `pre-d74-2026-12-28` on `c1767761` (the plan and Stop 1 brief commit).
-**Status:** in progress. Stops 1 and 2 built 2026-12-28; Stop 3 run 2026-12-29; Stop 4 built 2026-12-29.
+**Status:** in progress. Stops 1 and 2 built 2026-12-28; Stop 3 run 2026-12-29; Stops 4 and 5 built 2026-12-29.
 
 ---
 
@@ -384,6 +384,72 @@ X: L1 and L3). Screenshots looked right. **Recipe editor:** it has no lot picker
 lot, which has always been the first lot with stock (`CalcInput.read_product_lots/2` filters on hand > 0, before and
 after Stop 4), so it was not affected. Result: pass.
 
+## Stop 5: known races (spec §3.4) and two app fixes (Matt)
+
+Built 2026-12-29 (brief `prompts/d74_builder_brief_stop5.md`). Each race: its cause from the failed runs'
+traces, a fix in the test unless the race was in the app, and a repeat run (`--repeat-each`, at 4 workers unless
+the project runs at one). Every run is in the Runs table. The scratch specs named below were never committed and
+are deleted.
+
+| Test | Cause | Fix | Repeat run | `KNOWN_FLAKES` |
+|---|---|---|---|---|
+| `ingredients/d63-fix-1.spec.ts:70` (Back after deleting, 5 pages × 2 widths) | Route pages are lazy chunks (D66 Stop 0). React Router v7 changes routes in a transition, so while the list page's chunk loads, the detail page stays mounted (hidden, not unmounted) and still watches its row; `dropWhenLeft` waits for no watchers. A Back in that time drew the deleted row from the cache, with no read (run 2's snapshots: the brand and the ingredient pages after Back; the trace: no GET after Back). Proven with a scratch spec holding the Brands list chunk back 2 s: Back at once kept the cached brand, 3 of 3. | The test waits for the detail page to be unmounted (`includeHidden: true`) before Back (`7f11b11c`, `db49e97b`), and the app no longer shows the row (app fix 2 below). | 100/100 (×10, 4 workers), twice; the whole file ×5 after app fix 2: 110/110 | out |
+| `production/d48-fix-cycle-4.spec.ts:29` X2 | `dragToLane` pressed at a box read once; after the refused drop, the snackbar and the refetch's re-laid rows could take the press (the D71 P55–P57 shape). The repeats then showed a second race: another worker's new tank re-lays the rows after the pointer reaches its row, so the hint named the other worker's `Q1SE` (2 of 10). | `dragToLane` presses only where the bar is the topmost element (`topmostPoint`, shared with `dragBy`) and checks that the press lifted the bar (its transform and shadow change; a 0-day move in its own row has no hint, so the hint can't be the check). X2 reads each hint with the pointer kept on its row (`keepOnLane`, re-aimed when the row moved). | 0/10 (my first check waited for a hint), 8/10, then **10/10** | out |
+| `production/d49-clean-not-sanitized.spec.ts:99` P123 | The click on the CIP tank option highlighted it but didn't choose it (the trace: the menu still open, `cip-tank-6` taking the next click); the list is long and other workers add tanks. | `pickOption` (from `pickBrand`): focus the option, Enter, then check that the menu closed and the select shows it, else try again. | 10/10 | out |
+| `d58/sweep.spec.ts:85` S16 | `openScheduler` stepped 47 weeks with Next, a burst of week reads (500s on DEV in D64; failed on DEV in D72). | Matt's app fix 1 (`?week=`); `openScheduler` opens every week by address and waits for that week's shifts and events reads (`18207b9d`). S16 now takes about 3 s. | 10/10 (×10, 1 worker: the `d58` project runs at one) | out (Matt) |
+| `brewery/task-board-tasks.spec.ts:307` S16 (two people move one task; the brief's `:345` was its line in D72) | Not a Scheduler test. On DEV (D72) the boards' tasks read after the reload took 4.3–4.6 s, and the card check's 5 s ran from the reload. | `reloadBoard`: reload and wait for the board's tasks read, then check. | 10/10 locally; the race is DEV's, **proven on DEV only in Stop 6** | never listed |
+| `tasks/task-board-follow-ups.spec.ts:153` S123 | The password save checks the old password and hashes the new one: on DEV each hash took about 2.6 s (user create 2.6 s, sign-in 2.8 s in the trace), and the save had no answer at the 5 s check. | Wait for `POST /api/session/password` and its 200 before the check. | 10/10 locally; **proven on DEV only in Stop 6** | kept, note updated: out once the Stop 6 DEV gates pass it |
+| `brewery/task-board-phone.spec.ts:615` S74 | Not stuck: the screencast shows the page still auto-scrolling toward Future (Sun 1/3 → Fri 1/8 in 8 s) when the 20 s ran out. The board was two weeks long, with every unfinished seed task (seeded days before) and warning cards. | The board opens on today only (`?from=&to=`), so Future is just below today's list. | 10/10 | never listed (S73's entry, `:573`, stays) |
+| `ui/d52.spec.ts:239` 4232 | `scheduler/events_manager.spec.ts:72` S2 (`@smoke`) publishes barMgr's week 4 in parallel, and 4232 used week 4: its draft got published. | Its own week, week 2 (no spec publishes or deletes it; S1 only adds a draft there). | 4232 10/10 with S2 ×10 alongside (3 S2 copies failed on each other's week 4, a repeat-only collision) | out |
+| `ui/schedule.spec.ts:121` S160 | A new person gets `schedule_order` 0 and sorts by name just below the first row; other specs make and retire schedulable `[TEST-TEMP]` people, and the test compared the whole roster. | `rowNames` leaves out `[TEST-TEMP]` rows; the personas' order is still compared in full. The moves never cross the spot where new people land. | With a scratch "churn" spec making and retiring a person every 2 s: the old spec 0/5, the new one 30/30 (S160, S161, G4 ×10; 1 worker, as the serial group's copies would reorder the same roster) | out |
+| `timeoff/dev-fixes.spec.ts:214` D7 (part B) | A test bug: it expected this week's label to carry no year, but Dec 28 – Jan 3 says both years. Early in January, next year was also over the 365 days time off may be ahead. | `checkNewYearWeekLabels(page, todayKey)` (`timeoff/helpers.ts`) works out every label from the date: this week (both years when it spans New Year), each step to the week across next New Year (each label waited for), and the week after. The agenda day is Jan 5 next year, or Jan 1 when Jan 5 is too far (only Jan 1 of a leap year has neither, and skips that part with a note). The app's label rule is unchanged. | Browser clock frozen (scratch spec) at Dec 27, 28, 29, Jan 2, 3, 4, 5, Jun 15, Dec 31 2028 and Jan 1 2029: 10/10; the real test today, Dec 29: 3/3 | never listed |
+| `ingredients/d64-scenarios.spec.ts:242` (gen 4 onto gen 2) and `:193` (co-ferment) | The harvest and pitch dialogs are `phone` FormDialogs (at every width): closing one takes its history entry off with `history.back()` a tick later, which aborted a `page.goto` sent in between (`net::ERR_ABORTED`, local runs 1 and 3; 3 ms after the goto in run 3's trace) and sent the tab back to the Gantt (D70 DEV run 1's `:182` note: the same race). | A `goto` that waits for the closed dialog's entry to come off, on every page change in the file. | 20/20 | `:182` out |
+| `d58/sweep.spec.ts:36` S15 (found in the final run) | Not a race: shared state left behind. `task-board-tasks` S7 opens a second page as the **original** brewer1 (`authFileOf`, D71) and sets its View to My tasks; the file's `resetBoardSettingsAroundEach(['brewer1'])` resets `authFile('brewer1')`, which in `brewery-board` is the worker's copy. So the original brewer1 kept My tasks, and d58 (stage 6, as the original brewer1) drew only brewer1's own cards: S15's unassigned task was in the board's read but not on the page (a probe). It fails whenever S7 runs before it in one run. | `resetBoardSettingsAroundEach(others, originals)`: `originals` are reset as the original accounts (under the same per-token lock); S7's file passes `[], ['brewer1']`. | `task-board-tasks` then `d58/sweep` in one `pnpm e2e` run: 32/32 (before: S15 1/1 in the final run, then 5/5 in the file ×5 after it) | never listed |
+| `ingredients/hops.spec.ts:51` H1 and `ingredients/d64-local-qa.spec.ts:323` gap 25 | Both failed in local runs 1 and 2 (a sleeping Mac, a low battery), passed in run 3. | No change. | 20/20 | never listed |
+
+**App fix 1, the Scheduler's week in the address (Matt, `de24497f`):** `/scheduler?week=YYYY-MM-DD` opens the
+week holding that day (Monday to Sunday, as before). Next, Previous and This week write the week's Monday to the
+address with `replace`, so there's no history entry per week and one Back leaves the Scheduler. No `week`, or one
+that isn't a real date, opens this week and leaves the address as it is. The week stays in the page's state (two
+quick Next presses still move two weeks). `mondayOfWeekParam` in `lib/datetime.ts`, with vitest cases;
+`scheduler/week_url.spec.ts` (Wednesday → its week, Next/Previous/This week and the address, reload, one Back
+leaves, three kinds of bad or missing week): 20/20 (×5). **Changes what a person sees:** the address now
+carries the week, and a link or reload opens that week.
+
+**App fix 2, Back after a delete (Matt, `4ed3ac09`):** the cause is above (d63-fix-1). It was the detail page,
+not a list, that showed the deleted row: lists are invalidated on delete. The fix is in `dropWhenLeft`, which all
+five pages share through `useApiDelete` (and the Gantt's batch delete): when it has to wait (the page still watches
+the row), it also follows the address at the history itself (the router's push and replace, and Back or Forward).
+A React effect can't do it: none runs while the router's transition waits for the chunk (tried first: 0 of 30).
+Leaving the page only marks the row; when the address comes back to that page, the row is reset
+(`resetQueries`), so the still-mounted page is told, reads it, gets the 404 and says "not found". Leaving doesn't
+drop it, since the page may draw once more on its way out and would then read it (a 404 on its way out, which
+the D63 test forbids; a probe that dropped it on leaving showed exactly that read). The batch page already said
+"This batch was deleted" in this case from the tab's own delete record (D66 Stop 1, 13a), without a read. Tests:
+vitest (`d63Fix1.test.ts`, the address followed through a stubbed history) and a new d63-fix-1 group, "Back before the
+list has loaded", for all five pages at both widths. It holds the list chunk back 2 s, with service workers
+blocked so the hold works on DEV too, checks that the detail page is still mounted, and expects "not found" after
+Back, with one read (none for batch). It failed 4/4 (brand and ingredient) with the address watch turned off,
+and passed 110/110 for the whole file ×5 with it. **Changes what a person sees:** a Back pressed before the next
+page has loaded now shows "not found" (after a short load) instead of the deleted row.
+
+**`KNOWN_FLAKES`:** 63 → 56. Out: d63-fix-1 "Back after deleting", X2 (`d48-fix-cycle-4:29`), P123
+(`d49-clean-not-sanitized:99`), 4232 (`d52:239`), S160 (`schedule:121`), `d64-scenarios:182` and d58 S16. Kept:
+S123 (its note says what was found; out after Stop 6). S131's entry moved to `:336` (S123's wait added 4 lines
+above it). `pnpm e2e --changed --dry-run`: the self-check passes.
+
+**Checks:** `pnpm typecheck` clean; `pnpm lint` 0 errors (695 warnings, as before); vitest 99 files, 965 tests.
+No API change, so no ExUnit. The final run of every spec file changed in Stop 5, plus every caller of
+`openScheduler`, `dragToLane`, `dragBy`, `pickBrand` and `pickOption` (38 files, `pnpm e2e --workers=4`): 314 / 315, the one failure d58 S15 (above, fixed in `0b2d2c9e`; its proof run is in Runs).
+
+**For the lead:** S123 and board S16 are DEV races: Stop 6 shows them. A process slip: one short debug probe (1 test) ran without a herdr tab; the
+rest each had their own.
+
+**Commits:** `7f11b11c`, `db49e97b` (d63-fix-1), `ae7bea48`, `15dd02e3` (X2, P123), `98d41667` (board S16),
+`18ec8a45` (S123), `f2e986ea` (S74), `79e8dec7` (4232), `e5a65a45` (S160), `68f94f4b` (D7), `37b47d6f`
+(d64-scenarios), `de24497f` (app fix 1), `18207b9d` (`openScheduler` by address), `4ed3ac09` (app fix 2),
+`b2141674` (`KNOWN_FLAKES`), `0b2d2c9e` (S7's original brewer1).
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
@@ -404,3 +470,30 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-29 09:39 | local | 96d31041 | 4 | `pnpm e2e --workers=4` on the 12 turn-screen spec files (production) | 105 | 0 | 0 | 0 | 7.2 | 0 | 0 | — | Stop 4: 104 tests + setup; `e2e-results/20261229-093905/` |
 | 2026-12-29 09:47 | local | bfb50c48 | ExUnit | `mix test` (run 1 of 2) | 4,120 | 0 | 0 | 0 | 5.6 | 0 | 0 | 718939 | Stop 4, after the index |
 | 2026-12-29 09:52 | local | bfb50c48 | ExUnit | `mix test` (run 2 of 2) | 4,120 | 0 | 0 | 0 | 5.7 | 0 | 0 | 416251 | Stop 4, after the index |
+| 2026-12-29 10:23 | local | 37b47d6f | 4 | ingredients: `d63-fix-1:70` ×10 | 100 | 0 | 0 | 0 | 2.5 | 0 | — | — | Stop 5, d63-fix-1 (role wait) |
+| 2026-12-29 10:33 | local | db49e97b + scratch | 1 | ingredients: scratch proof, Brands chunk held 2 s, ×3 | 6 | 0 | 0 | 0 | 0.5 | 0 | — | — | Stop 5: Back at once keeps the cached brand; after unmount says not found |
+| 2026-12-29 10:35 | local | db49e97b | 4 | ingredients: `d63-fix-1:70` ×10 | 100 | 0 | 0 | 0 | 2.5 | 0 | — | — | Stop 5, d63-fix-1 (unmount wait) |
+| 2026-12-29 10:48 | local | 86e9747d + wt | 4 | production: `d48-fix-cycle-4:29` (X2) ×10 | 0 | 10 | 0 | 0 | 0.7 | 0 | — | — | Stop 5: my drag check waited for a hint (none at 0 days) |
+| 2026-12-29 10:49 | local | 86e9747d + wt | 4 | production: X2 ×10 | 8 | 2 | 0 | 0 | 0.6 | 0 | — | — | Stop 5: drags start; 2 on another worker's re-laid row |
+| 2026-12-29 10:52 | local | 15dd02e3 | 4 | production: X2 ×10 | 10 | 0 | 0 | 0 | 0.6 | 0 | — | — | Stop 5, X2 |
+| 2026-12-29 10:53 | local | 15dd02e3 | 4 | production: `d49-clean-not-sanitized:99` (P123) ×10 | 10 | 0 | 0 | 0 | 0.6 | 0 | — | — | Stop 5, P123 |
+| 2026-12-29 10:54 | local | 15dd02e3 | 4 | brewery-board: `task-board-tasks:307` (S16) ×10 | 10 | 0 | 0 | 0 | 0.8 | 0 | — | — | Stop 5; a DEV race, proven in Stop 6 |
+| 2026-12-29 10:55 | local | 15dd02e3 | 4 | brewery-board: `task-board-follow-ups:153` (S123) ×10 | 10 | 0 | 0 | 0 | 0.3 | 0 | — | — | Stop 5; a DEV race, proven in Stop 6 |
+| 2026-12-29 10:55 | local | 15dd02e3 | 4 | brewery-board: `task-board-phone:615` (S74) ×10 | 10 | 0 | 0 | 0 | 0.4 | 0 | — | — | Stop 5, S74 |
+| 2026-12-29 10:55 | local | 15dd02e3 | 4 | chromium: `events_manager:72` (S2) ×10 (a wrong line for 4232 ran nothing else) | 7 | 3 | 0 | 0 | 0.6 | 0 | — | — | Stop 5: S2's copies publish each other's week 4 (repeat-only) |
+| 2026-12-29 10:56 | local | 15dd02e3 | 4 | chromium: `d52:239` (4232) ×10 with S2 ×10 | 17 | 3 | 0 | 0 | 0.7 | 0 | — | — | Stop 5: 4232 10/10; the 3 are S2 copies on each other (repeat-only) |
+| 2026-12-29 10:57 | local | 15dd02e3 + scratch | 1 | chromium: the old `schedule.spec` S160–S161 ×5, with the churn spec in another process | 0 | 5 | 0 | 10 | 1.0 | 0 | — | — | Stop 5: the race reproduced (10 not run after S160 failed in each serial group) |
+| 2026-12-29 10:58 | local | 15dd02e3 + scratch | 1 | chromium: `schedule.spec` S160–S161 ×10, with churn | 30 | 0 | 0 | 0 | 2.4 | 0 | — | — | Stop 5, S160 |
+| 2026-12-29 11:01 | local | 15dd02e3 + scratch | 4 | timeoff: scratch D7 labels with the clock frozen at 10 dates | 10 | 0 | 0 | 0 | 0.5 | 0 | — | — | Stop 5, D7 |
+| 2026-12-29 11:01 | local | 15dd02e3 | 1 | timeoff: `dev-fixes` D7 ×3 (today Dec 29) | 3 | 0 | 0 | 0 | 0.2 | 0 | — | — | Stop 5, D7 |
+| 2026-12-29 11:02 | local | 15dd02e3 | 4 | ingredients: `d64-scenarios:193`, `:242` ×10 | 20 | 0 | 0 | 0 | 2.0 | 0 | — | — | Stop 5, d64-scenarios |
+| 2026-12-29 11:04 | local | 15dd02e3 | 4 | ingredients: `hops:51`, `d64-local-qa:323` ×10 | 20 | 0 | 0 | 0 | 1.9 | 0 | — | — | Stop 5: no change needed |
+| 2026-12-29 11:08 | local | 15dd02e3 + wt | 4 | chromium: `scheduler/week_url.spec` (new) ×5 | 20 | 0 | 0 | 0 | 0.5 | 0 | — | — | Stop 5, app fix 1 |
+| 2026-12-29 11:08 | local | 15dd02e3 + wt | 1 | d58: `sweep:85` (S16) ×10 | 10 | 0 | 0 | 0 | 0.5 | 0 | — | — | Stop 5, d58 S16 by address |
+| 2026-12-29 11:11 | local | 18207b9d + wt | 4 | ingredients: d63-fix-1 "Back before the list has loaded" ×3 (first attempt) | 0 | 30 | 0 | 0 | 1.0 | 0 | — | — | Stop 5: the App effect never ran while the route transition waited |
+| 2026-12-29 11:17 | local | 18207b9d + wt | 4 | ingredients: `d63-fix-1` whole file ×5 | 100 | 10 | 0 | 0 | 2.2 | 0 | — | — | Stop 5: batch gives no read (its own delete record); test corrected |
+| 2026-12-29 11:19 | local | 18207b9d + wt | 4 | ingredients: `d63-fix-1` whole file ×5 | 110 | 0 | 0 | 0 | 2.3 | 0 | — | — | Stop 5, app fix 2 |
+| 2026-12-29 11:22 | local | 18207b9d + wt (address watch off) | 4 | ingredients: the new group, brand and ingredient | 0 | 4 | 0 | 0 | 0.3 | 0 | — | — | Stop 5: the new test fails without the fix |
+| 2026-12-29 11:24 | local | b2141674 | 4 | `pnpm e2e`: the 38 spec files Stop 5 changed or whose helpers it changed (production, chromium, owners, timeoff, brewery-board, ingredients, d58) | 314 | 1 | 0 | 0 | 12.5 | 0 | — | — | Stop 5 final run; the 1 is d58 S15 (S7's leftover View) |
+| 2026-12-29 11:37 | local | b2141674 | 1 | d58: `sweep.spec` ×5 | 85 | 5 | 0 | 0 | 5.7 | 0 | — | — | Stop 5: S15 5/5, the leftover from the run before |
+| 2026-12-29 11:46 | local | 0b2d2c9e | 4 | `pnpm e2e`: `task-board-tasks`, then `d58/sweep` | 32 | 0 | 0 | 0 | 2.1 | 0 | — | — | Stop 5: S15 after S7, fixed |
