@@ -108,6 +108,13 @@ What happens depends on the report; Matt picks before any of it is built:
   `KNOWN_FLAKES` as "DEV load" and 7268's list move to it, and their "DEV load" entries come out once two
   DEV gates pass without them.
 
+**Matt's pick (2026-12-29), after Stop 3:** option **a**, the turn page (`BrewDayController.screen/4` and the
+~20 writes that return it): load once and in bulk, the other turns' totals without rebuilding their pages, used-up
+(`depleted`) lots out of a line's lot list (except lots the turn uses or points to), on hand added up without
+loading every movement (exactly), a local large data set (about 2,000 batches), and a query-budget test. The JSON
+stays the same (a saved-output check). Brief: `prompts/d74_builder_brief_stop4.md`. Out: the fermentation page,
+the task boards, the Gantt's step scan, and paging the batch list (that goes with the brew-history import).
+
 ### 3.4 Known races (part B)
 
 Each gets its cause found and fixed in the test (or the app, if it's an app race), then is checked with a
