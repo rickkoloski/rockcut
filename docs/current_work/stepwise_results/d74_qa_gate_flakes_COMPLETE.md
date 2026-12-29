@@ -376,6 +376,14 @@ specs (`d66-brew-turn`, `d66-readings`, `d66-yeast`, `d72-*`, `d69-ferm-screen`:
 
 ---
 
+**Lead local QA of the picker (2026-12-29, decision 4):** a scratch spec (not committed) at tablet 800×1154 and
+phone 360×780, as brewer1: one hop with lots L1 (2 lb), L2 (2 lb) and L3 (30 lb); batch X used up L1, batch Y used
+up L2. On Y's turn screen, the whirlpool line's "Change lot or split lots…" picker listed Use order, L2 (0 lb on hand,
+drawn by this batch) and L3 (30 lb), and not L1; the split list showed L2 and L3 only. The JSON matched (Y: L2 and L3;
+X: L1 and L3). Screenshots looked right. **Recipe editor:** it has no lot picker; its line stats show the expected
+lot, which has always been the first lot with stock (`CalcInput.read_product_lots/2` filters on hand > 0, before and
+after Stop 4), so it was not affected. Result: pass.
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
