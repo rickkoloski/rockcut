@@ -1053,14 +1053,7 @@ export const KNOWN_FLAKES: Flake[] = [
     line: 153,
     dependsOn: 'DEV load',
     source: '5911 (D61, D65, D68 DEV runs)',
-    note: 'S123: failed on DEV, passed on rerun',
-  },
-  {
-    spec: `${T}/d58/sweep.spec.ts`,
-    title: 'S16',
-    dependsOn: 'DEV load',
-    source: '5911 (D61, D64, D65 DEV runs)',
-    note: 'S16: 500s on schedule reads under its burst of clicks (D64); passes alone',
+    note: 'S123: failed on DEV, passed on rerun. D74 Stop 5: the save checks the old password and hashes the new one (about 2.6 s a hash on DEV), so it was still going at the 5 s check; the test now waits for its answer. 10 of 10 locally; out once the Stop 6 DEV gates pass it',
   },
   {
     spec: `${T}/d58/managers.spec.ts`,
@@ -1088,13 +1081,6 @@ export const KNOWN_FLAKES: Flake[] = [
     dependsOn: 'DEV load',
     source: 'D68 DEV run',
     note: 'R2: the record says "R2" and two specs have one; recorded on both',
-  },
-  {
-    spec: `${T}/ui/schedule.spec.ts`,
-    line: 121,
-    dependsOn: 'timing',
-    source: '5911 (2026-11-17 handoff); D68',
-    note: 'S160: Scheduler Move mode',
   },
   {
     spec: `${T}/ingredients/d63-fix-2.spec.ts`,
@@ -1143,13 +1129,6 @@ export const KNOWN_FLAKES: Flake[] = [
     dependsOn: 'timing',
     source: '5911 (2026-11-17 handoff)',
     note: 'S19: the click-then-reload race pattern',
-  },
-  {
-    spec: `${T}/ui/d52.spec.ts`,
-    line: 239,
-    dependsOn: 'timing',
-    source: '5911 (2026-11-17 handoff)',
-    note: '4232 Publish week: the click-then-reload race pattern',
   },
   {
     spec: `${T}/production/d48-fix-cycle-1.spec.ts`,
@@ -1248,20 +1227,6 @@ export const KNOWN_FLAKES: Flake[] = [
     dependsOn: 'DEV load',
     source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
     note: 'the line DELETE still going at 5 s (ingredient_categories 4.8 s); passed on retry',
-  },
-  {
-    spec: `${T}/ingredients/d64-scenarios.spec.ts`,
-    line: 182,
-    dependsOn: 'timing',
-    source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
-    note: 'not settled: same-tab reload to /brewery/production, DEV run 1 (3 ms after the page change to Brinks; no Brinks call in 5 s, every call under 1.1 s). The test now names it if it happens again; passed on retry',
-  },
-  {
-    spec: `${T}/production/d48-fix-cycle-4.spec.ts`,
-    line: 29,
-    dependsOn: 'timing',
-    source: 'D67 DEV run 1 (20261215-103122, API shared-cpu-2x, 2 GB); 5911',
-    note: 'X2: the second dragToLane (line 73, after a refused drop) never showed gantt-drag-hint, likely the Gantt still redrawing; passed on retry and 3 of 3 alone on DEV',
   },
   {
     spec: `${T}/production/d66-readings.spec.ts`,
@@ -1369,16 +1334,6 @@ export const KNOWN_FLAKES: Flake[] = [
     note: 'P99, P100: Delete takes it off the task list: failed on the run and its retry under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
   },
   {
-    // D69 DEV fix 3. 'timing' so it matches local and DEV runs. The title is
-    // the loop's static prefix (the spec builds "(batch)" etc. from WHATS, and
-    // the self-check reads titles from the source), so it covers all five cases.
-    spec: `${T}/ingredients/d63-fix-1.spec.ts`,
-    title: 'Back after deleting',
-    dependsOn: 'timing',
-    source: 'D69 (D72 Runs 2026-12-22, D69 Stop 0, QA fix 4, DEV fix 1 and DEV fix 3 full --changed runs); 5911',
-    note: 'd63-fix-1:70, Back after deleting (batch) and (brand), 360 px and 1366 px: a read-count race ("reads" 0, not 1); 49 of 50 alone (DEV fix 3), failed in every recent full --changed run',
-  },
-  {
     spec: `${T}/production/d66-yeast.spec.ts`,
     line: 316,
     dependsOn: 'DEV load',
@@ -1464,7 +1419,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/tasks/task-board-follow-ups.spec.ts`,
-    line: 332,
+    line: 336,
     dependsOn: 'DEV load',
     source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
     note: 'S131/S132 Ends wording: flaky (passed on retry; 34 s test timeout) under 2-worker DEV load',
@@ -1475,14 +1430,6 @@ export const KNOWN_FLAKES: Flake[] = [
     dependsOn: 'DEV load',
     source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
     note: 'the seeded strains in bricks: flaky (passed on retry; text not found) under 2-worker DEV load',
-  },
-  {
-    // Both targets: 'shared data' matches local and DEV runs. Its fix is D74 part B (Stop 5).
-    spec: `${T}/production/d49-clean-not-sanitized.spec.ts`,
-    line: 99,
-    dependsOn: 'shared data',
-    source: '5911, 7268 (hotfix local run)',
-    note: "P123: the CIP tank pick highlights but doesn't select while another worker changes the tank list; leftover [TEST-TEMP] tanks make the list long",
   },
 ]
 
