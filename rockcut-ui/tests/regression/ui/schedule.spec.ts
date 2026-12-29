@@ -82,10 +82,16 @@ async function rowSums(page: Page) {
 
 const round = (h: { pub: number; draft: number }) => ({ pub: Math.round(h.pub * 100) / 100, draft: Math.round(h.draft * 100) / 100 })
 
-/** Staff rows in the grid, in order (from each row's ⋮ label). */
+/**
+ * Staff rows in the grid, in order (from each row's ⋮ label), but for other specs'
+ * `[TEST-TEMP]` people. D74 (S160): a new person gets roster order 0, so by name they sort
+ * just below the first row; one made or retired by a parallel spec during the test shifted
+ * every row after it. The moves here never cross that spot (S160 lands on the second row,
+ * S161 moves the second row down), and the personas' order is still compared in full.
+ */
 async function rowNames(page: Page): Promise<string[]> {
   const labels = await page.getByRole('button', { name: / options$/ }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))
-  return labels.map((l) => l.replace(/ options$/, '').replace(/ \(you\)$/, ''))
+  return labels.map((l) => l.replace(/ options$/, '').replace(/ \(you\)$/, '')).filter((n) => !n.startsWith('[TEST-TEMP]'))
 }
 
 test.describe('owner, the Scheduler', () => {
