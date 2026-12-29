@@ -14,6 +14,7 @@ import {
   listKeys,
   openBoard,
   originalId,
+  reloadBoard,
   setBoardCheck,
   tempTag,
   toggleAssignees,
@@ -330,7 +331,8 @@ test('S16: two people move the same task at once; both succeed, the last wins, a
   const final = (await getBoard(await apiAs('brewer1'), today, addDays(today, 13))).days.find((d) => d.cards.some((c) => c.id === task.id))!.date
   expect([addDays(today, 4), addDays(today, 6)]).toContain(final)
   // The 60-second refresh (or a focus) brings both boards to the same answer; a reload stands in for it.
-  await Promise.all([page.reload(), other.reload()])
+  // D74: once each board has read its tasks (4.5 s on DEV in D72).
+  await Promise.all([reloadBoard(page), reloadBoard(other)])
   for (const p of [page, other]) {
     await expect(card(p, task.id, final)).toBeVisible()
     await expect(p.getByTestId('task-board').getByText(title)).toHaveCount(1)

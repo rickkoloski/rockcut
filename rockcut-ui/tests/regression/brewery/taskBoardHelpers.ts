@@ -157,6 +157,15 @@ export async function listKeys(page: Page, listTestId: string): Promise<string[]
 }
 
 /** Wait for the board's next successful write of this kind (move, complete, …). */
+/**
+ * D74 (S16): reload the board and wait for its tasks read, so a check after it
+ * gets its whole timeout once the cards are there (on DEV the read took 4.5 s).
+ */
+export async function reloadBoard(page: Page) {
+  const read = page.waitForResponse((r) => r.request().method() === 'GET' && /^\/api\/boards\/[^/]+\/tasks$/.test(new URL(r.url()).pathname) && r.ok())
+  await Promise.all([read, page.reload()])
+}
+
 export function boardWrite(page: Page, path: RegExp, method = 'POST') {
   return page.waitForResponse((r) => path.test(new URL(r.url()).pathname) && r.request().method() === method && r.ok())
 }
