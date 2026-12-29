@@ -111,6 +111,57 @@ for (const [size, use] of [
       })
     }
 
+    // D74 (Matt): Back before the next page has loaded. Route pages are lazy chunks: while the
+    // list's chunk loads, Suspense hides the detail page but keeps it mounted, watching the
+    // row, and Back showed the deleted row from the cache. The row leaves the cache once the
+    // address leaves its page (`dropLeftRows`). The list's chunk is held back 2 s here (no
+    // service worker, which would serve it from its cache on DEV).
+    test.describe('Back before the list has loaded', () => {
+      test.use({ serviceWorkers: 'block' })
+      const LIST_CHUNK: Record<What, RegExp> = {
+        product: /\/IngredientsList[.-]/,
+        ingredient: /\/IngredientsList[.-]/,
+        batch: /\/BatchesList[.-]/,
+        brand: /\/BrandsList[.-]/,
+        category: /\/SettingsPage[.-]/,
+      }
+      for (const what of WHATS) {
+        test(`(${what}) says not found`, async ({ page }) => {
+          const undo: (() => Promise<unknown>)[] = []
+          try {
+            const row = await make(what, undo)
+            await page.goto(row.path)
+            await page.getByRole('button', { name: row.button }).click()
+            const confirm = page.getByRole('dialog')
+            if (size === '360 px') await expect.poll(() => entry(page)).not.toBeNull()
+            await page.waitForLoadState('networkidle')
+            await page.route(LIST_CHUNK[what], async (r) => {
+              await new Promise((done) => setTimeout(done, 2000))
+              await r.continue().catch(() => {})
+            })
+            const reads: string[] = []
+            page.on('request', (r) => r.method() === 'GET' && new URL(r.url()).pathname === row.api && reads.push(r.url()))
+            const gone = page.waitForResponse((r) => r.request().method() === 'DELETE')
+            await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
+            expect((await gone).status()).toBe(204)
+            await expect(page).toHaveURL(row.lands)
+            // The race: the detail page is hidden, still mounted, while the list's chunk loads.
+            await expect(page.getByRole('button', { name: row.button, includeHidden: true })).toHaveCount(1)
+
+            await page.goBack()
+            await expect(page).toHaveURL(new RegExp(`${row.path}$`))
+            await expect(page.getByTestId(row.missing)).toBeVisible()
+            await expect(page.getByRole('button', { name: row.button })).toHaveCount(0)
+            // Back's own read; the batch page says so from this tab's delete without one (D66 Stop 1, 13a).
+            expect(reads).toHaveLength(what === 'batch' ? 0 : 1)
+          } finally {
+            await page.unrouteAll({ behavior: 'ignoreErrors' })
+            for (const f of undo) await f()
+          }
+        })
+      }
+    })
+
     test('a product someone else deletes keeps the open form and what is typed in it', async ({ page }) => {
       const undo: (() => Promise<unknown>)[] = []
       const row = await make('product', undo)

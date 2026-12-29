@@ -1,5 +1,5 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { dropWhenLeft } from './dropWhenLeft'
 import { packNoteHelper } from './purchasing'
 
@@ -43,6 +43,41 @@ describe('dropWhenLeft', () => {
     qc.setQueryData(key, { id: 1 })
     page(qc)()
     expect(qc.getQueryData(key)).toEqual({ id: 1 })
+  })
+
+  // D74: the deleting page is still mounted while the next page's chunk loads.
+  it('drops it when the address comes back to the page it was deleted on, even while still watched', () => {
+    const location = { pathname: '/brands/1' }
+    const pops: (() => void)[] = []
+    const history = {
+      pushState: (_s: unknown, _t: string, url: string) => void (location.pathname = url),
+      replaceState: (_s: unknown, _t: string, url: string) => void (location.pathname = url),
+    }
+    vi.stubGlobal('window', { location, history, addEventListener: (_: string, f: () => void) => pops.push(f) })
+    const back = (url: string) => {
+      location.pathname = url
+      pops.forEach((f) => f())
+    }
+    const qc = setup()
+    const mounted = page(qc)
+    dropWhenLeft(qc, key)
+    // The phone's confirm entry coming off: still on the page.
+    back('/brands/1')
+    expect(qc.getQueryData(key)).toEqual({ id: 1 })
+    // Away: kept, the page may draw once more on its way out.
+    window.history.pushState(null, '', '/brands')
+    expect(qc.getQueryData(key)).toEqual({ id: 1 })
+    // Back to it: reset (the page is told and reads it again), before the page draws.
+    back('/brands/1')
+    expect(qc.getQueryData(key)).toBeUndefined()
+    expect(qc.getQueryData(['ingredient_product', 2])).toEqual({ id: 2 })
+    mounted()
+    // Nothing left waiting: the row read again later is kept.
+    qc.setQueryData(key, { id: 1 })
+    window.history.pushState(null, '', '/brands')
+    back('/brands/1')
+    expect(qc.getQueryData(key)).toEqual({ id: 1 })
+    vi.unstubAllGlobals()
   })
 
   it('a row under a longer key (the estimates) stays', () => {
