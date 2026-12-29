@@ -111,6 +111,44 @@ per URL. Adding `X-E2E-Test` to the allowed headers adds none. The measuring run
 
 ---
 
+## Stop 3: the measuring run on DEV (spec §3.2)
+
+DEV `9b37fff2`, API scaled to shared-cpu-2x / 2 GB at 00:01 on 2026-12-29, `seed_synthetic()` after midnight (the
+seed's today is the Colorado date), then `E2E_TARGET=dev pnpm e2e --workers=2` under `caffeinate` from 00:01 to
+02:32. DEV scaled back to 1x / 512 MB after. Log copied to `e2e-results/20261229-000138/dev-request_timing.log`
+(15.4 MB, no `.1`: it never reached 50 MB); report `e2e-results/20261229-000138/request-timing.md`.
+
+**Where DEV's time went** (48,612 API requests, 217.8 min of request time across 2 workers):
+
+| | Share |
+|---|---:|
+| waiting for the one database connection (`queue_ms`) | 47% |
+| in the database (`db_ms`) | 35% |
+| everything else | 18% |
+
+**The turn routes are the load.** `/turns/:number` and `turn_checks` are 3.6% of requests but 33% of request time
+and 36% of database time. Each one builds the whole turn payload, about 600 queries (up to 1,079):
+
+| Route | Count | p50 ms | p50 queue | p50 db | p50 queries |
+|---|---:|---:|---:|---:|---:|
+| `GET …/turns/:number` | 762 | 2,491 | 1,207 | 941 | 597 |
+| `POST …/turns/:number/readings` | 224 | 2,322 | 1,131 | 883 | 611 |
+| `DELETE …/turns/:number/readings/:key` | 219 | 2,241 | 1,051 | 795 | 603 |
+| `GET /api/boards/:dept/tasks` | 1,209 | 972 | 196 | 373 | 67 |
+
+Locally the same `GET …/turns/:number` has a p50 of 159 ms. The slowest request of the run was 12.2 s (8.3 s of it
+queued). While a turn request holds the connection, every other request waits, which is why routes with a p50 of
+3–12 ms (`/api/me`, `/api/channels`, `/api/departments`) reach 1.4–2.6 s at their worst.
+
+**Failures:** 7 of the 8 failures and 8 of the 9 flaky tests are turn-screen specs (d66 brew turn, d72 carry-ins,
+finished, pitch flow, shell, lines, brew log, d66 readings) in the production stage, which took 84.0 of the 151
+minutes. The 8th failure is timeoff/dev-fixes:214 (the year-end week, a test bug); the 9th flaky test is
+d64-local-qa:323.
+
+**Reading for §3.3:** option **a** (fix a slow route) fits: the turn payload's ~600 queries. Option b (connection
+settings) would spread the same work over more connections; option c (a DEV-only wait helper) would hide it.
+Matt decides.
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
@@ -125,3 +163,4 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-28 14:03 | local | ee132bbb | 4 | full `pnpm e2e` (run 1) | 1,400 | 19 | 0 | 0 | 92.6 | 0 | 0 | — | **Not a gate result:** the Mac slept 14:26–14:50 (24 min), 15:11 (30 s), and 15:25 (low-battery hibernate at 1%). 2 known (P123, d63-fix-1:70). Results `e2e-results/20261228-140320/` (timing log copied in) |
 | 2026-12-28 15:36 | local | ee132bbb | 4 | full `pnpm e2e` (run 2, `caffeinate`) | 1,406 | 13 | 0 | 0 | 77.7 | 0 | 0 | — | No sleep, but battery at ~5% at the start. 3 known (P123, d63-fix-1:70 ×2). Seed dates stale: gantt:46, gantt:64 (seed "today" now "late"). Year-end week: timeoff/dev-fixes:214. Timeouts in the first 4 min while the API answered in 2–100 ms: batches:83, d48-fix-cycle-4:106, d48-toolbar:62; then tanks:122. Also hops:51 and d64-local-qa:323 (both failed in run 1 too) and task-board-phone:615 (touch drag). Leftover [TEST-TEMP] rows had grown to 1,589 products. `e2e-results/20261228-153649/` |
 | 2026-12-28 21:11 | local | ee132bbb | 4 | full `pnpm e2e` (run 3, `caffeinate`, fresh `mix ecto.reset`, battery full) | 1,418 | 2 | 0 | 0 | 58.3 | 0 | 0 | — | **The local gate run of record.** 58.3 min vs D72's 57.5: the timing log costs no visible time. timeoff/dev-fixes:214 fails Dec 28 – Jan 3 (the week label must carry both years: a test bug, fix in D74). d64-scenarios:231 `page.goto: net::ERR_ABORTED` at /ingredients/brinks (also failed in run 1): a race for §3.4. Timing report `e2e-results/20261228-211109/request-timing.md` |
+| 2026-12-29 00:01 | DEV | 9b37fff2 | 2 | full `E2E_TARGET=dev pnpm e2e` (Stop 3 measuring run; API 2x / 2 GB; reseeded 00:01) | 1,398 | 8 | 9 | 0 | 151.0 | 0 | 0 | — | Production stage 84.0 min. Failed: d66-brew-turn:435, d72-carry-ins:126, :157 (known DEV load), :197, d72-finished:149, d72-pitch-flow:427, d72-shell:561 (known DEV load), timeoff/dev-fixes:214 (year-end week). Flaky: d66-brew-turn:284, :363, d66-readings:262, d72-brew-log:232, d72-finished:216, d72-lines:179, d72-pitch-flow:318, d72-shell:338, d64-local-qa:323. See Stop 3 |
