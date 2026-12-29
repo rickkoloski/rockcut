@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, request, type APIRequestContext, type Page } from '@playwright/test'
 import { authFile, authFileOf, type PersonaKey } from '../../config/test-env'
 import { activeProfile } from '../../config/targets'
 import { tagRequests } from '../../config/e2eTag'
@@ -88,27 +88,22 @@ export function mondayOf(key: string): string {
 }
 
 /**
- * Open the Scheduler and move `weeks` weeks ahead; resolves when the grid is
- * showing. D63 (5911, S16): one week at a time, each loaded before the next
- * click. A burst of clicks left dozens of week loads in flight, and the last
- * week's came back too late. Each week adds to the test's timeout.
+ * Open the Scheduler `weeks` weeks ahead; resolves when the grid is showing that
+ * week. D63 (5911, S16) stepped one week at a time with Next, each loaded before
+ * the next click; D74 opens the week by its address instead.
  */
 export async function openScheduler(page: Page, weeks = 0) {
-  await page.goto('/scheduler')
+  // D74: by address (`?week=`), not week by week with Next (S16 stepped 47 weeks; under
+  // load its burst of reads failed). The week's shifts and events read, then its cell.
+  const from = weekMonday(weeks)
+  const loaded = (path: string) =>
+    page.waitForResponse((r) => {
+      const url = new URL(r.url())
+      return r.request().method() === 'GET' && url.pathname === path && (url.searchParams.get('from') ?? '').startsWith(from)
+    }, { timeout: 20_000 })
+  await Promise.all([loaded('/api/shifts'), loaded('/api/schedule_events'), page.goto(weeks ? `/scheduler?week=${from}` : '/scheduler')])
   await expect(page.getByTestId('events-row')).toBeVisible({ timeout: 20_000 })
-  const next = page.getByRole('button', { name: 'Next week' })
-  if (weeks) test.setTimeout(test.info().timeout + weeks * 1_000)
-  for (let i = 1; i <= weeks; i++) {
-    const from = weekMonday(i)
-    const loaded = (path: string) =>
-      page.waitForResponse((r) => {
-        const url = new URL(r.url())
-        return r.request().method() === 'GET' && url.pathname === path && (url.searchParams.get('from') ?? '').startsWith(from)
-      }, { timeout: 20_000 })
-    const loads = [loaded('/api/shifts'), loaded('/api/schedule_events')]
-    await Promise.all([...loads, next.click()])
-  }
-  await expect(page.getByTestId(`events-cell-${weekMonday(weeks)}`)).toBeVisible()
+  await expect(page.getByTestId(`events-cell-${from}`)).toBeVisible()
 }
 
 /** How many weeks ahead of this week the week containing `key` is. */
