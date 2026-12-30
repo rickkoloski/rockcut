@@ -1195,7 +1195,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/recipes/carry-ins.spec.ts`,
-    line: 17,
+    line: 18,
     dependsOn: 'DEV load',
     source: 'D70 DEV run 1 (20261204-105207, API 1 shared CPU, 512 MB)',
     note: 'PATCH of the version 5.05 s, past the 5 s "Saved" wait; passed on retry',
