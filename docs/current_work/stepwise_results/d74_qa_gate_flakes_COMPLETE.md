@@ -457,6 +457,39 @@ Scheduler: two Next presses moved "Dec 28, 2026 – Jan 3, 2027" to "Jan 11 – 
 Back after a delete: a brand deleted with the brands list held back 2.5 s, then Back at once, showed "This brand was
 deleted" with no Delete button, never the brand. Screenshots looked right. Result: pass.
 
+## Stop 6: the local gate (G10)
+
+The lead's full local run on a fresh reseed (2026-12-29 17:44, `2dca2fdc`): 1,430 passed, 4 failed, 0 flaky,
+64.1 min. The four passed alone at 4 workers (4/4, 20.6 s), so they're races under full-run load.
+
+### Stop 6 fixes
+
+Built 2026-12-29 (brief `prompts/d74_builder_brief_stop6.md`, items 1–5). Each cause comes from the failed run's
+trace (`e2e-results/20261229-174423/stage-N/…`), so the old code wasn't rerun to reproduce it. Every fix is in the
+test, with 20 repeats at 4 workers. No app change.
+
+| Test | Cause | Fix | Repeat run |
+|---|---|---|---|
+| `production/d69-yeast.spec.ts:122` PITCH | The click on `ferm-pitch-strain-option-110` came while the menu's Grow transition was still running (the trace: "element is not stable", then a click at y 457 where the first pitch's had been at 534). The option moved between mousedown and mouseup, so the click went to the list: nothing was picked and the menu stayed open. The options under the next click changed (102 → 109 → 107) as the menu finished growing, and they took every click for 90 s. | `pickOption` / `menuOpened` / `transitionsDone` in `regression/settle.ts`: wait two frames, then for the popover's transitions (`getAnimations`) to finish before the option is clicked, then check that the menu closed. `addPitch` uses it. | ×20: 40/40 with PLUG DUMPS |
+| `production/d69-yeast.spec.ts:166` PLUG DUMPS AND HARVESTS | The same race in the Harvest dialog's Strain select (a multiple select): the option click didn't tick the strain, Escape closed the menu, and Save was refused with "Pick the strain" (the failure snapshot), so the dialog stayed open. | `fillHarvest` (`production/yeast.ts`): the brink through `pickOption`; the strain after `menuOpened`, then `aria-selected="true"` before Escape and a closed menu after it. | ×20 (above) |
+| `recipes/carry-ins.spec.ts:122` e (now `:123`) | **The test, not the app.** "Is Settings showing?" was asked at 2.32 s, before `/api/me` came back (2.33 s), so no nav had rendered yet. The test then clicked Brewery and clicked Settings 0.01 s after that click ended, while `/api/departments` and `/api/channels` had just arrived and Brewery's Collapse was still opening. The trace shows no navigation at all: the URL stayed `/`, no BrewerySettingsPage chunk loaded, and there was only one `/api/me`, so no capability re-read. A route guard couldn't send it Home anyway: the nav and the routes read the same `capabilities.modules` in one render. | Wait for `/api/departments` and the Brewery heading, ask about Settings only then, and wait for the nav's transitions (`transitionsDone`) before clicking Settings. | ×20: 20/20 |
+| `ingredients/d64-local-qa.spec.ts:323` gap 25 | No step hung. The trace shows 30.6 s of steady work: three scenarios, each with two people, so six full `page.goto('/ingredients/brinks')` at about 2.3 s each under load, plus menus. The 30 s budget ran out at the last check (`brink-history-entry-82` count 0, at 268.12 s for a start at 237.56 s). Alone it fits, which is why Stop 5's repeats passed. | Split into three tests (Edit, Delete, Remove), each with its own brink, harvest and manager page, closed in `finally`. Same steps and checks; no timeout raised. About 15 s each at 4 workers. COVERAGE: LQ "gap 25" (3) → (5). | ×20: 60/60 |
+| `brewery/task-board-tasks.spec.ts` (item 5, Matt) | Stop 5's file-level `resetBoardSettingsAroundEach([], ['brewer1'])` made all 13 tests take the original brewer1's shared lock. **Only S7 touches the original's settings** (`authFileOf('brewer1')`, View → My tasks). The other tests use this worker's copies (`authFile`); S6b's brewer1 is the copy. | File level back to plain `resetBoardSettingsAroundEach()`. S7 goes in a describe "the original brewer1" with the new `resetOriginalsAroundEach(['brewer1'])` (`boardSettings.ts`), which locks and resets only the originals. A second `resetBoardSettingsAroundEach` there would re-take the worker's own lock. | `task-board-tasks` + `d58/sweep` at 4 workers ×5: 155/155, S15 5/5 (no leak) |
+
+**task-board-tasks time** (summed test durations, from the runs' JSON): 143 s in local run 3 (before Stop 5's lock),
+303.3 s in the lead's 17:44 run, and **150.6 s** after (the changed-files run below, at 4 workers with 8 other files).
+
+**Checks:** `pnpm typecheck` clean; `pnpm lint` 0 errors (695 warnings, as before); vitest 99 files, 965 tests.
+No API change, so no ExUnit. The final run of every changed spec file, plus every caller of `fillHarvest` (9 files):
+76/76. `node scripts/selector-log.mjs --check` was already stale before Stop 6 (41 unmarked D69/D72 rows, 1 dropped
+`brew-log.spec.ts:179`). Stop 6 only moves rows in it, so the log isn't refreshed here.
+
+**Process:** one run of the changed files was stopped with Ctrl-C after 6 tests and relaunched: zsh didn't split the
+file list, so the tab had no log for pwwatch. That run isn't a result.
+
+**Commits:** `2d6ee121` (menu picks; PITCH, PLUG DUMPS), `16757ef2` (carry-ins e), `ae4ee9cd` (gap 25 split),
+`97ba86dd` (S7's lock).
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
@@ -504,3 +537,11 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-29 11:24 | local | b2141674 | 4 | `pnpm e2e`: the 38 spec files Stop 5 changed or whose helpers it changed (production, chromium, owners, timeoff, brewery-board, ingredients, d58) | 314 | 1 | 0 | 0 | 12.5 | 0 | — | — | Stop 5 final run; the 1 is d58 S15 (S7's leftover View) |
 | 2026-12-29 11:37 | local | b2141674 | 1 | d58: `sweep.spec` ×5 | 85 | 5 | 0 | 0 | 5.7 | 0 | — | — | Stop 5: S15 5/5, the leftover from the run before |
 | 2026-12-29 11:46 | local | 0b2d2c9e | 4 | `pnpm e2e`: `task-board-tasks`, then `d58/sweep` | 32 | 0 | 0 | 0 | 2.1 | 0 | — | — | Stop 5: S15 after S7, fixed |
+| 2026-12-29 17:44 | local | 2dca2fdc | 4 | full `pnpm e2e` (Stop 6, G10, fresh reseed) | 1,430 | 4 | 0 | 3 skipped | 64.1 | 0 | 0 | — | The lead's run. Failed: d69-yeast:122 PITCH, d69-yeast:166 PLUG DUMPS, carry-ins:122 e, d64-local-qa:323 gap 25 (its third full-run timeout). `e2e-results/20261229-174423/`, log `rockcut-ui/e2e-results/d74-s6-local.log` |
+| 2026-12-29 18:48 | local | 2dca2fdc | 4 | the four failures alone | 4 | 0 | 0 | 0 | 0.3 | 0 | — | — | The lead's rerun: races under load. `e2e-results/d74-s6-local-rerun4.log` |
+| 2026-12-29 18:55 | local | df89bbf0 + wt | 4 | production: `d69-yeast:122`, `:166` ×20 | 40 | 0 | 0 | 0 | 3.1 | 0 | — | — | Stop 6, menu picks. `d74-s6-fix-yeast-r20.log` |
+| 2026-12-29 18:59 | local | df89bbf0 + wt | 4 | recipes: `carry-ins:123` (e) ×20 | 20 | 0 | 0 | 0 | 1.1 | 0 | — | — | Stop 6, carry-ins e. `d74-s6-fix-carryins-r20.log` |
+| 2026-12-29 19:00 | local | df89bbf0 + wt | 4 | ingredients: `d64-local-qa:343`, `:366`, `:385` (gap 25 split) ×20 | 60 | 0 | 0 | 0 | 3.9 | 0 | — | — | Stop 6, gap 25. `d74-s6-fix-gap25-r20.log` |
+| 2026-12-29 19:04 | local | df89bbf0 + wt | 4 | brewery-board + d58: `task-board-tasks` and `d58/sweep` ×5 | 155 | 0 | 0 | 0 | 7.9 | 0 | — | — | Stop 6 item 5: S15 5/5 after S7 on the original's lock only. `d74-s6-fix-lock-r5.log` / `.json` |
+| 2026-12-29 19:09 | local | df89bbf0 + wt | 4 | the changed files (first try) | 6 | 0 | 0 | 70 | — | 0 | — | — | Stopped with Ctrl-C: no log (zsh didn't split the file list). Not a result |
+| 2026-12-29 19:12 | local | df89bbf0 + wt | 4 | production, recipes, ingredients, brewery-board: the 4 changed spec files + the 5 `fillHarvest` callers | 76 | 0 | 0 | 0 | 4.5 | 0 | — | — | Stop 6 final run; task-board-tasks 150.6 s summed. `d74-s6-fix-files.log` / `.json` |
