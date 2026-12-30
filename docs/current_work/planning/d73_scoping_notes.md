@@ -4,6 +4,13 @@ Split from D69 during its scoping (2026-12-23, `d69_fermentation_scoping_notes.m
 additions", after the release of D66, D67, D68, D72 and D69. **On hold (Matt, 2026-12-25): wait until D69 wraps, then
 decide whether D73 is dropped or narrowed.**
 
+## Decisions
+
+1. **(Matt, 2026-12-30)** D73 drops candidate items 1 (additions relative to the transfer) and 3 (Brite use); it
+   keeps 2 (Skip on this part), 4 (On schedule), 5 (day selector, past-midnight turns) and 6 (recorded ABV for
+   blended beers). Still "a possible D73": Matt is asking what else fits (backlog 7110, 7111, 7248, 7165, Brew Log
+   Water (ppm), Bittering on a batch copy, °Plato).
+
 ## What we know (2026-12-25)
 
 - **No brite tanks at Rockcut.** They sometimes transfer from the original fermenter to another and use it as a brite.
