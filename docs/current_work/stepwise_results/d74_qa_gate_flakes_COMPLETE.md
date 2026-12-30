@@ -490,6 +490,27 @@ file list, so the tab had no log for pwwatch. That run isn't a result.
 **Commits:** `2d6ee121` (menu picks; PITCH, PLUG DUMPS), `16757ef2` (carry-ins e), `ae4ee9cd` (gap 25 split),
 `97ba86dd` (S7's lock).
 
+**Stop 6b** (brief `prompts/d74_builder_brief_stop6b.md`). The lead's rerun at `4f63f742` failed one test:
+`ingredients/d68-stop-0.spec.ts:197` (now `:193`, Stop 0b, `breweryDevice`). It's carry-ins e's race in another copy
+of the same nav code. The trace shows "is Ingredient Library showing?" asked at 2.28 s, before `/api/me` came back
+(2.29 s), so there was no nav yet. Brewery was clicked once the nav rendered, and Ingredient Library 0.1 s after that,
+while the section was still opening. The page stayed on `/tasks/brewery`, where the device's `/` had already sent it.
+**The test, not the app:** the nav and the routes render together, the redirect runs right after, and nothing
+undid a click. Fix: one helper, `openNavItem(page, section, item, { from, phone, toggle })` in
+`tests/regression/nav.ts`. With `from` it waits for `/api/departments` across the goto. It then waits for the
+section heading, for the URL to stay the same across two paints, and for the nav's transitions. It opens the
+section only if the item isn't showing (`toggle` always clicks the heading and checks the item appears), waits for the
+transitions again, and clicks. Callers keep their URL checks. Thirteen sites use it: `recipes/helpers.ts`
+(`openRecipes`), `carry-ins` e, `brands-settings` ×2, `refusals`, `stop7` ×2, `list`, `brew-log`, `d68-stop-0`,
+`d66-deleted-batch` (on a page already loaded, no `from`), and `d50-brewhouse-device` and `d63-stop-3` (`toggle`,
+from `/tasks/brewery`; they test that the heading opens its pages). The brief names `d63-stop-3:278` as inside a loop,
+but it isn't (the loop below it runs API PUTs). No site is left alone. `KNOWN_FLAKES` lines moved:
+`brands-settings` 86 → 83, `brew-log` 64/162/172/221 → 65/163/173/222. `pnpm e2e --dry-run` exits 0. Repeat: `:193`
+×20 at 4 workers, 20/20. Every changed spec file in one tab, in the gate's grouping (production + ingredients at 4
+workers, then the whole `recipes` project because every file there uses `recipes/helpers.ts`, then `d63-stop-3`;
+`recipes` and `ingredients-solo` are 1-worker projects): 27 + 79 + 19 = 125/125. `pnpm typecheck` is clean, `pnpm lint`
+has 0 errors (683 warnings, down from 695), and vitest passed 965. No ExUnit. Commit `6ad70ce1`.
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
@@ -545,3 +566,6 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-29 19:04 | local | df89bbf0 + wt | 4 | brewery-board + d58: `task-board-tasks` and `d58/sweep` ×5 | 155 | 0 | 0 | 0 | 7.9 | 0 | — | — | Stop 6 item 5: S15 5/5 after S7 on the original's lock only. `d74-s6-fix-lock-r5.log` / `.json` |
 | 2026-12-29 19:09 | local | df89bbf0 + wt | 4 | the changed files (first try) | 6 | 0 | 0 | 70 | — | 0 | — | — | Stopped with Ctrl-C: no log (zsh didn't split the file list). Not a result |
 | 2026-12-29 19:12 | local | df89bbf0 + wt | 4 | production, recipes, ingredients, brewery-board: the 4 changed spec files + the 5 `fillHarvest` callers | 76 | 0 | 0 | 0 | 4.5 | 0 | — | — | Stop 6 final run; task-board-tasks 150.6 s summed. `d74-s6-fix-files.log` / `.json` |
+| 2026-12-29 19:20 | local | 4f63f742 | 4 | full `pnpm e2e` (Stop 6 fixes in) | 1,435 | 1 | 0 | 3 skipped | 58.9 | 0 | — | — | The lead's rerun; brewery-board 9.2 min. Failed: d68-stop-0:197 (Stop 0b, the nav race). `e2e-results/20261229-192004/`, log `rockcut-ui/e2e-results/d74-s6-local-run2.log` |
+| 2026-12-29 20:22 | local | 15a777a9 + wt | 4 | ingredients: `d68-stop-0:193` ×20 | 20 | 0 | 0 | 0 | 0.6 | 0 | — | — | Stop 6b, `openNavItem`. `d74-s6b-rep20.log` |
+| 2026-12-29 20:24 | local | 15a777a9 + wt | 4 (recipes, ingredients-solo: 1) | production + ingredients (d66-deleted-batch, d50-brewhouse-device, d68-stop-0), then all of recipes, then d63-stop-3 | 125 | 0 | 0 | 0 | 12.8 | 0 | — | — | Stop 6b final run, one tab: 27 + 79 + 19. `d74-s6b-files.log` |
