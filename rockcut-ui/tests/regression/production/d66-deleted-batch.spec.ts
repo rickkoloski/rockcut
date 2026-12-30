@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { openNavItem } from '../nav'
 import { addDays, clearTooltips, Made, today } from './schedule'
 
 // D66 Stop 0: D63's carry-in (a batch deleted on the Gantt still showed from
@@ -38,10 +39,7 @@ test.describe('the Gantt (1366 px)', () => {
     await expect(page.getByTestId('batch-page-delete')).toBeVisible()
 
     // To the Gantt by the nav (an in-app move: the batch stays cached), then delete it there.
-    const nav = page.locator('.MuiDrawer-paper:visible')
-    const item = nav.getByText('Production', { exact: true })
-    if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-    await item.click()
+    await openNavItem(page, 'Brewery', 'Production')
     await expect(page.getByTestId('gantt-inner')).toBeVisible()
     await clearTooltips(page)
     await page.getByTestId(`gantt-bar-${b.id}-0`).click()

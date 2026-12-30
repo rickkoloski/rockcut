@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { openNavItem } from '../nav'
 import { adoptIngredient, adoptParty, adoptProduct, apiAs, categoryId, cleanupIngredients, makeHopProduct, makeProduct, pick, tempTag, type ApiProduct } from './helpers'
 
 // D68 Stop 0, item 1 (spec §3, §13 "Stop 0"; Matt: first). A hop product's
@@ -12,12 +13,7 @@ test.use({ storageState: authFile('brewer1') })
 
 /** Home → Brewery → Ingredient Library → a Category, by tapping. */
 async function library(page: Page, category: RegExp, phone = false) {
-  await page.goto('/')
-  if (phone) await page.getByRole('button', { name: 'Open navigation' }).click()
-  const nav = page.locator('.MuiDrawer-paper:visible')
-  const item = nav.getByText('Ingredient Library', { exact: true })
-  if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-  await item.click()
+  await openNavItem(page, 'Brewery', 'Ingredient Library', { from: '/', phone })
   await expect(page).toHaveURL(/\/ingredients(\?|$)/)
   await pick(page, page.locator('body'), 'Category', category)
 }

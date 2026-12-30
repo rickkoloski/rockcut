@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { authFile, type PersonaKey } from '../../config/test-env'
+import { openNavItem } from '../nav'
 import { A, apiAs, retire, row, tempCopy } from './helpers'
 import { BAD_AMOUNT, NEGATIVE_AMOUNT } from '../../../src/lib/amountExpr'
 
@@ -9,11 +10,7 @@ test.describe('the brewhouse device', () => {
   test.use({ storageState: authFile('breweryDevice') })
 
   test('sees Recipes and a version, with no edit cells, handles, ✕ or Publish / New draft / New recipe; an API write is 403', async ({ page }) => {
-    await page.goto('/')
-    const nav = page.locator('.MuiDrawer-paper:visible')
-    const item = nav.getByText('Recipes', { exact: true })
-    if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-    await item.click()
+    await openNavItem(page, 'Brewery', 'Recipes', { from: '/' })
     await expect(page).toHaveURL(/\/recipes$/)
     await expect(page.getByTestId('recipes-new')).toHaveCount(0)
     await page.getByRole('link', { name: A, exact: true }).click()

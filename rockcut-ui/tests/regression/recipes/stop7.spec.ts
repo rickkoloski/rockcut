@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { openNavItem } from '../nav'
 import { cleanupIngredients, makeProduct } from '../ingredients/helpers'
 import { A, B, apiAs, choose, openRecipe, openRecipes, openRename, recipeId, retire, row, saved, tempCopy, tempTag, typeAmount } from './helpers'
 
@@ -483,11 +484,7 @@ test.describe('versions', () => {
 
 test.describe('retire', () => {
   async function openBrand(page: Page, name: string) {
-    await page.goto('/')
-    const nav = page.locator('.MuiDrawer-paper:visible')
-    const item = nav.getByText('Brands', { exact: true })
-    if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-    await item.click()
+    await openNavItem(page, 'Brewery', 'Brands', { from: '/' })
     await page.getByText(name, { exact: true }).first().click()
     await expect(page).toHaveURL(/\/brands\/\d+$/)
   }
@@ -818,11 +815,7 @@ test.describe('Brew Log', () => {
 test.describe('the brewhouse device', () => {
   test.use({ storageState: authFile('breweryDevice') })
   test("S7 gap 1: the device's Show Brew Log opens in its own tab", async ({ page }) => {
-    await page.goto('/')
-    const nav = page.locator('.MuiDrawer-paper:visible')
-    const item = nav.getByText('Recipes', { exact: true })
-    if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-    await item.click()
+    await openNavItem(page, 'Brewery', 'Recipes', { from: '/' })
     await page.getByRole('link', { name: A, exact: true }).click()
     const log = await popup(page, page.getByTestId('recipe-show-brew-log'))
     await expect(log.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')
