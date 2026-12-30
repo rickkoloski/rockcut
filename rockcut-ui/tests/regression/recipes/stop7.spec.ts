@@ -300,6 +300,51 @@ test.describe('cells', () => {
     }
     expect(sent).toEqual([])
   })
+
+  test('D74 Stop 6e: text typed into a line before the catalog arrives stays, and the pull-down shows its matches; Esc puts the name back', async ({ page }) => {
+    await copy(page, A, 'S6e typed early')
+    const sent = countWrites(page)
+    // Hold the catalog back for the reload, until the typing is done.
+    const PRODUCTS = /\/api\/ingredient_products(\?|$)/
+    let release: () => void = () => undefined
+    const held = new Promise<void>((r) => (release = r))
+    let first = true
+    await page.route(PRODUCTS, async (route) => {
+      if (!first) return route.continue()
+      first = false
+      await held
+      await route.continue()
+    })
+    const asked = page.waitForRequest(PRODUCTS)
+    await page.reload()
+    await asked
+    const input = page.locator('input[data-testid^="grist-"][data-testid$="-name"]:not([data-testid="grist-new-name"])').first()
+    const name = await input.inputValue()
+    expect(name.length).toBeGreaterThan(0)
+    await input.click()
+    await input.press('ControlOrMeta+a')
+    await input.pressSequentially('Crystal', { delay: 30 })
+    await expect(input).toHaveValue('Crystal')
+    const options = page.getByTestId(`${(await input.getAttribute('data-testid'))!}-option`)
+    await expect(options).toHaveCount(0)
+
+    const answered = page.waitForResponse(PRODUCTS)
+    release()
+    expect((await answered).ok()).toBe(true)
+    // The catalog is in (its matches show), and the box still reads what was typed.
+    await expect(options.first()).toBeVisible()
+    await expect(options.first()).toContainText(/crystal/i)
+    await expect(input).toHaveValue('Crystal')
+    await expect(input).toBeFocused()
+
+    await input.press('Escape')
+    await expect(input).toHaveValue(name)
+    await input.press('Escape')
+    await input.press('Tab')
+    await expect(input).toHaveValue(name)
+    expect(sent).toEqual([])
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  })
 })
 
 test.describe('numbers', () => {
