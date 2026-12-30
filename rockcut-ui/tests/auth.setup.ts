@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { test as setup, expect } from '@playwright/test'
 import { activePersonaKeys, authFileOf, personas, workerCopyKeys } from './config/test-env'
 import { activeProfile } from './config/targets'
+import { tagRequests } from './config/e2eTag'
 import { SPARE_CLAIMS_DIR, SPARES_FILE } from './regression/auth/spares'
 import { resetToken } from './regression/boardSettings'
 
@@ -32,7 +33,9 @@ function mintAll(source: 'mix' | 'fly'): Minted {
   return JSON.parse(json)
 }
 
-setup('mint persona tokens', async ({ request }) => {
+setup('mint persona tokens', async ({ request: plain }) => {
+  // D74 (Stop 6d): tagged, with one retry on a dropped connection, like the specs' clients.
+  const request = tagRequests(plain)
   const profile = activeProfile()
   const minted = mintAll(profile.tokenSource)
   mkdirSync('tests/.playwright-auth', { recursive: true })
