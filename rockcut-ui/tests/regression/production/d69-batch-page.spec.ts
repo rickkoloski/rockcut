@@ -44,32 +44,41 @@ interface PageBody {
 
 test.beforeEach(() => test.slow())
 test.afterEach(async () => {
-  const api = await apiAs('brewer1')
-  for (const id of made.batches) {
-    const res = await api.get(`${P}/batches/${id}/fermentation`)
-    if (res.status() !== 200) continue
-    for (const l of ((await res.json()).data as { lines?: { check: { id: number; lock_version: number } | null }[] }).lines ?? []) {
-      if (!l.check) continue
-      const del = await api.delete(`${P}/fermentation_checks/${l.check.id}`, { data: { lock_version: l.check.lock_version } })
-      expect(del.status(), await del.text()).toBe(200)
-    }
-    // Brew day last: nothing after it may stay done (done_after_brew).
-    const steps = (await batchOf(id)).steps.filter((x) => x.done_on).sort((a, b) => (a.name === 'Brew day' ? 1 : b.name === 'Brew day' ? -1 : b.due_on.localeCompare(a.due_on)))
-    for (const x of steps) await ok(await api.post(`${P}/steps/${x.id}/uncomplete`, { data: {} }))
-    for (const n of [2, 1]) {
-      const t = await api.get(`${P}/batches/${id}/turns/${n}`)
-      if (t.status() !== 200) continue
-      const turn = (await t.json()).data as { turn: { status: string }; readings?: Record<string, { lock_version: number }> }
-      for (const [key, r] of Object.entries(turn.readings ?? {})) await ok(await api.delete(`${P}/batches/${id}/turns/${n}/readings/${key}`, { data: { lock_version: r.lock_version } }))
-      if (turn.turn.status === 'not_started') continue
-      const again = ((await (await api.get(`${P}/batches/${id}/turns/${n}`)).json()).data as { turn: { lock_version: number } }).turn
-      await ok(await (await apiAs('breweryMgr')).post(`${P}/batches/${id}/turns/${n}/undo_start`, { data: { lock_version: again.lock_version } }))
+  // D74 (Stop 6c): a network error here (DEV gate 2: read ETIMEDOUT, ECONNRESET) skipped the cleanup
+  // below, and the worker restarted without the ids, so the batch's steps stayed on the Brewery board
+  // (Unfinished). The undo reads everything again, so it can run twice; the cleanup runs either way.
+  const undo = async () => {
+    const api = await apiAs('brewer1')
+    for (const id of made.batches) {
+      const res = await api.get(`${P}/batches/${id}/fermentation`)
+      if (res.status() !== 200) continue
+      for (const l of ((await res.json()).data as { lines?: { check: { id: number; lock_version: number } | null }[] }).lines ?? []) {
+        if (!l.check) continue
+        const del = await api.delete(`${P}/fermentation_checks/${l.check.id}`, { data: { lock_version: l.check.lock_version } })
+        expect(del.status(), await del.text()).toBe(200)
+      }
+      // Brew day last: nothing after it may stay done (done_after_brew).
+      const steps = (await batchOf(id)).steps.filter((x) => x.done_on).sort((a, b) => (a.name === 'Brew day' ? 1 : b.name === 'Brew day' ? -1 : b.due_on.localeCompare(a.due_on)))
+      for (const x of steps) await ok(await api.post(`${P}/steps/${x.id}/uncomplete`, { data: {} }))
+      for (const n of [2, 1]) {
+        const t = await api.get(`${P}/batches/${id}/turns/${n}`)
+        if (t.status() !== 200) continue
+        const turn = (await t.json()).data as { turn: { status: string }; readings?: Record<string, { lock_version: number }> }
+        for (const [key, r] of Object.entries(turn.readings ?? {})) await ok(await api.delete(`${P}/batches/${id}/turns/${n}/readings/${key}`, { data: { lock_version: r.lock_version } }))
+        if (turn.turn.status === 'not_started') continue
+        const again = ((await (await api.get(`${P}/batches/${id}/turns/${n}`)).json()).data as { turn: { lock_version: number } }).turn
+        await ok(await (await apiAs('breweryMgr')).post(`${P}/batches/${id}/turns/${n}/undo_start`, { data: { lock_version: again.lock_version } }))
+      }
     }
   }
-  await made.cleanup()
-  await recipes.cleanup()
-  await cleanupIngredients()
-  await retireCoded(coded.splice(0))
+  try {
+    await undo().catch(undo)
+  } finally {
+    await made.cleanup()
+    await recipes.cleanup()
+    await cleanupIngredients()
+    await retireCoded(coded.splice(0))
+  }
 })
 
 const ok = async (res: Awaited<ReturnType<Awaited<ReturnType<typeof apiAs>>['get']>>, status = 200) => {
@@ -422,6 +431,8 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     for (const label of ['Actual OG', 'Actual FG', 'Actual ABV', 'Actual Volume', 'Ferm Start Date', 'Ferm End Date', 'Ferm Temp']) await expect(d.getByLabel(label, { exact: true })).toHaveCount(0)
     await expect(d.getByTestId('batch-form-from-elsewhere')).toContainText('FG and ABV from Set FG')
     await shot(page, 'edit-batch-desktop')
+    // D74 (Stop 6c): no "route.fetch: Test ended" from a read still in flight.
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
 })
 

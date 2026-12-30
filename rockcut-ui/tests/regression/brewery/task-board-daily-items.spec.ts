@@ -220,7 +220,8 @@ test('G4: an item added today is not on earlier days, and they refuse its tick',
   await page.getByTestId(`daily-check-${yesterday}-${item.id}`).click()
   await expect(page.getByTestId('board-toast')).toContainText("That Daily item wasn't on the list that day")
   await expect(page.getByTestId(`daily-check-${yesterday}-${item.id}`)).not.toBeChecked()
-  await page.unroute(/\/api\/boards\/brewery\/tasks\?/)
+  // D74 (Stop 6c): a board read still in flight at the end threw "route.fetch: Test ended" (DEV).
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
 test.describe('as brewer1', () => {

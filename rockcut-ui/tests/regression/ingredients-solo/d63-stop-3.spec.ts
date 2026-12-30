@@ -92,6 +92,8 @@ test.describe('Settings', () => {
       })
       await open(page)
       await expect(changed(page)).toHaveCount(0)
+      // D74 (Stop 6c): no "route.fetch: Test ended" from a read still in flight.
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
     })
   })
 

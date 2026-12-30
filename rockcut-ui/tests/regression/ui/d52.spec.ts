@@ -185,6 +185,8 @@ test.describe('owner', () => {
     expect(d.image).toContain('repeating-linear-gradient')
     expect(d.color).not.toBe('rgba(0, 0, 0, 0)')
     expect(p.image).toBe('none')
+    // D74 (Stop 6c): no "route.fetch: Test ended" from a read still in flight.
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
 
   test('4062: a failed channel list says so with Retry, and Retry recovers', async ({ page }) => {

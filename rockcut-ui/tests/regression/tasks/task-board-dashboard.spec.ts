@@ -154,6 +154,8 @@ test.describe('as brewer1, with the first read answering late (DEV latency)', ()
       // Nothing else was lost.
       for (const [event, value] of Object.entries(before as Record<string, object>)) if (event !== 'task_shift_end') expect(saved[event]).toEqual(value)
     } finally {
+      // D74 (Stop 6c): no "route.fetch: Test ended" from a read still in flight.
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
       await api.put('/api/notification_preferences', { data: { prefs: before } })
     }
   })
