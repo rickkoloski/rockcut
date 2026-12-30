@@ -365,6 +365,9 @@ test('S60, S69, S61: "Just this one" and "This and all following"; ones changed 
 })
 
 test('S62: Edit series… from weekly to the 1st weekday of the month, after the confirm', async ({ page }) => {
+  // D74 (Stop 6c): two 120-day reads at the end are 8 board GETs; on DEV they took 1–4 s each and
+  // ran out the 30 s (DEV gate 1).
+  test.slow()
   const api = await apiAs('brewer1')
   const t = today()
   const first = await createSeries(api, weekly(tempTag('S62 Keg Wash'), t))
