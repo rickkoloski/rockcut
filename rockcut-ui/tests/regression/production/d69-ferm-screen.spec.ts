@@ -53,20 +53,29 @@ interface Screen {
 
 test.beforeEach(() => test.slow())
 test.afterEach(async () => {
-  const api = await apiAs('brewer1')
-  for (const id of made.batches) {
-    const res = await api.get(`${P}/batches/${id}/fermentation`)
-    if (res.status() !== 200) continue
-    for (const l of ((await res.json()).data as Screen).lines ?? []) {
-      if (!l.check) continue
-      const del = await api.delete(`${P}/fermentation_checks/${l.check.id}`, { data: { lock_version: l.check.lock_version } })
-      expect(del.status(), await del.text()).toBe(200)
+  // D74 (Stop 6c): a network error here (DEV gate 2: read ETIMEDOUT, ECONNRESET) skipped the cleanup
+  // below, and the worker restarted without the ids, so the batch's steps stayed on the Brewery board
+  // (Unfinished). The undo reads everything again, so it can run twice; the cleanup runs either way.
+  const undo = async () => {
+    const api = await apiAs('brewer1')
+    for (const id of made.batches) {
+      const res = await api.get(`${P}/batches/${id}/fermentation`)
+      if (res.status() !== 200) continue
+      for (const l of ((await res.json()).data as Screen).lines ?? []) {
+        if (!l.check) continue
+        const del = await api.delete(`${P}/fermentation_checks/${l.check.id}`, { data: { lock_version: l.check.lock_version } })
+        expect(del.status(), await del.text()).toBe(200)
+      }
     }
   }
-  await made.cleanup()
-  await recipes.cleanup()
-  await cleanupIngredients()
-  await retireCoded(coded.splice(0))
+  try {
+    await undo().catch(undo)
+  } finally {
+    await made.cleanup()
+    await recipes.cleanup()
+    await cleanupIngredients()
+    await retireCoded(coded.splice(0))
+  }
 })
 
 const ok = async (res: Awaited<ReturnType<Awaited<ReturnType<typeof apiAs>>['get']>>, status = 200) => {
