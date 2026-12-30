@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { transitionsDone } from '../settle'
 import { A, B, noSidewaysScroll, openRecipe, retire, row, saved, showBrewLog, tempCopy } from './helpers'
 
 // D68 Stop 4 carry-ins (the lead's look at Stop 3's screenshots), a–f.
@@ -120,10 +121,19 @@ test.describe('breweryMgr', () => {
   test.use({ storageState: authFile('breweryMgr') })
 
   test('e: Brewery settings no longer says "Recipes start using these in an upcoming release."', async ({ page }) => {
+    // D74 Stop 6: the nav with its departments (they name and order the
+    // sections), then Brewery opened all the way, before Settings is clicked:
+    // asked too early, "is Settings showing?" saw no nav, and a click while
+    // the section was still opening went nowhere.
+    const departments = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/departments' && r.ok())
     await page.goto('/')
+    await departments
     const nav = page.locator('.MuiDrawer-paper:visible')
+    const brewery = nav.getByText('Brewery', { exact: true })
+    await expect(brewery).toBeVisible()
     const item = nav.getByText('Settings', { exact: true })
-    if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
+    if (!(await item.isVisible())) await brewery.click()
+    await transitionsDone(page, nav)
     await item.click()
     await expect(page).toHaveURL(/\/brewery\/settings$/)
     await expect(page.getByTestId('brewery-settings-notes')).toHaveText('Used by recipes.')
