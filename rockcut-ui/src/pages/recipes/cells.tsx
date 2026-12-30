@@ -4,6 +4,7 @@ import { EMPTY_AMOUNT, parseAmount } from '../../lib/amountExpr'
 import { checkNumber, type NumberRule } from '../../lib/cellRules'
 import { splitDecimal } from '../../lib/recipeFormat'
 import { CellContext, NOT_SAVED } from './cellContext'
+import { nextTyped } from './pickerTyped'
 
 // D68 §2.8–2.10, §6.3 (Stop 3): the editor's cells. Every editable cell
 // commits on Enter (and leaves), Tab or leaving it (keeping what's typed);
@@ -394,6 +395,9 @@ export function PickerCell({ value, options, onPick, testId, label, labelFor, pl
   // puts the name back, selected, so the next key starts fresh.
   const [typed, setTyped] = useState<string | null>(null)
   const empty = !value
+  // D74 (Stop 6e): whether the box has focus, and whether the last change was a pick (see `nextTyped`).
+  const focused = useRef(false)
+  const picked = useRef(false)
   // Stop 7d (gap 30): a line's pick that hasn't saved (its cell entry's text
   // is the option's key) shows at once, while Saving, after a failure ("Not
   // saved yet.", Retry sends it) and when refused (the API's sentence).
@@ -420,7 +424,13 @@ export function PickerCell({ value, options, onPick, testId, label, labelFor, pl
       filterOptions={filterPicks}
       inputValue={typed ?? current?.label ?? ''}
       // A line's name comes back when MUI resets the box (a pick, leaving it).
-      onInputChange={(_, v, reason) => setTyped(!empty && reason === 'reset' ? null : v)}
+      onInputChange={(_, v, reason) => {
+        const flags = { empty, focused: focused.current, picked: picked.current }
+        if (reason === 'reset') picked.current = false
+        setTyped((t) => nextTyped({ reason, value: v, typed: t, ...flags }))
+      }}
+      onFocus={() => (focused.current = true)}
+      onBlur={() => (focused.current = false)}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return
         setTyped(null)
@@ -438,7 +448,10 @@ export function PickerCell({ value, options, onPick, testId, label, labelFor, pl
       getOptionKey={(o) => o.key}
       isOptionEqualToValue={(a, b) => a.key === b.key}
       onChange={(_, o) => {
-        if (o && o.key !== current?.key) onPick(o)
+        if (o && o.key !== current?.key) {
+          picked.current = true
+          onPick(o)
+        }
       }}
       disableClearable={!!value}
       autoHighlight
