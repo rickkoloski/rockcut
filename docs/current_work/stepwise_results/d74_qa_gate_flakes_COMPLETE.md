@@ -511,6 +511,56 @@ workers, then the whole `recipes` project because every file there uses `recipes
 `recipes` and `ingredients-solo` are 1-worker projects): 27 + 79 + 19 = 125/125. `pnpm typecheck` is clean, `pnpm lint`
 has 0 errors (683 warnings, down from 695), and vitest passed 965. No ExUnit. Commit `6ad70ce1`.
 
+**Stop 6c** (brief `prompts/d74_builder_brief_stop6c.md`). Two DEV gates at `83d2d32a` (2 workers, reseeded before
+each): gate 1 passed (1,424 / 0 / 3 flaky, 120.0 min) and gate 2 failed (1,429 / 2 / 6 flaky, 120.4 min). Each cause
+below comes from the DEV trace. Every fix is in the test; no app change.
+
+- **1. `task-board-range:86`** (the gate 2 failure). The trace doesn't match the brief's reading. The viewport was 7,072 px
+  tall and the "empty end" point (339, 5221) was on screen, inside the Unfinished column. The cause was the **slant** before it:
+  from today's card (501, 3489) to the late card (339, 5017) in 20 steps. With 47 cards in Unfinished, the grid's two rows
+  stretch to Unfinished's height, so that line ran down through row 2's first day column, **Wed 1/6**. The placeholder moved
+  there. Over Unfinished, which isn't a list it may land in, the collision code (`SortableLists.tsx` `detect`/`landing`) keeps
+  the last spot, so it stayed in Wed 1/6. Fix: go straight across from today's list into Unfinished at a height
+  inside both, then down inside Unfinished to the late card and its end. Same checks. It didn't reproduce locally: with 50
+  overdue (+5, +40 today) the next week's Wednesday list starts below the slant (old code 10/10 twice). Proof: 50 overdue
+  `[TEST-TEMP]` + 5 today, ×10: 10/10; plain ×20 at 4 workers: 20/20. The crowd was deleted by id (`deleted 55`).
+- **2. `task-board-daily-items:181` (G4).** "route.fetch: Test ended": a board read was still in flight when the test
+  ended. Fix: `page.unrouteAll({ behavior: 'ignoreErrors' })` at the end of every test whose route calls `route.fetch()`:
+  G4, `task-board-dashboard` S35 (in its `finally`), `d52` draft stripes, `d63-stop-3` "no Last changed", `timeoff/manager`
+  M8, `qa-fixes` minor 6 (both modes), and `d69-batch-page` typed-before. Left alone: `d69-ferm-screen`'s
+  `dropFirstCheckAnswer`, whose one fetch ends before the abort the test waits for. G4 ×20: 20/20.
+- **3. `task-board-recurring:367` (S62).** 30 s timeout. The trace: the two 120-day `occurrences` reads after the save are
+  8 board GETs at 1.1–4.6 s each on DEV (about 18 s), and the time ran out in the last one. Fix: `test.slow()`, with a
+  note. ×20: 20/20.
+- **4. `d64-local-qa:163` (gap 15).** **Not the race the brief suspected.** The dialog drops the row only after the DELETE
+  resolves and History is read again (`BrinkDialogs.tsx` `removeCount.mutateAsync`, `useApiDelete` invalidates on success).
+  The trace shows a 30 s timeout at 30.00 s, at the Delete. The afterEach then un-checked the harvest step (31.58 s) while the body
+  was still running, so the `brink()` read (31.94–33.82 s) said `recount_due: false`. The time went on about 15 s of
+  API setup on DEV and four History opens at 2.4–2.9 s each. Fix: `test.slow()`, with a note. ×20: 20/20.
+- **5. `recipes/stop7:276` (S7c gap 26).** **The app: not changed, `LEAD:` below.** The failure snapshot's grist box
+  says "[SEED] Sample 2-Rowstal": the typed "Cry" was wiped and "stal" added after. `/api/ingredient_products` came
+  back mid-typing (requested about 4.8 s, typing 4.86–5.11 s). Before the catalog loads, a line's option is a placeholder
+  (`key: x<line id>`, `sectionColumns.tsx` `optionFor`). With the catalog it is the product's key, so `PickerCell`'s
+  `current` changes, MUI resets the input (`reason: 'reset'`), and `setTyped(null)` drops the search. Someone who
+  types into a line before the catalog arrives (a slow network) loses what they typed.
+- **6. D69 board-step leftovers.** The gate 2 Unfinished card held the steps of two batches: `D69 Checks #69313680`
+  (`d69-readings:256`, which failed there) and `D69 Device #69313677` (`d69-ferm-screen:378`, flaky there). In both, the
+  afterEach's own API calls failed (`read ETIMEDOUT`, then `ECONNRESET` on `undo_start`). It threw before
+  `made.cleanup()`, and Playwright's new worker after the failure had no ids. All six `d69-*` specs share that
+  afterEach shape (`d69-batch-page`, `d69-dev-fix-3`, `d69-ferm-screen`, `d69-og`, `d69-readings`, `d69-yeast`). Fix:
+  the undo runs once more if it throws (it reads everything again, so a second pass is safe), and `made.cleanup()` and
+  the rest run in a `finally`. Same ids, own rows only. Proof: the six files' local run (in the changed-files run below)
+  and the API list of Unfinished: 12 cards and 0 `[TEST-TEMP] D69` before, 12 and 0 after. Locally the error path
+  doesn't run (no dropped connections); Stop 6d's retry covers the call itself. `KNOWN_FLAKES` lines moved:
+  `d69-readings` 256 → 265, `d69-ferm-screen` 324/378 → 333/387. `pnpm e2e --dry-run` exits 0.
+
+**Checks:** `pnpm typecheck` clean; `pnpm lint` 0 errors (683 warnings, as in Stop 6b); vitest 99 files, 965 tests;
+`--dry-run` exit 0. Assertion counts unchanged (item 1's moves changed, no expect removed). No raw timeouts. Every changed spec
+file once at 4 workers (`--no-deps`, the files' own projects): 163/163, 7.3 min. No ExUnit.
+
+**Commits:** `b1cb09e7` (item 1), `be37300c` (item 2; it also carries `d69-batch-page`'s afterEach change from item 6,
+because that file has both), `3bc822d8` (item 3), `30397b89` (item 4), `fc60edb9` (item 6), `46868515` (`KNOWN_FLAKES` lines).
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
@@ -569,3 +619,13 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-29 19:20 | local | 4f63f742 | 4 | full `pnpm e2e` (Stop 6 fixes in) | 1,435 | 1 | 0 | 3 skipped | 58.9 | 0 | — | — | The lead's rerun; brewery-board 9.2 min. Failed: d68-stop-0:197 (Stop 0b, the nav race). `e2e-results/20261229-192004/`, log `rockcut-ui/e2e-results/d74-s6-local-run2.log` |
 | 2026-12-29 20:22 | local | 15a777a9 + wt | 4 | ingredients: `d68-stop-0:193` ×20 | 20 | 0 | 0 | 0 | 0.6 | 0 | — | — | Stop 6b, `openNavItem`. `d74-s6b-rep20.log` |
 | 2026-12-29 20:24 | local | 15a777a9 + wt | 4 (recipes, ingredients-solo: 1) | production + ingredients (d66-deleted-batch, d50-brewhouse-device, d68-stop-0), then all of recipes, then d63-stop-3 | 125 | 0 | 0 | 0 | 12.8 | 0 | — | — | Stop 6b final run, one tab: 27 + 79 + 19. `d74-s6b-files.log` |
+| 2026-12-30 00:01 | DEV | 83d2d32a | 2 | full `E2E_TARGET=dev pnpm e2e` (Stop 6 DEV gate 1; shared-cpu-2x / 2 GB; reseeded) | 1,424 | 0 | 3 | 12 skipped | 120.0 | 0 | — | — | The lead's run. **PASS.** Flaky: task-board-daily-items:181 (G4, route.fetch: Test ended), task-board-recurring:367 (S62, 30 s), d64-local-qa:163 (gap 15, 30 s). `e2e-results/20261230-000112/`, log `rockcut-ui/e2e-results/d74-s6-dev-gate1.log` |
+| 2026-12-30 09:31 | DEV | 83d2d32a | 2 | full `E2E_TARGET=dev pnpm e2e` (Stop 6 DEV gate 2; reseeded) | 1,429 | 2 | 6 | 2 skipped | 120.4 | 0 | — | — | The lead's run. **FAIL.** Failed: task-board-range:86 (the slant over Wed 1/6), d69-readings:256 (read ETIMEDOUT). Flaky: d69-ferm-screen:378, :411, d69-readings:295, d72-brew-log:232, d72-carry-ins:126 (read ETIMEDOUT, Stop 6d), recipes/stop7:276 (S7c gap 26, the catalog reset). `e2e-results/20261230-093109/`, log `rockcut-ui/e2e-results/d74-s6-dev-gate2.log` |
+| 2026-12-30 11:54 | local | dd84f9c1 + wt | 4 | brewery-board: the **old** `task-board-range:86` (a scratch copy) ×10, 50 overdue `[TEST-TEMP]` tasks | 10 | 0 | 0 | 0 | 0.5 | 0 | — | — | Stop 6c item 1: didn't reproduce. `d74-s6c-item1-crowd.log` |
+| 2026-12-30 11:57 | local | dd84f9c1 + wt | 4 | brewery-board: the old `:86` ×10, 50 overdue + 40 today | 10 | 0 | 0 | 0 | 0.6 | 0 | — | — | Stop 6c item 1: didn't reproduce (the next week's Wednesday list starts below the slant). Its second command found no tests (file mid-edit): not a result. `d74-s6c-item1-crowd2.log` |
+| 2026-12-30 12:00 | local | dd84f9c1 + wt | 4 | brewery-board: `task-board-range:86` (fix) ×10, 50 overdue + 5 today | 10 | 0 | 0 | 0 | 0.5 | 0 | — | — | Stop 6c item 1, crowded board. `d74-s6c-item1-crowd3.log` |
+| 2026-12-30 12:05 | local | 46868515 | 4 | brewery-board: `task-board-range:86` ×20 | 20 | 0 | 0 | 0 | 0.9 | 0 | — | — | Stop 6c item 1. `d74-s6c-proofs.log` (all the 12:05 rows) |
+| 2026-12-30 12:06 | local | 46868515 | 4 | brewery-board: `task-board-daily-items:181` (G4) ×20 | 20 | 0 | 0 | 0 | 2.4 | 0 | — | — | Stop 6c item 2 |
+| 2026-12-30 12:08 | local | 46868515 | 4 | brewery-board: `task-board-recurring:367` (S62) ×20 | 20 | 0 | 0 | 0 | 1.1 | 0 | — | — | Stop 6c item 3 |
+| 2026-12-30 12:09 | local | 46868515 | 4 | ingredients: `d64-local-qa:163` (gap 15) ×20 | 20 | 0 | 0 | 0 | 1.8 | 0 | — | — | Stop 6c item 4 |
+| 2026-12-30 12:11 | local | 46868515 | 4 (ingredients-solo, timeoff: their own) | the 15 changed spec files once, `--no-deps` (brewery-board, chromium, timeoff, production, ingredients, ingredients-solo) | 163 | 0 | 0 | 0 | 7.3 | 0 | — | — | Stop 6c final run. Unfinished before and after: 12 cards, 0 `[TEST-TEMP] D69` (item 6) |
