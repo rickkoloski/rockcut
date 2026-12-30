@@ -561,6 +561,41 @@ file once at 4 workers (`--no-deps`, the files' own projects): 163/163, 7.3 min.
 **Commits:** `b1cb09e7` (item 1), `be37300c` (item 2; it also carries `d69-batch-page`'s afterEach change from item 6,
 because that file has both), `3bc822d8` (item 3), `30397b89` (item 4), `fc60edb9` (item 6), `46868515` (`KNOWN_FLAKES` lines).
 
+**Stop 6d** (brief `prompts/d74_builder_brief_stop6d.md`, Matt: retry once, all methods, log each). **Cause:** DEV gate 2
+had 9 spec API calls fail with `read ETIMEDOUT`, in three bursts on both workers, and none of them reached the app.
+These were connections dropped between the Mac and Fly on the long-lived per-worker clients.
+**Retry rule** (`tests/config/e2eTag.ts` `tagRequests`, so every spec client gets it): if a call (`get`, `post`, `put`, `patch`,
+`delete`, `head`, `fetch`) throws an error whose message matches `ETIMEDOUT`, `ECONNRESET` or `socket hang up`, it is
+made once more with the same URL and options. An HTTP answer of any status is returned as before, and a second failure
+throws the second error unchanged. **Log line**, on stdout: `[api-retry] <METHOD> <path> after <code> · <test tag>`.
+The path drops its query string, and the calendar feed's `/api/calendar/<token>` shows as `/calendar/[token]`. No
+headers. **Runner:** the children's stdout goes straight to the terminal (`stdio: 'inherit'`), so the runner can't read
+it without changing the live line reporter. Instead `scripts/e2e.mjs` sets `E2E_API_RETRY_LOG=<results>/api-retries.log`,
+each retry also appends its line there, and the summary prints `API retries: N` under Totals (0 when none). **Other
+clients** (`request.newContext` and the `request` fixture): three weren't tagged, and all three now are:
+`auth.setup.ts` (the token check), `scheduler/calendar_feed_rotation:97` (the feed link) and
+`ideas/boards-scenarios:551` (the temp person, now `apiWith`, disposed). None is left. **Proof** (throwaway, deleted;
+a node HTTP server and a spec with their own config in the scratchpad, outside the gate):
+- A server that destroys the first connection: POST, `fetch` with `method: 'patch'` and a `/calendar/<token>` GET each
+  got the second answer, with one line each ("after socket hang up", the token masked) in stdout and the file.
+- A 500: one hit, no line.
+- A server that drops both: one retry, then `apiRequestContext.call: socket hang up` thrown, 2 hits.
+- 3/3 passed.
+
+ETIMEDOUT can't be made locally; the same check matches it.
+
+**Runs:** the changed spec files through the runner (setup, `calendar_feed_rotation`, `boards-scenarios`) at 4
+workers: 42/42, `API retries: 0`. `production` at 4 workers through the runner: 421 passed, 3 failed, `API retries: 0`,
+20.7 min:
+- `gantt:46` and `:64` failed on the stale local seed. The seed's Set temp step was dated Dec 29 and now reads late,
+  as in the 2026-12-28 run 2. The local DB wasn't reseeded today.
+- `d66-brew-turn:216` read `turn-line-null` (the screen read before Start saved its lines, under load). Alone ×10 at
+  4 workers it passed 10/10.
+
+No retry ran in either run, so no call behaved differently. **Checks:** `pnpm typecheck` clean, `pnpm lint` 0 errors
+(683 warnings), vitest 965, `pnpm e2e --dry-run` exit 0. **Commits:** `4fa024b9` (retry, log, runner count),
+`09d97fb9` (the three clients).
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
@@ -629,3 +664,6 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-30 12:08 | local | 46868515 | 4 | brewery-board: `task-board-recurring:367` (S62) ×20 | 20 | 0 | 0 | 0 | 1.1 | 0 | — | — | Stop 6c item 3 |
 | 2026-12-30 12:09 | local | 46868515 | 4 | ingredients: `d64-local-qa:163` (gap 15) ×20 | 20 | 0 | 0 | 0 | 1.8 | 0 | — | — | Stop 6c item 4 |
 | 2026-12-30 12:11 | local | 46868515 | 4 (ingredients-solo, timeoff: their own) | the 15 changed spec files once, `--no-deps` (brewery-board, chromium, timeoff, production, ingredients, ingredients-solo) | 163 | 0 | 0 | 0 | 7.3 | 0 | — | — | Stop 6c final run. Unfinished before and after: 12 cards, 0 `[TEST-TEMP] D69` (item 6) |
+| 2026-12-30 12:23 | local | 09d97fb9 | 4 | `pnpm e2e`: setup, `calendar_feed_rotation`, `boards-scenarios` | 42 | 0 | 0 | 0 | 2.5 | 0 | — | — | Stop 6d changed files; API retries: 0. `e2e-results/20261230-122356/`, log `d74-s6d-runs.log` |
+| 2026-12-30 12:26 | local | 09d97fb9 | 4 | `pnpm e2e tests/regression/production/` (production) | 421 | 3 | 0 | 0 | 20.7 | 0 | — | — | Stop 6d; API retries: 0. Failed: gantt:46, gantt:64 (stale local seed: Dec 29 steps now late), d66-brew-turn:216 (`turn-line-null`, load). `e2e-results/20261230-122625/` |
+| 2026-12-30 12:48 | local | 09d97fb9 | 4 | production: `d66-brew-turn:216` ×10 | 10 | 0 | 0 | 0 | 1.2 | 0 | — | — | Stop 6d: passes alone. `d74-s6d-brewturn216-r10.log` |
