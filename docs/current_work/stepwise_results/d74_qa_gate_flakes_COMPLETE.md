@@ -596,6 +596,23 @@ No retry ran in either run, so no call behaved differently. **Checks:** `pnpm ty
 (683 warnings), vitest 965, `pnpm e2e --dry-run` exit 0. **Commits:** `4fa024b9` (retry, log, runner count),
 `09d97fb9` (the three clients).
 
+**Stop 6e** (brief `prompts/d74_builder_brief_stop6e.md`, Matt: fix the app for `stop7:276`). **Cause:** before the
+catalog arrives, a recipe line's name box gets a placeholder option keyed `x<line id>` (`sectionColumns.tsx` `optionFor`).
+When `/api/ingredient_products` lands, the key changes to the product's, MUI Autocomplete sees a new value and resets
+the input (`reason: 'reset'`), wiping what was being typed. Every section uses the one `nameColumn`, so the only
+`PickerCell` uses are a line's name and the empty Add box; no other placeholder key. **Fix** (`src/pages/recipes/cells.tsx`
+`PickerCell`, the decision in `pickerTyped.ts` `nextTyped`): a `reset` while the box is focused, has typed text and
+wasn't caused by a pick keeps the typed text; a pick, blur, Esc and the empty Add box behave as before. **Tests:**
+vitest `pickerTyped.test.ts` (6 cases; there's no DOM vitest setup, so the decision is a pure function); Playwright
+`stop7.spec.ts:304` holds the first catalog request with `page.route`, types "Crystal", releases it: the text stays,
+focus stays, the pull-down shows Crystal matches; Esc puts the name back and nothing is sent; `unrouteAll`
+`ignoreErrors`. With the keep switched off it fails (the name comes back). `stop7:276` unchanged. **Runs:** the new test
+and `:276` ×20: 40/40 (recipes runs at 1 worker, its cap). Local DB reseeded first (`mix ecto.reset`, DB backed up)
+in the lead's `api` pane. `pnpm e2e --changed` (full suite from `develop...HEAD`): 1,436 passed, 1 failed, 3 skipped,
+`API retries: 0`, 74.6 min; the failure is `d48-toolbar:62` (P119, Gantt Tanks carets, a 30 s timeout in the expand
+`toPass`), not from this change, left as is. **Checks:** typecheck clean, lint 0 errors (687 warnings, +4 from the new
+test), vitest 971, `pnpm e2e --dry-run` exit 0. **Commits:** `a1f57672` (fix + vitest), `a37f2530` (Playwright).
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
@@ -667,3 +684,7 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-30 12:23 | local | 09d97fb9 | 4 | `pnpm e2e`: setup, `calendar_feed_rotation`, `boards-scenarios` | 42 | 0 | 0 | 0 | 2.5 | 0 | — | — | Stop 6d changed files; API retries: 0. `e2e-results/20261230-122356/`, log `d74-s6d-runs.log` |
 | 2026-12-30 12:26 | local | 09d97fb9 | 4 | `pnpm e2e tests/regression/production/` (production) | 421 | 3 | 0 | 0 | 20.7 | 0 | — | — | Stop 6d; API retries: 0. Failed: gantt:46, gantt:64 (stale local seed: Dec 29 steps now late), d66-brew-turn:216 (`turn-line-null`, load). `e2e-results/20261230-122625/` |
 | 2026-12-30 12:48 | local | 09d97fb9 | 4 | production: `d66-brew-turn:216` ×10 | 10 | 0 | 0 | 0 | 1.2 | 0 | — | — | Stop 6d: passes alone. `d74-s6d-brewturn216-r10.log` |
+| 2026-12-30 13:03 | local | a37f2530 + wt (keep switched off) | 1 | recipes: `stop7:304` (new) | 0 | 1 | 0 | 0 | 0.2 | 0 | — | — | Stop 6e: the new test fails without the fix (the name comes back). `d74-s6e-nofix.log` |
+| 2026-12-30 13:03 | local | a37f2530 + wt | 1 | recipes: `stop7:304`, `:276` ×20 | 40 | 0 | 0 | 0 | 5.8 | 0 | — | — | Stop 6e; source edited during the run, so rerun below. `d74-s6e-r20.log` |
+| 2026-12-30 13:09 | local | a37f2530 | 1 | recipes: `stop7:304`, `:276` ×20 | 40 | 0 | 0 | 0 | 5.8 | 0 | — | — | Stop 6e, clean rerun. `d74-s6e-r20b.log` |
+| 2026-12-30 13:15 | local | a37f2530 | 4 | `pnpm e2e --changed` (full suite; reseeded first) | 1,436 | 1 | 0 | 3 skipped | 74.6 | 0 | 0 | — | Stop 6e. Failed: d48-toolbar:62 (P119, 30 s in the expand `toPass`), not from this change. `e2e-results/20261230-131535/`, log `rockcut-ui/e2e-results/d74-s6e-changed.log` |
