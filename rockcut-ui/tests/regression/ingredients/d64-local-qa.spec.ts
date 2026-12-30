@@ -161,6 +161,10 @@ test('gap 7 (Matt): a History after "This brink is empty" and an un-check reads 
 })
 
 test('gap 15: a count is edited and deleted from History by its maker; not once pitched after, not by another brewer', async ({ page, browser }) => {
+  // D74 (Stop 6c): about 15 s of setup on DEV (two brewed batches, a harvest) and four History
+  // opens ran out the 30 s at the Delete (DEV gate 1); the afterEach then undid the harvest under
+  // the last read, so `recount_due` came back false.
+  test.slow()
   const tb = await yeast.brink('YB-count')
   const [a, b] = [await yeast.brewed('Galactic'), await yeast.brewed('Enos')]
   const first = (await harvest(a, 'Yeast harvest', tb.id, '20')).due_on
