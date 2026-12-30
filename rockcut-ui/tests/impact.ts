@@ -1258,7 +1258,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/production/d69-readings.spec.ts`,
-    line: 256,
+    line: 265,
     dependsOn: 'DEV load',
     source: 'D69 DEV run (20261226-113732, API shared-cpu-2x, 2 GB, 2 workers); 5911',
     note: 'Gravity check; FG check Pass offers Set FG…: flaky (passed on retry) under 2-worker DEV load; passed alone (--workers=1 --retries=0)',
@@ -1342,7 +1342,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/production/d69-ferm-screen.spec.ts`,
-    line: 324,
+    line: 333,
     dependsOn: 'DEV load',
     source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
     note: 'the Gantt PDH prompt → Fermentation screen: failed on the run and its retry (text not found) under 2-worker DEV load',
@@ -1405,7 +1405,7 @@ export const KNOWN_FLAKES: Flake[] = [
   },
   {
     spec: `${T}/production/d69-ferm-screen.spec.ts`,
-    line: 378,
+    line: 387,
     dependsOn: 'DEV load',
     source: '7268 (v2026.12.27-2 DEV gate, c1701d82)',
     note: 'staff codes on the Fermentation screen: flaky (passed on retry; text not found) under 2-worker DEV load',
