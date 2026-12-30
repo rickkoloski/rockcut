@@ -5,6 +5,7 @@ import { addDays, batchOf, today } from './schedule'
 import { Yeast, brink, fillHarvest, yeastProduct } from './yeast'
 import { expectNoSidewaysScroll } from '../ingredients/helpers'
 import { enterCode, firstName, retireCoded, staffWithCode, type Coded } from './device'
+import { pickOption } from '../settle'
 
 // D69 Stop 4 (spec §8, §14 "Yeast"; decisions 21–26, 37; Dialogs panels
 // 6–8): the Yeast stage on the Fermentation screen.
@@ -106,8 +107,7 @@ async function addPitch(page: Page, o: { strainId: number; source: string; lb: s
   const d = page.getByTestId('ferm-pitch-dialog')
   await expect(d).toBeVisible()
   await expect(d.getByTestId('ferm-pitch-on')).toHaveValue(today())
-  await d.getByTestId('ferm-pitch-strain').click()
-  await page.getByTestId(`ferm-pitch-strain-option-${o.strainId}`).click()
+  await pickOption(page, d.getByTestId('ferm-pitch-strain'), page.getByTestId(`ferm-pitch-strain-option-${o.strainId}`))
   await d.getByTestId(`ferm-pitch-${o.source}`).click()
   await expect(d.getByTestId('ferm-pitch-amount')).toHaveValue('')
   await d.getByTestId('ferm-pitch-amount').fill(o.lb)
