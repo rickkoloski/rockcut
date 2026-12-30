@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Browser, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { adoptParty, adoptProduct, apiAs, cleanupIngredients, denverToday, makeD65Ingredient, tempTag } from './helpers'
 import { addDays, schedule, stepOf, type SBatch } from '../production/schedule'
@@ -320,10 +320,15 @@ test('gap 24: a count moved across a harvest on top settles Recount due and the 
   expect((await brink(tb.id))!.recount_due).toBe(true)
 })
 
-test('gap 25: Edit, Delete and Remove of what someone else took out say so, and History behind is up to date', async ({ page, browser }) => {
+// D74 Stop 6: Edit, Delete and Remove were one test, and under a full run's
+// load its six page loads ran past the 30 s budget at the last check (third
+// full-run timeout). One test each, the same steps and checks.
+const gone = 'Someone else deleted this count.'
+
+/** A brink with a harvest in it, and the Brewery manager's page that takes things out from under brewer1. */
+async function gone25(browser: Browser) {
   const tb = await yeast.brink('YB-gone')
-  const [a, b] = [await yeast.brewed('Galactic'), await yeast.brewed('Enos')]
-  await harvest(a, 'Yeast harvest', tb.id, '20')
+  await harvest(await yeast.brewed('Galactic'), 'Yeast harvest', tb.id, '20')
   const ctx = await browser.newContext({ storageState: authFile('breweryMgr') })
   const mgr = await ctx.newPage()
   const deleteIt = async (id: number) => {
@@ -332,51 +337,72 @@ test('gap 25: Edit, Delete and Remove of what someone else took out say so, and 
     await mgr.getByTestId('brink-history-count-confirm').getByRole('button', { name: 'Delete' }).click()
     await expect(mgr.getByTestId('brink-history-count-confirm')).toHaveCount(0)
   }
-  const gone = 'Someone else deleted this count.'
+  return { tb, ctx, mgr, deleteIt }
+}
 
-  // Edit open while the manager deletes it.
-  await addCount(tb.id)
-  let id = (await history(tb.id))[0].counts[0].id
-  let h = await action(page, tb.id, 'history', 'brink-history-dialog')
-  await h.getByTestId(`brink-history-count-edit-${id}`).click()
-  const d = page.getByTestId('brink-count-dialog')
-  await deleteIt(id)
-  await d.getByTestId('brink-count-pct').fill('61')
-  await d.getByRole('button', { name: 'Save' }).click()
-  await expect(d).toContainText(gone)
-  await expect(d).not.toContainText('Not found')
-  await d.getByRole('button', { name: 'Cancel' }).click()
-  await expect(h.getByTestId(`brink-history-count-${id}`)).toHaveCount(0)
-  await h.getByRole('button', { name: 'Close' }).click()
-  await expect(page.getByTestId(`brink-recount-due-${tb.id}`)).toBeVisible()
+test('gap 25: Edit of a count someone else deleted says so, and History behind is up to date', async ({ page, browser }) => {
+  const { tb, ctx, deleteIt } = await gone25(browser)
+  try {
+    // Edit open while the manager deletes it.
+    await addCount(tb.id)
+    const id = (await history(tb.id))[0].counts[0].id
+    const h = await action(page, tb.id, 'history', 'brink-history-dialog')
+    await h.getByTestId(`brink-history-count-edit-${id}`).click()
+    const d = page.getByTestId('brink-count-dialog')
+    await deleteIt(id)
+    await d.getByTestId('brink-count-pct').fill('61')
+    await d.getByRole('button', { name: 'Save' }).click()
+    await expect(d).toContainText(gone)
+    await expect(d).not.toContainText('Not found')
+    await d.getByRole('button', { name: 'Cancel' }).click()
+    await expect(h.getByTestId(`brink-history-count-${id}`)).toHaveCount(0)
+    await h.getByRole('button', { name: 'Close' }).click()
+    await expect(page.getByTestId(`brink-recount-due-${tb.id}`)).toBeVisible()
+  } finally {
+    await ctx.close()
+  }
+})
 
-  // Delete open while the manager deletes it.
-  await addCount(tb.id)
-  id = (await history(tb.id))[0].counts[0].id
-  h = await action(page, tb.id, 'history', 'brink-history-dialog')
-  await h.getByTestId(`brink-history-count-delete-${id}`).click()
-  await deleteIt(id)
-  const q = page.getByTestId('brink-history-count-confirm')
-  await q.getByRole('button', { name: 'Delete' }).click()
-  await expect(q.getByTestId('brink-history-count-error')).toHaveText(gone)
-  await q.getByRole('button', { name: 'Cancel' }).click()
-  await expect(h.getByTestId(`brink-history-count-${id}`)).toHaveCount(0)
+test('gap 25: Delete of a count someone else deleted says so, and History behind is up to date', async ({ page, browser }) => {
+  const { tb, ctx, deleteIt } = await gone25(browser)
+  try {
+    // Delete open while the manager deletes it.
+    await addCount(tb.id)
+    const id = (await history(tb.id))[0].counts[0].id
+    const h = await action(page, tb.id, 'history', 'brink-history-dialog')
+    await h.getByTestId(`brink-history-count-delete-${id}`).click()
+    await deleteIt(id)
+    const q = page.getByTestId('brink-history-count-confirm')
+    await q.getByRole('button', { name: 'Delete' }).click()
+    await expect(q.getByTestId('brink-history-count-error')).toHaveText(gone)
+    await q.getByRole('button', { name: 'Cancel' }).click()
+    await expect(h.getByTestId(`brink-history-count-${id}`)).toHaveCount(0)
+  } finally {
+    await ctx.close()
+  }
+})
 
-  // Remove open on a pitch the manager removes.
-  await stock(tb.id, 'pitch', { lb: '1', batch_id: b.id })
-  const entry = (await history(tb.id))[0].entries.find((e) => e.kind === 'pitched')!
-  h = await action(page, tb.id, 'history', 'brink-history-dialog')
-  await h.getByTestId(`brink-history-remove-${entry.id}`).click()
-  const theirs = await action(mgr, tb.id, 'history', 'brink-history-dialog')
-  await theirs.getByTestId(`brink-history-remove-${entry.id}`).click()
-  await mgr.getByTestId('brink-history-remove-confirm').getByRole('button', { name: 'Remove' }).click()
-  await expect(mgr.getByTestId('brink-history-remove-confirm')).toHaveCount(0)
-  const r = page.getByTestId('brink-history-remove-confirm')
-  await r.getByRole('button', { name: 'Remove' }).click()
-  await expect(r.getByTestId('brink-history-remove-error')).toHaveText('Someone else removed this entry.')
-  await r.getByRole('button', { name: 'Cancel' }).click()
-  await expect(h.getByTestId(`brink-history-entry-${entry.id}`)).toHaveCount(0)
-  await ctx.close()
+test('gap 25: Remove of a pitch someone else removed says so, and History behind is up to date', async ({ page, browser }) => {
+  const { tb, ctx, mgr } = await gone25(browser)
+  try {
+    // Remove open on a pitch the manager removes.
+    const b = await yeast.brewed('Enos')
+    await stock(tb.id, 'pitch', { lb: '1', batch_id: b.id })
+    const entry = (await history(tb.id))[0].entries.find((e) => e.kind === 'pitched')!
+    const h = await action(page, tb.id, 'history', 'brink-history-dialog')
+    await h.getByTestId(`brink-history-remove-${entry.id}`).click()
+    const theirs = await action(mgr, tb.id, 'history', 'brink-history-dialog')
+    await theirs.getByTestId(`brink-history-remove-${entry.id}`).click()
+    await mgr.getByTestId('brink-history-remove-confirm').getByRole('button', { name: 'Remove' }).click()
+    await expect(mgr.getByTestId('brink-history-remove-confirm')).toHaveCount(0)
+    const r = page.getByTestId('brink-history-remove-confirm')
+    await r.getByRole('button', { name: 'Remove' }).click()
+    await expect(r.getByTestId('brink-history-remove-error')).toHaveText('Someone else removed this entry.')
+    await r.getByRole('button', { name: 'Cancel' }).click()
+    await expect(h.getByTestId(`brink-history-entry-${entry.id}`)).toHaveCount(0)
+  } finally {
+    await ctx.close()
+  }
 })
 
 test('gap 25: a lot pitch someone else removed says so', async ({ page }) => {
