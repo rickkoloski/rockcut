@@ -135,3 +135,29 @@ export function resetBoardSettingsAroundEach(others: PersonaKey[] = [], original
     }
   })
 }
+
+/**
+ * D74 Stop 6: only `originals`' settings (the original accounts, not this
+ * worker's copies), locked and reset around each test of the describe that
+ * calls it, inside the file's own `resetBoardSettingsAroundEach()`. For the one
+ * test that opens an original (S7, `task-board-tasks`): the original is shared
+ * by every worker, so its lock at file level made the whole file take turns.
+ */
+export function resetOriginalsAroundEach(originals: PersonaKey[]) {
+  const tokens = () => [...new Set(originals.map((key) => tokenIn(authFileOf(key))!))]
+  const locks = () =>
+    tokens()
+      .map((t) => `board-settings-${createHash('sha256').update(t).digest('hex').slice(0, 16)}`)
+      .sort()
+  test.beforeEach(async () => {
+    for (const name of locks()) await acquireWorkerLock(name)
+    for (const token of tokens()) await resetToken(token)
+  })
+  test.afterEach(async () => {
+    try {
+      for (const token of tokens()) await resetToken(token)
+    } finally {
+      for (const name of locks()) releaseWorkerLock(name)
+    }
+  })
+}
