@@ -323,6 +323,8 @@ test.describe('Undo start (LEAD 4)', () => {
 
     // Started again and a line checked: the menu offers no Undo start; the API refuses with the sentence.
     await startTurn(page)
+    // D74 Stop 6: the start saved before the lines are read (a line has no id until then).
+    await expect(page.getByTestId('turn-status')).toHaveText('Brewing')
     const h = await lineId(s.batchId, s.hop)
     await page.getByTestId(`${h}-check`).click()
     await expect(page.getByTestId(`${h}-checked`)).toBeVisible()
