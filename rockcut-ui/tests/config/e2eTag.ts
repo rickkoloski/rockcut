@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs'
 import { relative, sep } from 'node:path'
 import { test, type APIRequestContext } from '@playwright/test'
 import { activeProfile } from './targets'
@@ -43,12 +44,48 @@ export function workerTagHeaders(): Record<string, string> {
   return { [E2E_TAG_HEADER]: `e2e-worker/${process.env.TEST_PARALLEL_INDEX ?? 0}:${worker}` }
 }
 
-type Options = { headers?: Record<string, string> } | undefined
+type Options = { headers?: Record<string, string>; method?: string } | undefined
 const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'fetch'])
+
+/**
+ * D74 (Stop 6d): a connection dropped between the Mac and the server, before any answer
+ * (DEV gate 2: `read ETIMEDOUT` in bursts, on the long-lived per-worker clients; none of
+ * those calls reached the app). An HTTP answer of any status is never one.
+ */
+const DROPPED = /ETIMEDOUT|ECONNRESET|socket hang up/
+
+/** The error's connection code (`ETIMEDOUT`, …), or null when it isn't a dropped connection. */
+export function droppedConnection(err: unknown): string | null {
+  const m = err instanceof Error ? DROPPED.exec(err.message) : null
+  return m ? m[0] : null
+}
+
+/**
+ * The path a retry log line names: no query string, and no credential in the path
+ * (the calendar feed's `/api/calendar/<token>`).
+ */
+export function retryPath(url: unknown): string {
+  const raw = typeof url === 'string' ? url : String((url as { url?: () => string })?.url?.() ?? url)
+  let path: string
+  try {
+    path = new URL(raw, 'http://e2e.invalid').pathname
+  } catch {
+    path = raw.split('?')[0]
+  }
+  return path.replace(/\/calendar\/[^/]+/, '/calendar/[token]')
+}
+
+/** `[api-retry] POST /api/x after ETIMEDOUT · regression/…spec.ts:12` (no headers, no tokens). */
+export function retryLine(method: string, url: unknown, code: string, tag: string | undefined): string {
+  return `[api-retry] ${method} ${retryPath(url)} after ${code} · ${tag ?? 'outside a test'}`
+}
 
 /**
  * `ctx` with the running test's tag added to every call, read at call time: the
  * clients are cached per worker and serve many tests. A header the caller passes wins.
+ * D74 (Stop 6d, Matt): a call whose connection drops (`DROPPED`) is made once more with
+ * the same URL and options, and logged as one `[api-retry]` line on stdout (the runner
+ * counts them); a second failure throws the second error unchanged.
  */
 export function tagRequests(ctx: APIRequestContext): APIRequestContext {
   return new Proxy(ctx, {
@@ -57,10 +94,22 @@ export function tagRequests(ctx: APIRequestContext): APIRequestContext {
       if (typeof value !== 'function') return value
       // Every method runs on the real context (it may keep private state).
       if (typeof prop !== 'string' || !METHODS.has(prop)) return value.bind(target)
-      return (url: unknown, options?: Options) => {
-        const tag = testTagHeaders()
-        const headers = { ...tag, ...options?.headers }
-        return (value as (u: unknown, o?: Options) => unknown).call(target, url, { ...options, headers })
+      return async (url: unknown, options?: Options) => {
+        const tag = currentTestTag()
+        const headers = { ...testTagHeaders(), ...options?.headers }
+        const call = () => (value as (u: unknown, o?: Options) => Promise<unknown>).call(target, url, { ...options, headers })
+        try {
+          return await call()
+        } catch (err) {
+          const code = droppedConnection(err)
+          if (!code) throw err
+          const method = prop === 'fetch' ? (options?.method ?? (url as { method?: () => string })?.method?.() ?? 'GET').toUpperCase() : prop.toUpperCase()
+          const line = retryLine(method, url, code, tag)
+          console.log(line)
+          // The runner (scripts/e2e.mjs) counts these for its summary.
+          if (process.env.E2E_API_RETRY_LOG) appendFileSync(process.env.E2E_API_RETRY_LOG, `${line}\n`)
+          return await call()
+        }
       }
     },
   })
