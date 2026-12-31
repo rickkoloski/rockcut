@@ -34,7 +34,7 @@ defmodule RockcutApi.Fermentation.Screen do
 
   alias RockcutApi.{Repo, Tasks}
   alias RockcutApi.Brewing.{Batch, IngredientLot}
-  alias RockcutApi.Fermentation.{Checks, Lines, Links, Og, Readings, Yeast}
+  alias RockcutApi.Fermentation.{Abv, Checks, Lines, Links, Og, Readings, Yeast}
   alias RockcutApi.Ingredients.{Inventory, Products}
   alias RockcutApi.Production.{BatchCopy, BatchLog, BatchPage, BatchRecipe, BatchVessel, Batches}
 
@@ -58,7 +58,7 @@ defmodule RockcutApi.Fermentation.Screen do
   @doc """
   The screen's payload for `batch` on `today` (Colorado). `opts`: `page`
   (the root's `BatchPage`, when the caller has it: the batch page, Stop 6)
-  and `lots: false` (no lot picker lists).
+  `lots: false` (no lot picker lists), and `viewer` (the `abv` block's `can`).
   """
   def build(%Batch{} = batch, today \\ Tasks.today(), opts \\ []) do
     batch = Repo.preload(batch, [:brand, :split_parent], force: true)
@@ -128,6 +128,8 @@ defmodule RockcutApi.Fermentation.Screen do
       # D69 Stop 5 (§7): the OG / eOG ledger (the Targets OG note; the batch page's in Stop 6).
       og_ledger: Og.json(ledger),
       fg: fg_json(batch, readings, ledger),
+      # D73 §5: the actual and listed ABV (`fg.abv` stays the calculated one).
+      abv: Abv.json(batch, Keyword.get(opts, :viewer)),
       expected_fg: targets.recipe && targets.recipe.fg,
       knockouts: knockouts(page, ledger),
       pitches: Enum.map(TurnPitches.for_batch(root.id), &pitch_json/1),
@@ -968,22 +970,31 @@ defmodule RockcutApi.Fermentation.Screen do
     }
   end
 
-  # D69 Stop 3 (§4.2): This batch's FG and ABV from Set FG, else the latest
-  # reading's (`fg_latest`: "latest · FG not set", "6.9 % on latest").
-  defp with_fg(targets, %Batch{fg_plato: %Decimal{} = fg} = batch, _readings) do
+  # D69 Stop 3 (§4.2): This batch's FG from Set FG, else the latest reading's
+  # (`fg_latest`, about the FG only: "latest · FG not set"). D73: its ABV is
+  # the actual one, else the latest reading's (`abv_source`).
+  defp with_fg(targets, batch, readings) do
+    latest = readings |> Enum.filter(& &1.gravity_plato) |> List.last()
+    abv = Abv.shown(batch, latest && latest.abv)
+
+    targets
+    |> put_fg(batch, latest)
+    |> update_in([:batch], &Map.merge(&1, %{abv: abv.value, abv_source: abv.source}))
+  end
+
+  defp put_fg(targets, %Batch{fg_plato: %Decimal{} = fg}, _latest) do
     put_in(
       targets,
       [:batch],
       Map.merge(targets.batch, %{
         fg: Decimal.to_float(fg),
-        abv: batch.fg_abv && Decimal.to_float(batch.fg_abv),
         fg_latest: false
       })
     )
   end
 
-  defp with_fg(targets, _batch, readings) do
-    case readings |> Enum.filter(& &1.gravity_plato) |> List.last() do
+  defp put_fg(targets, _batch, latest) do
+    case latest do
       nil ->
         put_in(targets, [:batch, :fg_latest], false)
 
@@ -993,7 +1004,6 @@ defmodule RockcutApi.Fermentation.Screen do
           [:batch],
           Map.merge(targets.batch, %{
             fg: String.to_float(normal_float(r.gravity_plato)),
-            abv: r.abv,
             fg_latest: true
           })
         )

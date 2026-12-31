@@ -259,6 +259,65 @@ defmodule RockcutApi.Production.TurnSentences do
     "eOG unchanged · #{what}: #{spec}, so it isn't counted"
   end
 
+  # D73 (§5.3): the actual and listed ABV ("Recorded actual ABV 4.2 %
+  # (calculated 7.4 %) · Blended", "Changed listed ABV 5.2 % → 5.0 % (actual
+  # 5.5 %)", "Saved listed ABV 5.0 % at packaging (actual 5.2 %)").
+  defp sentence("abv_recorded", %{"old" => old, "new" => new} = p) do
+    said =
+      cond do
+        old["source"] != "recorded" -> "Recorded actual ABV #{abv(new["abv"])} %"
+        old["abv"] == new["abv"] -> "Changed the note on actual ABV #{abv(new["abv"])} %"
+        true -> "Changed actual ABV #{abv(old["abv"])} % → #{abv(new["abv"])} %"
+      end
+
+    said <> abv_aside("calculated", p["calculated"]) <> note_text(new["note"])
+  end
+
+  defp sentence("abv_cleared", p) do
+    now = if p["calculated"], do: "calculated #{abv(p["calculated"])} %", else: "none calculated"
+    "Cleared actual ABV #{abv(p["old"]["abv"])} %: #{now}"
+  end
+
+  defp sentence("abv_listed", %{"old" => old, "new" => new} = p) do
+    number = "#{abv(new["abv"])} %"
+
+    said =
+      cond do
+        new["source"] == "packaged" and old["abv"] == nil ->
+          "Set listed ABV #{number}, as suggested"
+
+        new["source"] == "packaged" ->
+          "Changed listed ABV #{abv(old["abv"])} % → #{number}, as suggested"
+
+        old["abv"] == nil ->
+          "Set listed ABV #{number}"
+
+        old["abv"] != new["abv"] ->
+          "Changed listed ABV #{abv(old["abv"])} % → #{number}"
+
+        old["source"] == "brewer" and old["actual"] == p["actual"] ->
+          "Changed the note on listed ABV #{number}"
+
+        true ->
+          "Kept listed ABV #{number}"
+      end
+
+    said <> abv_aside("actual", p["actual"]) <> note_text(new["note"])
+  end
+
+  defp sentence("abv_listed_cleared", %{"unpackaged" => true} = p),
+    do: "Cleared listed ABV #{abv(p["old"]["abv"])} %: no longer packaged"
+
+  defp sentence("abv_listed_cleared", p) do
+    now = if p["suggested"], do: "suggested #{abv(p["suggested"])} %", else: "none suggested"
+    "Cleared listed ABV #{abv(p["old"]["abv"])} %: #{now}"
+  end
+
+  defp sentence("abv_listed_packaged", p),
+    do:
+      "Saved listed ABV #{abv(p["new"]["abv"])} % at packaging" <>
+        abv_aside("actual", p["actual"])
+
   defp sentence("step_checked", p) do
     result =
       if p["result"] in ["pass", "fail"], do: " · #{String.capitalize(p["result"])}", else: ""
@@ -423,6 +482,9 @@ defmodule RockcutApi.Production.TurnSentences do
       :error -> to_string(v)
     end
   end
+
+  defp abv_aside(_word, nil), do: ""
+  defp abv_aside(word, value), do: " (#{word} #{abv(value)} %)"
 
   defp from_text(%{"reading_date" => d}) when is_binary(d), do: " (reading #{short_date(d)})"
   defp from_text(_), do: ""

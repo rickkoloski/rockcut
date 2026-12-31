@@ -10,7 +10,9 @@ defmodule RockcutApi.Fermentation.BatchSection do
       knockout gravity"); **Phase** (the Gantt's, with the day); **FG** and
       **ABV** from Set FG, else the latest reading's (`fg_latest`);
       **Attenuation** (the FG's, else the latest reading's); **Next** (the
-      steps due today, then the next one).
+      steps due today, then the next one). D73: the ABV is the actual one
+      (`abv_source` `recorded` / `calculated` / `latest`), and `listed_abv` with
+      its `listed_abv_source`, `_text`, `_flag`, and `_accepted`.
     * `fermentation`: the Fermentation section after Turns: `state`
       (`not_yet` before Brew day is checked off, `fermenting`, `packaged`:
       read-only), the phase and "day N of M", the latest reading, the FG
@@ -24,7 +26,7 @@ defmodule RockcutApi.Fermentation.BatchSection do
 
   alias RockcutApi.{Repo, Tasks}
   alias RockcutApi.Brewing.Batch
-  alias RockcutApi.Fermentation.{Lines, Og, Screen}
+  alias RockcutApi.Fermentation.{Abv, Lines, Og, Screen}
   alias RockcutApi.Production.{BatchPage, Phase, Step, Steps}
 
   @typed ~w(actual_og actual_fg actual_abv actual_volume ferm_start_date ferm_end_date ferm_temp)a
@@ -56,6 +58,8 @@ defmodule RockcutApi.Fermentation.BatchSection do
 
   defp summary(batch, screen, ledger, phase, latest, own, today) do
     fg = fg(batch, ledger, latest)
+    abv = Abv.shown(batch, latest && latest.abv)
+    listed = Abv.listed_of(batch)
 
     %{
       og: ledger.og,
@@ -74,7 +78,13 @@ defmodule RockcutApi.Fermentation.BatchSection do
       fg: fg.fg,
       fg_typed_unit: fg.typed_unit,
       fg_typed_text: fg.typed_text,
-      abv: fg.abv,
+      abv: abv.value,
+      abv_source: abv.source,
+      listed_abv: listed.value,
+      listed_abv_source: listed.source,
+      listed_abv_text: listed.text,
+      listed_abv_flag: listed.flag,
+      listed_abv_accepted: listed.accepted,
       # QA fix 1 (GAP 6): the FG box's "ABV now" on the Summary too.
       abv_now: screen |> Map.get(:fg) |> then(&(&1 && &1.abv_now)),
       attenuation: fg.attenuation,
@@ -83,7 +93,7 @@ defmodule RockcutApi.Fermentation.BatchSection do
     }
   end
 
-  # FG and ABV from Set FG; else the latest reading's, marked latest. The
+  # The FG from Set FG; else the latest reading's, marked latest. The
   # attenuation is the FG's on the eOG its ABV used, else the latest's.
   defp fg(%Batch{fg_plato: %Decimal{} = fg} = batch, ledger, _latest) do
     plato = Decimal.to_float(fg)
@@ -95,21 +105,19 @@ defmodule RockcutApi.Fermentation.BatchSection do
       fg: plato,
       typed_unit: batch.fg_typed_unit,
       typed_text: batch.fg_typed_text,
-      abv: batch.fg_abv && Decimal.to_float(batch.fg_abv),
       attenuation: Og.attenuation(Og.eog_at(ledger, at), plato),
       latest: false
     }
   end
 
   defp fg(_batch, _ledger, nil),
-    do: %{fg: nil, typed_unit: nil, typed_text: nil, abv: nil, attenuation: nil, latest: false}
+    do: %{fg: nil, typed_unit: nil, typed_text: nil, attenuation: nil, latest: false}
 
   defp fg(_batch, _ledger, r) do
     %{
       fg: Decimal.to_float(Decimal.new(r.gravity_plato)),
       typed_unit: r.typed_unit,
       typed_text: r.typed_text,
-      abv: r.abv,
       attenuation: r.attenuation,
       latest: true
     }

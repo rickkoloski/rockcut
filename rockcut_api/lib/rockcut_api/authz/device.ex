@@ -173,7 +173,7 @@ defmodule RockcutApi.Authz.Device do
   # D69 §11 (Stop 1): a batch's fermentation lines; checking them off,
   # correcting and un-checking them with a person's staff code. Stop 3:
   # readings, Set FG and + Add addition, with a code too. Stop 4: Add to
-  # pitch and + Plug dump, with a code.
+  # pitch and + Plug dump, with a code. D73: the actual and listed ABV, with a code.
   def can?(%User{} = device, action, :fermentation)
       when action in [
              :read,
@@ -183,6 +183,8 @@ defmodule RockcutApi.Authz.Device do
              :remove,
              :reading,
              :set_fg,
+             :record_abv,
+             :list_abv,
              :add_line,
              :pitch,
              :yeast_step

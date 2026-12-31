@@ -41,6 +41,7 @@ defmodule RockcutApi.Production.Steps do
   alias RockcutApi.{Accounts, Authz, Repo, Tasks}
   alias RockcutApi.Accounts.User
   alias RockcutApi.Brewing.Batch
+  alias RockcutApi.Fermentation.Abv
   alias RockcutApi.Production.{Batches, BrewDay, Parts, Phase, Step, StepLink, StepType}
 
   @answers ~w(move_all move_only)
@@ -797,7 +798,9 @@ defmodule RockcutApi.Production.Steps do
                 batch |> Changeset.change(status: "fermenting") |> Repo.update!()
 
               batch && behavior(step) == "package" && not step.package_partial ->
-                batch |> Changeset.change(status: "completed") |> Repo.update!()
+                packaged = batch |> Changeset.change(status: "completed") |> Repo.update!()
+                # D73 §5.2: packaging saves the listed ABV (a second Package doesn't).
+                if batch.status != "completed", do: Abv.packaged!(packaged, actor)
 
               # D48: the Split ends the parent's part and fills the parts.
               batch && behavior(step) == "split" ->
@@ -996,7 +999,12 @@ defmodule RockcutApi.Production.Steps do
             # status without brew day.
             batch && batch.status == "completed" && behavior(step) == "package" &&
                 not step.package_partial ->
-              batch |> Changeset.change(open_status(graph, batch)) |> Repo.update!()
+              batch
+              |> Changeset.change(open_status(graph, batch))
+              |> Repo.update!()
+              # D73 §5.2 (L6): the listed ABV follows the suggestion again.
+              |> Abv.unpackaged!(actor)
+
               nil
 
             # D48: the parts aren't filled any more (`unfill_parts/3`).

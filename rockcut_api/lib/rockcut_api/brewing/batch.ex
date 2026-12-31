@@ -56,7 +56,23 @@ defmodule RockcutApi.Brewing.Batch do
     field :fg_typed_text, :string
     field :fg_set_at, :utc_datetime
     field :fg_note, :string
+    # D73 §5: the ABV a brewer recorded, and the listed ABV saved at packaging
+    # or by a brewer (`listed_abv_source` "packaged" / "brewer";
+    # `listed_abv_actual`: the actual ABV then). Set through
+    # `Fermentation.Abv` only (never cast here); their history is `batch_events`.
+    field :recorded_abv, :decimal
+    field :recorded_abv_note, :string
+    field :recorded_abv_at, :utc_datetime
+    field :listed_abv, :decimal
+    field :listed_abv_source, :string
+    field :listed_abv_actual, :decimal
+    field :listed_abv_note, :string
+    field :listed_abv_at, :utc_datetime
 
+    belongs_to :recorded_abv_by, RockcutApi.Accounts.User
+    belongs_to :recorded_abv_device, RockcutApi.Accounts.User
+    belongs_to :listed_abv_by, RockcutApi.Accounts.User
+    belongs_to :listed_abv_device, RockcutApi.Accounts.User
     belongs_to :fg_reading, RockcutApi.Fermentation.Reading
     belongs_to :fg_set_by, RockcutApi.Accounts.User
     belongs_to :fg_device, RockcutApi.Accounts.User
@@ -93,12 +109,13 @@ defmodule RockcutApi.Brewing.Batch do
   # sent back, or null over null, passes.
   @from_turns "comes from the turns' knockout readings now (the Fermentation screen's OG ledger), so it can't be typed here."
   @from_fg "comes from Set FG on the Fermentation screen now, so it can't be typed here."
+  @from_abv "comes from Set FG or Record actual on the Fermentation screen now, so it can't be typed here."
   @from_gantt "comes from the Gantt now (Brew day, the phases and the Set temp steps), so it can't be typed here."
   @typed %{
     actual_og: {"Actual OG", @from_turns},
     actual_volume: {"Actual Volume", @from_turns},
     actual_fg: {"Actual FG", @from_fg},
-    actual_abv: {"Actual ABV", @from_fg},
+    actual_abv: {"Actual ABV", @from_abv},
     ferm_start_date: {"Ferm Start Date", @from_gantt},
     ferm_end_date: {"Ferm End Date", @from_gantt},
     ferm_temp: {"Ferm Temp", @from_gantt}

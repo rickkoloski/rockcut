@@ -586,7 +586,9 @@ defmodule RockcutApi.Authz do
   # (brewed, not packaged) are `Fermentation.Checks`'. Stop 3: readings
   # (add, change, remove: `:reading`), Set FG (`:set_fg`) and + Add addition
   # (`:add_line`), the same people. Stop 4: Add to pitch (`:pitch`: add,
-  # change, remove, link a source) and + Plug dump (`:yeast_step`).
+  # change, remove, link a source) and + Plug dump (`:yeast_step`). D73:
+  # Record actual ABV (`:record_abv`) and Change listed ABV (`:list_abv`),
+  # after packaging too (`Fermentation.Abv`).
   def can?(%User{} = user, action, :fermentation)
       when action in [
              :read,
@@ -596,6 +598,8 @@ defmodule RockcutApi.Authz do
              :remove,
              :reading,
              :set_fg,
+             :record_abv,
+             :list_abv,
              :add_line,
              :pitch,
              :yeast_step

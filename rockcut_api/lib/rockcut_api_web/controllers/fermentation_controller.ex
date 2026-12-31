@@ -33,9 +33,22 @@ defmodule RockcutApiWeb.FermentationController do
   """
   use RockcutApiWeb, :controller
 
-  alias RockcutApi.{Authz, Repo}
+  alias RockcutApi.{Authz, Repo, Tasks}
   alias RockcutApi.Brewing.Batch
-  alias RockcutApi.Fermentation.{Added, Check, Checks, Fg, Links, Og, Readings, Screen, Yeast}
+
+  alias RockcutApi.Fermentation.{
+    Abv,
+    Added,
+    Check,
+    Checks,
+    Fg,
+    Links,
+    Og,
+    Readings,
+    Screen,
+    Yeast
+  }
+
   alias RockcutApi.Production.{Draw, Undo}
   alias RockcutApi.Scheduling.Recurrence
   alias RockcutApiWeb.{FermNumbers, ProductionErrors, StaffCodeActing}
@@ -67,7 +80,8 @@ defmodule RockcutApiWeb.FermentationController do
   def screen(conn, %{"id" => id}) do
     with :ok <- allow(conn, :read),
          {:ok, batch} <- fetch(id) do
-      json(conn, %{data: batch |> Screen.build() |> Map.delete(:ledger)})
+      screen = Screen.build(batch, Tasks.today(), viewer: conn.assigns.current_user)
+      json(conn, %{data: Map.delete(screen, :ledger)})
     end
     |> ProductionErrors.handle(conn)
   end
@@ -197,6 +211,28 @@ defmodule RockcutApiWeb.FermentationController do
          {:ok, batch} <- fetch(id),
          {:ok, batch} <- Fg.set(batch, params, actor) do
       reply(conn, actor, %{data: readings_payload(batch)})
+    end
+    |> errors(conn)
+  end
+
+  @doc """
+  D73 (§5): `PUT …/fermentation/recorded_abv` (`abv`, `note`, or
+  `use_calculated`) and `PUT …/fermentation/listed_abv` (`abv`, `note`, or
+  `use_suggested`), each with the `lock_version` it opened. Both answer the
+  Fermentation screen's `abv` block. After packaging too.
+  """
+  def record_abv(conn, params), do: put_abv(conn, params, :record_abv, &Abv.record/3)
+  def list_abv(conn, params), do: put_abv(conn, params, :list_abv, &Abv.list/3)
+
+  defp put_abv(conn, %{"id" => id} = params, action, write) do
+    with :ok <- allow(conn, action),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, action),
+         :ok <- FermNumbers.check(conn.params),
+         {:ok, batch} <- fetch(id),
+         {:ok, batch} <- write.(batch, params, actor) do
+      reply(conn, actor, %{
+        data: %{batch_id: batch.id, abv: Abv.json(batch, conn.assigns.current_user)}
+      })
     end
     |> errors(conn)
   end

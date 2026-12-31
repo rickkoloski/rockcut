@@ -12,6 +12,10 @@ defmodule RockcutApi.BrewerySettings.Settings do
   decimal places. `@equations`: the IBU equations.
 
   D67 §9.1: the First Wort factor (1.10, 1.00–1.50, 2 places).
+
+  D73 §5.4: how far a listed ABV can be from the actual before it is flagged
+  (0.3, 0–5, 1 place; `Fermentation.Abv`). The recipe editor's own ABV check
+  doesn't read it.
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -46,6 +50,7 @@ defmodule RockcutApi.BrewerySettings.Settings do
     lauter_min: {"Lauter", "0", "600", "minutes", 0},
     slurry_billion_cells_per_ml: {"Yeast slurry cell count", "0.1", "10", "billion cells/mL", 2},
     slurry_density_lb_per_gal: {"Yeast slurry density", "8", "10", "lb/gal", 2},
+    listed_abv_tolerance: {"Listed ABV tolerance", "0", "5", "% ABV", 1},
     water_ca_ppm: {"Calcium", "0", "2000", "ppm", 2},
     water_mg_ppm: {"Magnesium", "0", "2000", "ppm", 2},
     water_na_ppm: {"Sodium", "0", "2000", "ppm", 2},
@@ -78,6 +83,7 @@ defmodule RockcutApi.BrewerySettings.Settings do
     lauter_min: "90",
     slurry_billion_cells_per_ml: "1",
     slurry_density_lb_per_gal: "8.8",
+    listed_abv_tolerance: "0.3",
     water_ca_ppm: "20",
     water_mg_ppm: "3",
     water_na_ppm: "4",

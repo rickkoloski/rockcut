@@ -536,6 +536,9 @@ defmodule RockcutApiWeb.Router do
     delete "/fermentation_readings/:id", FermentationController, :remove_reading
     post "/batches/:id/fermentation/fg", FermentationController, :set_fg
     post "/batches/:id/fermentation/added_lines", FermentationController, :add_line
+    # D73 (§5): the actual and listed ABV (a staff code on the brewhouse device).
+    put "/batches/:id/fermentation/recorded_abv", FermentationController, :record_abv
+    put "/batches/:id/fermentation/listed_abv", FermentationController, :list_abv
     # D69 Stop 4 (§8, decision 37): the Yeast stage: Add to pitch (the
     # Pitch form's sources, add, change, remove, link a source) and + Plug
     # dump (a staff code on the brewhouse device).
