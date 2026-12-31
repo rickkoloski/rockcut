@@ -44,9 +44,11 @@
 //
 // `--changed [range]` (Stop 2, spec §3.12) runs only what tests/impact.ts says
 // the changes need, through the same stages (scripts/e2e-select.mjs). With no
-// range: develop...HEAD plus the working tree (uncommitted and untracked
-// files); a range given is exactly that range. It prints `=== E2E CHANGED: …
-// ===`, one line per changed path, `=== E2E SELECTION: … · from <what> ===`
+// range (D73 Stop 1b, scripts/e2e-base.mjs): from the last passed run's commit,
+// else the merge base with origin/develop, plus the working tree (uncommitted
+// and untracked files); a range given is exactly that range. `--from-develop`
+// (with --changed and no range) skips the last passed run. It prints
+// `=== E2E BASE: … ===` (the commit and why), `=== E2E CHANGED: … ===`, one line per changed path, `=== E2E SELECTION: … · from <what> ===`
 // and the entries applied, each with its why and source. `--dry-run` prints
 // the selection and the stages it would run, then `=== E2E DRY RUN: nothing
 // run ===`, and runs nothing. In the summary, a failed or flaky test in
@@ -57,13 +59,18 @@
 // `--prune <days>` (alone) deletes e2e-results/<ts>/ run folders older than
 // that, never the newest-named one and never one written in the last 24 hours
 // (a run still going in another terminal keeps its folder).
+//
+// `--mark-passed "<reason>"` (alone) records HEAD as passed by hand. A passed
+// full run, or a passed --changed with no range, records itself (local runs on
+// a clean tree only): e2e-results/last-passed.json.
 
 import { execFileSync, spawn } from 'node:child_process'
 import os from 'node:os'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_RANGE, SMOKE_TAG, changedPaths, select, selfCheck, toFilter } from './e2e-select.mjs'
+import { SMOKE_TAG, changedPaths, rangeStart, select, selfCheck, toFilter } from './e2e-select.mjs'
+import { RECORD_FILE, describeCommit, headSha, resolveBase, treeIsClean, whyNotRecorded, writeRecord } from './e2e-base.mjs'
 import { knownFlake } from '../tests/impact.ts'
 import { COPYING_PROJECTS, WORKER_COUNT } from '../tests/config/test-env.ts'
 
@@ -232,7 +239,9 @@ function parseArgs(argv) {
   const fileFilters = [] // the file/folder filters, as given
   const filterText = [] // the filters as given, for "no tests match …"
   let changed = null // --changed [range]
-  let workingTree = false // --changed with no range: develop...HEAD plus the working tree
+  let noRange = false // --changed with no range: from the last passed run or develop, plus the working tree
+  let fromDevelop = false // --from-develop: skip the last passed run
+  let mark = null // --mark-passed "<reason>"
   let dryRun = false
   let prune = null // --prune <days>
   for (let i = 0; i < argv.length; i++) {
@@ -248,9 +257,18 @@ function parseArgs(argv) {
       if (a.includes('=')) changed = a.slice(a.indexOf('=') + 1)
       else if (i + 1 < argv.length && !argv[i + 1].startsWith('-')) changed = argv[++i]
       else {
-        changed = DEFAULT_RANGE
-        workingTree = true
+        changed = 'HEAD' // main() puts the base in
+        noRange = true
       }
+      continue
+    }
+    if (name === '--from-develop') {
+      fromDevelop = true
+      continue
+    }
+    if (name === '--mark-passed') {
+      mark = (a.includes('=') ? a.slice(a.indexOf('=') + 1) : argv[++i] || '').trim()
+      if (!mark || mark.startsWith('-')) die('--mark-passed takes a reason: pnpm e2e --mark-passed "the 2 failures passed alone"')
       continue
     }
     if (name === '--prune') {
@@ -287,10 +305,14 @@ function parseArgs(argv) {
   if (prune !== null && (pass.length || workers.length || output || changed || dryRun)) {
     die('--prune runs alone: pnpm e2e --prune <days>')
   }
+  if (mark !== null && (pass.length || workers.length || output || changed || dryRun || prune !== null || fromDevelop)) {
+    die('--mark-passed runs alone: pnpm e2e --mark-passed "<reason>"')
+  }
+  if (fromDevelop && !noRange) die('--from-develop goes with --changed and no range')
   if (changed && filtered) {
     die('--changed picks the specs itself; it takes no file filter or --grep. Run without --changed to filter by hand.')
   }
-  return { pass, setupPass, workers, output, filtered, fileFilters, filterText, changed, workingTree, dryRun, prune }
+  return { pass, setupPass, workers, output, filtered, fileFilters, filterText, changed, noRange, fromDevelop, mark, dryRun, prune }
 }
 
 // `--changed <x>`: x must be a commit or a range (a..b, a...b). A path gets the
@@ -607,7 +629,7 @@ function noTestsMatch(outDir, filterText) {
   process.exit(1)
 }
 
-async function selection({ changed, workingTree, dryRun, pass, filtered, filterText, outDir, stages, all, layout, runWorkers }) {
+async function selection({ changed, noRange, dryRun, pass, filtered, filterText, outDir, stages, all, layout, runWorkers }) {
   const out = { range: changed || null }
   let perProject = {} // project → tests that would run
   let filters = null
@@ -617,13 +639,13 @@ async function selection({ changed, workingTree, dryRun, pass, filtered, filterT
     const { testFiles, counts, smoke } = all
     let paths
     try {
-      paths = changedPaths(REPO, changed, { workingTree })
+      paths = changedPaths(REPO, changed, { workingTree: noRange })
     } catch (e) {
       die(`git diff --name-only ${changed} failed: ${(e.stderr || e.message || '').toString().trim()}`)
     }
-    const from = workingTree ? `${changed} + the working tree (uncommitted and untracked)` : changed
+    const from = noRange ? `${changed.slice(0, 8)}..HEAD + the working tree (uncommitted and untracked)` : changed
     out.from = from
-    const r = select({ repoRoot: REPO, paths, testFiles })
+    const r = select({ repoRoot: REPO, paths, testFiles, base: rangeStart(REPO, changed) })
     console.log(`=== E2E CHANGED: ${from}: ${paths.length} paths ===`)
     for (const v of r.verdicts) console.log(`  ${v.path}  → ${v.verdict}`)
     const files = r.full ? Object.keys(testFiles) : Object.keys(testFiles).filter((f) => r.projects.includes(testFiles[f]) || r.specs.includes(f))
@@ -732,10 +754,49 @@ function prune(days) {
   process.exit(0)
 }
 
+const RESULTS = path.join(ROOT, 'e2e-results')
+
+// `--mark-passed "<reason>"`: HEAD counts as passed, by hand (a run whose failures passed alone).
+function markPassed(reason) {
+  if (!treeIsClean(REPO)) die('--mark-passed needs a clean working tree: it records HEAD, and uncommitted or untracked files are not in it')
+  const sha = headSha(REPO)
+  const at = localTime(new Date())
+  writeRecord(RESULTS, { sha, at, what: `marked by hand (${reason})`, how: 'marked', reason })
+  console.log(`e2e: recorded ${describeCommit(REPO, sha)} as passed: ${reason}\n  (${path.relative(ROOT, path.join(RESULTS, RECORD_FILE))}; the next --changed with no range starts there)`)
+  process.exit(0)
+}
+
+function localTime(d) {
+  const t = stamp(d)
+  return `${t.year}-${t.month}-${t.day} ${t.hour}:${t.minute}`
+}
+
 async function main() {
-  const { pass, setupPass, workers, output, filtered, fileFilters, filterText, changed, workingTree, dryRun, prune: pruneDays } = parseArgs(process.argv.slice(2))
+  const args = parseArgs(process.argv.slice(2))
+  const { pass, setupPass, workers, output, filtered, fileFilters, filterText, noRange, fromDevelop, dryRun, prune: pruneDays } = args
+  let { changed } = args
   if (pruneDays !== null) prune(pruneDays)
-  if (changed) checkRange(changed)
+  if (args.mark !== null) markPassed(args.mark)
+  const target = process.env.E2E_TARGET || 'local'
+  // The base: where the changes are counted from, said first.
+  if (noRange) {
+    let base
+    try {
+      base = resolveBase({ repoRoot: REPO, resultsDir: RESULTS, fromDevelop, target })
+    } catch (e) {
+      die(`--changed: ${e.message}`)
+    }
+    for (const n of base.notes) console.log(`(${n})`)
+    console.log(`=== E2E BASE: ${describeCommit(REPO, base.sha)} · ${base.why} ===`)
+    changed = base.sha
+  } else if (changed) {
+    checkRange(changed)
+    const start = rangeStart(REPO, changed)
+    console.log(`=== E2E BASE: ${start ? describeCommit(REPO, start) : changed} · the range given: ${changed} ===`)
+  }
+  // What a passed run may record at its end (never a dry run, a DEV run or a run of named files).
+  const headBefore = headSha(REPO)
+  const cleanBefore = treeIsClean(REPO)
   // tests/impact.ts's self-check, on every run (it's fast): a glob that matches
   // no file, an area file imported from another area, a known flake that
   // points at no test.
@@ -770,7 +831,7 @@ async function main() {
   const runWorkers = totalWorkers(workers)
   checkIndexRule(stages, runWorkers)
   const all = await listAll(outDir, changed ? [] : pass)
-  const sel = changed || dryRun ? await selection({ changed, workingTree, dryRun, pass, filtered, filterText, outDir, stages, all, layout, runWorkers }) : {}
+  const sel = changed || dryRun ? await selection({ changed, noRange, dryRun, pass, filtered, filterText, outDir, stages, all, layout, runWorkers }) : {}
   if (!changed && filtered && all.ok && all.total === 0) noTestsMatch(outDir, filterText)
   if (sel.filters) {
     pass.push(...sel.filters)
@@ -997,6 +1058,24 @@ async function main() {
     '',
     `=== E2E RESULT: ${ok ? 'PASS' : 'FAIL'} (exit ${ok ? 0 : 1}) ===`,
   ]
+  // The last passed run: the next --changed with no range starts from its commit.
+  // (A full run doesn't select, so it asks here whether the service worker changed since its base.)
+  const picked = () => {
+    if (sel.projects) return sel.projects
+    const base = resolveBase({ repoRoot: REPO, resultsDir: RESULTS, target }).sha
+    return select({ repoRoot: REPO, paths: changedPaths(REPO, base), testFiles: {}, base }).projects
+  }
+  const pwaSkipped = ok && target === 'local' && !filtered && !process.env.PWA_UPDATE && picked().includes('pwa-update')
+  const whyNot = whyNotRecorded({
+    ok, target, filtered, changed: !!changed, noRange, pwaSkipped,
+    partial: pass.some((a) => a.split('=')[0] === '--shard'),
+    cleanBefore, cleanAfter: treeIsClean(REPO), headBefore, headAfter: headSha(REPO),
+  })
+  if (!whyNot) {
+    const what = `${changed ? '--changed' : 'full'} run, ${tot.passed} passed`
+    writeRecord(RESULTS, { sha: headBefore, at: `${t.year}-${t.month}-${t.day} ${t.hour}:${t.minute}`, what, how: changed ? 'changed' : 'full', run: path.relative(ROOT, outDir) })
+  }
+  lines.splice(lines.length - 2, 0, whyNot ? `Not recorded as the last passed run: ${whyNot}` : `Recorded as the last passed run: ${describeCommit(REPO, headBefore)}`)
   const text = lines.join('\n')
   // summary.md first: after Ctrl-C under `| tee`, stdout may be a closed pipe.
   writeFileSync(path.join(outDir, 'summary.md'), `${text}\n`)

@@ -1,13 +1,19 @@
 // D70 Stop 2 (spec §3.12): `pnpm e2e --changed [range]` picks the specs a
 // change needs from the recorded test knowledge in tests/impact.ts. Used by
 // scripts/e2e.mjs; the steps are numbered as in tests/impact.ts's header.
+// D73 Stop 1b: shared UI files by who imports them (the trail) and migrations
+// that only add. Tested by scripts/e2e-select.test.mjs.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { ENTRIES, KNOWN_FLAKES, NO_TESTS, SHARED, SHARED_STATE, matches, unmatchedGlobs } from '../tests/impact.ts'
+import ts from 'typescript'
+import {
+  ENTRIES, KNOWN_FLAKES, MAX_TRAIL_AREAS, MIGRATIONS, NO_TESTS, OWN_DATA_SPECS, SHARED, SHARED_STATE, TRACED,
+  matches, unmatchedGlobs,
+} from '../tests/impact.ts'
+import { readMigration } from './e2e-migration.mjs'
 
-export const DEFAULT_RANGE = 'develop...HEAD'
 const UI_DIR = 'rockcut-ui'
 const TESTS_DIR = `${UI_DIR}/tests`
 
@@ -25,41 +31,86 @@ export function treeFiles(repoRoot) {
   return git(repoRoot, ['ls-files', '--cached', '--others', '--exclude-standard']).split('\n').filter(Boolean)
 }
 
-// ── Area files: entries' by-name paths inside SHARED folders ───────────────
-const SHARED_DIRS = /^rockcut-ui\/src\/(lib|components|hooks)\//
+// ── The run-time import graph (src/ and tests/) ────────────────────────────
+/**
+ * A file's run-time imports, as written: `import type`, `export type` and
+ * imports whose every name is `type` are left out. `unknown` is true when it
+ * loads a module this can't name (`import(someVariable)`, `import.meta.glob`).
+ */
+export function runtimeImports(text, file = 'x.tsx') {
+  const out = { imports: [], unknown: /import\.meta\.glob/.test(text) }
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const allTypes = (named) => named.elements.length > 0 && named.elements.every((e) => e.isTypeOnly)
+  for (const st of sf.statements) {
+    if (ts.isImportDeclaration(st)) {
+      const c = st.importClause
+      if (c && (c.isTypeOnly || (!c.name && c.namedBindings && ts.isNamedImports(c.namedBindings) && allTypes(c.namedBindings)))) continue
+      out.imports.push(st.moduleSpecifier.text)
+    } else if (ts.isExportDeclaration(st) && st.moduleSpecifier) {
+      if (st.isTypeOnly || (st.exportClause && ts.isNamedExports(st.exportClause) && allTypes(st.exportClause))) continue
+      out.imports.push(st.moduleSpecifier.text)
+    }
+  }
+  if (/\bimport\s*\(/.test(text)) {
+    const walk = (n) => {
+      if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const a = n.arguments[0]
+        if (a && ts.isStringLiteralLike(a)) out.imports.push(a.text)
+        else out.unknown = true
+      }
+      ts.forEachChild(n, walk)
+    }
+    walk(sf)
+  }
+  return out
+}
+
+function resolveImport(fromFile, spec, known) {
+  if (!spec.startsWith('.')) return null
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), spec.replace(/\?.*$/, '')))
+  for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`]) if (known.has(c)) return c
+  return null
+}
+
+const isUnitTest = (f) => /\.test\.tsx?$/.test(f)
+
+/** { importers: file → the files that import it at run time, unknown: files that load a module by a computed name }. Vitest files are left out. */
+export function importGraph(repoRoot, files = treeFiles(repoRoot)) {
+  const code = files.filter((f) => (f.startsWith(`${UI_DIR}/src/`) || f.startsWith(`${TESTS_DIR}/`)) && /\.tsx?$/.test(f) && !isUnitTest(f))
+  const known = new Set(files.filter((f) => f.startsWith(`${UI_DIR}/`)))
+  const importers = new Map()
+  const unknown = []
+  for (const f of code) {
+    const abs = path.join(repoRoot, f)
+    if (!existsSync(abs)) continue
+    const r = runtimeImports(readFileSync(abs, 'utf8'), f)
+    if (r.unknown) unknown.push(f)
+    for (const spec of r.imports) {
+      const dep = resolveImport(f, spec, known)
+      if (dep) (importers.get(dep) || importers.set(dep, new Set()).get(dep)).add(f)
+    }
+  }
+  return { importers, unknown }
+}
+
+// ── Area files: entries' by-name paths inside the traced folders ──────────
 const hasWildcard = (g) => /[*?]/.test(g)
 
 /** The entries that list `p` by name (no wildcard): `p` is their area file. */
-export function listedByName(p) {
-  return ENTRIES.filter((e) => (e.when.paths || []).some((g) => !hasWildcard(g) && matches(p, [g])))
-}
-
-function srcImporters(repoRoot, files) {
-  const src = files.filter((f) => f.startsWith(`${UI_DIR}/src/`) && /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
-  const known = new Set(src)
-  const importers = new Map()
-  for (const f of src) {
-    const abs = path.join(repoRoot, f)
-    if (!existsSync(abs)) continue
-    for (const m of readFileSync(abs, 'utf8').matchAll(IMPORT_RE)) {
-      const dep = resolveImport(f, m[1], known)
-      if (dep) (importers.get(dep) || importers.set(dep, []).get(dep)).push(f)
-    }
-  }
-  return importers
+export function listedByName(p, entries = ENTRIES) {
+  return entries.filter((e) => (e.when.paths || []).some((g) => !g.startsWith('!') && !hasWildcard(g) && matches(p, [g])))
 }
 
 /** An area file imported from code outside the entries that list it. */
-function areaFileProblems(repoRoot, files) {
-  const importers = srcImporters(repoRoot, files)
+function areaFileProblems(files, importers) {
   const bad = []
-  for (const f of files.filter((x) => SHARED_DIRS.test(x))) {
+  for (const f of files.filter((x) => matches(x, TRACED))) {
     const owners = listedByName(f)
     if (!owners.length) continue
     for (const i of importers.get(f) || []) {
-      if (owners.some((e) => matches(i, e.when.paths))) continue
-      const theirs = matches(i, SHARED) && !listedByName(i).length ? 'SHARED' : ENTRIES.filter((e) => e.when.paths && matches(i, e.when.paths)).map((e) => e.id).join(', ') || 'no entry'
-      bad.push(`${f} is listed under ${owners.map((e) => e.id).join(', ')} but imported by ${i} (${theirs}): move it to SHARED, or list it under that area too`)
+      if (i.startsWith(`${TESTS_DIR}/`) || owners.some((e) => matches(i, e.when.paths))) continue
+      const theirs = matches(i, SHARED) ? 'SHARED' : ENTRIES.filter((e) => e.when.paths && matches(i, e.when.paths)).map((e) => e.id).join(', ') || 'no entry'
+      bad.push(`${f} is listed under ${owners.map((e) => e.id).join(', ')} but imported by ${i} (${theirs}): take it out of the entry (its importers are followed then), or list it under that area too`)
     }
   }
   return bad
@@ -88,44 +139,37 @@ function flakeProblems(repoRoot, files) {
 /** impact.ts's self-check: globs, area files, known flakes. Returns the problems. */
 export function selfCheck(repoRoot) {
   const files = treeFiles(repoRoot)
-  return [...unmatchedGlobs(files), ...areaFileProblems(repoRoot, files), ...flakeProblems(repoRoot, files)]
+  return [...unmatchedGlobs(files), ...areaFileProblems(files, importGraph(repoRoot, files).importers), ...flakeProblems(repoRoot, files)]
 }
 
 /**
  * The changed paths: `git diff --name-only <range>`. With `workingTree` (the
  * default `--changed`, no range given), also the uncommitted changes (`git diff
  * --name-only HEAD`) and the untracked files that aren't ignored: a fix loop
- * selects for the change being worked on, committed or not.
+ * selects for the change being worked on, committed or not. A moved file is
+ * both its old path and its new one.
  */
 export function changedPaths(repoRoot, range, { workingTree = false } = {}) {
   const lines = (args) => git(repoRoot, args).split('\n').filter(Boolean)
-  const paths = lines(['diff', '--name-only', range])
-  if (workingTree) paths.push(...lines(['diff', '--name-only', 'HEAD']), ...lines(['ls-files', '--others', '--exclude-standard']))
+  const paths = lines(['diff', '--no-renames', '--name-only', range])
+  if (workingTree) paths.push(...lines(['diff', '--no-renames', '--name-only', 'HEAD']), ...lines(['ls-files', '--others', '--exclude-standard']))
   return [...new Set(paths)].sort()
 }
 
-// ── Helpers under tests/: which specs import them (step 3) ────────────────
-const IMPORT_RE = /(?:from\s+|import\s*\(\s*|import\s+)['"](\.{1,2}\/[^'"]+)['"]/g
-
-function resolveImport(fromFile, spec, known) {
-  const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), spec))
-  for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`]) if (known.has(c)) return c
-  return null
+/** The commit a range starts from (for "is this migration new?"), or null. */
+export function rangeStart(repoRoot, range) {
+  try {
+    const m = /^(.*?)(\.\.\.?)(.*)$/.exec(range)
+    if (!m) return git(repoRoot, ['rev-parse', '--verify', `${range}^{commit}`]).trim()
+    const [a, b] = [m[1] || 'HEAD', m[3] || 'HEAD']
+    return git(repoRoot, m[2] === '...' ? ['merge-base', a, b] : ['rev-parse', '--verify', `${a}^{commit}`]).trim()
+  } catch {
+    return null
+  }
 }
 
 /** The specs that import `helper`, directly or through other helpers. */
-export function importingSpecs(repoRoot, helper, files) {
-  const tsFiles = files.filter((f) => f.startsWith(`${TESTS_DIR}/`) && f.endsWith('.ts'))
-  const known = new Set(tsFiles)
-  const importers = new Map() // file → files that import it
-  for (const f of tsFiles) {
-    const abs = path.join(repoRoot, f)
-    if (!existsSync(abs)) continue
-    for (const m of readFileSync(abs, 'utf8').matchAll(IMPORT_RE)) {
-      const dep = resolveImport(f, m[1], known)
-      if (dep) (importers.get(dep) || importers.set(dep, []).get(dep)).push(f)
-    }
-  }
+export function importingSpecs(importers, helper) {
   const specs = new Set()
   const seen = new Set([helper])
   const queue = [helper]
@@ -140,14 +184,99 @@ export function importingSpecs(repoRoot, helper, files) {
   return [...specs]
 }
 
+// ── Shared UI files: the trail of who imports them (step 2a) ──────────────
+/**
+ * Follows the importers of a file in src/lib, src/components or src/hooks up to
+ * the files an entry covers. { full: why | null, entries, specs, users }.
+ * `users`: the files that import it directly; `specs`: Playwright specs that do
+ * (themselves or through a helper).
+ */
+export function trail(file, { importers, unknown = [] }, { entries = ENTRIES, maxAreas = MAX_TRAIL_AREAS } = {}) {
+  const users = [...(importers.get(file) || [])]
+  const hit = new Set()
+  const specs = new Set()
+  const done = (full) => ({ full, entries: [...hit], specs: [...specs], users })
+  if (!/\.tsx?$/.test(file)) return done("its importers can't be followed (not a .ts or .tsx file)")
+  if (unknown.length) return done(`${unknown[0]} loads modules by a computed name, so importers can't be followed`)
+  const seen = new Set([file])
+  const queue = [file]
+  while (queue.length) {
+    for (const i of importers.get(queue.shift()) || []) {
+      if (seen.has(i)) continue
+      seen.add(i)
+      if (matches(i, NO_TESTS)) continue
+      if (matches(i, SHARED)) return done(`it reaches ${short(i)}, which is shared`)
+      if (i.endsWith('.spec.ts')) {
+        specs.add(i)
+        continue
+      }
+      if (i.startsWith(`${TESTS_DIR}/`)) {
+        queue.push(i)
+        continue
+      }
+      const owners = matches(i, TRACED) ? listedByName(i, entries) : entries.filter((e) => e.when.paths && matches(i, e.when.paths))
+      if (owners.length) for (const e of owners) hit.add(e)
+      else if (matches(i, TRACED)) queue.push(i)
+      else return done(`it reaches ${short(i)}, which no entry covers`)
+    }
+  }
+  const areas = [...hit].filter((e) => e.kind === 'area')
+  if (areas.length > maxAreas) return done(`it reaches ${areas.length} areas (more than ${maxAreas}): ${areas.map((e) => e.id).join(', ')}`)
+  return done(null)
+}
+const short = (f) => f.replace(`${UI_DIR}/`, '')
+
+// ── Migrations that only add (step 2b) ─────────────────────────────────────
+/** table → the files whose Ecto schema it is. */
+export function schemaFiles(repoRoot, files) {
+  const map = new Map()
+  for (const f of files.filter((x) => x.startsWith('rockcut_api/lib/') && x.endsWith('.ex'))) {
+    const abs = path.join(repoRoot, f)
+    if (!existsSync(abs)) continue
+    for (const m of readFileSync(abs, 'utf8').matchAll(/^\s*schema "(\w+)" do/gm)) (map.get(m[1]) || map.set(m[1], []).get(m[1])).push(f)
+  }
+  return map
+}
+
+/**
+ * A changed migration: { full: why } or { entries, tables }. A table's entries
+ * are the ones that cover its Ecto schema. A table a new column only points at
+ * counts too (deleting its rows can be refused now), unless it's a shared one
+ * (users, departments: nothing deletes them while they're in use).
+ */
+export function migrationImpact(repoRoot, file, { isNew, schemas, entries = ENTRIES }) {
+  if (!isNew) return { full: 'an existing migration changed' }
+  const abs = path.join(repoRoot, file)
+  if (!existsSync(abs)) return { full: 'a migration was removed' }
+  const m = readMigration(readFileSync(abs, 'utf8'))
+  if (!m.additive) return { full: m.why }
+  const hit = new Set()
+  for (const t of [...m.tables, ...m.references]) {
+    const touched = m.tables.includes(t)
+    const fs = schemas.get(t) || []
+    if (fs.some((f) => matches(f, SHARED))) {
+      if (touched) return { full: `table ${t} is shared` }
+      continue
+    }
+    const owners = fs.length && fs.every((f) => entries.some((e) => e.when.paths && matches(f, e.when.paths))) ? entries.filter((e) => e.when.paths && fs.some((f) => matches(f, e.when.paths))) : []
+    if (!owners.length) return { full: `no entry covers table ${t}` }
+    for (const e of owners) hit.add(e)
+  }
+  return { full: null, entries: [...hit], tables: m.tables }
+}
+
 const isSpec = (p) => p.startsWith(`${TESTS_DIR}/`) && p.endsWith('.spec.ts')
 
 /**
  * The selection for a list of changed paths.
  * `testFiles` maps each spec (repo-root path) to its project, from `--list`.
+ * `base`: the commit the range starts from; a migration that was there already isn't a new one.
  */
-export function select({ repoRoot, paths, testFiles }) {
+export function select({ repoRoot, paths, testFiles, base = null }) {
   const files = treeFiles(repoRoot)
+  let graph = null
+  const imports = () => (graph ||= importGraph(repoRoot, files))
+  let schemas = null
   const verdicts = [] // { path, verdict }
   const reasons = [] // why the full suite
   const projects = new Set()
@@ -160,6 +289,20 @@ export function select({ repoRoot, paths, testFiles }) {
     for (const p of e.run.projects || []) projects.add(p)
     for (const g of e.run.specs || []) for (const f of Object.keys(testFiles)) if (matches(f, [g])) specs.add(f)
   }
+  const full = (p, verdict, reason) => {
+    verdicts.push({ path: p, verdict: `${verdict} (full suite)` })
+    reasons.push(reason)
+  }
+  const names = (es) => es.map((e) => e.id).join(', ')
+  const isNew = (p) => {
+    if (!base) return false
+    try {
+      git(repoRoot, ['cat-file', '-e', `${base}:${p}`])
+      return false
+    } catch {
+      return true
+    }
+  }
 
   for (const p of paths) {
     // Step 2: NO_TESTS first (a Vitest file in src/lib isn't shared code), then SHARED.
@@ -167,9 +310,39 @@ export function select({ repoRoot, paths, testFiles }) {
       verdicts.push({ path: p, verdict: 'no tests' })
       continue
     }
-    if (matches(p, SHARED) && !listedByName(p).length) {
-      verdicts.push({ path: p, verdict: 'SHARED: full suite' })
-      reasons.push(`shared: ${p}`)
+    if (matches(p, SHARED)) {
+      full(p, 'SHARED', `shared: ${p}`)
+      continue
+    }
+    // Step 2a: a shared UI file no entry names → the entries that cover whoever imports it.
+    if (matches(p, TRACED) && !listedByName(p).length) {
+      if (!existsSync(path.join(repoRoot, p))) {
+        // Whatever imported it had to change too, or the app wouldn't build.
+        verdicts.push({ path: p, verdict: 'gone: the files that imported it changed too' })
+        continue
+      }
+      const t = trail(p, imports())
+      const used = `used by ${t.users.length} file${t.users.length === 1 ? '' : 's'}`
+      if (t.full) {
+        full(p, `${used}; ${t.full}`, `${p}: ${t.full}`)
+        continue
+      }
+      for (const e of t.entries) apply(e, p)
+      const mine = t.specs.filter((f) => testFiles[f])
+      for (const f of mine) specs.add(f)
+      const to = [names(t.entries), mine.length ? `${mine.length} spec(s) importing it` : ''].filter(Boolean).join('; ')
+      verdicts.push({ path: p, verdict: t.users.length ? `${used} → ${to || 'nothing the app runs'}` : 'no run-time importer: no tests' })
+      continue
+    }
+    // Step 2b: a migration that only adds → the entries of its tables.
+    if (matches(p, MIGRATIONS)) {
+      schemas ||= schemaFiles(repoRoot, files)
+      const m = migrationImpact(repoRoot, p, { isNew: isNew(p), schemas })
+      if (m.full) full(p, `migration: ${m.full}`, `migration ${path.posix.basename(p)}: ${m.full}`)
+      else {
+        for (const e of m.entries) apply(e, p)
+        verdicts.push({ path: p, verdict: `migration that only adds to ${m.tables.join(', ')} → ${names(m.entries)}` })
+      }
       continue
     }
     // Step 3: specs and helpers under tests/.
@@ -180,7 +353,7 @@ export function select({ repoRoot, paths, testFiles }) {
         verdicts.push({ path: p, verdict: 'spec' })
       } else verdicts.push({ path: p, verdict: 'spec (gone or not in this run)' })
     } else if (p.startsWith(`${TESTS_DIR}/`)) {
-      let found = p.endsWith('.ts') ? importingSpecs(repoRoot, p, files).filter((f) => testFiles[f]) : []
+      let found = p.endsWith('.ts') ? importingSpecs(imports().importers, p).filter((f) => testFiles[f]) : []
       let how = `helper → ${found.length} spec(s) importing it`
       if (found.length === 0) {
         const dir = path.posix.dirname(p)
@@ -197,19 +370,16 @@ export function select({ repoRoot, paths, testFiles }) {
     const hits = ENTRIES.filter((e) => e.when.paths && matches(p, e.when.paths))
     for (const e of hits) apply(e, p)
     if (!p.startsWith(`${TESTS_DIR}/`)) {
-      if (hits.length) verdicts.push({ path: p, verdict: `entry ${hits.map((e) => e.id).join(', ')}` })
-      else {
-        verdicts.push({ path: p, verdict: 'no entry: add one (full suite)' })
-        reasons.push(`no entry: ${p}`)
-      }
-    } else if (hits.length) verdicts[verdicts.length - 1].verdict += `; entry ${hits.map((e) => e.id).join(', ')}`
+      if (hits.length) verdicts.push({ path: p, verdict: `entry ${names(hits)}` })
+      else full(p, 'no entry: add one', `no entry: ${p}`)
+    } else if (hits.length) verdicts[verdicts.length - 1].verdict += `; entry ${names(hits)}`
   }
 
   // Step 5: project couplings until nothing new. A project counts as selected
   // when it's selected whole or one of its specs changed (a spec's data effects
-  // can change with it). A spec an entry only adds runs unchanged, so it
-  // doesn't set off its project's couplings.
-  const touched = () => new Set([...projects, ...[...changedSpecs].map((f) => testFiles[f])])
+  // can change with it), except the OWN_DATA_SPECS. A spec an entry only adds
+  // runs unchanged, so it doesn't set off its project's couplings.
+  const touched = () => new Set([...projects, ...[...changedSpecs].filter((f) => !matches(f, OWN_DATA_SPECS)).map((f) => testFiles[f])])
   for (let changed = true; changed; ) {
     changed = false
     const now = touched()

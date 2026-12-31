@@ -4,29 +4,41 @@
 // here, and `pnpm e2e --changed [range]` (scripts/e2e.mjs) uses it to pick the
 // specs a change needs. Nobody re-derives it by judgment on each run.
 //
-// How the runner reads it (plan, Stop 2):
-//   1. `git diff --name-only <range>`.
+// How the runner reads it (D70 plan, Stop 2; narrower since D73 Stop 1b):
+//   1. The changed paths: the range given, else from the last passed run or the
+//      merge base with origin/develop, plus the working tree (scripts/e2e-base.mjs).
 //   2. A path in NO_TESTS needs nothing (checked first: a Vitest file under
-//      src/lib is not shared code). A path in SHARED → the full suite, unless
-//      an entry lists it by name (no wildcard): see "Area files" below.
+//      src/lib is not shared code). A path in SHARED → the full suite.
+//   2a. Any other file in src/lib, src/components or src/hooks (TRACED) that no
+//      entry lists by name → the files that import it at run time, and theirs,
+//      up to the files an entry covers; those entries apply. The full suite when
+//      that trail reaches SHARED code or a file no entry covers, reaches more
+//      than MAX_TRAIL_AREAS areas, or can't be followed.
+//   2b. A new migration that only adds (a table, an index, a column that is
+//      nullable or has a default) → the entries that cover its tables' Ecto
+//      schemas. Any other migration → the full suite.
 //   3. A changed spec → that spec. A changed helper under tests/ → the specs
 //      that import it (directly or through other helpers), else its folder.
 //   4. Every other path must match an entry's `when.paths`. A path no entry
 //      covers → the full suite, printed as "no entry: add one".
 //   5. Entries whose `when.projects` names a selected project are applied
-//      until nothing new is added (production → brewery-board → d58, …).
+//      until nothing new is added (production → brewery-board → d58, …). A
+//      changed spec counts as its project, except the OWN_DATA_SPECS.
 //   6. (Stop 6) the @smoke tests.
 //
 // Globs are from the repo root: `**` any depth, `*` within one folder,
-// `{a,b}` either. Every glob must match a tracked file (`pnpm e2e --dry-run`
-// fails loudly on one that doesn't).
+// `{a,b}` either; `!glob` in a list takes paths out of it. Every glob must match
+// a tracked file (`pnpm e2e --dry-run` fails loudly on one that doesn't).
 //
-// Area files (Matt, 2026-12-03): src/lib, src/components and src/hooks are
-// SHARED, except the files an entry lists by name. A file is an area file when
-// only that area's code imports it (an import scan, 2026-12-03, recorded here
-// as data). The runner's self-check fails when an area file is imported from
-// code outside the entries that list it: move it to SHARED, or list it under
-// that area too. If unsure, a file stays shared.
+// Area files (Matt, 2026-12-03): a file in src/lib, src/components or src/hooks
+// that an entry lists by name runs those entries, and its importers aren't
+// followed: the list says more exactly what it affects. The runner's self-check
+// fails when an area file is imported from code outside the entries that list
+// it: take it out of the entry, or list it under that area too.
+//
+// Brew day and fermentation are their own area (BREW_DAY_CODE, D73 Stop 1b).
+// Before moving a file into it, check who else calls it, and name the specs for
+// each coupling (`brew-day-writes-the-schedule` is the model).
 //
 // KNOWN_FLAKES (Matt, 2026-12-03): tests that have failed and passed on the
 // same code, with what they depend on. The summary marks a failed or flaky
@@ -87,15 +99,34 @@ const IDEA_BOARD_CODE = [
 ]
 
 // The production, ingredients and recipe areas' code (D67: coupled to each other below).
+
+// D73 Stop 1b: brew day and fermentation: the turn (its lines, readings, checks, pitches and
+// Brew Log), the batch page, and the Fermentation screen. They run the brew-day specs and the ones
+// they really affect elsewhere (area-brew-day and the couplings by file), not all of `production`.
+// Out of this list on purpose, so still PRODUCTION_CODE: what the schedule uses too (steps, task_link,
+// undo, batches, brew_turns, batch_copy, batch_recipe, planned_pitch, …), and `fermentation/links.ex`
+// with `link.ex`, which sync after every schedule write and Undo.
+const BREW_DAY_CODE = [
+  `${API}/production/{brew_day,brew_queue,bittering_answers,brew_turn_bittering_answer,brew_turn_check,brew_turn_pitch,brew_turn_reading,draw}.ex`,
+  `${API}/production/turn_{brew_log,calc,event,pitches,presence,sentences,times}.ex`,
+  `${API}/production/{batch_page,batch_log}.ex`,
+  `${API}/brewing/batch_log_entry.ex`,
+  `${API}/fermentation.ex`,
+  `${API}/fermentation/{added,added_line,batch_section,check,checks,fg,lines,list_values,og,og_input,reading,readings,screen,warnings,yeast}.ex`,
+  `${CTL}/{brew_day,batch_page,brew_log,fermentation}_controller.ex`,
+  `${WEB}/ferm_numbers.ex`,
+  `${UI}/pages/batches/**`,
+]
 const PRODUCTION_CODE = [
   `${API}/production.ex`,
   `${API}/production/**`,
+  `${API}/fermentation/{link,links}.ex`,
+  ...BREW_DAY_CODE.map((g) => `!${g}`),
   `${CTL}/production_*.ex`,
   `${UI}/pages/production/**`,
   // Area files. lib/production.ts, gantt.ts, testResults.ts, harvest.ts and
   // yeast.ts are imported from other areas too (brands, the boards, View
-  // Schedule, batches, hooks/useAuth), so they stay shared; codedApi.ts
-  // stays shared by the lead's call (device writes in any area).
+  // Schedule, batches, hooks/useAuth), so they aren't listed: they're traced.
   `${UI}/lib/undoSnack.ts`,
   `${UI}/hooks/useRefusal.ts`,
 ]
@@ -130,12 +161,46 @@ const RECIPES_CODE = [
   `${UI}/lib/{amountExpr,brewLogFit,cellRules,draftQueue,recipeFormat}.ts`,
 ]
 
-/** Shared code (spec §2 decision 2): any change runs the full suite. */
+/**
+ * D73 Stop 1b: the src/lib, src/components and src/hooks files whose change is always a full run:
+ * sign-in and the acting person, the API client and its cache, errors, the theme, the app shell, the
+ * layout and nav, and the building blocks nearly every page uses. Every other file there is TRACED.
+ */
+const ALWAYS_FULL_UI: string[] = [
+  `${UI}/lib/{api,queryClient,parseApiError,colorMode,device,acting,staffCode,lazyPage,meRefresh,startup,updatePrompt}.ts`,
+  `${UI}/lib/codedApi.ts`, // device writes in any area (the lead's call, D70)
+  `${UI}/hooks/{useAuth,useAuthStorageSync,useActing,useApiQuery,useApiMutation,useReconnect,useBackCloses}.ts`,
+  `${UI}/components/{AppErrorBoundary,EnvBanner,InstallPrompt,NavIcons,NotificationBell,PageHeader,PageTitle,UpdatePrompt}.tsx`,
+  `${UI}/components/{ActingCode,StaffCodeField,ConfirmDialog,FormDialog}.tsx`,
+  `${UI}/pages/batches/turn/touchTheme.ts`, // the shared ActingCode's theme on the device
+]
+
+/** Followed by who imports them (`trail` in scripts/e2e-select.mjs), unless an entry lists the file by name or SHARED does. */
+export const TRACED: string[] = [`${UI}/lib/**`, `${UI}/components/**`, `${UI}/hooks/**`]
+
+/**
+ * A traced file that reaches more areas than this is a full run. From the tree of 2026-12-31 (1,451
+ * tests): files that reach 1 to 3 areas select 265 to 1,159 tests; at 4 or 5 they select 1,159 to
+ * 1,194 (the drag layer, StatusChip, useIsDevice), at 7 1,273 or more, at 11 or 12 about 1,400. Past
+ * 3, leaving out the last fifth saves about ten minutes and only skips areas the file is one import away from.
+ */
+export const MAX_TRAIL_AREAS = 3
+
+/** Migrations: one that only adds runs its tables' entries (scripts/e2e-migration.mjs); any other is a full run. */
+export const MIGRATIONS: string[] = ['rockcut_api/priv/repo/migrations/*.exs']
+
+/**
+ * Specs whose own change doesn't set off their project's couplings (step 5): the brew-day and
+ * fermentation specs brew their own [TEST-TEMP] batches and remove them, and what they put on the
+ * Brewery board is checked by area-brew-day's board specs. A changed spec of any other file in
+ * `production` still runs `brewery-board`.
+ */
+export const OWN_DATA_SPECS: string[] = [`${T}/production/d{66,67,69,72,73}-*.spec.ts`]
+
+/** Shared code (spec §2 decision 2): any change runs the full suite. Shared UI files that aren't here are TRACED. */
 export const SHARED: string[] = [
   // UI: shared code, app shell, routing, auth screens, build and deps.
-  `${UI}/lib/**`,
-  `${UI}/components/**`,
-  `${UI}/hooks/**`,
+  ...ALWAYS_FULL_UI,
   `${UI}/{App.tsx,main.tsx,ThemeRoot.tsx,theme.ts,App.css,index.css,datagrid-extended.d.ts}`,
   `${UI}/assets/**`,
   `${UI}/pages/{Login,Splash}.tsx`,
@@ -148,7 +213,7 @@ export const SHARED: string[] = [
   'rockcut-ui/playwright.config.ts',
   'rockcut-ui/tests/auth.setup.ts',
   'rockcut-ui/tests/config/**',
-  'rockcut-ui/scripts/{e2e.mjs,e2e-select.mjs}',
+  'rockcut-ui/scripts/e2e.mjs',
   // API: auth, sessions, staff codes, access, routing, plumbing.
   `${API}/{accounts,authz,sessions,tokens,staff_codes}.ex`,
   `${API}/{accounts,authz,sessions,staff_codes}/**`,
@@ -161,7 +226,6 @@ export const SHARED: string[] = [
   `${WEB}/plugs/{auth_plug,device_gate,module_access_plug,param_ids,parsers,password_reset_gate,path_ids}.ex`,
   `${CTL}/{fallback_controller,error_json,json_helpers,staff_code_acting,staff_code_controller,session_controller,me_controller,health_controller}.ex`,
   // API: data every spec stands on.
-  'rockcut_api/priv/repo/migrations/**',
   'rockcut_api/priv/repo/seeds.exs',
   'rockcut_api/priv/repo/seeds/**',
   `${API}/seeds/**`,
@@ -187,9 +251,12 @@ export const NO_TESTS: string[] = [
   'rockcut_api/rel/**',
   'rockcut-ui/nginx.conf',
   // Tooling with no tests of its own: a bundle check, the icon generator, the
-  // selector log (tests/SELECTOR_LOG.md), the request timing report (D74). The runner's own scripts (e2e.mjs,
-  // e2e-select.mjs) are in SHARED: a change to them runs the full suite.
+  // selector log (tests/SELECTOR_LOG.md), the request timing report (D74). The runner itself
+  // (e2e.mjs) is in SHARED: a change to it runs the full suite.
   'rockcut-ui/scripts/{check-bundle-versions.mjs,gen-pwa-icons.cjs,selector-log.mjs,request-timing-report.mjs}',
+  // What --changed picks and where it starts (D73 Stop 1b): Vitest covers these.
+  'rockcut-ui/scripts/{e2e-select,e2e-base,e2e-migration}.mjs',
+  'rockcut-ui/scripts/*.test.mjs',
   'rockcut_api/priv/static/**',
   // The mix test wrapper that prints the seed and the failing names (D74).
   'rockcut_api/scripts/test_summary.sh',
@@ -460,7 +527,7 @@ export const ENTRIES: Entry[] = [
   {
     id: 'brew-day-on-the-schedule',
     kind: 'coupling',
-    when: { paths: [...PRODUCTION_CODE, `${UI}/pages/batches/**`, `${API}/brewing/{batch,brew_turn,batch_log_entry}.ex`] },
+    when: { paths: [...PRODUCTION_CODE, `${API}/brewing/{batch,brew_turn}.ex`] },
     run: { specs: [`${T}/production/d66-*.spec.ts`, `${T}/ingredients/{lots,d64,d64-stop2,d67-planned-need}.spec.ts`] },
     why: 'brew day is checked off on the schedule and the batch page, and its stock movements and pitches show on the lots, brinks and planned need',
     source: 'D66',
@@ -500,8 +567,8 @@ export const ENTRIES: Entry[] = [
       ],
     },
     // d68-stop-0: the brewhouse device's brink menu (History and Add yeast).
-    run: { specs: [`${T}/production/d66-yeast.spec.ts`, `${T}/ingredients/d68-stop-0.spec.ts`] },
-    why: 'the pitch on a turn (a brink, a lot or no record), Link a source, Add yeast with its backdating and draw-down questions, and the Yeast source needed flag on the batch page and the bar (Stop 4)',
+    run: { specs: [`${T}/production/d66-yeast.spec.ts`, `${T}/ingredients/{d68-stop-0,d64-stop3,d64-scenarios}.spec.ts`] },
+    why: 'the pitch on a turn (a brink, a lot or no record), Link a source, Add yeast with its backdating and draw-down questions, and the Yeast source needed flag on the batch page and the bar (Stop 4); a brink\'s and a harvest\'s generation and History count the turns\' pitches (yeast/generations.ex, harvests.ex)',
     source: 'D66',
   },
 
@@ -510,13 +577,11 @@ export const ENTRIES: Entry[] = [
     kind: 'coupling',
     when: {
       paths: [
-        `${UI}/pages/batches/{BatchDetail,BatchPageSections,BatchRecipeSection,BatchYeastSection}.tsx`,
-        `${UI}/pages/batches/batchRecipeSummary.ts`,
-        `${UI}/pages/recipes/BrewLogPage.tsx`,
-        `${API}/production/{batch_page,batch_log,turn_brew_log}.ex`,
+        `${UI}/pages/batches/{BatchDetail,BatchesList,BatchFormDialog,BatchPageSections,BatchRecipeSection,BatchYeastSection}.tsx`,
+        `${UI}/pages/batches/{batchRecipeSummary,batchFerm}.ts`,
+        `${API}/production/{batch_page,batch_log}.ex`,
         `${API}/read_memo.ex`,
-        `${API}/recipes/brew_log.ex`,
-        `${CTL}/{batch_page,brew_log}_controller.ex`,
+        `${CTL}/batch_page_controller.ex`,
       ],
     },
     run: {
@@ -528,11 +593,13 @@ export const ENTRIES: Entry[] = [
         `${T}/production/d66-batch-form.spec.ts`,
         // d63-fix-1: Back after deleting a batch counts the page's one read.
         `${T}/ingredients/{d63-stop-0,d63-fix-1,d64-local-qa,d64-stop3}.spec.ts`,
+        // The /batches addresses, by role and on the Taproom tablet.
+        `${T}/{brewery/route_gating,devices/d66-taproom-brewery-urls}.spec.ts`,
         `${T}/recipes/brew-log.spec.ts`,
       ],
     },
-    why: "the batch page is one read (its Summary, Recipe, Turns, Yeast, Log with Add note, and Need), and a version's and a batch turn's Brew Log are one sheet, so a change to either runs the specs that open the batch page or print the Brew Log (Stop 5)",
-    source: 'D66 Stop 5',
+    why: "the batch page is one read (its Summary, Recipe, Turns, Yeast, Log with Add note, and Need), so a change to it runs the specs that open the batch page (Stop 5). The Brew Log's own files are under brew-log-of-a-version",
+    source: 'D66 Stop 5; D73 Stop 1b (the Brew Log split out)',
   },
 
   {
@@ -571,10 +638,51 @@ export const ENTRIES: Entry[] = [
   {
     id: 'fermentation-links-and-checks',
     kind: 'coupling',
-    when: { paths: [`${API}/fermentation.ex`, `${API}/fermentation/**`, `${CTL}/fermentation_controller.ex`] },
+    when: { paths: [`${API}/fermentation/{link,links}.ex`] },
     run: { projects: ['production', 'brewery-board'], specs: [`${T}/ingredients/d67-planned-need.spec.ts`] },
-    why: "links sync after every schedule write and Undo, the step check-off and move previews carry their lines, a check moves stock and checks the linked step (and its board task) off, and the need reads the links",
-    source: 'D69',
+    why: "links sync after every schedule write and Undo, and the need reads them (what the check-off and move previews show of a step's lines is brew-day-writes-the-schedule's)",
+    source: 'D69; D73 Stop 1b (narrowed from all of fermentation/)',
+  },
+  {
+    id: 'brew-day-writes-the-schedule',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/production/brew_day.ex`,
+        `${API}/fermentation.ex`,
+        `${API}/fermentation/{checks,readings}.ex`,
+        `${CTL}/{brew_day,fermentation}_controller.ex`,
+      ],
+    },
+    run: {
+      specs: [
+        `${T}/production/{steps,batches,pre-brew,test-results,d47-qa-fixes,d49-undo-retry,d50-brewhouse-device}.spec.ts`,
+        `${T}/tasks/{task-board-linked,task-board-d64-harvest}.spec.ts`,
+      ],
+    },
+    why: "steps.ex and undo.ex call these: Brew day's check-off asks brew_day.ex for a brew record, every check-off and move preview asks checks.ex for the step's lines, a Gravity or FG check writes a reading, and Undo names the checks that stay; a check also checks its step and board task off. These specs check off, move and undo steps from the Gantt, the board and the device",
+    source: 'D73 Stop 1b (read in steps.ex, undo.ex); D69 Stop 3 (P34)',
+  },
+  {
+    id: 'brew-log-of-a-version',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/production/turn_brew_log.ex`,
+        `${API}/recipes/brew_log.ex`,
+        `${CTL}/brew_log_controller.ex`,
+        `${UI}/pages/recipes/BrewLogPage.tsx`,
+      ],
+    },
+    run: {
+      specs: [
+        `${T}/recipes/{brew-log,brands-settings,carry-ins,refusals,stop7,versions}.spec.ts`,
+        // A turn's, as checked (D72 Stop 6e).
+        `${T}/production/{d66-batch-page,d69-batch-page,d72-brew-log,d72-carry-ins,d72-pitch-flow,d72-stop7b,d73-turn-times}.spec.ts`,
+      ],
+    },
+    why: "a version's and a batch turn's Brew Log are one sheet from one controller, with the same number formats; these are the specs that open it",
+    source: 'D66 Stop 5, D72; D73 Stop 1b (specs found by grep)',
   },
   {
     id: 'fermentation-screen',
@@ -681,6 +789,9 @@ export const ENTRIES: Entry[] = [
     kind: 'coupling',
     when: {
       paths: [
+        // The dialogs flows.tsx opens from the Fermentation screen's folder.
+        `${UI}/pages/batches/fermentation/{ReadingDialog,SetFgDialog}.tsx`,
+        `${UI}/pages/batches/fermentation/fermReadings.ts`,
         // The one check-off flow (flows.checkOff) and the step dialog's Check off.
         `${UI}/pages/production/Gantt/{flows,StepDialog}.tsx`,
         `${UI}/hooks/useCheckOff.ts`,
@@ -861,6 +972,21 @@ export const ENTRIES: Entry[] = [
 
   // ── Areas: app code → the specs that exercise it ────────────────────────
   {
+    id: 'area-brew-day',
+    kind: 'area',
+    when: { paths: BREW_DAY_CODE },
+    run: {
+      specs: [
+        `${T}/production/d{66,67,69,72,73}-*.spec.ts`,
+        `${T}/recipes/brew-log.spec.ts`,
+        `${T}/ingredients/{lots,d64,d64-stop2,d67-planned-need}.spec.ts`,
+        `${T}/tasks/{task-board-linked,task-board-d69-warnings}.spec.ts`,
+      ],
+    },
+    why: "the turn, the batch page and the Fermentation screen: a check moves stock (the lot's page, the brinks, planned need, the board's Short cards) and checks its step off (the board's linked task); a turn prints on the Brew Log",
+    source: 'D66, D69, D72; D73 Stop 1b',
+  },
+  {
     id: 'area-production',
     kind: 'area',
     when: {
@@ -914,11 +1040,10 @@ export const ENTRIES: Entry[] = [
     when: {
       paths: [
         `${API}/brewing.ex`,
-        `${API}/brewing/{brand,brand_category,batch,batch_log_entry,brew_turn,ranges}.ex`,
+        `${API}/brewing/{brand,brand_category,batch,brew_turn,ranges}.ex`,
         `${API}/formulas/**`,
         `${CTL}/{brand_controller,brand_category_controller,batch_controller,formula_controller}.ex`,
         `${UI}/pages/brands/**`,
-        `${UI}/pages/batches/**`,
       ],
     },
     run: {
@@ -926,8 +1051,8 @@ export const ENTRIES: Entry[] = [
       // D72 Stop 6e: the brand's Effective OG target (dialog, page, recipe summary).
       specs: [`${T}/brewery/{brand-ranges,route_gating}.spec.ts`, `${T}/production/d72-brew-log.spec.ts`],
     },
-    why: 'brands and batches: production batches, recipes (brand categories and targets) and the yeast/ingredient batch pages use them; range checks on every brewing number',
-    source: 'D47, D51, D64, D68 (the specs that read /brands and /batches)',
+    why: "brands and the batch record: production batches, recipes (brand categories and targets) and the yeast/ingredient batch pages use them; range checks on every brewing number. The batch pages are area-brew-day's",
+    source: 'D47, D51, D64, D68 (the specs that read /brands and /batches); D73 Stop 1b',
   },
   {
     id: 'area-scheduling',
@@ -1574,12 +1699,14 @@ function toRegExp(glob: string): RegExp {
 }
 
 const cache = new Map<string, RegExp[]>()
+function hits(path: string, glob: string): boolean {
+  let res = cache.get(glob)
+  if (!res) cache.set(glob, (res = expand(glob).map(toRegExp)))
+  return res.some((r) => r.test(path))
+}
+/** Does a glob match, and no `!glob` in the list (anywhere in it) take the path out? */
 export function matches(path: string, globs: string[]): boolean {
-  return globs.some((g) => {
-    let res = cache.get(g)
-    if (!res) cache.set(g, (res = expand(g).map(toRegExp)))
-    return res.some((r) => r.test(path))
-  })
+  return globs.some((g) => !g.startsWith('!') && hits(path, g)) && !globs.some((g) => g.startsWith('!') && hits(path, g.slice(1)))
 }
 
 /** Every glob (each `{a,b}` alternative too) must match a file in the tree
@@ -1588,7 +1715,10 @@ export function unmatchedGlobs(files: string[]): string[] {
   const all: [string, string][] = [
     ...SHARED.map((g) => ['SHARED', g] as [string, string]),
     ...NO_TESTS.map((g) => ['NO_TESTS', g] as [string, string]),
-    ...ENTRIES.flatMap((e) => [...(e.when.paths || []), ...(e.run.specs || [])].map((g) => [e.id, g] as [string, string])),
+    ...TRACED.map((g) => ['TRACED', g] as [string, string]),
+    ...MIGRATIONS.map((g) => ['MIGRATIONS', g] as [string, string]),
+    ...OWN_DATA_SPECS.map((g) => ['OWN_DATA_SPECS', g] as [string, string]),
+    ...ENTRIES.flatMap((e) => [...(e.when.paths || []), ...(e.run.specs || [])].map((g) => [e.id, g.replace(/^!/, '')] as [string, string])),
   ]
   const bad: string[] = []
   for (const [where, g] of all) {

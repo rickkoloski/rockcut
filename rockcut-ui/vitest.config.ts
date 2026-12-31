@@ -5,7 +5,8 @@ import { defineConfig } from 'vitest/config'
 // Kept apart from vite.config.ts so the PWA plugin doesn't load for tests.
 export default defineConfig({
   test: {
-    include: ['src/**/*.test.ts'],
+    // D73 Stop 1b: and what `pnpm e2e --changed` picks (scripts/e2e-*.test.mjs).
+    include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'],
     environment: 'node',
   },
 })
