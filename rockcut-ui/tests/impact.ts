@@ -259,7 +259,7 @@ export const NO_TESTS: string[] = [
   'rockcut-ui/scripts/*.test.mjs',
   'rockcut_api/priv/static/**',
   // The mix test wrapper that prints the seed and the failing names (D74).
-  'rockcut_api/scripts/test_summary.sh',
+  'rockcut_api/scripts/{d74_turn_golden.exs,d74_turn_golden.sh,test_summary.sh}',
   // This file: a change to it is checked by `pnpm e2e --dry-run` (the D-check).
   'rockcut-ui/tests/impact.ts',
   // Not routed (a developer page).

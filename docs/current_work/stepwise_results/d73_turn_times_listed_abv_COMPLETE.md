@@ -3,7 +3,7 @@
 **Spec:** `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`
 **Plan:** `docs/current_work/planning/d73_turn_times_listed_abv_plan.md`
 **Branch:** `d73-turn-times-listed-abv` (from `develop` @ `b7f0f33b`, PR #113 merged)
-**Status:** **IN PROGRESS.** Stop 0 (carry-ins) built 2026-12-31. Stops 1–7 to come.
+**Status:** **IN PROGRESS.** Stops 0, 1, and 1b (test tooling) built 2026-12-31. Stops 2–7 to come.
 
 ## Stop 0: carry-ins (spec §3)
 
@@ -138,6 +138,83 @@ the stages' summaries, the lines, History, the Turn log, and the batch Log when 
 | `a1f03221` | test: D73 impact follows turnTimes.ts by its imports |
 | `e775a8b9` | test: D73 mash-in at a time that has come at any hour; History by its row's name |
 
+## Stop 1b: narrower `--changed` runs (test tooling)
+
+Brief: `prompts/d73_builder_brief_stop1b.md`. No app code. How it works now is in `rockcut-ui/tests/RUNNING.md`.
+
+- **Base** (`scripts/e2e-base.mjs`): the last passed run, else the merge base with `origin/develop`; `--from-develop`,
+  `--mark-passed "<reason>"`. A run that needed `pwa-update` and skipped it isn't recorded.
+- **Shared UI files** (`trail` in `scripts/e2e-select.mjs`): followed by who imports them, at most 3 areas
+  (`MAX_TRAIL_AREAS`, with the counts behind it in `impact.ts`).
+- **Brew day and fermentation** (`BREW_DAY_CODE`): split from `PRODUCTION_CODE`. Kept in production, because the schedule
+  reads or writes them: `brew_turn.ex`, `brew_turns.ex`, `batch.ex`, `batches`, `batch_copy`, `batch_recipe`,
+  `planned_pitch`, `steps`, `task_link`, `undo`, `flags`, `schedule`, and `fermentation/{link,links}.ex`.
+- **Migrations** (`scripts/e2e-migration.mjs`): only-adds runs its tables' entries; anything else is full.
+- **Tests:** 56 Vitest cases in `scripts/e2e-*.test.mjs`. `e2e-select.mjs` moved to `NO_TESTS`; `e2e.mjs` stays `SHARED`.
+- **Leftover water salt:** `d66-batch-page`'s 7111 test (added in Stop 0) put its salt on a recipe's only version, which can't be
+  deleted, so the salt couldn't be either. `NeedRecipes.recipe` now puts salts on a 1.1 that its clean-up deletes.
+
+### Replay: past failures against the new rules
+
+D69, D72, and D74 runs that failed on a real bug, or on a test the change broke. "Alone" is the causing commit or file by
+itself, the harder case: most of these runs' whole ranges are still full.
+
+| Run | Failing spec | Change | Picked or missed |
+|---|---|---|---|
+| D72 12-22 00:54 `b578e575` | `recipes/brew-log:54` | one pitch weight (`5445b3df`) | **Picked:** the range is full (`release.ex`); alone 1,176 |
+| D72 12-22 13:28 `a28d6a44` | `d47-qa-fixes:32` (M1) | the planned pitch source in the Gantt's dialog (`3b017fa7`) | **Picked:** the range is full; alone 1,176 |
+| D69 12-25 08:37 `5efc6d8d` | `steps:98` (P34; a miss then) | the Crash reminder (`33c45a14`..`7aea033c`) | **Picked:** full (`authz.ex`); `checks.ex`, `readings.ex`, and `steps.ex` alone each pick it |
+| D69 12-25 18:50 `b10d5f76` | `steps` P25, `d47-qa-fixes` minor 9 and M1 | new sample data (`6ab720de`) | **Picked:** seeds are always full |
+| D69 12-25 11:27 `a0355058` | `recipes/stop7:698` | water salts D72's specs had left behind, not the change under test | **Picked** by that range (full). A leaking spec's own change selects only itself, before and now. The guard is the runner's leftover count |
+| D74 12-30 13:15 `a37f2530` | `d48-toolbar:62` (P119) | an old race in saving board settings; the run's app change was a recipe line's name box (`a1f57672`) | **Picked** by that range (full: the harness changed). **Missed** by the app commit alone (163), before and now. No entry added: nothing links the two, so only a full run finds it |
+| D69 DEV 12-26 11:37 `e6989929` | `d56-gantt:118` | none: the test measured an option that DEV's longer list had scrolled out of view | **Picked:** DEV gates are full. A fermentation-only change wouldn't pick it; it needed DEV's data |
+
+Left out, since no selection rule applies: races under load (`d63-fix-1:70`, X2, P123, S74, S104, multi-assignee,
+`d64-local-qa` gap 25, `d64-scenarios`, `d68-stop-0`, `d66-brew-turn:305`, D74's four on 12-29), slow DEV loads, sample data
+loaded a day early, year-end dates (`timeoff/dev-fixes:214`), the Mac asleep (12-28 14:03), and `events_manager:18` (12-24, a
+one-off timeout whose cause isn't recorded).
+
+### What real commits select, before and after
+
+Counted on today's 1,451 tests, `@smoke` included.
+
+| Commit | Change | Before | After |
+|---|---|---|---|
+| `26e4da19` D72 | 48 px touch targets (`touchTheme.ts`) | 1,451 (full) | 1,451 (full, on purpose) |
+| `d6cb0caf` D72 | a reading shown as typed (`gravity.ts`) | 1,451 (full) | 545 |
+| `f45a2920` D72 | migration: one new column | 1,451 (full) | 320 |
+| `8a96c581` D72 | a test only | 48 | 48 |
+| `929833b5` D69 | the overdue Not ready flag (`flags`) | 1,060 | 1,060 |
+| `9923431a` D69 | the OG ledger note on a phone | 1,149 | 320 |
+| `0c40b138` D69 | the batch page's Summary | 1,451 (full) | 1,110 |
+| `3b9c6a15` D69 | the chart's axis | 1,149 | 337 |
+| `4ed3ac09` D74 | Back after a delete (`useApiMutation`) | 1,451 (full) | 1,451 (full) |
+| `de24497f` D74 | the Scheduler's week in the address (`datetime.ts`) | 1,451 (full) | 1,451 (full) |
+| `e7586f1a` D74 | used-up lots | 1,451 (full) | 1,056 |
+| `a1f57672` D74 | a recipe line's name box | 163 | 163 |
+| `445444c2` D74 | board settings saves (`useAuth`) | 1,451 (full) | 1,451 (full) |
+| `58a15814` D73 | the chart's hover | 1,149 | 337 |
+| `2dc2dc78` D73 | Stop 1's UI | 1,451 (full) | 1,110 |
+| `bb02f946` D73 | Stop 1's API | 1,451 (full) | 466 |
+
+All of Stop 1 (`b95556ef..e775a8b9`) selects 1,164; it was full. One file keeps it wide: `lib/brewDay.ts`, with 32 importers
+across the turn, the Gantt, and the boards. `turnTimes.ts` or `TurnScreen.tsx` alone selects 350.
+
+### Full on purpose
+
+- The app shell, sign-in, the API client, theme, navigation, the shared dialogs, seeds, `authz`, `e2e.mjs`, and the device
+  theme (`touchTheme.ts`).
+- Files with no entry: `rockcut.history_load.ex`, `number_text.ex`, `repo/health.ex`, `batch_recipe_controller.ex`,
+  `read_timing_reply.ex`.
+
+### Stop 1b commits
+
+| SHA | Subject |
+|---|---|
+| `b403dea6` | test: D73 the batch page's salt test leaves no water salt behind |
+| `38fcd2dd` | test: D73 Stop 1b narrower --changed runs |
+| (next) | docs: D73 Stop 1b record, RUNNING.md, and the workflow; the golden scripts need no tests |
+
 ## Stop 2: entered later (spec §4.4)
 
 Not started.
@@ -181,4 +258,19 @@ replayed with `mix test --seed N`.
 | 2026-12-31 10:16 | local | working tree (tests) | 4 | `production`: `d73-turn-times` | 10 | 0 | 0 | 0 | 0.6 | — | Stop 1 |
 | 2026-12-31 10:17 | local | e775a8b9 | ExUnit | full `mix test` | 4,203 | 0 | 0 | 1 excluded | 5.6 | 615011 | Stop 1; log `/tmp/claude-501/pwlogs/d73-stop1-mix2.log` |
 | 2026-12-31 | local | 2dc2dc78's UI | vitest | all | 1,030 | 0 | 0 | 0 | 0.1 | — | Stop 1; `pnpm typecheck` clean, `pnpm lint` 0 errors, `pnpm e2e --dry-run` exit 0 |
-| 2026-12-31 10:23 | local | e775a8b9 | 4 | `pnpm e2e --changed` (chose the full suite) | 1,447 | 2 | 0 | 3 | 65.1 | — | Stop 1; `gantt.spec.ts:46` and `:64` (P49–P51, P46) expect Crusher #42's "Set temp - 58°" due today. The seed was loaded 2026-12-30 13:15, so it was a day late; D73 doesn't touch the schedule. Not rerun after a reseed. `[TEST-TEMP]` water salts 3 → 4 (the D73 spec makes none; which spec left it wasn't traced). `rockcut-ui/e2e-results/20261231-102314/` |
+| 2026-12-31 10:23 | local | e775a8b9 | 4 | `pnpm e2e --changed` (chose the full suite) | 1,447 | 2 | 0 | 3 | 65.1 | — | Stop 1; `gantt.spec.ts:46` and `:64` (P49–P51, P46) expect Crusher #42's "Set temp - 58°" due today. The seed was loaded 2026-12-30 13:15, so it was a day late; D73 doesn't touch the schedule. Rerun after a reseed: next row. `[TEST-TEMP]` water salts 3 → 4: `d66-batch-page`'s 7111 test (Stop 0), fixed in Stop 1b. `rockcut-ui/e2e-results/20261231-102314/` |
+| 2026-12-31 11:30 | local (lead) | ebb2c6d1 | default | `production`: `gantt.spec.ts` | 9 | 0 | 0 | 0 | — | — | After a local reseed (about 11:30): `:46` and `:64` pass, so the 10:23 failures were day-old sample data |
+| 2026-12-31 11:45 | local | uncommitted (b403dea6's tree) | 4 | `production`: `d66-batch-page` | 7 | 0 | 0 | 0 | 0.4 | — | Stop 1b; water salts left behind 0 → 0 |
+| 2026-12-31 11:46 | local | 38fcd2dd | 4 | `pnpm e2e --changed b95556ef..HEAD~9` (Stop 1's API commits, to `bb02f946`) | 464 | 0 | 0 | 0 (3 skipped) | 26.7 | — | Stop 1b's proving run: 466 selected + `setup`; water salts 0 → 0. `rockcut-ui/e2e-results/20261231-114614/` |
+| 2026-12-31 11:48 | local | 38fcd2dd + `NO_TESTS` | vitest | all | 1,086 | 0 | 0 | 0 | 0.2 | — | Stop 1b; 56 new. `pnpm typecheck` clean, `pnpm lint` 0 errors, `pnpm e2e --dry-run` exit 0 |
+
+## Narrow runs
+
+Matt's trial (D73 and the next two deliverables): one row per `pnpm e2e` run of the suite. The rule is in
+`rockcut-ui/tests/RUNNING.md`. **Misses:** for a full run, every real failure in a spec the narrow runs since the last full
+run didn't select.
+
+| When (Denver) | SHA | Base | Narrow or full | Tests selected | Min | Failures | Misses (full runs) |
+|---|---|---|---|---|---|---|---|
+| 2026-12-31 10:23 | e775a8b9 | b7f0f33b (`develop...HEAD`, the old rules) | full (`--changed` chose it) | 1,452 with `setup` | 65.1 | 2: `gantt.spec.ts:46`, `:64`, day-old sample data | none: no narrow run before it, and neither failure was real |
+| 2026-12-31 11:46 | 38fcd2dd (range ends at bb02f946) | b95556ef (the range given) | narrow | 466 | 26.7 | 0 | — |

@@ -182,34 +182,61 @@ Whatever the number of days (even `--prune 0`), it never deletes the newest-name
 folder with a file written in the last 24 hours: a run still going in another terminal keeps its folder.
 Its output names each folder kept for either reason.
 
-### What a change needs: `pnpm e2e --changed` (D70)
+### What a change needs: `pnpm e2e --changed` (D70, narrower since D73)
 
 ```bash
-pnpm e2e --changed --dry-run                 # develop...HEAD + the working tree: what it would run, runs nothing
+pnpm e2e --changed --dry-run                 # what it would run since the last passed run; runs nothing
 pnpm e2e --changed                           # run it, through the same stages as a full run
+pnpm e2e --changed --from-develop            # the whole branch, whatever has passed since
 pnpm e2e --changed main...HEAD --workers=4   # exactly that range (commits only)
+pnpm e2e --mark-passed "<reason>"            # record HEAD as passed by hand; runs nothing (the lead's call)
 ```
 
-With no range, `--changed` takes `develop...HEAD` **plus the working tree**: uncommitted changes
-(`git diff --name-only HEAD`) and untracked files that aren't ignored (a new spec), so a fix loop needn't
-commit first. A range you name is exactly that range. The CHANGED and SELECTION lines say which
-(`· from develop...HEAD + the working tree (uncommitted and untracked)`). A path where the range goes
-(`--changed tests/regression/recipes`) is refused: `--changed` takes no file filter.
+**The base.** With no range, `--changed` starts from the **last passed run** and adds the working tree
+(uncommitted changes, and untracked files that aren't ignored), so a fix loop needn't commit first. With no
+such run, or with `--from-develop`, it starts from the merge base with `origin/develop` (it doesn't fetch;
+with no `origin/develop`, the local `develop`, with a warning). A range you name is exactly that range. The
+first line says which: `=== E2E BASE: 1a2b3c4d (2026-12-31) · last passed run: … ===`. A path where the range
+goes (`--changed tests/regression/recipes`) is refused: `--changed` takes no file filter and no `--grep`.
 
-The selection comes from `tests/impact.ts`, the recorded test knowledge: which
-specs each part of the app needs, and the couplings between projects (each with
-its why and where it was learned). The runner prints every changed path with what
-it selected, then `=== E2E SELECTION: … ===` and each entry it applied. A changed
-spec runs itself; a changed helper runs the specs that import it. A path in
-`SHARED` (`src/lib`, components, hooks, auth, routing, migrations, seeds, the
-harness) or a path no entry covers ("no entry: add one") runs the **full
-suite**: a gap costs time, never coverage. `--changed` takes no file filter or
-`--grep`. The SELECTION counts, here and in a plain `--dry-run`, are what the stages would run (listed
-`--no-deps`, as the stages are) and leave out `setup`, which always runs as stage 0.
+**The last passed run** is `e2e-results/last-passed.json` (this machine only; `--prune` keeps it). A run
+records its commit when all of these hold, and its summary says "Recorded" or why not:
 
-`src/lib`, `src/components` and `src/hooks` are shared, except the **area files** an entry lists
-by name (a file only one area's code imports); the runner stops if an area file is imported from
-another area.
+- it's a full run, or `--changed` with no range (never named files, a named range, `--shard`, or DEV);
+- 0 failed and 0 not run. A known flake that failed is still a failure: rerun it alone, and the lead may then
+  use `--mark-passed`;
+- the working tree was clean at the start and at the end, on the same commit;
+- if `pwa-update` was needed, it ran (`PWA_UPDATE=1`).
+
+A record whose commit isn't an ancestor of HEAD (another branch, a rebase), or is older than the merge base,
+is ignored, and the first line says so. A DEV run never uses it.
+
+**The selection** comes from `tests/impact.ts`, the recorded test knowledge: which specs each part of the app
+needs, and the couplings between projects (each with its why and where it was learned). The runner prints
+every changed path with what it selected, then `=== E2E SELECTION: … ===` and each entry it applied. Every
+`@smoke` test is added. A changed spec runs itself; a changed helper runs the specs that import it.
+
+- **Full suite:** a path in `SHARED` (the app shell, sign-in, the API client, theme, routing, seeds, the
+  harness), and a path no entry covers ("no entry: add one"). A gap costs time, never coverage.
+- **`src/lib`, `src/components`, `src/hooks`:** followed by who imports them at run time (`import type`
+  doesn't count), up to the first files an entry covers: ``turnTimes.ts → used by 8 files → turn-screen-shell, …``.
+  Full when that reaches shared code or a file no entry covers, reaches more than `MAX_TRAIL_AREAS` areas, or
+  can't be followed (a CSS file, an import by a computed name). An entry that lists the file by name wins.
+- **Migrations:** a new one that only adds (`create table`, `create index`, `alter … add` of a column that is
+  nullable or has a default) runs the entries of its tables' schemas. Anything else is full: `execute`, `modify`,
+  `remove`, `rename`, a loop, a statement it doesn't know, or an existing migration edited.
+- **Brew day and fermentation** (`BREW_DAY_CODE`) are their own area: the turn, the batch page, and the
+  Fermentation screen run their own specs. A file that also writes or reads the schedule stays in
+  `PRODUCTION_CODE`, which runs all of `production`, the Brewery board, and ingredients.
+
+The SELECTION counts, here and in a plain `--dry-run`, are what the stages would run (listed `--no-deps`, as
+the stages are) and leave out `setup`, which always runs as stage 0. The rules' unit tests are
+`scripts/e2e-*.test.mjs` (Vitest).
+
+**Narrow runs (Matt's trial: D73 and the next two deliverables).** The deliverable's COMPLETE doc has a
+"Narrow runs" table, one row per `pnpm e2e` run of the suite: date, SHA, base, narrow or full, tests selected,
+minutes, failures. For a full run, also list every real failure in a spec that the narrow runs since the last
+full run didn't select: that's a miss. Matt gets a summary at the end of each deliverable.
 
 **When a run finds a miss** (the final full run or the DEV run fails a spec the
 fix loop's `--changed` didn't select): add or fix the entry in `tests/impact.ts`
