@@ -4,9 +4,9 @@
 **Plan:** `docs/current_work/planning/d74_qa_gate_flakes_plan.md`
 **Branch:** `d74-qa-gate-flakes` (from `develop` @ `4a45aaf7`)
 **Fallback point:** local tag `pre-d74-2026-12-28` on `c1767761` (the plan and Stop 1 brief commit).
-**Status:** **done on the branch** (Stop 8, 2026-12-31). Stops 1–2 built 2026-12-28; Stop 3 run and Stops 4–6 built
-2026-12-29/30; DEV gates 1 and 3 passed (G9); Stop 7's worker trial kept the DEV gate at 2 workers. Next: the lead's PR
-to `develop` after Matt's OK.
+**Status:** **COMPLETE** (2026-12-31), merged to `develop` with PR #113 on Matt's OK; not on prod. Stops 1–2 built 2026-12-28;
+Stop 3 run and Stops 4–6 built 2026-12-29/30; DEV gates 1 and 3 passed (G9); Stop 7's worker trial kept the DEV gate at
+2 workers; Stop 8 on 2026-12-31.
 
 ## Outcome
 
@@ -55,7 +55,7 @@ to `develop` after Matt's OK.
   the latest values, so an older save can't land last.
 - **DEV-only request timing (Stop 1):** on in dev and DEV, off in prod and test.
 
-### Tasks to close at the merge
+### Tasks closed at the merge
 
 **5911** (flaky tests), **7268** (the v2026.12.27-2 hotfix gates' 14) and **7251** (the D39 seed test's date window).
 
