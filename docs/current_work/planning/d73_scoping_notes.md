@@ -1,4 +1,4 @@
-# D73: scoping notes (on hold)
+# D73: scoping notes (scoping done 2026-12-31)
 
 Split from D69 during its scoping (2026-12-23, `d69_fermentation_scoping_notes.md` decision 2 and §6) as "brite
 additions", after the release of D66, D67, D68, D72 and D69. **On hold (Matt, 2026-12-25): wait until D69 wraps, then
@@ -10,6 +10,10 @@ decide whether D73 is dropped or narrowed.**
    keeps 2 (Skip on this part), 4 (On schedule), 5 (day selector, past-midnight turns) and 6 (recorded ABV for
    blended beers). Still "a possible D73": Matt is asking what else fits (backlog 7110, 7111, 7248, 7165, Brew Log
    Water (ppm), Bittering on a batch copy, °Plato).
+2. **(Matt, 2026-12-31)** Scoping is done and the mock is approved. The decisions are in §2 of
+   `specs/d73_turn_times_listed_abv_spec.md`: candidate items 2, 4, 5, and 6 below, a listed ABV per batch with a tolerance
+   setting, batches entered on a later day, and 7110, 7111, and 7248. Left out: Bittering on a batch copy (stays as is),
+   7165 (D76), and Brew Log Water (ppm).
 
 ## What we know (2026-12-25)
 
