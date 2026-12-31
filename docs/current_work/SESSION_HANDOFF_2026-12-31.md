@@ -37,7 +37,7 @@ to `develop` is open** (branch `d74-qa-gate-flakes`, HEAD `bd40c5a3`, pushed 202
      keeping them out;
    - (b) 26 older entries weren't seen in any D74 DEV run but have no fix; they stay until 5911's next round,
      unless Matt says "not seen" is enough.
-3. **Small follow-ups worth a backlog task** (not created; ask Matt):
+3. **Small follow-ups, now backlog tasks** (created 2026-12-31: 7342 `pitch_sources`, 7343 `d63-stop-1`):
    - `d63-stop-1:116` is a test bug, not load: Playwright trims `' lb'`, and the generated `[TEST-TEMP]` name can
      contain "lb". It sits in `KNOWN_FLAKES` for now.
    - `GET …/pitch_sources`: 100–250 queries a request, up to 12.9 s on DEV (almost all queue). It's the slowest
@@ -64,7 +64,7 @@ to `develop` is open** (branch `d74-qa-gate-flakes`, HEAD `bd40c5a3`, pushed 202
   - 7110 (not rechecked) and 7111 (probably done, not seen): look on a DEV pass;
   - 7109 (the code is unchanged, and the symptom hasn't shown lately);
   - 7108 (D76).
-- About 30 open tasks at last count, before D74's three closes.
+- 32 open tasks (2026-12-31, incl. 7342 and 7343); 29 after D74's three closes.
 
 ## Builder
 
