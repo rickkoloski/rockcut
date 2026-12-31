@@ -2432,3 +2432,15 @@ Spec `docs/current_work/specs/d69_fermentation_spec.md`; plan `docs/current_work
 | Two people: the device checks the FDH group; the phone shows it within 15 s; a half-typed reading isn't overwritten | `d69-ferm-screen` "two people…" (a dialog open holds the refresh: the same edit guard as the reading form) |
 
 GAPs left in D69: the moved-step words ("FDH's 3 hops move to day 9", vitest only), #61's turn added the next day in a browser (ExUnit `d69_og_test` only), and the 5-minute idle expiry on the Fermentation screen itself (vitest `acting.test` and D40's board tests share the session).
+
+## D73: Turn times, listed ABV, and split-part removals
+
+Spec `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`; plan `docs/current_work/planning/d73_turn_times_listed_abv_plan.md`; record `docs/current_work/stepwise_results/d73_turn_times_listed_abv_COMPLETE.md`. Playwright paths are under `regression/production/`; ExUnit under `rockcut_api/test/rockcut_api/production/`.
+
+| Scenario | Playwright | ExUnit / vitest |
+|---|---|---|
+| **Stop 0 carry-ins** | | |
+| 7110 (a): with every hop checked as planned, the Brew Log's actual IBU equals its calc (header and each hop); minutes, lot alpha, and amount each move only what they explain | | `d73_carry_ins_test` "7110 (a)…" (4 tests) |
+| 7110 (b): a turn's IBU with every hop in takes the drawn lot's alpha for a checked hop and the expected lot's for an unchecked one | | `d73_carry_ins_test` "7110 (b)…" |
+| 7111: an unbrewed batch's page lists its mash and kettle salts, planned summed over the turns, nothing used | `d66-batch-page` "7111: an unbrewed batch lists its mash and kettle salts…" | `d73_carry_ins_test` "7111…" |
+| 7248: the Readings chart picks the dot nearest the pointer (across and up, 28 px), either of a reading's dots; two in one place pick the later; the tooltip's day, time, gravity, temperature, and ABV; the picked dot ringed; inside the chart | `d73-ferm-chart` "three readings on one day…" (1440, hover each gravity and temperature dot), "a tap on a dot shows it…" (360 × 780, touch: tap, tap another, tap away on and off the chart) | vitest `fermReadings.test` "the chart pick (7248)" (`nearestDot`, `chartTip`, `tipPlace`) |

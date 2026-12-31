@@ -593,9 +593,9 @@ export const ENTRIES: Entry[] = [
         `${API}/fermentation/screen.ex`,
       ],
     },
-    run: { specs: [`${T}/production/{d69-ferm-screen,d69-readings,d69-yeast,d69-dev-fix-3}.spec.ts`] },
-    why: "D69 Stop 2: the Fermentation screen's one read, its stages and groups, the Gantt's Open the Fermentation screen and the board task's Open Fermentation. Stop 3: the Readings stage, Set FG, the chart and + Add addition on the same screen. Stop 4: the Yeast stage",
-    source: 'D69',
+    run: { specs: [`${T}/production/{d69-ferm-screen,d69-readings,d69-yeast,d69-dev-fix-3,d73-ferm-chart}.spec.ts`] },
+    why: "D69 Stop 2: the Fermentation screen's one read, its stages and groups, the Gantt's Open the Fermentation screen and the board task's Open Fermentation. Stop 3: the Readings stage, Set FG, the chart and + Add addition on the same screen. Stop 4: the Yeast stage. D73 7248: the chart's hover and tap (FermChart, fermReadings)",
+    source: 'D69, D73',
   },
   {
     id: 'fermentation-readings',
