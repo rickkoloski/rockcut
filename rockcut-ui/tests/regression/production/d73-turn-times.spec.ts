@@ -207,7 +207,7 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     // The Turn log and History name the day.
     await page.getByTestId('turn-menu').click()
     await page.getByTestId('turn-history-open').click()
-    await expect(page.getByTestId('turn-history-row').filter({ hasText: `Whirlpool start: ${dayText(s.days[1])} 00:55` })).toHaveCount(1)
+    await expect(page.getByTestId('turn-history-row').filter({ hasText: `Whirlpool: ${dayText(s.days[1])} 00:55` })).toHaveCount(1)
   })
 
   test('Added at past midnight: the next day, its minutes to flame out, and the day in Correct', async ({ page }) => {

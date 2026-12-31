@@ -126,7 +126,7 @@ async function brewTurnOne(s: Awaited<ReturnType<typeof setup>>) {
   const screen = (await ok(await api.get(base))).data as Screen
   for (const l of screen.lines.filter((x) => ['grist', 'hop_brew_day'].includes(x.section))) await ok(await api.post(`${base}/checks`, { data: { line_id: l.id, amount: l.planned } }))
   for (const r of [
-    { key: 'mash_in', at: '06:30' },
+    { key: 'mash_in', at: '00:00' }, // D73: a future time is refused, so one that has come at any hour
     { key: 'flame_out_gravity', value: '1.055' },
     { key: 'post_boil_ph', value: '5.3' },
     { key: 'og', value: '1.059' },
@@ -195,7 +195,7 @@ test.describe('desktop (brewer1)', () => {
     await expect(page.getByTestId('brew-log-hop-0-ibu')).toHaveText(/^\d+\.\d$/)
     await expect(page.getByTestId('brew-log-hop-total')).toHaveText(/^\d+\.\d$/)
     await expect(page.getByTestId('brew-log-ibu')).toHaveText(new RegExp(`^${await page.getByTestId('brew-log-hop-total').textContent()} actual · `))
-    await expect(stepRow(page, 'Mash-in')).toContainText('06:30')
+    await expect(stepRow(page, 'Mash-in')).toContainText('00:00')
     await expect(stepRow(page, 'End-of-boil gravity / pH')).toContainText('13.6 °P')
     await expect(stepRow(page, 'End-of-boil gravity / pH')).toContainText('5.30')
     await expect(stepRow(page, 'OG / Knockout pH')).toContainText('14.5 °P')
@@ -258,7 +258,7 @@ test.describe('desktop (brewer1)', () => {
     await ok(await api.post(`${base}/start`, { data: {} }))
     expect([200, 201]).toContain((await api.post(`${base}/lines`, { data: { section: 'grist', product_id: grain.id, amount_text: '250', use: 'mash' } })).status())
     for (const r of [
-      { key: 'mash_in', at: '07:15' },
+      { key: 'mash_in', at: '00:00' },
       { key: 'og', value: '1.052' },
     ])
       expect([200, 201]).toContain((await api.post(`${base}/readings`, { data: r })).status())
@@ -271,7 +271,7 @@ test.describe('desktop (brewer1)', () => {
     await expect(page.getByTestId('brew-log-title')).toHaveText('No recipe · Turn 1')
     await expect(page.getByTestId('brew-log-yield')).toHaveText('')
     await expect(page.getByTestId('brew-log-grist-0-lb')).toHaveText('250.0')
-    await expect(stepRow(page, 'Mash-in')).toContainText('07:15')
+    await expect(stepRow(page, 'Mash-in')).toContainText('00:00')
     await expect(stepRow(page, 'OG / Knockout pH')).toContainText('12.9 °P')
     await expect(page.getByTestId('brew-log-sheet')).toHaveAttribute('data-fits', 'true')
   })
