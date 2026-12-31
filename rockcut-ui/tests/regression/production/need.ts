@@ -22,6 +22,9 @@ export type NeedLine =
   /** D66 Stop 4: the recipe's yeast (its strain is the Pitch section's default; the rate in million cells/mL/°P). */
   | { section: 'yeast'; product_id: number; pitch_rate?: number }
 
+/** D73 7111: a water salt's oz per turn by step. */
+export type NeedSalt = { ingredient_id: number; mash_oz: string; lauter_oz: string; kettle_oz: string }
+
 export class NeedRecipes {
   private recipes: number[] = []
 
@@ -31,8 +34,8 @@ export class NeedRecipes {
     return (await res.json()).data as { id: number; name: string }
   }
 
-  /** A recipe on `brandId` with only `lines` (per turn), published 1.0: its version id. */
-  async recipe(brandId: number, label: string, lines: NeedLine[]): Promise<{ v10: number; name: string }> {
+  /** A recipe on `brandId` with only `lines` (per turn) and `salts` (oz per turn), published 1.0: its version id. */
+  async recipe(brandId: number, label: string, lines: NeedLine[], salts: NeedSalt[] = []): Promise<{ v10: number; name: string }> {
     const api = await apiAs('brewer1')
     const list = (await (await api.get('/api/recipes')).json()).data as { id: number; name: string; in_use: { id: number } | null }[]
     const from = list.find((r) => r.name === SAMPLE)!.in_use!.id
@@ -49,7 +52,7 @@ export class NeedRecipes {
     }
     const version = (await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lines: { id: number }[] }
     for (const l of version.lines) await write('delete', `/lines/${l.id}`)
-    await write('put', '/salts', { salts: [] })
+    await write('put', '/salts', { salts })
     for (const l of lines) {
       const body =
         l.section === 'grist' || l.section === 'sugar'

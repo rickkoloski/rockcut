@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs, tempTag } from './helpers'
 import { today, templateId } from './schedule'
-import { NeedRecipes } from './need'
+import { NeedRecipes, type NeedSalt } from './need'
 import { retireCoded, staffWithCode, type Coded } from './device'
 import { adoptParty, adoptProduct, cleanupIngredients, expectNoSidewaysScroll, expectPhoneDialogClosed, makeD65Ingredient, makeHopLot, makeHopProduct, makeLot, makeProduct } from '../ingredients/helpers'
 
@@ -15,7 +15,9 @@ import { adoptParty, adoptProduct, cleanupIngredients, expectNoSidewaysScroll, e
 //     total, readings in their boxes, the pitch; the print preview is one page;
 //   * Add note with a Denver wall-clock time, stored as UTC (4986);
 //   * 360 px: no sideways scroll, phone Back closes Add note;
-//   * the brewhouse device: view only, Add note with a staff code.
+//   * the brewhouse device: view only, Add note with a staff code;
+//   * D73 7111: an unbrewed batch lists its recipe's salts, planned over the
+//     turns, nothing used.
 // Worker-safe (D71): products, lots, brands, recipes and batches are the
 // test's own [TEST-TEMP] ones. Clean-up by exact id: readings cleared,
 // checks un-checked, pitches removed and starts undone (a Brewery manager),
@@ -81,18 +83,24 @@ const ok = async (res: Awaited<ReturnType<Awaited<ReturnType<typeof apiAs>>['get
   return (await res.json()) as { data: unknown }
 }
 
-/** A recipe (300 lb grain, a 2 lb boil hop), a yeast strain, a batch on it today in 2 turns. */
-async function setup(label: string) {
+/** A recipe (300 lb grain, a 2 lb boil hop, and `salts`), a batch on it today in 2 turns. */
+async function setup(label: string, salts?: (id: number) => NeedSalt[]) {
   const api = await apiAs('brewer1')
   const grain = await makeProduct(`${label} malt`)
   const grainLot = await makeLot(grain, 12, 30)
   const hop = await makeHopProduct(`${label} hop`)
   const hopLot = await makeHopLot(hop, '10', 30, '12')
   const brand = await recipes.brand(label)
-  const r = await recipes.recipe(brand.id, `${label} recipe`, [
-    { section: 'grist', product_id: grain.id, amount: 300 },
-    { section: 'hop_brew_day', ingredient_id: hop.ingredient_id!, form: 'T90 Pellet', amount: 2 },
-  ])
+  const salt = salts && (await makeD65Ingredient(`${label} gypsum`, 'Water Salts'))
+  const r = await recipes.recipe(
+    brand.id,
+    `${label} recipe`,
+    [
+      { section: 'grist', product_id: grain.id, amount: 300 },
+      { section: 'hop_brew_day', ingredient_id: hop.ingredient_id!, form: 'T90 Pellet', amount: 2 },
+    ],
+    salt ? salts!(salt.id) : [],
+  )
   const made = await ok(
     await api.post(`${P}/batches`, { data: { brand_id: brand.id, template_id: await templateId(ALE), brew_on: today(), volume_bbl: 14, tank_ids: [], recipe_version_id: r.v10, turns: 2 } }),
     201,
@@ -203,6 +211,20 @@ test.describe('desktop (brewer1)', () => {
     await expect(page.getByTestId('brew-log-sheet')).toBeVisible()
     await expect(page.getByTestId('brew-log-sheet-2')).toHaveCount(0)
     await page.emulateMedia({ media: 'screen' })
+  })
+
+  test('7111: an unbrewed batch lists its mash and kettle salts, planned over 2 turns, nothing used', async ({ page }) => {
+    const s = await setup('D73 Salts', (id) => [{ ingredient_id: id, mash_oz: '2', lauter_oz: '0', kettle_oz: '1.35' }])
+    await page.goto(`/batches/${s.batchId}`)
+    const salts = page.getByTestId('batch-page-line').filter({ hasText: 'gypsum' })
+    await expect(salts).toHaveCount(2)
+    const mash = salts.filter({ hasText: '(Mash)' })
+    const kettle = salts.filter({ hasText: '(Kettle)' })
+    await expect(mash.getByTestId('batch-page-line-planned')).toHaveText('4 oz')
+    await expect(kettle.getByTestId('batch-page-line-planned')).toHaveText('2.7 oz')
+    for (const row of [mash, kettle]) await expect(row.getByTestId('batch-page-line-used')).toHaveText('—')
+    await mash.getByTestId('batch-page-line-expand').click()
+    await expect(page.getByTestId('batch-page-line-turn-2')).toContainText('not checked')
   })
 
   test('Add note in Denver time (4986): typed 14:30 on Jan 10, shown 14:30, stored 21:30Z', async ({ page }) => {
