@@ -89,12 +89,18 @@ export interface PageSummary {
   /** The Gantt's phase and the day from the first brew day. */
   phase?: string | null
   day?: number | null
-  /** FG (°P) and ABV from Set FG, else the latest reading's (`fg_latest`). */
+  /** FG (°P) and ABV from Set FG, else the latest reading's (`fg_latest`); D73: a recorded ABV wins (`abv_source`). */
   fg?: number | null
   fg_typed_unit?: 'plato' | 'sg' | null
   fg_typed_text?: string | null
   abv?: number | null
-  /** QA fix 1 (GAP 6): the ABV the stored FG gives now, when it differs from `abv`. */
+  /** D73 §5.3: where `abv` came from, and the listed ABV with the API's words. */
+  abv_source?: import('./fermentation').AbvSource | null
+  listed_abv?: number | null
+  listed_abv_text?: string | null
+  listed_abv_flag?: string | null
+  listed_abv_accepted_text?: string | null
+  /** QA fix 1 (GAP 6): the ABV the stored FG gives now, when it differs from the stored one. */
   abv_now?: number | null
   attenuation?: number | null
   fg_latest?: boolean

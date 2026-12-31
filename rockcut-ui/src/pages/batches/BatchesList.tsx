@@ -20,17 +20,19 @@ import useAuth from '../../hooks/useAuth';
 import PageHeader from '../../components/PageHeader';
 import StatusChip from '../../components/StatusChip';
 import BatchFormDialog from './BatchFormDialog';
+import ListedAbvCell from './ListedAbvCell';
 import { BATCH_STATUSES, filterBatches, parseBatchFilter } from '../../lib/batchFilter';
 import { listColumns, listTexts } from '../../lib/batchListValues';
 import useGravityUnit from '../../hooks/useGravityUnit';
 
 const baseColumns: GridColDef[] = [
   // D67 QA gap 2: "#40", "P3", "X1" or "#40.1" (a planned batch has no number yet).
-  { field: 'batch_number', headerName: 'Batch #', flex: 1, valueGetter: (_value: unknown, row: Batch) => row.label || row.batch_number || '' },
+  { field: 'batch_number', headerName: 'Batch #', flex: 1, minWidth: 110, valueGetter: (_value: unknown, row: Batch) => row.label || row.batch_number || '' },
   {
     field: 'brand_name',
     headerName: 'Brand',
     flex: 1,
+    minWidth: 130,
     valueGetter: (_value: unknown, row: Batch) => row.brand?.name ?? '',
   },
   {
@@ -62,7 +64,16 @@ export default function BatchesList() {
   const [search, setSearch] = useState('');
   // D69 lead decisions 6_1 #1: OG, FG, ABV and Ferm Start from the ledger and Set FG, in the viewer's unit.
   const { unit } = useGravityUnit();
-  const columns = useMemo(() => [...baseColumns, ...listColumns(['og', 'fg', 'abv', 'ferm_start'], unit)], [unit]);
+  const columns = useMemo(
+    () => [
+      ...baseColumns,
+      ...listColumns(['og', 'fg', 'abv', 'listed_abv', 'ferm_start'], unit).map((c) =>
+        // D73 §5.3: a flagged listed ABV has an icon that says why.
+        c.field === 'list_listed_abv' ? { ...c, renderCell: (p: { value?: unknown; row: Batch }) => <ListedAbvCell text={String(p.value ?? '')} flag={p.row.list_values?.listed_abv_flag} /> } : c,
+      ),
+    ],
+    [unit],
+  );
 
   // Every batch, filtered here (the Dashboard's counts use the same rule).
   const { data: batches = [] } = useApiQuery<Batch[]>(['batches'], '/api/batches');

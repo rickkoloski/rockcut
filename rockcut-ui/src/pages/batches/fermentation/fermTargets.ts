@@ -51,6 +51,14 @@ export function abvNowNote(fg: FermScreen['fg']): string | null {
   return t ? t.replace(/^ABV now/, 'now') : null
 }
 
+/** D73 §5.3: where This batch's ABV came from: "recorded", "on latest", or for a calculated one what the FG gives now (null: nothing to say). */
+export function abvNote(screen: Pick<FermScreen, 'targets' | 'fg'>): string | null {
+  const b = screen.targets?.batch
+  if (b?.abv == null) return null
+  if (b.abv_source === 'recorded') return 'recorded'
+  return b.abv_source === 'latest' ? 'on latest' : abvNowNote(screen.fg)
+}
+
 const amountText = (a: FermOgAddition) => (a.amount == null ? '' : `${Number(a.amount).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${a.unit ?? ''} `)
 
 /** The table's rows: Brand target, Recipe expected and This batch. */
@@ -70,7 +78,7 @@ export function fermTargetRows(screen: FermScreen, unit: GravityUnit) {
     og: ogNote(batch),
     eog: eogNote(batch),
     fg: batch?.fg == null ? 'FG not set' : latest ? 'latest · FG not set' : null,
-    abv: batch?.abv != null && latest ? 'on latest' : abvNowNote(screen.fg),
+    abv: abvNote(screen),
   })
   return [
     { key: 'brand', label: 'Brand target', short: 'Brand', sub: screen.batch.brand, cells: row(t?.brand) },
@@ -136,7 +144,7 @@ export function fermTargetsLine(screen: FermScreen, unit: GravityUnit): string {
     `eOG ${gravity(b?.eog, unit)}${withText}`,
     ...(latest ? [`now ${gravity(Number(latest.gravity_plato), unit)}`] : []),
     `expected FG ${gravity(r?.fg, unit)}`,
-    `ABV ${pct(b?.abv)}${abvNowNote(screen.fg) ? ` (${abvNowNote(screen.fg)})` : ''}`,
+    `ABV ${pct(b?.abv)}${abvNote(screen) ? ` (${abvNote(screen)})` : ''}`,
     bbl(b?.volume),
   ].join(' · ')
 }

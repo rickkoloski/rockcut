@@ -13,6 +13,7 @@ import { deleteWithCode, withCode } from './acting'
 export const codedApi = (code: string | undefined) => ({
   post: <T = unknown>(url: string, body?: object) => api.post<T>(url, withCode(body ?? {}, code)),
   patch: <T = unknown>(url: string, body?: object) => api.patch<T>(url, withCode(body ?? {}, code)),
+  put: <T = unknown>(url: string, body?: object) => api.put<T>(url, withCode(body ?? {}, code)),
   delete: <T = unknown>(url: string) => api.delete<T>(url, deleteWithCode(undefined, code)),
 })
 export type CodedApi = ReturnType<typeof codedApi>

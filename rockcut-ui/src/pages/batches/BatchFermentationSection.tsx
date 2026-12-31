@@ -116,7 +116,7 @@ export default function BatchFermentationSection({ page, unit, today }: { page: 
                 {latestReadingText(f.latest_reading, unit, today)}
               </Cell>
               <Cell label="FG" testId="batch-ferm-fg">
-                {sectionFgText(f, unit)}
+                {sectionFgText(f, unit, page.summary.abv_source === 'recorded')}
               </Cell>
               {(() => {
                 const d = dueText(f)

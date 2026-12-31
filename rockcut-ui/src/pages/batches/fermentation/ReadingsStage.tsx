@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Box, Button, Chip, IconButton, Menu, MenuItem, Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import type { Layout } from '../../../hooks/useLayout'
@@ -25,7 +25,7 @@ export interface ReadingsHandlers {
 
 const CHART_W: Record<Layout, number> = { phone: 330, tablet: 740, desktop: 640 }
 
-export default function ReadingsStage({ screen, unit, layout, handlers }: { screen: FermScreen; unit: GravityUnit; layout: Layout; handlers: ReadingsHandlers }) {
+export default function ReadingsStage({ screen, unit, layout, handlers, abvBox }: { screen: FermScreen; unit: GravityUnit; layout: Layout; handlers: ReadingsHandlers; /** D73: the ABV box, beside the FG box. */ abvBox?: ReactNode }) {
   const phone = layout === 'phone'
   const readings = screen.readings ?? []
   const knockouts: Knockout[] = (screen.knockouts ?? []).map((k) => ({ turn: k.turn, brew_date: k.brew_date, date: k.date, time: k.time, og: k.og, og_measured: k.og_measured, volume: k.volume }))
@@ -43,7 +43,7 @@ export default function ReadingsStage({ screen, unit, layout, handlers }: { scre
         FG
       </Typography>
       <Typography sx={{ fontWeight: 700, fontSize: 18 }} data-testid="ferm-fg-text">
-        {fgBoxText(fg, screen.expected_fg, unit)}
+        {fgBoxText(fg, screen.expected_fg, unit, screen.abv?.actual.source === 'recorded')}
       </Typography>
       {abvNowText(fg, !!handlers.onSetFg) && (
         <Typography variant="body2" sx={{ color: 'warning.dark', fontWeight: 600 }} data-testid="ferm-fg-abv-now">
@@ -199,6 +199,7 @@ export default function ReadingsStage({ screen, unit, layout, handlers }: { scre
           <FermChart data={data} unit={unit} width={CHART_W[layout]} />
         </Box>
         {fgBox}
+        {abvBox}
       </Box>
       {handlers.onAdd && (
         <Box>

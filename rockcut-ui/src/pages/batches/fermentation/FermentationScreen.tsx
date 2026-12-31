@@ -34,6 +34,8 @@ import { AdditionGroup, ProcessAidRow, type GroupHandlers, type LineEdit } from 
 import ReadingsStage from './ReadingsStage'
 import ReadingDialog from './ReadingDialog'
 import SetFgDialog from './SetFgDialog'
+import AbvBox from './AbvBox'
+import { ListAbvDialog, RecordAbvDialog, type AbvSave } from './AbvDialogs'
 import AddLineDialog from '../turn/AddLineDialog'
 import { CorrectPitchDialog, LinkSourceDialog } from '../turn/TurnPitch'
 import YeastStage, { type YeastHandlers } from './YeastStage'
@@ -109,6 +111,8 @@ function FermBody() {
   const [reading, setReading] = useState<{ edit: FermReading | null } | null>(null)
   const [removingReading, setRemovingReading] = useState<FermReading | null>(null)
   const [settingFg, setSettingFg] = useState(false)
+  // D73 Stop 4: Record actual… and Change listed….
+  const [abvDialog, setAbvDialog] = useState<'record' | 'list' | null>(null)
   // D69 Stop 6 (decision 42): + Add note on the Log stage.
   const [noting, setNoting] = useState(false)
   const [addingLine, setAddingLine] = useState<{ day: number; dry: boolean } | null>(null)
@@ -130,7 +134,7 @@ function FermBody() {
   // A group's own dialog (⋮ Change amount or lot…) counts too.
   const [groupDialogs, setGroupDialogs] = useState(0)
   const onDialog = useCallback((isOpen: boolean) => setGroupDialogs((n) => Math.max(0, n + (isOpen ? 1 : -1))), [])
-  const dialogs = countHeld(focusHeld, !!correcting, !!removing, !!unchecking, !!adding, groupDialogs > 0, !!reading, !!removingReading, settingFg, !!addingLine, addingPitch, !!correctingPitch, !!removingPitch, !!linkingPitch, !!plugDump, addingPlugDump, yeastBusy, noting)
+  const dialogs = countHeld(focusHeld, !!correcting, !!removing, !!unchecking, !!adding, groupDialogs > 0, !!reading, !!removingReading, settingFg, !!addingLine, addingPitch, !!correctingPitch, !!removingPitch, !!linkingPitch, !!plugDump, addingPlugDump, yeastBusy, noting, !!abvDialog)
   const screen = useEditGuard(q.data, dialogs, key).data
 
   const stages = useMemo(() => (screen?.available ? buildFermStages(screen, unit) : []), [screen, unit])
@@ -147,7 +151,7 @@ function FermBody() {
   const [ids] = useState(createClientIds)
 
   const write = useCallback(
-    async (call: (api: ReturnType<typeof fermApi>) => Promise<{ data: FermWrite }>, saveKey?: string): Promise<{ error: string | null; res?: FermWrite; stored?: FermLine['check'] }> => {
+    async (call: (api: ReturnType<typeof fermApi>) => Promise<{ data: FermWrite }>, saveKey?: string): Promise<{ error: string | null; res?: FermWrite; stored?: FermLine['check']; status?: number }> => {
       if (saveKey) setSaves((s) => ({ ...s, [saveKey]: { state: 'saving' } }))
       try {
         const res = await actingRun((code) => call(fermApi(code)))
@@ -161,11 +165,22 @@ function FermBody() {
         if (e.status === 409 || e.status === 404) void reload()
         // QA fix 2 (GAP 20): a stale line's 409 carries the stored check, for the open dialog.
         const stored = (err as { response?: { data?: { check?: FermLine['check'] } } })?.response?.data?.check
-        return { error: e.message, stored: e.status === 409 && stored ? stored : undefined }
+        return { error: e.message, status: e.status, stored: e.status === 409 && stored ? stored : undefined }
       }
     },
     [reload],
   )
+
+  // D73 §5: after a stale save the dialog gets the numbers as they are now, and stays open.
+  const saveAbv: AbvSave = async (body) => {
+    const r = await write((api) => (abvDialog === 'record' ? api.recordAbv(batchId, body) : api.listAbv(batchId, body)), 'abv')
+    if (r.status === 409) return { error: r.error, abv: (await qc.fetchQuery({ queryKey: key, queryFn: () => fetchFerm(batchId), staleTime: 0 }).catch(() => undefined))?.abv }
+    if (r.res) {
+      setAbvDialog(null)
+      for (const queryKey of [['batches'], ['batch', batchId]]) void qc.invalidateQueries({ queryKey })
+    }
+    return { error: r.error }
+  }
 
   const showHeld = (groupKey: string, res?: FermWrite) => {
     const text = heldText(res?.held)
@@ -330,7 +345,7 @@ function FermBody() {
       return (
         <>
           {/* DEV fix 3 (gap 8): a reading's or Set FG's Saved once its dialog closes (Saving… shows in the dialog). */}
-          {(['reading', 'fg'] as const).map((k) =>
+          {(['reading', 'fg', 'abv'] as const).map((k) =>
             saves[k] ? (
               <Box key={k} data-testid={`ferm-${k}-save`}>
                 <SaveLine save={saves[k]} />
@@ -347,6 +362,7 @@ function FermBody() {
               onRemove: readOnly ? null : (r) => setRemovingReading(r),
               onSetFg: readOnly ? null : () => setSettingFg(true),
             }}
+            abvBox={<AbvBox screen={screen} unit={unit} layout={layout} onRecord={() => setAbvDialog('record')} onList={() => setAbvDialog('list')} />}
           />
         </>
       )
@@ -502,6 +518,8 @@ function FermBody() {
           }}
         />
       )}
+      {abvDialog === 'record' && screen.abv && <RecordAbvDialog abv={screen.abv} hasFg={!!screen.fg} onClose={() => setAbvDialog(null)} onSave={saveAbv} />}
+      {abvDialog === 'list' && screen.abv && <ListAbvDialog abv={screen.abv} packaged={screen.batch.status === 'completed'} onClose={() => setAbvDialog(null)} onSave={saveAbv} />}
       {addingLine && (
         <AddLineDialog
           ferm={{ title: `Add an addition · Day ${addingLine.day}`, help: "The batch's total, in the product's unit: 40, or 8 oz" }}

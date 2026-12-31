@@ -7,7 +7,7 @@
 import { abvText, type GravityUnit } from '../../lib/gravity'
 import type { PageFermentation, PageSummary, PageTyped } from '../../lib/batchPage'
 import { dateText, dueLinesText, shortDate, stepTitle } from './fermentation/fermStages'
-import { gravityShown, platoShown } from './fermentation/fermReadings'
+import { fgAbvText, gravityShown, platoShown } from './fermentation/fermReadings'
 import { noExtractNote } from './fermentation/fermTargets'
 
 type Section = Exclude<PageFermentation, { state: 'not_yet' }>
@@ -49,10 +49,23 @@ export function fgCell(s: Pick<PageSummary, 'fg' | 'fg_typed_unit' | 'fg_typed_t
   return s.fg_latest ? { value: 'Not set', note: `· latest ${g}` } : { value: g, note: null }
 }
 
-/** ABV ("6.0 %", `abvText`) and Attenuation ("81 %"), with "on latest" until FG is set. */
-export function onLatestCell(n: number | null | undefined, latest: boolean | undefined, abv = false): { value: string; note: string | null } {
-  if (n == null) return { value: '—', note: null }
-  return { value: abv ? abvText(n) : pct(n), note: latest ? 'on latest' : null }
+/** Attenuation ("81 %"), with "on latest" until FG is set. */
+export function attenuationCell(s: Pick<PageSummary, 'attenuation' | 'fg_latest'>): { value: string; note: string | null } {
+  if (s.attenuation == null) return { value: '—', note: null }
+  return { value: pct(s.attenuation), note: s.fg_latest ? 'on latest' : null }
+}
+
+const SOURCE_WORDS = { recorded: 'Recorded', calculated: 'Calculated', latest: 'on latest' } as const
+
+/** D73 §5.3: Actual ABV: "4.2 %" and "Recorded", "Calculated", or "on latest". */
+export function actualAbvCell(s: Pick<PageSummary, 'abv' | 'abv_source'>): { value: string; note: string | null } {
+  return { value: abvText(s.abv), note: s.abv != null && s.abv_source ? SOURCE_WORDS[s.abv_source] : null }
+}
+
+/** D73 §5.3: Listed ABV: the number with the flag's or the accepted words, or why there is none; "—" where there is never one. */
+export function listedAbvCell(s: Pick<PageSummary, 'listed_abv' | 'listed_abv_text' | 'listed_abv_flag' | 'listed_abv_accepted_text'>): { value: string; note: string | null; flagged: boolean } {
+  if (s.listed_abv == null) return { value: s.listed_abv_text ?? '—', note: null, flagged: false }
+  return { value: abvText(s.listed_abv), note: s.listed_abv_flag ?? s.listed_abv_accepted_text ?? null, flagged: !!s.listed_abv_flag }
 }
 
 /** Next: "FDH today · Crash Sat 12/26"; "—" with nothing planned. */
@@ -80,10 +93,10 @@ function relDay(date: string, today: string): string {
   return shortDate(date)
 }
 
-/** "2.9 °P · 6.9 % ABV · set 12/24"; "Not set · expected 2.4 °P". */
-export function sectionFgText(sec: Pick<Section, 'fg' | 'expected_fg'>, unit: GravityUnit): string {
+/** "2.9 °P · 6.9 % ABV · set 12/24" ("calculated 7.4 % ABV" with another one recorded); "Not set · expected 2.4 °P". */
+export function sectionFgText(sec: Pick<Section, 'fg' | 'expected_fg'>, unit: GravityUnit, recorded = false): string {
   const fg = sec.fg
-  if (fg) return [platoShown(fg.plato, unit), fg.abv != null ? `${abvText(fg.abv)} ABV` : null, fg.date ? `set ${shortDate(fg.date)}` : null].filter(Boolean).join(' · ')
+  if (fg) return [platoShown(fg.plato, unit), fgAbvText(fg.abv, recorded), fg.date ? `set ${shortDate(fg.date)}` : null].filter(Boolean).join(' · ')
   return ['Not set', sec.expected_fg != null ? `expected ${platoShown(sec.expected_fg, unit)}` : null].filter(Boolean).join(' · ')
 }
 

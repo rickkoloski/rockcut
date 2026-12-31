@@ -136,6 +136,9 @@ describe('the summary, the FG box and Set FG words', () => {
     expect(fgBoxText(null, 2.4, 'plato')).toBe('FG not set · expected 2.4 °P')
     expect(fgBoxText(null, null, 'plato')).toBe('FG not set')
     expect(fgBoxText(fg(), 2.4, 'plato')).toBe('FG 2.5 °P · 6.9 % ABV · Ana 12/21')
+    // D73: another ABV is recorded as the actual.
+    expect(fgBoxText(fg(), 2.4, 'plato', true)).toBe('FG 2.5 °P · calculated 6.9 % ABV · Ana 12/21')
+    expect(fgBoxText(fg({ abv: null }), 2.4, 'plato', true)).toBe('FG 2.5 °P · Ana 12/21')
     expect(fgBoxText(fg({ by: null, device: 'Brewhouse' }), 2.4, 'sg')).toBe('FG 1.010 SG · 6.9 % ABV · Brewhouse 12/21')
   })
 

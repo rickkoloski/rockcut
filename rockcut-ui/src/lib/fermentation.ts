@@ -158,8 +158,46 @@ export interface FermBatchTargets extends FermTargetRow {
   eog_additions?: FermOgAddition[]
   /** DEV fix 3 (gap 1): checked fermentables with no extract set (not in the eOG). */
   eog_no_extract?: FermNoExtract[]
-  /** FG and ABV are the latest reading's (FG not set). */
+  /** The FG is the latest reading's (FG not set). */
   fg_latest?: boolean
+  /** D73: where `abv` came from; `latest` only when the batch has no actual ABV at all. */
+  abv_source?: AbvSource | null
+}
+
+export type AbvSource = 'recorded' | 'calculated' | 'latest'
+
+/** D73 §5: who saved an ABV, when, and why. */
+export interface FermAbvSaved {
+  note: string | null
+  at: string | null
+  date: string | null
+  time: string | null
+  by: Person | null
+  device: string | null
+}
+
+/** D73 §5: the actual and listed ABV (`Fermentation.Abv.json/2`); both writes answer it. */
+export interface FermAbv {
+  lock_version: number
+  /** The brand's Target ABV. */
+  target: number | null
+  tolerance: number
+  actual: { value: number | null; source: 'recorded' | 'calculated' | null; calculated: number | null; recorded: FermAbvSaved | null; history: FermLogEntry[] }
+  listed: {
+    value: number | null
+    source: 'brewer' | 'packaged' | 'suggested' | null
+    suggested: number | null
+    /** The warning to show; null: none. */
+    flag: string | null
+    /** Why there is no number. */
+    text: string | null
+    accepted: boolean
+    /** Outside the tolerance, and a brewer chose it: what to say in place of a flag. */
+    accepted_text: string | null
+    saved: FermAbvSaved | null
+    history: FermLogEntry[]
+  }
+  can: { record: boolean; list: boolean } | null
 }
 
 /** DEV fix 3 (gap 1): a checked sugar or fruit with no extract (fruit: Brix) set. */
@@ -326,6 +364,8 @@ export interface FermScreen {
   eog?: number | null
   fg?: FermFg | null
   expected_fg?: number | null
+  /** D73 §5. */
+  abv?: FermAbv
 }
 
 /** D69 Stop 3 (§6.1–6.2): one reading, with ABV and attenuation on the eOG in force then. */

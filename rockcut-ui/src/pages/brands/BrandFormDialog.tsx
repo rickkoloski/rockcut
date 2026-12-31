@@ -37,7 +37,8 @@ function BrandForm({ onClose, brand }: Omit<BrandFormDialogProps, 'open'>) {
 
   const updateMutation = useApiUpdate<Brand>(
     (id) => `/api/brands/${id}`,
-    { invalidateKeys: [['brands'], ['brand', brand?.id]] },
+    // D73: a batch's listed ABV follows the brand's Target ABV.
+    { invalidateKeys: [['brands'], ['brand', brand?.id], ['batches'], ['fermentation']] },
   );
 
   const handleSubmit = async () => {

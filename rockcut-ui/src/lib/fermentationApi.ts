@@ -60,6 +60,9 @@ export const fermApi = (code: string | undefined) => {
     addNote: (batchId: number, body: { notes: string; at: string; client_id?: string }) => a.post<FermWrite>(prodPath('batches', batchId, 'log_entries'), body),
     setFg: (batchId: number, body: { reading_id?: number; gravity?: string; gravity_unit?: 'plato' | 'sg'; note?: string }) =>
       a.post<FermWrite>(prodPath('batches', batchId, 'fermentation', 'fg'), body),
+    // D73 §5: the actual and the listed ABV, after packaging too.
+    recordAbv: (batchId: number, body: object) => a.put<FermWrite>(prodPath('batches', batchId, 'fermentation', 'recorded_abv'), body),
+    listAbv: (batchId: number, body: object) => a.put<FermWrite>(prodPath('batches', batchId, 'fermentation', 'listed_abv'), body),
     addLine: (batchId: number, body: Record<string, unknown>) => a.post<FermWrite & { key: string }>(prodPath('batches', batchId, 'fermentation', 'added_lines'), body),
     // D69 Stop 4 (§8): Add to pitch, its change, removal and Link a source.
     addPitch: (batchId: number, body: Record<string, unknown>) => a.post<FermWrite & { data: { pitch: FermYeastPitch } }>(prodPath('batches', batchId, 'fermentation', 'pitches'), body),

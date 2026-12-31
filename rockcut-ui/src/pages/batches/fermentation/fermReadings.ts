@@ -110,11 +110,14 @@ export function readingsSummary(readings: FermReading[], knockouts: number, fg: 
   return parts.join(' · ')
 }
 
+/** The ABV a set FG gives: "6.9 % ABV"; "calculated 7.4 % ABV" when another one is recorded as the actual (D73). */
+export const fgAbvText = (abv: number | string | null | undefined, recorded = false) => (abv == null ? null : `${recorded ? 'calculated ' : ''}${abvText(abv)} ABV`)
+
 /** Decision 15's FG box line: "FG 2.5 °P · 6.9 % ABV · Ana 12/21", or "FG not set · expected 2.4 °P". */
-export function fgBoxText(fg: FermFg | null | undefined, expected: number | null | undefined, unit: GravityUnit): string {
+export function fgBoxText(fg: FermFg | null | undefined, expected: number | null | undefined, unit: GravityUnit, recorded = false): string {
   if (fg) {
     const g = gravityShown({ plato: fg.plato, typed_unit: fg.typed_unit, typed_text: fg.typed_text }, unit)
-    return [`FG ${g}`, fg.abv != null ? `${abvText(fg.abv)} ABV` : null, [fg.by?.name ?? fg.device, md(fg.date)].filter(Boolean).join(' ')].filter(Boolean).join(' · ')
+    return [`FG ${g}`, fgAbvText(fg.abv, recorded), [fg.by?.name ?? fg.device, md(fg.date)].filter(Boolean).join(' ')].filter(Boolean).join(' · ')
   }
   return ['FG not set', expected != null ? `expected ${platoShown(expected, unit)}` : null].filter(Boolean).join(' · ')
 }

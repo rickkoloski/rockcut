@@ -6,7 +6,7 @@ import { SETTING_FIELDS, draftOf, fieldShown, fieldText, isEquation, lastChanged
 const START: BrewerySettings = {
   boil_temp_f: '202', ibu_equation: 'modified_tinseth', ibu_tolerance: '2', pellet_factor: '1.1',
   hop_stand_temp_f: '170', hop_stand_cooling_min: '15', hop_stand_whirl_min: '20', hop_stand_rest_min: '20',
-  whirlpool_whirl_min: '20', whirlpool_rest_min: '20', evaporation_bbl_per_hr: '0.23', kettle_loss_bbl: '0.21', fermenter_loss_bbl: '0.5',
+  whirlpool_whirl_min: '20', whirlpool_rest_min: '20', evaporation_bbl_per_hr: '0.23', kettle_loss_bbl: '0.21', fermenter_loss_bbl: '0.5', listed_abv_tolerance: '0.3',
   whirlfloc_tablets_per_bbl: '2', clarity_ferm_ml_per_plato_bbl: '1.3333', zinc_g_per_bbl: '0.09375', pitch_rate: '1.5',
   mash_rest_min: '45', vorlauf_min: '15', lauter_min: '90', slurry_billion_cells_per_ml: '1', slurry_density_lb_per_gal: '8.8',
   water_ca_ppm: '20', water_mg_ppm: '3', water_na_ppm: '4', water_co3_ppm: '0', water_hco3_ppm: '18', water_so4_ppm: '2', water_cl_ppm: '3',
@@ -50,6 +50,16 @@ describe('D68 §4.6: one equation, mash minutes and the yeast slurry', () => {
     expect(limitsText(number('slurry_density_lb_per_gal'))).toBe('Yeast slurry density must be between 8 and 10 lb/gal')
     expect(fieldShown(number('slurry_density_lb_per_gal'), '8.8')).toBe('8.8 lb/gal')
     expect(parseField(number('lauter_min'), '90.5')).toMatchObject({ ok: false })
+  })
+})
+
+describe('D73 §5.4: the listed ABV tolerance', () => {
+  it('0 to 5 % ABV, one decimal, with its help text', () => {
+    const f = number('listed_abv_tolerance')
+    expect(fieldShown(f, fieldText(f, START))).toBe('0.3 % ABV')
+    expect(limitsText(f)).toBe('Listed ABV tolerance must be between 0 and 5 % ABV')
+    expect(parseField(f, '0.25').ok).toBe(false)
+    expect(f.help).toBe('How far a listed ABV can be from the actual before it is flagged.')
   })
 })
 

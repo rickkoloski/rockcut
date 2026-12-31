@@ -49,6 +49,8 @@ export default function BrewerySettingsDialog({ settings, onClose }: { settings:
     try {
       const { data } = await api.put<BrewerySettingsReply>('/api/brewery_settings', { ...changes, lock_version: base.lock_version })
       qc.setQueryData(BREWERY_SETTINGS_KEY, data)
+      // D73 §5.4: the listed ABV's suggestions and flags read the tolerance; those pages load again when opened.
+      if ('listed_abv_tolerance' in changes) for (const key of ['batches', 'fermentation']) void qc.invalidateQueries({ queryKey: [key] })
       onClose()
     } catch (err) {
       const reply = (err as { response?: { data?: Partial<BrewerySettingsReply> } }).response?.data
@@ -97,7 +99,7 @@ export default function BrewerySettingsDialog({ settings, onClose }: { settings:
               value={draft[f.key]}
               onChange={(text) => set(f.key, text)}
               error={!!bad}
-              helperText={bad ?? current}
+              helperText={bad ?? current ?? f.help}
               data-testid={testId}
             />
           )

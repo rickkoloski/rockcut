@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { logText, type LogEntry, type PageFermentation } from '../../lib/batchPage'
 import type { FermLine, FermStep } from '../../lib/fermentation'
-import { countsText, dueText, eogCell, fgCell, latestReadingText, nextText, ogCell, ogLabel, onLatestCell, phaseText, sectionFgText, typedRows } from './batchFerm'
+import { actualAbvCell, attenuationCell, countsText, dueText, eogCell, fgCell, latestReadingText, listedAbvCell, nextText, ogCell, ogLabel, phaseText, sectionFgText, typedRows } from './batchFerm'
 
 // D69 Stop 6 (spec §9; lead decisions 5_2 #1): the batch page's fermentation words.
 
@@ -70,9 +70,9 @@ describe('the Summary cells (§9)', () => {
     expect(fgCell({ fg: 2.9, fg_typed_unit: 'plato', fg_typed_text: '2.9', fg_latest: false }, 'plato')).toEqual({ value: '2.9 °P', note: null })
     expect(fgCell({ fg: 3, fg_typed_unit: 'plato', fg_typed_text: '3.0', fg_latest: true }, 'plato')).toEqual({ value: 'Not set', note: '· latest 3.0 °P' })
     expect(fgCell({ fg: null, fg_latest: false }, 'plato').value).toBe('Not set')
-    expect(onLatestCell(6.9, true)).toEqual({ value: '6.9 %', note: 'on latest' })
-    expect(onLatestCell(81, false)).toEqual({ value: '81 %', note: null })
-    expect(onLatestCell(null, true).value).toBe('—')
+    expect(actualAbvCell({ abv: 6.9, abv_source: 'latest' })).toEqual({ value: '6.9 %', note: 'on latest' })
+    expect(attenuationCell({ attenuation: 81, fg_latest: true })).toEqual({ value: '81 %', note: 'on latest' })
+    expect(attenuationCell({ attenuation: null, fg_latest: true }).value).toBe('—')
   })
 
   // QA fix 2 (GAP 18): a typed FG shows as typed only in the FG box; the Summary rounds it (SG 3 dp, °P 1).
@@ -86,11 +86,25 @@ describe('the Summary cells (§9)', () => {
   // QA fix 2: ABV one way everywhere: one decimal ("6.0 %").
   it('QA fix 2: ABV with one decimal, attenuation whole', async () => {
     const { abvText } = await import('../../lib/gravity')
-    expect(onLatestCell(6, false, true)).toEqual({ value: '6.0 %', note: null })
+    expect(actualAbvCell({ abv: 6, abv_source: 'calculated' }).value).toBe('6.0 %')
     expect(abvText(6)).toBe('6.0 %')
     expect(abvText('6.45')).toBe('6.5 %')
     expect(abvText(null)).toBe('—')
-    expect(onLatestCell(81, false)).toEqual({ value: '81 %', note: null })
+    expect(attenuationCell({ attenuation: 81, fg_latest: false })).toEqual({ value: '81 %', note: null })
+  })
+
+  it('D73: Actual ABV says where it came from; Listed ABV has the API’s words', () => {
+    expect(actualAbvCell({ abv: 4.2, abv_source: 'recorded' })).toEqual({ value: '4.2 %', note: 'Recorded' })
+    expect(actualAbvCell({ abv: 5.5, abv_source: 'calculated' })).toEqual({ value: '5.5 %', note: 'Calculated' })
+    expect(actualAbvCell({ abv: null, abv_source: null })).toEqual({ value: '—', note: null })
+    const flag = 'Actual is 0.5 over target. Listed at 5.2%.'
+    const accepted = 'Listed is 0.5 from the actual. Jake Brewer chose this.'
+    expect(listedAbvCell({ listed_abv: 5.2, listed_abv_flag: flag })).toEqual({ value: '5.2 %', note: flag, flagged: true })
+    expect(listedAbvCell({ listed_abv: 5, listed_abv_flag: null, listed_abv_accepted_text: accepted })).toEqual({ value: '5.0 %', note: accepted, flagged: false })
+    expect(listedAbvCell({ listed_abv: 5 })).toEqual({ value: '5.0 %', note: null, flagged: false })
+    expect(listedAbvCell({ listed_abv: null, listed_abv_text: 'Not set' }).value).toBe('Not set')
+    // A dumped batch, or the parent of a split.
+    expect(listedAbvCell({ listed_abv: null, listed_abv_text: null }).value).toBe('—')
   })
 
   it('Next: today’s steps, then the next one', () => {
@@ -112,6 +126,7 @@ describe('the Fermentation section (§9, the mock)', () => {
     expect(latestReadingText(null, 'plato', '2026-12-25')).toBe('None yet')
     expect(sectionFgText(s, 'plato')).toBe('Not set · expected 2.4 °P')
     expect(sectionFgText({ fg: { plato: '2.9', typed_unit: 'plato', typed_text: '2.9', abv: '6.9', date: '2026-12-24' } as Section['fg'], expected_fg: 2.4 }, 'plato')).toBe('2.9 °P · 6.9 % ABV · set 12/24')
+    expect(sectionFgText({ fg: { plato: '2.9', typed_unit: 'plato', typed_text: '2.9', abv: '7.4', date: '2026-12-24' } as Section['fg'], expected_fg: 2.4 }, 'plato', true)).toBe('2.9 °P · calculated 7.4 % ABV · set 12/24')
     expect(dueText(s)).toEqual({ text: 'FDH today: 3 hops · 12 lb', due: true })
     expect(dueText(section({ due_steps: [step({ state: 'overdue', name: 'Rouse' })], due_lines: [] }))).toEqual({ text: 'Rouse overdue', due: true })
     expect(dueText(section({ due_steps: [], due_lines: [] }))).toEqual({ text: 'Nothing due today', due: false })

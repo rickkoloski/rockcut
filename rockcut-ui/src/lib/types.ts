@@ -1587,6 +1587,13 @@ export interface BatchListValues {
   og_sg: number | null
   fg_plato: number | null
   fg_sg: number | null
+  /** D73: the actual ABV (recorded, else calculated). */
   abv: number | null
+  abv_source?: 'recorded' | 'calculated' | null
+  listed_abv?: number | null
+  /** Why there is no listed number ("Not set"). */
+  listed_abv_text?: string | null
+  /** The warning on a listed number. */
+  listed_abv_flag?: string | null
   ferm_start: string | null
 }

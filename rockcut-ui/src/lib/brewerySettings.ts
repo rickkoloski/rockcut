@@ -40,6 +40,8 @@ export interface NumberField {
   decimals: number
   /** Shown and typed as the stored value × this (zinc: per 8 bbl). */
   scale?: number
+  /** Under the field in the dialog. */
+  help?: string
 }
 
 export interface EquationField {
@@ -89,6 +91,11 @@ export const SETTING_GROUPS: { title: string; testId: string; fields: SettingFie
       bbl('kettle_loss_bbl', 'Kettle loss (cold)'),
       bbl('fermenter_loss_bbl', 'Fermenter loss'),
     ],
+  },
+  {
+    title: 'ABV',
+    testId: 'abv',
+    fields: [{ key: 'listed_abv_tolerance', label: 'Listed ABV tolerance', unit: '% ABV', min: 0, max: 5, decimals: 1, help: 'How far a listed ABV can be from the actual before it is flagged.' }],
   },
   {
     title: 'Additions',

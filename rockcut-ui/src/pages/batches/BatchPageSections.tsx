@@ -13,7 +13,7 @@ import { NO_RECIPE } from '../../lib/batchRecipe'
 import { drawText, needAmount, needDayText, notCountedText, shortText } from '../../lib/plannedNeed'
 import useGravityUnit from '../../hooks/useGravityUnit'
 import { OgSummaryCell, TypedBefore } from './BatchFermentationSection'
-import { eogCell, fgCell, nextText, ogLabel, onLatestCell, phaseText } from './batchFerm'
+import { eogCell, fgCell, nextText, ogLabel, actualAbvCell, attenuationCell, listedAbvCell, phaseText } from './batchFerm'
 import {
   addNote,
   amountText,
@@ -87,9 +87,9 @@ function BrewDayUnchecked({ page }: { page: BatchPage }) {
   )
 }
 
-function Note({ children, testId }: { children: React.ReactNode; testId: string }) {
+function Note({ children, testId, warn }: { children: React.ReactNode; testId: string; warn?: boolean }) {
   return (
-    <Typography component="span" variant="body2" color="text.secondary" data-testid={testId}>
+    <Typography component="span" variant="body2" sx={{ color: warn ? (t) => (t.palette.mode === 'dark' ? t.palette.warning.light : t.palette.warning.dark) : 'text.secondary', fontWeight: warn ? 600 : undefined }} data-testid={testId}>
       {' '}
       {children}
     </Typography>
@@ -99,7 +99,7 @@ function Note({ children, testId }: { children: React.ReactNode; testId: string 
 /**
  * Summary: number, brand, status, D69's Phase, tanks, brew dates, recipe,
  * turns, then OG (the ledger's; a tap opens it), eOG, volume, IBU, FG and
- * ABV (Set FG, else the latest reading's), Attenuation and Next (D69 Stop 6,
+ * the actual and listed ABV (D73), Attenuation and Next (D69 Stop 6,
  * spec §9), in the viewer's gravity unit; flags; Edit Batch's old typed values.
  */
 export function SummarySection({ page }: { page: BatchPage }) {
@@ -107,8 +107,10 @@ export function SummarySection({ page }: { page: BatchPage }) {
   const { unit } = useGravityUnit()
   const eog = eogCell(summary, unit)
   const fg = fgCell(summary, unit)
-  const abv = onLatestCell(summary.abv, summary.fg_latest, true)
-  const att = onLatestCell(summary.attenuation, summary.fg_latest)
+  const abv = actualAbvCell(summary)
+  const listed = listedAbvCell(summary)
+  const abvNow = page.fermentation && page.fermentation.state !== 'not_yet' ? abvNowText(page.fermentation.fg, false) : null
+  const att = attenuationCell(summary)
   const rb = recipe.batch
   const recipeText = rb.recipe_version_id == null ? 'No recipe yet' : rb.own_recipe ? (rb.own_recipe_label ?? 'Own recipe') : (rb.recipe_label ?? '—')
   const finished = turns.filter((t) => t.status === 'finished').length
@@ -163,14 +165,20 @@ export function SummarySection({ page }: { page: BatchPage }) {
         <Field label="FG" testId="batch-summary-fg">
           {fg.value}
           {fg.note && <Note testId="batch-summary-fg-note">{fg.note}</Note>}
-          {/* QA fix 1 (GAP 6): the stored ABV stays; what the FG gives on the eOG now. */}
-          {abvNowText({ abv: summary.abv == null ? null : String(summary.abv), abv_now: summary.abv_now }, false) && (
-            <Note testId="batch-summary-abv-now">{abvNowText({ abv: summary.abv == null ? null : String(summary.abv), abv_now: summary.abv_now }, false)}</Note>
-          )}
+          {/* QA fix 1 (GAP 6): the stored ABV stays; what the FG gives on the eOG now. D73: beside the FG's own ABV, never a recorded one. */}
+          {abvNow && <Note testId="batch-summary-abv-now">{abvNow}</Note>}
         </Field>
-        <Field label="ABV" testId="batch-summary-abv">
+        <Field label="Actual ABV" testId="batch-summary-abv">
           {abv.value}
           {abv.note && <Note testId="batch-summary-abv-note">{abv.note}</Note>}
+        </Field>
+        <Field label="Listed ABV" testId="batch-summary-listed-abv">
+          {listed.value}
+          {listed.note && (
+            <Note testId="batch-summary-listed-abv-note" warn={listed.flagged}>
+              {listed.note}
+            </Note>
+          )}
         </Field>
         <Field label="Attenuation" testId="batch-summary-attenuation">
           {att.value}

@@ -16,6 +16,7 @@ const batchRow = (o: Partial<FermBatchTargets> = {}): FermBatchTargets => ({
   og_turns: [1, 2],
   eog_additions: [{ name: 'Dextrose', day: 6, amount: '40', unit: 'lb' }],
   fg_latest: true,
+  abv_source: 'latest',
   ...o,
 })
 
@@ -67,17 +68,17 @@ describe('This batch (§4.2)', () => {
     expect([cells.abv.text, cells.abv.note]).toEqual(['6.9 %', 'on latest'])
     expect(cells.volume.text).toBe('29.6 bbl')
 
-    const set = fermTargetRows(screen(batchRow({ fg: 2.5, abv: 7.1, fg_latest: false })), 'sg')[2].cells
+    const set = fermTargetRows(screen(batchRow({ fg: 2.5, abv: 7.1, fg_latest: false, abv_source: 'calculated' })), 'sg')[2].cells
     expect([set.fg.text, set.fg.note, set.abv.note]).toEqual(['1.010', null, null])
     expect(set.og.text).toBe('1.062')
 
-    const none = fermTargetRows(screen(batchRow({ og: null, eog: null, fg: null, abv: null, og_turns: [], eog_additions: [], fg_latest: false })), 'plato')[2].cells
+    const none = fermTargetRows(screen(batchRow({ og: null, eog: null, fg: null, abv: null, og_turns: [], eog_additions: [], fg_latest: false, abv_source: null })), 'plato')[2].cells
     expect([none.og.text, none.og.note, none.eog.note, none.fg.note, none.abv.text]).toEqual(['—', null, null, 'FG not set', '—'])
   })
 
   it('closed: the mock\'s line', () => {
-    expect(fermTargetsLine(screen(batchRow()), 'plato')).toBe('OG 15.2 °P · eOG 15.6 °P (with 40 lb dextrose) · now 3.0 °P · expected FG 2.4 °P · ABV 6.9 % · 29.6 bbl')
-    expect(fermTargetsLine(screen(batchRow({ eog_additions: [] }), { readings: [] }), 'plato')).toBe('OG 15.2 °P · eOG 15.6 °P · expected FG 2.4 °P · ABV 6.9 % · 29.6 bbl')
+    expect(fermTargetsLine(screen(batchRow()), 'plato')).toBe('OG 15.2 °P · eOG 15.6 °P (with 40 lb dextrose) · now 3.0 °P · expected FG 2.4 °P · ABV 6.9 % (on latest) · 29.6 bbl')
+    expect(fermTargetsLine(screen(batchRow({ eog_additions: [] }), { readings: [] }), 'plato')).toBe('OG 15.2 °P · eOG 15.6 °P · expected FG 2.4 °P · ABV 6.9 % (on latest) · 29.6 bbl')
   })
 })
 
@@ -122,11 +123,30 @@ describe('DEV fix 3', () => {
 
   it('gap 11: the ABV cell and the closed line say "now" when the stored FG gives another ABV', () => {
     const fg = { abv: '6.3', abv_now: 6.4 } as FermScreen['fg']
-    const s = screen(batchRow({ fg: 3.1, abv: 6.3, fg_latest: false }), { fg })
+    const s = screen(batchRow({ fg: 3.1, abv: 6.3, fg_latest: false, abv_source: 'calculated' }), { fg })
     const cells = fermTargetRows(s, 'plato')[2].cells
     expect([cells.abv.text, cells.abv.note]).toEqual(['6.3 %', 'now 6.4 %'])
     expect(fermTargetsLine(s, 'plato')).toContain('ABV 6.3 % (now 6.4 %)')
-    const same = screen(batchRow({ fg: 3.1, abv: 6.3, fg_latest: false }), { fg: { abv: '6.3', abv_now: null } as FermScreen['fg'] })
+    const same = screen(batchRow({ fg: 3.1, abv: 6.3, fg_latest: false, abv_source: 'calculated' }), { fg: { abv: '6.3', abv_now: null } as FermScreen['fg'] })
     expect(fermTargetRows(same, 'plato')[2].cells.abv.note).toBeNull()
+  })
+})
+
+describe('D73 §5.3: where the ABV came from', () => {
+  const fg = { abv: '7.4', abv_now: 7.5 } as FermScreen['fg']
+  const at = (b: Partial<FermBatchTargets>, o: Partial<FermScreen> = {}) => {
+    const s = screen(batchRow(b), o)
+    return [fermTargetRows(s, 'plato')[2].cells.abv.note, fermTargetsLine(s, 'plato').match(/ABV [^·]+/)![0].trim()]
+  }
+  it('recorded, with or without an FG: never "on latest", never "now"', () => {
+    expect(at({ abv: 4.2, abv_source: 'recorded' })).toEqual(['recorded', 'ABV 4.2 % (recorded)'])
+    expect(at({ abv: 4.2, abv_source: 'recorded', fg: 2.6, fg_latest: false }, { fg })).toEqual(['recorded', 'ABV 4.2 % (recorded)'])
+  })
+  it('typed before D69, with only a latest reading for the FG: nothing to say', () => {
+    expect(at({ abv: 5.9, abv_source: 'calculated' })).toEqual([null, 'ABV 5.9 %'])
+  })
+  it('"now" only beside a calculated number', () => {
+    expect(at({ abv: 7.4, abv_source: 'calculated', fg: 2.6, fg_latest: false }, { fg })).toEqual(['now 7.5 %', 'ABV 7.4 % (now 7.5 %)'])
+    expect(at({ abv: null, abv_source: null, fg: 2.6, fg_latest: false }, { fg: { ...fg, abv: null } as FermScreen['fg'] })).toEqual([null, 'ABV —'])
   })
 })
