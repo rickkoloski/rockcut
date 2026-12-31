@@ -218,7 +218,8 @@ defmodule RockcutApiWeb.FermentationController do
   @doc """
   D73 (§5): `PUT …/fermentation/recorded_abv` (`abv`, `note`, or
   `use_calculated`) and `PUT …/fermentation/listed_abv` (`abv`, `note`, or
-  `use_suggested`), each with the `lock_version` it opened. Both answer the
+  `use_suggested`; with the `actual` the dialog showed), each with the
+  `lock_version` it opened. Both answer the
   Fermentation screen's `abv` block. After packaging too.
   """
   def record_abv(conn, params), do: put_abv(conn, params, :record_abv, &Abv.record/3)

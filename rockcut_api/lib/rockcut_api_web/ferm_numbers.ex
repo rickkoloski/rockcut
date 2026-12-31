@@ -11,8 +11,8 @@ defmodule RockcutApiWeb.FermNumbers do
   replay test for a correction one version behind read `nil and …` (a
   500), and a `lock_version` that was a map went to `to_string/1`.
 
-  The fields: `amount`, `lb`, `quantity`, `gravity`, `temp_f`, `ph`, `abv`
-  (D73), and `day` at the top; `amount` in each of `lots` and in each of `lines` and
+  The fields: `amount`, `lb`, `quantity`, `gravity`, `temp_f`, `ph`, `abv` and
+  `actual` (D73), and `day` at the top; `amount` in each of `lots` and in each of `lines` and
   its `lots`; `lock_version` (a whole number). Ids are `ParamIds`'.
   """
 
@@ -24,6 +24,7 @@ defmodule RockcutApiWeb.FermNumbers do
     "temp_f" => "the temperature",
     "ph" => "the pH",
     "abv" => "the ABV",
+    "actual" => "the actual ABV",
     "day" => "the day"
   }
 

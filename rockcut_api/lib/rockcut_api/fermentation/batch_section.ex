@@ -85,6 +85,7 @@ defmodule RockcutApi.Fermentation.BatchSection do
       listed_abv_text: listed.text,
       listed_abv_flag: listed.flag,
       listed_abv_accepted: listed.accepted,
+      listed_abv_accepted_text: Abv.accepted_text(batch, listed),
       # QA fix 1 (GAP 6): the FG box's "ABV now" on the Summary too.
       abv_now: screen |> Map.get(:fg) |> then(&(&1 && &1.abv_now)),
       attenuation: fg.attenuation,

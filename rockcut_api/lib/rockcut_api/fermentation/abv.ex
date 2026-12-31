@@ -82,14 +82,16 @@ defmodule RockcutApi.Fermentation.Abv do
   end
 
   @doc """
-  The ABV the Targets' This batch row and the Summary show: the actual, or
-  with no recorded ABV and no FG the latest reading's (`latest`, `source`
-  `:latest`).
+  The ABV the Targets' This batch row and the Summary show: the actual, as
+  everywhere else. With no actual at all and no FG, the latest reading's
+  (`latest`, `source` `:latest`).
   """
   def shown(%Batch{} = b, latest) do
-    if is_nil(b.recorded_abv) and is_nil(b.fg_plato) and latest != nil,
+    actual = actual(b)
+
+    if is_nil(actual.value) and is_nil(b.fg_plato) and latest != nil,
       do: %{value: latest, source: :latest},
-      else: Map.take(actual(b), [:value, :source])
+      else: Map.take(actual, [:value, :source])
   end
 
   @doc "The number closest to `target` within `tolerance` of `actual` (nil with no actual)."
@@ -173,6 +175,20 @@ defmodule RockcutApi.Fermentation.Abv do
   defp off_sentence(saved, actual),
     do: "Listed is #{shown_tenths(abs(saved - actual))} from the actual."
 
+  @doc """
+  What an accepted listed ABV says in place of a flag (`listed`:
+  `listed/4`'s answer), nil when it isn't one: "Listed is 0.5 from the
+  actual. Jake Brewer chose this."
+  """
+  def accepted_text(%Batch{} = batch, %{accepted: true} = listed) do
+    by = Repo.preload(batch, :listed_abv_by).listed_abv_by
+
+    off_sentence(tenths(listed.value), tenths(actual(batch).value)) <>
+      " #{if(by, do: by.name, else: "A brewer")} chose this."
+  end
+
+  def accepted_text(_batch, _listed), do: nil
+
   defp missed_sentence(actual, target, value) do
     way = if actual > target, do: "over", else: "under"
 
@@ -231,6 +247,7 @@ defmodule RockcutApi.Fermentation.Abv do
         }),
       listed:
         Map.merge(listed, %{
+          accepted_text: accepted_text(batch, listed),
           saved:
             if(listed.source in [:brewer, :packaged],
               do:
@@ -329,6 +346,10 @@ defmodule RockcutApi.Fermentation.Abv do
   Set the listed ABV: `abv` and `note` as `record/3`, or `use_suggested:
   true`: on an open batch that clears the brewer's number, and on a
   packaged one it saves the suggestion as the packaged number.
+
+  `actual`: the actual ABV the person saw (nil for none). When it's another
+  number now, a real change is `{:error, {:conflict, sentence}}`: Set FG
+  changes the actual but not `lock_version`. Left out, nothing is checked.
   """
   def list(%Batch{} = batch, attrs, %User{} = actor) do
     write(
@@ -405,6 +426,8 @@ defmodule RockcutApi.Fermentation.Abv do
             batch
 
           {changes, kind, payload} ->
+            if what == :list, do: seen_actual!(batch, attrs)
+
             case Batches.check_version(id, attrs["lock_version"]) do
               :ok -> :ok
               {:error, reason} -> Repo.rollback(reason)
@@ -419,6 +442,22 @@ defmodule RockcutApi.Fermentation.Abv do
       mode: :immediate
     )
   end
+
+  defp seen_actual!(batch, %{"actual" => seen}) do
+    now = tenths(actual(batch).value)
+    seen = if seen in [nil, ""], do: nil, else: number!(seen, "actual ABV")
+
+    unless seen == now do
+      is =
+        if now,
+          do: "The actual ABV is #{shown_tenths(now)}% now.",
+          else: "The actual ABV isn't known now."
+
+      Repo.rollback({:conflict, "#{is} Check the listed ABV again."})
+    end
+  end
+
+  defp seen_actual!(_batch, _attrs), do: :ok
 
   defp refusal(%Batch{} = batch, what) do
     cond do

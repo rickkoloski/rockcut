@@ -245,10 +245,15 @@ defmodule RockcutApi.Fermentation.D73AbvWritesTest do
              } = abv["listed"]
 
       assert name == ctx.user.name
+      said = "Listed is 0.5 from the actual. #{name} chose this."
+      assert abv["listed"]["accepted_text"] == said
+      page = ctx.user |> call(:get, "/api/production/batches/#{batch.id}/page")
+      assert json_response(page, 200)["data"]["summary"]["listed_abv_accepted_text"] == said
 
       # A different actual opens the flag; the same number again accepts it.
       abv = put!(ctx.user, batch, "recorded_abv", %{abv: "5.6"})
       assert %{"accepted" => false, "flag" => "Listed is 0.6 from the actual."} = abv["listed"]
+      assert abv["listed"]["accepted_text"] == nil
       abv = put!(ctx.user, batch, "listed_abv", %{abv: "5.0", note: "Label"})
       assert %{"accepted" => true, "flag" => nil} = abv["listed"]
 
@@ -428,6 +433,71 @@ defmodule RockcutApi.Fermentation.D73AbvWritesTest do
         assert %{"lock_version" => ^cleared} = put!(ctx.user, batch, what, clear)
         assert length(abv_events(batch)) == count + 1
       end
+    end
+  end
+
+  # Set FG changes the actual but not `lock_version`: the listed write says which actual it was typed against.
+  describe "the actual the person saw" do
+    test "changed by Set FG: 409, whatever the version says, and nothing is saved", ctx do
+      batch = ctx |> brewed!() |> calculated!("5.5")
+      v = batch.lock_version
+      calculated!(batch, "5.6")
+      saved = columns(batch)
+
+      for change <- [
+            %{abv: "5.0"},
+            %{abv: "5.0", lock_version: v},
+            %{abv: "5.0", lock_version: v - 1}
+          ],
+          seen <- [5.5, "5.5", nil, ""] do
+        assert {409, body} = put(ctx.user, batch, "listed_abv", Map.put(change, :actual, seen))
+        assert inspect(body) =~ "The actual ABV is 5.6% now. Check the listed ABV again."
+      end
+
+      assert {columns(batch), abv_events(batch)} == {saved, []}
+
+      # The same, and left out: saved.
+      abv = put!(ctx.user, batch, "listed_abv", %{abv: "5.0", actual: 5.6, lock_version: v})
+      assert %{"value" => 5.0, "accepted" => true} = abv["listed"]
+      put!(ctx.user, batch, "listed_abv", %{abv: "5.1"})
+    end
+
+    test "no actual: null passes; none now is refused", ctx do
+      batch = brewed!(ctx)
+      put!(ctx.user, batch, "listed_abv", %{abv: "5.0", actual: nil})
+
+      assert {409, body} = put(ctx.user, batch, "listed_abv", %{abv: "5.1", actual: 5.5})
+      assert inspect(body) =~ "The actual ABV isn't known now. Check the listed ABV again."
+    end
+
+    test "a repeat that changes nothing still passes; going back to the suggestion is checked",
+         ctx do
+      batch = ctx |> brewed!() |> calculated!("5.5")
+      save = %{abv: "5.0", actual: 5.5, lock_version: batch.lock_version}
+      put!(ctx.user, batch, "listed_abv", save)
+      put!(ctx.user, batch, "listed_abv", save)
+      assert kinds(batch) == ["abv_listed"]
+
+      # The actual moved: the same number is a real change now (it would accept the new actual).
+      calculated!(batch, "5.6")
+      assert {409, _} = put(ctx.user, batch, "listed_abv", save)
+      back = %{use_suggested: true, actual: 5.5}
+      assert {409, _} = put(ctx.user, batch, "listed_abv", back)
+      put!(ctx.user, batch, "listed_abv", %{back | actual: 5.6})
+      # Already back: nothing to change, whatever it saw.
+      put!(ctx.user, batch, "listed_abv", back)
+      assert kinds(batch) == ["abv_listed", "abv_listed_cleared"]
+    end
+
+    test "not a number: refused with a sentence", ctx do
+      batch = ctx |> brewed!() |> calculated!("5.5")
+
+      for bad <- ["five", [5], %{"a" => 1}],
+          do:
+            assert(
+              refused(ctx.user, batch, "listed_abv", %{abv: "5.0", actual: bad}) ==
+                "Enter the actual ABV as a number."
+            )
     end
   end
 

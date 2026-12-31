@@ -47,7 +47,7 @@ defmodule RockcutApi.Fermentation.D73AbvTest do
           do: assert({from, Abv.actual(batch(fg_abv: from)).value} == {from, to})
     end
 
-    test "shown: with no recorded ABV and no FG, the latest reading's" do
+    test "shown: the actual; with none at all and no FG, the latest reading's" do
       assert Abv.shown(batch([]), 6.1) == %{value: 6.1, source: :latest}
       assert Abv.shown(batch([]), nil) == %{value: nil, source: nil}
       assert Abv.shown(batch(recorded_abv: "4.2"), 6.1) == %{value: 4.2, source: :recorded}
@@ -55,7 +55,15 @@ defmodule RockcutApi.Fermentation.D73AbvTest do
       assert Abv.shown(batch(fg_plato: "2.5", fg_abv: "6.4"), 6.1) ==
                %{value: 6.4, source: :calculated}
 
-      assert Abv.shown(batch(actual_abv: "5.9"), nil) == %{value: 5.9, source: :calculated}
+      # Typed before D69: the same number as the list and the ABV box, whatever the latest reading says.
+      for latest <- [nil, 6.1],
+          do:
+            assert(
+              Abv.shown(batch(actual_abv: "5.9"), latest) == %{value: 5.9, source: :calculated}
+            )
+
+      # An FG saved before its OG was known has no ABV; the latest reading's isn't its own.
+      assert Abv.shown(batch(fg_plato: "2.5"), 6.1) == %{value: nil, source: nil}
     end
   end
 
