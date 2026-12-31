@@ -121,6 +121,8 @@ A turn is **entered later** when Start is pressed on a day after its brew date.
 - **Other lines** check off without the dialog and show the brew date with no time.
 - An entered-later check never saves today's time as Added at.
 - Stock movements are dated on the brew date, as today.
+- Once finished, the header says "Brewed Tue 12/29 · entered Thu 12/31", not the times Start and Finish were pressed (Matt,
+  2026-12-31; built in Stop 4).
 
 ## 5. Actual and listed ABV
 
