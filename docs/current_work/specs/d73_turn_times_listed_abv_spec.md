@@ -135,6 +135,10 @@ A turn is **entered later** when Start is pressed on a day after its brew date.
 - It shows in place of the calculated ABV on the Fermentation screen (the ABV box and the Targets table's This batch
   row), the batch page's Summary, and the Batches list. The Fermentation screen also shows "Calculated: 7.4%" in small
   text, and the note with who and when.
+- **At Split** (Matt, 2026-12-31), each part starts with a copy of the batch's recorded ABV: the number, note, who, when,
+  and device. Each copy is its own from then on; the batch keeps its own, which counts again after Undo split. A
+  calculated ABV and the listed ABV aren't copied. Each part's History and Log say "Actual ABV 4.2 % carried over from
+  the batch at the split".
 - Unchanged: FG, attenuation, each reading's own ABV, the chart, the recipe's ABV, and Set FG's rules, including its lock
   at packaging. `actual_abv` stays refused on Edit Batch, with a sentence that points to Record actual.
 

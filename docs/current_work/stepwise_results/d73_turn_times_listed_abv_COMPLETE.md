@@ -286,9 +286,16 @@ has `/production`, which the brief's doesn't. Both answer `{batch_id, abv}`, the
 **Packaging.** Only the check-off that makes the batch `completed` saves the number: a second full Package doesn't, and
 neither does setting the status to Completed in Edit Batch (that batch lists "Not set").
 
-**Split.** As Set FG's columns today: nothing is copied. The parent keeps its numbers, lists nothing, and refuses both writes;
-each part starts empty. Undo split deletes the parts' numbers, moves their events to the parent's Log, and the parent's count
-again. **Open, with Matt:** whether the parts should get the parent's recorded ABV or its override at Split.
+**Split (Matt, 2026-12-31; spec §5.1).** Each part starts with a copy of the parent's recorded ABV: the number, note, when,
+who, and device. A calculated ABV and the listed ABV aren't copied. (Set FG's columns still aren't copied at Split.)
+
+- Each copy is its own: changing or clearing one touches neither the other part nor the parent. The parent keeps its
+  numbers, lists nothing, and refuses both writes while it's split.
+- Each part gets an `abv_carried_over` event, a sixth kind, under the person who split it: "Actual ABV 4.2 % carried over
+  from the batch at the split · Blended". With no recorded ABV on the parent there is no copy and no event.
+- Undo split deletes the parts' numbers and drops the carried-over events; the parent's numbers count again. A change made
+  by hand on a part still joins the parent's Log, as every part event does. The schedule's Undo of a split removes both, and
+  is refused once a part's ABV changed.
 
 **Payload.** The screen's `abv`: `lock_version`, `target`, `tolerance`, `can` (`record`, `list`), `actual` (`value`, `source`,
 `calculated`, `recorded` with the note, who, when, and device, `history`), and `listed` (`value`, `source`, `suggested`, `flag`,
@@ -324,7 +331,9 @@ after Stop 4 covers both stops, and is the midway run of the narrow-runs trial.
 |---|---|
 | `4b2448b0` | feat: D73 actual and listed ABV: rules, writes, packaging, and the tolerance (API) |
 | `56f38a17` | test: D73 ABV rules, writes, packaging, and permissions, with impact rows |
-| (next) | docs: D73 Stop 3 record |
+| `02b6bdad` | docs: D73 Stop 3 record |
+| `66ec5133` | feat: D73 a split's parts start with the batch's recorded ABV (API) |
+| (next) | docs: D73 the split rule in the spec and the record |
 
 ## Stop 4: ABV screens (spec §5.3–5.4)
 
@@ -379,6 +388,9 @@ replayed with `mix test --seed N`.
 | 2026-12-31 15:02 | local | 56f38a17's tree | vitest | `scripts` | 61 | 0 | 0 | 0 | 0.1 | — | Stop 3 (`impact.ts` rows only); `pnpm typecheck` clean, `pnpm e2e --dry-run` exit 0 |
 | 2026-12-31 15:10 | local | 56f38a17 | default | `production`: `d69-readings`, `d69-og`, `d69-batch-page`, `d69-ferm-screen`, `d66-batch-page`, `d66-batches-list`, `d67-edit-batch`, `batches`, `d47-qa-fixes`, `d48-fix-cycle-6` | 79 | 0 | 0 | 0 | 3.6 | — | Stop 3 (incl. `setup`). The last three check off Package: partial, full, and a part's. Log `/tmp/claude-501/pwlogs/d73-stop3-pw1.log` |
 | 2026-12-31 15:13 | local | 56f38a17 | default | `ingredients-solo`: `d63-stop-3` | 19 | 0 | 0 | 0 | 0.9 | — | Stop 3; Brewery settings, `--no-deps`. Log `/tmp/claude-501/pwlogs/d73-stop3-pw2.log` |
+| 2026-12-31 15:15 | local | 66ec5133 | ExUnit | full `mix test` | 4,261 | 0 | 0 | 1 excluded | 5.7 | 911749 | Stop 3, the split rule; log `/tmp/claude-501/pwlogs/d73-stop3-mix2.log` |
+| 2026-12-31 15:21 | local | 66ec5133 | default | `production`: `d48-fix-cycle-1` to `-7`, `d48-split-select`, `d49-undo-retry`, `d67-batch-recipe`, `d67-edit-batch`, `d69-batch-page`, `d69-ferm-screen` | 73 | 0 | 0 | 0 | 4.3 | — | Stop 3, the specs that split a batch (incl. `setup`); log `/tmp/claude-501/pwlogs/d73-stop3-pw3.log` |
+| 2026-12-31 15:25 | local | 66ec5133 | default | `task-board-d69-warnings`, `d64-local-qa` | 26 | 0 | 0 | 0 | 1.4 | — | Stop 3, the same, in other projects (`--no-deps`); log `/tmp/claude-501/pwlogs/d73-stop3-pw4.log` |
 
 ## Narrow runs
 
