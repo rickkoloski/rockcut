@@ -60,6 +60,9 @@ test.describe('brewer1', () => {
   })
 
   test('P119: the Tanks setting follows the carets; Your selection restores the mix; remembered', async ({ page }) => {
+    // D74 (Stop 6e): ~29 setting saves, a reload and a caret click per closed tank (0.3–0.7 s each, one at
+    // a time) take 21–28 s at 4 workers (about 11 s alone); twice that ran out the 30 s (2026-12-28, 2026-12-30).
+    test.slow()
     await openGantt(page)
     // D71: two seeded tanks (another worker's [TEST-TEMP] tank can be first: tanks.spec P2).
     const [a, b] = (await schedule()).tanks.filter((t) => !t.name.startsWith('[TEST-TEMP]')).slice(0, 2).map((t) => t.id)
