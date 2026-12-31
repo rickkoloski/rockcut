@@ -4,7 +4,69 @@
 **Plan:** `docs/current_work/planning/d74_qa_gate_flakes_plan.md`
 **Branch:** `d74-qa-gate-flakes` (from `develop` @ `4a45aaf7`)
 **Fallback point:** local tag `pre-d74-2026-12-28` on `c1767761` (the plan and Stop 1 brief commit).
-**Status:** in progress. Stops 1 and 2 built 2026-12-28; Stop 3 run 2026-12-29; Stops 4 and 5 built 2026-12-29.
+**Status:** **done on the branch** (Stop 8, 2026-12-31). Stops 1–2 built 2026-12-28; Stop 3 run and Stops 4–6 built
+2026-12-29/30; DEV gates 1 and 3 passed (G9); Stop 7's worker trial kept the DEV gate at 2 workers. Next: the lead's PR
+to `develop` after Matt's OK.
+
+## Outcome
+
+### Scenarios (spec §4)
+
+| # | Result | Where |
+|---|---|---|
+| G1 | **Met.** One JSON line per request: route pattern, status, total, query and queue ms, the test; no params, tokens or bodies. Logged on every D74 DEV run. | Stop 1; `dev-request_timing.log` in each DEV run's folder |
+| G2 | **Met.** `request-timing.md` per run: per-route p50/p95/max, the slowest 20, each failed or flaky test's requests. | Stop 1; Stop 3, gate 1, gate 3 and the trial have one |
+| G3 | **Met.** Off in prod and test config; ExUnit `request_timing_test.exs` ("off in prod; on on DEV…", "the test env never turns it on…"). | Stop 1 |
+| G4 | **Met.** The measuring run's summary marked every failure known or new; 7268's 14 as known. | Stops 2, 3 |
+| G5 | **Met.** The turn payload's ~600 queries were the load; Matt picked option a (2026-12-29). | Stop 3, §3.3 |
+| G6 | **Met.** Every part B test and every Stop 6 race passed its repeat run (×10 or ×20). | Stops 5, 6 (Runs) |
+| G7 | **Met.** The D39 seed test passes today and at 8 frozen dates, Dec 27 included (7251). | Stop 2 |
+| G8 | **Met.** Every `mix test` has its seed in Runs. Stop 6's run 2 failed 3 tests (seed 311102, `Database busy` under load); the replay with that seed passed. | Runs |
+| G9 | **Met** (Matt: gate 1 plus one clean rerun after the fixes is the pair). Gate 1 (`83d2d32a`) 1,424 / 0 / 3 flaky; gate 3 (`162eaa24`) 1,435 / 0 / 3 flaky. Gate 2 failed, which led to Stops 6c–6e. | Stop 6, Runs |
+| G10 | **Met.** Local run 4 (2026-12-29 21:39, `83d2d32a`): 1,436 / 0 / 0. After the app fixes, the 19:49 `--changed` full run on 2026-12-30: 1,437 / 0 / 0. | Runs |
+| G11 | **Count stays at 2.** 3 workers: 7 failed, 8 flaky; the database queue went from 44 % to 61 % of request time. 4 wasn't run. | Stop 7 |
+
+### Success measures (spec §5)
+
+| Measure | Before (hotfix gate, 2026-12-27) | After D74 |
+|---|---|---|
+| DEV gate failures outside `KNOWN_FLAKES` | 10 failed + 4 flaky (of 24) | **0 failed** in gates 1 and 3; flaky 3 each, none listed at the time (gate 1's fixed in Stop 6c; gate 3's added in Stop 8) |
+| Full local run failures | 2 (P123, `d63-fix-1:70`) | **0** (run 4; the 19:49 run after the app fixes) |
+| DEV gate wall clock | 147.8 min (production stage 83.3) | 120.0 (53.1) gate 1, 120.4 (57.0) gate 2, 128.5 (58.9) gate 3; 115.0 (51.7) at 3 workers |
+| Full local run | about 58 min | 58.2 (run 3), 60.7 (run 4), 61.1 (`--changed`, 19:49) |
+| Rerun-and-sort rounds after a DEV gate | 1 every gate | 0 after gates 1 and 3: no failures, so no rerun; the summary marked known and new, and the timing report gave each flaky test's requests |
+| `KNOWN_FLAKES` entries | 48 | **35** (Stop 8), each with a D74 note and 5911 or D74 in its source |
+| DEV slowness evidence | lost (100-line log) | the timing log for every DEV run and a report for Stop 3, gates 1 and 3 and the trial |
+
+### App changes D74 made
+
+- **The turn page's queries (Stop 4, Matt's option a):** the turn page and the ~20 writes that answer with it load
+  once and in bulk; the other turns' totals from the summary build; on hand added up in the database, exactly; an
+  index on `brew_turn_checks (brew_turn_id)`. A check-off on the large set went from 1,154–2,418 to 170–176 queries.
+  **Seen by people:** used-up lots are out of the turn page's lot lists, except lots the turn or batch uses (Matt; lead
+  QA passed).
+- **The Scheduler's week in the address (Stop 5, Matt):** `/scheduler?week=YYYY-MM-DD`, replaced on Next / Previous /
+  This week; one Back leaves.
+- **Back after a delete (Stop 5, Matt):** a Back pressed before the next page has loaded shows "not found", never the
+  deleted row (the five pages that share `dropWhenLeft`).
+- **The recipe line name box keeps typed text (Stop 6e, Matt):** text typed before the catalog arrives stays, and its
+  matches show.
+- **The board-settings save queue (P119, Stop 6e):** one save in flight per board; saves made meanwhile go as one with
+  the latest values, so an older save can't land last.
+- **DEV-only request timing (Stop 1):** on in dev and DEV, off in prod and test.
+
+### Tasks to close at the merge
+
+**5911** (flaky tests), **7268** (the v2026.12.27-2 hotfix gates' 14) and **7251** (the D39 seed test's date window).
+
+### For later (not D74)
+
+- `GET /api/production/batches/:id/pitch_sources`: the slowest route on DEV at 2 and 3 workers (Stop 7).
+- `ingredients/d63-stop-1.spec.ts:116`: a test bug (a time-based `[TEST-TEMP]` name against `not.toContainText(' lb')`),
+  in `KNOWN_FLAKES` as `clock or date` until the check is fixed (Stop 8).
+- The tests that failed only at 3 workers (Stop 7), in case the count is tried again.
+- 26 older `KNOWN_FLAKES` entries weren't seen in any D74 DEV run but have no D74 fix, so they stay; the lead decides
+  when "not seen" is enough to take them out.
 
 ---
 
@@ -633,6 +695,108 @@ the two ordering cases fail. **Runs:** P119 ×20 at 4 workers 20/20 (25–27 s e
 **Checks:** typecheck clean, lint 0 errors (687 warnings), vitest 975, `pnpm e2e --dry-run` exit 0. **Commits:**
 `cb11efff` (`test.slow()`), `445444c2` (fix + vitest).
 
+## Stop 7: the worker trial (spec §3.7, G11)
+
+The lead's run: DEV at `162eaa24`, the same DEV size as the gates (spec §3.7), then
+`E2E_TARGET=dev pnpm e2e --workers=3` from 00:02 on 2026-12-31. **1,413 passed, 7 failed, 8 flaky, 12 skipped,
+115.0 min**, API retries 0. Two failures were outside `KNOWN_FLAKES` (`d66-own-recipe:125`, `d69-readings:410`); the
+other five were "DEV load" entries. The failures the lead checked were 5 s page checks that ran out while the
+server queued. 3 workers wasn't clean, so 4 wasn't run. Results `e2e-results/20261231-000247/` (timing report
+`request-timing.md` there), log `rockcut-ui/e2e-results/d74-s7-dev-w3.log`.
+
+| | 2 workers (gate 3) | 3 workers |
+|---|---:|---:|
+| Wall clock (production stage) | 128.5 min (58.9) | 115.0 min (51.7) |
+| Failed / flaky | 0 / 3 | 7 / 8 |
+| Request time | 10,024 s | 15,626 s |
+| Share spent waiting for the database connection | 44 % | 61 % |
+| `GET …/pitch_sources`: p95 / max ms (max queue) | 5,611 / 12,324 (11,218) | 7,443 / 12,890 (11,918) |
+
+**Result: the DEV gate count stays at 2.** 3 workers saved 13.5 minutes but failed §5's measure: the one database
+connection is the limit, and a third worker only made the queue longer. `three_environment_workflow.md` §3 step 5 and
+`tests/RUNNING.md` give the count (2) and the reason.
+
+**The slowest route at both counts** is `GET /api/production/batches/:id/pitch_sources`: 100–250 queries a request,
+up to 12.9 s, almost all of it queued (11.9 of 12.9 s at 3 workers), and it comes in bursts (the d67 batch-recipe and
+fixes specs). It's a candidate for later, not D74 work.
+
+**Seen only at 3 workers**, so not added to `KNOWN_FLAKES` (the gate runs at 2):
+
+- failed: `production/d66-own-recipe.spec.ts:125`, `production/d69-readings.spec.ts:410`;
+- flaky: `production/d69-ferm-screen.spec.ts:260`, `:490`, `production/d72-brew-log.spec.ts:132`,
+  `production/d72-stop7b.spec.ts:133`, `brewery/task-board-tasks.spec.ts:238`, `tasks/task-board-linked.spec.ts:202`;
+- entries that passed every 2-worker DEV run in D74 and failed at 3: `d66-yeast:316` (out in Stop 8 with the other
+  turn-screen entries), `d69-ferm-screen:333`, `task-board-follow-ups:336`, `task-board-linked:239` (kept).
+
+`d69-ferm-screen:205`, flaky here, also failed at 2 workers in the DEV production run (2026-12-29, as `:196`), so it
+was added (Stop 8).
+
+## Stop 8: close-out (spec §3.6, §3.7, §3.8)
+
+Brief `prompts/d74_builder_brief_stop8.md`. No app or test code changed; `tests/impact.ts` changed only in
+`KNOWN_FLAKES`.
+
+**`KNOWN_FLAKES`: 56 → 35** (48 at D74's start, 63 after Stop 2, 56 after Stop 5). For each entry, what it did in every
+full D74 run was read from the runs' JSON (matched by title, since lines moved).
+
+- **Out (25), what D74 fixed:**
+  - S123 (`task-board-follow-ups:153`): Stop 5's wait for the password save; it passed every DEV run after that.
+  - M5 (`timeoff/manager:128`, an `ECONNRESET` on a spec client's `GET /api/notifications`): Stop 6d's one retry on
+    a dropped connection covers that client (`apiAs`).
+  - The 23 turn-screen "DEV load" entries (`d66-readings:262`, `:309`; `d66-yeast:160`, `:194`, `:316`; `d72-lines`
+    ×7; `d72-shell` ×5; `d72-stop7b:257`; `d72-timers:159`, `:220`; `d72-finished:216`, `:253`; `d72-carry-ins:157`).
+    Stop 3 found that the turn page's queries were the load, and Stop 4 cut them. Before Stop 4, 5 of these failed or flaked in
+    the Stop 3 run; after it, none failed or flaked at 2 workers in four DEV runs (the production run and gates 1–3).
+    `d66-yeast:316` failed at 3 workers only (Stop 7).
+- **In (4):** each failed or flaked at 2 workers on DEV and wasn't fixed:
+  - `production/d67-fixes.spec.ts:140` (gate 3, `DEV load`): the Need line wasn't there at 5 s. The first try's
+    `GET …/need` took 6.2 s, 5.5 s of it queued, during the `pitch_sources` burst.
+  - `production/d69-readings.spec.ts:180` (gate 3, `DEV load`): the reading dialog was still open at 5 s. Its PATCH took
+    2.5 s (1.8 s queued), then the Fermentation read 5.6 s (3.7 s queued).
+  - `ingredients/d63-stop-1.spec.ts:116` (gate 3, `clock or date`). **A test bug, not the app, so no `LEAD:` question.**
+    `expect(movement dialog).not.toContainText(' lb')` failed, though the dialog said g throughout (all 14 checks in the
+    trace). Playwright trims the expected text (`normalizeWhiteSpace`), so the check looks for "lb". The `[TEST-TEMP]`
+    name's `Date.now()` base-36 suffix was `myb4lb6b…`. It can fail anywhere, so it matches on both targets. The fix (a
+    check that can't match the name) is for a later test change; this stop changes no tests.
+  - `production/d69-ferm-screen.spec.ts:205` (the DEV production run, `DEV load`): the Correct dialog was still open
+    at 5 s on the run and its retry. That run has no timing report. It was also flaky at 3 workers.
+- **Not added:**
+  - gate 1's three flaky tests (fixed in Stop 6c);
+  - gate 2's flaky tests, which were dropped connections (`read ETIMEDOUT`: `d69-ferm-screen:420`, `d69-readings:304`,
+    `d72-brew-log:232`, `d72-carry-ins:126`, Stop 6d's retry) or `stop7:276` (fixed, Stop 6e);
+  - the Stop 3 run's turn-screen failures (Stop 4);
+  - the 3-worker-only tests (Stop 7).
+- **Kept (31), each with a current note:**
+  - `d69-readings:265`: failed at 2 workers in the DEV production run. Gate 2's failure was a dropped connection.
+  - `d69-ferm-screen:387`: gate 2's flaky try was a dropped connection.
+  - `d69-ferm-screen:333`, `task-board-follow-ups:336` and `task-board-linked:239` failed only at 3 workers.
+  - The Fermentation page wasn't in Stop 4's fix.
+  - The other 26 weren't seen in any D74 DEV run, so each note says that. None had a D74 fix, so they stay.
+    - `d58/managers`: probably S123's cause (a password hash takes about 2.6 s on DEV).
+    - S73: its touch drag, not seen in 9 full local and 5 full DEV runs.
+  - Each source now names 5911 or D74 (`; 5911` added where neither was there).
+  - The header comment above the list gives the counts and the rule.
+- No `impact.ts` line moved: no test changed. `pnpm e2e --dry-run` exits 0, and its self-check finds every entry's line.
+
+**Selector log:** refreshed by `node scripts/selector-log.mjs`; `--check` now says "up to date". 693 → 725 items: 135 stand-in,
+590 intentional, 0 unmarked. 46 new rows marked: D69 and D72 specs, `production/turn.ts`, the Brew Log rows (D72 Stop
+6e), `stop7`'s new test, and `nav.ts`'s drawer, a stand-in like the rest. 14 gone: the 13 nav-click stand-ins Stop 6b's
+`openNavItem` replaced, and `brew-log.spec.ts:179`. 203 moved. Marking and moving only: no selector changed.
+
+**Workflow doc:**
+- `three_environment_workflow.md` §3 step 5 and the one-line flow now say `--workers=2`, with the reason (D74 G11) in one
+  line.
+- `tests/RUNNING.md`'s "DEV runs use `--workers=2`" gained the trial's numbers.
+- The lead updates the local herdr workflow doc.
+
+**Runs table:** added the lead's Stop 6 ExUnit runs (three, seeds 127633 and 311102 twice), local runs 3 and 4, the
+`d66-brew-turn:305` and `d66-brew-turn` repeats, the DEV production run, gate 3 and the trial. The `KNOWN_FLAKES` status
+of each failure and flaky test went into the Stop 6 rows' Notes. The list-only folders in `e2e-results/`
+(`--dry-run`) aren't runs.
+
+**Checks:** `pnpm typecheck` clean; `pnpm lint` 0 errors (687 warnings); `pnpm e2e --dry-run` exit 0;
+`node scripts/selector-log.mjs --check` up to date. No Playwright or ExUnit run: nothing here changes app or test code.
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
@@ -680,19 +844,26 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-29 11:24 | local | b2141674 | 4 | `pnpm e2e`: the 38 spec files Stop 5 changed or whose helpers it changed (production, chromium, owners, timeoff, brewery-board, ingredients, d58) | 314 | 1 | 0 | 0 | 12.5 | 0 | — | — | Stop 5 final run; the 1 is d58 S15 (S7's leftover View) |
 | 2026-12-29 11:37 | local | b2141674 | 1 | d58: `sweep.spec` ×5 | 85 | 5 | 0 | 0 | 5.7 | 0 | — | — | Stop 5: S15 5/5, the leftover from the run before |
 | 2026-12-29 11:46 | local | 0b2d2c9e | 4 | `pnpm e2e`: `task-board-tasks`, then `d58/sweep` | 32 | 0 | 0 | 0 | 2.1 | 0 | — | — | Stop 5: S15 after S7, fixed |
-| 2026-12-29 17:44 | local | 2dca2fdc | 4 | full `pnpm e2e` (Stop 6, G10, fresh reseed) | 1,430 | 4 | 0 | 3 skipped | 64.1 | 0 | 0 | — | The lead's run. Failed: d69-yeast:122 PITCH, d69-yeast:166 PLUG DUMPS, carry-ins:122 e, d64-local-qa:323 gap 25 (its third full-run timeout). `e2e-results/20261229-174423/`, log `rockcut-ui/e2e-results/d74-s6-local.log` |
+| 2026-12-29 17:44 | local | 2dca2fdc | 4 | full `pnpm e2e` (Stop 6, G10, fresh reseed) | 1,430 | 4 | 0 | 3 skipped | 64.1 | 0 | 0 | — | The lead's run. Failed: d69-yeast:122 PITCH, d69-yeast:166 PLUG DUMPS, carry-ins:122 e, d64-local-qa:323 gap 25 (its third full-run timeout); none listed, all fixed in Stop 6. `e2e-results/20261229-174423/`, log `rockcut-ui/e2e-results/d74-s6-local.log` |
 | 2026-12-29 18:48 | local | 2dca2fdc | 4 | the four failures alone | 4 | 0 | 0 | 0 | 0.3 | 0 | — | — | The lead's rerun: races under load. `e2e-results/d74-s6-local-rerun4.log` |
+| 2026-12-29 18:49 | local | df89bbf0 | ExUnit | `mix test` (Stop 6, run 1 of 2) | 4,120 | 0 | 0 | 0 | 5.5 | 0 | 0 | 127633 | The lead's; `rockcut_api/tmp/mix_test_20261229-184925.log` |
+| 2026-12-29 18:54 | local | df89bbf0 | ExUnit | `mix test` (Stop 6, run 2 of 2) | 4,117 | 3 | 0 | 0 | 14.3 | 0 | 0 | 311102 | The lead's. Failed, each `Exqlite.Error` "Database busy" on a fixture insert: AuthzParity.BrewingTest "#41 sales1 reads every brewing resource → 403", Production.PencilledTest "split parts follow their parent…", TasksTest "unassign_if_ineligible/2 (S49)…". It ran while Stop 6's Playwright repeats were going (18:55–19:16). `mix_test_20261229-185458.log` |
 | 2026-12-29 18:55 | local | df89bbf0 + wt | 4 | production: `d69-yeast:122`, `:166` ×20 | 40 | 0 | 0 | 0 | 3.1 | 0 | — | — | Stop 6, menu picks. `d74-s6-fix-yeast-r20.log` |
 | 2026-12-29 18:59 | local | df89bbf0 + wt | 4 | recipes: `carry-ins:123` (e) ×20 | 20 | 0 | 0 | 0 | 1.1 | 0 | — | — | Stop 6, carry-ins e. `d74-s6-fix-carryins-r20.log` |
 | 2026-12-29 19:00 | local | df89bbf0 + wt | 4 | ingredients: `d64-local-qa:343`, `:366`, `:385` (gap 25 split) ×20 | 60 | 0 | 0 | 0 | 3.9 | 0 | — | — | Stop 6, gap 25. `d74-s6-fix-gap25-r20.log` |
 | 2026-12-29 19:04 | local | df89bbf0 + wt | 4 | brewery-board + d58: `task-board-tasks` and `d58/sweep` ×5 | 155 | 0 | 0 | 0 | 7.9 | 0 | — | — | Stop 6 item 5: S15 5/5 after S7 on the original's lock only. `d74-s6-fix-lock-r5.log` / `.json` |
+| 2026-12-29 19:09 | local | df89bbf0 | ExUnit | `mix test --seed 311102` (run 2's replay) | 4,120 | 0 | 0 | 0 | 8.9 | 0 | 0 | 311102 | The lead's: passes with the same seed, so the 3 were load, not order (G8). `mix_test_20261229-190954.log` |
 | 2026-12-29 19:09 | local | df89bbf0 + wt | 4 | the changed files (first try) | 6 | 0 | 0 | 70 | — | 0 | — | — | Stopped with Ctrl-C: no log (zsh didn't split the file list). Not a result |
 | 2026-12-29 19:12 | local | df89bbf0 + wt | 4 | production, recipes, ingredients, brewery-board: the 4 changed spec files + the 5 `fillHarvest` callers | 76 | 0 | 0 | 0 | 4.5 | 0 | — | — | Stop 6 final run; task-board-tasks 150.6 s summed. `d74-s6-fix-files.log` / `.json` |
-| 2026-12-29 19:20 | local | 4f63f742 | 4 | full `pnpm e2e` (Stop 6 fixes in) | 1,435 | 1 | 0 | 3 skipped | 58.9 | 0 | — | — | The lead's rerun; brewery-board 9.2 min. Failed: d68-stop-0:197 (Stop 0b, the nav race). `e2e-results/20261229-192004/`, log `rockcut-ui/e2e-results/d74-s6-local-run2.log` |
+| 2026-12-29 19:20 | local | 4f63f742 | 4 | full `pnpm e2e` (Stop 6 fixes in) | 1,435 | 1 | 0 | 3 skipped | 58.9 | 0 | — | — | The lead's rerun; brewery-board 9.2 min. Failed: d68-stop-0:197 (Stop 0b, the nav race; not listed, fixed in Stop 6b). `e2e-results/20261229-192004/`, log `rockcut-ui/e2e-results/d74-s6-local-run2.log` |
 | 2026-12-29 20:22 | local | 15a777a9 + wt | 4 | ingredients: `d68-stop-0:193` ×20 | 20 | 0 | 0 | 0 | 0.6 | 0 | — | — | Stop 6b, `openNavItem`. `d74-s6b-rep20.log` |
 | 2026-12-29 20:24 | local | 15a777a9 + wt | 4 (recipes, ingredients-solo: 1) | production + ingredients (d66-deleted-batch, d50-brewhouse-device, d68-stop-0), then all of recipes, then d63-stop-3 | 125 | 0 | 0 | 0 | 12.8 | 0 | — | — | Stop 6b final run, one tab: 27 + 79 + 19. `d74-s6b-files.log` |
-| 2026-12-30 00:01 | DEV | 83d2d32a | 2 | full `E2E_TARGET=dev pnpm e2e` (Stop 6 DEV gate 1; shared-cpu-2x / 2 GB; reseeded) | 1,424 | 0 | 3 | 12 skipped | 120.0 | 0 | — | — | The lead's run. **PASS.** Flaky: task-board-daily-items:181 (G4, route.fetch: Test ended), task-board-recurring:367 (S62, 30 s), d64-local-qa:163 (gap 15, 30 s). `e2e-results/20261230-000112/`, log `rockcut-ui/e2e-results/d74-s6-dev-gate1.log` |
-| 2026-12-30 09:31 | DEV | 83d2d32a | 2 | full `E2E_TARGET=dev pnpm e2e` (Stop 6 DEV gate 2; reseeded) | 1,429 | 2 | 6 | 2 skipped | 120.4 | 0 | — | — | The lead's run. **FAIL.** Failed: task-board-range:86 (the slant over Wed 1/6), d69-readings:256 (read ETIMEDOUT). Flaky: d69-ferm-screen:378, :411, d69-readings:295, d72-brew-log:232, d72-carry-ins:126 (read ETIMEDOUT, Stop 6d), recipes/stop7:276 (S7c gap 26, the catalog reset). `e2e-results/20261230-093109/`, log `rockcut-ui/e2e-results/d74-s6-dev-gate2.log` |
+| 2026-12-29 20:38 | local | 45037a8e | 4 | full `pnpm e2e` (Stop 6, local run 3) | 1,435 | 1 | 0 | 3 skipped | 58.2 | 0 | 0 | — | The lead's run. Failed: d66-brew-turn:305 (Undo start: the lines read before Brewing showed, at the second start; not in `KNOWN_FLAKES`, fixed in `83d2d32a`). `e2e-results/20261229-203843/`, log `rockcut-ui/e2e-results/d74-s6-local-run3.log` |
+| 2026-12-29 21:37 | local | 45037a8e + wt | 4 | production: `d66-brew-turn:305` ×10 | 10 | 0 | 0 | 0 | 0.9 | 0 | — | — | The `83d2d32a` fix. `d74-s6-brewturn305-x10.log` |
+| 2026-12-29 21:39 | local | 83d2d32a | 4 | full `pnpm e2e` (Stop 6, local run 4) | 1,436 | 0 | 0 | 3 skipped | 60.7 | 0 | 0 | — | The lead's run. **PASS (G10).** `e2e-results/20261229-213903/`, log `rockcut-ui/e2e-results/d74-s6-local-run4.log` |
+| 2026-12-29 22:54 | DEV | 83d2d32a | 2 | `E2E_TARGET=dev pnpm e2e --workers=2 tests/regression/production/` (production only; deployed 22:43–22:45) | 422 | 1 | 1 | 0 | 54.6 | 0 | — | — | The lead's run. Failed: d69-ferm-screen:196 (now :205; the Correct dialog still open at 5 s; not listed, added in Stop 8). Flaky: d69-readings:256 (now :265; the step still due at 5 s; known: DEV load). No timing report. `e2e-results/20261229-225430/`, log `rockcut-ui/e2e-results/d74-s6-dev-production.log` |
+| 2026-12-30 00:01 | DEV | 83d2d32a | 2 | full `E2E_TARGET=dev pnpm e2e` (Stop 6 DEV gate 1; shared-cpu-2x / 2 GB; reseeded) | 1,424 | 0 | 3 | 12 skipped | 120.0 | 0 | — | — | The lead's run. **PASS.** Flaky: task-board-daily-items:181 (G4, route.fetch: Test ended), task-board-recurring:367 (S62, 30 s), d64-local-qa:163 (gap 15, 30 s); none listed, all fixed in Stop 6c. `e2e-results/20261230-000112/`, log `rockcut-ui/e2e-results/d74-s6-dev-gate1.log` |
+| 2026-12-30 09:31 | DEV | 83d2d32a | 2 | full `E2E_TARGET=dev pnpm e2e` (Stop 6 DEV gate 2; reseeded) | 1,429 | 2 | 6 | 2 skipped | 120.4 | 0 | — | — | The lead's run. **FAIL.** Failed: task-board-range:86 (the slant over Wed 1/6), d69-readings:256 (read ETIMEDOUT). Flaky: d69-ferm-screen:378, :411, d69-readings:295, d72-brew-log:232, d72-carry-ins:126 (read ETIMEDOUT, Stop 6d), recipes/stop7:276 (S7c gap 26, the catalog reset). Known: d69-readings:256 and d69-ferm-screen:378 (DEV load), though both were `read ETIMEDOUT` here, as were the flaky :411, :295, d72-brew-log:232 and d72-carry-ins:126 (Stop 6d). The rest not listed: task-board-range:86 fixed in Stop 6c, stop7:276 in Stop 6e. `e2e-results/20261230-093109/`, log `rockcut-ui/e2e-results/d74-s6-dev-gate2.log` |
 | 2026-12-30 11:54 | local | dd84f9c1 + wt | 4 | brewery-board: the **old** `task-board-range:86` (a scratch copy) ×10, 50 overdue `[TEST-TEMP]` tasks | 10 | 0 | 0 | 0 | 0.5 | 0 | — | — | Stop 6c item 1: didn't reproduce. `d74-s6c-item1-crowd.log` |
 | 2026-12-30 11:57 | local | dd84f9c1 + wt | 4 | brewery-board: the old `:86` ×10, 50 overdue + 40 today | 10 | 0 | 0 | 0 | 0.6 | 0 | — | — | Stop 6c item 1: didn't reproduce (the next week's Wednesday list starts below the slant). Its second command found no tests (file mid-edit): not a result. `d74-s6c-item1-crowd2.log` |
 | 2026-12-30 12:00 | local | dd84f9c1 + wt | 4 | brewery-board: `task-board-range:86` (fix) ×10, 50 overdue + 5 today | 10 | 0 | 0 | 0 | 0.5 | 0 | — | — | Stop 6c item 1, crowded board. `d74-s6c-item1-crowd3.log` |
@@ -702,12 +873,15 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-30 12:09 | local | 46868515 | 4 | ingredients: `d64-local-qa:163` (gap 15) ×20 | 20 | 0 | 0 | 0 | 1.8 | 0 | — | — | Stop 6c item 4 |
 | 2026-12-30 12:11 | local | 46868515 | 4 (ingredients-solo, timeoff: their own) | the 15 changed spec files once, `--no-deps` (brewery-board, chromium, timeoff, production, ingredients, ingredients-solo) | 163 | 0 | 0 | 0 | 7.3 | 0 | — | — | Stop 6c final run. Unfinished before and after: 12 cards, 0 `[TEST-TEMP] D69` (item 6) |
 | 2026-12-30 12:23 | local | 09d97fb9 | 4 | `pnpm e2e`: setup, `calendar_feed_rotation`, `boards-scenarios` | 42 | 0 | 0 | 0 | 2.5 | 0 | — | — | Stop 6d changed files; API retries: 0. `e2e-results/20261230-122356/`, log `d74-s6d-runs.log` |
-| 2026-12-30 12:26 | local | 09d97fb9 | 4 | `pnpm e2e tests/regression/production/` (production) | 421 | 3 | 0 | 0 | 20.7 | 0 | — | — | Stop 6d; API retries: 0. Failed: gantt:46, gantt:64 (stale local seed: Dec 29 steps now late), d66-brew-turn:216 (`turn-line-null`, load). `e2e-results/20261230-122625/` |
+| 2026-12-30 12:26 | local | 09d97fb9 | 4 | `pnpm e2e tests/regression/production/` (production) | 421 | 3 | 0 | 0 | 20.7 | 0 | — | — | Stop 6d; API retries: 0. Failed: gantt:46, gantt:64 (stale local seed: Dec 29 steps now late), d66-brew-turn:216 (`turn-line-null`, load); none listed (gantt: the seed; :216 fixed in `4aca97fa`). `e2e-results/20261230-122625/` |
 | 2026-12-30 12:48 | local | 09d97fb9 | 4 | production: `d66-brew-turn:216` ×10 | 10 | 0 | 0 | 0 | 1.2 | 0 | — | — | Stop 6d: passes alone. `d74-s6d-brewturn216-r10.log` |
+| 2026-12-30 12:51 | local | 3d2ae704 + wt | 4 | production: `d66-brew-turn` ×5 | 46 | 0 | 0 | 0 | 3.3 | 0 | — | — | Stop 6d: the wait for Brewing at the three other start sites (`4aca97fa`). `d74-s6d-brewturn-repeat.log` |
 | 2026-12-30 13:03 | local | a37f2530 + wt (keep switched off) | 1 | recipes: `stop7:304` (new) | 0 | 1 | 0 | 0 | 0.2 | 0 | — | — | Stop 6e: the new test fails without the fix (the name comes back). `d74-s6e-nofix.log` |
 | 2026-12-30 13:03 | local | a37f2530 + wt | 1 | recipes: `stop7:304`, `:276` ×20 | 40 | 0 | 0 | 0 | 5.8 | 0 | — | — | Stop 6e; source edited during the run, so rerun below. `d74-s6e-r20.log` |
 | 2026-12-30 13:09 | local | a37f2530 | 1 | recipes: `stop7:304`, `:276` ×20 | 40 | 0 | 0 | 0 | 5.8 | 0 | — | — | Stop 6e, clean rerun. `d74-s6e-r20b.log` |
-| 2026-12-30 13:15 | local | a37f2530 | 4 | `pnpm e2e --changed` (full suite; reseeded first) | 1,436 | 1 | 0 | 3 skipped | 74.6 | 0 | 0 | — | Stop 6e. Failed: d48-toolbar:62 (P119, 30 s in the expand `toPass`), not from this change. `e2e-results/20261230-131535/`, log `rockcut-ui/e2e-results/d74-s6e-changed.log` |
+| 2026-12-30 13:15 | local | a37f2530 | 4 | `pnpm e2e --changed` (full suite; reseeded first) | 1,436 | 1 | 0 | 3 skipped | 74.6 | 0 | 0 | — | Stop 6e. Failed: d48-toolbar:62 (P119, 30 s in the expand `toPass`), not from this change; not listed, fixed in Stop 6e. `e2e-results/20261230-131535/`, log `rockcut-ui/e2e-results/d74-s6e-changed.log` |
 | 2026-12-30 14:35 | local | f2647a47 + wt (`test.slow()`) | 4 | production: `d48-toolbar:62` (P119) ×20 | 17 | 3 | 0 | 0 | 3.7 | 0 | — | — | Stop 6e P119: all 3 at the second Your selection (the older mix save landed last). `d74-s6e-p119-r20.log` |
 | 2026-12-30 17:07 | local | cb11efff + wt (the fix) | 4 | production: `d48-toolbar:62` (P119) ×20 | 20 | 0 | 0 | 0 | 2.2 | 0 | — | — | Stop 6e P119, the save queue. `d74-s6e-p119fix-r20.log` |
 | 2026-12-30 19:49 | local | 68c8080d | 4 | `pnpm e2e --changed` (full suite; not reseeded, seed from 13:15) | 1,437 | 0 | 0 | 3 skipped | 61.1 | 0 | 0 | — | Stop 6e after the P119 fix (Matt approved). **PASS**; P119 passed. `e2e-results/20261230-194923/`, log `rockcut-ui/e2e-results/d74-s6e-changed2.log` |
+| 2026-12-30 20:54 | DEV | 162eaa24 | 2 | full `E2E_TARGET=dev pnpm e2e --workers=2` (Stop 6 DEV gate 3) | 1,435 | 0 | 3 | 2 skipped | 128.5 | 0 | — | — | The lead's run. **PASS**; with gate 1, G9 (Matt). API retries 0. Flaky, none listed at the time, all added in Stop 8: d67-fixes:140 (the Need read 6.2 s, 5.5 s queued), d69-readings:180 (the reading dialog open at 5 s), d63-stop-1:116 (a test bug, `clock or date`). `e2e-results/20261230-205423/` (`request-timing.md`), log `rockcut-ui/e2e-results/d74-s6-dev-gate3.log` |
+| 2026-12-31 00:02 | DEV | 162eaa24 | 3 | full `E2E_TARGET=dev pnpm e2e --workers=3` (Stop 7 worker trial) | 1,413 | 7 | 8 | 12 skipped | 115.0 | 0 | — | — | The lead's run. **FAIL**, count stays at 2 (Stop 7). API retries 0. Failed: d66-own-recipe:125 (new), d69-readings:410 (new), d66-yeast:316, d69-ferm-screen:387, d69-readings:265, task-board-follow-ups:336, task-board-linked:239 (known: DEV load). Flaky: d69-ferm-screen:205 (added in Stop 8), :260, :333 (known), :490, d72-brew-log:132, d72-stop7b:133, task-board-tasks:238, task-board-linked:202. `e2e-results/20261231-000247/` (`request-timing.md`), log `rockcut-ui/e2e-results/d74-s7-dev-w3.log` |
