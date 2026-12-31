@@ -317,7 +317,16 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await record(s.batchId, 'boil', '10:00')
     await ok(await (await apiAs('brewer1')).post(`${base(s.batchId)}/finish`, { data: { lock_version: (await screenOf(s.batchId)).turn.lock_version } }))
     await page.goto(turnUrl(s.batchId))
-    await expect(page.getByTestId('turn-entered')).toBeVisible()
+    // Stop 4: both days in place of "Brewed 14:02–14:20" (when it was typed in), inside the screen at every width.
+    for (const [width, height] of [[1440, 900], [800, 1154], [360, 780]]) {
+      await page.setViewportSize({ width, height })
+      await expect(page.getByTestId('turn-brewed')).toHaveText(`Brewed ${dayText(s.days[0])} · entered ${dayText(today())}`)
+      expect(await page.getByTestId('turn-brewed').evaluate((el) => el.scrollWidth <= el.clientWidth), `${width}`).toBe(true)
+      await expectNoSidewaysScroll(page)
+      await page.screenshot({ path: test.info().outputPath(`finished-header-${width}.png`) })
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(page.getByTestId('turn-entered')).toHaveCount(0)
     await expect(page.getByTestId('turn-no-timers')).toHaveCount(0)
     await page.getByTestId('turn-edit').click()
     await openTurnStages(page)

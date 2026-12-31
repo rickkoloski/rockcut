@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import fixture from '../../../rockcut_api/test/fixtures/turn_times.json'
-import { anchorTime, dayLabel, emptyDay, guessDay, instantOf, lineStage, nowOn, pickerOn, previousTime, saltStage, turnTimeText, type TurnClock } from './turnTimes'
+import { anchorTime, brewedLaterText, dayLabel, emptyDay, guessDay, instantOf, lineStage, nowOn, pickerOn, previousTime, saltStage, turnTimeText, type TurnClock } from './turnTimes'
 
 // D73 Stop 1: the picker's guess, on the cases the API's `TurnTimes` runs
 // (`d73_turn_times_test.exs`). Only the day is the screen's to work out: the
@@ -75,6 +75,8 @@ describe('the picker', () => {
 
   it('the words', () => {
     expect(dayLabel('2027-01-08')).toBe('Fri 1/8')
+    // Finished and entered later: the Colorado day Start was pressed (still 12/31 there).
+    expect(brewedLaterText('2026-12-29', '2027-01-01T05:30:00Z')).toBe('Brewed Tue 12/29 · entered Thu 12/31')
     expect(turnTimeText('00:50', '2027-01-08', '2027-01-07')).toBe('Fri 1/8 00:50')
     expect(turnTimeText('23:50', '2027-01-07', '2027-01-07')).toBe('23:50')
     expect(turnTimeText('23:50', null, null)).toBe('23:50')

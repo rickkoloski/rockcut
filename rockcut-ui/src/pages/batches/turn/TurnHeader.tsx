@@ -12,7 +12,7 @@ import type { TimerNext, TimerStep } from '../../../lib/timers'
 import { nextBox, stepBox, type BoxText } from './turnTimers'
 import { clockTime } from '../../../lib/timers'
 import { localDayKey } from '../../../lib/datetime'
-import { dayLabel } from '../../../lib/turnTimes'
+import { brewedLaterText, dayLabel } from '../../../lib/turnTimes'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 
 // D72 Stop 1 (spec §4.2, decisions 6–9, 16–17): the turn screen's sticky
@@ -244,7 +244,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
   const tablet = layout === 'tablet'
   // Decision 8: 32 px on desktop; 48 px touch size on the tablet; 44 px on a phone.
   const size = tablet ? 48 : phone ? 44 : 32
-  const btn = { minHeight: size, height: size, px: phone ? 1.25 : 1.5, fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' as const }
+  const btn = { minHeight: size, height: size, px: phone ? 1.25 : 1.5, fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' as const, flexShrink: 0 }
   const running = turn.status === 'in_progress'
   const finished = turn.status === 'finished'
   const others = screen.also_here ?? []
@@ -306,7 +306,8 @@ export default function TurnHeader(props: TurnHeaderProps) {
     </Box>
   )
 
-  const enteredLine = enteredLater ? (
+  // Finished: `brewedText` below says both days in place of this line.
+  const enteredLine = enteredLater && !finished ? (
     <Typography component="div" sx={{ ...CLIP, fontSize: phone ? 12 : 13, px: phone ? 0.5 : 0, color: 'text.secondary' }} data-testid="turn-entered">
       Brew date {dayLabel(turn.brew_date!)} · entered {dayLabel(localDayKey(turn.started_at!))}
     </Typography>
@@ -362,7 +363,8 @@ export default function TurnHeader(props: TurnHeaderProps) {
   )
 
   // Stop 5 (§4.5): "Brewed 07:02–11:52" (the turn's start and finish, Denver time) and where to go next.
-  const brewedText = finished ? `Brewed${turn.started_at && turn.finished_at ? ` ${clockTime(Date.parse(turn.started_at))}–${clockTime(Date.parse(turn.finished_at))}` : ''}` : null
+  // D73 §4.4: entered later, those are when it was typed in: "Brewed Tue 12/29 · entered Thu 12/31".
+  const brewedText = !finished ? null : enteredLater ? brewedLaterText(turn.brew_date!, turn.started_at!) : `Brewed${turn.started_at && turn.finished_at ? ` ${clockTime(Date.parse(turn.started_at))}–${clockTime(Date.parse(turn.finished_at))}` : ''}`
   const lastTurn = turn.of == null || turn.number >= turn.of
   const onward = finished ? (
     lastTurn ? (
@@ -376,7 +378,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
     )
   ) : null
   const brewed = brewedText ? (
-    <Typography component="div" sx={{ fontSize: phone ? 15 : tablet ? 20 : 17, fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }} data-testid="turn-brewed">
+    <Typography component="div" sx={{ fontSize: phone ? 15 : tablet ? 20 : 17, fontWeight: 700, whiteSpace: enteredLater ? 'normal' : 'nowrap', fontVariantNumeric: 'tabular-nums' }} data-testid="turn-brewed">
       {brewedText}
     </Typography>
   ) : null

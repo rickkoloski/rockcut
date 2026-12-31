@@ -29,6 +29,9 @@ export function dayLabel(day: string): string {
   return `${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(d)} ${d.getUTCMonth() + 1}/${d.getUTCDate()}`
 }
 
+/** A finished turn entered later: "Brewed Tue 12/29 · entered Thu 12/31" (the Colorado day Start was pressed). */
+export const brewedLaterText = (brewDate: string, startedAt: string) => `Brewed ${dayLabel(brewDate)} · entered ${dayLabel(localDayKey(startedAt))}`
+
 /** "23:50" on the brew date, "Fri 1/8 00:50" on another day; "" with no time. */
 export function turnTimeText(time: string | null | undefined, date: string | null | undefined, brewDate: string | null | undefined): string {
   if (!time) return ''
