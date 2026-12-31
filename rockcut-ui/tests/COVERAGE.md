@@ -2467,3 +2467,15 @@ Spec `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`; plan `docs/cur
 | A finished turn under Edit asks the same way | `later` "finished…" | |
 | A day pressed with no time: Check waits; pressed again it's cleared; on any turn | `later` "a day with no time on a turn that is not entered later…", "Boil with no time…" | `later_test` "a day with no time"; vitest `addedAt.test` |
 | Stock leaves on the brew date; seeded turns' IBU unchanged; the seed leaves "no time" alone | | `later_test` "stock leaves…"; `d73_seeds_test`; `d72_seeds_test` |
+| **Stop 4: the ABV screens (spec §5, §11 "ABV")** (`abv` = `d73-abv`; `tolerance` = `ingredients-solo/d73-abv-tolerance`; `abv_test` = `fermentation/d73_abv_test`; `writes_test` = `fermentation/d73_abv_writes_test`; vitest `fermAbv.test`, `batchFerm.test`, `fermTargets.test`, `batchListValues.test`) | | |
+| Not known yet; recorded with a note, then cleared; History; the field limits in the API's words | `abv` "not known yet…" | `writes_test`; vitest `fermAbv.test` |
+| 0.5 over the target: suggested, flagged on the box, the Summary, and the list (icon with the words); the target listed anyway is accepted with the brewer's name; back to the suggestion | `abv` "0.5 over the target…" | `abv_test`; vitest `fermAbv.test`, `batchFerm.test`, `batchListValues.test` |
+| A recorded ABV replaces the calculated one on the box, FG box, Targets, the Summary, and the Fermentation section, with no reload; "on latest" and "now" only where they apply | `abv` "on target; a recorded ABV…" | vitest `fermTargets.test` "D73 §5.3…", `fermReadings.test` |
+| The dialog's live warning under, at, and over the tolerance, on whole tenths | `abv` "0.5 over the target…" | vitest `fermAbv.test` "the warning…" |
+| Two people: the listed ABV is refused when the actual, or the listed one, changed; the new numbers show, what was typed stays, and the next Save saves | `abv` "two people…" | `writes_test` (`actual`, `lock_version`) |
+| A lost answer: Not saved, then Retry | `abv` "a lost answer…" | |
+| Packaged: the listed ABV stays when the target moves; both buttons work; un-checked, it follows again | `abv` "packaged…" | `writes_test` |
+| A split: the parent has the actual and "Set it on each part"; each part has its own | `abv` "a split…" | `abv_test` |
+| Dark mode at 4.5:1; `bartender1` refused; the brewhouse device with a staff code, 48 px; 360 × 780, Back closes a dialog | `abv` "dark mode…", "bartender1…", tablet, phone | |
+| The tolerance: 0.3 to 0.5 in Settings changes the list, the batch page, and the box with no reload; its limits and help; the group at 360 | `tolerance` (both) | vitest `d63Stop3.test` |
+| A finished turn entered later: "Brewed Tue 12/29 · entered Thu 12/31", inside the screen at 1440, 800, and 360 | `d73-entered-later` "finished…" | vitest `turnTimes.test` "the words" |

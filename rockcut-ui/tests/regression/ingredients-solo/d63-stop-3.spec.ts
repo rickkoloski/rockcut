@@ -16,6 +16,8 @@ const START: Record<string, string> = {
   first_wort_factor: '1.1',
   hop_stand_temp_f: '170', hop_stand_cooling_min: '15', hop_stand_whirl_min: '20', hop_stand_rest_min: '20',
   whirlpool_whirl_min: '20', whirlpool_rest_min: '20', evaporation_bbl_per_hr: '0.23', kettle_loss_bbl: '0.21', fermenter_loss_bbl: '0.5',
+  // D73 §5.4
+  listed_abv_tolerance: '0.3',
   whirlfloc_tablets_per_bbl: '2', clarity_ferm_ml_per_plato_bbl: '1.3333', zinc_g_per_bbl: '0.09375', pitch_rate: '1.5',
   // D68 §4.6
   mash_rest_min: '45', vorlauf_min: '15', lauter_min: '90', slurry_billion_cells_per_ml: '1', slurry_density_lb_per_gal: '8.8',
@@ -52,14 +54,14 @@ async function expectEveryValue(page: Page) {
     boil_temp_f: '202 °F', ibu_equation: 'Modified Tinseth', ibu_tolerance: '2 IBU', pellet_factor: '1.1',
     first_wort_factor: '1.1',
     hop_stand_temp_f: '170 °F', hop_stand_cooling_min: '15 min', hop_stand_whirl_min: '20 min', hop_stand_rest_min: '20 min',
-    whirlpool_whirl_min: '20 min', whirlpool_rest_min: '20 min', evaporation_bbl_per_hr: '0.23 bbl/hr', kettle_loss_bbl: '0.21 bbl', fermenter_loss_bbl: '0.5 bbl',
+    whirlpool_whirl_min: '20 min', whirlpool_rest_min: '20 min', evaporation_bbl_per_hr: '0.23 bbl/hr', kettle_loss_bbl: '0.21 bbl', fermenter_loss_bbl: '0.5 bbl', listed_abv_tolerance: '0.3 % ABV',
     whirlfloc_tablets_per_bbl: '2 tablets/bbl', clarity_ferm_ml_per_plato_bbl: '1.3333 mL/°P/bbl', zinc_g_per_bbl: '0.75 g per 8 bbl', pitch_rate: '1.5 M cells/mL/°P',
     mash_rest_min: '45 min', vorlauf_min: '15 min', lauter_min: '90 min',
     slurry_billion_cells_per_ml: '1 billion cells/mL', slurry_density_lb_per_gal: '8.8 lb/gal',
     water_ca_ppm: '20 ppm', water_mg_ppm: '3 ppm', water_na_ppm: '4 ppm', water_co3_ppm: '0 ppm', water_hco3_ppm: '18 ppm', water_so4_ppm: '2 ppm', water_cl_ppm: '3 ppm',
   }
   for (const [key, text] of Object.entries(shown)) await expect(value(page, key), key).toHaveText(text)
-  for (const title of ['Mash', 'Boil and hops', 'Volumes', 'Additions', 'Yeast', 'Source water: Estes Summer']) await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+  for (const title of ['Mash', 'Boil and hops', 'Volumes', 'ABV', 'Additions', 'Yeast', 'Source water: Estes Summer']) await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
   await expect(page.getByTestId('brewery-settings-notes')).toContainText('Used by recipes.')
   // D68 Stop 4 carry-in e: the "upcoming release" sentence is gone.
   await expect(page.getByTestId('brewery-settings-notes')).toHaveText('Used by recipes.')

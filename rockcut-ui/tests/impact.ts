@@ -750,6 +750,30 @@ export const ENTRIES: Entry[] = [
     source: 'D69, D73',
   },
   {
+    id: 'listed-abv',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/fermentation/{abv,batch_section,list_values,screen}.ex`,
+        `${CTL}/fermentation_controller.ex`,
+        `${UI}/pages/batches/fermentation/{AbvBox,AbvDialogs,DialogSave,FermentationScreen,ReadingsStage}.tsx`,
+        `${UI}/pages/batches/fermentation/{fermAbv,fermReadings,fermTargets}.ts`,
+        `${UI}/pages/batches/{BatchesList,BatchPageSections,BatchFermentationSection,ListedAbvCell}.tsx`,
+        `${UI}/pages/batches/batchFerm.ts`,
+        `${UI}/lib/{batchListValues,fermentationApi}.ts`,
+        `${UI}/pages/brands/BrandFormDialog.tsx`,
+        `${API}/brewery_settings.ex`,
+        `${API}/brewery_settings/**`,
+        `${UI}/lib/brewerySettings.ts`,
+        `${UI}/pages/brewery/BrewerySettingsDialog.tsx`,
+        `${T}/production/abv.ts`,
+      ],
+    },
+    run: { specs: [`${T}/production/d73-abv.spec.ts`, `${T}/ingredients-solo/d73-abv-tolerance.spec.ts`] },
+    why: 'the actual and the listed ABV: the box and its dialogs on the Fermentation screen, the batch page Summary, the Batches list, and what they read (Set FG, the brand target, the tolerance in the Brewery settings)',
+    source: 'D73 Stop 4',
+  },
+  {
     id: 'fermentation-og',
     kind: 'coupling',
     when: {
@@ -1520,6 +1544,14 @@ export const SHARED_STATE: SharedState[] = [
     what: 'the one Brewery settings row',
     restore: 'beforeEach and afterEach save the starting values',
     source: 'D63 Stop 3, D68',
+  },
+  {
+    spec: `${T}/ingredients-solo/d73-abv-tolerance.spec.ts`,
+    outcome: 'b',
+    dependsOn: 'shared data',
+    what: 'the Listed ABV tolerance (the one Brewery settings row)',
+    restore: 'beforeEach and afterEach save 0.3; its batch and brand are its own [TEST-TEMP] ones',
+    source: 'D73 Stop 4',
   },
   {
     spec: `${T}/taproom/beer-board-replace.spec.ts`,

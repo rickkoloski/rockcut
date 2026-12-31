@@ -163,7 +163,7 @@ async function expectSummary(page: Page, id: number) {
   await expect(sum.getByTestId('batch-summary-eog-note')).toContainText(/\+ .*dextrose.* day 0/)
   await expect(sum.getByTestId('batch-summary-volume')).toContainText('14 bbl')
   await expect(sum.getByTestId('batch-summary-fg')).toHaveText(/^FGNot set · latest 12\.0 °P$/)
-  await expect(sum.getByTestId('batch-summary-abv')).toHaveText(new RegExp(`^ABV${s.abv!.toFixed(1).replace('.', '\\.')} % on latest$`))
+  await expect(sum.getByTestId('batch-summary-abv')).toHaveText(new RegExp(`^Actual ABV${s.abv!.toFixed(1).replace('.', '\\.')} % on latest$`))
   await expect(sum.getByTestId('batch-summary-attenuation')).toHaveText(new RegExp(`^Attenuation${s.attenuation} % on latest$`))
   await expect(sum.getByTestId('batch-summary-phase')).toContainText('day 0')
   await expect(sum.getByTestId('batch-summary-next')).toContainText(s.next[0].name)
@@ -332,7 +332,7 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(cell('list_fg')).toHaveText('')
     await expect(cell('list_abv')).toHaveText('')
     await expect(cell('list_ferm_start')).toHaveText(today())
-    for (const h of ['OG', 'FG', 'ABV', 'Ferm Start']) await expect(page.getByRole('columnheader', { name: h, exact: true })).toBeVisible()
+    for (const h of ['OG', 'FG', 'Actual ABV', 'Listed ABV', 'Ferm Start']) await expect(page.getByRole('columnheader', { name: h, exact: true })).toBeVisible()
 
     await ok(await api.post(`${P}/batches/${b.id}/fermentation/fg`, { data: { gravity: '3.0', gravity_unit: 'plato' } }))
     const abv = (await pageOf(b.id)).summary.abv!
