@@ -28,7 +28,7 @@ defmodule RockcutApiWeb.BrewDayController do
   Stop 3 (§5.4–5.7, §8; L8):
 
     * `POST …/turns/:number/readings` `{key, value, unit (sg | plato), at
-      (now | HH:MM | ISO), lock_version, client_id}` sets a reading (blank
+      (now | HH:MM | ISO), day, on_schedule, lock_version, client_id}` sets a reading (blank
       clears it); `DELETE …/turns/:number/readings/:key` `{lock_version}`
       clears one (`BrewDay.set_reading/4`, `clear_reading/5`);
     * `POST …/turns/:number/lines` `{section, product_id | ingredient_id +
@@ -76,7 +76,8 @@ defmodule RockcutApiWeb.BrewDayController do
     TurnCalc,
     TurnPitches,
     TurnPresence,
-    TurnSentences
+    TurnSentences,
+    TurnTimes
   }
 
   alias RockcutApi.Recipes.Version
@@ -487,6 +488,7 @@ defmodule RockcutApiWeb.BrewDayController do
     continued = continued(batch, turn, lots)
     version = read.version_id && Repo.get(Version, read.version_id)
     readings = TurnCalc.readings(turn.id)
+    now = DateTime.utc_now(:second)
 
     calc =
       if turn.id do
@@ -516,6 +518,9 @@ defmodule RockcutApiWeb.BrewDayController do
           day: BrewDay.turn_day(batch, turn.turn_number),
           status: turn.status,
           brew_date: turn.brew_date,
+          # D73 §4.1: the two days its times fall on, and whether Start was pressed after the first.
+          days: if(turn.brew_date || turn.started_at, do: TurnTimes.days(turn, now), else: []),
+          entered_later: TurnTimes.entered_later?(turn),
           started_at: turn.started_at,
           started_by: person(turn.started_by),
           finished_at: turn.finished_at,
@@ -551,6 +556,15 @@ defmodule RockcutApiWeb.BrewDayController do
         batch_ibu: calc.batch,
         # D72 Stop 3: the timers' step minutes and the boil clock.
         clock: calc.clock,
+        # D73 §4.3: what each time row's On schedule enters.
+        planned_times:
+          TurnTimes.planned_times(
+            turn,
+            calc.schedule.rows,
+            TurnCalc.times(readings),
+            calc.schedule.minutes,
+            now
+          ),
         check_off: if(turn.status == "finished", do: BrewDay.check_off(batch, turn)),
         # D72 Stop 4 (§10, L15): the day's Brew day step for Check off now and
         # "Brew day not checked off · Check off".
@@ -657,6 +671,8 @@ defmodule RockcutApiWeb.BrewDayController do
       # D72 §5.1: when it went in ("Added 09:50").
       added_at: c.added_at || c.checked_at,
       added_time: clock(c.added_at || c.checked_at),
+      # D73: its Colorado day, shown when it isn't the brew date.
+      added_date: TurnTimes.date(c.added_at || c.checked_at),
       by: person(c.checked_by),
       device: c.device && c.device.name,
       lock_version: c.lock_version,
@@ -682,6 +698,9 @@ defmodule RockcutApiWeb.BrewDayController do
       value: r.value,
       at: r.at,
       time: clock(r.at),
+      # D73: a time's Colorado day, and whether On schedule entered it.
+      date: r.at && TurnTimes.date(r.at),
+      on_schedule: r.on_schedule,
       unit: r.unit,
       entered_at: r.entered_at,
       by: person(r.entered_by),
@@ -948,6 +967,16 @@ defmodule RockcutApiWeb.BrewDayController do
         |> put_status(:conflict)
         |> json(%{error: "stale_reading", message: stale_reading_message(reading)})
 
+      # D73 §4.3: the step before (or its minutes) changed since the screen showed the planned time.
+      {:error, {:stale_schedule, key, planned}} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          error: "stale_schedule",
+          message: stale_schedule_message(TurnSentences.reading_name(key), planned),
+          planned_at: planned && elem(planned, 0)
+        })
+
       {:error, {:stale_pitch, _pitch}} ->
         conn
         |> put_status(:conflict)
@@ -985,6 +1014,16 @@ defmodule RockcutApiWeb.BrewDayController do
       other ->
         ProductionErrors.handle(other, conn)
     end
+  end
+
+  defp stale_schedule_message(name, nil),
+    do:
+      "Not saved: a step before #{name} changed, so it has no planned time now. Type the time instead."
+
+  defp stale_schedule_message(name, {at, brew_date}) do
+    time = TurnTimes.text(at, brew_date)
+
+    "Not saved: a step before #{name} changed, so its planned time is now #{time}. Press On schedule again to save #{time}."
   end
 
   # D72 Stop 6a gap 13 (LEAD 4): who may undo a start, in a sentence.

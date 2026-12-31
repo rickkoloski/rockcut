@@ -3,8 +3,8 @@ defmodule RockcutApi.Production.D72AddedAtTest do
   D72 Stop 2 (spec §5, decisions 10, 12, 27; L4, L5):
 
     * **Added at** on a check (default now) and through Correct; the bounds
-      with sentences (not in the future past 2 minutes' grace, not before the
-      turn's start, not more than 24 hours after it); a change of Added at
+      with sentences (not in the future past 2 minutes' grace; D73: on the
+      brew date or the day after, before Start too); a change of Added at
       alone writes "Changed … added at: 09:50 → 09:55" and a no-op nothing;
     * **IBU by the actual minutes** (`TurnCalc.hop_ibus/4`): the §15 scenario
       (boil started, a hop 2 minutes in, Correct later, flame out recorded),
@@ -112,8 +112,9 @@ defmodule RockcutApi.Production.D72AddedAtTest do
   defp start!(batch, user) do
     {:ok, _} = BrewDay.start_turn(batch, 1, %{}, user)
 
+    # D73: its brew date too, so a run just after midnight keeps its times on the turn's two days.
     Repo.update_all(from(t in BrewTurn, where: t.id == ^turn(batch).id),
-      set: [started_at: ago(180)]
+      set: [started_at: ago(180), brew_date: Tasks.today_at(ago(180))]
     )
 
     turn(batch)
@@ -172,7 +173,7 @@ defmodule RockcutApi.Production.D72AddedAtTest do
       assert c2.added_at == at2
     end
 
-    test "30 minutes in the future, before the start, and 24 hours after it are refused",
+    test "30 minutes in the future is refused; before the start isn't (D73); a day that isn't the turn's is",
          ctx do
       t = start!(ctx.batch, ctx.user)
       id = line(ctx.batch, "boil").batch_line_id
@@ -197,27 +198,26 @@ defmodule RockcutApi.Production.D72AddedAtTest do
                  ctx.user
                )
 
-      assert {:error, {:invalid, %{base: [before]}}} =
-               BrewDay.correct(
-                 c.id,
-                 %{"added_at" => iso(DateTime.add(t.started_at, -60)), "lock_version" => 1},
-                 ctx.user
-               )
+      # D73 §4.1: a line can go in before Start was pressed.
+      before = DateTime.add(t.started_at, -60)
 
-      assert before == "Added at can't be before the turn started (#{clock(t.started_at)})."
+      Repo.update_all(from(x in BrewTurn, where: x.id == ^t.id),
+        set: [brew_date: Tasks.today_at(before)]
+      )
 
-      # A turn started 25 hours ago: now is more than 24 hours after it.
-      Repo.update_all(from(x in BrewTurn, where: x.id == ^t.id), set: [started_at: ago(25 * 60)])
+      assert {:ok, %{check: %{added_at: ^before}}} =
+               BrewDay.correct(c.id, %{"added_at" => iso(before), "lock_version" => 1}, ctx.user)
 
-      assert {:error, {:invalid, %{base: [late]}}} =
-               BrewDay.correct(
-                 c.id,
-                 %{"added_at" => iso(ago(5)), "lock_version" => 1},
-                 ctx.user
-               )
+      # Brewed three days ago: today isn't one of its two days.
+      brewed = Date.add(Tasks.today(), -3)
+      Repo.update_all(from(x in BrewTurn, where: x.id == ^t.id), set: [brew_date: brewed])
 
-      assert late == "Added at can't be more than 24 hours after the turn started."
-      assert Repo.get!(BrewTurnCheck, c.id).added_at == c.added_at
+      assert {:error, {:invalid, %{base: [other]}}} =
+               BrewDay.correct(c.id, %{"added_at" => iso(ago(5)), "lock_version" => 2}, ctx.user)
+
+      assert other =~ "Added at can't be on "
+      assert other =~ "This turn's times are on #{Calendar.strftime(brewed, "%a %-m/%-d")} or "
+      assert Repo.get!(BrewTurnCheck, c.id).added_at == before
     end
 
     test "Correct of Added at alone: one sentence, movements kept; a no-op writes nothing",

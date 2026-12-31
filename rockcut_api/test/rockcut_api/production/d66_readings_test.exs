@@ -317,11 +317,12 @@ defmodule RockcutApi.Production.D66ReadingsTest do
     test "a time row: Now, or a Denver wall-clock time on the brew date (L2)", ctx do
       batch = plan(ctx)
       t = start!(batch, 1, ctx.user)
-      r = set!(batch, 1, %{key: "mash_in", at: "06:30"}, ctx.user)
+      # D73: a time in the future is refused, so one that has come at any hour.
+      r = set!(batch, 1, %{key: "mash_in", at: "00:00"}, ctx.user)
       local = DateTime.shift_zone!(r.reading.at, Recurrence.zone())
-      assert {local.hour, local.minute} == {6, 30}
+      assert {local.hour, local.minute} == {0, 0}
       assert DateTime.to_date(local) == t.brew_date
-      assert BrewDay.reading_text(r.reading) == "06:30"
+      assert BrewDay.reading_text(r.reading) == "00:00"
 
       now = set!(batch, 1, %{key: "boil", at: "now"}, ctx.user)
       assert abs(DateTime.diff(now.reading.at, DateTime.utc_now())) < 5

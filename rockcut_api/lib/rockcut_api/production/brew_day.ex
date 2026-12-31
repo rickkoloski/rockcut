@@ -57,7 +57,8 @@ defmodule RockcutApi.Production.BrewDay do
   `set_reading/4` and `clear_reading/4` keep one current value per reading
   key (`Recipes.BrewLog.reading_spec/1`), in a `BEGIN IMMEDIATE`
   transaction with the same holder, staff code and device rules as a check.
-  A time row takes `now` or a Denver wall-clock time on the brew date (L2);
+  A time row takes `now`, a Denver wall-clock time on the brew date or the
+  day after (D73, `TurnTimes`), or its planned time (`on_schedule`);
   every other row a number through `Brewing.Ranges` (gravity stored as SG,
   given as SG or °P), °F, bbl or pH. Staleness is per reading: a reading
   someone else set or changed since the screen read it is
@@ -103,8 +104,10 @@ defmodule RockcutApi.Production.BrewDay do
     BrewTurns,
     Step,
     StepType,
+    TurnCalc,
     TurnEvent,
-    TurnSentences
+    TurnSentences,
+    TurnTimes
   }
 
   alias RockcutApi.Recipes.{BrewLog, Calc, Version}
@@ -525,7 +528,8 @@ defmodule RockcutApi.Production.BrewDay do
               salt_timing!(line, attrs["salt_timing"] || Map.get(line, :kettle_timing))
 
             checked_at = now()
-            added_at = added_at!(attrs["added_at"], turn, checked_at)
+            stage = TurnTimes.stage(line, timing)
+            added_at = added_at!(attrs, turn, stage, checked_at, checked_at)
 
             check =
               %BrewTurnCheck{
@@ -807,7 +811,7 @@ defmodule RockcutApi.Production.BrewDay do
         {check, batch, turn} = writable_check!(check_id)
         check_lock!(check, attrs["lock_version"])
         not_counted_since!(check, "un-checked")
-        old = check_values(check)
+        old = check_values(check, turn)
         lot_ids = Enum.map(check.movements, & &1.lot_id)
 
         Repo.delete_all(from(m in Movement, where: m.brew_turn_check_id == ^check.id))
@@ -841,12 +845,7 @@ defmodule RockcutApi.Production.BrewDay do
       fn ->
         {check, batch, turn} = writable_check!(check_id)
         check_lock!(check, attrs["lock_version"])
-        old = check_values(check)
-
-        added_at =
-          if blank(attrs["added_at"]),
-            do: added_at!(attrs["added_at"], turn, now()),
-            else: check.added_at || check.checked_at
+        old = check_values(check, turn)
 
         {_read, lines, salts} = turn_lines(batch, turn)
 
@@ -871,6 +870,9 @@ defmodule RockcutApi.Production.BrewDay do
           if Map.has_key?(attrs, "salt_timing"),
             do: salt_timing!(line, attrs["salt_timing"]),
             else: check.salt_timing
+
+        stage = TurnTimes.stage(line, timing)
+        added_at = added_at!(attrs, turn, stage, check.added_at || check.checked_at, now())
 
         given_lots =
           case attrs["lots"] do
@@ -906,7 +908,7 @@ defmodule RockcutApi.Production.BrewDay do
       |> Ecto.Changeset.change(added_at: added_at, lock_version: check.lock_version + 1)
       |> Repo.update!()
 
-    new = check_values(load_check(check.id))
+    new = check_values(load_check(check.id), turn)
 
     if TurnSentences.changed?(old, new),
       do:
@@ -955,7 +957,7 @@ defmodule RockcutApi.Production.BrewDay do
       )
       |> Repo.update!()
 
-    new = check_values(load_check(check.id))
+    new = check_values(load_check(check.id), turn)
 
     # D72 7097 (decision 27): a correction that changes nothing writes no line.
     if TurnSentences.changed?(old, new),
@@ -985,7 +987,9 @@ defmodule RockcutApi.Production.BrewDay do
       salt_part: c.salt_part
     }
 
-  defp check_values(check) do
+  defp check_values(check, turn) do
+    added = check.added_at || check.checked_at
+
     %{
       amount: fmt(check.amount),
       unit: check.unit,
@@ -1000,43 +1004,33 @@ defmodule RockcutApi.Production.BrewDay do
       source_needed: fmt(check.source_needed),
       salt_timing: check.salt_timing,
       # D72 §5.1 (decision 27): "Changed Columbus added at: 09:50 → 09:55".
-      added_at:
-        (check.added_at || check.checked_at) && clock_text(check.added_at || check.checked_at)
+      added_at: added && TurnTimes.clock_text(added),
+      # D73 §4.2: its day, shown when it isn't the brew date.
+      added_on: iso_date(added),
+      brew_date: turn.brew_date && Date.to_iso8601(turn.brew_date)
     }
   end
 
-  # D72 §5.1 (L4): when the line went in. Blank or "now": `default`; else
-  # "HH:MM" (Denver, on the turn's brew date; the day after when that's before
-  # the start, for a turn past midnight) or ISO 8601. Not in the future (2
-  # minutes' grace), not before the turn's start, not more than 24 hours after.
-  @added_grace 120
-  @added_max_hours 24
+  defp iso_date(nil), do: nil
+  defp iso_date(%DateTime{} = at), do: at |> TurnTimes.date() |> Date.to_iso8601()
 
-  defp added_at!(value, _turn, default) when value in [nil, "", "now"], do: default
+  # D72 §5.1, D73 §4.1: when the line went in (`added_at` with `added_day`,
+  # `TurnTimes.resolve/6`; it may be before Start was pressed). Blank: `default`.
+  defp added_at!(attrs, turn, stage, default, now) do
+    if blank(attrs["added_at"]) do
+      from = TurnTimes.anchor(stage, times(turn))
+      time!(attrs["added_at"], attrs["added_day"], turn, from, now, "Added at")
+    else
+      default
+    end
+  end
 
-  defp added_at!(value, %BrewTurn{} = turn, _default) do
-    at = time!(to_string(value), turn)
-    start = turn.started_at
+  defp times(turn), do: turn.id |> TurnCalc.readings() |> TurnCalc.times()
 
-    at =
-      if (start && DateTime.compare(at, start) == :lt) and
-           Regex.match?(~r/\A\s*\d{1,2}:\d{2}\s*\z/, to_string(value)) and
-           DateTime.compare(DateTime.add(at, 1, :day), DateTime.add(now(), @added_grace)) != :gt,
-         do: DateTime.add(at, 1, :day),
-         else: at
-
-    cond do
-      DateTime.compare(at, DateTime.add(now(), @added_grace)) == :gt ->
-        invalid!("Added at can't be in the future. It's #{clock_text(now())} now.")
-
-      start && DateTime.compare(at, start) == :lt ->
-        invalid!("Added at can't be before the turn started (#{clock_text(start)}).")
-
-      start && DateTime.compare(at, DateTime.add(start, @added_max_hours, :hour)) == :gt ->
-        invalid!("Added at can't be more than 24 hours after the turn started.")
-
-      true ->
-        at
+  defp time!(at, day, turn, from, now, label) do
+    case TurnTimes.resolve(at, day, turn, from, now, label) do
+      {:ok, at} -> at
+      {:error, sentence} -> invalid!(sentence)
     end
   end
 
@@ -1537,9 +1531,13 @@ defmodule RockcutApi.Production.BrewDay do
   @doc """
   Set reading `key` of turn `n` as `actor`. `attrs`: `key`; `value` (a
   number; a gravity with `unit` `"sg"` (default) or `"plato"`) or, for a
-  time row, `at` (`"now"`, a Denver wall-clock `"HH:MM"` on the brew date,
-  or an ISO 8601 time); `lock_version` (the reading's as the screen had it;
+  time row, `at` (`"now"`, a Denver wall-clock `"HH:MM"` with `day`, one of
+  the turn's two days, or the guess without it, or an ISO 8601 time;
+  `TurnTimes`); `lock_version` (the reading's as the screen had it;
   blank when it had none); `client_id`. Blank `value` / `at` clears it.
+  D73 §4.3: `on_schedule: true` with `at` the planned time the person saw
+  enters it and marks the reading; a planned time that has changed since is
+  `{:error, {:stale_schedule, key, planned}}`, and nothing is saved.
   `{:ok, %{reading, repeat}}` (`reading` nil after a clear).
   """
   def set_reading(%Batch{} = batch, n, attrs, %User{} = actor) do
@@ -1563,7 +1561,7 @@ defmodule RockcutApi.Production.BrewDay do
   defp write_reading(batch, n, key, attrs, actor) do
     Repo.transaction(
       fn ->
-        {_batch, turn} = writable_turn!(batch, n)
+        {batch, turn} = writable_turn!(batch, n)
         spec = reading_spec!(key)
         client_id = blank(attrs["client_id"])
         existing = Repo.get_by(BrewTurnReading, brew_turn_id: turn.id, key: key)
@@ -1572,9 +1570,15 @@ defmodule RockcutApi.Production.BrewDay do
           %{reading: existing, repeat: true}
         else
           reading_lock!(existing, attrs["lock_version"])
-          {value, at} = reading_value!(spec, attrs, turn)
-          old = existing && reading_text(existing)
           now = now()
+          scheduled? = spec.kind == :time and attrs["on_schedule"] in [true, "true"]
+
+          {value, at} =
+            if scheduled?,
+              do: {nil, scheduled!(batch, turn, key, attrs["at"], now)},
+              else: reading_value!(spec, key, attrs, turn, now)
+
+          old = existing && reading_text(existing)
           decimals = typed_decimals(spec, attrs)
           typed_unit = typed_unit(spec, attrs)
 
@@ -1590,11 +1594,12 @@ defmodule RockcutApi.Production.BrewDay do
               client_id: client_id,
               decimals: decimals,
               typed_unit: typed_unit,
+              on_schedule: scheduled?,
               lock_version: ((existing && existing.lock_version) || 0) + 1
             )
             |> Repo.insert_or_update!()
 
-          event!(turn, "reading", actor, %{
+          payload = %{
             key: key,
             old: old,
             old_decimals: existing && existing.decimals,
@@ -1603,7 +1608,14 @@ defmodule RockcutApi.Production.BrewDay do
             decimals: decimals,
             typed_unit: typed_unit,
             unit: spec.unit
-          })
+          }
+
+          event!(
+            turn,
+            "reading",
+            actor,
+            Map.merge(payload, time_payload(spec, turn, existing, reading))
+          )
 
           %{reading: reading, repeat: false}
         end
@@ -1637,19 +1649,62 @@ defmodule RockcutApi.Production.BrewDay do
 
             Repo.delete!(reading)
 
-            event!(turn, "reading_cleared", actor, %{
+            payload = %{
               key: key,
               old: reading_text(reading),
               old_decimals: reading.decimals,
               old_typed_unit: reading.typed_unit,
               unit: spec.unit
-            })
+            }
+
+            event!(
+              turn,
+              "reading_cleared",
+              actor,
+              Map.merge(payload, time_payload(spec, turn, reading, nil))
+            )
 
             turn
         end
       end,
       mode: :immediate
     )
+  end
+
+  # D73 §4.2–4.3: a time's day (shown when it isn't the brew date) and the mark.
+  defp time_payload(%{kind: :time}, turn, old, new) do
+    %{
+      brew_date: turn.brew_date && Date.to_iso8601(turn.brew_date),
+      old_on: old && iso_date(old.at),
+      new_on: new && iso_date(new.at),
+      on_schedule: new != nil and new.on_schedule
+    }
+  end
+
+  defp time_payload(_spec, _turn, _old, _new), do: %{}
+
+  # D73 §4.3: the planned time as it is now, when it's the one the person saw and it has come.
+  defp scheduled!(batch, turn, key, seen, now) do
+    planned = TurnCalc.planned_times(batch, turn, TurnCalc.readings(turn.id), now)[key]
+
+    seen =
+      case DateTime.from_iso8601(to_string(seen)) do
+        {:ok, at, _} -> at
+        _ -> nil
+      end
+
+    cond do
+      is_nil(planned) or is_nil(seen) or DateTime.compare(planned, seen) != :eq ->
+        Repo.rollback({:stale_schedule, key, planned && {planned, turn.brew_date}})
+
+      DateTime.compare(planned, now) == :gt ->
+        invalid!(
+          "#{TurnSentences.reading_name(key)} is planned for #{TurnTimes.text(planned, turn.brew_date)}. It's #{TurnTimes.text(now, turn.brew_date)} now."
+        )
+
+      true ->
+        planned
+    end
   end
 
   defp reading_spec!(key) do
@@ -1706,9 +1761,12 @@ defmodule RockcutApi.Production.BrewDay do
 
   defp typed_unit(_spec, _attrs), do: nil
 
-  defp reading_value!(%{kind: :time}, attrs, turn), do: {nil, time!(attrs["at"], turn)}
+  defp reading_value!(%{kind: :time}, key, attrs, turn, now) do
+    from = TurnTimes.previous(key, times(turn))
+    {nil, time!(attrs["at"], attrs["day"], turn, from, now, TurnSentences.reading_name(key))}
+  end
 
-  defp reading_value!(%{kind: kind}, attrs, _turn) do
+  defp reading_value!(%{kind: kind}, _key, attrs, _turn, _now) do
     raw = number!(attrs["value"], "reading")
 
     # Matt (Stop 3): the unit is what the field's toggle says, never a guess.
@@ -1756,49 +1814,10 @@ defmodule RockcutApi.Production.BrewDay do
     end
   end
 
-  # L2: "now", a Denver wall-clock "HH:MM" on the turn's brew date, or an
-  # ISO 8601 time (with its offset).
-  defp time!("now", _turn), do: now()
-
-  defp time!(value, turn) when is_binary(value) do
-    value = String.trim(value)
-
-    cond do
-      Regex.match?(~r/\A\d{1,2}:\d{2}\z/, value) ->
-        [h, m] = value |> String.split(":") |> Enum.map(&String.to_integer/1)
-
-        with true <- h < 24 and m < 60,
-             {:ok, time} <- Time.new(h, m, 0),
-             {:ok, naive} <- NaiveDateTime.new(turn.brew_date || Tasks.today(), time) do
-          case DateTime.from_naive(naive, Recurrence.zone()) do
-            {:ok, dt} -> dt
-            {:ambiguous, first, _} -> first
-            {:gap, _, after_gap} -> after_gap
-            _ -> invalid!("Enter the time as HH:MM.")
-          end
-          |> DateTime.shift_zone!("Etc/UTC")
-          |> DateTime.truncate(:second)
-        else
-          _ -> invalid!("Enter the time as HH:MM.")
-        end
-
-      true ->
-        case DateTime.from_iso8601(value) do
-          {:ok, dt, _} -> dt |> DateTime.shift_zone!("Etc/UTC") |> DateTime.truncate(:second)
-          _ -> invalid!("Enter the time as HH:MM.")
-        end
-    end
-  end
-
-  defp time!(_value, _turn), do: invalid!("Enter the time as HH:MM.")
-
   @doc "A reading as History shows it: \"14:32\" or the value (\"1.059\")."
-  def reading_text(%BrewTurnReading{at: %DateTime{} = at}), do: clock_text(at)
+  def reading_text(%BrewTurnReading{at: %DateTime{} = at}), do: TurnTimes.clock_text(at)
   def reading_text(%BrewTurnReading{value: %Decimal{} = v}), do: fmt(v)
   def reading_text(_), do: nil
-
-  defp clock_text(at),
-    do: at |> DateTime.shift_zone!(Recurrence.zone()) |> Calendar.strftime("%H:%M")
 
   ## Notes (§5.2 item 12; Stop 4)
 

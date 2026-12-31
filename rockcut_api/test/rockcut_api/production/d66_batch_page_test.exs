@@ -409,7 +409,7 @@ defmodule RockcutApi.Production.D66BatchPageTest do
       reading!(batch, 1, %{"key" => "knockout_volume", "value" => "7.1"}, ctx.user)
       reading!(batch, 1, %{"key" => "flame_out_gravity", "value" => "1.055"}, ctx.user)
       reading!(batch, 1, %{"key" => "post_boil_ph", "value" => "5.3"}, ctx.user)
-      reading!(batch, 1, %{"key" => "mash_in", "at" => "06:30"}, ctx.user)
+      reading!(batch, 1, %{"key" => "mash_in", "at" => "00:00"}, ctx.user)
       reading!(batch, 1, %{"key" => "fill_3_kettle_gravity", "value" => "1.040"}, ctx.user)
 
       r =
@@ -429,7 +429,7 @@ defmodule RockcutApi.Production.D66BatchPageTest do
       assert String.to_float(hop["recorded"]["ibu"]) > 0
 
       step = fn label -> Enum.find(s["steps"], &(&1["label"] == label)) end
-      assert step.("Mash-in")["values"] == ["06:30"]
+      assert step.("Mash-in")["values"] == ["00:00"]
       assert step.("OG / Knockout pH")["values"] == ["14.5 °P", nil]
       assert step.("End-of-boil gravity / pH")["values"] == ["13.6 °P", "5.30"]
       assert step.("Knockout vol")["values"] == ["7.10 bbl"]
@@ -473,7 +473,7 @@ defmodule RockcutApi.Production.D66BatchPageTest do
         )
 
       reading!(batch, 1, %{"key" => "og", "value" => "1.052"}, ctx.user)
-      reading!(batch, 1, %{"key" => "mash_in", "at" => "07:15"}, ctx.user)
+      reading!(batch, 1, %{"key" => "mash_in", "at" => "00:00"}, ctx.user)
 
       r = get.()
       s = r["data"]
@@ -485,7 +485,7 @@ defmodule RockcutApi.Production.D66BatchPageTest do
       assert grain["malt"] =~ "2-Row" and grain["lb"] == "300.0"
 
       step = fn label -> Enum.find(s["steps"], &(&1["label"] == label)) end
-      assert step.("Mash-in")["values"] == ["07:15"]
+      assert step.("Mash-in")["values"] == ["00:00"]
       assert step.("OG / Knockout pH")["values"] == ["12.9 °P", nil]
       assert step.("OG / Knockout pH")["target"] == nil
       assert step.("Lauter start")["values"] == [nil]

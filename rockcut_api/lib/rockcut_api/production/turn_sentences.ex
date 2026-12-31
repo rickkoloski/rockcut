@@ -27,7 +27,7 @@ defmodule RockcutApi.Production.TurnSentences do
 
   alias RockcutApi.Repo
   alias RockcutApi.Brewing.BrewTurn
-  alias RockcutApi.Production.{BrewTurnCheck, TurnEvent}
+  alias RockcutApi.Production.{BrewTurnCheck, TurnEvent, TurnTimes}
   alias RockcutApi.Recipes.Calc
   alias RockcutApi.Scheduling.Recurrence
 
@@ -107,17 +107,21 @@ defmodule RockcutApi.Production.TurnSentences do
     do: "Undid the start" <> restored_text(p)
 
   defp sentence("reading", p) do
+    {old_day, new_day} = days(p["old_on"], p["new_on"], p["brew_date"])
+
     old =
       if p["old"] not in [nil, ""],
-        do: "#{reading_word(p["old"], p["unit"], p["old_decimals"], p["old_typed_unit"])} → ",
+        do:
+          "#{old_day}#{reading_word(p["old"], p["unit"], p["old_decimals"], p["old_typed_unit"])} → ",
         else: ""
 
-    "#{reading_name(p["key"])}: #{old}#{reading_word(p["new"], p["unit"], p["decimals"], p["typed_unit"])}"
+    "#{reading_name(p["key"])}: #{old}#{new_day}#{reading_word(p["new"], p["unit"], p["decimals"], p["typed_unit"])}" <>
+      if(p["on_schedule"] == true, do: " · on schedule", else: "")
   end
 
   defp sentence("reading_cleared", p),
     do:
-      "Cleared #{reading_name(p["key"])} (was #{reading_word(p["old"], p["unit"], p["old_decimals"], p["old_typed_unit"])})"
+      "Cleared #{reading_name(p["key"])} (was #{elem(days(p["old_on"], nil, p["brew_date"]), 0)}#{reading_word(p["old"], p["unit"], p["old_decimals"], p["old_typed_unit"])})"
 
   defp sentence("line_added", p), do: "Added #{p["line"]}: #{amount(p["amount"], p["unit"])}"
   defp sentence("line_removed", p), do: "Removed #{p["line"]}"
@@ -508,12 +512,39 @@ defmodule RockcutApi.Production.TurnSentences do
         old["added_on"] != new["added_on"]
 
   # "17:04 → 10:00" on the same day; "12/26 17:04 → 12/19 10:00" when the day moved.
+  # D73 §4.2: a turn's (it names its brew date): "Fri 1/8 00:20" on the day after.
   defp added_texts(old, new) do
-    if added_day_changed?(old, new),
-      do:
+    cond do
+      new["brew_date"] ->
+        {was, now} = days(old["added_on"], new["added_on"], new["brew_date"])
+        {"#{was}#{old["added_at"]}", "#{now}#{new["added_at"]}"}
+
+      added_day_changed?(old, new) ->
         {"#{short_date(old["added_on"])} #{old["added_at"]}",
-         "#{short_date(new["added_on"])} #{new["added_at"]}"},
-      else: {old["added_at"], new["added_at"]}
+         "#{short_date(new["added_on"])} #{new["added_at"]}"}
+
+      true ->
+        {old["added_at"], new["added_at"]}
+    end
+  end
+
+  # D73 §4.2: the day before a turn's old and new time ("Fri 1/8 "): both when they differ,
+  # each when it isn't the brew date, else none. Events before D73 name no day.
+  defp days(old, new, brew_date) do
+    moved? = is_binary(old) and is_binary(new) and old != new
+
+    word = fn on ->
+      if on && (moved? or (brew_date && on != brew_date)), do: day_word(on), else: ""
+    end
+
+    {word.(old), word.(new)}
+  end
+
+  defp day_word(iso) do
+    case Date.from_iso8601(iso) do
+      {:ok, d} -> TurnTimes.day_text(d) <> " "
+      _ -> ""
+    end
   end
 
   defp corrected_amounts(line, old, new) do

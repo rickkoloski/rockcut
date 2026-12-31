@@ -30,11 +30,11 @@ defmodule RockcutApi.Production.TurnBrewLog do
     Batches,
     BrewDay,
     TurnCalc,
-    TurnPitches
+    TurnPitches,
+    TurnTimes
   }
 
   alias RockcutApi.Recipes.{BrewLog, Calc, Ledger}
-  alias RockcutApi.Scheduling.Recurrence
 
   @doc """
   `%{sheet, version_id, version_label, recipe_less}` for turn `turn` of
@@ -105,7 +105,7 @@ defmodule RockcutApi.Production.TurnBrewLog do
     hops = Map.get(calc, :hops) || %{}
     turn = Repo.preload(turn, [:started_by, :holder])
     pitches = Enum.filter(TurnPitches.for_batch(batch.id), &(&1.brew_turn_id == turn.id))
-    values = Map.new(readings, fn {k, r} -> {k, value_text(k, r)} end)
+    values = Map.new(readings, fn {k, r} -> {k, value_text(k, r) |> next_day(r, turn)} end)
     any_hop? = Enum.any?(lines, &(&1.section == "hop_brew_day" and &1.check))
 
     sheet
@@ -470,11 +470,20 @@ defmodule RockcutApi.Production.TurnBrewLog do
 
   ## Values as the sheet prints them
 
+  # D73 §4.2 (L5): a time on the day after the brew date: "00:50 +1".
+  defp next_day(text, %{at: %DateTime{} = at}, %BrewTurn{brew_date: %Date{} = brewed}) do
+    case Date.diff(TurnTimes.date(at), brewed) do
+      n when n > 0 -> "#{text} +#{n}"
+      _ -> text
+    end
+  end
+
+  defp next_day(text, _reading, _turn), do: text
+
   defp value_text(key, reading) do
     case BrewLog.reading_spec(key) do
       {:ok, %{kind: :time}} ->
-        reading.at &&
-          reading.at |> DateTime.shift_zone!(Recurrence.zone()) |> Calendar.strftime("%H:%M")
+        reading.at && TurnTimes.clock_text(reading.at)
 
       {:ok, %{kind: kind}} ->
         reading.value &&

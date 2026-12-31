@@ -93,7 +93,7 @@ defmodule RockcutApi.Production.D73CarryInsTest do
     {:ok, _} = BrewDay.start_turn(reload(batch), n, %{}, user)
 
     Repo.update_all(from(t in BrewTurn, where: t.id == ^turn(batch, n).id),
-      set: [started_at: ago(180)]
+      set: [started_at: ago(180), brew_date: Tasks.today_at(ago(180))]
     )
   end
 

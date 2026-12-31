@@ -1,0 +1,900 @@
+{
+ "about": "D73: the day a turn's typed time falls on (Production.TurnTimes and rockcut-ui/src/lib/turnTimes.ts run every case). keys: each time row; line: Added at (group and use, or salt_part with timing).",
+ "cases": [
+  {
+   "name": "same-day turn: every time key keeps the brew date",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T08:00:00-07:00",
+   "times": {},
+   "at": "10:00",
+   "day": null,
+   "now": "2027-01-07T18:00:00-07:00",
+   "keys": [
+    "mash_in",
+    "rest_1",
+    "rest_2",
+    "vorlauf",
+    "lauter_start",
+    "lauter_end",
+    "boil",
+    "flame_out",
+    "hop_stand",
+    "whirlpool",
+    "whirl_rest",
+    "knockout_start",
+    "knockout_end",
+    "pitch"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-07T17:00:00Z"
+   }
+  },
+  {
+   "name": "same-day turn, with a step before: every later key keeps the brew date",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T08:00:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T08:05:00-07:00"
+   },
+   "at": "10:00",
+   "day": null,
+   "now": "2027-01-07T18:00:00-07:00",
+   "keys": [
+    "rest_1",
+    "rest_2",
+    "vorlauf",
+    "lauter_start",
+    "lauter_end",
+    "boil",
+    "flame_out",
+    "hop_stand",
+    "whirlpool",
+    "whirl_rest",
+    "knockout_start",
+    "knockout_end",
+    "pitch"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-07T17:00:00Z"
+   }
+  },
+  {
+   "name": "same-day turn seen again two days later: still the brew date",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T08:00:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T08:05:00-07:00",
+    "boil": "2027-01-07T12:00:00-07:00"
+   },
+   "at": "16:30",
+   "day": null,
+   "now": "2027-01-09T09:00:00-07:00",
+   "keys": [
+    "knockout_end"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-07T23:30:00Z"
+   }
+  },
+  {
+   "name": "past midnight: before midnight stays on the brew date",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00"
+   },
+   "at": "23:50",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "boil"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-08T06:50:00Z"
+   }
+  },
+  {
+   "name": "past midnight: after midnight goes to the next day",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "00:50",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:50:00Z"
+   }
+  },
+  {
+   "name": "past midnight: exactly midnight goes to the next day",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "00:00",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:00:00Z"
+   }
+  },
+  {
+   "name": "an hour with one digit",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "0:50",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:50:00Z"
+   }
+  },
+  {
+   "name": "past midnight, entered the next afternoon",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "00:50",
+   "day": null,
+   "now": "2027-01-08T15:00:00-07:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:50:00Z"
+   }
+  },
+  {
+   "name": "no earlier step: from Start, before it",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {},
+   "at": "20:05",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "mash_in"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-08T03:05:00Z"
+   }
+  },
+  {
+   "name": "no earlier step: from Start, past midnight",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {},
+   "at": "00:10",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "mash_in"
+   ],
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:10:00Z"
+   }
+  },
+  {
+   "name": "no earlier step, Start pressed on a later day: the brew date",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-09T09:00:00-07:00",
+   "times": {},
+   "at": "00:10",
+   "day": null,
+   "now": "2027-01-09T10:00:00-07:00",
+   "keys": [
+    "mash_in"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-07T07:10:00Z"
+   }
+  },
+  {
+   "name": "no earlier step and no Start: the brew date",
+   "brew_date": "2027-01-07",
+   "started_at": null,
+   "times": {},
+   "at": "06:30",
+   "day": null,
+   "now": "2027-01-09T10:00:00-07:00",
+   "keys": [
+    "mash_in"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-07T13:30:00Z"
+   }
+  },
+  {
+   "name": "Start on a later day doesn't matter once a step has a time",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-09T09:00:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "00:40",
+   "day": null,
+   "now": "2027-01-09T10:00:00-07:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:40:00Z"
+   }
+  },
+  {
+   "name": "a tie goes to the brew date",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T08:00:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T12:00:00-07:00"
+   },
+   "at": "00:00",
+   "day": null,
+   "now": "2027-01-08T09:00:00-07:00",
+   "keys": [
+    "vorlauf"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-07T07:00:00Z"
+   }
+  },
+  {
+   "name": "the closest day is in the future: the other one",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "06:00",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-07T13:00:00Z"
+   }
+  },
+  {
+   "name": "today later: both days are in the future",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T08:00:00-07:00",
+   "times": {},
+   "at": "18:00",
+   "day": null,
+   "now": "2027-01-07T10:00:00-07:00",
+   "keys": [
+    "lauter_end"
+   ],
+   "expect": {
+    "error": "future"
+   }
+  },
+  {
+   "name": "two minutes ahead is allowed",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T08:00:00-07:00",
+   "times": {},
+   "at": "10:02",
+   "day": null,
+   "now": "2027-01-07T10:00:00-07:00",
+   "keys": [
+    "vorlauf"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-07T17:02:00Z"
+   }
+  },
+  {
+   "name": "three minutes ahead is refused",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T08:00:00-07:00",
+   "times": {},
+   "at": "10:03",
+   "day": null,
+   "now": "2027-01-07T10:00:00-07:00",
+   "keys": [
+    "vorlauf"
+   ],
+   "expect": {
+    "error": "future"
+   }
+  },
+  {
+   "name": "the picked day beats the guess: the brew date",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "00:50",
+   "day": "2027-01-07",
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-07T07:50:00Z"
+   }
+  },
+  {
+   "name": "the picked day beats the guess: the day after",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "23:50",
+   "day": "2027-01-08",
+   "now": "2027-01-09T08:00:00-07:00",
+   "keys": [
+    "boil"
+   ],
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-09T06:50:00Z"
+   }
+  },
+  {
+   "name": "the picked day puts it in the future",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "23:50",
+   "day": "2027-01-08",
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "boil"
+   ],
+   "expect": {
+    "error": "future"
+   }
+  },
+  {
+   "name": "a day that isn't one of the two",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "10:00",
+   "day": "2027-01-09",
+   "now": "2027-01-10T08:00:00-07:00",
+   "keys": [
+    "boil"
+   ],
+   "expect": {
+    "error": "day"
+   }
+  },
+  {
+   "name": "a day that isn't a date",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "10:00",
+   "day": "Friday",
+   "now": "2027-01-10T08:00:00-07:00",
+   "keys": [
+    "boil"
+   ],
+   "expect": {
+    "error": "day"
+   }
+  },
+  {
+   "name": "not a time",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "25:00",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "boil"
+   ],
+   "expect": {
+    "error": "format"
+   }
+  },
+  {
+   "name": "a correction to an earlier row, later rows recorded: only steps before it count",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00",
+    "flame_out": "2027-01-08T00:50:00-07:00",
+    "whirlpool": "2027-01-08T00:52:00-07:00"
+   },
+   "at": "20:20",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "mash_in"
+   ],
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-08T03:20:00Z"
+   }
+  },
+  {
+   "name": "a correction past midnight, later rows recorded",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00",
+    "flame_out": "2027-01-08T00:50:00-07:00",
+    "whirlpool": "2027-01-08T00:52:00-07:00"
+   },
+   "at": "00:05",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "keys": [
+    "boil"
+   ],
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:05:00Z"
+   }
+  },
+  {
+   "name": "Added at, a boil line: from the Boil, after midnight",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "00:20",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "line": {
+    "group": "boil",
+    "use": "boil"
+   },
+   "timing": null,
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:20:00Z"
+   }
+  },
+  {
+   "name": "Added at, a boil line: from the Boil, before midnight",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "23:52",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "line": {
+    "group": "boil",
+    "use": "boil"
+   },
+   "timing": null,
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-08T06:52:00Z"
+   }
+  },
+  {
+   "name": "Added at, a boil line, no Boil time: the latest step before it",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "lauter_end": "2027-01-07T23:05:00-07:00"
+   },
+   "at": "00:20",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "line": {
+    "group": "boil",
+    "use": "boil"
+   },
+   "timing": null,
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:20:00Z"
+   }
+  },
+  {
+   "name": "Added at, a boil line, only a later step recorded: from Start",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "flame_out": "2027-01-08T00:50:00-07:00"
+   },
+   "at": "00:20",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "line": {
+    "group": "boil",
+    "use": "boil"
+   },
+   "timing": null,
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:20:00Z"
+   }
+  },
+  {
+   "name": "Added at, a First Wort line: from Lauter start",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00",
+    "lauter_start": "2027-01-07T21:50:00-07:00"
+   },
+   "at": "22:00",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "line": {
+    "group": "boil",
+    "use": "first_wort"
+   },
+   "timing": null,
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-08T05:00:00Z"
+   }
+  },
+  {
+   "name": "Added at, a flame out line",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00",
+    "flame_out": "2027-01-08T00:50:00-07:00",
+    "whirlpool": "2027-01-08T00:52:00-07:00"
+   },
+   "at": "00:50",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "line": {
+    "group": "flame_out",
+    "use": "flame_out"
+   },
+   "timing": null,
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:50:00Z"
+   }
+  },
+  {
+   "name": "Added at, a whirlpool line",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00",
+    "flame_out": "2027-01-08T00:50:00-07:00",
+    "whirlpool": "2027-01-08T00:52:00-07:00"
+   },
+   "at": "00:53",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "line": {
+    "group": "whirlpool",
+    "use": "whirlpool"
+   },
+   "timing": null,
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:53:00Z"
+   }
+  },
+  {
+   "name": "Added at, a hop stand line, no hop stand time: from Flame out",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00",
+    "flame_out": "2027-01-08T00:50:00-07:00",
+    "whirlpool": "2027-01-08T00:52:00-07:00"
+   },
+   "at": "00:53",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "line": {
+    "group": "whirlpool",
+    "use": "hop_stand"
+   },
+   "timing": null,
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:53:00Z"
+   }
+  },
+  {
+   "name": "Added at, a mash line before Start was pressed",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T06:00:00-07:00",
+   "times": {},
+   "at": "05:40",
+   "day": null,
+   "now": "2027-01-07T07:00:00-07:00",
+   "line": {
+    "group": "mash",
+    "use": null
+   },
+   "timing": null,
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-07T12:40:00Z"
+   }
+  },
+  {
+   "name": "Added at, a mash line before Start, past midnight",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "20:00",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "line": {
+    "group": "mash",
+    "use": null
+   },
+   "timing": null,
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-08T03:00:00Z"
+   }
+  },
+  {
+   "name": "Added at, a mash salt",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00"
+   },
+   "at": "20:16",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "line": {
+    "salt_part": "mash"
+   },
+   "timing": null,
+   "expect": {
+    "day": "2027-01-07",
+    "at": "2027-01-08T03:16:00Z"
+   }
+  },
+  {
+   "name": "Added at, a kettle salt at kettle fill: from Lauter start",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "lauter_start": "2027-01-07T23:40:00-07:00"
+   },
+   "at": "00:05",
+   "day": null,
+   "now": "2027-01-08T01:00:00-07:00",
+   "line": {
+    "salt_part": "kettle"
+   },
+   "timing": "kettle_fill",
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:05:00Z"
+   }
+  },
+  {
+   "name": "Added at, a kettle salt at flame out: from Flame out",
+   "brew_date": "2027-01-07",
+   "started_at": "2027-01-07T20:10:00-07:00",
+   "times": {
+    "mash_in": "2027-01-07T20:15:00-07:00",
+    "lauter_end": "2027-01-07T23:05:00-07:00",
+    "boil": "2027-01-07T23:50:00-07:00",
+    "flame_out": "2027-01-08T00:50:00-07:00",
+    "whirlpool": "2027-01-08T00:52:00-07:00"
+   },
+   "at": "00:51",
+   "day": null,
+   "now": "2027-01-08T00:55:00-07:00",
+   "line": {
+    "salt_part": "kettle"
+   },
+   "timing": "flame_out",
+   "expect": {
+    "day": "2027-01-08",
+    "at": "2027-01-08T07:51:00Z"
+   }
+  },
+  {
+   "name": "March: 01:30, before the clocks jump",
+   "brew_date": "2027-03-13",
+   "started_at": "2027-03-13T20:00:00-07:00",
+   "times": {
+    "boil": "2027-03-13T23:50:00-07:00"
+   },
+   "at": "01:30",
+   "day": null,
+   "now": "2027-03-14T05:00:00-06:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-03-14",
+    "at": "2027-03-14T08:30:00Z"
+   }
+  },
+  {
+   "name": "March: 02:30 doesn't happen: the moment the clocks jump",
+   "brew_date": "2027-03-13",
+   "started_at": "2027-03-13T20:00:00-07:00",
+   "times": {
+    "boil": "2027-03-13T23:50:00-07:00"
+   },
+   "at": "02:30",
+   "day": null,
+   "now": "2027-03-14T05:00:00-06:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-03-14",
+    "at": "2027-03-14T09:00:00Z"
+   }
+  },
+  {
+   "name": "March: 03:10, after the clocks jump",
+   "brew_date": "2027-03-13",
+   "started_at": "2027-03-13T20:00:00-07:00",
+   "times": {
+    "boil": "2027-03-13T23:50:00-07:00"
+   },
+   "at": "03:10",
+   "day": null,
+   "now": "2027-03-14T05:00:00-06:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-03-14",
+    "at": "2027-03-14T09:10:00Z"
+   }
+  },
+  {
+   "name": "November: 00:50, before the clocks go back",
+   "brew_date": "2027-11-06",
+   "started_at": "2027-11-06T20:00:00-06:00",
+   "times": {
+    "boil": "2027-11-06T23:50:00-06:00"
+   },
+   "at": "00:50",
+   "day": null,
+   "now": "2027-11-07T05:00:00-07:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-11-07",
+    "at": "2027-11-07T06:50:00Z"
+   }
+  },
+  {
+   "name": "November: 01:30 happens twice: the first",
+   "brew_date": "2027-11-06",
+   "started_at": "2027-11-06T20:00:00-06:00",
+   "times": {
+    "boil": "2027-11-06T23:50:00-06:00"
+   },
+   "at": "01:30",
+   "day": null,
+   "now": "2027-11-07T05:00:00-07:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-11-07",
+    "at": "2027-11-07T07:30:00Z"
+   }
+  },
+  {
+   "name": "November: 02:10, after the clocks go back",
+   "brew_date": "2027-11-06",
+   "started_at": "2027-11-06T20:00:00-06:00",
+   "times": {
+    "boil": "2027-11-06T23:50:00-06:00"
+   },
+   "at": "02:10",
+   "day": null,
+   "now": "2027-11-07T05:00:00-07:00",
+   "keys": [
+    "flame_out"
+   ],
+   "expect": {
+    "day": "2027-11-07",
+    "at": "2027-11-07T09:10:00Z"
+   }
+  }
+ ]
+}

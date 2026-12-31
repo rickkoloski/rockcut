@@ -21,6 +21,9 @@ defmodule RockcutApi.Production.BrewTurnReading do
     # D72 Stop 6b gap 12: a gravity's unit as typed ("plato" or "sg"; nil: before it, shown in °P).
     field :typed_unit, :string
 
+    # D73 §4.3: a time entered with On schedule (an edit, Now, or a clear takes it off).
+    field :on_schedule, :boolean, default: false
+
     belongs_to :brew_turn, RockcutApi.Brewing.BrewTurn
     belongs_to :entered_by, RockcutApi.Accounts.User
     belongs_to :device, RockcutApi.Accounts.User

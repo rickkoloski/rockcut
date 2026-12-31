@@ -28,7 +28,16 @@ defmodule RockcutApi.Production.TurnCalc do
   alias RockcutApi.Repo
   alias RockcutApi.Brewing.{Batch, BrewTurn, IngredientLot}
   alias RockcutApi.Ingredients.{Catalog, Product}
-  alias RockcutApi.Production.{BatchCopy, BitteringAnswers, BrewDay, BrewTurnReading, TurnPitches}
+
+  alias RockcutApi.Production.{
+    BatchCopy,
+    BitteringAnswers,
+    BrewDay,
+    BrewTurnReading,
+    TurnPitches,
+    TurnTimes
+  }
+
   alias RockcutApi.Recipes
   alias RockcutApi.Recipes.{BrewLog, Calc, CalcInput, HopSwap, Ledger, Version}
 
@@ -386,7 +395,8 @@ defmodule RockcutApi.Production.TurnCalc do
       sugar: nil,
       bittering_default: nil,
       batch: nil,
-      clock: clock(nil, nil, readings)
+      clock: clock(nil, nil, readings),
+      schedule: schedule(nil, nil, readings)
     }
   end
 
@@ -499,7 +509,9 @@ defmodule RockcutApi.Production.TurnCalc do
         unless(opts[:summary], do: bittering_default(view.id, lines, lots, turn)),
       batch: %{ibu_average: batch_avg, turns: others},
       # D72 Stop 3 (§6.1): the timed steps' minutes and the boil clock.
-      clock: clock(view, input, readings)
+      # D73: at the sheet's hop stand (`target_input`, the lines its rows are made from).
+      clock: clock(view, target_input, readings),
+      schedule: schedule(view, target_input, readings)
     }
   end
 
@@ -512,10 +524,36 @@ defmodule RockcutApi.Production.TurnCalc do
   as `Calc`'s timeline). `boil_start` and `boil_end` are `boil_clock/2`'s, so
   the screen's boil end and the IBU's agree. A recipe-less turn has no boil
   minutes (nil).
+
+  D73: with a hop stand, `whirlpool` and `whirl_rest` are the hop stand's
+  whirl and rest, as the Brew Log prints them.
   """
   def clock(view, input, readings) do
+    m = schedule(view, input, readings).minutes
+    boil = if input, do: boil_clock(readings, input), else: %{start: nil, end: nil}
+
+    %{
+      minutes:
+        Map.new(~w(mash vorlauf lauter boil whirlpool whirl_rest)a, &{&1, m[to_string(&1)]}),
+      boil_start: boil[:start],
+      boil_end: boil[:end]
+    }
+  end
+
+  @doc """
+  D73 §4.3: what `TurnTimes.planned/4` works on: `%{rows, minutes}`, the
+  turn's time rows in the sheet's order and each step's planned minutes
+  (`clock/3`'s, plus each rest's own and the hop stand's `cooling`). `input`
+  is the turn's without the lines added on brew day, as the sheet's rows are.
+  A recipe-less turn has the sheet's one rest and Vorlauf; its hop stand
+  counts once it has a time (nothing says there is one before that).
+  """
+  def schedule(view, input, readings) do
     s = RockcutApi.BrewerySettings.get()
     steps = (view && view.steps) || []
+    rests = Enum.filter(steps, &(&1.type in ~w(infusion_rest mash_step)))
+    vorlauf? = is_nil(view) or Enum.any?(steps, &(&1.type == "vorlauf"))
+    hop_stand? = if input, do: hop_stand?(input), else: readings["hop_stand"] != nil
 
     minutes_of = fn types ->
       found = for st <- steps, st.type in types, st.minutes, do: num(st.minutes)
@@ -524,21 +562,62 @@ defmodule RockcutApi.Production.TurnCalc do
 
     v = (input && input.version) || %{}
     b = (input && input.brand) || %{}
-    boil = if input, do: boil_clock(readings, input), else: %{start: nil, end: nil}
+
+    {whirl, rest} =
+      if hop_stand?,
+        do:
+          {s.hop_stand_whirl_min, v[:hop_stand_min] || b[:hop_stand_min] || s.hop_stand_rest_min},
+        else:
+          {s.whirlpool_whirl_min, v[:whirlpool_min] || b[:whirlpool_min] || s.whirlpool_rest_min}
+
+    rest_minutes =
+      for {st, i} <- Enum.with_index(rests, 1), into: %{} do
+        {"rest_#{i}", st.minutes && num(st.minutes)}
+      end
+
+    rest_rows = if view, do: Enum.map(1..length(rests)//1, &"rest_#{&1}"), else: ["rest_1"]
 
     %{
-      minutes: %{
-        mash: minutes_of.(~w(infusion_rest mash_step)) || num(s.mash_rest_min),
-        vorlauf: minutes_of.(~w(vorlauf)) || num(s.vorlauf_min),
-        lauter: minutes_of.(~w(lauter)) || num(s.lauter_min),
-        boil: v[:boil_min] && num(v[:boil_min]),
-        whirlpool: num(s.whirlpool_whirl_min),
-        whirl_rest: num(v[:whirlpool_min] || b[:whirlpool_min] || s.whirlpool_rest_min)
-      },
-      boil_start: boil[:start],
-      boil_end: boil[:end]
+      rows:
+        ["mash_in"] ++
+          rest_rows ++
+          if(vorlauf?, do: ["vorlauf"], else: []) ++
+          ~w(lauter_start lauter_end boil flame_out) ++
+          if(hop_stand?, do: ["hop_stand"], else: []) ++
+          ~w(whirlpool whirl_rest knockout_start knockout_end pitch),
+      minutes:
+        Map.merge(rest_minutes, %{
+          "mash" => minutes_of.(~w(infusion_rest mash_step)) || num(s.mash_rest_min),
+          "vorlauf" => minutes_of.(~w(vorlauf)) || num(s.vorlauf_min),
+          "lauter" => minutes_of.(~w(lauter)) || num(s.lauter_min),
+          "boil" => v[:boil_min] && num(v[:boil_min]),
+          "cooling" => num(s.hop_stand_cooling_min),
+          "whirlpool" => num(whirl),
+          "whirl_rest" => num(rest)
+        })
     }
   end
+
+  # `Calc`'s rule: a brew-day hop line used in the hop stand.
+  defp hop_stand?(input),
+    do: Enum.any?(input.lines, &(&1.section == "hop_brew_day" and &1[:use] == "hop_stand"))
+
+  @doc """
+  D73 §4.3: the turn's planned times (`TurnTimes.planned_times/5`) from its
+  recipe as it stands and `readings`, for the write that enters one.
+  """
+  def planned_times(%Batch{} = batch, %BrewTurn{} = turn, readings, now) do
+    schedule =
+      case BatchCopy.view(batch, turn: turn.turn_number) do
+        {nil, _} -> schedule(nil, nil, readings)
+        {view, extras} -> schedule(view, target_input(view, extras), readings)
+      end
+
+    TurnTimes.planned_times(turn, schedule.rows, times(readings), schedule.minutes, now)
+  end
+
+  @doc "The time readings' times: `%{key => %DateTime{}}`."
+  def times(readings), do: for({k, %{at: %DateTime{} = at}} <- readings, into: %{}, do: {k, at})
 
   ## Lines as brewed
 
