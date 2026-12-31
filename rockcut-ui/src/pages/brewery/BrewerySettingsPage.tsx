@@ -78,7 +78,10 @@ export default function BrewerySettingsPage() {
             <AleLagerSection canManage={!!reply?.can_manage} />
           </Box>
           {/* D67 §8.3: which locations each type is used from, and the lead time. */}
-          <ReadyToUseSection />
+          {/* D73: with two columns the last card's own margin is dropped at the end of the first one. */}
+          <Box sx={{ mt: { xs: 0, md: 2 } }}>
+            <ReadyToUseSection />
+          </Box>
         </>
       )}
       {editing && settings && <BrewerySettingsDialog settings={settings} onClose={() => setEditing(false)} />}
