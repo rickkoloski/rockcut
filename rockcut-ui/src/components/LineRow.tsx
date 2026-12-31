@@ -26,11 +26,15 @@ export interface LineRowMenuItem {
 }
 
 export interface LineRowCheck {
-  /** "" = now. */
-  addedAt: string
+  /** "" = now. D73: null = no field (the screen asks as it's checked). */
+  addedAt: string | null
   onAddedAt: (v: string) => void
   /** D73: Added at's day buttons, when the turn is past its brew date. */
   day?: ReactNode
+  /** The empty field's hint; "Now" by default. */
+  hint?: string
+  /** D73: what's wrong with Added at, under it. */
+  error?: string | null
   onCheck: () => void
   /** The reason Check can't be pressed (its tooltip), or null. */
   disabledReason?: string | null
@@ -120,16 +124,19 @@ function CheckControl({ check, size, full, testId }: { check: LineRowCheck; size
       // D73: with the day buttons, Added at and its day, then Check (a row of its own on a phone).
       sx={{ display: 'flex', gap: 0.75, alignItems: 'flex-end', width: full ? '100%' : undefined, ...(check.day ? { flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: full ? undefined : 200 } : {}) }}
     >
-      <TextField
-        size="small"
-        label="Added at"
-        placeholder="Now"
-        value={check.addedAt}
-        onChange={(e) => check.onAddedAt(e.target.value)}
-        disabled={!!check.disabledReason}
-        sx={{ width: 92, flexShrink: 0, '& .MuiInputBase-root': { height: size } }}
-        slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric', 'aria-label': 'Time added', 'data-testid': `${testId}-added-at` } }}
-      />
+      {check.addedAt != null && (
+        <TextField
+          size="small"
+          label="Added at"
+          placeholder={check.hint ?? 'Now'}
+          value={check.addedAt}
+          error={!!check.error}
+          onChange={(e) => check.onAddedAt(e.target.value)}
+          disabled={!!check.disabledReason}
+          sx={{ width: 92, flexShrink: 0, '& .MuiInputBase-root': { height: size } }}
+          slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric', 'aria-label': 'Time added', 'data-testid': `${testId}-added-at` } }}
+        />
+      )}
       {full && check.day}
       {full && check.day && <Box sx={{ flexBasis: '100%', height: 0 }} />}
       {check.disabledReason ? (
@@ -143,6 +150,11 @@ function CheckControl({ check, size, full, testId }: { check: LineRowCheck; size
         button
       )}
       {!full && check.day}
+      {check.error && (
+        <Typography variant="caption" color="error.main" role="alert" sx={{ flexBasis: '100%' }} data-testid={`${testId}-added-error`}>
+          {check.error}
+        </Typography>
+      )}
     </Box>
   )
 }

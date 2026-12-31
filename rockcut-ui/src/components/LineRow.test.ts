@@ -32,6 +32,17 @@ describe('LineRow', () => {
     expect(out).toContain('aria-label="Line actions"')
   })
 
+  it('D73: no Added at field when the screen asks as it checks; no hint; what is wrong with it', () => {
+    const check = { addedAt: '', onAddedAt: () => {}, onCheck: () => {} }
+    for (const layout of ['desktop', 'tablet', 'phone'] as const) {
+      const asks = html({ layout, check: { ...check, addedAt: null } })
+      expect(asks).not.toContain('Added at')
+      expect(asks).toContain('data-testid="r-check"')
+      expect(html({ layout, check: { ...check, hint: '' } })).not.toContain('Now')
+      expect(html({ layout, check: { ...check, error: 'Enter the time' } })).toMatch(/data-testid="r-added-error"[^>]*>Enter the time/)
+    }
+  })
+
   it('tablet: the lot link sits under the name and detail (decision 37)', () => {
     const out = html({ layout: 'tablet' })
     expect(out).toContain('data-form="row-lot-under"')

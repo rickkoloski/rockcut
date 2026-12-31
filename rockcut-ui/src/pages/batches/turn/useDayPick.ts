@@ -10,7 +10,10 @@ export interface DayPick {
   /** The picker shows: today is later than the brew date. */
   on: boolean
   day: string | null
-  pick: (day: string) => void
+  /** The day the person pressed, or null: `day` is only the one shown. */
+  picked: string | null
+  /** Null: back to the guess. */
+  pick: (day: string | null) => void
   /** The time's text changed. */
   typed: (text: string) => void
   /** Back to the saved time's day. */
@@ -23,6 +26,7 @@ export default function useDayPick(clock: TurnClock, anchor: number | null, save
   return {
     on: pickerOn(clock),
     day: picked ?? guess ?? saved ?? emptyDay(clock, anchor),
+    picked,
     pick: setPicked,
     typed: (text) => setGuess(guessDay(clock, anchor, text)),
     reset: () => {

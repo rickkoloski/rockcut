@@ -50,7 +50,7 @@ describe('checkedText', () => {
   it('"✓ Added 09:50 · Ana", with the device', () => {
     expect(checkedText(check())).toBe('✓ Added 09:50 · Ana')
     expect(checkedText(check({ device: 'Brewhouse' }))).toBe('✓ Added 09:50 · Ana · on Brewhouse')
-    expect(checkedText(check({ added_time: null }))).toBe('✓ Added 09:52 · Ana')
+    expect(checkedText(check({ added_time: undefined }))).toBe('✓ Added 09:52 · Ana')
   })
 
   it('D73: the day after the brew date is named, on both texts; the brew date is not', () => {
@@ -59,6 +59,20 @@ describe('checkedText', () => {
     expect(checkedText(late, '2027-01-07')).toBe('✓ Added Fri 1/8 00:20 · Ana')
     expect(hopDetail(line({ check: late }), hop, '2027-01-07')).toBe('Added Fri 1/8 00:20 · 58 min to flame out · 17.8 IBU (plan 18.2)')
     expect(checkedText(late, '2027-01-08')).toBe('✓ Added 00:20 · Ana')
+  })
+})
+
+describe('no Added at (D73 §4.4, a turn entered later)', () => {
+  const none = check({ added_at: null, added_time: null, added_date: null, time: '14:05' })
+  const hop = { ibu: 17.8, alpha: 12, per_lb: 1, planned_ibu: 17.8, checked: true, minutes_actual: null, flame_out: true }
+  it('the row: the brew date and no time, never when it was checked', () => {
+    expect(checkedText(none, '2026-12-29')).toBe('✓ Tue 12/29 · Ana')
+    expect(checkedText({ ...none, device: 'Brewhouse' }, '2026-12-29')).toBe('✓ Tue 12/29 · Ana · on Brewhouse')
+    expect(checkedText(none)).toBe('✓ Checked · Ana')
+  })
+  it("the detail: a boil hop on the recipe's minutes; First Wort the boil's length, with no \"Added\"", () => {
+    expect(hopDetail(line({ check: none }), hop, '2026-12-29')).toBe('Boil · 60 min · 17.8 IBU (plan 17.8)')
+    expect(hopDetail(line({ use: 'first_wort', minutes: null, check: none }), { ...hop, minutes_actual: 60 }, '2026-12-29')).toBe('60 min boil · 17.8 IBU (plan 17.8)')
   })
 })
 

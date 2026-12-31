@@ -40,6 +40,7 @@ import StartDialog from './StartDialog'
 import FinishDialog from './FinishDialog'
 import ChangeDialog from './ChangeDialog'
 import CorrectDialog from './CorrectDialog'
+import CheckOffDialog from './CheckOffDialog'
 import HistoryDialog from './HistoryDialog'
 import {
   PART_WORDS,
@@ -171,6 +172,9 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const { checkOffNow } = useCheckOff()
   const [changing, setChanging] = useState<TurnLine | null>(null)
   const [correcting, setCorrecting] = useState<{ name: string; unit: string | null; check: TurnCheck; lots: ItemLot[]; stage: string } | null>(null)
+  // D73 §4.4: a boil or flame out line being checked on a turn entered later, with its row's amount and lot.
+  const [asked, setAsked] = useState<{ line: TurnLine; body: Record<string, unknown>; amount: string } | null>(null)
+  const askedId = useRef<{ sent: string; id: string } | null>(null)
   const [history, setHistory] = useState(false)
   const [undoing, setUndoing] = useState(false)
   const [switched, setSwitched] = useState<Record<string, string>>({})
@@ -184,7 +188,9 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   // The edit guard (L11): focus in a dialog or an open dialog holds a refetch back. Stop 6a gap 9 (§9): the
   // reading being typed in and each Saving / Not saved line or reading are pinned instead (`pinTurn`): a
   // refresh applies everything else, so another person's check shows while the typed value is kept.
-  const held = countHeld(focusHeld, !!asking, starting, autoStart, !!finishing, !!checkOff, !!changing, !!correcting, history, adding, undoing)
+  // D73: a Boil or Flame out time still being saved (typed, then Check pressed) is waited for, since the dialog starts from it.
+  const askedReady = asked != null && !['reading:boil', 'reading:flame_out'].some((k) => saves[k]?.state === 'saving')
+  const held = countHeld(focusHeld, !!asking, starting, autoStart, !!finishing, !!checkOff, !!changing, !!correcting, askedReady, history, adding, undoing)
   const pins = pinsOf(saves, focusedReading)
   const pinsRef = useRef(pins)
   pinsRef.current = pins
@@ -202,11 +208,13 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const brewing = screen?.turn.status === 'in_progress'
   const source = useMemo(() => (screen ? timerSource(screen) : null), [screen])
   // D73: a finished turn under Edit needs the running clock too (its times' day buttons and On schedule).
-  const timers = useTurnTimers(source, brewing, brewing || editing)
+  // §4.4: on a turn entered later that clock is all that runs: no timers, countdowns, alarm, or wake lock.
+  const timed = brewing && !screen?.turn.entered_later
+  const timers = useTurnTimers(source, timed, brewing || editing)
   const clock = useMemo(() => (screen ? turnClock(screen, timers.now) : null), [screen, timers.now])
-  const alarm = useAlarm({ ledgerKey: `rockcut:turn-alarm:${batchId}:${n}`, events: timers.events, now: timers.now, enabled: brewing && turnAlarm !== 'off' })
-  const wake = useWakeLock(brewing && turnAlarm === 'alarm_wake')
-  const countdowns = useMemo(() => (source && brewing ? lineCountdowns(source, timers.now) : {}), [source, brewing, timers.now])
+  const alarm = useAlarm({ ledgerKey: `rockcut:turn-alarm:${batchId}:${n}`, events: timers.events, now: timers.now, enabled: timed && turnAlarm !== 'off' })
+  const wake = useWakeLock(timed && turnAlarm === 'alarm_wake')
+  const countdowns = useMemo(() => (source && timed ? lineCountdowns(source, timers.now) : {}), [source, timed, timers.now])
   // Stop 6b gap 9: a stage open because it was Now stays open when someone's change moves Now (`keptOnMove`).
   const nowId = useMemo(() => nowStage(screen), [screen])
   const [carried, setCarried] = useState<{ now: StageId | null; kept: StageId[] }>({ now: nowId, kept: [] })
@@ -367,6 +375,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
 
   const { batch, turn } = screen
   const started = turn.status !== 'not_started'
+  const enteredLater = !!turn.entered_later
   const canWrite = screen.editable && !batch.packaged
   // Once Start closes, a reload or Back doesn't open it again.
   const endAutoStart = () => {
@@ -561,6 +570,33 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
     )
   }
 
+  /** D73 §4.4: the Check off dialog's save. Null when saved (or the code dialog was cancelled), else the refusal, shown there. */
+  const checkAsked = async (added: Record<string, unknown>): Promise<string | null> => {
+    if (!asked) return null
+    const { line, body } = asked
+    const data = { line_id: line.id, ...body, ...added }
+    // The same check sent again after a lost answer is one check; a changed one is another.
+    const sent = JSON.stringify(data)
+    if (askedId.current?.sent !== sent) askedId.current = { sent, id: newClientId() }
+    const { id } = askedId.current
+    try {
+      const res = await run((code) => api(code).check(batchId, n, { ...data, client_id: id }))
+      if (!res) return null
+      setAsked(null)
+      setBanner(null)
+      setSaves((s) => ({ ...s, [line.key]: { state: 'saved' } }))
+      setSwitched((m) => ({ ...m, [line.key]: switchedText(res.switched, line.unit) ?? '' }))
+      return null
+    } catch (err) {
+      const e = apiError(err)
+      if (e.status !== 409) return e.message
+      // Someone else checked it: the banner says who, and the line shows it.
+      setAsked(null)
+      refused(err)
+      return null
+    }
+  }
+
   const uncheck = (lineKey: string, check: TurnCheck) => save(lineKey, (code) => api(code).uncheck(check.id, check.lock_version))
 
   /** Null when started (or the code dialog was cancelled: `cancelled`); else the refusal, shown in the dialog. */
@@ -667,6 +703,8 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       onRemove={linesEditable && line.added_on_brew_day && !line.check && line.id != null ? () => void removeAdded(line) : null}
       countdown={line.id != null ? countdowns[String(line.id)] : null}
       suggested={suggested[String(line.id ?? line.version_line_id)]}
+      enteredLater={enteredLater}
+      onAsk={(body, amount) => setAsked({ line, body, amount })}
       save={saves[line.key]}
       switched={switched[line.key] || null}
       onCheck={(body) => checkLine(line, body)}
@@ -686,6 +724,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       menuOn={linesEditable}
       isDevice={isDevice}
       clock={clock}
+      enteredLater={enteredLater}
       save={saves[salt.key]}
       onRemove={linesEditable && salt.added_on_brew_day && !salt.check ? () => void removeSalt(salt) : null}
       onCheck={(body) => checkLine(salt, body)}
@@ -882,7 +921,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         onEdit={() => setEditing((e) => !e)}
         onHistory={() => setHistory(true)}
         onUndoStart={started && canWrite && screen.viewer.can_undo_start !== false && !screen.undo_start_refused && !screen.lines.some((l) => l.check) && !screen.salts.some((x) => x.check) ? () => setUndoing(true) : null}
-        timers={turn.status === 'finished' ? null : timers}
+        timers={turn.status === 'finished' || enteredLater ? null : timers}
         bell={
           <AlarmBell
             value={turnAlarm}
@@ -1029,11 +1068,12 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
           }}
         />
       )}
+      {askedReady && asked && <AskedCheck key={asked.line.key} asked={asked} newest={() => qc.getQueryData<TurnScreenData>(key) ?? screen} now={timers.now} onClose={() => setAsked(null)} onSave={checkAsked} />}
       {correcting && (
         <CorrectDialog
           {...correcting}
           onClose={() => setCorrecting(null)}
-          turn={{ clock, anchor: anchorTime(correcting.stage, clock.times) }}
+          turn={{ clock, anchor: anchorTime(correcting.stage, clock.times), enteredLater }}
           onSave={async (body) => {
             try {
               const res = await run((code) => api(code).correct(correcting.check.id, { ...body, lock_version: correcting.check.lock_version }))
@@ -1064,4 +1104,15 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       )}
     </Box>
   )
+}
+
+/**
+ * D73 §4.4: the Check off dialog on the turn as last read. The screen can be a render behind a time just saved, and
+ * holds still while the dialog is open.
+ */
+function AskedCheck({ asked, newest, now, onClose, onSave }: { asked: { line: TurnLine; amount: string }; newest: () => TurnScreenData; now: number; onClose: () => void; onSave: (added: Record<string, unknown>) => Promise<string | null> }) {
+  const [from] = useState(newest)
+  const line = from.lines.find((l) => l.key === asked.line.key) ?? asked.line
+  const clock = turnClock(from, now)
+  return <CheckOffDialog line={line} amount={asked.amount} clock={clock} anchor={anchorTime(lineStage(line), clock.times)} onClose={onClose} onSave={onSave} />
 }

@@ -5,7 +5,8 @@ import { checkText, num, numEntry, scaledSplit, type ItemLot, type TurnCheck } f
 import { clockTime } from '../../../lib/timers'
 import { nowOn, todayOf, type TurnClock } from '../../../lib/turnTimes'
 import { DayPicker } from './TimeControls'
-import useDayPick from './useDayPick'
+import { addedText } from './lineText'
+import useAddedAt from './useAddedAt'
 import { AUTO, LotSelect } from './TurnLines'
 
 /** The Fermentation screen's: no day buttons (its Added at names its own day). */
@@ -30,14 +31,16 @@ export default function CorrectDialog({
   /** D69 Stop 2: the Fermentation screen's Added at, a day as well ("2026-12-18 09:10"); the turn's is HH:MM. */
   added?: { shown: string; helper: string }
   /** D73: the turn screen's clock and what Added at is measured from: its day buttons and Now, once the brew date has passed. */
-  turn?: { clock: TurnClock; anchor: number | null }
+  turn?: { clock: TurnClock; anchor: number | null; enteredLater: boolean }
 }) {
   const [amount, setAmount] = useState(numEntry(check.amount, 4))
   const [lot, setLot] = useState(AUTO)
   // D72 §5.1: when it went in ("09:50"); sent only when changed.
-  const shownAdded = added?.shown ?? check.added_time ?? check.time ?? ''
-  const [addedAt, setAddedAt] = useState(shownAdded)
-  const day = useDayPick(turn?.clock ?? NO_CLOCK, turn?.anchor ?? null, check.added_date ?? null)
+  // D73 §4.4: empty when nobody said (a turn entered later).
+  const shownAdded = added?.shown ?? (check.added_time === undefined ? check.time : check.added_time) ?? ''
+  const at = useAddedAt(turn?.clock ?? NO_CLOCK, turn?.anchor ?? null, { text: shownAdded, day: check.added_date ?? null })
+  // Entered later, the time it was checked says nothing about the brew: when it went in, or no time.
+  const shown = turn?.enteredLater ? { ...check, time: addedText(check, turn.clock.days[0]) || null } : check
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const valid = amount.trim() !== '' && Number.isFinite(Number(amount)) && Number(amount) >= 0
@@ -61,15 +64,12 @@ export default function CorrectDialog({
         noValidate
         onSubmit={async (e) => {
           e.preventDefault()
-          if (busy || !valid || shortShare) return
+          if (busy || !valid || shortShare || !at.ready()) return
           setBusy(true)
           const body: Record<string, unknown> = { amount }
           if (lot !== AUTO) body.lots = [{ lot_id: Number(lot), amount }]
-          const dayChanged = day.on && day.day != null && day.day !== check.added_date
-          if (addedAt.trim() !== '' && (addedAt.trim() !== shownAdded || dayChanged)) {
-            body.added_at = addedAt.trim()
-            if (day.on && day.day) body.added_day = day.day
-          }
+          const dayChanged = at.dayOn && at.day != null && at.day !== check.added_date
+          if (at.text.trim() !== shownAdded || dayChanged) Object.assign(body, at.body())
           const err = await onSave(body)
           setBusy(false)
           setError(err)
@@ -78,7 +78,7 @@ export default function CorrectDialog({
         <DialogTitle>Change {name}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
           <Typography variant="body2" color="text.secondary">
-            Checked: {checkText(check)}. Changing it puts back what it took and takes the new amount.
+            Checked: {checkText(shown)}. Changing it puts back what it took and takes the new amount.
           </Typography>
           {error && (
             <Alert severity="error" data-testid="turn-correct-error">
@@ -97,18 +97,15 @@ export default function CorrectDialog({
               Lot {shortShare.lot_number} has {num(available(shortShare.lot_id))} {unit}, less than its share of the new amount ({num(shortShare.amount)} {unit}). Pick the lot to draw from.
             </Alert>
           )}
-          <TextField label="Added at" helperText={added?.helper ?? 'HH:MM, when it went in'} value={addedAt} onChange={(e) => (setAddedAt(e.target.value), day.typed(e.target.value))} slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'turn-correct-added-at' } }} />
-          {turn && day.on && (
+          <TextField label="Added at" error={!!at.error} helperText={at.error ?? added?.helper ?? 'HH:MM, when it went in'} value={at.text} onChange={(e) => at.setText(e.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'turn-correct-added-at' } }} />
+          {turn && at.dayOn && (
             <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
-              <DayPicker days={turn.clock.days} value={day.day} onPick={day.pick} testId="turn-correct-added" />
+              <DayPicker days={turn.clock.days} value={at.day} onPick={at.pressDay} testId="turn-correct-added" />
               {nowOn(turn.clock) && (
                 <Button
                   size="small"
                   variant="outlined"
-                  onClick={() => {
-                    setAddedAt(clockTime(turn.clock.now))
-                    day.pick(todayOf(turn.clock))
-                  }}
+                  onClick={() => at.set(clockTime(turn.clock.now), todayOf(turn.clock))}
                   data-testid="turn-correct-added-now"
                 >
                   Now

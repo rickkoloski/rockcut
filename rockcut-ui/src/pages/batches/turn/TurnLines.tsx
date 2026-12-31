@@ -8,7 +8,8 @@ import { SaveLine, type SaveState } from './common'
 import { checkedText, hopDetail, lineWhen } from './lineText'
 import { anchorTime, lineStage, saltStage, type TurnClock } from '../../../lib/turnTimes'
 import { DayPicker } from './TimeControls'
-import useDayPick, { type DayPick } from './useDayPick'
+import { asksWhenAdded } from './addedAt'
+import useAddedAt, { type AddedAt } from './useAddedAt'
 
 // D72 Stop 2 (spec §4.4, decisions 10–12): the turn's lines and salts on the
 // shared `LineRow`. This file holds what is brew-day specific: the amount
@@ -136,6 +137,10 @@ export interface TurnLineRowProps {
   clock: TurnClock
   save?: SaveState
   switched: string | null
+  /** D73 §4.4: a turn entered later: no "Now" (an empty Added at saves none), and `onAsk` for a boil or flame out line. */
+  enteredLater: boolean
+  /** Check on such a line: the row's amount and lot, for the Check off dialog. */
+  onAsk: (body: Record<string, unknown>, amount: string) => void
   onCheck: (body: Record<string, unknown>) => void
   onUncheck: (c: TurnCheck) => void
   onCorrect: (c: TurnCheck) => void
@@ -151,16 +156,15 @@ export interface TurnLineRowProps {
   countdown?: string | null
 }
 
-/** Added at's day buttons, once the brew date has passed. */
-function AddedDay({ clock, day, testId }: { clock: TurnClock; day: DayPick; testId: string }) {
-  return <DayPicker days={clock.days} value={day.day} onPick={day.pick} testId={`${testId}-added`} />
-}
-
-/** What a check sends for Added at: the time typed and the day shown beside it; nothing when it's left blank (now). */
-function addedBody(text: string, day: DayPick): Record<string, unknown> {
-  const t = text.trim()
-  if (t === '') return {}
-  return { added_at: t, ...(day.on && day.day ? { added_day: day.day } : {}) }
+/** Added at on a line's or a salt's row: its text, its day buttons once the brew date has passed, and what's wrong with it. */
+function addedField(added: AddedAt, clock: TurnClock, testId: string, started: boolean, enteredLater: boolean) {
+  return {
+    addedAt: added.text,
+    onAddedAt: added.setText,
+    hint: enteredLater ? '' : undefined,
+    day: started && added.dayOn ? <DayPicker days={clock.days} value={added.day} onPick={added.pressDay} testId={`${testId}-added`} /> : null,
+    error: added.error,
+  }
 }
 
 const STAFF_NOTE = 'Asks for a staff code'
@@ -193,8 +197,8 @@ export function TurnLineRow(props: TurnLineRowProps) {
     if (!touched.pick) setPick(preferredPick())
   }
   const touch = (k: keyof typeof touched) => setTouched((t) => (t[k] ? t : { ...t, [k]: true }))
-  const [addedAt, setAddedAt] = useState('')
-  const day = useDayPick(props.clock, anchorTime(lineStage(line), props.clock.times))
+  const added = useAddedAt(props.clock, anchorTime(lineStage(line), props.clock.times))
+  const asks = props.enteredLater && asksWhenAdded(line)
   const [picking, setPicking] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [unchecking, setUnchecking] = useState(false)
@@ -211,8 +215,8 @@ export function TurnLineRow(props: TurnLineRowProps) {
       const chosen = Object.entries(pick.parts).filter(([, v]) => v.trim() !== '' && Number(v) > 0)
       body.lots = chosen.map(([id, v]) => ({ lot_id: Number(id), amount: v }))
     } else if (pick.lot !== AUTO) body.lot_id = Number(pick.lot)
-    Object.assign(body, addedBody(addedAt, day))
-    props.onCheck(body)
+    if (asks) props.onAsk(body, `${num(total)} ${unit}`.trim())
+    else if (added.ready()) props.onCheck({ ...body, ...added.body() })
   }
 
   const menu: LineRowMenuItem[] = []
@@ -263,7 +267,7 @@ export function TurnLineRow(props: TurnLineRowProps) {
         lot={lotText ? { text: lotText, onClick: lotClick } : null}
         amount={amountCell}
         done={check ? checkedText(check, props.clock.days[0]) : null}
-        check={checkable ? { addedAt, onAddedAt: (v) => (setAddedAt(v), day.typed(v)), day: started && day.on ? <AddedDay clock={props.clock} day={day} testId={testId} /> : null, onCheck: submit, disabledReason: started ? null : 'Start the turn to check lines off.', invalid: !valid, busy } : null}
+        check={checkable ? { ...(asks ? { addedAt: null, onAddedAt: added.setText } : addedField(added, props.clock, testId, started, props.enteredLater)), onCheck: submit, disabledReason: started ? null : 'Start the turn to check lines off.', invalid: !valid, busy } : null}
         menu={menu}
         menuNote={props.isDevice && menu.length > 0 ? STAFF_NOTE : null}
         below={
@@ -338,6 +342,8 @@ export interface TurnSaltRowProps {
   isDevice: boolean
   /** D73: the screen's running clock and the turn's times, for Added at's day. */
   clock: TurnClock
+  /** D73 §4.4: a turn entered later: no "Now", and an empty Added at saves none. */
+  enteredLater: boolean
   save?: SaveState
   onCheck: (body: Record<string, unknown>) => void
   onUncheck: (c: TurnCheck) => void
@@ -359,8 +365,7 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
     if (!typed) setAmount(plannedEntry)
   }
   const [timing, setTiming] = useState<'kettle_fill' | 'flame_out'>(salt.kettle_timing ?? 'kettle_fill')
-  const [addedAt, setAddedAt] = useState('')
-  const day = useDayPick(props.clock, anchorTime(saltStage(salt.salt_part, timing), props.clock.times))
+  const added = useAddedAt(props.clock, anchorTime(saltStage(salt.salt_part, timing), props.clock.times))
   const [unchecking, setUnchecking] = useState(false)
   const [removing, setRemoving] = useState(false)
   const busy = save?.state === 'saving'
@@ -403,12 +408,10 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
         check={
           checkable
             ? {
-                addedAt,
-                onAddedAt: (v) => (setAddedAt(v), day.typed(v)),
-                day: started && day.on ? <AddedDay clock={props.clock} day={day} testId={testId} /> : null,
+                ...addedField(added, props.clock, testId, started, props.enteredLater),
                 onCheck: () => {
-                  if (!valid || busy) return
-                  props.onCheck({ amount, ...(salt.salt_part === 'kettle' ? { salt_timing: timing } : {}), ...addedBody(addedAt, day) })
+                  if (!valid || busy || !added.ready()) return
+                  props.onCheck({ amount, ...(salt.salt_part === 'kettle' ? { salt_timing: timing } : {}), ...added.body() })
                 },
                 disabledReason: started ? null : 'Start the turn to check lines off.',
                 invalid: !valid,

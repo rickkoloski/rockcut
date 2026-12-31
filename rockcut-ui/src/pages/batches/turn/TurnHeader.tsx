@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Box, Button, ButtonBase, Chip, Dialog, DialogContent, IconButton, Link, Paper, Tooltip, Typography } from '@mui/material'
+import { Box, Button, ButtonBase, Chip, Dialog, DialogContent, IconButton, Link, Paper, Tooltip, Typography, alpha } from '@mui/material'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
@@ -11,6 +11,8 @@ import { projectionsText } from './targetsText'
 import type { TimerNext, TimerStep } from '../../../lib/timers'
 import { nextBox, stepBox, type BoxText } from './turnTimers'
 import { clockTime } from '../../../lib/timers'
+import { localDayKey } from '../../../lib/datetime'
+import { dayLabel } from '../../../lib/turnTimes'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 
 // D72 Stop 1 (spec §4.2, decisions 6–9, 16–17): the turn screen's sticky
@@ -52,7 +54,7 @@ export interface TurnHeaderProps {
   onEdit: () => void
   onHistory: () => void
   onUndoStart: (() => void) | null
-  /** Stop 3: the timers (`useTurnTimers`); null on a finished turn. */
+  /** Stop 3: the timers (`useTurnTimers`); null on a finished turn, and on one entered later (D73 §4.4). */
   timers: { step: TimerStep | null; next: TimerNext | null; now: number } | null
   /** Stop 3: the bell (AlarmBell), at the step timer's upper left. */
   bell: ReactNode
@@ -197,9 +199,11 @@ function TurnMenu({ screen, onHistory, onUndoStart, size }: { screen: TurnScreen
         <Dialog open onClose={() => setMenu(false)} maxWidth="xs" fullWidth>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
             {/* D72 Stop 3 (spec §6.3): the bell's help line. */}
-            <Typography variant="body2" color="text.secondary" data-testid="turn-menu-bell-help" sx={{ px: 1 }}>
-              Filled bell: alarm, and the screen stays on.
-            </Typography>
+            {!turn.entered_later && (
+              <Typography variant="body2" color="text.secondary" data-testid="turn-menu-bell-help" sx={{ px: 1 }}>
+                Filled bell: alarm, and the screen stays on.
+              </Typography>
+            )}
             <Button
               onClick={() => {
                 setMenu(false)
@@ -244,6 +248,8 @@ export default function TurnHeader(props: TurnHeaderProps) {
   const running = turn.status === 'in_progress'
   const finished = turn.status === 'finished'
   const others = screen.also_here ?? []
+  // D73 (§4.4): Start was pressed after the brew date.
+  const enteredLater = !!turn.entered_later && turn.brew_date != null && turn.started_at != null
 
   const back = (
     <IconButton aria-label="Back to the batch" onClick={props.onBack} data-testid="turn-back" sx={{ width: phone ? 44 : 40, height: phone ? 44 : 40, flexShrink: 0 }}>
@@ -293,12 +299,18 @@ export default function TurnHeader(props: TurnHeaderProps) {
           {turn.recipe_label ?? 'No recipe'}
           {turn.own_recipe ? ' · Own recipe' : ''}
         </span>
-        {turn.brew_date && <span data-testid="turn-brew-date"> · Brewed {dayText(turn.brew_date)}</span>}
+        {turn.brew_date && !enteredLater && <span data-testid="turn-brew-date"> · Brewed {dayText(turn.brew_date)}</span>}
       </Typography>
       {batch.packaged && <Chip size="small" variant="outlined" label="Packaged" sx={{ flexShrink: 0 }} />}
       {batch.no_brew_record && <Chip size="small" variant="outlined" color="warning" label="No brew record" data-testid="turn-no-brew-record" sx={{ flexShrink: 0 }} />}
     </Box>
   )
+
+  const enteredLine = enteredLater ? (
+    <Typography component="div" sx={{ ...CLIP, fontSize: phone ? 12 : 13, px: phone ? 0.5 : 0, color: 'text.secondary' }} data-testid="turn-entered">
+      Brew date {dayLabel(turn.brew_date!)} · entered {dayLabel(localDayKey(turn.started_at!))}
+    </Typography>
+  ) : null
 
   // Decision 6: "Brewing: Ana on Brewhouse · also here: Ben (phone)". Nobody holding it: no "Brewing:" part.
   const brewer = (isDevice ? holderName : null) ?? turn.holder?.name ?? null
@@ -335,7 +347,14 @@ export default function TurnHeader(props: TurnHeaderProps) {
   // Spec §4.5: a finished turn shows no timers.
   const t = props.timers
   const wideText = tablet || phone
-  const timers = finished ? null : (
+  const timers = finished ? null : enteredLater ? (
+    // D73 §4.4: in place of the two boxes and the bell; nothing counts down on a day that has passed.
+    <Box sx={{ flex: tablet ? 1 : undefined, display: 'flex', alignItems: 'center' }}>
+      <Box sx={{ px: 1.75, py: 0.75, borderRadius: 999, bgcolor: (t) => alpha(t.palette.primary.main, 0.16), fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap' }} data-testid="turn-no-timers">
+        Entered later: no timers
+      </Box>
+    </Box>
+  ) : (
     <Box sx={phone ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 0.75 } : tablet ? { display: 'flex', gap: 1.25, flex: 1, minWidth: 0 } : { display: 'flex', gap: 1.25 }} data-testid="turn-timers">
       <TimerBox text={stepBox(t?.step ?? null, t?.now ?? 0, wideText)} phone={phone} wide={tablet} bell={props.bell} testId="turn-timer-step" />
       <TimerBox text={nextBox(t?.next ?? null, t?.now ?? 0, wideText)} phone={phone} wide={tablet} testId="turn-timer-next" />
@@ -430,6 +449,8 @@ export default function TurnHeader(props: TurnHeaderProps) {
           </Box>
           {menu}
         </Box>
+        {/* Its own line: beside Back and the menu, the entered day is cut off. */}
+        {enteredLine}
         {brewerLine}
         {dayLine}
         {timers}
@@ -477,6 +498,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
           {back}
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: 1 }}>
             {title}
+            {enteredLine}
             {recipeLine}
             {brewerLine}
             {dayLine}
@@ -507,6 +529,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
         {back}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: '1 1 240px' }}>
           {title}
+          {enteredLine}
           {recipeLine}
           {brewerLine}
           {dayLine}

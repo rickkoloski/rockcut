@@ -35,7 +35,7 @@ export interface TurnCheck {
   checked_at: string
   /** Denver wall clock, "14:32". */
   time: string | null
-  /** D72 §5.1: when it went in (default: when it was checked); "09:50" in Denver. */
+  /** D72 §5.1: when it went in (default: when it was checked); "09:50" in Denver. D73 §4.4: null on a turn entered later when nobody said. */
   added_at?: string | null
   added_time?: string | null
   /** D73: Added at's day in Denver, "2027-01-08". */
@@ -73,6 +73,8 @@ export interface TurnLine {
   pack_size: string | null
   pack_name: string | null
   bittering: boolean
+  /** D73 §4.4: an unchecked boil or flame out line's planned time (ISO), where the Check off dialog starts; null: none. */
+  planned_added_at?: string | null
   check: TurnCheck | null
 }
 

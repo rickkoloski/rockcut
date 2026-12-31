@@ -1,4 +1,4 @@
-import { turnTimeText } from '../../../lib/turnTimes'
+import { dayLabel, turnTimeText } from '../../../lib/turnTimes'
 import { firstName } from '../../../lib/tasks'
 import { lineUseText, num, type TurnCheck, type TurnLine, type TurnScreen } from '../../../lib/brewDay'
 
@@ -20,8 +20,13 @@ export function lineWhen(line: Pick<TurnLine, 'group' | 'section' | 'use' | 'min
 
 const BOIL_USES = new Set(['boil', 'kettle', 'first_wort'])
 
-/** When a check's line went in: "09:50", with its day when that isn't the turn's brew date (D73). */
-const addedText = (c: Pick<TurnCheck, 'added_time' | 'added_date' | 'time'>, brewDate?: string | null) => turnTimeText(c.added_time ?? c.time, c.added_date, brewDate)
+type Added = Pick<TurnCheck, 'added_time' | 'added_date' | 'time'>
+
+/**
+ * When a check's line went in: "09:50", with its day when that isn't the turn's brew date (D73). "" when nobody said
+ * (a turn entered later, spec §4.4): the time it was checked isn't when it went in.
+ */
+export const addedText = (c: Added, brewDate?: string | null) => turnTimeText(c.added_time === undefined ? c.time : c.added_time, c.added_date, brewDate)
 
 /**
  * The line's detail. A checked boil hop with its times (spec §5.2): "Added
@@ -36,7 +41,8 @@ export function hopDetail(line: TurnLine, hop?: HopNumbers | null, brewDate?: st
   if (hop && c && hop.minutes_actual != null) {
     const ibu = `${num(hop.ibu, 1)} IBU (plan ${num(hop.planned_ibu, 1)})`
     const mins = line.use === 'first_wort' ? `${num(hop.minutes_actual, 1)} min boil` : `${num(hop.minutes_actual, 1)} min to flame out`
-    return [`Added ${addedText(c, brewDate)}`.trim(), mins, ibu].join(' · ')
+    const added = addedText(c, brewDate)
+    return [added && `Added ${added}`, mins, ibu].filter(Boolean).join(' · ')
   }
   // D69 Stop 0 (D72 option B): a checked boil hop shows its plan before the
   // boil's times are known, on the scheduled minutes: "Boil · 60 min · 21 IBU (plan 16.8)".
@@ -49,7 +55,12 @@ export function hopDetail(line: TurnLine, hop?: HopNumbers | null, brewDate?: st
   return parts.filter(Boolean).join(' · ')
 }
 
-/** "✓ Added 09:50 · Ana · on Brewhouse"; the day after the brew date: "✓ Added Fri 1/8 00:20 · Ana". */
-export function checkedText(c: Pick<TurnCheck, 'added_time' | 'added_date' | 'time' | 'by' | 'device'>, brewDate?: string | null): string {
-  return ['✓ Added ' + addedText(c, brewDate), c.by?.name ? firstName(c.by.name) : null, c.device ? `on ${c.device}` : null].filter(Boolean).join(' · ')
+/**
+ * "✓ Added 09:50 · Ana · on Brewhouse"; the day after the brew date: "✓ Added Fri 1/8 00:20 · Ana". With no time
+ * (spec §4.4), the brew date: "✓ Tue 12/29 · Jake".
+ */
+export function checkedText(c: Added & Pick<TurnCheck, 'by' | 'device'>, brewDate?: string | null): string {
+  const added = addedText(c, brewDate)
+  const when = added ? `Added ${added}` : brewDate ? dayLabel(brewDate) : 'Checked'
+  return [`✓ ${when}`, c.by?.name ? firstName(c.by.name) : null, c.device ? `on ${c.device}` : null].filter(Boolean).join(' · ')
 }
