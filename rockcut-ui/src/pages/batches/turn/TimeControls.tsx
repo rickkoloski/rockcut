@@ -102,7 +102,8 @@ export default function TimeControls({ readingKey, testId, clock, anchor, time, 
           commit()
         }
       }}
-      sx={{ width: 120 }}
+      // D73 Stop 4: a 12-hour clock's "11:50 PM" and its icon need 106 px inside; on the phone the padding gives way, so the days still fit beside it.
+      sx={{ width: phone ? 124 : 136, '& input': phone ? { px: 1 } : undefined }}
       slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'data-testid': testId } }}
     />
   )
