@@ -1571,6 +1571,8 @@ defmodule RockcutApi.Production.BrewDay do
         else
           reading_lock!(existing, attrs["lock_version"])
           now = now()
+          # A reading's kind, not an account's.
+          # authz-boundary: data invariant
           scheduled? = spec.kind == :time and attrs["on_schedule"] in [true, "true"]
 
           {value, at} =
