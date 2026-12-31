@@ -89,7 +89,54 @@ model, not a fault.
 
 ## Stop 1: the day rule, the day picker, and On schedule (spec §4.1–4.3)
 
-Not started.
+**Rule (`Production.TurnTimes`; mirrored for the picker by `rockcut-ui/src/lib/turnTimes.ts`).** A typed time is on the
+turn's brew date or the day after: the day closest to the step before, a tie to the brew date, never a day that puts it in
+the future (2 minutes' grace). With no step before: from Start when Start was on the brew date, else the brew date. A
+picked day wins. Added at measures from the start of the line's stage, else the step before that. Both sides run
+`rockcut_api/test/fixtures/turn_times.json`.
+
+- **Clock changes:** a time that happens twice (November) is the first one; a time that doesn't happen (March, 02:30) is
+  the moment the clocks jump (03:00). Both are what the API did before D73.
+- **Old bounds gone:** Added at may be before Start; readings more than 2 minutes in the future are refused now too.
+- **Refusals:** "Pick one of this turn's two days: Thu 1/7 or Fri 1/8."; "Boil can't be in the future. It's 10:41 now.";
+  "Today is Sat 1/9, and this turn's times are on Thu 1/7 or Fri 1/8. Type the time instead."
+
+**On schedule.** Migration `20261231120000` (`brew_turn_readings.on_schedule`, default false, reversible). The planned time
+of each row is in the turn's payload (`planned_times`); the screen sends back the one it showed, and a different one is a
+409 `stale_schedule` with the new time (the row says why, the button takes it, nothing saves by itself). Not saved before
+it's due. An edit, Now, or a clear takes the mark off.
+
+**The hop stand's minutes.** `TurnCalc.clock/3` used the whirlpool's whirl and rest on a hop stand recipe, while the Brew Log
+prints the hop stand's. Confirmed on the code before D73 with settings that differ (whirlpool 15 / 20, hop stand 25 / 35):
+the sheet 25 / 35, the timers 15 / 20. Now both 25 / 35. IBU before and after: boil 18.2447, whirlpool 7.8683, hop stand
+5.3143 (the same). With the default settings (all 20) nothing changes. `d73_hop_stand_clock_test`.
+
+**Screen.** `TimeControls.tsx` (field, day buttons, Now, On schedule), `useDayPick.ts`, day buttons under Added at (`LineRow`'s
+optional `day`) and in the Change dialog with Now (the Fermentation screen's dialog has neither). The picker shows once
+today is later than the brew date, by the screen's running clock. A finished turn under Edit ticks too. The day is named in
+the stages' summaries, the lines, History, the Turn log, and the batch Log when it isn't the brew date; the Brew Log prints
+"+1".
+
+- **What looks different on a same-day turn:** On schedule only.
+- **Also fixed here:** a reading saved with the focus in its field could keep its row pinned against the live refresh until
+  the focus moved; and Now pressed with an unsaved time typed could send two
+  saves, the second refused (both found by reading the code, not reproduced).
+- **Existing tests changed:** `d72_added_at_test` (the before-Start and 24-hour bounds are gone; the two days instead);
+  `d66_readings_test`, `d66_batch_page_test`, and Playwright `d66-batch-page` typed 06:30 or 07:15 on today's turn, which is
+  in the future early in the morning (now 00:00); `d73_carry_ins_test` sets the brew date with its start time.
+- **Playwright:** `production/d73-turn-times.spec.ts` (10 tests). Turns that save a typed time have a brew date two days ago
+  (Start's own `brew_date`); `started_at` is left as it is (today), which the rule ignores on a later day.
+
+### Stop 1 commits
+
+| SHA | Subject |
+|---|---|
+| `bb02f946` | feat: D73 turn times on two days, On schedule, and the hop stand's timer minutes (API) |
+| `2dc2dc78` | feat: D73 the turn's day picker, On schedule, and the day in its texts (UI) |
+| `363c3d0e` | test: D73 turn times at 1440, 800, and 360, with impact and COVERAGE rows |
+| `48a62950` | fix: D73 name the reading's kind check a data rule for the authz boundary |
+| `a1f03221` | test: D73 impact follows turnTimes.ts by its imports |
+| `e775a8b9` | test: D73 mash-in at a time that has come at any hour; History by its row's name |
 
 ## Stop 2: entered later (spec §4.4)
 
@@ -126,3 +173,12 @@ replayed with `mix test --seed N`.
 | 2026-12-31 09:19 | local | uncommitted (58a15814's tree) | vitest | all | 981 | 0 | 0 | 0 | 0.1 | — | Stop 0; `pnpm typecheck` clean, `pnpm lint` 0 errors |
 | 2026-12-31 09:21 | local | uncommitted (c204490d's tree) | default | `production`: `d73-ferm-chart`, `d69-readings`, `d66-batch-page` | 18 | 0 | 0 | 0 | 0.8 | — | Stop 0 (incl. `setup`); log `/tmp/claude-501/pwlogs/d73-stop0-pw1.log`. `pnpm e2e --dry-run` exit 0 |
 | 2026-12-31 09:26 | local | c204490d | ExUnit | full `mix test` | 4,126 | 0 | 0 | 1 excluded | 5.5 | 694716 | Stop 0; log `/tmp/claude-501/pwlogs/d73-stop0-mix.log` |
+| 2026-12-31 09:52 | local | uncommitted (2dc2dc78's tree, before two fixes) | default | `production`: `d73-turn-times` | 8 | 2 | 0 | 0 | 1.6 | — | Stop 1, first run. Day buttons 40 px on the tablet (fixed, 48), and the test's own History step |
+| 2026-12-31 09:55 | local | uncommitted (2dc2dc78's tree) | default | `production`: `d73-turn-times` | 9 | 1 | 0 | 0 | 1.6 | — | Stop 1; the same History step (the test opened no menu) |
+| 2026-12-31 09:57 | local | 363c3d0e | ExUnit | full `mix test` | 4,202 | 1 | 0 | 1 excluded | 5.5 | 601833 | Stop 1; `authz_boundary_test`: a reading's `.kind ==` read as an account's; marked a data rule |
+| 2026-12-31 10:03 | local | (stopped) | 4 | named files | 163 | 0 | 0 | 808 | 7.5 | — | Stop 1; stopped by hand: `recipes` ran its dependency projects whole. 4 interrupted; no rows left behind |
+| 2026-12-31 10:11 | local | working tree (tests) | 4 | `d73-turn-times`, `d66-readings`, `d66-brew-turn`, `d66-batch-page`, `d72-lines`, `d72-timers`, `d72-shell`, `d72-brew-log`, `d69-ferm-screen`, `recipes/brew-log` | 87 | 1 | 0 | 0 | 5.9 | — | Stop 1; the new spec's row name ("Whirlpool"), fixed |
+| 2026-12-31 10:16 | local | working tree (tests) | 4 | `production`: `d73-turn-times` | 10 | 0 | 0 | 0 | 0.6 | — | Stop 1 |
+| 2026-12-31 10:17 | local | e775a8b9 | ExUnit | full `mix test` | 4,203 | 0 | 0 | 1 excluded | 5.6 | 615011 | Stop 1; log `/tmp/claude-501/pwlogs/d73-stop1-mix2.log` |
+| 2026-12-31 | local | 2dc2dc78's UI | vitest | all | 1,030 | 0 | 0 | 0 | 0.1 | — | Stop 1; `pnpm typecheck` clean, `pnpm lint` 0 errors, `pnpm e2e --dry-run` exit 0 |
+| 2026-12-31 10:23 | local | e775a8b9 | 4 | `pnpm e2e --changed` (chose the full suite) | 1,447 | 2 | 0 | 3 | 65.1 | — | Stop 1; `gantt.spec.ts:46` and `:64` (P49–P51, P46) expect Crusher #42's "Set temp - 58°" due today. The seed was loaded 2026-12-30 13:15, so it was a day late; D73 doesn't touch the schedule. Not rerun after a reseed. `[TEST-TEMP]` water salts 3 → 4 (the D73 spec makes none; which spec left it wasn't traced). `rockcut-ui/e2e-results/20261231-102314/` |
