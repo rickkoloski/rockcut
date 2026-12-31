@@ -3,7 +3,7 @@
 **Spec:** `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`
 **Plan:** `docs/current_work/planning/d73_turn_times_listed_abv_plan.md`
 **Branch:** `d73-turn-times-listed-abv` (from `develop` @ `b7f0f33b`, PR #113 merged)
-**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), and 2 built 2026-12-31. Stops 3–7 to come.
+**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, and 3 built 2026-12-31. Stops 4–7 to come.
 
 ## Stop 0: carry-ins (spec §3)
 
@@ -263,7 +263,68 @@ opens; it waits for a Boil or Flame out time still being saved. Rules and words 
 
 ## Stop 3: ABV data, rules, setting, and packaging (spec §5, API)
 
-Not started.
+Brief: `prompts/d73_builder_brief_stop3.md`. No UI.
+
+**Migrations.** `20261231130000` (12 nullable columns on `batches`) and `20261231130001` (`listed_abv_tolerance`, not null, 0.3).
+Tried up, down, and up on a copy of the dev DB: the same row counts, and the same schema after rolling back. Dev DB migrated
+at 15:04; its backup is `/tmp/claude-501/rockcut_api_dev-before-d73-stop3-20261231-150431.db`.
+
+**Rules (`Fermentation.Abv`).** One module for the list, the Fermentation screen, and the batch page, on whole tenths.
+`listed/4` takes `split_parent: true` for a split's parent. A number saved at packaging doesn't count on a batch that is open
+again.
+
+**Writes.** `PUT /api/production/batches/:id/fermentation/recorded_abv` (`abv`, `note`, or `use_calculated: true`) and
+`…/listed_abv` (`abv`, `note`, or `use_suggested: true`), each with `lock_version`. They sit beside Set FG's route, so the path
+has `/production`, which the brief's doesn't. Both answer `{batch_id, abv}`, the screen's `abv` block.
+
+- The same save again writes nothing, whatever version it sends. The same listed number against a changed actual is a real
+  change: it accepts the new actual ("Kept listed ABV 5.0 % (actual 5.6 %)").
+- "Use the suggested" on a packaged batch is an `abv_listed` event under the person's name, with source `packaged`, so
+  un-checking Package clears it.
+- Un-checking Package is an `abv_listed_cleared` event ("… no longer packaged").
+
+**Packaging.** Only the check-off that makes the batch `completed` saves the number: a second full Package doesn't, and
+neither does setting the status to Completed in Edit Batch (that batch lists "Not set").
+
+**Split.** As Set FG's columns today: nothing is copied. The parent keeps its numbers, lists nothing, and refuses both writes;
+each part starts empty. Undo split deletes the parts' numbers, moves their events to the parent's Log, and the parent's count
+again. **Open, with Matt:** whether the parts should get the parent's recorded ABV or its override at Split.
+
+**Payload.** The screen's `abv`: `lock_version`, `target`, `tolerance`, `can` (`record`, `list`), `actual` (`value`, `source`,
+`calculated`, `recorded` with the note, who, when, and device, `history`), and `listed` (`value`, `source`, `suggested`, `flag`,
+`text`, `accepted`, `saved`, `history`). The list and the Summary add `abv_source` and `listed_abv` with its `_text` and `_flag`
+(the Summary also `_source` and `_accepted`).
+
+- An old batch with a typed ABV, no FG, and readings: the Targets and the Summary show the latest reading's (as the brief
+  says), while the list and the `abv` block show the typed one.
+- A typed ABV with two decimals ending in 5 can show 0.1 higher in the list than before (5.35: 5.3 → 5.4), because it now
+  rounds half up. Set FG's ABV always has one decimal, so it doesn't change.
+
+**Reads wrongly on today's screens until Stop 4,** once an ABV is recorded (which no screen can do yet):
+
+- With no FG, the recorded ABV is marked "on latest" in the Targets' This batch row and the Summary.
+- With an FG whose ABV has moved since, "now 7.5 %" / "ABV now 7.5 %" shows beside the recorded one. It's about the calculated
+  ABV.
+- The FG box and the batch page's Fermentation section show the calculated ABV with no label, beside a different actual.
+- Nothing says the ABV is recorded, on any of them or on the list.
+
+**Existing tests changed:** `d69_list_values_test` (four queries, was two: the parents of splits, and the tolerance; still the
+same for any number of batches), `d69_batch_page_test` (`abv.ex` joins the files that may name `actual_abv`),
+`d63_brewery_settings_test`, `fermentation_test` (parity), and `device_route_matrix_test` (new rows).
+
+**Not covered:** Set FG doesn't change `lock_version`, so an override typed while someone else changes the FG is saved, and
+counts as accepted, against an actual the person didn't see. Set FG was to stay as it is.
+
+**No `pnpm e2e --changed` in this stop,** as the brief says: `authz.ex` and `router.ex` make it the full suite. One full run
+after Stop 4 covers both stops, and is the midway run of the narrow-runs trial.
+
+### Stop 3 commits
+
+| SHA | Subject |
+|---|---|
+| `4b2448b0` | feat: D73 actual and listed ABV: rules, writes, packaging, and the tolerance (API) |
+| `56f38a17` | test: D73 ABV rules, writes, packaging, and permissions, with impact rows |
+| (next) | docs: D73 Stop 3 record |
 
 ## Stop 4: ABV screens (spec §5.3–5.4)
 
@@ -314,6 +375,10 @@ replayed with `mix test --seed N`.
 | 2026-12-31 12:56 | local | d9f78a21 | ExUnit | full `mix test` | 4,224 | 0 | 0 | 1 excluded | 5.5 | 889947 | Stop 2; log `/tmp/claude-501/pwlogs/mix1.log` |
 | 2026-12-31 13:02 | local | d9f78a21 | 4 | `pnpm e2e --changed` (chose the full suite) | 1,458 | 1 | 0 | 0 (3 skipped) | 67.4 | — | Stop 2; `d69-batch-page.spec.ts:442`: "+ Add note" was clicked and its dialog didn't open. Cause not found; next row. Not recorded as the last passed run. Water salts 0 → 0. `rockcut-ui/e2e-results/20261231-130231/` |
 | 2026-12-31 14:11 | local | d9f78a21 | default | `production`: `d69-batch-page.spec.ts:442` × 20 | 21 | 0 | 0 | 0 | 1.2 | — | Stop 2 (incl. `setup`); alone, it passes every time |
+| 2026-12-31 15:03 | local | 56f38a17 | ExUnit | full `mix test` | 4,257 | 0 | 0 | 1 excluded | 5.7 | 381664 | Stop 3; log `/tmp/claude-501/pwlogs/d73-stop3-mix1.log` |
+| 2026-12-31 15:02 | local | 56f38a17's tree | vitest | `scripts` | 61 | 0 | 0 | 0 | 0.1 | — | Stop 3 (`impact.ts` rows only); `pnpm typecheck` clean, `pnpm e2e --dry-run` exit 0 |
+| 2026-12-31 15:10 | local | 56f38a17 | default | `production`: `d69-readings`, `d69-og`, `d69-batch-page`, `d69-ferm-screen`, `d66-batch-page`, `d66-batches-list`, `d67-edit-batch`, `batches`, `d47-qa-fixes`, `d48-fix-cycle-6` | 79 | 0 | 0 | 0 | 3.6 | — | Stop 3 (incl. `setup`). The last three check off Package: partial, full, and a part's. Log `/tmp/claude-501/pwlogs/d73-stop3-pw1.log` |
+| 2026-12-31 15:13 | local | 56f38a17 | default | `ingredients-solo`: `d63-stop-3` | 19 | 0 | 0 | 0 | 0.9 | — | Stop 3; Brewery settings, `--no-deps`. Log `/tmp/claude-501/pwlogs/d73-stop3-pw2.log` |
 
 ## Narrow runs
 
