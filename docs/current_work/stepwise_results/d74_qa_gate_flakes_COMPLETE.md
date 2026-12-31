@@ -629,7 +629,7 @@ meanwhile waits, and saves made meanwhile go as one, each key with its latest va
 with the save that carried its values, so the callers' Not saved and carry-over clearing work as before. The optimistic
 local state and the refresh write log are unchanged. Boards don't wait for each other. **Tests:** vitest
 `boardSaveQueue.test.ts` (4 cases, a fake server that applies a save when its answer comes); with the wait switched off,
-the two ordering cases fail. **Runs:** P119 ×20 at 4 workers 20/20 (25–27 s each). No full run (Matt decides).
+the two ordering cases fail. **Runs:** P119 ×20 at 4 workers 20/20 (25–27 s each). Full `--changed` run after (Matt approved): 1,437 passed, 0 failed, 0 flaky, 3 skipped, 61.1 min, **PASS**.
 **Checks:** typecheck clean, lint 0 errors (687 warnings), vitest 975, `pnpm e2e --dry-run` exit 0. **Commits:**
 `cb11efff` (`test.slow()`), `445444c2` (fix + vitest).
 
@@ -710,3 +710,4 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-30 13:15 | local | a37f2530 | 4 | `pnpm e2e --changed` (full suite; reseeded first) | 1,436 | 1 | 0 | 3 skipped | 74.6 | 0 | 0 | — | Stop 6e. Failed: d48-toolbar:62 (P119, 30 s in the expand `toPass`), not from this change. `e2e-results/20261230-131535/`, log `rockcut-ui/e2e-results/d74-s6e-changed.log` |
 | 2026-12-30 14:35 | local | f2647a47 + wt (`test.slow()`) | 4 | production: `d48-toolbar:62` (P119) ×20 | 17 | 3 | 0 | 0 | 3.7 | 0 | — | — | Stop 6e P119: all 3 at the second Your selection (the older mix save landed last). `d74-s6e-p119-r20.log` |
 | 2026-12-30 17:07 | local | cb11efff + wt (the fix) | 4 | production: `d48-toolbar:62` (P119) ×20 | 20 | 0 | 0 | 0 | 2.2 | 0 | — | — | Stop 6e P119, the save queue. `d74-s6e-p119fix-r20.log` |
+| 2026-12-30 19:49 | local | 68c8080d | 4 | `pnpm e2e --changed` (full suite; not reseeded, seed from 13:15) | 1,437 | 0 | 0 | 3 skipped | 61.1 | 0 | 0 | — | Stop 6e after the P119 fix (Matt approved). **PASS**; P119 passed. `e2e-results/20261230-194923/`, log `rockcut-ui/e2e-results/d74-s6e-changed2.log` |
