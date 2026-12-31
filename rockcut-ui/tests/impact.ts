@@ -730,7 +730,7 @@ export const ENTRIES: Entry[] = [
     },
     run: {
       specs: [
-        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b,d69-ferm-screen}.spec.ts`,
+        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b,d73-turn-times,d69-ferm-screen}.spec.ts`,
       ],
     },
     why: "the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it. D69 Stop 2: the Fermentation screen reuses Stage, LineRow, the targets frame, the black boxes, CorrectDialog and the live refresh",
@@ -749,6 +749,20 @@ export const ENTRIES: Entry[] = [
     run: { specs: [`${T}/production/d72-stop7b.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
     why: "a not-started turn's salts read from the version, Link a source's linked by, and the Brew Log's split boxes and Hop cells (the name shortens, never the form); the device's held code is under the turn screen's coupling",
     source: 'D72 Stop 7b',
+  },
+  {
+    id: 'turn-times-two-days',
+    kind: 'coupling',
+    when: {
+      paths: [
+        `${API}/production/{turn_times,turn_calc,brew_day,turn_sentences,turn_brew_log,brew_turn_reading}.ex`,
+        `${CTL}/brew_day_controller.ex`,
+        `${UI}/lib/turnTimes.ts`,
+      ],
+    },
+    run: { specs: [`${T}/production/{d73-turn-times,d66-readings,d72-lines,d72-timers,d72-brew-log}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    why: "a turn's typed time falls on its brew date or the day after (readings and Added at), and On schedule saves a planned time: the turn screen, its timers and hop minutes, History, and the Brew Log's +1",
+    source: 'D73 Stop 1',
   },
   {
     id: 'added-at-and-ibu-by-minutes',
