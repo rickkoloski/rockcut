@@ -499,7 +499,9 @@ defmodule RockcutApi.Production.BrewDay do
   Check a line off on turn `n` as `actor`. `attrs`: `line_id` (a copy line)
   or `salt_id` + `salt_part`; `amount` (in the product's unit), or `sacks` +
   `loose` (grain); `lots` (`[%{lot_id, amount}]`, the brewer's split; each
-  lot must have its share); `salt_timing` (kettle salts); `client_id`.
+  lot must have its share); `salt_timing` (kettle salts); `added_at` with
+  `added_day` (blank: now, and none on a turn entered later, D73 §4.4);
+  `client_id`.
   `{:ok, %{check, switched, repeat}}`.
   """
   def check(%Batch{} = batch, n, attrs, %User{} = actor) do
@@ -529,7 +531,9 @@ defmodule RockcutApi.Production.BrewDay do
 
             checked_at = now()
             stage = TurnTimes.stage(line, timing)
-            added_at = added_at!(attrs, turn, stage, checked_at, checked_at)
+            # D73 §4.4: entered later with no time given, nobody knows when it went in.
+            default = unless TurnTimes.entered_later?(turn), do: checked_at
+            added_at = added_at!(attrs, turn, stage, default, checked_at)
 
             check =
               %BrewTurnCheck{
@@ -872,7 +876,7 @@ defmodule RockcutApi.Production.BrewDay do
             else: check.salt_timing
 
         stage = TurnTimes.stage(line, timing)
-        added_at = added_at!(attrs, turn, stage, check.added_at || check.checked_at, now())
+        added_at = added_at!(attrs, turn, stage, TurnTimes.added_at(check, turn), now())
 
         given_lots =
           case attrs["lots"] do
@@ -988,7 +992,7 @@ defmodule RockcutApi.Production.BrewDay do
     }
 
   defp check_values(check, turn) do
-    added = check.added_at || check.checked_at
+    added = TurnTimes.added_at(check, turn)
 
     %{
       amount: fmt(check.amount),
@@ -1015,13 +1019,19 @@ defmodule RockcutApi.Production.BrewDay do
   defp iso_date(%DateTime{} = at), do: at |> TurnTimes.date() |> Date.to_iso8601()
 
   # D72 §5.1, D73 §4.1: when the line went in (`added_at` with `added_day`,
-  # `TurnTimes.resolve/6`; it may be before Start was pressed). Blank: `default`.
+  # `TurnTimes.resolve/6`; it may be before Start was pressed). Blank: `default`,
+  # and a day alone is refused, since it would be lost.
   defp added_at!(attrs, turn, stage, default, now) do
-    if blank(attrs["added_at"]) do
-      from = TurnTimes.anchor(stage, times(turn))
-      time!(attrs["added_at"], attrs["added_day"], turn, from, now, "Added at")
-    else
-      default
+    cond do
+      blank(attrs["added_at"]) ->
+        from = TurnTimes.anchor(stage, times(turn))
+        time!(attrs["added_at"], attrs["added_day"], turn, from, now, "Added at")
+
+      blank(attrs["added_day"]) ->
+        invalid!("Added at has a day but no time. Enter the time too.")
+
+      true ->
+        default
     end
   end
 

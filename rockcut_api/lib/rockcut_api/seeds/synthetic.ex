@@ -2382,11 +2382,24 @@ defmodule RockcutApi.Seeds.Synthetic do
   # D72 Stop 5 (spec §14): a check-off without Added at gets its checked at,
   # as the Stop 2 migration filled them (brewed turns from before it, or
   # restored from an old snapshot). Idempotent. Public for its test.
+  # D73 §4.4: not on a turn entered later, where no Added at is the answer.
   @doc false
   def heal_added_at do
+    turn_ids =
+      Repo.all(
+        from(t in BrewTurn,
+          join: c in RockcutApi.Production.BrewTurnCheck,
+          on: c.brew_turn_id == t.id,
+          where: is_nil(c.added_at),
+          distinct: true
+        )
+      )
+      |> Enum.reject(&RockcutApi.Production.TurnTimes.entered_later?/1)
+      |> Enum.map(& &1.id)
+
     Repo.update_all(
       from(c in RockcutApi.Production.BrewTurnCheck,
-        where: is_nil(c.added_at),
+        where: is_nil(c.added_at) and c.brew_turn_id in ^turn_ids,
         update: [set: [added_at: c.checked_at]]
       ),
       []

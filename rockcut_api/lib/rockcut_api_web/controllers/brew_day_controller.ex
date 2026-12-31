@@ -147,7 +147,7 @@ defmodule RockcutApiWeb.BrewDayController do
       turn = Repo.get!(BrewTurn, result.check.brew_turn_id)
 
       reply(conn, batch, turn, actor, %{
-        check: check_json(result.check, nil),
+        check: check_json(result.check, turn),
         switched: Enum.map(result.switched, &%{&1 | amount: fmt(&1.amount)}),
         repeat: result.repeat
       })
@@ -161,7 +161,7 @@ defmodule RockcutApiWeb.BrewDayController do
          {:ok, batch, turn} <- check_turn(check_id),
          {:ok, result} <- BrewDay.correct(check_id, params, actor) do
       reply(conn, batch, turn, actor, %{
-        check: check_json(result.check, nil),
+        check: check_json(result.check, turn),
         switched: Enum.map(result.switched, &%{&1 | amount: fmt(&1.amount)})
       })
     end
@@ -536,8 +536,20 @@ defmodule RockcutApiWeb.BrewDayController do
           recipe_less: is_nil(read.version_id)
         },
         editable: batch.status not in ["completed", "dumped"],
-        lines: Enum.map(lines, &line_json(&1, lots, continued)),
-        salts: Enum.map(salts, &salt_json/1),
+        lines:
+          Enum.map(lines, fn l ->
+            planned =
+              TurnTimes.planned_added_at(
+                l,
+                turn,
+                TurnCalc.times(readings),
+                calc.clock.minutes.boil,
+                now
+              )
+
+            l |> line_json(turn, lots, continued) |> Map.put(:planned_added_at, planned)
+          end),
+        salts: Enum.map(salts, &salt_json(&1, turn)),
         # D74 Stop 4 (step 6, Matt): the lot lists leave out used-up lots
         # the batch doesn't use or point to (`LotPool.listed?/1`); the
         # line's expected lot and pack still read the whole list.
@@ -603,7 +615,7 @@ defmodule RockcutApiWeb.BrewDayController do
     json(conn, body)
   end
 
-  defp line_json(l, lots, continued) do
+  defp line_json(l, turn, lots, continued) do
     item_lots = Map.get(lots, l.item, [])
 
     expected =
@@ -639,11 +651,11 @@ defmodule RockcutApiWeb.BrewDayController do
       pack_size: pack_size(l, item_lots, expected),
       pack_name: pack_name(item_lots, expected),
       bittering: l.bittering,
-      check: l.check && check_json(l.check, l)
+      check: l.check && check_json(l.check, turn)
     }
   end
 
-  defp salt_json(s) do
+  defp salt_json(s, turn) do
     %{
       key: "salt:#{s.salt_id}:#{s.salt_part}",
       salt_id: s.salt_id,
@@ -655,11 +667,14 @@ defmodule RockcutApiWeb.BrewDayController do
       # D72 Stop 3: added on this turn; a kettle salt's planned timing (L3).
       added_on_brew_day: Map.get(s, :added_on_brew_day, false),
       kettle_timing: Map.get(s, :kettle_timing),
-      check: s.check && check_json(s.check, s)
+      check: s.check && check_json(s.check, turn)
     }
   end
 
-  defp check_json(%BrewTurnCheck{} = c, _line) do
+  defp check_json(%BrewTurnCheck{} = c, turn) do
+    # D73 §4.4: nil when nobody said (a turn entered later); `time` is still when it was checked.
+    added = TurnTimes.added_at(c, turn)
+
     %{
       id: c.id,
       amount: c.amount,
@@ -669,10 +684,10 @@ defmodule RockcutApiWeb.BrewDayController do
       checked_at: c.checked_at,
       time: clock(c.checked_at),
       # D72 §5.1: when it went in ("Added 09:50").
-      added_at: c.added_at || c.checked_at,
-      added_time: clock(c.added_at || c.checked_at),
+      added_at: added,
+      added_time: clock(added),
       # D73: its Colorado day, shown when it isn't the brew date.
-      added_date: TurnTimes.date(c.added_at || c.checked_at),
+      added_date: added && TurnTimes.date(added),
       by: person(c.checked_by),
       device: c.device && c.device.name,
       lock_version: c.lock_version,

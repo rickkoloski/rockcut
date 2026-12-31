@@ -26,7 +26,14 @@ defmodule RockcutApi.Production.TurnTimes do
 
   `planned/4`: the actual time of the step before + that step's planned
   minutes, over the rows the turn has. Nil when the step before has no time,
-  or its minutes aren't known.
+  or its minutes aren't known. `planned_added_at/5` is a boil or flame out
+  line's, which the Check off dialog of a turn entered later starts from.
+
+  ## Entered later (§4.4)
+
+  A check on such a turn (`entered_later?/1`) may have no Added at, since the
+  time it was checked isn't when it went in. `added_at/2` is the one place
+  that decides; every reader of a turn check's added time goes through it.
   """
   alias RockcutApi.Brewing.BrewTurn
   alias RockcutApi.Scheduling.Recurrence
@@ -56,6 +63,15 @@ defmodule RockcutApi.Production.TurnTimes do
     do: Date.compare(date(at), brewed) == :gt
 
   def entered_later?(_turn), do: false
+
+  @doc """
+  When a turn check's line went in: its Added at, else when it was checked,
+  else (on a turn entered later) nil: nobody said.
+  """
+  def added_at(%{added_at: %DateTime{} = at}, _turn), do: at
+
+  def added_at(%{checked_at: checked_at}, turn),
+    do: if(entered_later?(turn), do: nil, else: checked_at)
 
   @doc "The Colorado date of a UTC time."
   def date(%DateTime{} = at), do: at |> local() |> DateTime.to_date()
@@ -187,7 +203,8 @@ defmodule RockcutApi.Production.TurnTimes do
 
   defp days_text([a, b]), do: "#{day_text(a)} or #{day_text(b)}"
 
-  defp future?(at, now), do: DateTime.compare(at, DateTime.add(now, @grace)) == :gt
+  defp future?(at, now, grace \\ @grace),
+    do: DateTime.compare(at, DateTime.add(now, grace)) == :gt
 
   defp parse("now"), do: :now
 
@@ -258,6 +275,30 @@ defmodule RockcutApi.Production.TurnTimes do
         into: %{},
         do: {key, at}
   end
+
+  @doc """
+  When a boil or flame out line (`BrewDay.group/1`; not First Wort) was due
+  to go in, from the times recorded: a boil line the Boil + `boil_minutes` −
+  its own minutes; a flame out line at Flame out, else the Boil +
+  `boil_minutes`. Nil with no such time, for a boil line with no minutes, and
+  when it's still ahead or not on one of the turn's two days.
+  """
+  def planned_added_at(line, turn, times, boil_minutes, now) do
+    at = from_boil(line, times, add(times["boil"], boil_minutes))
+    if at && not future?(at, now, 0) && date(at) in days(turn, now), do: at
+  end
+
+  defp from_boil(%{use: "first_wort"}, _times, _boil_end), do: nil
+
+  defp from_boil(%{group: :boil, minutes: minutes}, _times, boil_end)
+       when not is_nil(minutes),
+       do: add(boil_end, -to_number(minutes))
+
+  defp from_boil(%{group: :flame_out}, times, boil_end), do: times["flame_out"] || boil_end
+  defp from_boil(_line, _times, _boil_end), do: nil
+
+  defp to_number(%Decimal{} = d), do: Decimal.to_float(d)
+  defp to_number(n), do: n
 
   defp from_step(key, _rows, _times, _m) when key in ~w(mash_in knockout_end pitch), do: nil
   defp from_step("rest_1", _rows, t, _m), do: t["mash_in"]

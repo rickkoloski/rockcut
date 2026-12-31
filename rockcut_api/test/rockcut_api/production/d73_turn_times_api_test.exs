@@ -265,7 +265,7 @@ defmodule RockcutApi.Production.D73TurnTimesApiTest do
       batch = turn!(ctx)
       c = check!(batch, "mash", %{added_at: "19:40"}, ctx.user)
       assert c.added_at == at(ctx.d1, ~T[19:40:00])
-      # Stop 2 changes this one.
+      # Started on its brew date: not entered later (`d73_entered_later_test`).
       c = check!(batch, "boil", %{}, ctx.user)
       assert c.added_at == c.checked_at
     end

@@ -64,6 +64,12 @@ defmodule RockcutApi.Seeds.D72SeedsTest do
     Synthetic.heal_added_at()
     c = Repo.get!(BrewTurnCheck, check.id)
     assert c.added_at == c.checked_at
+
+    # D73 §4.4: on a turn entered later, no Added at is the answer, and stays.
+    turn |> Ecto.Changeset.change(brew_date: Date.add(turn.brew_date, -2)) |> Repo.update!()
+    Repo.update_all(from(c in BrewTurnCheck, where: c.id == ^check.id), set: [added_at: nil])
+    Synthetic.heal_added_at()
+    assert Repo.get!(BrewTurnCheck, check.id).added_at == nil
   end
 
   test "cleanup_temp removes a [TEST-TEMP] batch's D72 rows; a [SEED] batch keeps its row, its source cleared" do

@@ -499,12 +499,17 @@ defmodule RockcutApi.Production.TurnSentences do
           )
   end
 
-  # Events written before Stop 2 have no `added_at`: nothing to compare.
+  # Events written before Stop 2 have no `added_at` key: nothing to compare.
+  # D73 §4.4: the key with nil is a turn entered later's check with no time.
   # DEV fix 3 (gap 3): a moved day counts (`added_on`, D69's events).
   defp added_changed?(old, new),
     do:
-      old["added_at"] not in [nil, ""] and new["added_at"] not in [nil, ""] and
+      (old["added_at"] not in [nil, ""] or no_added_time?(old, new)) and
+        new["added_at"] not in [nil, ""] and
         (old["added_at"] != new["added_at"] or added_day_changed?(old, new))
+
+  defp no_added_time?(old, new),
+    do: is_map_key(old, "added_at") and is_binary(new["brew_date"])
 
   defp added_day_changed?(old, new),
     do:
@@ -517,7 +522,7 @@ defmodule RockcutApi.Production.TurnSentences do
     cond do
       new["brew_date"] ->
         {was, now} = days(old["added_on"], new["added_on"], new["brew_date"])
-        {"#{was}#{old["added_at"]}", "#{now}#{new["added_at"]}"}
+        {"#{was}#{old["added_at"] || "no time"}", "#{now}#{new["added_at"]}"}
 
       added_day_changed?(old, new) ->
         {"#{short_date(old["added_on"])} #{old["added_at"]}",

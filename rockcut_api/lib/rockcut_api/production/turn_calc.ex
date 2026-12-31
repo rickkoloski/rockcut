@@ -416,7 +416,7 @@ defmodule RockcutApi.Production.TurnCalc do
 
     by_id = Map.new(lines, &{&1.id, &1})
     lots = drawn_lots(lines)
-    brewed = Enum.map(input.lines, &brewed_line(&1, Map.get(by_id, &1.id), lots))
+    brewed = Enum.map(input.lines, &brewed_line(&1, Map.get(by_id, &1.id), lots, turn))
     r = ledger_readings(readings)
 
     ledger =
@@ -658,10 +658,12 @@ defmodule RockcutApi.Production.TurnCalc do
 
   # A Calc input line as brewed: checked → the amount recorded (in the
   # product's unit) and the drawn lots' specs, weighted by what each gave.
-  defp brewed_line(input_line, nil, _lots), do: Map.put(input_line, :checked, false)
-  defp brewed_line(input_line, %{check: nil}, _lots), do: Map.put(input_line, :checked, false)
+  defp brewed_line(input_line, nil, _lots, _turn), do: Map.put(input_line, :checked, false)
 
-  defp brewed_line(input_line, %{check: check} = line, lots) do
+  defp brewed_line(input_line, %{check: nil}, _lots, _turn),
+    do: Map.put(input_line, :checked, false)
+
+  defp brewed_line(input_line, %{check: check} = line, lots, turn) do
     parts =
       for m <- check.movements, lot = lots[m.lot_id], do: {lot, num(Decimal.negate(m.quantity))}
 
@@ -684,7 +686,7 @@ defmodule RockcutApi.Production.TurnCalc do
       amount: check.amount,
       unit: line.unit || check.unit,
       checked: true,
-      added_at: check.added_at || check.checked_at
+      added_at: TurnTimes.added_at(check, turn)
     })
   end
 
@@ -738,8 +740,8 @@ defmodule RockcutApi.Production.TurnCalc do
   at least 0 (`minutes_actual`); a **First Wort** hop's are the boil's
   length (start to flame out, or the planned minutes) × the First Wort
   factor. Whirlpool and hop stand hops, and every unchecked hop, keep the
-  recipe's minutes (L5). With no boil start or flame out recorded, the
-  recipe's minutes stand.
+  recipe's minutes (L5). With no boil start or flame out recorded, or no
+  Added at (D73 §4.4, a turn entered later), the recipe's minutes stand.
   """
   def hop_ibus(input, brewed, c, %{lines: by_id, clock: clock}) do
     key = String.to_existing_atom(c.ibu.equation)
