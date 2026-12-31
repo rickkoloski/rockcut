@@ -27,6 +27,7 @@ export type NeedSalt = { ingredient_id: number; mash_oz: string; lauter_oz: stri
 
 export class NeedRecipes {
   private recipes: number[] = []
+  private salted: number[] = []
 
   async brand(label: string) {
     const res = await (await apiAs('brewer1')).post('/api/brands', { data: { name: tempTag(label) } })
@@ -34,7 +35,11 @@ export class NeedRecipes {
     return (await res.json()).data as { id: number; name: string }
   }
 
-  /** A recipe on `brandId` with only `lines` (per turn) and `salts` (oz per turn), published 1.0: its version id. */
+  /**
+   * A recipe on `brandId` with only `lines` (per turn), published 1.0: its version id. With `salts` (oz per turn), they
+   * go on a 1.1 and `v10` is that one's id: `cleanup` deletes it (a recipe's only version can't be), so the salt is on
+   * no recipe and `cleanupIngredients` can delete it.
+   */
   async recipe(brandId: number, label: string, lines: NeedLine[], salts: NeedSalt[] = []): Promise<{ v10: number; name: string }> {
     const api = await apiAs('brewer1')
     const list = (await (await api.get('/api/recipes')).json()).data as { id: number; name: string; in_use: { id: number } | null }[]
@@ -43,7 +48,7 @@ export class NeedRecipes {
     expect(made.status(), await made.text()).toBe(201)
     const r = (await made.json()).data as { id: number; name: string; drafts: { id: number }[] }
     this.recipes.push(r.id)
-    const vid = r.drafts[0].id
+    let vid = r.drafts[0].id
 
     const write = async (method: 'post' | 'put' | 'delete', path: string, body: Record<string, unknown> = {}) => {
       const v = (await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lock_version: number }
@@ -52,7 +57,7 @@ export class NeedRecipes {
     }
     const version = (await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lines: { id: number }[] }
     for (const l of version.lines) await write('delete', `/lines/${l.id}`)
-    await write('put', '/salts', { salts })
+    await write('put', '/salts', { salts: [] })
     for (const l of lines) {
       const body =
         l.section === 'grist' || l.section === 'sugar'
@@ -64,14 +69,29 @@ export class NeedRecipes {
               : { section: 'hop_dry', ingredient_id: l.ingredient_id, form: l.form, amount_text: String(l.amount), day: l.day }
       await write('post', '/lines', body)
     }
-    const v = (await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lock_version: number }
-    const pub = await api.post(`/api/recipe_versions/${vid}/publish`, { data: { kind: 'minor', lock_version: v.lock_version } })
-    expect(pub.status(), await pub.text()).toBe(200)
-    return { v10: ((await pub.json()).data as { id: number }).id, name: r.name }
+    const publish = async () => {
+      const v = (await (await api.get(`/api/recipe_versions/${vid}`)).json()).data as { lock_version: number }
+      const pub = await api.post(`/api/recipe_versions/${vid}/publish`, { data: { kind: 'minor', lock_version: v.lock_version } })
+      expect(pub.status(), await pub.text()).toBe(200)
+      return ((await pub.json()).data as { id: number }).id
+    }
+    const v10 = await publish()
+    if (!salts.length) return { v10, name: r.name }
+    const draft = await api.post(`/api/recipe_versions/${v10}/drafts`, { data: {} })
+    expect(draft.status(), await draft.text()).toBe(201)
+    vid = ((await draft.json()).data as { id: number }).id
+    await write('put', '/salts', { salts })
+    const v11 = await publish()
+    this.salted.push(v11)
+    return { v10: v11, name: r.name }
   }
 
   async cleanup() {
     const api = await apiAs('owner')
+    for (const id of this.salted.splice(0)) {
+      const res = await api.delete(`/api/recipe_versions/${id}/published`)
+      expect(res.ok(), await res.text()).toBe(true)
+    }
     for (const id of this.recipes.splice(0)) {
       const res = await api.patch(`/api/recipes/${id}`, { data: { status: 'retired' } })
       expect(res.status(), await res.text()).toBe(200)
