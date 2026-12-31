@@ -757,7 +757,6 @@ export const ENTRIES: Entry[] = [
       paths: [
         `${API}/production/{turn_times,turn_calc,brew_day,turn_sentences,turn_brew_log,brew_turn_reading}.ex`,
         `${CTL}/brew_day_controller.ex`,
-        `${UI}/lib/turnTimes.ts`,
       ],
     },
     run: { specs: [`${T}/production/{d73-turn-times,d66-readings,d72-lines,d72-timers,d72-brew-log}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
