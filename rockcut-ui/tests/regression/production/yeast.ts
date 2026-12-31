@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test'
 import { addTemplateStep, apiAs, createTemplate, retireAll, stepTypes, tempTag } from './helpers'
 import { addDays, batchOf, Made, stepOf, today, type SBatch } from './schedule'
 import { getBoard } from '../brewery/taskBoardHelpers'
+import { menuOpened, pickOption } from '../settle'
 
 // D64 Stop 3: Yeast harvest steps on [TEST-TEMP] batches, harvested into a
 // spec's own [TEST-TEMP] brinks (the seeded YB1–YB4 are only read). Clean-up
@@ -258,14 +259,18 @@ export async function fillHarvest(page: Page, opts: { brinkId?: number; lb?: str
   const d = page.getByTestId('harvest-dialog')
   await expect(d).toBeVisible()
   if (opts.brinkId != null) {
-    await d.getByTestId('harvest-brink').click()
-    await page.getByTestId(`harvest-brink-option-${opts.brinkId}`).click()
+    await pickOption(page, d.getByTestId('harvest-brink'), page.getByTestId(`harvest-brink-option-${opts.brinkId}`))
   }
   if (opts.lb != null) await d.getByTestId('harvest-lb').fill(opts.lb)
   if (opts.strainId != null) {
+    // A multiple select: the pick is ticked, then Escape closes the menu.
+    const option = page.getByTestId(`harvest-strain-option-${opts.strainId}`)
     await d.getByTestId('harvest-strains').click()
-    await page.getByTestId(`harvest-strain-option-${opts.strainId}`).click()
+    await menuOpened(page, option)
+    await option.click()
+    await expect(option).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('Escape')
+    await expect(option, 'the strain menu closes').toBeHidden()
   }
   if (opts.generation != null) await d.getByTestId('harvest-generation').fill(opts.generation)
   if (opts.note != null) await d.getByTestId('harvest-note').fill(opts.note)

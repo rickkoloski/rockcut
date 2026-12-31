@@ -7,6 +7,7 @@ import { cleanSettings } from '../lib/tasks'
 import { GANTT_BOARD, cleanGanttSettings } from '../lib/gantt'
 import { INGREDIENTS_BOARD, cleanIngredientSettings } from '../lib/brewingUnits'
 import { boardKey, isTurnAlarm, mergeRefresh, refreshDue, writeLog, type StoredSettings, type TurnAlarm } from '../lib/meRefresh'
+import { boardSaveQueue } from '../lib/boardSaveQueue'
 import {
   SHARED_DEVICE_LOGIN_REFUSED,
   TOKEN_KEY,
@@ -92,6 +93,10 @@ let loading: Load | null = null
 
 // D56 §3.4: the settings saved from this page, and when /api/me was last re-read.
 const writes = writeLog()
+// D74: one save in flight per board; saves meanwhile go as one with the latest values.
+const putBoardSettings = boardSaveQueue<StoredSettings>((board, changes) =>
+  api.put(`/api/me/board_settings/${encodeURIComponent(board)}`, changes, { timeout: 10_000 }),
+)
 let lastRefresh: number | null = null
 
 const serverSettings = (data: Me) => ({
@@ -314,7 +319,7 @@ const useAuth = create<AuthState>((set, get) => ({
     set((s) => ({ boardSettings: { ...s.boardSettings, [board]: { ...s.boardSettings[board], ...changes } } }))
     const done = writes.begin(...Object.keys(changes).map((k) => boardKey(board, k)))
     try {
-      await api.put(`/api/me/board_settings/${encodeURIComponent(board)}`, changes, { timeout: 10_000 })
+      await putBoardSettings(board, changes)
     } finally {
       done()
     }

@@ -1,5 +1,6 @@
 import { test, expect, type Browser, type Page } from '@playwright/test'
 import { authFile, personas, type PersonaKey } from '../../config/test-env'
+import { openNavItem } from '../nav'
 import { retireCoded, staffWithCode, type Coded } from '../production/device'
 import { apiAs, expectNoSidewaysScroll, expectPhoneDialogClosed, setQuantityDisplay } from '../ingredients/helpers'
 
@@ -91,6 +92,8 @@ test.describe('Settings', () => {
       })
       await open(page)
       await expect(changed(page)).toHaveCount(0)
+      // D74 (Stop 6c): no "route.fetch: Test ended" from a read still in flight.
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
     })
   })
 
@@ -273,10 +276,7 @@ test.describe('Settings', () => {
     test.afterEach(() => retireCoded([coded]))
 
     test('in its nav with every value, no Edit, no code asked; the PUT is 403, with a manager’s code too', async ({ page }) => {
-      await page.goto('/tasks/brewery')
-      const nav = page.locator('.MuiDrawer-paper:visible')
-      await nav.getByText('Brewery', { exact: true }).click()
-      await nav.getByText('Settings', { exact: true }).click()
+      await openNavItem(page, 'Brewery', 'Settings', { from: '/tasks/brewery', toggle: true })
       await expect(page).toHaveURL(/\/brewery\/settings$/)
       await expectEveryValue(page)
       await expect(page.getByTestId('brewery-settings-edit')).toHaveCount(0)

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs, createTemplate, retireAll, stepTypes, tempTag, template } from './helpers'
-import { addDays, addProcess, clearTooltips, Made, openGantt, saying, schedule, snack, today, undo, type SBatch } from './schedule'
+import { addDays, addProcess, clearTooltips, Made, openGantt, pickOption, saying, schedule, snack, today, undo, type SBatch } from './schedule'
 
 // D49 §3.12a Clean not sanitized: the Mark… list (mockup B), the CIP
 // variants (CIP & Sanitize, CIP - no sani, Sanitize) and the soft "Filling a
@@ -54,8 +54,8 @@ async function openPanel(page: Page, tankId: number) {
 async function addCipDone(page: Page, tankId: number, method: string) {
   await addProcess(page, 'cip')
   await page.getByTestId(`cip-method-${method}`).check()
-  await page.getByTestId('cip-tank').click()
-  await page.getByTestId(`cip-tank-${tankId}`).click()
+  // D74 (P123): a click on the option could highlight it without choosing it; pick it with Enter and check.
+  await pickOption(page, 'cip-tank', `cip-tank-${tankId}`)
   await page.getByTestId('cip-done').check()
   await page.getByTestId('cip-add-dialog').getByRole('button', { name: 'Save' }).click()
   await expect(page.getByTestId('cip-add-dialog')).toBeHidden()

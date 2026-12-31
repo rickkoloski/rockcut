@@ -558,6 +558,12 @@ function stamp(d) {
 
 const mins = (ms) => (ms / 60000).toFixed(1)
 
+/** D74 (Stop 6d): the `[api-retry]` lines the run's workers wrote (0 when none). */
+function apiRetries(file) {
+  if (!existsSync(file)) return 0
+  return readFileSync(file, 'utf8').split('\n').filter((l) => l.startsWith('[api-retry] ')).length
+}
+
 // ---------------------------------------------------------------------------
 // --changed and --dry-run (Stop 2)
 // ---------------------------------------------------------------------------
@@ -746,6 +752,10 @@ async function main() {
   // Each stage's or lane's Playwright outputDir (traces, screenshots,
   // error-context) lives under this, one folder each: a run clears only its own.
   const outputBase = output ? path.resolve(ROOT, output) : outDir
+  // D74 (Stop 6d): each `[api-retry]` line (tests/config/e2eTag.ts) is also appended here by the
+  // workers, which inherit it from this process; the summary counts them.
+  const retryLog = path.join(outDir, 'api-retries.log')
+  process.env.E2E_API_RETRY_LOG = retryLog
 
   // ---- The whole run's list, then --changed / --dry-run (Stop 2) ----
   // One --list --no-deps up front (with the run's filters; unfiltered for
@@ -971,6 +981,7 @@ async function main() {
     ...table,
     '',
     `Totals: ${total} tests: ${tot.passed} passed, ${tot.failed} failed, ${tot.flaky} flaky, ${tot.skipped} skipped, ${tot.notRun} not run`,
+    `API retries: ${apiRetries(retryLog)}`,
     `Wall clock: ${mins(wallMs)} min (stages: ${stageTimes.join(', ') || 'none'})`,
     `Started: ${t.year}-${t.month}-${t.day} ${t.hour}:${t.minute} ${TZ} · args: ${process.argv.slice(2).join(' ') || '(none)'} · target: ${process.env.E2E_TARGET || 'local'}`,
     ...(sel.line ? [`Selection: ${sel.line}`] : []),

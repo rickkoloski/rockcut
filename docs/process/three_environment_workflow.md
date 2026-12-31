@@ -73,7 +73,7 @@ feature branch dNN-slug ──PR──▶ develop ──release PR──▶ main
 ### Local gate: all must pass before DEV
 The order (D44): this local gate → an **independent local QA** (360 px, a slow network, and two people on one record) → the DEV gate (§4: DEV Playwright plus a shorter DEV QA).
 
-- [ ] `cd rockcut_api && MIX_ENV=test mix test`: all green, **once per fix loop and twice at the final gate**. **Format only the files you changed.** Never repo-wide `mix format`, never `mix precommit`.
+- [ ] `cd rockcut_api && MIX_ENV=test mix test`: all green, **once per fix loop and twice at the final gate**. **Format only the files you changed.** Never repo-wide `mix format`, never `mix precommit`. Each run records its **seed** (`Running ExUnit with seed: N`) and its **failing test names** in the COMPLETE doc's Runs table, and a first-run failure is replayed with `mix test --seed N` before it's called a flake (D74). `rockcut_api/scripts/test_summary.sh [args]` runs `mix test` and prints both at the end.
 - [ ] `cd rockcut-ui && pnpm typecheck && pnpm exec vite build && pnpm lint`: 0 type errors, no new lint errors. `pnpm typecheck` is `tsc -b` (the app and node configs) plus `tsc -p tsconfig.e2e.json --noEmit` (the specs); use it in every brief's checks too. Never `pnpm tsc --noEmit`: the root `tsconfig.json` has only references, so it checks no file (D67).
 - [ ] `cd rockcut-ui && node scripts/selector-log.mjs --check`: no unmarked rows in `tests/SELECTOR_LOG.md` (§6).
 - [ ] **Fix loops** run `cd rockcut-ui && pnpm e2e --changed`: the specs `tests/impact.ts` selects for the branch's changes (`develop...HEAD` plus uncommitted and untracked files), plus every `@smoke` test. Shared code (the `SHARED` list in `tests/impact.ts`) and any path no entry covers get the full suite.
@@ -97,7 +97,8 @@ DEV is **shared**, so only one change is on it at a time.
    **Then scale the DEV API up for the gate run** (Matt, 2026-12-04, D70): `fly scale vm shared-cpu-2x --vm-memory 2048 -a rockcut-api-dev`. It restarts the one machine (about a minute; the SQLite volume stays). At the 1-CPU, 512 MB size in `fly.dev.toml`, the D70 full DEV run failed 6 tests on 5 s waits that all passed alone. Every deploy puts DEV back to the `fly.dev.toml` size, so scale after each deploy, and **scale back down when the claim ends** (`fly scale vm shared-cpu-1x --vm-memory 512 -a rockcut-api-dev`) if no deploy follows. Don't change `fly.dev.toml`: DEV stays small between gate runs.
 3. **Pre-flight** (the `RUNNING.md` table), *plus* **run `synthetic_status`, then `seed_synthetic()`**. Setup heals personas, rebuilds `[SEED]` scenario data *relative to this week* and deletes `[TEST-TEMP]` rows. **Always run it before a DEV session**; that's what keeps the data from being a week old.
 4. **Confirm what's actually on DEV:** `curl -s https://rockcut-api-dev.fly.dev/api/health` shows `"sha"` == the SHA under test (the full 40 characters), and the DEV ribbon shows its first 7 (`DEV · 4a5921c`). `fly releases -a rockcut-api-dev` and `fly releases -a rockcut-ui-dev` show the image you just built. Don't trust memory or a doc (§8, build SHA).
-5. **Automated:** `cd rockcut-ui && E2E_TARGET=dev pnpm e2e`, the full regression suite once per DEV deploy, with one retry on DEV (a test that passes only on its retry is **flaky**, not passed). After a DEV fix and redeploy, `E2E_TARGET=dev pnpm e2e --changed <range>` runs what the fix needs, unless the fix touched shared code; then the full suite again.
+5. **Automated:** `cd rockcut-ui && E2E_TARGET=dev pnpm e2e --workers=2`, the full regression suite once per DEV deploy, with one retry on DEV (a test that passes only on its retry is **flaky**, not passed). After a DEV fix and redeploy, `E2E_TARGET=dev pnpm e2e --changed <range> --workers=2` runs what the fix needs, unless the fix touched shared code; then the full suite again.
+   **Workers: 2 on DEV** (D74 G11): at 3 the one database connection's queue went from 44 % to 61 % of request time and 7 tests failed on 5 s waits (2026-12-31), so the gate stays at 2.
 6. **Independent pass:** the author doesn't grade their own work. Start a **fresh** agent (a new Claude Code session, or a sub-agent) and give it **only**:
    - the persona keys;
    - the spec's scenario list;
@@ -180,7 +181,7 @@ Keep it; it's the stronger design. Minted 8-hour tokens mean no spec and no agen
 spec (persona scenarios) → branch dNN-slug from develop → build + browser-drive as personas (tokens)
 → LOCAL GATE (mix test · tsc/vite/lint · selector log · pnpm e2e --changed loops, then one full pnpm e2e · revert-and-rerun · persist-verify)
 → independent local QA (360 px · slow network · two people on one record) → PR to develop with SHA + LIMITATIONS
-→ claim DEV → deploy SHA → seed_synthetic() → E2E_TARGET=dev pnpm e2e → independent pass → verdict (flaky and non-deterministic tests listed)
+→ claim DEV → deploy SHA → seed_synthetic() → E2E_TARGET=dev pnpm e2e --workers=2 → independent pass → verdict (flaky and non-deterministic tests listed)
 → DEV GATE → merge --no-ff to develop → release DEV
 → (Matt says go) release PR develop→main → tag → deploy tag → prod smoke (Matt logs in) → record versions
 → close out: COMPLETE.md, CLAUDE.md table, handoff

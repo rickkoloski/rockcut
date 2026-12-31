@@ -254,6 +254,8 @@ for (const mode of ['light', 'dark'] as const) {
     await page.goto('/brewery/production/templates')
     const badge = page.getByTestId(`template-incomplete-${t.id}`).locator('.MuiChip-label')
     expect(await contrastOf(badge)).toBeGreaterThanOrEqual(4.5)
+    // D74 (Stop 6c): no "route.fetch: Test ended" from a read still in flight.
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
 }
 

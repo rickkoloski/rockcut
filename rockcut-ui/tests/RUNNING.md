@@ -66,7 +66,8 @@ folder the stages' outputs go under.
 
 **DEV runs use `--workers=2`** (D71 A1). `production` alone at 4 workers on DEV (2x / 2 GB) took 15.6 min
 with 4 failed and 6 flaky (2026-12-09), against 7.7 min green at 2 in the same gate's full run: DEV's one
-API machine is the limit, not the browsers. 4 workers is for local runs.
+API machine is the limit, not the browsers. 4 workers is for local runs. D74's trial at 3 (2026-12-31, G11): 7 failed and 8 flaky, the database queue at 61 % of
+request time (44 % at 2), so DEV stays at 2.
 
 | Stage | Projects | Why it waits for the stage before |
 |---|---|---|

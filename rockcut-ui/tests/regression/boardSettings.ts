@@ -1,8 +1,9 @@
 import { test, expect, request, type APIRequestContext } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { authFile, type PersonaKey } from '../config/test-env'
+import { authFile, authFileOf, type PersonaKey } from '../config/test-env'
 import { activeProfile } from '../config/targets'
+import { tagRequests } from '../config/e2eTag'
 import { acquireWorkerLock, releaseWorkerLock } from './workerLock'
 
 /**
@@ -42,7 +43,7 @@ const clients = new Map<string, Promise<APIRequestContext>>()
 function client(token: string): Promise<APIRequestContext> {
   let c = clients.get(token)
   if (!c) {
-    c = request.newContext({ baseURL: activeProfile().apiUrl, extraHTTPHeaders: { Authorization: `Bearer ${token}` }, timeout: 20_000 })
+    c = request.newContext({ baseURL: activeProfile().apiUrl, extraHTTPHeaders: { Authorization: `Bearer ${token}` }, timeout: 20_000 }).then(tagRequests)
     clients.set(token, c)
   }
   return c
@@ -105,11 +106,17 @@ export async function resetBoardSettings(...keys: PersonaKey[]) {
  * the owner's All departments board on One day, and a concurrent S118's reset put
  * it back before the page loaded. The lock is keyed by the token, so a worker's
  * own copies never wait on anyone.
+ *
+ * D74 (Stop 5): `originals` are personas the test opens as the original account
+ * (`authFileOf`), not this worker's copy: `others` resolves to the copy in a
+ * copying project. S7 (`task-board-tasks`) set the original brewer1's View to
+ * My tasks and only the copy was reset, so d58 S15, later in the same run as
+ * the original brewer1, didn't see its unassigned task.
  */
-export function resetBoardSettingsAroundEach(others: PersonaKey[] = []) {
+export function resetBoardSettingsAroundEach(others: PersonaKey[] = [], originals: PersonaKey[] = []) {
   const tokens = (state: State) => {
     const own = tokenIn(state)
-    return [...new Set([...(own ? [own] : []), ...others.map(tokenOf)])]
+    return [...new Set([...(own ? [own] : []), ...others.map(tokenOf), ...originals.map((key) => tokenIn(authFileOf(key))!)])]
   }
   // Sorted, so two tests holding several of them always take them in the same order.
   const locks = (state: State) =>
@@ -125,6 +132,32 @@ export function resetBoardSettingsAroundEach(others: PersonaKey[] = []) {
       for (const token of tokens(storageState as State)) await resetToken(token)
     } finally {
       for (const name of locks(storageState as State)) releaseWorkerLock(name)
+    }
+  })
+}
+
+/**
+ * D74 Stop 6: only `originals`' settings (the original accounts, not this
+ * worker's copies), locked and reset around each test of the describe that
+ * calls it, inside the file's own `resetBoardSettingsAroundEach()`. For the one
+ * test that opens an original (S7, `task-board-tasks`): the original is shared
+ * by every worker, so its lock at file level made the whole file take turns.
+ */
+export function resetOriginalsAroundEach(originals: PersonaKey[]) {
+  const tokens = () => [...new Set(originals.map((key) => tokenIn(authFileOf(key))!))]
+  const locks = () =>
+    tokens()
+      .map((t) => `board-settings-${createHash('sha256').update(t).digest('hex').slice(0, 16)}`)
+      .sort()
+  test.beforeEach(async () => {
+    for (const name of locks()) await acquireWorkerLock(name)
+    for (const token of tokens()) await resetToken(token)
+  })
+  test.afterEach(async () => {
+    try {
+      for (const token of tokens()) await resetToken(token)
+    } finally {
+      for (const name of locks()) releaseWorkerLock(name)
     }
   })
 }

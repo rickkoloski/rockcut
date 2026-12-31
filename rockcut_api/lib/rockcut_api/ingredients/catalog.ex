@@ -97,24 +97,33 @@ defmodule RockcutApi.Ingredients.Catalog do
   def ingredient_key(nil), do: nil
 
   def ingredient_key(ingredient_id) do
-    from(i in Ingredient,
-      join: c in IngredientCategory,
-      on: c.id == i.category_id,
-      left_join: p in IngredientCategory,
-      on: p.id == c.parent_id,
-      where: i.id == ^ingredient_id,
-      select: coalesce(c.key, p.key)
-    )
-    |> Repo.one()
+    # D74 Stop 4: once per turn page or batch page (`ReadMemo`; no-op elsewhere).
+    RockcutApi.ReadMemo.fetch({:ingredient_key, ingredient_id}, fn ->
+      from(i in Ingredient,
+        join: c in IngredientCategory,
+        on: c.id == i.category_id,
+        left_join: p in IngredientCategory,
+        on: p.id == c.parent_id,
+        where: i.id == ^ingredient_id,
+        select: coalesce(c.key, p.key)
+      )
+      |> Repo.one()
+    end)
   end
 
   @doc "The key of a product's category (a product id); nil when unknown."
   def product_key(nil), do: nil
 
   def product_key(product_id) do
-    from(p in RockcutApi.Ingredients.Product, where: p.id == ^product_id, select: p.ingredient_id)
-    |> Repo.one()
-    |> ingredient_key()
+    # D74 Stop 4: once per turn page or batch page (`ReadMemo`; no-op elsewhere).
+    RockcutApi.ReadMemo.fetch({:product_key, product_id}, fn ->
+      from(p in RockcutApi.Ingredients.Product,
+        where: p.id == ^product_id,
+        select: p.ingredient_id
+      )
+      |> Repo.one()
+      |> ingredient_key()
+    end)
   end
 
   @doc """

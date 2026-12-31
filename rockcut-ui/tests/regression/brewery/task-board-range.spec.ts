@@ -107,10 +107,18 @@ test('a task dragged over the Unfinished card gets no spot there, and stays on i
   await page.mouse.down()
   await page.mouse.move(s.x + s.width / 2 + 12, s.y + s.height / 2 + 12, { steps: 4 })
   await expect(page.locator(lifted)).toHaveCount(1)
-  // Over the Unfinished card's list, onto its card, and its empty end.
+  // Over the Unfinished card's list, onto its card, and its empty end. D74 (Stop 6c): straight
+  // across from today's list into Unfinished, then down inside it. A slant from today's card to
+  // the late one crossed the next week's day below today (DEV gate 2: Wed 1/6, with 47 cards in
+  // Unfinished and today's card far down), and the placeholder stayed there.
   const u = (await unfinished.boundingBox())!
   const c = (await card(page, late.id, 'unfinished').boundingBox())!
-  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2, { steps: 20 })
+  const x0 = s.x + s.width / 2 + 12
+  const y0 = Math.min(Math.max(s.y + s.height / 2 + 12, u.y + 8), u.y + u.height - 8)
+  await page.mouse.move(x0, y0, { steps: 5 })
+  await page.mouse.move(u.x + u.width / 2, y0, { steps: 10 })
+  await page.mouse.move(u.x + u.width / 2, c.y + c.height / 2, { steps: 20 })
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2, { steps: 2 })
   await page.mouse.move(u.x + u.width / 2, u.y + u.height - 4, { steps: 10 })
   // The drag layer has taken the hover in (its screen-reader announcement), and
   // the placeholder stays in today's list; none shows in Unfinished.

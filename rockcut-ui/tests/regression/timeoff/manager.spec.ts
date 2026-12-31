@@ -210,6 +210,8 @@ test('M8: a past request nobody reviewed reads “Not reviewed”, with no butto
   await expect(dialog(page).getByTestId('time-off-status')).toHaveText('Not reviewed')
   await expect(dialog(page).getByRole('button')).toHaveText(['Close'])
   await expect(page.getByTestId('time-off-review-note')).toHaveCount(0)
+  // D74 (Stop 6c): no "route.fetch: Test ended" from a read still in flight.
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
 test('M9: in the agenda, the Brewery filter hides Sam’s time off, Taproom shows it, a position filter hides it', async ({ page }) => {

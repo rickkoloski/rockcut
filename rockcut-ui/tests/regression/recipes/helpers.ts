@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { apiAs, tempTag } from '../scheduler/helpers'
+import { openNavItem } from '../nav'
 
 // D68 Stop 3: the recipe editor's specs. Every screen is reached by tapping
 // through the nav (never by URL, except the refusals' URL-goes-Home). They
@@ -16,12 +17,7 @@ export { apiAs, tempTag }
 
 /** Brewery → Recipes from the nav (Home first). */
 export async function openRecipes(page: Page, phone = false) {
-  await page.goto('/')
-  if (phone) await page.getByRole('button', { name: 'Open navigation' }).click()
-  const nav = page.locator('.MuiDrawer-paper:visible')
-  const item = nav.getByText('Recipes', { exact: true })
-  if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-  await item.click()
+  await openNavItem(page, 'Brewery', 'Recipes', { from: '/', phone })
   await expect(page).toHaveURL(/\/recipes$/)
   await expect(page.getByTestId('recipes-show-retired')).toBeAttached()
 }

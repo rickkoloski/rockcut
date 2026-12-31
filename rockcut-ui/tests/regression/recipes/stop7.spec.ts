@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { openNavItem } from '../nav'
 import { cleanupIngredients, makeProduct } from '../ingredients/helpers'
 import { A, B, apiAs, choose, openRecipe, openRecipes, openRename, recipeId, retire, row, saved, tempCopy, tempTag, typeAmount } from './helpers'
 
@@ -299,6 +300,51 @@ test.describe('cells', () => {
     }
     expect(sent).toEqual([])
   })
+
+  test('D74 Stop 6e: text typed into a line before the catalog arrives stays, and the pull-down shows its matches; Esc puts the name back', async ({ page }) => {
+    await copy(page, A, 'S6e typed early')
+    const sent = countWrites(page)
+    // Hold the catalog back for the reload, until the typing is done.
+    const PRODUCTS = /\/api\/ingredient_products(\?|$)/
+    let release: () => void = () => undefined
+    const held = new Promise<void>((r) => (release = r))
+    let first = true
+    await page.route(PRODUCTS, async (route) => {
+      if (!first) return route.continue()
+      first = false
+      await held
+      await route.continue()
+    })
+    const asked = page.waitForRequest(PRODUCTS)
+    await page.reload()
+    await asked
+    const input = page.locator('input[data-testid^="grist-"][data-testid$="-name"]:not([data-testid="grist-new-name"])').first()
+    const name = await input.inputValue()
+    expect(name.length).toBeGreaterThan(0)
+    await input.click()
+    await input.press('ControlOrMeta+a')
+    await input.pressSequentially('Crystal', { delay: 30 })
+    await expect(input).toHaveValue('Crystal')
+    const options = page.getByTestId(`${(await input.getAttribute('data-testid'))!}-option`)
+    await expect(options).toHaveCount(0)
+
+    const answered = page.waitForResponse(PRODUCTS)
+    release()
+    expect((await answered).ok()).toBe(true)
+    // The catalog is in (its matches show), and the box still reads what was typed.
+    await expect(options.first()).toBeVisible()
+    await expect(options.first()).toContainText(/crystal/i)
+    await expect(input).toHaveValue('Crystal')
+    await expect(input).toBeFocused()
+
+    await input.press('Escape')
+    await expect(input).toHaveValue(name)
+    await input.press('Escape')
+    await input.press('Tab')
+    await expect(input).toHaveValue(name)
+    expect(sent).toEqual([])
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  })
 })
 
 test.describe('numbers', () => {
@@ -483,11 +529,7 @@ test.describe('versions', () => {
 
 test.describe('retire', () => {
   async function openBrand(page: Page, name: string) {
-    await page.goto('/')
-    const nav = page.locator('.MuiDrawer-paper:visible')
-    const item = nav.getByText('Brands', { exact: true })
-    if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-    await item.click()
+    await openNavItem(page, 'Brewery', 'Brands', { from: '/' })
     await page.getByText(name, { exact: true }).first().click()
     await expect(page).toHaveURL(/\/brands\/\d+$/)
   }
@@ -818,11 +860,7 @@ test.describe('Brew Log', () => {
 test.describe('the brewhouse device', () => {
   test.use({ storageState: authFile('breweryDevice') })
   test("S7 gap 1: the device's Show Brew Log opens in its own tab", async ({ page }) => {
-    await page.goto('/')
-    const nav = page.locator('.MuiDrawer-paper:visible')
-    const item = nav.getByText('Recipes', { exact: true })
-    if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-    await item.click()
+    await openNavItem(page, 'Brewery', 'Recipes', { from: '/' })
     await page.getByRole('link', { name: A, exact: true }).click()
     const log = await popup(page, page.getByTestId('recipe-show-brew-log'))
     await expect(log.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')

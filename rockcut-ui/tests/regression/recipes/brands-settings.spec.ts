@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { openNavItem } from '../nav'
 import { A, B, apiAs, openRecipe, retire, saved, showBrewLog, summary, tempCopy } from './helpers'
 
 // D68 §13 "Brands and settings" (Stop 3), as breweryMgr. Everything changed
@@ -23,11 +24,7 @@ async function brandOf(name: string) {
 }
 
 async function openBrand(page: Page, name: string) {
-  await page.goto('/')
-  const nav = page.locator('.MuiDrawer-paper:visible')
-  const item = nav.getByText('Brands', { exact: true })
-  if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-  await item.click()
+  await openNavItem(page, 'Brewery', 'Brands', { from: '/' })
   await expect(page).toHaveURL(/\/brands$/)
   await page.getByText(name, { exact: true }).first().click()
   await expect(page).toHaveURL(/\/brands\/\d+$/)
@@ -93,11 +90,7 @@ test('the IBU equation default to Tinseth: the suggestion, the summary, and the 
   await expect(ibuRow(before)).toContainText('Modified Tinseth')
   const ibu = (await before.getByTestId('brew-log-ibu').textContent())!
   await before.close()
-  await page.goto('/')
-  const nav = page.locator('.MuiDrawer-paper:visible')
-  const item = nav.getByText('Settings', { exact: true })
-  if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-  await item.click()
+  await openNavItem(page, 'Brewery', 'Settings', { from: '/' })
   await page.getByTestId('brewery-settings-edit').click()
   await page.getByTestId('setting-input-ibu_equation').getByRole('combobox').click()
   await page.getByRole('option', { name: 'Tinseth', exact: true }).click()

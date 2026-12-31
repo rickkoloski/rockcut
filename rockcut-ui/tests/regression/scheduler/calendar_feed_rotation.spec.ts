@@ -2,6 +2,7 @@ import { test, expect as baseExpect, type APIRequestContext } from '@playwright/
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
 import { anonApi, createTempPerson, retireTempPerson, type TempPerson } from '../auth/helpers'
+import { tagRequests } from '../../config/e2eTag'
 
 // D35: when someone who could see a shared calendar feed leaves, its link is
 // reset and everyone still using it is told to re-subscribe (S2, S10, Q3).
@@ -98,7 +99,8 @@ test.describe('Calendar sync links (DEV pass G1)', () => {
     await page.goto('/schedule?calendar_sync=1')
     const dialog = page.getByRole('dialog', { name: 'Calendar sync' })
     const link = await dialog.locator('input').first().inputValue()
-    const res = await request.get(link)
+    // D74 (Stop 6d): tagged, with one retry on a dropped connection (the log line hides the feed's token).
+    const res = await tagRequests(request).get(link)
     expect(res.status()).toBe(200)
     expect(res.headers()['content-type']).toContain('text/calendar')
     expect((await res.text()).startsWith('BEGIN:VCALENDAR')).toBe(true)

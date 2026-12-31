@@ -161,7 +161,11 @@ test('S123: a person with a temporary password sees "Set a new password"; after 
     await page.getByTestId('current-password').locator('input').fill(person.password)
     await page.getByTestId('new-password').locator('input').fill(password)
     await page.getByTestId('confirm-password').locator('input').fill(password)
+    // D74: the save checks the old password and hashes the new one; on DEV (D72) it was
+    // still going after the 5 s check (each hash ~2.6 s there). Wait for its answer.
+    const saved = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/session/password')
     await page.getByTestId('change-password-submit').click()
+    expect((await saved).status()).toBe(200)
     await expect(page.getByText('Set a new password')).toHaveCount(0)
     await page.goto('/tasks/bar')
     await expect(page.getByTestId('board-grid')).toBeVisible({ timeout: 20_000 })

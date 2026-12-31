@@ -63,10 +63,21 @@ async function harvestApi(b: SBatch, step: string, brinkId: number, lb: string, 
   )
 }
 
+/**
+ * D74: before a page change, wait for a closed dialog's Back entry to come off. The harvest
+ * and pitch dialogs are `phone` FormDialogs (at every width): closing one takes its entry
+ * off with `history.back()` a tick later, which aborted a `page.goto` sent in between
+ * (`net::ERR_ABORTED`, local runs 1 and 3) and took the tab back to the Gantt (D70 DEV run 1).
+ */
+async function goto(page: Page, url: string) {
+  await page.waitForFunction(() => window.history.state?.rockcutBackCloses == null)
+  await page.goto(url)
+}
+
 /** Open the step's dialog through the Gantt's `?step=` link and press Check off on its own day. */
 async function checkOff(page: Page, b: SBatch, name: string) {
   const s = stepOf(await batchOf(b.id), name)
-  await page.goto(`/brewery/production?step=${s.id}&day=${s.due_on}`)
+  await goto(page, `/brewery/production?step=${s.id}&day=${s.due_on}`)
   await expect(page.getByTestId('step-dialog')).toBeVisible()
   await page.getByTestId('step-done-on').fill(s.due_on)
   await page.getByTestId('step-check-off').click()
@@ -75,7 +86,7 @@ async function checkOff(page: Page, b: SBatch, name: string) {
 }
 
 async function brinkAction(page: Page, brinkId: number, action: string, dialog: string) {
-  await page.goto('/ingredients/brinks')
+  await goto(page, '/ingredients/brinks')
   await page.getByTestId(`brink-actions-${brinkId}`).click()
   await page.getByTestId(`brink-action-${action}`).click()
   const d = page.getByTestId(dialog)
@@ -105,18 +116,18 @@ test('purchasing: 4 bricks ordered and received read "4 bricks"; To order under 
       data: { supplier_party_id: dry.lab.id, ordered_on: denverToday(), lines: [{ offer_id: dry.offer.id, packs_ordered: 4 }] },
     }),
   )
-  await page.goto(`/ingredients/orders/${order.id}`)
+  await goto(page, `/ingredients/orders/${order.id}`)
   const r = await openDialog(page, page.getByTestId('order-receive'), 'receive-dialog')
   const line = r.getByTestId(/^receive-line-\d+$/).first()
   await pick(page, line, 'Goes to', 'New lot #')
   await line.getByLabel('Lot #').fill(tempTag('B'))
   await r.getByRole('button', { name: 'Receive' }).click()
   await expect(r).toHaveCount(0)
-  await page.goto(`/ingredients/products/${dry.product.id}`)
+  await goto(page, `/ingredients/products/${dry.product.id}`)
   await expect(page.getByTestId('product-on-hand')).toHaveText('4 bricks')
 
   expect((await saveProduct(dry.product.id, { min_on_hand_packs: 5 })).status()).toBe(200)
-  await page.goto('/ingredients/to-order')
+  await goto(page, '/ingredients/to-order')
   await expect(page.getByTestId(`to-order-${dry.product.id}`)).toBeVisible()
   await expect(page.getByTestId(`to-order-${dry.product.id}-on-hand`)).toHaveText('4 bricks')
 
@@ -139,7 +150,7 @@ test('Mother → gen 1 → gen 2: pitch 2 bricks, the harvest fills gen 1, Add c
   yeast.keep(a)
 
   // Pitch 2 bricks of the Mother into #A from the product page.
-  await page.goto(`/ingredients/products/${dry.product.id}`)
+  await goto(page, `/ingredients/products/${dry.product.id}`)
   const p = await openDialog(page, page.getByTestId('product-pitch'), 'pitch-dialog')
   await pick(page, p, 'Batch', a.label)
   await p.getByTestId('pitch-quantity-lb').fill('2')
@@ -205,10 +216,10 @@ test('co-ferment: two strains pitched into a batch harvest as "Co-ferment … ge
   await fillHarvest(page, { brinkId: tb.id, lb: '20' })
   await d.getByRole('button', { name: 'Save' }).click()
   await expect(snack(page)).toContainText(`20 lb → ${tb.name}`)
-  await page.goto('/ingredients/brinks')
-  // D70 DEV run 1, not settled (KNOWN_FLAKES): 3 ms after this page change the same tab reloaded
-  // /brewery/production, and the Brinks page never came. If the row doesn't come, the address says
-  // whether that happened again, before the row's own failure.
+  await goto(page, '/ingredients/brinks')
+  // D70 DEV run 1: 3 ms after this page change the same tab went back to /brewery/production, and
+  // the Brinks page never came: the harvest dialog's Back entry coming off (D74, `goto` above). If
+  // the row doesn't come, the address says whether that happened again, before the row's own failure.
   await expect(page.getByTestId(`brink-row-${tb.id}`)).toBeVisible().catch(async (e) => {
     expect(new URL(page.url()).pathname, 'not settled (D70 DEV run 1): the tab went back to the Gantt after the page change to Brinks').toBe('/ingredients/brinks')
     throw e
@@ -241,7 +252,7 @@ test('the same strain at another generation on top: US-05 gen 4 onto gen 2 makes
   await page.getByTestId('harvest-question-has-yeast').getByRole('button', { name: 'Harvest on top' }).click()
   await expect(snack(page)).toContainText(`10 lb → ${tb.name}`)
 
-  await page.goto('/ingredients/brinks')
+  await goto(page, '/ingredients/brinks')
   const row = page.getByTestId(`brink-row-${tb.id}`)
   await expect(row).toContainText('US-05 · gen 4')
   await expect(row).toContainText(`${a.label} (gen 2) and ${b.label} (gen 4)`)
@@ -334,14 +345,14 @@ test('a count before the latest harvest still shows, marked, with Recount due', 
   await harvestApi(a, 'Yeast harvest - #2', tb.id, '10', [us05.id], 1, await brinkAnswer(tb.id, 'on_top'))
 
   const short = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
-  await page.goto('/ingredients/brinks')
+  await goto(page, '/ingredients/brinks')
   await expect(page.getByTestId(`brink-count-${tb.id}`)).toContainText(`counted ${short(yesterday)} · before the ${short(today())} harvest`)
   await expect(page.getByTestId(`brink-recount-due-${tb.id}`)).toBeVisible()
 })
 
 test('bartender1: no Ingredient Library or Brinks in the nav, and 403 from the yeast routes', async ({ browser }) => {
   const page = await as(browser, 'bartender1')
-  await page.goto('/')
+  await goto(page, '/')
   await expect(page.getByText('Home', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Ingredient Library')).toHaveCount(0)
   const api = await apiAs('bartender1')

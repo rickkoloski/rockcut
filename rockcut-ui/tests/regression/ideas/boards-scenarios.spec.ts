@@ -548,12 +548,11 @@ test.describe('other personas', () => {
       const session = await anon.post('/api/session', { data: { email: temp.email, password: temp.password } })
       expect(session.status(), await session.text()).toBe(200)
       const token = (await session.json()).token as string
-      const asTemp = await (await import('@playwright/test')).request.newContext({
-        baseURL: (await import('../../config/targets')).activeProfile().apiUrl,
-        extraHTTPHeaders: { Authorization: `Bearer ${token}` },
-      })
+      // D74 (Stop 6d): through `apiWith` (tagged, one retry on a dropped connection).
+      const asTemp = await (await import('../auth/helpers')).apiWith(token)
       expect((await asTemp.post(`/api/idea_boards/bar/cards/${card.id}/notes`, { data: { body: 'Note by the temp person' } })).status()).toBe(201)
       expect((await asTemp.put(`/api/idea_boards/bar/cards/${card.id}/watch`)).status()).toBe(200)
+      await asTemp.dispose()
 
       expect((await owner.patch(`/api/users/${temp.id}`, { data: { active: false } })).status()).toBe(200)
 

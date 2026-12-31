@@ -739,6 +739,40 @@ defmodule RockcutApi.Production.BrewDay do
     )
   end
 
+  @doc """
+  D74 Stop 4: `continued_lot/3` for several items at once (one query):
+  `%{item => lot_id | nil}` from `%{item => lot_ids}`.
+  """
+  def continued_lots(%Batch{} = batch, %BrewTurn{} = turn, ids_by_item) do
+    all = ids_by_item |> Map.values() |> List.flatten() |> Enum.uniq()
+
+    # From the batch's earlier turns' draws (by their indexes), not by lot.
+    wanted = MapSet.new(all)
+
+    drawn =
+      if all == [] do
+        []
+      else
+        Repo.all(
+          from(t in BrewTurn,
+            join: c in BrewTurnCheck,
+            on: c.brew_turn_id == t.id,
+            join: m in Movement,
+            on: m.brew_turn_check_id == c.id,
+            where: t.batch_id == ^batch.id and t.turn_number < ^turn.turn_number,
+            order_by: [desc: t.turn_number, desc: m.id],
+            select: m.lot_id
+          )
+        )
+        |> Enum.filter(&MapSet.member?(wanted, &1))
+      end
+
+    Map.new(ids_by_item, fn {item, ids} ->
+      set = MapSet.new(ids)
+      {item, Enum.find(drawn, &MapSet.member?(set, &1))}
+    end)
+  end
+
   @doc "See `Production.Draw.item_lots/1`."
   defdelegate item_lots(item), to: Draw
 

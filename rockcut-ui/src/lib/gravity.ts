@@ -76,12 +76,9 @@ export function gravityText(sgValue: number | string | null | undefined): string
 }
 
 /**
- * What a gravity field's text means: `{sg}` stored, or an error sentence.
- * `unit` is what the field is in; a number from 0.95 to 1.2 typed in °P is
- * read as SG and one over 2 typed in SG as °P ("SG accepted", §8). The API's
- * range is SG 0.950–1.200.
+ * °P from −13.5 to 43.9 is SG 0.950–1.200, the API's range. Every number is
+ * read in the field's unit, never guessed (`parseGravity`).
  */
-/** °P from −13.5 to 43.9 is SG 0.950–1.200, the API's range. */
 export const PLATO_MIN = -13.5
 export const PLATO_MAX = 43.9
 

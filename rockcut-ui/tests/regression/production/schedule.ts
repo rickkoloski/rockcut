@@ -354,30 +354,37 @@ export async function dayPx(page: Page): Promise<number> {
  */
 export const liftedX = (el: Locator) => el.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform === 'none' ? '' : getComputedStyle(e).transform).m41)
 
-/** Drag `el` by whole days (and `dy` pixels) with the mouse, in small steps. */
-export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?: { x?: number }) {
-  await clearTooltips(page) // D71: another worker's bar tooltip would take the press
-  await el.scrollIntoViewIfNeeded()
-  const px = await dayPx(page)
-  // D71 (probe 11, P55–P57): press only where `el` is the topmost element, its box read
-  // again each time: a dialog's backdrop still fading out, or a refetch that re-laid the
-  // rows (the Unassigned lane stacks every worker's batches), would otherwise take the press.
+/**
+ * D71 (probe 11, P55–P57): a point on `el` where it is the topmost element, its box read
+ * again each try: a dialog's backdrop still fading out, or a refetch that re-laid the rows
+ * (the Unassigned lane stacks every worker's batches), would otherwise take the press.
+ * D66: the snackbar sits over the grid's bottom rows; when it covers `el`, Escape closes it.
+ * D74 (X2): `dragToLane` presses here too.
+ */
+async function topmostPoint(el: Locator, at: (box: { x: number; y: number; width: number; height: number }) => [number, number]) {
+  const page = el.page()
   let [x, y] = [0, 0]
   await expect
     .poll(async () => {
-      const box = (await el.boundingBox())!
-      ;[x, y] = [box.x + (at?.x ?? box.width / 2), box.y + box.height / 2]
+      ;[x, y] = at((await el.boundingBox())!)
       const under = await el.evaluate((e, [px, py]) => {
         const top = document.elementFromPoint(px, py)
         if (top && (top === e || e.contains(top))) return 'el'
         return top?.closest('[data-testid="gantt-snack"]') ? 'snack' : 'other'
       }, [x, y])
-      // D66: the snackbar sits over the grid's bottom rows; when the Unassigned lane fills
-      // the grid (kept batches pile up there until a reseed), the last one is under it.
       if (under === 'snack') await page.keyboard.press('Escape')
       return under === 'el'
     })
     .toBe(true)
+  return [x, y] as const
+}
+
+/** Drag `el` by whole days (and `dy` pixels) with the mouse, in small steps. */
+export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?: { x?: number }) {
+  await clearTooltips(page) // D71: another worker's bar tooltip would take the press
+  await el.scrollIntoViewIfNeeded()
+  const px = await dayPx(page)
+  const [x, y] = await topmostPoint(el, (box) => [box.x + (at?.x ?? box.width / 2), box.y + box.height / 2])
   await page.mouse.move(x, y)
   await page.mouse.down()
   await page.mouse.move(x + Math.sign(days || 1) * 6, y + Math.sign(dy) * 6, { steps: 3 })
@@ -398,11 +405,17 @@ export async function dragBy(page: Page, el: Locator, days: number, dy = 0, at?:
 export async function dragToLane(page: Page, el: Locator, laneId: string, x = 20, tick?: () => Promise<void>) {
   await clearTooltips(page) // D71: another worker's bar tooltip would take the press
   await el.scrollIntoViewIfNeeded()
-  const box = (await el.boundingBox())!
-  const [px, py] = [box.x + x, box.y + box.height / 2]
+  // D74 (X2): after a refused drop the snackbar and the refetch's re-laid rows can sit
+  // where the box was read; press only where `el` is on top, as `dragBy` does.
+  const [px, py] = await topmostPoint(el, (box) => [box.x + x, box.y + box.height / 2])
+  // The press started a drag: the element is drawn lifted (GanttGrid `lifted`: a transform, a
+  // shadow). No hint yet: a move of 0 days in its own row has none.
+  const look = () => el.evaluate((e) => `${getComputedStyle(e).transform} ${getComputedStyle(e).boxShadow}`)
+  const resting = await look()
   await page.mouse.move(px, py)
   await page.mouse.down()
   await page.mouse.move(px, py + 6, { steps: 3 })
+  await expect.poll(look, { message: `the press on its way to ${laneId} didn't start a drag` }).not.toBe(resting)
   await followToLane(page, px, laneId, py, tick)
 }
 
@@ -422,6 +435,23 @@ async function nextScroll(page: Page) {
   )
 }
 
+/** Where `followToLane` left the pointer, for `keepOnLane`. */
+let [pointerX, pointerY] = [0, 0]
+
+/**
+ * D74 (X2 repeats): during a drag, after `followToLane`: the pointer is still on the row
+ * `laneId`, else it moves to the row's middle again. Another worker's new tank re-lays the
+ * rows (each schedule refetch), so the row can move from under a pointer that got there.
+ * True when it was still there.
+ */
+export async function keepOnLane(page: Page, laneId: string) {
+  const lane = (await page.getByTestId(laneId).boundingBox())!
+  if (pointerY > lane.y + 2 && pointerY < lane.y + lane.height - 2) return true
+  pointerY = lane.y + Math.min(lane.height, 54) / 2
+  await page.mouse.move(pointerX, pointerY, { steps: 3 })
+  return false
+}
+
 /** During a drag: move to the middle of the row `laneId`, waiting in the edge zone while the grid scrolls to it. */
 export async function followToLane(page: Page, px: number, laneId: string, startY?: number, tick?: () => Promise<void>) {
   const grid = (await gantt(page).boundingBox())!
@@ -432,6 +462,7 @@ export async function followToLane(page: Page, px: number, laneId: string, start
     const mid = lane.y + Math.min(lane.height, 54) / 2
     if (mid > top && mid < bottom) {
       await page.mouse.move(px, mid, { steps: 6 })
+      ;[pointerX, pointerY] = [px, mid]
       return
     }
     // The last (or first) row can't leave the edge zone: once the grid
@@ -441,6 +472,7 @@ export async function followToLane(page: Page, px: number, laneId: string, start
       const [lo, hi] = [Math.max(lane.y, grid.y + 48), Math.min(lane.y + lane.height, grid.y + scroll.view - 2)]
       if (hi - lo < 8) throw new Error(`${laneId} is out of the grid's reach`)
       await page.mouse.move(px, (lo + hi) / 2, { steps: 6 })
+      ;[pointerX, pointerY] = [px, (lo + hi) / 2]
       return
     }
     // In the edge zone, and far enough from the press to count as heading there.
@@ -469,15 +501,27 @@ export async function undo(page: Page) {
  * select must show the brand; else the pick is tried again.
  */
 export async function pickBrand(page: Page, select: 'plan-brand' | 'batch-brand', brand: { id: number; name: string }) {
+  await pickOption(page, select, `${select}-${brand.id}`, brand.name)
+}
+
+/**
+ * The option `option` from the select `select`, as `pickBrand` picks a brand. D74 (P123):
+ * a click on an option can highlight it without choosing it when the list re-renders
+ * under the press (another worker adds or retires a tank); Enter on the focused option
+ * doesn't depend on where it sits. `text`: what the select shows after (the option's own
+ * text if not given).
+ */
+export async function pickOption(page: Page, select: string, option: string, text?: string) {
   await expect(async () => {
     // A menu left open by a try that didn't take (Escape only then: it would close the dialog).
     if ((await page.getByRole('listbox').count()) > 0) await page.keyboard.press('Escape')
     await page.getByTestId(select).click()
-    const item = page.getByTestId(`${select}-${brand.id}`)
+    const item = page.getByTestId(option)
     await expect(item).toBeAttached()
+    const shows = text ?? (await item.innerText()).trim()
     await item.focus()
     await item.press('Enter')
     await expect(page.getByRole('listbox')).toHaveCount(0, { timeout: 2000 })
-    await expect(page.getByTestId(select)).toHaveText(brand.name, { timeout: 2000 })
+    await expect(page.getByTestId(select)).toHaveText(shows, { timeout: 2000 })
   }).toPass({ timeout: 15_000 })
 }

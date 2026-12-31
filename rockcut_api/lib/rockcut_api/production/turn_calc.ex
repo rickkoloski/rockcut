@@ -566,6 +566,11 @@ defmodule RockcutApi.Production.TurnCalc do
   def lots_by_id([]), do: %{}
 
   def lots_by_id(ids) do
+    # D74 Stop 4: from the read's lot pool when it holds them all (`LotPool`).
+    RockcutApi.Ingredients.LotPool.by_ids(ids) || read_lots_by_id(ids)
+  end
+
+  defp read_lots_by_id(ids) do
     Repo.all(
       from(l in IngredientLot, where: l.id in ^ids, preload: [feature_values: :feature_type])
     )
@@ -773,7 +778,7 @@ defmodule RockcutApi.Production.TurnCalc do
   @doc """
   The batch's other started turns' IBU so far and volume into the fermenter,
   for the batch's average (`[%{number, ibu, volume}]`). Each is that turn's
-  own `build/5` without the others.
+  own `build/5` without the others, as a summary (`summary: true`).
   """
   def turn_summaries(%Batch{} = batch, %BrewTurn{} = except) do
     Repo.all(
@@ -785,7 +790,9 @@ defmodule RockcutApi.Production.TurnCalc do
     |> Enum.flat_map(fn t ->
       {_read, lines, _salts} = BrewDay.turn_lines(batch, t)
 
-      case build(batch, t, lines, readings(t.id)) do
+      # D74 Stop 4: the batch page's summary build (no swap, sugar or
+      # bittering prompts) over the page's shared reads (`ReadMemo`, `LotPool`).
+      case build(batch, t, lines, readings(t.id), summary: true) do
         %{targets: %{ibu_turn: ibu, volume_expected: vol}, ledger: ledger} ->
           [
             %{

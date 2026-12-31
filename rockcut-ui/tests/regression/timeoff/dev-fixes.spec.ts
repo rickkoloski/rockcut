@@ -1,11 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
-import { weekMonday } from '../scheduler/helpers'
 import {
-  addDays,
   adopt,
   apiAs,
   apiBadge,
+  checkNewYearWeekLabels,
   cleanupTimeOff,
   dialog,
   expectNavBadge,
@@ -214,24 +213,18 @@ test.describe('barMgr: N2', () => {
   test('D7: next year’s dates carry the year: an agenda day heading and the Scheduler’s week label', async ({ page }) => {
     const year = Number(today().slice(0, 4))
     const daysTo = (key: string) => Math.round((Date.parse(`${key}T12:00:00Z`) - Date.parse(`${today()}T12:00:00Z`)) / 86_400_000)
-    const days = await freeDays('bartender1', daysTo(`${year + 1}-01-05`))
-    const r = await requestOwn('bartender1', days, tempTag('D7 next year'))
-
-    await openAgenda(page, days.first, days.last)
-    await expect(page.getByTestId(`agenda-time-off-${r.id}`).first()).toBeVisible()
-    await expect(page.getByTestId(`agenda-day-heading-${days.first}`)).toHaveText(new RegExp(`^\\w+day, \\w{3} \\d{1,2}, ${year + 1}$`))
+    // D74: Jan 5 next year; in the first days of January that is more than the 365 days ahead
+    // time off allows, so New Year's Day (only on Jan 1 of a leap year is that too far too).
+    const target = [`${year + 1}-01-05`, `${year + 1}-01-01`].find((d) => daysTo(d) <= 365)
+    if (target) {
+      const days = await freeDays('bartender1', daysTo(target))
+      const r = await requestOwn('bartender1', days, tempTag('D7 next year'))
+      await openAgenda(page, days.first, days.last)
+      await expect(page.getByTestId(`agenda-time-off-${r.id}`).first()).toBeVisible()
+      await expect(page.getByTestId(`agenda-day-heading-${days.first}`)).toHaveText(new RegExp(`^\\w+day, \\w{3} \\d{1,2}, ${year + 1}$`))
+    } else test.info().annotations.push({ type: 'skipped part', description: 'no day of next year is within 365 days' })
 
     // The Scheduler: the week across New Year shows both years, the next one its year.
-    const newYear = `${year + 1}-01-01`
-    let weeks = 0
-    while (addDays(weekMonday(weeks), 6) < newYear) weeks++
-    await page.goto('/scheduler')
-    const label = page.getByTestId('scheduler-week-label')
-    await expect(label).not.toContainText(String(year)) // this week
-    for (let i = 0; i < weeks; i++) await page.getByRole('button', { name: 'Next week' }).click()
-    const across = weekMonday(weeks) < newYear
-    await expect(label).toHaveText(across ? new RegExp(`^Dec \\d+, ${year} – Jan \\d+, ${year + 1}$`) : new RegExp(`^Jan 1 – 7, ${year + 1}$`))
-    await page.getByRole('button', { name: 'Next week' }).click()
-    await expect(label).toHaveText(new RegExp(`^Jan \\d+ – \\d+, ${year + 1}$`))
+    await checkNewYearWeekLabels(page, today())
   })
 })

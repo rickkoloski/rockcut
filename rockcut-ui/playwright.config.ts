@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { activeProfile } from './tests/config/targets'
 import { COPYING_PROJECTS } from './tests/config/test-env'
+import { workerTagHeaders } from './tests/config/e2eTag'
 
 // Local secrets for login-flow specs (gitignored): SEED_PASSWORD=...
 if (existsSync('.env.test.local')) {
@@ -25,6 +26,9 @@ export default defineConfig({
   use: {
     baseURL: profile.uiUrl,
     trace: 'retain-on-failure',
+    // D74: browser requests name their worker (x-e2e-test) for the API's request timing log;
+    // API contexts name their test (tests/config/e2eTag.ts). Local and DEV only.
+    extraHTTPHeaders: workerTagHeaders(),
   },
   // D70: `pnpm e2e` (scripts/e2e.mjs) runs these projects in stages with
   // --no-deps, so a failure never skips a later project. Its STAGES list keeps

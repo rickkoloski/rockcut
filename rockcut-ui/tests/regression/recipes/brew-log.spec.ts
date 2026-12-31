@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { openNavItem } from '../nav'
 import { A, B, openRecipe, openRecipes, retire, saved, showBrewLog, tempCopy } from './helpers'
 
 // D68 §13 "Brew Log" (Stop 4): the printed sheet, layout B (§2.34–2.37, §7).
@@ -226,11 +227,7 @@ test.describe('the brewhouse device', () => {
         ;(window as unknown as { printed: number }).printed++
       }
     })
-    await editor.goto('/')
-    const nav = editor.locator('.MuiDrawer-paper:visible')
-    const item = nav.getByText('Recipes', { exact: true })
-    if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-    await item.click()
+    await openNavItem(editor, 'Brewery', 'Recipes', { from: '/' })
     await editor.getByRole('link', { name: A, exact: true }).click()
     const page = await showBrewLog(editor)
     await expect(page.getByTestId('brew-log-title')).toHaveText('Version 1.0 · Turn 1')

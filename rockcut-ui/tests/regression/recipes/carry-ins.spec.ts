@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { openNavItem } from '../nav'
 import { A, B, noSidewaysScroll, openRecipe, retire, row, saved, showBrewLog, tempCopy } from './helpers'
 
 // D68 Stop 4 carry-ins (the lead's look at Stop 3's screenshots), a–f.
@@ -120,11 +121,7 @@ test.describe('breweryMgr', () => {
   test.use({ storageState: authFile('breweryMgr') })
 
   test('e: Brewery settings no longer says "Recipes start using these in an upcoming release."', async ({ page }) => {
-    await page.goto('/')
-    const nav = page.locator('.MuiDrawer-paper:visible')
-    const item = nav.getByText('Settings', { exact: true })
-    if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-    await item.click()
+    await openNavItem(page, 'Brewery', 'Settings', { from: '/' })
     await expect(page).toHaveURL(/\/brewery\/settings$/)
     await expect(page.getByTestId('brewery-settings-notes')).toHaveText('Used by recipes.')
     await expect(page.getByText('upcoming release')).toHaveCount(0)

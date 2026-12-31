@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { openNavItem } from '../nav'
 import { A, B, apiAs, choose, openRecipes, retire, tempTag } from './helpers'
 
 // D68 §6.1 (Stop 3, lead decisions 2): Brewery → Recipes, by brand, with the
@@ -46,11 +47,7 @@ test('A and B by brand: version in use and A’s one-draft badge; a blank New re
 })
 
 test('the Brewery dashboard counts recipes and opens Recipes', { tag: '@smoke' }, async ({ page }) => {
-  await page.goto('/')
-  const nav = page.locator('.MuiDrawer-paper:visible')
-  const item = nav.getByText('Dashboard', { exact: true })
-  if (!(await item.isVisible())) await nav.getByText('Brewery', { exact: true }).click()
-  await item.click()
+  await openNavItem(page, 'Brewery', 'Dashboard', { from: '/' })
   await page.getByText('Recipes', { exact: true }).first().click()
   await expect(page).toHaveURL(/\/recipes$/)
 })

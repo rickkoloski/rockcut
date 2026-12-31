@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDayKeyHeading, formatWeekRange, localInputToUtc, utcToLocalInput, yearSuffix } from './datetime'
+import { formatDayKeyHeading, formatWeekRange, localInputToUtc, mondayKeyOf, mondayOfWeekParam, utcToLocalInput, yearSuffix } from './datetime'
 
 describe('localInputToUtc', () => {
   it('converts an ordinary MDT and MST time', () => {
@@ -46,5 +46,19 @@ describe('the year on day headings and week labels', () => {
     expect(formatWeekRange('2026-12-28', today)).toBe('Dec 28, 2026 – Jan 3, 2027')
     expect(formatWeekRange('2026-12-28', '2027-01-02')).toBe('Dec 28, 2026 – Jan 3, 2027')
     expect(formatWeekRange('2025-12-29', today)).toBe('Dec 29, 2025 – Jan 4, 2026')
+  })
+})
+
+describe('mondayOfWeekParam (D74: /scheduler?week=)', () => {
+  it('names the Monday of the week holding the day', () => {
+    expect(mondayOfWeekParam('2026-12-30')).toBe('2026-12-28')
+    expect(mondayOfWeekParam('2026-12-28')).toBe('2026-12-28')
+    expect(mondayOfWeekParam('2027-01-03')).toBe('2026-12-28')
+    expect(mondayOfWeekParam('2027-01-04')).toBe('2027-01-04')
+  })
+
+  it("is this week's Monday when missing or not a real date", () => {
+    for (const v of [null, undefined, '', 'next', '2026-13-01', '2026-02-30', '2026-1-5', '2026-12-30T00:00'])
+      expect(mondayOfWeekParam(v)).toBe(mondayKeyOf())
   })
 })

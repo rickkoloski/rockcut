@@ -14,12 +14,13 @@ import {
   listKeys,
   openBoard,
   originalId,
+  reloadBoard,
   setBoardCheck,
   tempTag,
   toggleAssignees,
 } from './taskBoardHelpers'
 import { pickSetting, setSetting, settingOn } from '../settingsMenu'
-import { resetBoardSettingsAroundEach } from '../boardSettings'
+import { resetBoardSettingsAroundEach, resetOriginalsAroundEach } from '../boardSettings'
 
 // D38 §3.8, scenarios S6–S9b, S9d, S9f, S16, S17: tasks on the board, the task
 // menu and the add/edit dialog. Every write is checked again after a reload.
@@ -27,7 +28,9 @@ import { resetBoardSettingsAroundEach } from '../boardSettings'
 test.use({ storageState: authFile('brewer1'), viewport: { width: 1600, height: 1000 } })
 // D58: the View filter and Hide completed are each persona's own, on the
 // server (S6b also opens brewer1's board beside brewer2's).
-resetBoardSettingsAroundEach(['brewer1'])
+// D74: the file's own storageState is this worker's copy. Stop 6: only S7 opens
+// the original brewer1 (its My tasks check), so only S7 holds the original's lock.
+resetBoardSettingsAroundEach()
 
 const created: number[] = []
 test.afterEach(async () => {
@@ -67,43 +70,47 @@ test('S6: + Add a task on today adds it at the bottom, unassigned, and it persis
 test.describe('as brewer2', () => {
   test.use({ storageState: authFile('brewer2') })
 
-  test('S7: assigning to brewer1 shows their initials, sends no notification, and filters as My tasks', async ({ page, browser }) => {
-    const title = tempTag('S7 Package FV6')
-    const today = denverToday()
-    const task = await createTask(await apiAs('brewer2'), { title, due_on: today })
-    created.push(task.id)
-    const since = new Date().toISOString()
+  test.describe('the original brewer1', () => {
+    resetOriginalsAroundEach(['brewer1'])
 
-    await openBoard(page)
-    await openMenu(page, task.id, today)
-    await page.getByTestId('task-menu-edit').click()
-    // D71: the picker offers the original brewer1, not this worker's copy, so
-    // the My tasks and notification checks below are the original's too.
-    const brewer1Id = await originalId('brewer1')
-    await toggleAssignees(page, [brewer1Id])
-    const saved = boardWrite(page, new RegExp(`^/api/boards/brewery/tasks/${task.id}$`), 'PATCH')
-    await saveDialog(page).click()
-    await saved
-    await page.reload()
-    await expect(page.getByTestId(`task-assignee-${task.id}:${today}`)).toHaveText(originalInitials('brewer1'))
+    test('S7: assigning to brewer1 shows their initials, sends no notification, and filters as My tasks', async ({ page, browser }) => {
+      const title = tempTag('S7 Package FV6')
+      const today = denverToday()
+      const task = await createTask(await apiAs('brewer2'), { title, due_on: today })
+      created.push(task.id)
+      const since = new Date().toISOString()
 
-    // brewer2's My tasks doesn't show it.
-    await pickSetting(page, 'board-settings', 'board-filter', 'mine')
-    await expect(card(page, task.id, today)).toHaveCount(0)
-    await pickSetting(page, 'board-settings', 'board-filter', 'unassigned')
-    await expect(card(page, task.id, today)).toHaveCount(0)
+      await openBoard(page)
+      await openMenu(page, task.id, today)
+      await page.getByTestId('task-menu-edit').click()
+      // D71: the picker offers the original brewer1, not this worker's copy, so
+      // the My tasks and notification checks below are the original's too.
+      const brewer1Id = await originalId('brewer1')
+      await toggleAssignees(page, [brewer1Id])
+      const saved = boardWrite(page, new RegExp(`^/api/boards/brewery/tasks/${task.id}$`), 'PATCH')
+      await saveDialog(page).click()
+      await saved
+      await page.reload()
+      await expect(page.getByTestId(`task-assignee-${task.id}:${today}`)).toHaveText(originalInitials('brewer1'))
 
-    // brewer1's My tasks does.
-    const ctx = await browser.newContext({ storageState: authFileOf('brewer1'), viewport: { width: 1600, height: 1000 } })
-    const other = await ctx.newPage()
-    await openBoard(other)
-    await pickSetting(other, 'board-settings', 'board-filter', 'mine')
-    await expect(card(other, task.id, today)).toBeVisible()
-    await expect(other.locator(`[data-testid^="task-"][data-done]`).filter({ hasNot: other.getByTestId(/^task-assignee-/) })).toHaveCount(0)
-    await ctx.close()
+      // brewer2's My tasks doesn't show it.
+      await pickSetting(page, 'board-settings', 'board-filter', 'mine')
+      await expect(card(page, task.id, today)).toHaveCount(0)
+      await pickSetting(page, 'board-settings', 'board-filter', 'unassigned')
+      await expect(card(page, task.id, today)).toHaveCount(0)
 
-    const notes = (await (await (await apiAsOriginal('brewer1')).get('/api/notifications')).json()).data as { title: string; body: string | null; inserted_at: string }[]
-    expect(notes.filter((n) => n.inserted_at >= since.slice(0, 19) && `${n.title} ${n.body ?? ''}`.includes(title))).toEqual([])
+      // brewer1's My tasks does.
+      const ctx = await browser.newContext({ storageState: authFileOf('brewer1'), viewport: { width: 1600, height: 1000 } })
+      const other = await ctx.newPage()
+      await openBoard(other)
+      await pickSetting(other, 'board-settings', 'board-filter', 'mine')
+      await expect(card(other, task.id, today)).toBeVisible()
+      await expect(other.locator(`[data-testid^="task-"][data-done]`).filter({ hasNot: other.getByTestId(/^task-assignee-/) })).toHaveCount(0)
+      await ctx.close()
+
+      const notes = (await (await (await apiAsOriginal('brewer1')).get('/api/notifications')).json()).data as { title: string; body: string | null; inserted_at: string }[]
+      expect(notes.filter((n) => n.inserted_at >= since.slice(0, 19) && `${n.title} ${n.body ?? ''}`.includes(title))).toEqual([])
+    })
   })
 
   test('S8: checking a task on today asks nothing; it shows struck through with ✓ Riley; unchecking clears it', { tag: '@smoke' }, async ({ page }) => {
@@ -330,7 +337,8 @@ test('S16: two people move the same task at once; both succeed, the last wins, a
   const final = (await getBoard(await apiAs('brewer1'), today, addDays(today, 13))).days.find((d) => d.cards.some((c) => c.id === task.id))!.date
   expect([addDays(today, 4), addDays(today, 6)]).toContain(final)
   // The 60-second refresh (or a focus) brings both boards to the same answer; a reload stands in for it.
-  await Promise.all([page.reload(), other.reload()])
+  // D74: once each board has read its tasks (4.5 s on DEV in D72).
+  await Promise.all([reloadBoard(page), reloadBoard(other)])
   for (const p of [page, other]) {
     await expect(card(p, task.id, final)).toBeVisible()
     await expect(p.getByTestId('task-board').getByText(title)).toHaveCount(1)

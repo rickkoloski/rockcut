@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
+import { openNavItem } from '../nav'
 import { addDays, batchOf, dragBy, Made, openGantt, pickBrand, said, saying, schedule, snack, stepOf, templateId, today, type SBatch } from './schedule'
 import { apiAs } from '../scheduler/helpers'
 import { doneActing, enterCode, firstName, retireCoded, staffWithCode, type Coded } from './device'
@@ -40,11 +41,8 @@ const dot = (page: Page, id: number) => page.getByTestId(`gantt-step-${id}`)
 test('P104: Brewery → Production is in the nav; the Gantt reads; Check off asks for a code first', async ({ page }) => {
   const b = await ale('Galactic', 2)
   const fdh = stepOf(b, 'FDH')
-  await page.goto('/tasks/brewery')
   // The Brewery heading opens to its pages (D63: Settings too).
-  const nav = page.locator('.MuiDrawer-paper:visible')
-  await nav.getByText('Brewery', { exact: true }).click()
-  await nav.getByText('Production', { exact: true }).click()
+  await openNavItem(page, 'Brewery', 'Production', { from: '/tasks/brewery', toggle: true })
   await expect(page).toHaveURL(/\/brewery\/production$/)
   await expect(page.getByTestId('gantt-inner')).toBeVisible()
 

@@ -185,6 +185,8 @@ test.describe('owner', () => {
     expect(d.image).toContain('repeating-linear-gradient')
     expect(d.color).not.toBe('rgba(0, 0, 0, 0)')
     expect(p.image).toBe('none')
+    // D74 (Stop 6c): no "route.fetch: Test ended" from a read still in flight.
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
 
   test('4062: a failed channel list says so with Retry, and Retry recovers', async ({ page }) => {
@@ -238,13 +240,15 @@ test.describe('barMgr', () => {
 
   test('4232: Publish week asks first, with the counts; Cancel publishes nothing', async ({ page }) => {
     tag = tempTag('4232 confirm')
-    week = weekMonday(4)
+    // D74: its own week. events_manager's S2 (@smoke) publishes barMgr's week 4 in parallel,
+    // which published this draft too. No spec publishes or deletes week 2 (S1 only adds a draft).
+    week = weekMonday(2)
     const { event } = await createEvent(await apiAs('barMgr'), 'bar', {
       title: tag,
       starts_at: denverUtc(addDays(week, 1), '10:00'),
       ends_at: denverUtc(addDays(week, 1), '11:00'),
     })
-    await openScheduler(page, 4)
+    await openScheduler(page, 2)
     // By its name, so the check runs against a build without the confirm too (it then publishes).
     await page.getByRole('button', { name: 'Publish week' }).click()
     const dialog = page.getByRole('dialog').filter({ hasText: 'Publish this week?' })

@@ -5,6 +5,7 @@ import { addDays, batchOf, today } from './schedule'
 import { Yeast, brink, fillHarvest, yeastProduct } from './yeast'
 import { expectNoSidewaysScroll } from '../ingredients/helpers'
 import { enterCode, firstName, retireCoded, staffWithCode, type Coded } from './device'
+import { pickOption } from '../settle'
 
 // D69 Stop 4 (spec §8, §14 "Yeast"; decisions 21–26, 37; Dialogs panels
 // 6–8): the Yeast stage on the Fermentation screen.
@@ -53,18 +54,27 @@ interface Screen {
 
 test.beforeEach(() => test.slow())
 test.afterEach(async () => {
-  const api = await apiAs('brewer1')
-  for (const id of yeast.made.batches) {
-    const res = await api.get(`${P}/batches/${id}/fermentation`)
-    if (res.status() !== 200) continue
-    const added = ((await res.json()).data as Screen).yeast?.added ?? []
-    for (const p of [...added].reverse()) {
-      const del = await api.delete(`${P}/fermentation_pitches/${p.id}`, { data: { lock_version: p.lock_version } })
-      expect(del.status(), await del.text()).toBe(200)
+  // D74 (Stop 6c): a network error here (DEV gate 2: read ETIMEDOUT, ECONNRESET) skipped the cleanup
+  // below, and the worker restarted without the ids, so the batch's steps stayed on the Brewery board
+  // (Unfinished). The undo reads everything again, so it can run twice; the cleanup runs either way.
+  const undo = async () => {
+    const api = await apiAs('brewer1')
+    for (const id of yeast.made.batches) {
+      const res = await api.get(`${P}/batches/${id}/fermentation`)
+      if (res.status() !== 200) continue
+      const added = ((await res.json()).data as Screen).yeast?.added ?? []
+      for (const p of [...added].reverse()) {
+        const del = await api.delete(`${P}/fermentation_pitches/${p.id}`, { data: { lock_version: p.lock_version } })
+        expect(del.status(), await del.text()).toBe(200)
+      }
     }
   }
-  await yeast.cleanup()
-  await retireCoded(coded.splice(0))
+  try {
+    await undo().catch(undo)
+  } finally {
+    await yeast.cleanup()
+    await retireCoded(coded.splice(0))
+  }
 })
 
 const url = (id: number) => `/brewery/batches/${id}/fermentation`
@@ -106,8 +116,7 @@ async function addPitch(page: Page, o: { strainId: number; source: string; lb: s
   const d = page.getByTestId('ferm-pitch-dialog')
   await expect(d).toBeVisible()
   await expect(d.getByTestId('ferm-pitch-on')).toHaveValue(today())
-  await d.getByTestId('ferm-pitch-strain').click()
-  await page.getByTestId(`ferm-pitch-strain-option-${o.strainId}`).click()
+  await pickOption(page, d.getByTestId('ferm-pitch-strain'), page.getByTestId(`ferm-pitch-strain-option-${o.strainId}`))
   await d.getByTestId(`ferm-pitch-${o.source}`).click()
   await expect(d.getByTestId('ferm-pitch-amount')).toHaveValue('')
   await d.getByTestId('ferm-pitch-amount').fill(o.lb)

@@ -59,9 +59,9 @@ defmodule RockcutApiWeb.BrewDayController do
 
   import Ecto.Query
 
-  alias RockcutApi.{Authz, Repo}
+  alias RockcutApi.{Authz, ReadMemo, Repo}
   alias RockcutApi.Brewing.{Batch, BrewTurn, IngredientLot}
-  alias RockcutApi.Ingredients.{Inventory, Products}
+  alias RockcutApi.Ingredients.{LotPool, Products}
 
   alias RockcutApi.Production.{
     BatchCopy,
@@ -466,14 +466,22 @@ defmodule RockcutApiWeb.BrewDayController do
 
   ## The screen
 
-  defp screen(%Batch{} = batch, %BrewTurn{} = turn, viewer, params) do
+  # D74 Stop 4: the screen is a read; inside `ReadMemo.run/1` its lookups by
+  # the same arguments (a version, a turn's checks, a product's lots …) are
+  # read once, as on the batch page. Writes answer with it after they commit.
+  defp screen(%Batch{} = batch, %BrewTurn{} = turn, viewer, params),
+    do: ReadMemo.run(fn -> do_screen(batch, turn, viewer, params) end)
+
+  defp do_screen(%Batch{} = batch, %BrewTurn{} = turn, viewer, params) do
     batch = Repo.get!(Batch, batch.id) |> Repo.preload(:brand)
 
     turn =
       if(turn.id, do: Repo.get!(BrewTurn, turn.id), else: turn)
       |> Repo.preload([:holder, :started_by, :finished_by])
 
+    LotPool.prefill_batch(batch)
     {read, lines, salts} = BrewDay.turn_lines(batch, turn)
+    prefill_lots(lines, salts)
     pnums = Batches.p_numbers()
     lots = item_lots(lines, salts)
     continued = continued(batch, turn, lots)
@@ -525,7 +533,13 @@ defmodule RockcutApiWeb.BrewDayController do
         editable: batch.status not in ["completed", "dumped"],
         lines: Enum.map(lines, &line_json(&1, lots, continued)),
         salts: Enum.map(salts, &salt_json/1),
-        lots: lots |> Map.new(fn {key, ls} -> {item_key(key), Enum.map(ls, &lot_json/1)} end),
+        # D74 Stop 4 (step 6, Matt): the lot lists leave out used-up lots
+        # the batch doesn't use or point to (`LotPool.listed?/1`); the
+        # line's expected lot and pack still read the whole list.
+        lots:
+          Map.new(lots, fn {key, ls} ->
+            {item_key(key), ls |> Enum.filter(&LotPool.listed?/1) |> Enum.map(&lot_json/1)}
+          end),
         readings: Map.new(readings, fn {k, r} -> {k, reading_json(r)} end),
         rows: calc.rows,
         targets: calc.targets,
@@ -715,32 +729,55 @@ defmodule RockcutApiWeb.BrewDayController do
       |> Enum.reject(&is_nil/1)
       |> Enum.uniq()
 
-    by_item = Map.new(items, &{&1, BrewDay.item_lots(&1)})
-    all = by_item |> Map.values() |> List.flatten() |> Enum.uniq_by(& &1.id)
-
-    loaded =
-      all
-      |> Enum.map(& &1.id)
-      |> then(fn ids ->
-        Repo.all(
-          from(l in IngredientLot,
-            where: l.id in ^ids,
-            preload: [product: [:ingredient, :manufacturer], feature_values: :feature_type]
-          )
-        )
-      end)
-      |> Inventory.put_on_hand()
-      |> Map.new(&{&1.id, &1})
-
-    Map.new(by_item, fn {item, ls} -> {item, Enum.map(ls, &loaded[&1.id])} end)
+    # D74 Stop 4: from the lot pool (`prefill_lots/2`), loaded with on hand.
+    Map.new(items, &{&1, pooled_item_lots(&1)})
   end
+
+  # D74 Stop 4: every lot the page's lines and salts can name, loaded once
+  # (`LotPool`): the line lists below, the recipe's expected lots and hop
+  # use orders (`TurnCalc`, `CalcInput`) read from it.
+  defp prefill_lots(lines, salts) do
+    items = Enum.map(lines, & &1.item) ++ Enum.map(salts, & &1.item)
+    products = for {:product, pid} <- items, do: pid
+    by_product = LotPool.ingredients_of(products)
+
+    items
+    |> Enum.map(fn
+      {:product, pid} -> by_product[pid]
+      {:hop, iid, _form} -> iid
+      {:salt, iid} -> iid
+      _ -> nil
+    end)
+    |> LotPool.prefill()
+  end
+
+  # `Draw.item_lots/1`'s lots (the same lots, in the same order), from the pool.
+  defp pooled_item_lots({:product, pid}),
+    do:
+      pid
+      |> LotPool.by_product()
+      |> Enum.reject(&(&1.status == "expired"))
+      |> LotPool.received_order()
+
+  defp pooled_item_lots({:hop, _iid, _form} = item), do: BrewDay.item_lots(item)
+
+  defp pooled_item_lots({:salt, iid}),
+    do:
+      iid
+      |> LotPool.by_product_ingredient()
+      |> Enum.reject(&(&1.status == "expired"))
+      |> LotPool.received_order()
+
+  defp pooled_item_lots(item), do: BrewDay.item_lots(item)
 
   # The lot the previous turn ended on, per item (later turns continue it).
-  defp continued(batch, turn, lots) do
-    Map.new(lots, fn {item, ls} ->
-      {item, BrewDay.continued_lot(batch, turn, Enum.map(ls, & &1.id))}
-    end)
-  end
+  defp continued(batch, turn, lots),
+    do:
+      BrewDay.continued_lots(
+        batch,
+        turn,
+        Map.new(lots, fn {item, ls} -> {item, Enum.map(ls, & &1.id)} end)
+      )
 
   # The lot a check would start from (as `BrewDay.check/4` picks it), if it has stock.
   defp expected_lot(l, item_lots, continued) do

@@ -218,6 +218,7 @@ test.describe('desktop (brewer1)', () => {
     await page.goto(`/batches/${s.batchId}/turns/1`)
     await openTurnStages(page)
     await startTurn(page)
+    await expect(page.getByTestId('turn-status')).toHaveText('Brewing') // D74 Stop 6d: started before the lines are read
     const hopLine = await lineId(s.batchId, s.hop)
     await expect(page.getByTestId(hopLine)).toBeVisible()
 
@@ -257,6 +258,7 @@ test.describe('desktop (brewer1)', () => {
     await page.goto(`/batches/${s.batchId}/turns/1`)
     await openTurnStages(page)
     await startTurn(page)
+    await expect(page.getByTestId('turn-status')).toHaveText('Brewing') // D74 Stop 6d: started before the lines are read
     const hopLine = await lineId(s.batchId, s.hop)
     await lineAction(page, hopLine, 'change')
     await page.getByTestId('turn-change-use').click()
@@ -323,6 +325,8 @@ test.describe('Undo start (LEAD 4)', () => {
 
     // Started again and a line checked: the menu offers no Undo start; the API refuses with the sentence.
     await startTurn(page)
+    // D74 Stop 6: the start saved before the lines are read (a line has no id until then).
+    await expect(page.getByTestId('turn-status')).toHaveText('Brewing')
     const h = await lineId(s.batchId, s.hop)
     await page.getByTestId(`${h}-check`).click()
     await expect(page.getByTestId(`${h}-checked`)).toBeVisible()
@@ -365,6 +369,7 @@ test.describe('phone (360 px)', () => {
     await page.goto(`/batches/${s.batchId}/turns/1`)
     await openTurnStages(page)
     await startTurn(page)
+    await expect(page.getByTestId('turn-status')).toHaveText('Brewing') // D74 Stop 6d: started before the lines are read
     const h = await lineId(s.batchId, s.hop)
     await expect(page.getByTestId(h)).toBeVisible()
     const [grist, boil] = [await page.getByTestId('turn-section-grist').boundingBox(), await page.getByTestId('turn-section-boil').boundingBox()]
