@@ -273,6 +273,12 @@ defmodule RockcutApi.Production.TurnSentences do
     said <> abv_aside("calculated", p["calculated"]) <> note_text(new["note"])
   end
 
+  # On a split's part, which starts with its parent's recorded ABV.
+  defp sentence("abv_carried_over", p),
+    do:
+      "Actual ABV #{abv(p["abv"])} % carried over from the batch at the split" <>
+        note_text(p["note"])
+
   defp sentence("abv_cleared", p) do
     now = if p["calculated"], do: "calculated #{abv(p["calculated"])} %", else: "none calculated"
     "Cleared actual ABV #{abv(p["old"]["abv"])} %: #{now}"

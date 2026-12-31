@@ -334,14 +334,8 @@ defmodule RockcutApi.Fermentation.D73AbvWritesTest do
 
     test "a split's parent is refused; each part has its own", ctx do
       batch = ctx |> brewed!() |> calculated!("5.5")
-      put!(ctx.user, batch, "recorded_abv", %{abv: "5.6"})
       put!(ctx.user, batch, "listed_abv", %{abv: "5.0"})
-      before = columns(batch)
       [one, two] = split!(batch)
-
-      # As Set FG's columns: the parent keeps its own, and the parts start with none.
-      assert columns(batch) == before
-      for part <- [one, two], {_, v} <- columns(part), do: assert(v == nil)
       assert listed(batch) == {nil, nil, nil}
 
       for what <- ["recorded_abv", "listed_abv"],
@@ -356,13 +350,6 @@ defmodule RockcutApi.Fermentation.D73AbvWritesTest do
       put!(ctx.user, two, "listed_abv", %{abv: "4.9"})
       assert listed(one) == {4.7, nil, "Actual is 0.6 under target. Listed at 4.7%."}
       assert {4.9, nil, nil} = listed(two)
-
-      # Undo split: the parent's come back into use; the parts' go with them,
-      # and their events join the parent's Log.
-      {:ok, _} = Splits.undo_split(reload(batch))
-      assert columns(batch) == before
-      assert listed(batch) |> elem(0) == 5.0
-      assert kinds(batch) == ~w(abv_recorded abv_listed abv_recorded abv_listed)
     end
 
     test "only Brewery people, and the brewhouse device with a code", ctx do
@@ -441,6 +428,132 @@ defmodule RockcutApi.Fermentation.D73AbvWritesTest do
         assert %{"lock_version" => ^cleared} = put!(ctx.user, batch, what, clear)
         assert length(abv_events(batch)) == count + 1
       end
+    end
+  end
+
+  ## A split (Matt, 2026-12-31: each part starts with the recorded ABV)
+
+  describe "a split" do
+    @recorded ~w(recorded_abv recorded_abv_note recorded_abv_at recorded_abv_by_id recorded_abv_device_id)a
+
+    defp api_split!(ctx, batch) do
+      fv = tank!("[TEST] FV #{System.unique_integer([:positive])}")
+
+      body =
+        ctx.p["brewer2"]
+        |> call(:post, "/api/production/batches/#{batch.id}/split", %{
+          due_on: Date.to_iso8601(Date.add(Tasks.today(), 5)),
+          parts: [%{stays: true, volume_bbl: "3.5"}, %{tank_id: fv.id, volume_bbl: "3.5"}]
+        })
+        |> json_response(201)
+
+      parts =
+        Repo.all(from(b in Batch, where: b.split_parent_id == ^batch.id, order_by: b.part_number))
+
+      {parts, body["undo_token"]}
+    end
+
+    defp record_from_device!(ctx, batch) do
+      {:ok, _} = StaffCodes.set(ctx.p["brewer1"], "1111", ctx.p["breweryMgr"])
+      device = AccountsFixtures.device_fixture(%{home: "brewery", name: "Brewhouse"})
+      token = AccountsFixtures.device_token_fixture(device, "Brewhouse Tab")
+      path = "/api/production/batches/#{batch.id}/fermentation/recorded_abv"
+      save = %{abv: "4.2", note: "Blended", staff_code: "1111"}
+      assert call_device(token, :put, path, save).status == 200
+
+      # Recorded yesterday, so a copy is told from a new record.
+      Repo.update_all(from(b in Batch, where: b.id == ^batch.id),
+        set: [recorded_abv_at: DateTime.add(DateTime.utc_now(:second), -86_400)]
+      )
+
+      device
+    end
+
+    test "copies the recorded ABV to each part, not the override; each copy is its own", ctx do
+      batch = ctx |> brewed!() |> calculated!("7.4")
+      device = record_from_device!(ctx, batch)
+      put!(ctx.user, batch, "listed_abv", %{abv: "5.0"})
+      parent = columns(batch)
+      {[one, two], _} = api_split!(ctx, batch)
+
+      assert parent.recorded_abv_device_id == device.id
+      assert columns(batch) == parent
+
+      for part <- [one, two] do
+        got = columns(part)
+        assert Map.take(got, @recorded) == Map.take(parent, @recorded)
+        assert got |> Map.drop(@recorded) |> Map.values() |> Enum.all?(&is_nil/1)
+        assert listed(part) == {4.5, nil, "Actual is 0.8 under target. Listed at 4.5%."}
+
+        # Its History and its Log both say where it came from; the person is who split it.
+        said = "Actual ABV 4.2 % carried over from the batch at the split · Blended"
+        assert [h] = RockcutApi.Fermentation.Abv.json(reload(part)).actual.history
+        assert {h.text, h.by.id} == {said, ctx.p["brewer2"].id}
+        assert said in Enum.map(Screen.batch_log(reload(part)), & &1.text)
+      end
+
+      copy = columns(two)
+      put!(ctx.user, one, "recorded_abv", %{abv: "4.4"})
+      assert {columns(two), columns(batch)} == {copy, parent}
+
+      changed = columns(one)
+      abv = put!(ctx.user, two, "recorded_abv", %{use_calculated: true})
+      assert %{"value" => nil, "source" => nil} = abv["actual"]
+      assert {columns(one), columns(batch)} == {changed, parent}
+    end
+
+    test "with only a calculated ABV, copies nothing and writes no event", ctx do
+      batch = ctx |> brewed!() |> calculated!("5.5")
+      {parts, _} = api_split!(ctx, batch)
+
+      for part <- parts do
+        assert columns(part) |> Map.values() |> Enum.all?(&is_nil/1)
+        assert abv_events(part) == []
+      end
+    end
+
+    test "Undo split: the parent's numbers count again, with no carried-over event; Undo of that",
+         ctx do
+      batch = ctx |> brewed!() |> calculated!("7.4")
+      record_from_device!(ctx, batch)
+      put!(ctx.user, batch, "listed_abv", %{abv: "5.0"})
+      parent = columns(batch)
+      {[one, two], _} = api_split!(ctx, batch)
+      put!(ctx.user, one, "recorded_abv", %{abv: "4.4"})
+      parts = {columns(one), columns(two)}
+
+      token = tracked!(ctx, batch, fn -> Splits.undo_split(reload(batch)) end)
+      assert Repo.get(Batch, one.id) == nil
+      assert columns(batch) == parent
+      assert listed(batch) |> elem(0) == 5.0
+      # The change made by hand on a part still joins the parent's Log.
+      assert kinds(batch) == ~w(abv_recorded abv_listed abv_recorded)
+
+      {:ok, _} = Undo.undo(ctx.user, token)
+
+      assert {columns(one), columns(two), columns(batch)} ==
+               {elem(parts, 0), elem(parts, 1), parent}
+
+      assert kinds(one) == ~w(abv_carried_over abv_recorded)
+      assert kinds(two) == ~w(abv_carried_over)
+      assert kinds(batch) == ~w(abv_recorded abv_listed)
+    end
+
+    test "the schedule's Undo of the split; refused once a part's ABV changed", ctx do
+      batch = ctx |> brewed!() |> calculated!("7.4")
+      record_from_device!(ctx, batch)
+      parent = columns(batch)
+
+      {[one, two], token} = api_split!(ctx, batch)
+      {:ok, _} = Undo.undo(ctx.p["brewer2"], token)
+      assert {Repo.get(Batch, one.id), Repo.get(Batch, two.id)} == {nil, nil}
+      assert {columns(batch), kinds(batch)} == {parent, ["abv_recorded"]}
+      assert Repo.all(from(e in BatchEvent, where: e.kind == "abv_carried_over")) == []
+
+      {[one, _], token} = api_split!(ctx, batch)
+      put!(ctx.user, one, "recorded_abv", %{abv: "4.4"})
+      assert {:error, :undo_stale} = Undo.undo(ctx.p["brewer2"], token)
+      assert columns(one).recorded_abv |> num() == 4.4
     end
   end
 

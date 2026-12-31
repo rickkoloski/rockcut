@@ -373,7 +373,7 @@ defmodule RockcutApiWeb.ProductionScheduleController do
   (`part_ids`).
   """
   def split(conn, %{"id" => id} = params) do
-    batch_write(conn, id, &Splits.split(&1, Map.drop(params, ["id"])), :created)
+    batch_write(conn, id, &Splits.split(&1, Map.drop(params, ["id"]), &2), :created)
   end
 
   @doc "DELETE /api/production/batches/:id/split (the parent or a part): Undo split."
@@ -416,11 +416,14 @@ defmodule RockcutApiWeb.ProductionScheduleController do
     |> ProductionErrors.handle(conn)
   end
 
+  # `fun` takes the batch, or the batch and the person.
   defp batch_write(conn, id, fun, status) do
     with {:ok, conn} <- writer(conn),
          {:ok, batch} <- fetch_batch(id),
          {:ok, {result, token}} <-
-           Undo.track(actor(conn), %{batches: [batch.id]}, fn -> fun.(batch) end) do
+           Undo.track(actor(conn), %{batches: [batch.id]}, fn ->
+             if is_function(fun, 2), do: fun.(batch, actor(conn)), else: fun.(batch)
+           end) do
       conn
       |> put_status(status)
       |> render_result(Map.put(result, :renumbered, []), token)

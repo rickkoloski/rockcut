@@ -50,9 +50,10 @@ defmodule RockcutApi.Production.Splits do
   (`transfer` / `filter`, default `transfer`), and `parts`: two or more
   `%{tank_id, stays, volume_bbl}` (a list, or a map by index), whose
   volumes add up to the batch's (`{:volumes_must_add_up, total, label}`).
+  `actor`: who splits it, for the parts' own events.
   `{:ok, %{batch_ids, part_ids}}`.
   """
-  def split(%Batch{} = batch, attrs) do
+  def split(%Batch{} = batch, attrs, actor \\ nil) do
     attrs = stringify(attrs)
 
     Repo.transaction(fn ->
@@ -178,6 +179,9 @@ defmodule RockcutApi.Production.Splits do
       # parts at their shares, as the recipe lines do.
       RockcutApi.Fermentation.Added.split!(batch, part_ids)
 
+      # D73 §5.1 (Matt, 2026-12-31): a recorded ABV goes onto each part.
+      RockcutApi.Fermentation.Abv.split!(batch, part_ids, actor)
+
       Repo.delete_all(from(s in Step, where: s.id in ^moving_ids))
 
       Repo.delete_all(
@@ -287,6 +291,8 @@ defmodule RockcutApi.Production.Splits do
       # the parent. (A part with a checked addition drew stock: refused above
       # as `batch_has_stock`.)
       RockcutApi.Fermentation.Added.unsplit!(parent, parts)
+      # D73: the parts' "carried over" events go with them, not to the parent.
+      RockcutApi.Fermentation.Abv.unsplit!(part_ids)
       log_back!(parent, part_ids)
       Repo.delete_all(from(b in Batch, where: b.id in ^part_ids))
       parent |> Ecto.Changeset.change(split_links: nil) |> Repo.update!()

@@ -24,8 +24,13 @@ defmodule RockcutApi.Fermentation.Abv do
   **Writes:** `record/3` and `list/3` (people, and the brewhouse device with
   a staff code), `packaged!/2` and `unpackaged!/2` (`Production.Steps`, in
   its transaction). Each change is a `batch_events` row: `abv_recorded`,
-  `abv_cleared`, `abv_listed`, `abv_listed_cleared`, `abv_listed_packaged`.
+  `abv_cleared`, `abv_listed`, `abv_listed_cleared`, `abv_listed_packaged`,
+  and `abv_carried_over` (below).
   FG, attenuation, and the readings never change here.
+
+  **A split** (`split!/3`; Matt, 2026-12-31): each part starts with a copy of
+  the parent's recorded ABV (`abv_carried_over`), its own from then on. The
+  listed ABV isn't copied.
   """
   import Ecto.Query, only: [from: 2]
 
@@ -37,7 +42,7 @@ defmodule RockcutApi.Fermentation.Abv do
   alias RockcutApi.Scheduling.Recurrence
 
   @open ~w(fermenting conditioning)
-  @record_kinds ~w(abv_recorded abv_cleared)
+  @record_kinds ~w(abv_recorded abv_cleared abv_carried_over)
   @list_kinds ~w(abv_listed abv_listed_cleared abv_listed_packaged)
   @people [:recorded_abv_by, :recorded_abv_device, :listed_abv_by, :listed_abv_device]
   @no_record [
@@ -487,7 +492,42 @@ defmodule RockcutApi.Fermentation.Abv do
     ]
   end
 
-  # `actor` is nil only where `Steps.uncomplete/1` is called without one.
+  ## A split
+
+  @doc """
+  `batch` was just split into `part_ids` (in the caller's transaction): its
+  recorded ABV, with the note, when, who, and device, goes onto each part.
+  With none recorded nothing is written.
+  """
+  def split!(%Batch{recorded_abv: nil}, _part_ids, _actor), do: :ok
+
+  def split!(%Batch{} = batch, part_ids, actor) do
+    copy = batch |> Map.take(Keyword.keys(@no_record)) |> Map.to_list()
+
+    for id <- part_ids do
+      part = Batch |> Repo.get!(id) |> Ecto.Changeset.change(copy) |> Repo.update!()
+
+      event!(part, "abv_carried_over", actor, %{
+        abv: text(actual(batch).value),
+        note: batch.recorded_abv_note
+      })
+    end
+
+    :ok
+  end
+
+  @doc "Undo split, before the parts' events go to the parent: drops the carried-over ones."
+  def unsplit!(part_ids) do
+    Repo.delete_all(
+      # authz-boundary: data invariant
+      from(e in BatchEvent, where: e.batch_id in ^part_ids and e.kind == "abv_carried_over")
+    )
+
+    :ok
+  end
+
+  # `actor` is nil only where `Steps.uncomplete/1` or `Splits.split/2` is
+  # called without one.
   defp event!(batch, kind, actor, payload) do
     Repo.insert!(%BatchEvent{
       batch_id: batch.id,

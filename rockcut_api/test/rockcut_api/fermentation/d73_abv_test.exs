@@ -192,6 +192,9 @@ defmodule RockcutApi.Fermentation.D73AbvTest do
     assert say.("abv_recorded", %{old: old.("4.2", "recorded"), new: %{abv: "4.2", note: "Lab"}}) ==
              "Changed the note on actual ABV 4.2 % · Lab"
 
+    assert say.("abv_carried_over", %{abv: "4.2", note: nil}) ==
+             "Actual ABV 4.2 % carried over from the batch at the split"
+
     assert say.("abv_cleared", %{old: old.("4.2", "recorded"), calculated: "7.4"}) ==
              "Cleared actual ABV 4.2 %: calculated 7.4 %"
 
