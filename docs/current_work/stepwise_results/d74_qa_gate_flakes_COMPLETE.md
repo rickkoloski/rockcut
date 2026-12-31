@@ -613,6 +613,26 @@ in the lead's `api` pane. `pnpm e2e --changed` (full suite from `develop...HEAD`
 `toPass`), not from this change, left as is. **Checks:** typecheck clean, lint 0 errors (687 warnings, +4 from the new
 test), vitest 971, `pnpm e2e --dry-run` exit 0. **Commits:** `a1f57672` (fix + vitest), `a37f2530` (Playwright).
 
+**Stop 6e, P119** (`d48-toolbar:62`, the `--changed` run's failure; Matt: fix it). **Causes, two:**
+- **Time:** about 29 setting saves, a reload and a caret click per closed tank, one at a time, take 21–28 s at 4
+  workers (about 11 s alone; 41 earlier results). It ran out the 30 s on 2026-12-28 (35.9 s) and 2026-12-30 (37.7 s,
+  no step stuck). `test.slow()` with that reason.
+- **The app:** with `test.slow()`, ×20 was 17/20. All 3 failed at the second "Your selection" check, after the
+  reload: tank 1 reopened, tank 2 didn't. The trace shows `{"mix":["1"]}` (2.45 s) finishing after
+  `{"mix":["1","2"]}` (1.3 s), so the server kept the older mix. `saveBoardSettings` sent one PUT per change and let
+  them overlap, on every board (the Gantt's tanks, mix, view and Label by, the ingredient display choices, the task
+  boards' views).
+
+**Fix** (`src/lib/boardSaveQueue.ts`, used by `useAuth` `saveBoardSettings`): one save in flight per board. A save made
+meanwhile waits, and saves made meanwhile go as one, each key with its latest value. The server merges a save's keys
+(`Accounts.save_board_settings`), so one merged save stores what the separate ones would. Each caller's promise settles
+with the save that carried its values, so the callers' Not saved and carry-over clearing work as before. The optimistic
+local state and the refresh write log are unchanged. Boards don't wait for each other. **Tests:** vitest
+`boardSaveQueue.test.ts` (4 cases, a fake server that applies a save when its answer comes); with the wait switched off,
+the two ordering cases fail. **Runs:** P119 ×20 at 4 workers 20/20 (25–27 s each). No full run (Matt decides).
+**Checks:** typecheck clean, lint 0 errors (687 warnings), vitest 975, `pnpm e2e --dry-run` exit 0. **Commits:**
+`cb11efff` (`test.slow()`), `445444c2` (fix + vitest).
+
 ## Runs
 
 Every gate run, full or partial, local and DEV: one row per run. **Misses** = specs a later run failed that the
@@ -688,3 +708,5 @@ failure can be replayed with `mix test --seed N`.
 | 2026-12-30 13:03 | local | a37f2530 + wt | 1 | recipes: `stop7:304`, `:276` ×20 | 40 | 0 | 0 | 0 | 5.8 | 0 | — | — | Stop 6e; source edited during the run, so rerun below. `d74-s6e-r20.log` |
 | 2026-12-30 13:09 | local | a37f2530 | 1 | recipes: `stop7:304`, `:276` ×20 | 40 | 0 | 0 | 0 | 5.8 | 0 | — | — | Stop 6e, clean rerun. `d74-s6e-r20b.log` |
 | 2026-12-30 13:15 | local | a37f2530 | 4 | `pnpm e2e --changed` (full suite; reseeded first) | 1,436 | 1 | 0 | 3 skipped | 74.6 | 0 | 0 | — | Stop 6e. Failed: d48-toolbar:62 (P119, 30 s in the expand `toPass`), not from this change. `e2e-results/20261230-131535/`, log `rockcut-ui/e2e-results/d74-s6e-changed.log` |
+| 2026-12-30 14:35 | local | ecf9e747 + wt (`test.slow()`) | 4 | production: `d48-toolbar:62` (P119) ×20 | 17 | 3 | 0 | 0 | 3.7 | 0 | — | — | Stop 6e P119: all 3 at the second Your selection (the older mix save landed last). `d74-s6e-p119-r20.log` |
+| 2026-12-30 17:07 | local | cb11efff + wt (the fix) | 4 | production: `d48-toolbar:62` (P119) ×20 | 20 | 0 | 0 | 0 | 2.2 | 0 | — | — | Stop 6e P119, the save queue. `d74-s6e-p119fix-r20.log` |
