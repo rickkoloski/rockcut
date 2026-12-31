@@ -114,7 +114,7 @@ const BREW_DAY_CODE = [
   `${API}/production/{batch_page,batch_log}.ex`,
   `${API}/brewing/batch_log_entry.ex`,
   `${API}/fermentation.ex`,
-  `${API}/fermentation/{added,added_line,batch_section,check,checks,fg,lines,list_values,og,og_input,reading,readings,screen,warnings,yeast}.ex`,
+  `${API}/fermentation/{abv,added,added_line,batch_section,check,checks,fg,lines,list_values,og,og_input,reading,readings,screen,warnings,yeast}.ex`,
   `${CTL}/{brew_day,batch_page,brew_log,fermentation}_controller.ex`,
   `${WEB}/ferm_numbers.ex`,
   `${UI}/pages/batches/**`,
@@ -712,7 +712,7 @@ export const ENTRIES: Entry[] = [
     kind: 'coupling',
     when: {
       paths: [
-        `${API}/fermentation/{readings,reading,fg,og,added,added_line,lines,links}.ex`,
+        `${API}/fermentation/{abv,readings,reading,fg,og,added,added_line,lines,links}.ex`,
         `${API}/production/{steps,turn_sentences,batch_log}.ex`,
         `${API}_web/controllers/fermentation_controller.ex`,
         `${UI}/pages/production/Gantt/flows.tsx`,
@@ -738,7 +738,7 @@ export const ENTRIES: Entry[] = [
         `${UI}/lib/batchListValues.ts`,
         `${API}/fermentation/list_values.ex`,
         `${UI}/pages/batches/fermentation/{FermLog,FermentationScreen,OgLedgerTable}.tsx`,
-        `${API}/fermentation/{batch_section,screen,og,og_input,fg}.ex`,
+        `${API}/fermentation/{abv,batch_section,screen,og,og_input,fg}.ex`,
         `${CTL}/batch_controller.ex`,
         `${API}/production/{batch_page,batch_log,turn_sentences}.ex`,
         `${API}/brewing/batch.ex`,
@@ -746,8 +746,8 @@ export const ENTRIES: Entry[] = [
       ],
     },
     run: { specs: [`${T}/production/{d69-batch-page,d66-batch-page,d66-batch-form,d66-batch-dialog,d69-ferm-screen,d69-og}.spec.ts`] },
-    why: "D69 Stop 6: the batch page's Summary (the OG ledger, Phase, eOG, FG / ABV, Attenuation, Next) and Fermentation section come from the Fermentation screen's reads; Edit Batch lost the seven typed fields (the Batch changeset refuses them); + Add note on the Log stage is the batch page's Add note; the Log stage and the batch page's Log say the same sentences (L19)",
-    source: 'D69',
+    why: "D69 Stop 6: the batch page's Summary (the OG ledger, Phase, eOG, FG / ABV, Attenuation, Next) and Fermentation section come from the Fermentation screen's reads; Edit Batch lost the seven typed fields (the Batch changeset refuses them); + Add note on the Log stage is the batch page's Add note; the Log stage and the batch page's Log say the same sentences (L19). D73 Stop 3: the actual and listed ABV (abv.ex) on the list, the Summary, and the Fermentation screen",
+    source: 'D69, D73',
   },
   {
     id: 'fermentation-og',

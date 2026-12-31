@@ -336,6 +336,8 @@ defmodule RockcutApi.Fermentation.D69BatchPageTest do
       assert Enum.sort(writers) == [
                "lib/rockcut_api/brewing/batch.ex",
                "lib/rockcut_api/brewing/brew_turn.ex",
+               # D73: the calculated ABV reads `actual_abv`.
+               "lib/rockcut_api/fermentation/abv.ex",
                "lib/rockcut_api/fermentation/batch_section.ex",
                "lib/rockcut_api/fermentation/list_values.ex",
                "lib/rockcut_api_web/controllers/json_helpers.ex"

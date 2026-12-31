@@ -5,7 +5,8 @@ defmodule RockcutApi.AuthzParity.FermentationTest do
   lines and its Fermentation screen, and checks, corrects, un-checks and
   removes them; Stop 3: adds, changes and removes readings, sets FG and
   adds an addition; Stop 4: Add to pitch (its form, add, change, remove,
-  link) and + Plug dump; everyone else is 403. The brewhouse
+  link) and + Plug dump; D73: records the actual ABV and changes the
+  listed one; everyone else is 403. The brewhouse
   device does each, the writes with a staff code (422 without one); a
   Taproom tablet is 403 (`device_route_matrix_test`).
   """
@@ -24,6 +25,8 @@ defmodule RockcutApi.AuthzParity.FermentationTest do
     :remove,
     :reading,
     :set_fg,
+    :record_abv,
+    :list_abv,
     :add_line,
     :pitch,
     :yeast_step
@@ -99,6 +102,14 @@ defmodule RockcutApi.AuthzParity.FermentationTest do
       assert status(user, :post, base <> "/added_lines", %{day: 3}) ==
                if(unquote(ok), do: 422, else: 403)
 
+      # D73: the actual and listed ABV (not brewed yet: 422).
+      for path <- ["/recorded_abv", "/listed_abv"],
+          do:
+            assert(
+              status(user, :put, base <> path, %{abv: "4.2"}) ==
+                if(unquote(ok), do: 422, else: 403)
+            )
+
       # D69 Stop 4: the Yeast stage (not brewed yet: 422; no such pitch: 404).
       assert status(user, :get, base <> "/pitch_form") == if(unquote(ok), do: 200, else: 403)
 
@@ -146,6 +157,8 @@ defmodule RockcutApi.AuthzParity.FermentationTest do
     for {verb, path, body} <- [
           {:post, base <> "/readings", %{temp_f: "68"}},
           {:post, base <> "/fg", %{gravity: "2.5", gravity_unit: "plato"}},
+          {:put, base <> "/recorded_abv", %{abv: "4.2"}},
+          {:put, base <> "/listed_abv", %{abv: "5"}},
           {:post, base <> "/added_lines", %{day: 3}},
           {:post, base <> "/pitches", %{source: "none"}},
           {:post, base <> "/plug_dumps", %{}},

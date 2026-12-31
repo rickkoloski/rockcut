@@ -548,6 +548,9 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:delete, "/api/production/fermentation_readings/:id"},
     {:post, "/api/production/batches/:id/fermentation/fg"},
     {:post, "/api/production/batches/:id/fermentation/added_lines"},
+    # D73: the actual and listed ABV.
+    {:put, "/api/production/batches/:id/fermentation/recorded_abv"},
+    {:put, "/api/production/batches/:id/fermentation/listed_abv"},
     # D69 Stop 4: Add to pitch (add, change, remove, link a source) and + Plug dump.
     {:post, "/api/production/batches/:id/fermentation/pitches"},
     {:patch, "/api/production/fermentation_pitches/:id"},

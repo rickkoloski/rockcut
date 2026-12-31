@@ -39,6 +39,8 @@ defmodule RockcutApiWeb.D63BrewerySettingsTest do
     {"lauter_min", "90", "0", "600", "-1", "601", "Lauter"},
     {"slurry_billion_cells_per_ml", "1", "0.1", "10", "0.09", "10.01", "Yeast slurry cell count"},
     {"slurry_density_lb_per_gal", "8.8", "8", "10", "7.99", "10.01", "Yeast slurry density"},
+    # D73 §5.4
+    {"listed_abv_tolerance", "0.3", "0", "5", "-0.1", "5.1", "Listed ABV tolerance"},
     {"water_ca_ppm", "20", "0", "2000", "-0.01", "2000.01", "Calcium"},
     {"water_mg_ppm", "3", "0", "2000", "-0.01", "2000.01", "Magnesium"},
     {"water_na_ppm", "4", "0", "2000", "-0.01", "2000.01", "Sodium"},

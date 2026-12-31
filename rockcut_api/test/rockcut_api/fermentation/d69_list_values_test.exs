@@ -204,9 +204,10 @@ defmodule RockcutApi.Fermentation.D69ListValuesTest do
     assert many == few,
            "GET /api/batches ran #{few} queries for 2 brewed batches, #{many} for 8"
 
-    # ListValues itself: two queries (turns with their readings, the roots' first brew days), whatever the page.
-    batches = Repo.all(Batch)
-    assert count_queries(fn -> ListValues.for_batches(batches) end) == 2
+    # ListValues itself: four queries (turns with their readings, the roots' first brew days;
+    # D73: the parents of splits, the tolerance), whatever the page.
+    batches = Batch |> Repo.all() |> Repo.preload(:brand)
+    assert count_queries(fn -> ListValues.for_batches(batches) end) == 4
   end
 
   defp listed_all(ctx) do
