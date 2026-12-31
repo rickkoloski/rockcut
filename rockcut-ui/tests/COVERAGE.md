@@ -2456,3 +2456,14 @@ Spec `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`; plan `docs/cur
 | A refresh keeps the time and day being entered | `d73-turn-times` "a refresh keeps…" | |
 | `brewer2` at 360 × 780: the time and days on one line, the buttons under them, nothing wider than the screen | `d73-turn-times` phone | |
 | A hop stand recipe's timer minutes are the Brew Log's (were the whirlpool's); IBU unchanged | | `d73_hop_stand_clock_test` |
+| **Stop 2: entered later (spec §4.4)** (`later` = `d73-entered-later`; `later_test` = `d73_entered_later_test`; vitest `addedAt.test`, `lineText.test`, `LineRow.test`) | | |
+| Start after the brew date: "Entered later: no timers", "Brew date … · entered …", no timer boxes or bell; the picker on every row and no Now; yesterday's brew date keeps Now | `later` "no timers and no Now…", "yesterday's brew date…", tablet, phone | `later_test` "L3: started at 00:20…" |
+| A 30 min hop's Check off dialog starts from its planned time on the right day, and its IBU is the plan's; Cancel and phone Back save nothing | `later` "no timers and no Now…", phone | `later_test` "planned_added_at", "IBU (L4)"; vitest `addedAt.test` |
+| A flame out line: at Flame out, else Boil + the boil's minutes (a hop can't be one) | | `later_test` "a flame out line…"; vitest `addedAt.test` |
+| Boil with no time: the field is empty; left empty, no time and the recipe's minutes; Correct sets one after, "no time → 10:20" in History | `later` "Boil with no time…", "a time cleared from the dialog…" | `later_test` "a check with no Added at", "a correction" |
+| Grain, First Wort, and the whirlpool: no dialog, the brew date with no time | `later` "grain, First Wort, and the whirlpool…" | vitest `lineText.test` "no Added at" |
+| Two people: a refresh leaves an open dialog alone; a line someone else checked is refused with their name | `later` "two people…" | |
+| The brewhouse device with a staff code; 48 px | `later` tablet | `later_test` "the brewhouse device…" |
+| A finished turn under Edit asks the same way | `later` "finished…" | |
+| A day pressed with no time: Check waits; pressed again it's cleared; on any turn | `later` "a day with no time on a turn that is not entered later…", "Boil with no time…" | `later_test` "a day with no time"; vitest `addedAt.test` |
+| Stock leaves on the brew date; seeded turns' IBU unchanged; the seed leaves "no time" alone | | `later_test` "stock leaves…"; `d73_seeds_test`; `d72_seeds_test` |

@@ -23,8 +23,9 @@ import { lineAction, openTurnStages } from './turn'
 //     buttons under them, nothing wider than the screen.
 // Any hour: every turn that saves a typed time has a brew date two days ago
 // (Start's own `brew_date`), so both its days have passed. Its `started_at`
-// stays the real one (today): nothing here depends on it, since a turn
-// started on a later day measures its first time from the brew date.
+// stays the real one (today), so Stop 2 counts it as entered later: a boil
+// hop's Added at is in its Check off dialog (`d73-entered-later.spec.ts`),
+// and the timers test reads the same turn as one that isn't.
 // Worker-safe (D71): the test's own [TEST-TEMP] products, lots, brands,
 // recipes, batches and staff (codes); clean-up by exact id.
 
@@ -112,7 +113,8 @@ async function setup(label: string, ago = 2) {
   batches.push(batchId)
   await ok(await api.post(`${base(batchId)}/start`, { data: { brew_date: daysBefore(ago) } }))
   const s = await screenOf(batchId)
-  return { batchId, days: s.turn.days, hop: `turn-line-${s.lines.find((l) => l.section === 'hop_brew_day')!.id}`, hopId: s.lines.find((l) => l.section === 'hop_brew_day')!.id! }
+  const row = (section: string) => `turn-line-${s.lines.find((l) => l.section === section)!.id}`
+  return { batchId, days: s.turn.days, grain: row('grist'), hop: row('hop_brew_day'), hopId: s.lines.find((l) => l.section === 'hop_brew_day')!.id! }
 }
 
 /** A reading saved through the API, as `who`. */
@@ -217,11 +219,12 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await page.goto(turnUrl(s.batchId))
     await openTurnStages(page)
 
-    await page.getByTestId(`${s.hop}-added-at`).fill('23:52')
-    await expect(page.getByTestId(`${s.hop}-added-day-0`)).toHaveAttribute('aria-pressed', 'true')
-    await page.getByTestId(`${s.hop}-added-at`).fill('00:20')
-    await expect(page.getByTestId(`${s.hop}-added-day-1`)).toHaveAttribute('aria-pressed', 'true')
     await page.getByTestId(`${s.hop}-check`).click()
+    await page.getByTestId('turn-check-added-at').fill('23:52')
+    await expect(page.getByTestId('turn-check-added-day-0')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('turn-check-added-at').fill('00:20')
+    await expect(page.getByTestId('turn-check-added-day-1')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('turn-check-save').click()
     await expect(page.getByTestId(`${s.hop}-checked`)).toContainText(`✓ Added ${dayText(s.days[1])} 00:20`)
     await expect(page.getByTestId(`${s.hop}-detail`)).toContainText('30 min to flame out')
 
@@ -318,6 +321,12 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await record(s.batchId, 'boil', '23:50')
     const boil = Date.parse((await screenOf(s.batchId)).readings.boil.at!)
     await page.clock.setFixedTime(boil + 30 * 60_000)
+    // As a turn started on its brew date (a boil at 23:50 today can't be saved at every hour).
+    await page.route(`**${base(s.batchId)}*`, async (route) => {
+      const res = await route.fetch()
+      const body = (await res.json()) as { data: { turn: object } }
+      await route.fulfill({ response: res, json: { ...body, data: { ...body.data, turn: { ...body.data.turn, entered_later: false } } } })
+    })
     await page.goto(turnUrl(s.batchId))
     await expect(page.getByTestId('turn-timer-step-value')).toContainText('00:50 · 30:00 left')
   })
@@ -355,7 +364,7 @@ test.describe('tablet (800 × 1154, breweryDevice)', () => {
 
     // One code for the turn: On schedule, then a typed time, both past midnight.
     await expect(onSchedule(page, 'flame_out')).toHaveText('On schedule 00:50')
-    for (const el of [day(page, 'flame_out', 0), day(page, 'flame_out', 1), onSchedule(page, 'flame_out'), page.getByTestId(`${s.hop}-added-day-0`)]) {
+    for (const el of [day(page, 'flame_out', 0), day(page, 'flame_out', 1), onSchedule(page, 'flame_out'), page.getByTestId(`${s.grain}-added-day-0`)]) {
       const b = (await el.boundingBox())!
       expect(b.height).toBeGreaterThanOrEqual(47.5)
       expect(b.width).toBeGreaterThanOrEqual(47.5)
@@ -400,8 +409,8 @@ test.describe('phone (360 × 780, brewer2)', () => {
     expect(Math.abs(mid(now) - mid(sched))).toBeLessThan(6)
     expect(now.y).toBeGreaterThan(d1.y + d1.height - 1)
     for (const b of [d1, sched]) expect(b.x + b.width).toBeLessThanOrEqual(360)
-    // Added at: its field and days, then Check on a line of its own.
-    const [added, a1, check] = [await box(`${s.hop}-added-at`), await box(`${s.hop}-added-day-1`), await box(`${s.hop}-check`)]
+    // A line's Added at: its field and days, then Check on a line of its own.
+    const [added, a1, check] = [await box(`${s.grain}-added-at`), await box(`${s.grain}-added-day-1`), await box(`${s.grain}-check`)]
     expect(Math.abs(mid(added) - mid(a1))).toBeLessThan(8)
     expect(check.y).toBeGreaterThan(a1.y + a1.height - 1)
     expect(a1.x + a1.width).toBeLessThanOrEqual(360)

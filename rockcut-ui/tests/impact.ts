@@ -843,7 +843,7 @@ export const ENTRIES: Entry[] = [
     },
     run: {
       specs: [
-        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b,d73-turn-times,d69-ferm-screen}.spec.ts`,
+        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b,d73-turn-times,d73-entered-later,d69-ferm-screen}.spec.ts`,
       ],
     },
     why: "the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it. D69 Stop 2: the Fermentation screen reuses Stage, LineRow, the targets frame, the black boxes, CorrectDialog and the live refresh",
@@ -872,7 +872,7 @@ export const ENTRIES: Entry[] = [
         `${CTL}/brew_day_controller.ex`,
       ],
     },
-    run: { specs: [`${T}/production/{d73-turn-times,d66-readings,d72-lines,d72-timers,d72-brew-log}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    run: { specs: [`${T}/production/{d73-turn-times,d73-entered-later,d66-readings,d72-lines,d72-timers,d72-brew-log}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
     why: "a turn's typed time falls on its brew date or the day after (readings and Added at), and On schedule saves a planned time: the turn screen, its timers and hop minutes, History, and the Brew Log's +1",
     source: 'D73 Stop 1',
   },
@@ -880,9 +880,9 @@ export const ENTRIES: Entry[] = [
     id: 'added-at-and-ibu-by-minutes',
     kind: 'coupling',
     when: { paths: [`${API}/production/{turn_calc,brew_day,brew_turn_check}.ex`] },
-    run: { specs: [`${T}/production/{d72-lines,d72-timers,d66-brew-turn,d66-readings,d66-batch-page,d72-brew-log}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
-    why: "a check's Added at sets a boil hop's minutes, so its IBU on the turn's lines and targets, the batch page and the Brew Log",
-    source: 'D72',
+    run: { specs: [`${T}/production/{d72-lines,d72-timers,d73-entered-later,d66-brew-turn,d66-readings,d66-batch-page,d72-brew-log}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    why: "a check's Added at sets a boil hop's minutes, so its IBU on the turn's lines and targets, the batch page and the Brew Log; none on a turn entered later",
+    source: 'D72; D73 Stop 2',
   },
   {
     id: 'brew-day-check-off',
