@@ -3,7 +3,7 @@
 **Spec:** `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`
 **Plan:** `docs/current_work/planning/d73_turn_times_listed_abv_plan.md`
 **Branch:** `d73-turn-times-listed-abv` (from `develop` @ `b7f0f33b`, PR #113 merged)
-**Status:** **IN PROGRESS.** Stops 0, 1, and 1b (test tooling) built 2026-12-31. Stops 2–7 to come.
+**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), and 2 built 2026-12-31. Stops 3–7 to come.
 
 ## Stop 0: carry-ins (spec §3)
 
@@ -217,7 +217,49 @@ across the turn, the Gantt, and the boards. `turnTimes.ts` or `TurnScreen.tsx` a
 
 ## Stop 2: entered later (spec §4.4)
 
-Not started.
+**Rule.** A turn is entered later when Start's Colorado day is after its brew date (`TurnTimes.entered_later?/1`). No
+migration, and no saved row changes.
+
+- **No Added at saves none.** `TurnTimes.added_at/2` is the one answer to when a line went in: the time saved, else when it
+  was checked, else (entered later) nothing. The payload, IBU, corrections, and History read it. With no time, a boil hop's
+  IBU uses the recipe's minutes and First Wort the boil's length. `Fermentation.Check` is unchanged.
+- **Planned time.** Each unchecked boil and flame out line carries `planned_added_at` (`TurnTimes.planned_added_at/5`), null
+  when there is none, it's still ahead, or it's on neither of the turn's days.
+- **Corrections.** The amount or lot alone keeps no time; a typed time sets it ("added at: no time → 10:20"). An event from
+  before Added at still names none. A saved time can't be cleared.
+- **A day with no time** is refused by the API on every turn ("Added at has a day but no time. Enter the time too."). On the
+  screen Check waits: "Enter the time, or press the day again to clear it." Only a pressed day counts.
+- **The seed's** `heal_added_at` leaves these turns alone.
+
+**Screen.** A pill "Entered later: no timers" replaces both timer boxes and the bell; "Brew date … · entered …" is under the
+title (its own line on the phone, where it was cut off beside Back and the menu). No countdowns, alarm, or wake lock; the
+clock still ticks. `CheckOffDialog.tsx` asks for boil and flame out lines, starting from the turn as last read when it
+opens; it waits for a Boil or Flame out time still being saved. Rules and words are in `addedAt.ts`, state in
+`useAddedAt.ts` (rows, salts, both dialogs).
+
+- **Wording added:** Boil has a time but the line has no planned one (no minutes, or still ahead): "It has no planned time."
+  in place of "Boil has no time yet."
+- **What looks different on a turn not entered later:** only a pressed day with no time.
+- **IBU before and after:** `d73_seeds_test` compares every seeded finished turn's hops with the rule before D73, with and
+  without Added at: the same. The local dev DB's 6 finished turns (12 hops): the same, though none used a clock time.
+- **The pitch (not changed):** a turn's pitch has a day and no time. The screen sends no day, so it gets the brew date, and
+  its stock or brink draw is dated on it. `later_test` "a pitch gets the brew date and no time".
+- **Existing tests changed:** `d73-turn-times.spec.ts`'s turns are started today with a brew date two days ago, so they're
+  entered later now: the past-midnight hop goes through the dialog; the tablet and phone measure the grain line's Added at;
+  the timers test reads its turn with `entered_later` false. `lineText.test`: a null `added_time` means no time.
+  `d72_seeds_test`: one case added. `d73_turn_times_api_test`: a comment.
+- **Not covered in Playwright:** a flame out line (a hop can't be one; ExUnit and vitest have it), and the wake lock and
+  alarm themselves (the bell and boxes are checked gone).
+
+### Stop 2 commits
+
+| SHA | Subject |
+|---|---|
+| `c2d8a5a6` | test: D73 --changed: a shared UI file whose types or comments alone changed needs no tests |
+| `be1fde0b` | feat: D73 entered later: a check with no Added at saves none, and each line's planned time (API) |
+| `6e17ecea` | feat: D73 entered later: no timers, the Check off dialog, and a day with no time (UI) |
+| `d9f78a21` | test: D73 entered later at three widths, and the turn-times spec on turns entered later |
+| (next) | docs: D73 Stop 2 record |
 
 ## Stop 3: ABV data, rules, setting, and packaging (spec §5, API)
 
@@ -263,6 +305,15 @@ replayed with `mix test --seed N`.
 | 2026-12-31 11:45 | local | uncommitted (b403dea6's tree) | 4 | `production`: `d66-batch-page` | 7 | 0 | 0 | 0 | 0.4 | — | Stop 1b; water salts left behind 0 → 0 |
 | 2026-12-31 11:46 | local | 38fcd2dd | 4 | `pnpm e2e --changed b95556ef..HEAD~9` (Stop 1's API commits, to `bb02f946`) | 464 | 0 | 0 | 0 (3 skipped) | 26.7 | — | Stop 1b's proving run: 466 selected + `setup`; water salts 0 → 0. `rockcut-ui/e2e-results/20261231-114614/` |
 | 2026-12-31 11:48 | local | 38fcd2dd + `NO_TESTS` | vitest | all | 1,086 | 0 | 0 | 0 | 0.2 | — | Stop 1b; 56 new. `pnpm typecheck` clean, `pnpm lint` 0 errors, `pnpm e2e --dry-run` exit 0 |
+| 2026-12-31 12:36 | local (lead) | 5729fd73 | default | `ingredients-solo`: `d67-locations` | 15 | 0 | 0 | 0 | 1.0 | — | The one importer of `need.ts` that Stop 1b's proving run didn't cover |
+| 2026-12-31 12:38 | local (lead) | 5729fd73 | — | `pnpm e2e --mark-passed` | — | — | — | — | — | — | Marked by hand as the last passed run (runs nothing): Stop 1's full run at e775a8b9, `gantt:46` and `:64` after a reseed, Stop 1b's proving run, and `d67-locations` |
+| 2026-12-31 12:49 | local | uncommitted (6e17ecea's tree, before the header fixes) | default | `production`: `d73-entered-later`, `d73-turn-times` | 10 | 10 | 0 | 0 | 0.9 | — | Stop 2, first run. The new spec's setup looked for a grist line by its use (it has none); `d73-turn-times` all passed |
+| 2026-12-31 12:50 | local | the same | default | `production`: `d73-entered-later` | 10 | 1 | 0 | 0 | 0.6 | — | Stop 2; the test read `/api/me`'s name from the wrong place |
+| 2026-12-31 12:51 | local | uncommitted (d9f78a21's tree) | default | `production`: `d73-entered-later`, `d73-turn-times`, `d66-brew-turn`, `d72-lines`, `d72-timers`, `d72-shell`, `d72-brew-log`, `d66-batch-page` | 73 | 0 | 0 | 0 | 4.3 | — | Stop 2 (incl. `setup`); log `/tmp/claude-501/pwlogs/named1.log` |
+| 2026-12-31 12:56 | local | d9f78a21's tree | vitest | all | 1,100 | 0 | 0 | 0 | 0.1 | — | Stop 2; `pnpm typecheck` clean, `pnpm lint` 0 errors, `pnpm e2e --changed --dry-run` exit 0 |
+| 2026-12-31 12:56 | local | d9f78a21 | ExUnit | full `mix test` | 4,224 | 0 | 0 | 1 excluded | 5.5 | 889947 | Stop 2; log `/tmp/claude-501/pwlogs/mix1.log` |
+| 2026-12-31 13:02 | local | d9f78a21 | 4 | `pnpm e2e --changed` (chose the full suite) | 1,458 | 1 | 0 | 0 (3 skipped) | 67.4 | — | Stop 2; `d69-batch-page.spec.ts:442`: "+ Add note" was clicked and its dialog didn't open. Cause not found; next row. Not recorded as the last passed run. Water salts 0 → 0. `rockcut-ui/e2e-results/20261231-130231/` |
+| 2026-12-31 14:11 | local | d9f78a21 | default | `production`: `d69-batch-page.spec.ts:442` × 20 | 21 | 0 | 0 | 0 | 1.2 | — | Stop 2 (incl. `setup`); alone, it passes every time |
 
 ## Narrow runs
 
@@ -274,3 +325,4 @@ run didn't select.
 |---|---|---|---|---|---|---|---|
 | 2026-12-31 10:23 | e775a8b9 | b7f0f33b (`develop...HEAD`, the old rules) | full (`--changed` chose it) | 1,452 with `setup` | 65.1 | 2: `gantt.spec.ts:46`, `:64`, day-old sample data | none: no narrow run before it, and neither failure was real |
 | 2026-12-31 11:46 | 38fcd2dd (range ends at bb02f946) | b95556ef (the range given) | narrow | 466 | 26.7 | 0 | — |
+| 2026-12-31 13:02 | d9f78a21 | 5729fd73 (the last passed run, by hand) | full (`--changed` chose it: `scripts/e2e.mjs`, `seeds/synthetic.ex`) | 1,462 with `setup` | 67.4 | 1: `d69-batch-page.spec.ts:442`, cause not found; 20 of 20 alone | none known: the failure isn't tied to a change since the last full run |
