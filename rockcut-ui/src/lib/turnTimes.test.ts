@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest'
+import fixture from '../../../rockcut_api/test/fixtures/turn_times.json'
+import { anchorTime, dayLabel, emptyDay, guessDay, instantOf, lineStage, nowOn, pickerOn, previousTime, saltStage, turnTimeText, type TurnClock } from './turnTimes'
+
+// D73 Stop 1: the picker's guess, on the cases the API's `TurnTimes` runs
+// (`d73_turn_times_test.exs`). Only the day is the screen's to work out: the
+// API refuses a time or a day that isn't allowed.
+
+type Case = {
+  name: string
+  keys?: string[]
+  line?: { group?: string; use?: string | null; salt_part?: string }
+  timing?: string | null
+  brew_date: string
+  started_at: string | null
+  times: Record<string, string>
+  at: string
+  day: string | null
+  now: string
+  expect: { day?: string; at?: string; error?: string }
+}
+
+const cases = fixture.cases as unknown as Case[]
+
+const clockOf = (c: Case): TurnClock => {
+  const d = new Date(`${c.brew_date}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + 1)
+  return {
+    days: [c.brew_date, d.toISOString().slice(0, 10)],
+    startedAt: c.started_at ? Date.parse(c.started_at) : null,
+    times: Object.fromEntries(Object.entries(c.times).map(([k, v]) => [k, Date.parse(v)])),
+    now: Date.parse(c.now),
+  }
+}
+
+const anchorsOf = (c: Case, k: TurnClock): (number | null)[] => {
+  if (c.keys) return c.keys.map((key) => previousTime(key, k.times))
+  const line = c.line!
+  return [anchorTime(line.salt_part ? saltStage(line.salt_part, c.timing) : lineStage({ group: line.group!, use: line.use ?? null }), k.times)]
+}
+
+describe('the day rule (the shared cases)', () => {
+  it.each(cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    const k = clockOf(c)
+    for (const anchor of anchorsOf(c, k)) {
+      const day = c.day ?? guessDay(k, anchor, c.at)
+      if (c.expect.error === 'format') expect(day).toBeNull()
+      // Refused as a future time: the guess is the brew date, never a day nobody would expect.
+      else if (c.expect.error === 'future' && !c.day) expect(day).toBe(c.brew_date)
+      else if (!c.expect.error) {
+        expect(day).toBe(c.expect.day)
+        expect(instantOf(day!, c.at.padStart(5, '0'))).toBe(Date.parse(c.expect.at!))
+      }
+    }
+  })
+})
+
+describe('the picker', () => {
+  const k = (now: string, over: Partial<TurnClock> = {}): TurnClock => ({ days: ['2027-01-07', '2027-01-08'], startedAt: null, times: {}, now: Date.parse(now), ...over })
+
+  it('shows from midnight after the brew date (Colorado), not before; Now goes after the second day', () => {
+    expect([pickerOn(k('2027-01-07T23:59:59-07:00')), nowOn(k('2027-01-07T23:59:59-07:00'))]).toEqual([false, true])
+    expect([pickerOn(k('2027-01-08T00:00:00-07:00')), nowOn(k('2027-01-08T00:00:00-07:00'))]).toEqual([true, true])
+    expect([pickerOn(k('2027-01-09T00:00:00-07:00')), nowOn(k('2027-01-09T00:00:00-07:00'))]).toEqual([true, false])
+    // Not started: no days, no picker.
+    expect(pickerOn(k('2027-01-09T00:00:00-07:00', { days: [] }))).toBe(false)
+  })
+
+  it("an empty time shows today when it's the turn's, else the step before's day, else the brew date", () => {
+    const boil = Date.parse('2027-01-08T00:10:00-07:00')
+    expect(emptyDay(k('2027-01-08T00:55:00-07:00'), null)).toBe('2027-01-08')
+    expect(emptyDay(k('2027-01-10T09:00:00-07:00'), boil)).toBe('2027-01-08')
+    expect(emptyDay(k('2027-01-10T09:00:00-07:00'), null)).toBe('2027-01-07')
+  })
+
+  it('the words', () => {
+    expect(dayLabel('2027-01-08')).toBe('Fri 1/8')
+    expect(turnTimeText('00:50', '2027-01-08', '2027-01-07')).toBe('Fri 1/8 00:50')
+    expect(turnTimeText('23:50', '2027-01-07', '2027-01-07')).toBe('23:50')
+    expect(turnTimeText('23:50', null, null)).toBe('23:50')
+    expect(turnTimeText(null, '2027-01-08', '2027-01-07')).toBe('')
+  })
+})

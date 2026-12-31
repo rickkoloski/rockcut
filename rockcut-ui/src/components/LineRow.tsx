@@ -29,6 +29,8 @@ export interface LineRowCheck {
   /** "" = now. */
   addedAt: string
   onAddedAt: (v: string) => void
+  /** D73: Added at's day buttons, when the turn is past its brew date. */
+  day?: ReactNode
   onCheck: () => void
   /** The reason Check can't be pressed (its tooltip), or null. */
   disabledReason?: string | null
@@ -115,7 +117,8 @@ function CheckControl({ check, size, full, testId }: { check: LineRowCheck; size
         e.preventDefault()
         if (!off) check.onCheck()
       }}
-      sx={{ display: 'flex', gap: 0.75, alignItems: 'flex-end', width: full ? '100%' : undefined }}
+      // D73: with the day buttons, Added at and its day, then Check (a row of its own on a phone).
+      sx={{ display: 'flex', gap: 0.75, alignItems: 'flex-end', width: full ? '100%' : undefined, ...(check.day ? { flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: full ? undefined : 200 } : {}) }}
     >
       <TextField
         size="small"
@@ -127,6 +130,8 @@ function CheckControl({ check, size, full, testId }: { check: LineRowCheck; size
         sx={{ width: 92, flexShrink: 0, '& .MuiInputBase-root': { height: size } }}
         slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric', 'aria-label': 'Time added', 'data-testid': `${testId}-added-at` } }}
       />
+      {full && check.day}
+      {full && check.day && <Box sx={{ flexBasis: '100%', height: 0 }} />}
       {check.disabledReason ? (
         <Tooltip title={check.disabledReason}>
           {/* A disabled button gets no hover: the tooltip sits on its box. */}
@@ -137,6 +142,7 @@ function CheckControl({ check, size, full, testId }: { check: LineRowCheck; size
       ) : (
         button
       )}
+      {!full && check.day}
     </Box>
   )
 }

@@ -52,6 +52,14 @@ describe('checkedText', () => {
     expect(checkedText(check({ device: 'Brewhouse' }))).toBe('✓ Added 09:50 · Ana · on Brewhouse')
     expect(checkedText(check({ added_time: null }))).toBe('✓ Added 09:52 · Ana')
   })
+
+  it('D73: the day after the brew date is named, on both texts; the brew date is not', () => {
+    const hop = { ibu: 17.8, alpha: 12, per_lb: 1, planned_ibu: 18.2, checked: true, minutes_actual: 58, flame_out: true }
+    const late = check({ added_time: '00:20', added_date: '2027-01-08' })
+    expect(checkedText(late, '2027-01-07')).toBe('✓ Added Fri 1/8 00:20 · Ana')
+    expect(hopDetail(line({ check: late }), hop, '2027-01-07')).toBe('Added Fri 1/8 00:20 · 58 min to flame out · 17.8 IBU (plan 18.2)')
+    expect(checkedText(late, '2027-01-08')).toBe('✓ Added 00:20 · Ana')
+  })
 })
 
 describe('ADD_PRESETS (decision 11)', () => {

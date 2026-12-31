@@ -34,6 +34,7 @@ import AlarmBell from '../../../components/AlarmBell'
 import { nextTurnAlarm } from '../../../lib/alarmBell'
 import AlarmBanner from '../../../components/AlarmBanner'
 import { lineCountdowns, timerSource } from './turnTimers'
+import { anchorTime, lineStage, saltStage, turnClock } from '../../../lib/turnTimes'
 import CodeDialog, { type Asking } from './CodeDialog'
 import StartDialog from './StartDialog'
 import FinishDialog from './FinishDialog'
@@ -113,6 +114,14 @@ export default function TurnScreen() {
   )
 }
 
+/** `m` with `key` set to `value`, or taken out when there's none. */
+function withEntry(m: Record<string, string>, key: string, value: string | null): Record<string, string> {
+  const next = { ...m }
+  if (value) next[key] = value
+  else delete next[key]
+  return next
+}
+
 const sameTheme = (outer: Theme) => outer
 
 // A staff code given for a check-off is kept this long, so its preview, the write and an Undo ask once.
@@ -151,6 +160,8 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const [oneShot, setOneShot] = useState(false)
   const [banner, setBanner] = useState<{ severity: 'error' | 'info' | 'success'; text: string; link?: { to: string; text: string } } | null>(null)
   const [saves, setSaves] = useState<Record<string, SaveState>>({})
+  // D73 (§4.3): why On schedule didn't save, on its row, until the row is written again.
+  const [timeNotes, setTimeNotes] = useState<Record<string, string>>({})
   const [starting, setStarting] = useState(false)
   // §5.1 (at the gate): a Brew button opens a turn not started with Start open.
   const location = useLocation()
@@ -159,7 +170,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const [checkOff, setCheckOff] = useState<TurnScreenData['check_off']>(null)
   const { checkOffNow } = useCheckOff()
   const [changing, setChanging] = useState<TurnLine | null>(null)
-  const [correcting, setCorrecting] = useState<{ name: string; unit: string | null; check: TurnCheck; lots: ItemLot[] } | null>(null)
+  const [correcting, setCorrecting] = useState<{ name: string; unit: string | null; check: TurnCheck; lots: ItemLot[]; stage: string } | null>(null)
   const [history, setHistory] = useState(false)
   const [undoing, setUndoing] = useState(false)
   const [switched, setSwitched] = useState<Record<string, string>>({})
@@ -179,6 +190,10 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   pinsRef.current = pins
   const merge = useCallback((newest: TurnScreenData, shown: TurnScreenData) => pinTurn(newest, shown, pinsRef.current), [])
   const screen = useEditGuard(q.data, held, key, merge, pinsKeyOf(pins)).data
+  // D73: a save redraws its row, and a field that goes away with the focus in it says nothing: let go of its pin.
+  useEffect(() => {
+    if (focusedReading && readingOf(document.activeElement) !== focusedReading) setFocusedReading(null)
+  }, [focusedReading, screen])
 
   // D72 Stop 3 (spec §6): the timers, the alarm and the wake lock, on the signed-in account's bell (a device's own,
   // never its holder's: decision 21).
@@ -186,7 +201,9 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const setTurnAlarm = useAuth((s) => s.setTurnAlarm)
   const brewing = screen?.turn.status === 'in_progress'
   const source = useMemo(() => (screen ? timerSource(screen) : null), [screen])
-  const timers = useTurnTimers(source, brewing)
+  // D73: a finished turn under Edit needs the running clock too (its times' day buttons and On schedule).
+  const timers = useTurnTimers(source, brewing, brewing || editing)
+  const clock = useMemo(() => (screen ? turnClock(screen, timers.now) : null), [screen, timers.now])
   const alarm = useAlarm({ ledgerKey: `rockcut:turn-alarm:${batchId}:${n}`, events: timers.events, now: timers.now, enabled: brewing && turnAlarm !== 'off' })
   const wake = useWakeLock(brewing && turnAlarm === 'alarm_wake')
   const countdowns = useMemo(() => (source && brewing ? lineCountdowns(source, timers.now) : {}), [source, brewing, timers.now])
@@ -335,7 +352,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       </Box>
     )
   }
-  if (q.isError || !screen) {
+  if (q.isError || !screen || !clock) {
     return (
       <Box sx={{ p: 2 }}>
         <Alert severity="error" data-testid="turn-load-error">
@@ -363,7 +380,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const linesEditable = canWrite && (turn.status !== 'finished' || editing) && (started || turn.id != null)
   const holderName = isDevice ? (hold?.name ?? null) : null
 
-  const save = (lineKey: string, write: Write, after?: (s: TurnScreenData) => void) => {
+  const save = (lineKey: string, write: Write, after?: (s: TurnScreenData) => void, onRefused?: (e: ReturnType<typeof apiError>, err: unknown) => boolean) => {
     const attempt = async () => {
       setSaves((s) => ({ ...s, [lineKey]: { state: 'saving' } }))
       try {
@@ -388,7 +405,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
             delete next[lineKey]
             return next
           })
-          refused(err)
+          if (!onRefused?.(e, err)) refused(err)
         } else {
           setSaves((s) => ({ ...s, [lineKey]: { state: 'failed', error: e.message, retry: attempt } }))
         }
@@ -403,13 +420,26 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const writeReading: ReadingWrite = (row, attrs) => {
     const r = screen.readings[row.key]
     const k = `reading:${row.key}`
+    const note = (text: string | null) => setTimeNotes((m) => withEntry(m, row.key, text))
+    note(null)
     if (attrs == null) {
       if (!r) return
       save(k, (code) => api(code).clearReading(batchId, n, row.key, r.lock_version))
       return
     }
     const clientId = newClientId()
-    save(k, (code) => api(code).reading(batchId, n, { key: row.key, ...attrs, ...(r ? { lock_version: r.lock_version } : {}), client_id: clientId }))
+    save(k, (code) => api(code).reading(batchId, n, { key: row.key, ...attrs, ...(r ? { lock_version: r.lock_version } : {}), client_id: clientId }), undefined, (e, err) => {
+      if (e.code !== 'stale_schedule') return false
+      // §4.3: a step before it changed. The row says so and its button takes the new time; nothing saves by itself.
+      const planned = (err as { response?: { data?: { planned_at?: string | null } } }).response?.data?.planned_at ?? null
+      note(e.message)
+      qc.setQueryData<TurnScreenData>(key, (d) => {
+        if (!d) return d
+        return { ...d, planned_times: withEntry(d.planned_times ?? {}, row.key, planned) }
+      })
+      void q.refetch()
+      return true
+    })
   }
 
   /** L8, decision 18: a line added on brew day. Null when added, else the refusal. */
@@ -515,7 +545,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   }
 
   const readingsOn = canWrite && (turn.status === 'in_progress' || (turn.status === 'finished' && editing))
-  const readings = (rows: ReadingRow[]) => (rows.length ? <Readings rows={rows} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} /> : null)
+  const readings = (rows: ReadingRow[]) => (rows.length ? <Readings rows={rows} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} times={{ clock, planned: screen.planned_times ?? {}, notes: timeNotes }} /> : null)
 
   const checkLine = (line: TurnLine | TurnSalt, body: Record<string, unknown>) => {
     unlockAlarmSound()
@@ -632,6 +662,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       canCheck={canCheck && line.id != null}
       menuOn={linesEditable}
       isDevice={isDevice}
+      clock={clock}
       onChange={linesEditable && !line.check && !line.added_on_brew_day && (line.id != null || line.version_line_id != null) ? () => setChanging(line) : null}
       onRemove={linesEditable && line.added_on_brew_day && !line.check && line.id != null ? () => void removeAdded(line) : null}
       countdown={line.id != null ? countdowns[String(line.id)] : null}
@@ -640,7 +671,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       switched={switched[line.key] || null}
       onCheck={(body) => checkLine(line, body)}
       onUncheck={(c) => uncheck(line.key, c)}
-      onCorrect={(c) => setCorrecting({ name: line.name, unit: line.unit, check: c, lots: line.item ? (screen.lots[line.item] ?? []) : [] })}
+      onCorrect={(c) => setCorrecting({ name: line.name, unit: line.unit, check: c, lots: line.item ? (screen.lots[line.item] ?? []) : [], stage: lineStage(line) })}
       extra={bitteringLine && line.key === bitteringLine.key ? bitteringPrompt : null}
     />
   )
@@ -654,11 +685,12 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       canCheck={canCheck}
       menuOn={linesEditable}
       isDevice={isDevice}
+      clock={clock}
       save={saves[salt.key]}
       onRemove={linesEditable && salt.added_on_brew_day && !salt.check ? () => void removeSalt(salt) : null}
       onCheck={(body) => checkLine(salt, body)}
       onUncheck={(c) => uncheck(salt.key, c)}
-      onCorrect={(c) => setCorrecting({ name: `${salt.name} (${PART_WORDS[salt.salt_part]})`, unit: salt.unit, check: c, lots: screen.lots[salt.item] ?? [] })}
+      onCorrect={(c) => setCorrecting({ name: `${salt.name} (${PART_WORDS[salt.salt_part]})`, unit: salt.unit, check: c, lots: screen.lots[salt.item] ?? [], stage: saltStage(salt.salt_part, c.salt_timing) })}
     />
   )
 
@@ -1001,6 +1033,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         <CorrectDialog
           {...correcting}
           onClose={() => setCorrecting(null)}
+          turn={{ clock, anchor: anchorTime(correcting.stage, clock.times) }}
           onSave={async (body) => {
             try {
               const res = await run((code) => api(code).correct(correcting.check.id, { ...body, lock_version: correcting.check.lock_version }))

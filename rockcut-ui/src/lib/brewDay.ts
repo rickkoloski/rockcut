@@ -38,6 +38,8 @@ export interface TurnCheck {
   /** D72 §5.1: when it went in (default: when it was checked); "09:50" in Denver. */
   added_at?: string | null
   added_time?: string | null
+  /** D73: Added at's day in Denver, "2027-01-08". */
+  added_date?: string | null
   by: Person | null
   device: string | null
   lock_version: number
@@ -133,6 +135,10 @@ export interface TurnScreen {
     day: number
     status: 'not_started' | 'in_progress' | 'finished'
     brew_date: string | null
+    /** D73 (§4.1): the two days this turn's times can be on: its brew date and the day after. */
+    days?: string[]
+    /** D73: Start was pressed after the brew date. */
+    entered_later?: boolean
     started_at: string | null
     started_by: Person | null
     finished_at: string | null
@@ -170,6 +176,8 @@ export interface TurnScreen {
     boil_start: string | null
     boil_end: string | null
   } | null
+  /** D73 (§4.3): each time row's planned time (ISO), for On schedule; none where there isn't one. */
+  planned_times?: Record<string, string>
   rows: ReadingRow[]
   targets: TurnTargets | null
   ledger: unknown
@@ -386,6 +394,10 @@ export interface TurnReading {
   at: string | null
   /** "06:30", Denver. */
   time: string | null
+  /** D73: its day in Denver, "2027-01-08". */
+  date?: string | null
+  /** D73: saved by On schedule. */
+  on_schedule?: boolean
   unit: string
   entered_at: string
   by: Person | null
@@ -509,7 +521,7 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
     api.post<Answer>(`${turnPath(batchId, n)}/hand_over`, send(join ? { lock_version: lockVersion, join: true } : { lock_version: lockVersion })),
   changeLine: (batchId: number, n: number, lineId: number, body: Record<string, unknown>) =>
     api.patch<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, send(body)),
-  /** §5.4: one reading (`value`, or `at`: "now" / "HH:MM"); `lock_version` as the screen had it. */
+  /** §5.4: one reading (`value`, or `at`: "now" / "HH:MM" with D73's `day`, or On schedule's planned time); `lock_version` as the screen had it. */
   reading: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/readings`, send(body)),
   clearReading: (batchId: number, n: number, key: string, lockVersion: number | undefined) =>
     api.delete<Answer>(`${turnPath(batchId, n)}/readings/${encodeURIComponent(key)}`, { data: send(lockVersion == null ? {} : { lock_version: lockVersion }) }),

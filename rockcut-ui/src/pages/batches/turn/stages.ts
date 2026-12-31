@@ -1,3 +1,4 @@
+import { turnTimeText } from '../../../lib/turnTimes'
 import { boilOrder, num, type ReadingRow, type TurnEvent, type TurnLine, type TurnSalt, type TurnScreen } from '../../../lib/brewDay'
 
 // D72 Stop 1 (spec §4.3, decisions 2–5, 15; L2, L3): which lines and readings
@@ -67,7 +68,8 @@ export const kettleSaltStage = (s: TurnSalt): 'lauter' | 'post_boil' => ((s.chec
 
 const block = (key: string, title: string | null, lines: TurnLine[] = [], salts: TurnSalt[] = [], readings: ReadingRow[] = []): StageBlock => ({ key, title, lines, salts, readings })
 
-const timeOf = (screen: TurnScreen, key: string) => screen.readings[key]?.time ?? null
+/** D73: with its day when it isn't on the brew date ("flame out Fri 1/8 00:50"). */
+const timeOf = (screen: TurnScreen, key: string) => turnTimeText(screen.readings[key]?.time, screen.readings[key]?.date, screen.turn.brew_date) || null
 
 function itemsLeft(blocks: StageBlock[]): { left: number; all: number } {
   const lines = blocks.flatMap((b) => b.lines)

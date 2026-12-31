@@ -54,9 +54,14 @@ export function pinTurn(newest: TurnScreen, shown: TurnScreen, pins: Pins): Turn
   }
 }
 
-/** The reading a focused element types into (`reading-<key>`; its Now button and unit toggle aren't typing). */
+/**
+ * The reading a focused element types into (`reading-<key>`; its Now button and unit toggle aren't typing).
+ * D73: its day buttons are, so a time and its day are pinned together.
+ */
 export function readingOf(el: EventTarget | null): string | null {
   if (!(el instanceof HTMLElement)) return null
+  const day = el.getAttribute('data-reading-day')
+  if (day) return day
   if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return null
   if (el.closest('[role="dialog"]')) return null
   const id = el.getAttribute('data-testid') ?? ''

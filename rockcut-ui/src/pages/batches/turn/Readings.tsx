@@ -3,6 +3,8 @@ import { Box, Button, TextField, Typography } from '@mui/material'
 import GravityField from '../../../components/GravityField'
 import useGravityUnit from '../../../hooks/useGravityUnit'
 import { gravityReadingBody, sgText } from '../../../lib/gravity'
+import { previousTime, type TurnClock } from '../../../lib/turnTimes'
+import TimeControls, { type TimeWrite } from './TimeControls'
 import { numEntry, type ReadingRow, type TurnReading, type TurnScreen } from '../../../lib/brewDay'
 
 // D66 Stop 3 (spec §5.4–5.7, §8; decisions 18–21; L2, L8, L9, L11–L13):
@@ -14,7 +16,13 @@ import { numEntry, type ReadingRow, type TurnReading, type TurnScreen } from '..
 
 export type ReadingSave = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void }
 /** null clears the reading. */
-export type ReadingWrite = (row: ReadingRow, attrs: { value?: string; at?: string; unit?: 'plato' | 'sg' } | null) => void
+export type ReadingWrite = (row: ReadingRow, attrs: { value?: string; unit?: 'plato' | 'sg' } | TimeWrite | null) => void
+/** D73: what a time row needs: the screen's running clock, each row's planned time (ISO), and why a press didn't save. */
+export interface TimeRows {
+  clock: TurnClock
+  planned: Record<string, string>
+  notes: Record<string, string>
+}
 
 const UNIT_WORDS: Record<string, string> = { f: '°F', bbl: 'bbl', ph: 'pH' }
 
@@ -45,7 +53,7 @@ function SaveNote({ save, testId }: { save?: ReadingSave; testId: string }) {
 }
 
 /** A field that saves on Enter or on leaving it, when its text changed. */
-function CommitField({ initial, label, unit, testId, disabled, onCommit, type }: { initial: string; label: string; unit?: string; testId: string; disabled: boolean; onCommit: (text: string) => void; type?: 'time' }) {
+function CommitField({ initial, label, unit, testId, disabled, onCommit }: { initial: string; label: string; unit?: string; testId: string; disabled: boolean; onCommit: (text: string) => void }) {
   const [text, setText] = useState(initial)
   const commit = () => {
     if (text.trim() !== initial) onCommit(text.trim())
@@ -54,7 +62,6 @@ function CommitField({ initial, label, unit, testId, disabled, onCommit, type }:
     <TextField
       size="small"
       label={label}
-      type={type}
       value={text}
       disabled={disabled}
       onChange={(e) => setText(e.target.value)}
@@ -65,31 +72,34 @@ function CommitField({ initial, label, unit, testId, disabled, onCommit, type }:
           commit()
         }
       }}
-      sx={{ width: type === 'time' ? 120 : 100 }}
+      sx={{ width: 100 }}
       slotProps={{
-        inputLabel: type === 'time' ? { shrink: true } : undefined,
         input: unit ? { endAdornment: <Typography variant="caption" color="text.secondary">{unit}</Typography> } : undefined,
-        htmlInput: { inputMode: type === 'time' ? undefined : 'decimal', 'data-testid': testId },
+        htmlInput: { inputMode: 'decimal', 'data-testid': testId },
       }}
     />
   )
 }
 
-function ReadingLine({ row, reading, canWrite, save, onWrite, label }: { row: ReadingRow; reading: TurnReading | undefined; canWrite: boolean; save?: ReadingSave; onWrite: ReadingWrite; label?: string }) {
+function ReadingLine({ row, reading, canWrite, save, onWrite, label, times }: { row: ReadingRow; reading: TurnReading | undefined; canWrite: boolean; times?: TimeRows; save?: ReadingSave; onWrite: ReadingWrite; label?: string }) {
   const testId = `reading-${row.key}`
   const gravity = useGravityUnit()
   const name = label ?? row.label
   let field: ReactNode
-  if (row.kind === 'time') {
+  if (row.kind === 'time' && times) {
     field = (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-        <CommitField initial={reading?.time ?? ''} label="Time" type="time" testId={testId} disabled={!canWrite} onCommit={(t) => onWrite(row, t === '' ? null : { at: t })} />
-        {canWrite && (
-          <Button size="small" variant="outlined" onClick={() => onWrite(row, { at: 'now' })} data-testid={`${testId}-now`}>
-            Now
-          </Button>
-        )}
-      </Box>
+      <TimeControls
+        readingKey={row.key}
+        testId={testId}
+        clock={times.clock}
+        anchor={previousTime(row.key, times.clock.times)}
+        time={reading?.time ?? null}
+        date={reading?.date ?? null}
+        planned={times.planned[row.key] ?? null}
+        canWrite={canWrite}
+        saving={save?.state === 'saving'}
+        onWrite={(attrs) => onWrite(row, attrs)}
+      />
     )
   } else if (row.kind === 'gravity') {
     field = (
@@ -127,9 +137,15 @@ function ReadingLine({ row, reading, canWrite, save, onWrite, label }: { row: Re
           <Typography variant="caption" color="text.secondary" component="div" data-testid={`${testId}-by`}>
             {reading.by.name}
             {reading.device ? ` · on ${reading.device}` : ''}
+            {reading.on_schedule ? ' · on schedule' : ''}
           </Typography>
         )}
         <SaveNote save={save} testId={testId} />
+        {times?.notes[row.key] && (
+          <Typography variant="caption" color="error.main" component="div" role="status" data-testid={`${testId}-note`}>
+            {times.notes[row.key]}
+          </Typography>
+        )}
       </Box>
       {field}
       <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto', textAlign: 'right', minWidth: 64 }} data-testid={`${testId}-target`}>
@@ -140,13 +156,13 @@ function ReadingLine({ row, reading, canWrite, save, onWrite, label }: { row: Re
 }
 
 /** One section's readings, in the sheet's order. */
-export function Readings({ rows, screen, canWrite, saves, onWrite }: { rows: ReadingRow[]; screen: TurnScreen; canWrite: boolean; saves: Record<string, ReadingSave>; onWrite: ReadingWrite }) {
+export function Readings({ rows, screen, canWrite, saves, onWrite, times }: { rows: ReadingRow[]; screen: TurnScreen; canWrite: boolean; times: TimeRows; saves: Record<string, ReadingSave>; onWrite: ReadingWrite }) {
   return (
     <>
       {rows.map((row) => {
         const r = screen.readings[row.key]
         // A new value from the server (or someone else) resets the field.
-        return <ReadingLine key={`${row.key}:${r?.lock_version ?? 0}:${r ? 1 : 0}`} row={row} reading={r} canWrite={canWrite} save={saves[`reading:${row.key}`]} onWrite={onWrite} />
+        return <ReadingLine key={`${row.key}:${r?.lock_version ?? 0}:${r ? 1 : 0}`} row={row} reading={r} canWrite={canWrite} save={saves[`reading:${row.key}`]} onWrite={onWrite} times={times} />
       })}
     </>
   )

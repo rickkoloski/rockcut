@@ -28,8 +28,9 @@ export function useNow(running: boolean): number {
   return now
 }
 
-export default function useTurnTimers(source: TurnTimerSource | null, running: boolean): Timers & { now: number } {
-  const now = useNow(running)
+/** `ticking`: `now` moves without the timers too (D73: a finished turn under Edit, whose times need the clock). */
+export default function useTurnTimers(source: TurnTimerSource | null, running: boolean, ticking = running): Timers & { now: number } {
+  const now = useNow(ticking)
   const timers = useMemo(() => (source && running ? computeTimers({ ...source, now }) : { step: null, next: null, events: [] }), [source, running, now])
   return { ...timers, now }
 }
