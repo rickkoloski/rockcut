@@ -188,8 +188,16 @@ export function tableRows(readings: FermReading[], knockouts: Knockout[]): Table
 // ── The chart (decisions 9c, 11, 17) ───────────────────────────────────────
 
 export interface ChartPoint {
+  /** D73 7248: the point's own key ("r12" a reading, "k1" turn 1's knockout). */
+  key: string
+  /** D73 7248: which is later where two points share a day and time (a reading's id; a knockout before any reading). */
+  seq: number
   /** Days from the first brew day, with the time of day as a fraction. */
   x: number
+  /** D73 7248: "HH:MM", or nil (an untimed knockout). */
+  time: string | null
+  /** D73 7248: the gravity as the table shows it ("3.05 °P"), or nil. */
+  gravityText: string | null
   /** In the viewer's unit. */
   gravity: number | null
   temp: number | null
@@ -234,9 +242,24 @@ export function chartData(args: {
   const points: ChartPoint[] = [
     ...knockouts
       .filter((k) => k.og != null)
-      .map((k) => ({ x: dayOf(knockoutDate(k), k.time ?? '00:00'), gravity: inUnit(k.og!, unit), temp: null, abv: null, label: `Turn ${k.turn} knockout`, knockout: true })),
+      .map((k) => ({
+        key: `k${k.turn}`,
+        seq: k.turn - 1e6,
+        x: dayOf(knockoutDate(k), k.time ?? '00:00'),
+        time: k.time ?? null,
+        gravity: inUnit(k.og!, unit),
+        gravityText: platoShown(k.og, unit),
+        temp: null,
+        abv: null,
+        label: `Turn ${k.turn} knockout`,
+        knockout: true,
+      })),
     ...readings.map((r) => ({
+      key: `r${r.id}`,
+      seq: r.id,
       x: dayOf(r.date, r.time),
+      time: r.time || null,
+      gravityText: r.gravity_plato != null ? gravityShown(readingGravity(r), unit) : null,
       gravity: r.gravity_plato != null ? Number(gravityNumber(readingGravity(r), unit)) : null,
       temp: num(r.temp_f),
       abv: r.abv,
@@ -257,6 +280,57 @@ export function chartData(args: {
   const ts = points.map((p) => p.temp).filter((t): t is number => t != null)
   const tRange: [number, number] | null = ts.length ? niceRange(ts, Math.min(...ts) - 5, Math.max(...ts) + 5, 5) : null
   return { points, steps, today, xMax, expectedFg, gRange, tRange, eog: args.eog ?? null }
+}
+
+// ── The chart's hover and tap (D73, task 7248) ─────────────────────────────
+
+/** A drawn dot: its point's key, day and order, and its centre in screen pixels. */
+export interface ChartDot {
+  key: string
+  x: number
+  seq: number
+  cx: number
+  cy: number
+}
+
+/** How far from a dot (screen px) a pointer or finger still picks it. */
+export const CHART_REACH = 28
+
+/**
+ * The point whose dot is nearest `at` (screen px, across and up), within
+ * `reach`, or nil. A reading with a gravity and a temperature has two dots;
+ * either picks it. Dots in the same place pick the later point every time
+ * (the later day and time, then the later reading), so it never flickers.
+ */
+export function nearestDot<D extends ChartDot>(dots: D[], at: { x: number; y: number }, reach = CHART_REACH): D | null {
+  let best: { dot: D; d: number } | null = null
+  for (const dot of dots) {
+    const d = Math.hypot(dot.cx - at.x, dot.cy - at.y)
+    if (d > reach) continue
+    const later = best != null && (dot.x > best.dot.x || (dot.x === best.dot.x && dot.seq > best.dot.seq))
+    if (best == null || d < best.d - 0.01 || (Math.abs(d - best.d) <= 0.01 && later)) best = { dot, d }
+  }
+  return best?.dot ?? null
+}
+
+/** The tooltip's two lines: "Day 3 · 09:12 · Reading" and "6.0 °P · 66°F · 2.1 % ABV" (a missing value left out). */
+export function chartTip(p: ChartPoint): { title: string; values: string } {
+  const title = [`Day ${Math.floor(p.x)}`, p.time, p.label].filter(Boolean).join(' · ')
+  const values = [p.gravityText, p.temp != null ? `${p.temp}°F` : null, p.abv != null ? `${abvText(p.abv)} ABV` : null].filter(Boolean).join(' · ')
+  return { title, values }
+}
+
+/**
+ * Where the tooltip goes (px in the chart's box): centred over the dot,
+ * below it when the dot is in the top half, above it otherwise, and kept
+ * inside the box (`gap` px from the dot).
+ */
+export function tipPlace(a: { dotX: number; dotY: number; w: number; h: number; boxW: number; boxH: number }, gap = 12): { left: number; top: number } {
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)))
+  const left = clamp(a.dotX - a.w / 2, 0, a.boxW - a.w)
+  const below = a.dotY < a.boxH / 2
+  const top = clamp(below ? a.dotY + gap : a.dotY - gap - a.h, 0, a.boxH - a.h)
+  return { left, top }
 }
 
 /** [low, high] covering `values` (or the defaults), on `step`'s grid. */

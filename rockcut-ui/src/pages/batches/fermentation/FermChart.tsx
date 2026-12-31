@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Box, Typography, useTheme } from '@mui/material'
 import type { GravityUnit } from '../../../lib/gravity'
-import { abv, gravityStep, placeStepLabels, tempStep, ticks, type ChartData, type ChartPoint } from './fermReadings'
-import { abvText, plato as toPlato } from '../../../lib/gravity'
+import { abv, chartTip, gravityStep, nearestDot, placeStepLabels, tempStep, ticks, tipPlace, type ChartData, type ChartDot } from './fermReadings'
+import { plato as toPlato } from '../../../lib/gravity'
 
 // D69 Stop 3 (spec §6.2, decisions 9c, 11, 17, L20): the Readings chart, a
 // small SVG (no chart library). Gravity and temperature by day as two panels
@@ -11,8 +11,9 @@ import { abvText, plato as toPlato } from '../../../lib/gravity'
 // gridline's ABV on today's eOG) and the expected FG dashed, and the
 // temperature has its own panel under it. The Gantt's steps are marked
 // across both, today is shaded, knockouts are hollow dots. Gravity in the
-// viewer's unit only. Hover (or tap) a day for its reading; the table under
-// the chart is its table view. Series colors: the validated default slots 1
+// viewer's unit only. Hover (or tap) a dot for its reading (D73 7248: the
+// dot nearest the pointer, across and up; a tap elsewhere closes it); the
+// table under the chart is its table view. Series colors: the validated default slots 1
 // and 2 (blue, orange); text wears the theme's text inks.
 
 const SLOT = { light: { gravity: '#257de0', temp: '#f47230' }, dark: { gravity: '#338ced', temp: '#e76624' } }
@@ -51,18 +52,65 @@ export default function FermChart({ data, unit, width, testId = 'ferm-chart' }: 
   const gFmt = (g: number) => (unit === 'sg' ? g.toFixed(3) : String(Math.round(g * 10) / 10))
   const toP = (g: number) => (unit === 'sg' ? toPlato(g) : g)
 
+  // D73 7248: the dot nearest the pointer, across and up, in screen pixels
+  // (`nearestDot`); a reading's gravity and temperature dots both pick it.
   const box = useRef<HTMLDivElement>(null)
-  const [hover, setHover] = useState<ChartPoint | null>(null)
-  const sorted = useMemo(() => [...data.points].sort((a, b) => a.x - b.x), [data.points])
-  const pick = (clientX: number) => {
-    const el = box.current
-    if (!el || sorted.length === 0) return
-    const r = el.getBoundingClientRect()
-    const vx = ((clientX - r.left) / r.width) * width
-    let best = sorted[0]
-    for (const p of sorted) if (Math.abs(x(p.x) - vx) < Math.abs(x(best.x) - vx)) best = p
-    setHover(Math.abs(x(best.x) - vx) < 28 ? best : null)
+  const tip = useRef<HTMLDivElement>(null)
+  // The picked dot: its point's key and which of its dots (gravity or temperature).
+  const [picked, setPicked] = useState<{ key: string; kind: 'g' | 't' } | null>(null)
+  const hover = picked == null ? null : (data.points.find((p) => p.key === picked.key) ?? null)
+  const dots: (ChartDot & { kind: 'g' | 't'; vx: number; vy: number })[] = []
+  for (const p of data.points) {
+    if (p.gravity != null) dots.push({ key: p.key, kind: 'g', x: p.x, seq: p.seq, cx: 0, cy: 0, vx: x(p.x), vy: yg(p.gravity) })
+    if (p.temp != null && data.tRange) dots.push({ key: p.key, kind: 't', x: p.x, seq: p.seq, cx: 0, cy: 0, vx: x(p.x), vy: yt(p.temp) })
   }
+  const pick = (clientX: number, clientY: number) => {
+    const el = box.current
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    const scale = r.width / width
+    const d = nearestDot(
+      dots.map((d) => ({ ...d, cx: d.vx * scale, cy: d.vy * scale })),
+      { x: clientX - r.left, y: clientY - r.top },
+    )
+    return d && { key: d.key, kind: d.kind }
+  }
+  const show = (next: { key: string; kind: 'g' | 't' } | null) => setPicked((cur) => (cur?.key === next?.key && cur?.kind === next?.kind ? cur : next))
+  // Touch and pen: a tap (not a scroll) shows the dot under it or closes the tooltip.
+  const down = useRef<{ x: number; y: number } | null>(null)
+  const onPointerDown = (e: ReactPointerEvent) => {
+    if (e.pointerType !== 'mouse') down.current = { x: e.clientX, y: e.clientY }
+  }
+  const onPointerUp = (e: ReactPointerEvent) => {
+    const d = down.current
+    down.current = null
+    if (e.pointerType === 'mouse' || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10) return
+    show(pick(e.clientX, e.clientY))
+  }
+  // A tap or click off the chart closes it.
+  useEffect(() => {
+    if (picked == null) return
+    const away = (e: PointerEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setPicked(null)
+    }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [picked])
+  // Inside the chart's box, beside the dot: measured once drawn, set on the node.
+  const at = hover ? dots.find((d) => d.key === hover.key && d.kind === picked!.kind) : undefined
+  const tipText = hover ? chartTip(hover) : null
+  const dotX = at?.vx
+  const dotY = at?.vy
+  useLayoutEffect(() => {
+    const el = box.current
+    const t = tip.current
+    if (!el || !t || dotX == null || dotY == null) return
+    const scale = el.clientWidth / width
+    const { left, top } = tipPlace({ dotX: dotX * scale, dotY: dotY * scale, w: t.offsetWidth, h: t.offsetHeight, boxW: el.clientWidth, boxH: el.clientHeight })
+    t.style.left = `${left}px`
+    t.style.top = `${top}px`
+    t.style.visibility = 'visible'
+  }, [dotX, dotY, width, tipText?.title, tipText?.values])
 
   if (data.points.length === 0) {
     return (
@@ -73,7 +121,16 @@ export default function FermChart({ data, unit, width, testId = 'ferm-chart' }: 
   }
 
   return (
-    <Box ref={box} sx={{ position: 'relative', width: '100%' }} data-testid={testId} onMouseMove={(e) => pick(e.clientX)} onMouseLeave={() => setHover(null)} onClick={(e) => pick(e.clientX)}>
+    <Box
+      ref={box}
+      sx={{ position: 'relative', width: '100%' }}
+      data-testid={testId}
+      onPointerMove={(e) => e.pointerType === 'mouse' && show(pick(e.clientX, e.clientY))}
+      onPointerLeave={(e) => e.pointerType === 'mouse' && setPicked(null)}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => (down.current = null)}
+    >
       <svg width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Gravity${data.tRange ? ' and temperature' : ''} by day`} style={{ display: 'block', fontFamily: 'inherit' }}>
         {/* Today, shaded. */}
         {data.today != null && data.today <= data.xMax && (
@@ -122,8 +179,10 @@ export default function FermChart({ data, unit, width, testId = 'ferm-chart' }: 
           </g>
         ))}
         <polyline fill="none" stroke={colors.gravity} strokeWidth={2} points={gPts.map((p) => `${x(p.x)},${yg(p.gravity!)}`).join(' ')} />
-        {gPts.map((p, i) => (
-          <circle key={`gp${i}`} cx={x(p.x)} cy={yg(p.gravity!)} r={4} fill={p.knockout ? theme.palette.background.paper : colors.gravity} stroke={colors.gravity} strokeWidth={2} data-testid={`${testId}-point`} />
+        {gPts.map((p) => (
+          <g key={`gp${p.key}`} data-testid={`${testId}-g-${p.key}`}>
+            <circle cx={x(p.x)} cy={yg(p.gravity!)} r={4} fill={p.knockout ? theme.palette.background.paper : colors.gravity} stroke={colors.gravity} strokeWidth={2} data-testid={`${testId}-point`} />
+          </g>
         ))}
         {gPts.length > 0 && (
           <text x={Math.min(x(gPts.at(-1)!.x) + 7, width - padR - 30)} y={yg(gPts.at(-1)!.gravity!) - 7} fontSize={10} fontWeight={700} fill={theme.palette.text.primary}>
@@ -145,8 +204,10 @@ export default function FermChart({ data, unit, width, testId = 'ferm-chart' }: 
               °F
             </text>
             <polyline fill="none" stroke={colors.temp} strokeWidth={2} points={tPts.map((p) => `${x(p.x)},${yt(p.temp!)}`).join(' ')} />
-            {tPts.map((p, i) => (
-              <circle key={`tp${i}`} cx={x(p.x)} cy={yt(p.temp!)} r={4} fill={colors.temp} />
+            {tPts.map((p) => (
+              <g key={`tp${p.key}`} data-testid={`${testId}-t-${p.key}`}>
+                <circle cx={x(p.x)} cy={yt(p.temp!)} r={4} fill={colors.temp} />
+              </g>
             ))}
           </g>
         )}
@@ -156,14 +217,23 @@ export default function FermChart({ data, unit, width, testId = 'ferm-chart' }: 
           </text>
         ))}
         {hover && <line x1={x(hover.x)} x2={x(hover.x)} y1={top} y2={height - bottom} stroke={theme.palette.text.primary} strokeOpacity={0.4} />}
+        {/* D73 7248: the picked reading's dots, ringed (the line alone can't tell two dots on one day apart). */}
+        {hover &&
+          dots
+            .filter((d) => d.key === hover.key)
+            .map((d, i) => <circle key={`pick${i}`} cx={d.vx} cy={d.vy} r={7.5} fill="none" stroke={theme.palette.text.primary} strokeWidth={2} data-testid={`${testId}-picked`} data-reading={hover.knockout ? undefined : hover.key.slice(1)} />)}
       </svg>
       {hover && (
         <Box
+          ref={tip}
           sx={{
             position: 'absolute',
-            top: 4,
-            left: `${Math.min(70, Math.max(0, (x(hover.x) / width) * 100))}%`,
+            left: 0,
+            top: 0,
+            visibility: 'hidden',
+            maxWidth: '100%',
             bgcolor: 'background.paper',
+            color: 'text.primary',
             border: 1,
             borderColor: 'divider',
             borderRadius: 1,
@@ -173,12 +243,13 @@ export default function FermChart({ data, unit, width, testId = 'ferm-chart' }: 
             boxShadow: 1,
           }}
           data-testid={`${testId}-tooltip`}
+          data-reading={hover.knockout ? undefined : hover.key.slice(1)}
         >
           <Typography variant="caption" sx={{ display: 'block', fontWeight: 700 }}>
-            Day {Math.floor(hover.x)} · {hover.label}
+            {tipText!.title}
           </Typography>
-          <Typography variant="caption" sx={{ display: 'block' }}>
-            {[hover.gravity != null ? `${gFmt(hover.gravity)} ${unit === 'sg' ? 'SG' : '°P'}` : null, hover.abv != null ? `${abvText(hover.abv)} ABV` : null, hover.temp != null ? `${hover.temp}°F` : null].filter(Boolean).join(' · ')}
+          <Typography variant="caption" sx={{ display: 'block' }} data-testid={`${testId}-tooltip-values`}>
+            {tipText!.values}
           </Typography>
         </Box>
       )}

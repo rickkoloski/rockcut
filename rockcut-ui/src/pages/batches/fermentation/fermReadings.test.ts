@@ -6,7 +6,9 @@ import {
   abvNowText,
   abv,
   attenuation,
+  CHART_REACH,
   chartData,
+  chartTip,
   differText,
   fgBoxText,
   gravityNumber,
@@ -16,6 +18,7 @@ import {
   knockoutWhen,
   labelWidth,
   liveLine,
+  nearestDot,
   niceRange,
   placeStepLabels,
   readingsSummary,
@@ -24,6 +27,7 @@ import {
   TICK_GAP,
   tempStep,
   ticks,
+  tipPlace,
   typedPlato,
   whenText,
 } from './fermReadings'
@@ -378,5 +382,79 @@ describe('a reading above the eOG (D69 QA fix 1, GAP 5)', () => {
     expect(attenuation(14.5, 40)).toBeNull()
     expect(liveLine(14.5, 40)).toBe('')
     expect(abv(14.5, 3)).not.toBeNull()
+  })
+})
+
+// D73 Stop 0, task 7248: the chart's hover and tap pick the dot nearest the
+// pointer (across and up, in screen px), and its tooltip names that reading.
+describe('the chart pick (7248)', () => {
+  const dot = (key: string, cx: number, cy: number, x = 3.4, seq = Number(key.slice(1))) => ({ key, x, seq, cx, cy })
+  // Three readings on one day (the same x), at different heights; each also has a temperature dot lower down.
+  const day = [dot('r1', 100, 40), dot('r1', 100, 200), dot('r2', 100, 60), dot('r2', 100, 210), dot('r3', 100, 80), dot('r3', 100, 220)]
+
+  it('picks by distance across and up, so dots on one day are told apart', () => {
+    expect(nearestDot(day, { x: 100, y: 41 })?.key).toBe('r1')
+    expect(nearestDot(day, { x: 104, y: 58 })?.key).toBe('r2')
+    expect(nearestDot(day, { x: 96, y: 83 })?.key).toBe('r3')
+  })
+
+  it('either of a reading’s dots picks it, gravity or temperature', () => {
+    expect(nearestDot(day, { x: 100, y: 199 })?.key).toBe('r1')
+    expect(nearestDot(day, { x: 101, y: 221 })?.key).toBe('r3')
+  })
+
+  it('keeps about the old reach (28 px); outside it, nothing', () => {
+    expect(CHART_REACH).toBe(28)
+    expect(nearestDot([dot('r1', 100, 100)], { x: 127, y: 100 })?.key).toBe('r1')
+    expect(nearestDot([dot('r1', 100, 100)], { x: 119, y: 119 })?.key).toBe('r1')
+    expect(nearestDot([dot('r1', 100, 100)], { x: 120, y: 120 })).toBeNull()
+    expect(nearestDot([dot('r1', 100, 100)], { x: 100, y: 129 })).toBeNull()
+    expect(nearestDot([], { x: 0, y: 0 })).toBeNull()
+  })
+
+  it('two dots in the same place: the later reading, every time, in either order', () => {
+    const a = dot('r7', 50, 50)
+    const b = dot('r9', 50, 50)
+    expect(nearestDot([a, b], { x: 52, y: 51 })?.key).toBe('r9')
+    expect(nearestDot([b, a], { x: 52, y: 51 })?.key).toBe('r9')
+    // A later day wins over a later id; a reading over a knockout in the same place.
+    expect(nearestDot([dot('r9', 50, 50, 2), dot('r3', 50, 50, 2.5)], { x: 50, y: 50 })?.key).toBe('r3')
+    expect(nearestDot([dot('r2', 50, 50, 0), dot('k1', 50, 50, 0, 1 - 1e6)], { x: 50, y: 50 })?.key).toBe('r2')
+  })
+
+  it('the tooltip: day and time, gravity in the viewer’s unit, temperature, ABV; a missing value left out', () => {
+    const base = {
+      knockouts: [{ turn: 1, brew_date: '2026-12-15', og: 15.2, og_measured: true, volume: 30 }],
+      steps: [],
+      brewedOn: '2026-12-15',
+      today: '2026-12-23',
+      expectedFg: null,
+      eog: 15.6,
+    }
+    const r = reading({ id: 4, date: '2026-12-18', time: '09:12', gravity_plato: '6.0', typed_text: '6.0', temp_f: '66', abv: 5.1 })
+    const noTemp = reading({ id: 5, date: '2026-12-18', time: '10:00', temp_f: null, abv: null })
+    const tempOnly = reading({ id: 6, date: '2026-12-18', time: '11:30', gravity_plato: null, typed_text: null, typed_unit: null, abv: null })
+    const d = chartData({ ...base, readings: [r, noTemp, tempOnly], unit: 'plato' })
+    const tip = (key: string) => chartTip(d.points.find((p) => p.key === key)!)
+    expect(tip('r4')).toEqual({ title: 'Day 3 · 09:12 · Reading', values: '6.0 °P · 66°F · 5.1 % ABV' })
+    expect(tip('r5')).toEqual({ title: 'Day 3 · 10:00 · Reading', values: '3.0 °P' })
+    expect(tip('r6')).toEqual({ title: 'Day 3 · 11:30 · Reading', values: '70°F' })
+    // An untimed knockout: no time.
+    expect(tip('k1')).toEqual({ title: 'Day 0 · Turn 1 knockout', values: '15.2 °P' })
+    // In SG for an SG viewer.
+    const sg = chartData({ ...base, readings: [r], unit: 'sg' })
+    expect(chartTip(sg.points.find((p) => p.key === 'r4')!).values).toMatch(/^1\.02\d SG · 66°F · 5\.1 % ABV$/)
+  })
+
+  it('the tooltip stays inside the chart: centred, below a dot in the top half, above one in the bottom half', () => {
+    const box = { w: 120, h: 40, boxW: 288, boxH: 215 }
+    expect(tipPlace({ ...box, dotX: 150, dotY: 50 })).toEqual({ left: 90, top: 62 })
+    expect(tipPlace({ ...box, dotX: 150, dotY: 180 })).toEqual({ left: 90, top: 128 })
+    // At the edges: kept in.
+    expect(tipPlace({ ...box, dotX: 5, dotY: 50 }).left).toBe(0)
+    expect(tipPlace({ ...box, dotX: 285, dotY: 50 }).left).toBe(168)
+    expect(tipPlace({ ...box, dotX: 150, dotY: 210 }).top).toBe(158)
+    // Wider than the box: from its left edge.
+    expect(tipPlace({ ...box, w: 300, dotX: 150, dotY: 50 }).left).toBe(0)
   })
 })
