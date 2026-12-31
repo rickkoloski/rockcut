@@ -222,6 +222,7 @@ every changed path with what it selected, then `=== E2E SELECTION: … ===` and 
   doesn't count), up to the first files an entry covers: ``turnTimes.ts → used by 8 files → turn-screen-shell, …``.
   Full when that reaches shared code or a file no entry covers, reaches more than `MAX_TRAIL_AREAS` areas, or
   can't be followed (a CSS file, an import by a computed name). An entry that lists the file by name wins.
+  A change to types or comments only (the file compiles to the same JavaScript) runs nothing: `pnpm typecheck` covers it.
 - **Migrations:** a new one that only adds (`create table`, `create index`, `alter … add` of a column that is
   nullable or has a default) runs the entries of its tables' schemas. Anything else is full: `execute`, `modify`,
   `remove`, `rename`, a loop, a statement it doesn't know, or an existing migration edited.

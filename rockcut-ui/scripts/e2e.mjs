@@ -69,7 +69,7 @@ import os from 'node:os'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { SMOKE_TAG, changedPaths, rangeStart, select, selfCheck, toFilter } from './e2e-select.mjs'
+import { SMOKE_TAG, changedPaths, rangeEnd, rangeStart, select, selfCheck, toFilter } from './e2e-select.mjs'
 import { RECORD_FILE, describeCommit, headSha, resolveBase, treeIsClean, whyNotRecorded, writeRecord } from './e2e-base.mjs'
 import { knownFlake } from '../tests/impact.ts'
 import { COPYING_PROJECTS, WORKER_COUNT } from '../tests/config/test-env.ts'
@@ -645,7 +645,7 @@ async function selection({ changed, noRange, dryRun, pass, filtered, filterText,
     }
     const from = noRange ? `${changed.slice(0, 8)}..HEAD + the working tree (uncommitted and untracked)` : changed
     out.from = from
-    const r = select({ repoRoot: REPO, paths, testFiles, base: rangeStart(REPO, changed) })
+    const r = select({ repoRoot: REPO, paths, testFiles, base: rangeStart(REPO, changed), end: rangeEnd(REPO, changed) })
     console.log(`=== E2E CHANGED: ${from}: ${paths.length} paths ===`)
     for (const v of r.verdicts) console.log(`  ${v.path}  → ${v.verdict}`)
     const files = r.full ? Object.keys(testFiles) : Object.keys(testFiles).filter((f) => r.projects.includes(testFiles[f]) || r.specs.includes(f))

@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ENTRIES, matches } from '../tests/impact.ts'
-import { changedPaths, importGraph, migrationImpact, rangeStart, runtimeImports, schemaFiles, select, trail, treeFiles } from './e2e-select.mjs'
+import { changedPaths, importGraph, migrationImpact, rangeEnd, rangeStart, runtimeImports, sameCode, schemaFiles, select, trail, treeFiles } from './e2e-select.mjs'
 
 const UI = 'rockcut-ui/src'
 const T = 'rockcut-ui/tests/regression'
@@ -122,6 +122,61 @@ describe('on this tree', () => {
     expect(migrationImpact(REPO, file, { isNew: false, schemas }).full).toContain('existing migration')
     expect(migrationImpact(REPO, file, { isNew: true, schemas: new Map() }).full).toContain('no entry covers table')
     expect(migrationImpact(REPO, 'rockcut_api/priv/repo/migrations/20260921120001_add_schedule_fields_to_users.exs', { isNew: true, schemas }).full).toContain('users is shared')
+  })
+})
+
+describe('a change to types or comments only', () => {
+  const before = `import { type A } from './a'
+import { b } from './b'
+/** What it does. */
+export interface Row { id: number }
+export const LIMIT = 3
+export const f = (r: Row): A => b(r, LIMIT)
+`
+  const same = (from, to) => sameCode(before, before.replace(from, to), 'x.ts')
+  it('a new field on an interface, a comment', () => {
+    expect(same('id: number', 'id: number; name?: string')).toBe(true)
+    expect(same('/** What it does. */', '// Something else.\n// Two lines.')).toBe(true)
+  })
+  it('a changed constant', () => expect(same('LIMIT = 3', 'LIMIT = 4')).toBe(false))
+  it('a value import turned into `import type` is a change: the module is no longer loaded', () => {
+    const v = "import { A } from './a'\nexport const x: A = 1\n"
+    expect(sameCode(v, v.replace('import {', 'import type {'), 'x.ts')).toBe(false)
+  })
+  it('a new file, one that does not parse, and one that is not TypeScript', () => {
+    expect(sameCode(null, before, 'x.ts')).toBe(false)
+    expect(sameCode('export const = 1', 'export const = 1', 'x.ts')).toBe(false)
+    expect(sameCode('a {}', 'a {}', 'x.css')).toBe(false)
+  })
+  it('select asks both ends of the range', () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), 'e2e-types-'))
+    const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
+    const file = `${UI}/lib/zz.ts`
+    const save = (text, msg) => {
+      writeFileSync(path.join(repo, file), text)
+      git('add', '.')
+      git('commit', '-qm', msg)
+      return git('rev-parse', 'HEAD')
+    }
+    try {
+      git('init', '-q', '-b', 'develop')
+      mkdirSync(path.join(repo, `${UI}/lib`), { recursive: true })
+      const one = save(before, 'one')
+      const typed = save(before.replace('id: number', 'id: string'), 'types')
+      const code = save(before.replace('LIMIT = 3', 'LIMIT = 4'), 'code')
+      const verdict = (base, end, paths = [file]) => select({ repoRoot: repo, paths, testFiles: {}, base, end }).verdicts[0].verdict
+      expect(verdict(one, typed)).toBe('types or comments only: no tests')
+      // The working tree and the last commit hold the changed constant.
+      for (const end of [code, null]) expect(verdict(one, end)).toBe('no run-time importer: no tests')
+      expect(verdict(null, typed)).toBe('no run-time importer: no tests')
+      expect(verdict(one, undefined)).toBe('no run-time importer: no tests')
+      expect(rangeEnd(repo, `${one}..${typed}`)).toBe(typed)
+      expect(rangeEnd(repo, `${one}..`)).toBe(code)
+      expect(rangeEnd(repo, one)).toBe(null)
+      expect(rangeEnd(repo, `${one}..nope`)).toBe(undefined)
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
   })
 })
 

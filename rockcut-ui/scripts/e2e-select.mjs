@@ -2,7 +2,8 @@
 // change needs from the recorded test knowledge in tests/impact.ts. Used by
 // scripts/e2e.mjs; the steps are numbered as in tests/impact.ts's header.
 // D73 Stop 1b: shared UI files by who imports them (the trail) and migrations
-// that only add. Tested by scripts/e2e-select.test.mjs.
+// that only add. Stop 2: a shared UI file whose compiled code didn't change.
+// Tested by scripts/e2e-select.test.mjs.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -168,6 +169,39 @@ export function rangeStart(repoRoot, range) {
   }
 }
 
+/** The commit a range ends at, or null when it ends at the working tree (no dots). Undefined: it can't be read. */
+export function rangeEnd(repoRoot, range) {
+  const m = /^.*?\.\.\.?(.*)$/.exec(range)
+  if (!m) return null
+  try {
+    return git(repoRoot, ['rev-parse', '--verify', `${m[1] || 'HEAD'}^{commit}`]).trim()
+  } catch {
+    return undefined
+  }
+}
+
+// ── A change to types or comments only (step 2, D73 Stop 2) ───────────────
+/**
+ * A file compiled as the app's build compiles it (tsconfig.app.json: an import
+ * stays unless it's written `import type`), without its comments. Null: it
+ * doesn't parse.
+ */
+export function compiled(text, file) {
+  const r = ts.transpileModule(text, {
+    fileName: file,
+    reportDiagnostics: true,
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX, verbatimModuleSyntax: true, removeComments: true },
+  })
+  return r.diagnostics?.length ? null : r.outputText
+}
+
+/** True when both versions compile to the same JavaScript. False when either is missing or doesn't parse. */
+export function sameCode(before, after, file) {
+  if (before == null || after == null || !/\.tsx?$/.test(file)) return false
+  const a = compiled(before, file)
+  return a !== null && a === compiled(after, file)
+}
+
 /** The specs that import `helper`, directly or through other helpers. */
 export function importingSpecs(importers, helper) {
   const specs = new Set()
@@ -271,8 +305,9 @@ const isSpec = (p) => p.startsWith(`${TESTS_DIR}/`) && p.endsWith('.spec.ts')
  * The selection for a list of changed paths.
  * `testFiles` maps each spec (repo-root path) to its project, from `--list`.
  * `base`: the commit the range starts from; a migration that was there already isn't a new one.
+ * `end`: the commit it ends at, null for the working tree (`rangeEnd`).
  */
-export function select({ repoRoot, paths, testFiles, base = null }) {
+export function select({ repoRoot, paths, testFiles, base = null, end = null }) {
   const files = treeFiles(repoRoot)
   let graph = null
   const imports = () => (graph ||= importGraph(repoRoot, files))
@@ -304,6 +339,15 @@ export function select({ repoRoot, paths, testFiles, base = null }) {
     }
   }
 
+  // A file's text at a commit, or in the working tree (null); null when it isn't there.
+  const textAt = (commit, p) => {
+    try {
+      return commit === null ? readFileSync(path.join(repoRoot, p), 'utf8') : git(repoRoot, ['show', `${commit}:${p}`])
+    } catch {
+      return null
+    }
+  }
+
   for (const p of paths) {
     // Step 2: NO_TESTS first (a Vitest file in src/lib isn't shared code), then SHARED.
     if (matches(p, NO_TESTS)) {
@@ -312,6 +356,11 @@ export function select({ repoRoot, paths, testFiles, base = null }) {
     }
     if (matches(p, SHARED)) {
       full(p, 'SHARED', `shared: ${p}`)
+      continue
+    }
+    // A shared UI file that compiles to the same code at both ends (typecheck covers its types).
+    if (matches(p, TRACED) && base && end !== undefined && sameCode(textAt(base, p), textAt(end, p), p)) {
+      verdicts.push({ path: p, verdict: 'types or comments only: no tests' })
       continue
     }
     // Step 2a: a shared UI file no entry names → the entries that cover whoever imports it.

@@ -8,7 +8,9 @@
 //   1. The changed paths: the range given, else from the last passed run or the
 //      merge base with origin/develop, plus the working tree (scripts/e2e-base.mjs).
 //   2. A path in NO_TESTS needs nothing (checked first: a Vitest file under
-//      src/lib is not shared code). A path in SHARED → the full suite.
+//      src/lib is not shared code). A path in SHARED → the full suite. A TRACED
+//      file whose compiled code is the same at both ends (types or comments
+//      only) needs nothing either: `pnpm typecheck` covers it.
 //   2a. Any other file in src/lib, src/components or src/hooks (TRACED) that no
 //      entry lists by name → the files that import it at run time, and theirs,
 //      up to the files an entry covers; those entries apply. The full suite when
