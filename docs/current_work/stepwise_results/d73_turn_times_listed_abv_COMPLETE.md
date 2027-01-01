@@ -376,7 +376,33 @@ and the settings page's note still says "Used by recipes.", which the tolerance 
 | `e4ff6d02` | feat: D73 the ABV box, its two dialogs, and the listed ABV on the batch page, the Batches list, and Settings |
 | `3c1ce6b7` | test: D73 the ABV screens and the listed ABV tolerance |
 | `29a98905` | fix: D73 a gap between the settings groups and Ready to use |
-| (next) | docs: D73 Stop 4 record |
+| `f76cd18d` | docs: D73 Stop 4 record |
+
+### Stop 4b: three fixes after the lead's review
+
+Built 2026-12-31.
+
+- **The ABV box under the FG box on the desktop** (Matt's decision, 2026-12-31; spec §5.3 changed to match): one 350 px column
+  to the right of the chart. At 1440 px the spec checks that the ABV box is under the FG box, that both have the same width,
+  and that the chart is at least 700 px wide. Tablet and phone are as they were.
+- **A split's parent said "Packaged."** once its Split step was checked off, because `packagedText` went by the status
+  `completed`. Confirmed by the split test before the fix. `isPackaged` (completed, with no parts) now decides it, for the box
+  and for the listed dialog's `packaged` prop (the prop did no harm: a parent has no Change listed… button and no suggestion).
+  The Batches list was right already: the API sends a parent no "Not set". The test checks that too, and that a packaged part
+  still says "Packaged".
+- **The settings note:** "Used by recipes and listed ABV." (`d63-stop-3` and `recipes/carry-ins` changed to match).
+- The flag's `warning.dark` stays (the lead: it's the spec's color).
+
+`pnpm e2e --changed` has not run: its dry run picked 434 tests, over the lead's limit of about 300. Of those, 239 are
+`production` (`area-brew-day` takes any file in `pages/batches/fermentation/`), and 80 are all of `recipes` (`brewery-settings`
+takes any change to the settings page, here one sentence).
+
+| SHA | Subject |
+|---|---|
+| `adcbec00` | docs: D73 the ABV box goes under the FG box on the desktop (Matt's decision) |
+| `99ea1161` | fix: D73 the settings note says "Used by recipes and listed ABV." |
+| `70cb4e92` | fix: D73 the ABV box sits under the FG box on the desktop, and a split's parent never says "Packaged" |
+| (next) | docs: D73 Stop 4b record |
 
 ## Stop 5: removal on a split part (spec §6)
 
@@ -439,6 +465,12 @@ replayed with `mix test --seed N`.
 | 2026-12-31 16:20 | local | 3c1ce6b7's API | ExUnit | full `mix test` | 4,265 | 0 | 0 | 1 excluded | 5.7 | 935362 | Stop 4, alone; log `/tmp/claude-501/pwlogs/d73-stop4-mix2.log` |
 | 2026-12-31 | local | 3c1ce6b7's tree | vitest | all | 1,118 | 0 | 0 | 0 | — | — | Stop 4; `pnpm typecheck` clean, `pnpm lint` 0 errors, `pnpm e2e --dry-run` exit 0 |
 | 2026-12-31 16:26 | local | 29a98905 | 4 | `pnpm e2e --changed` (chose the full suite) | 1,472 | 0 | 0 | 0 (3 skipped) | 74.8 | — | Stops 3 and 4; after a reseed. `d69-batch-page.spec.ts:442` passed. Recorded as the last passed run. Water salts 0 → 0. `rockcut-ui/e2e-results/20261231-162626/` |
+| 2026-12-31 17:43 | local | uncommitted (the new checks, before the fixes) | default | `production`: `d73-abv`, 2 tests | 0 | 2 | 0 | 0 | 0.3 | — | Stop 4b; failing as they should: the ABV box beside the FG box, and "Packaged." on a split's parent. Log `/tmp/claude-501/pwlogs/d73-stop4b-pw0.log` |
+| 2026-12-31 17:44 | local | uncommitted (70cb4e92's tree) | vitest | all | 1,118 | 0 | 0 | 0 | 0.1 | — | Stop 4b; `pnpm typecheck` clean, `pnpm lint` 0 errors |
+| 2026-12-31 17:44 | local | uncommitted (70cb4e92's tree) | default | `production`: `d73-abv`, `d69-readings`, `d69-ferm-screen`, `d69-og` | 40 | 0 | 0 | 0 | 2.3 | — | Stop 4b, `--no-deps`; log `/tmp/claude-501/pwlogs/d73-stop4b-pw1.log` |
+| 2026-12-31 17:47 | local | uncommitted (70cb4e92's tree) | default | `ingredients-solo`: `d63-stop-3`, `d73-abv-tolerance` | 21 | 0 | 0 | 0 | 1.2 | — | Stop 4b, `--no-deps`; log `/tmp/claude-501/pwlogs/d73-stop4b-pw2.log` |
+| 2026-12-31 17:48 | local | uncommitted (70cb4e92's tree) | default | `production`: `d73-abv`, desktop | 9 | 0 | 0 | 0 | 0.6 | — | Stop 4b, for the desktop screenshots; log `/tmp/claude-501/pwlogs/d73-stop4b-pw3.log` |
+| 2026-12-31 17:49 | local | 70cb4e92 | default | `recipes`: `carry-ins` | 6 | 0 | 0 | 0 | 0.5 | — | Stop 4b, `--no-deps` (its settings note changed); log `/tmp/claude-501/pwlogs/d73-stop4b-pw4.log` |
 
 ## Narrow runs
 
@@ -452,3 +484,4 @@ run didn't select.
 | 2026-12-31 11:46 | 38fcd2dd (range ends at bb02f946) | b95556ef (the range given) | narrow | 466 | 26.7 | 0 | — |
 | 2026-12-31 13:02 | d9f78a21 | 5729fd73 (the last passed run, by hand) | full (`--changed` chose it: `scripts/e2e.mjs`, `seeds/synthetic.ex`) | 1,462 with `setup` | 67.4 | 1: `d69-batch-page.spec.ts:442`, cause not found; 20 of 20 alone | none known: the failure isn't tied to a change since the last full run |
 | 2026-12-31 16:26 | 29a98905 | 7170d059 (the last passed run, by hand) | full (`--changed` chose it: `codedApi.ts`, `authz.ex`, `authz/device.ex`, and one more) | 1,475 with `setup` | 74.8 | 0 | none: no failures |
+| 2026-12-31 17:49 | 70cb4e92 | 29a98905 (the last passed run) | narrow, dry run only | 434 with `setup` | — | — | not run: over the lead's limit of about 300 |
