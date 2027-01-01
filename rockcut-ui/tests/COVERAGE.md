@@ -2499,6 +2499,15 @@ Spec `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`; plan `docs/cur
 | Check off, Correct, Record actual, Change listed, and Remove stay open while they save: Escape, a tap outside, Cancel, and Back; slow, failed, and never answered; the leave question | `7bt` and `7bf` "gap 10…" (desktop and phone) | |
 | No Undo start with a reading or notes; a cleared reading gives it back | `7bt` "gap 11…" | |
 | No Undo start with a pitch on the turn, or yeast pitched outside the turns; another turn's pitch doesn't count; back once it's removed (Stop 7c) | `d72-pitch-flow` "Undo start after a pitch…" | `d66_yeast_test` "the screen says why…" |
+| **Stop 7d: the recheck's gaps** (`7d` = `d73-stop7d`; `queue` = vitest `readingQueue.test`) | | |
+| A reading changed again while it saves (a time, its day, a third change, a clear, On schedule, a temperature, a pH, a gravity): the last one is stored, with one Log line per write; a double tap writes once | `7d` "gap 12…", "gap 13…", "gaps 12 and 13…" (desktop, and the tablet with a staff code) | `queue` "one save at a time" |
+| What's being typed when a save is answered stays | `7d` "what is being typed…" | |
+| A first save lost (never arrived, or only its answer lost): "Not saved", and Retry or another entry saves the newest, in no one else's name; leaving asks | `7d` "a first save lost…" | `queue` "lost" |
+| Someone else's change in between: the newest entry is refused, with what was typed; a first save refused for its own reason: said, and the newer one is saved | `7d` "someone else's change…", "a first save refused…" | `queue` "refused" |
+| A cancelled staff code: the typed value (and notes) stays, "Not saved" with Retry, until saved or put back; Now and On schedule leave the row as it was | `7d` "gap 17…" (two) | `queue` "the staff code cancelled" |
+| The Batches list opened again shows the listed ABV someone else changed | `7d` "gap 6…" | |
+| A turn opened again shows what's stored at once, and keeps what's being typed | `7d` "gap 14…" | |
+| A row's reason at the bottom edge or under the header is brought into view; in the middle, nothing moves (1440 and 360) | `7d` "gap 16…" (two) | |
 | **Stop 6: sample data, and the spec §11 scenarios not in a row above** (`seeds_test` = `seeds/d73_seeds_test`) | | |
 | The sample data: the eight rows of the Stop 6 brief; set up twice, for yesterday, just after midnight, and over both clock changes; nothing dated in the future; cleanup, and the tolerance back to 0.3 | | `seeds_test` |
 | A blended batch, 7.4 calculated and 4.2 recorded with a note: 4.2 Recorded everywhere, attenuation and the readings unchanged; back to 7.4 | `abv` "on target; a recorded ABV…" (other numbers) | `writes_test` "FG, attenuation, the readings…"; `seeds_test` |
