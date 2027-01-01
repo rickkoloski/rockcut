@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { FermLine, FermScreen, FermStep } from '../../../lib/fermentation'
+import type { FermLine, FermRemovedLine, FermScreen, FermStep } from '../../../lib/fermentation'
 import {
   amountsText,
   beforeSplitText,
@@ -16,6 +16,9 @@ import {
   noExtractText,
   notReadyText,
   perTurnText,
+  removedWords,
+  removeLabel,
+  removeMessage,
   todayBox,
 } from './fermStages'
 
@@ -264,5 +267,60 @@ describe('DEV fix 3', () => {
     expect(noExtractText(line({ no_extract: { product_id: 7, kind: 'sugar' } }))).toBe('No extract set, so eOG is unchanged')
     expect(noExtractText(line({ no_extract: { product_id: 7, kind: 'fruit' } }))).toBe('No Brix set, so eOG is unchanged')
     expect(noExtractText(line({}))).toBe('')
+  })
+})
+
+// D73 §6: Remove from this batch, on a part too, and its Undo.
+describe('removed lines', () => {
+  const removed = (o: Partial<FermRemovedLine> = {}): FermRemovedLine => ({
+    key: 'dry_hop:8:hop-2-T90',
+    recipe_day: 8,
+    day: 8,
+    on: '2026-12-23',
+    kind: 'dry_hop',
+    group: 'dry_hop',
+    name: 'Mosaic T90',
+    amount: '2.5000',
+    unit: 'lb',
+    step_id: 1,
+    date: '2026-12-22',
+    time: '09:10',
+    by: { id: 2, name: 'Staff 2' },
+    device: null,
+    ...o,
+  })
+  const screenOf = (o: Partial<FermScreen>) => ({ available: true, read_only: false, today: '2026-12-23', day: 8, steps: [step({})], lines: [line({})], ...o }) as unknown as FermScreen
+  const days = (o: Partial<FermScreen>) => buildFermStages(screenOf(o)).filter((s) => s.day != null)
+
+  it('the menu and the confirmation say part on a part, batch elsewhere; only the added part where there is one', () => {
+    expect(removeLabel(line({}), true)).toBe('Remove from this part')
+    expect(removeLabel(line({}), false)).toBe('Remove from this batch')
+    expect(removeLabel(line({ added: { id: 1, amount: '1' } }), true)).toBe('Remove the 1 lb added')
+    expect(removeMessage(line({}), true)).toBe("It comes off this part only. The other parts and the recipe don't change.")
+    expect(removeMessage(line({}), false)).toBe("It comes off this batch's own recipe, so it no longer counts as need. The recipe itself doesn't change.")
+    expect(removeMessage(line({ added: { id: 1, amount: '1' } }), true)).toBe("Takes off only the 1 lb added to this part; the recipe's amount stays.")
+  })
+
+  it('its words: the line and amount, what happened, who and when', () => {
+    expect(removedWords(removed(), true)).toEqual({ line: 'Mosaic T90 · 2.5 lb', what: 'Removed from this part', who: 'Staff 2 · 12/22 09:10' })
+    expect(removedWords(removed({ device: 'Brewhouse', amount: null }), false)).toEqual({ line: 'Mosaic T90', what: 'Removed from this batch', who: 'Staff 2 on Brewhouse · 12/22 09:10' })
+    expect(removedWords(removed({ by: null }), false).who).toBe('12/22 09:10')
+  })
+
+  it('stays in its day stage, out of the counts, the states, and the groups', () => {
+    const [s] = days({ removed_lines: [removed()] })
+    expect(s.removed.map((l) => l.key)).toEqual(['dry_hop:8:hop-2-T90'])
+    expect(s.groups.flatMap((g) => g.lines)).toHaveLength(1)
+    expect(s.summary).toBe('Today · dry hop, 1 hop, 6 lb, to go · 1 removed')
+    const [done] = days({ day: 9, steps: [step({ state: 'done' })], lines: [line({ state: 'done', check: check() })], removed_lines: [removed()] })
+    expect(done.chip).toBe('done')
+  })
+
+  it('a day with only removed lines still shows, and is never red or Up next', () => {
+    const [s, later] = days({ day: 5, steps: [step({ id: 2, day: 10, due_on: '2026-12-25', state: 'later' })], lines: [], removed_lines: [removed({ step_id: null })] })
+    expect(s.name).toBe('Day 8 · Dry hop')
+    expect(s.summary).toBe('Wed 12/23 · no additions · 1 removed')
+    expect([s.chip, s.alert, s.groups.length]).toEqual([null, false, 0])
+    expect(later.chip).toBe('next')
   })
 })

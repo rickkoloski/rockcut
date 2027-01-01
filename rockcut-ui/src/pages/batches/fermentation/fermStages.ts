@@ -1,5 +1,5 @@
 import { num } from '../../../lib/brewDay'
-import type { DueState, FermGroup, FermLine, FermScreen, FermStep } from '../../../lib/fermentation'
+import type { DueState, FermGroup, FermLine, FermRemovedLine, FermScreen, FermStep } from '../../../lib/fermentation'
 import { yeastAlert, yeastSummary } from './fermYeast'
 import type { GravityUnit } from '../../../lib/gravity'
 
@@ -11,7 +11,8 @@ import type { GravityUnit } from '../../../lib/gravity'
 // or additions (never plug dumps or harvests: they're the Yeast stage's,
 // decision 25), in day order. In a day stage: its steps, then up to three
 // groups (dry hops, fermentables, spices), each with one Check, then each
-// process aid alone.
+// process aid alone. Last, the lines removed from the batch or part (D73 §6),
+// struck through with Undo: in no count, and never in a Check.
 
 export type FermStageId = 'log' | 'readings' | 'yeast' | `day:${number}`
 export type FermChip = 'done' | 'now' | 'next' | null
@@ -38,6 +39,8 @@ export interface FermStage {
   steps: FermStep[]
   groups: FermGroupBlock[]
   aids: FermLine[]
+  /** D73 §6: taken off with Remove; not in any count. */
+  removed: FermRemovedLine[]
 }
 
 const GROUP_ORDER: FermGroupBlock['group'][] = ['dry_hop', 'fermentables', 'spices']
@@ -138,9 +141,27 @@ export function noExtractText(l: Pick<FermLine, 'no_extract'>): string {
 }
 
 /** The ⋮ Remove of an unchecked line: only the added part when it joined a recipe line. */
-export function removeLabel(l: Pick<FermLine, 'unit' | 'added' | 'recipe'>): string {
+export function removeLabel(l: Pick<FermLine, 'unit' | 'added' | 'recipe'>, part = false): string {
   if (l.added && l.recipe !== false) return `Remove the ${num(l.added.amount)}${l.unit ? ` ${l.unit}` : ''} added`
-  return 'Remove from this batch'
+  return `Remove from this ${part ? 'part' : 'batch'}`
+}
+
+/** D73 §6: the Remove confirmation, on a split's part or a whole batch. */
+export function removeMessage(l: Pick<FermLine, 'unit' | 'added' | 'recipe'> | null, part: boolean): string {
+  if (l?.added && l.recipe !== false) return `Takes off only the ${[l.added.amount, l.unit].filter(Boolean).join(' ')} added to this ${part ? 'part' : 'batch'}; the recipe's amount stays.`
+  if (part) return "It comes off this part only. The other parts and the recipe don't change."
+  return "It comes off this batch's own recipe, so it no longer counts as need. The recipe itself doesn't change."
+}
+
+/** D73 §6: a removed line's words: "Citra T90 · 2 lb" (struck through), "Removed from this part", "Staff 2 on Brewhouse · 12/18 09:10". */
+export function removedWords(l: Pick<FermRemovedLine, 'name' | 'amount' | 'unit' | 'by' | 'device' | 'date' | 'time'>, part: boolean): { line: string; what: string; who: string } {
+  const amount = l.amount == null ? null : [num(l.amount), l.unit].filter(Boolean).join(' ')
+  const who = [l.by?.name, l.device && `on ${l.device}`].filter(Boolean).join(' ')
+  return {
+    line: [l.name, amount].filter(Boolean).join(' · '),
+    what: `Removed from this ${part ? 'part' : 'batch'}`,
+    who: [who, [shortDate(l.date), l.time].filter(Boolean).join(' ')].filter(Boolean).join(' · '),
+  }
 }
 
 /** A sum by unit: "6.5 lb", "40 lb + 2 gal". */
@@ -176,8 +197,9 @@ export function groupCountText(g: FermGroupBlock): string {
 function dayStages(screen: FermScreen): FermStage[] {
   const steps = screen.steps ?? []
   const lines = screen.lines ?? []
+  const allRemoved = screen.removed_lines ?? []
   const byId = new Map(steps.map((s) => [s.id, s]))
-  const days = [...new Set([...steps.map((s) => s.day), ...lines.map((l) => l.day)])].sort((a, b) => a - b)
+  const days = [...new Set([...steps.map((s) => s.day), ...lines.map((l) => l.day), ...allRemoved.map((l) => l.day)])].sort((a, b) => a - b)
   const today = screen.day ?? 0
 
   const stages = days.map((day): FermStage => {
@@ -195,14 +217,15 @@ function dayStages(screen: FermScreen): FermStage[] {
       })
     })
     const aids = dayLines.filter((l) => l.group === 'process_aid')
-    const on = daySteps[0]?.due_on ?? dayLines[0]?.on ?? null
-    const kinds = new Set(dayLines.map((l) => l.kind))
+    const removed = allRemoved.filter((l) => l.day === day)
+    const on = daySteps[0]?.due_on ?? dayLines[0]?.on ?? removed[0]?.on ?? null
+    const kinds = new Set((dayLines.length ? dayLines : removed).map((l) => l.kind))
     const title = daySteps.length ? daySteps.map(stepTitle).join(' · ') : kinds.has('dry_hop') && kinds.size === 1 ? 'Dry hop' : 'Additions'
     const states = [...daySteps.map((s) => s.state), ...dayLines.map((l) => l.state)]
     return {
       id: `day:${day}`,
       name: `Day ${day} · ${title}`,
-      summary: daySummary(day === today, on, daySteps, groups, aids),
+      summary: daySummary(day === today, on, daySteps, groups, aids, removed.length),
       chip: null,
       alert: states.some(open),
       day,
@@ -210,6 +233,7 @@ function dayStages(screen: FermScreen): FermStage[] {
       steps: daySteps,
       groups,
       aids,
+      removed,
     }
   })
 
@@ -219,7 +243,7 @@ function dayStages(screen: FermScreen): FermStage[] {
     const states = [...s.steps.map((x) => x.state), ...s.groups.flatMap((g) => g.lines.map((l) => l.state)), ...s.aids.map((l) => l.state)]
     if (s.day === today) s.chip = 'now'
     else if (states.length > 0 && states.every((x) => x === 'done')) s.chip = 'done'
-    else if (!nextGiven && (s.day ?? 0) > today) {
+    else if (!nextGiven && states.length > 0 && (s.day ?? 0) > today) {
       s.chip = 'next'
       nextGiven = true
     }
@@ -235,7 +259,7 @@ function progress(lines: FermLine[]): string {
 }
 
 /** "Today · dry hop, 3 hops, 12 lb, to go", "Fri 12/18 · dry hop, 3 hops, 6.5 lb · checked", "Thu 12/24 · no additions · step only". */
-function daySummary(isToday: boolean, on: string | null, steps: FermStep[], groups: FermGroupBlock[], aids: FermLine[]): string {
+function daySummary(isToday: boolean, on: string | null, steps: FermStep[], groups: FermGroupBlock[], aids: FermLine[], removed: number): string {
   const when = isToday ? 'Today' : dateText(on)
   const parts: string[] = []
   for (const g of groups) {
@@ -247,12 +271,13 @@ function daySummary(isToday: boolean, on: string | null, steps: FermStep[], grou
     const temp = steps.find((s) => s.behavior === 'set_temp' && s.temperature != null)
     parts.push(temp ? `set ${temp.temperature}°F · no additions` : steps.length ? 'no additions · step only' : 'no additions')
   }
+  if (removed) parts.push(`${removed} removed`)
   return [when, ...parts].filter(Boolean).join(' · ')
 }
 
 /** Every stage, in order (see the file's comment). `unit`: the viewer's gravity unit (the Log's newest entry). */
 export function buildFermStages(screen: FermScreen, unit: GravityUnit = 'plato'): FermStage[] {
-  const base = (id: FermStageId, name: string, summary: string): FermStage => ({ id, name, summary, chip: null, alert: false, day: null, on: null, steps: [], groups: [], aids: [] })
+  const base = (id: FermStageId, name: string, summary: string): FermStage => ({ id, name, summary, chip: null, alert: false, day: null, on: null, steps: [], groups: [], aids: [], removed: [] })
   return [base('log', 'Log', logSummary(screen, unit)), { ...base('readings', 'Readings', readingsSummary(screen)), chip: 'now' }, { ...base('yeast', 'Yeast', yeastSummary(screen.yeast, pitchedSummary(screen))), alert: yeastAlert(screen.yeast) }, ...dayStages(screen)]
 }
 

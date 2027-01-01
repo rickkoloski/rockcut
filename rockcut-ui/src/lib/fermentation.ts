@@ -117,6 +117,25 @@ export interface FermLine {
   no_extract?: { product_id: number; kind: 'sugar' | 'fruit' } | null
 }
 
+/** D73 §6: a line taken off the batch (or this part) with Remove, and what Undo brings back (`Lines.removed/1`). */
+export interface FermRemovedLine {
+  key: string
+  recipe_day: number
+  day: number
+  on: string | null
+  kind: 'dry_hop' | 'other'
+  group: FermGroup
+  name: string
+  amount: string | null
+  unit: string | null
+  step_id: number | null
+  /** When it was removed (Denver), by whom, and on which device. */
+  date: string
+  time: string
+  by: Person | null
+  device: string | null
+}
+
 export interface FermStep {
   id: number
   name: string
@@ -349,6 +368,8 @@ export interface FermScreen {
   next?: FermStep | null
   steps?: FermStep[]
   lines?: FermLine[]
+  /** D73 §6: never counted with `lines`. */
+  removed_lines?: FermRemovedLine[]
   lots?: Record<string, ItemLot[]>
   targets?: { brand: FermTargetRow; recipe: FermTargetRow | null; batch: FermBatchTargets }
   /** D69 Stop 5 (§7): the OG / eOG ledger (`Fermentation.Og.json/1`). */
@@ -423,6 +444,8 @@ export interface FermWrite {
   data: unknown
   stepped?: number[]
   held?: { step_id: number; name: string; message: string }[]
+  /** D73 §6: the step an Undo of Remove opened again. */
+  reopened?: number | null
   recorded_as?: string
 }
 

@@ -4,11 +4,11 @@ import LineRow, { type LineRowMenuItem } from '../../../components/LineRow'
 import type { Layout } from '../../../hooks/useLayout'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 import { num, numEntry, type ItemLot } from '../../../lib/brewDay'
-import type { FermLine, FermStep } from '../../../lib/fermentation'
+import type { FermLine, FermRemovedLine, FermStep } from '../../../lib/fermentation'
 import { AUTO, LotSelect } from '../turn/TurnLines'
 import { SaveLine, type SaveState } from '../turn/common'
 import { Link as RouterLink } from 'react-router-dom'
-import { addedText, beforeSplitText, checkButtonText, drawLotsText, groupCountText, groupDoneText, noExtractText, notReadyText, perTurnText, removeLabel, shortDate, type FermGroupBlock } from './fermStages'
+import { addedText, beforeSplitText, checkButtonText, drawLotsText, groupCountText, groupDoneText, noExtractText, notReadyText, perTurnText, removedWords, removeLabel, shortDate, type FermGroupBlock } from './fermStages'
 
 // D69 Stop 2 (spec §5.2, decisions 4–7, L5, L7): one group of a day stage
 // (a day's dry hops, fermentables or spices) and a process aid on its own.
@@ -31,6 +31,8 @@ export interface GroupHandlers {
   onCorrect: (line: FermLine) => void
   onUncheck: (line: FermLine) => void
   onRemove: (line: FermLine) => void
+  /** D73 §6: the screen is a split's part ("Remove from this part"). */
+  part: boolean
   /** L5: + Add to the Gantt, for a group or aid not on it. */
   onAddToGantt: ((lines: FermLine[]) => void) | null
   /** D72's guard: a dialog of the group's own (⋮ Change amount or lot…) is open, so the live refresh waits. */
@@ -89,7 +91,7 @@ function menuFor(line: FermLine, readOnly: boolean, h: GroupHandlers, onChange: 
     ]
   return [
     ...(onChange ? [{ label: 'Change amount or lot…', onClick: onChange, testId: `ferm-line-change-${line.key}` }] : []),
-    { label: removeLabel(line), onClick: () => h.onRemove(line), danger: true, testId: `ferm-line-remove-${line.key}` },
+    { label: removeLabel(line, h.part), onClick: () => h.onRemove(line), danger: true, testId: `ferm-line-remove-${line.key}` },
   ]
 }
 
@@ -284,6 +286,51 @@ export function AdditionGroup({ group, lots, layout, readOnly: screenReadOnly, h
           }}
         />
       )}
+    </Box>
+  )
+}
+
+/**
+ * D73 §6: a day's removed lines, after its open and checked ones. The line and its amount are struck through; the
+ * words and Undo aren't. Undo asks nothing (a shared device asks for a staff code), and a lost one keeps Retry.
+ */
+export function RemovedLines({ lines, part, layout, onUndo, saves }: { lines: FermRemovedLine[]; part: boolean; layout: Layout; onUndo: ((line: FermRemovedLine) => void) | null; saves: Record<string, SaveState> }) {
+  const size = layout === 'tablet' ? 48 : layout === 'phone' ? 44 : 36
+  return (
+    <Box sx={{ border: '1px dashed', borderColor: 'divider', borderRadius: 2, px: 1.5, py: 0.5 }} data-testid="ferm-removed">
+      {lines.map((l) => {
+        const id = `ferm-removed-${l.key}`
+        const words = removedWords(l, part)
+        const save = saves[`back:${l.key}`]
+        return (
+          <Box key={l.key} sx={{ display: 'flex', alignItems: 'center', columnGap: 1.5, flexWrap: 'wrap', py: 0.5 }} data-testid={id}>
+            <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
+              <Typography component="s" sx={{ display: 'block', color: 'text.secondary', overflowWrap: 'anywhere' }} data-testid={`${id}-line`}>
+                {words.line}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" data-testid={`${id}-who`}>
+                {words.who}
+              </Typography>
+            </Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', minHeight: size }}>
+              <Typography variant="body2" component="span" color="text.secondary" data-testid={`${id}-what`}>
+                {words.what}
+                {onUndo ? ' ·' : ''}
+              </Typography>
+              {onUndo && (
+                <Button onClick={() => onUndo(l)} disabled={save?.state === 'saving'} aria-label={`Undo: put back ${l.name}`} sx={{ minHeight: size, minWidth: size, fontWeight: 700 }} data-testid={`${id}-undo`}>
+                  Undo
+                </Button>
+              )}
+            </Box>
+            {save && (
+              <Box sx={{ flexBasis: '100%' }}>
+                <SaveLine save={save} />
+              </Box>
+            )}
+          </Box>
+        )
+      })}
     </Box>
   )
 }

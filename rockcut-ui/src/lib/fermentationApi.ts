@@ -48,6 +48,8 @@ export const fermApi = (code: string | undefined) => {
     uncheck: (checkId: number, lockVersion: number) =>
       api.delete<FermWrite>(prodPath('fermentation_checks', checkId), { data: { lock_version: lockVersion, ...(code ? { staff_code: code } : {}) } }),
     remove: (batchId: number, key: string) => a.delete<FermWrite>(prodPath('batches', batchId, 'fermentation', 'lines', encodeURIComponent(key))),
+    /** D73 §6: a removed line's Undo. */
+    putBack: (batchId: number, key: string) => a.post<FermWrite>(prodPath('batches', batchId, 'fermentation', 'lines', encodeURIComponent(key), 'put_back'), {}),
     /** L5: + Add to the Gantt: D48's add step (a Dry hop or Addition step that day; Undo as on the Gantt). */
     addStep: (batchId: number, stepTypeId: number, dueOn: string) =>
       a.post<{ data: unknown; undo_token?: string; recorded_as?: string }>(prodPath('batches', batchId, 'steps'), { step_type_id: stepTypeId, due_on: dueOn }),

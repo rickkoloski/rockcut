@@ -15,7 +15,7 @@ import { actingRun } from '../../../hooks/useActing'
 import { ActingCancelled } from '../../../lib/acting'
 import { type ItemLot } from '../../../lib/brewDay'
 import { createClientIds } from '../../../lib/clientIds'
-import { fermKey, type FermLine, type FermReading, type FermScreen, type FermStep, type FermWrite } from '../../../lib/fermentation'
+import { fermKey, type FermLine, type FermReading, type FermRemovedLine, type FermScreen, type FermStep, type FermWrite } from '../../../lib/fermentation'
 import { fetchFerm, fermApi } from '../../../lib/fermentationApi'
 import { FlowsProvider } from '../../production/Gantt/flows'
 import { useFlows } from '../../production/Gantt/flowsContext'
@@ -30,7 +30,7 @@ import CorrectDialog from '../turn/CorrectDialog'
 import { SaveLine, type SaveState } from '../turn/common'
 import FermHeader from './FermHeader'
 import FermLog, { AddNoteButton, FermNoteDialog } from './FermLog'
-import { AdditionGroup, ProcessAidRow, type GroupHandlers, type LineEdit } from './AdditionGroup'
+import { AdditionGroup, ProcessAidRow, RemovedLines, type GroupHandlers, type LineEdit } from './AdditionGroup'
 import ReadingsStage from './ReadingsStage'
 import ReadingDialog from './ReadingDialog'
 import SetFgDialog from './SetFgDialog'
@@ -44,7 +44,7 @@ import AddPitchDialog from './AddPitchDialog'
 import { fetchPitchForm, pitchFormKey } from '../../../lib/fermentationApi'
 import { pitchAmount, pitchFrom, plugDumpAddText, yeastTag } from './fermYeast'
 import { readingsSummary } from './fermReadings'
-import { buildFermStages, dateText, defaultFermOpen, fermStagesStorageKey, heldText, shortDate, stepTitle, type FermStage, type FermStageId } from './fermStages'
+import { buildFermStages, dateText, defaultFermOpen, fermStagesStorageKey, heldText, removeMessage, shortDate, stepTitle, type FermStage, type FermStageId } from './fermStages'
 
 // D69 Stop 2 (spec §4, §5, §11; L1, L2, L5, L13; decisions 4–7, 27–29, 40):
 // the Fermentation screen at /brewery/batches/:id/fermentation, for people
@@ -209,8 +209,24 @@ function FermBody() {
     onCorrect: (line) => setCorrecting({ line }),
     onUncheck: (line) => setUnchecking(line),
     onRemove: (line) => setRemoving(line),
+    part: !!screen?.batch.part,
     onAddToGantt: screen && (screen.add_types.dry_hop || screen.add_types.other) ? (lines) => setAdding(lines) : null,
     onDialog,
+  }
+
+  // D73 §6: the lines' need changed: the Gantt's flags and the batch page read it again.
+  const needChanged = () => {
+    for (const queryKey of [['production'], ['batch', batchId]]) void qc.invalidateQueries({ queryKey })
+  }
+
+  // D73 §6: a removed line's Undo. Not saved keeps its row, with Retry.
+  const putBack = async (line: FermRemovedLine) => {
+    const saveKey = `back:${line.key}`
+    const r = await write((api) => api.putBack(batchId, line.key), saveKey)
+    setSaves((s) => (r.error ? { ...s, [saveKey]: { state: 'failed', error: r.error, retry: () => void putBack(line) } } : without(s, saveKey)))
+    if (!r.res) return
+    setBanner({ severity: 'success', text: `Put back ${line.name}.${r.res.reopened ? ' Its step is open again.' : ''}` })
+    needChanged()
   }
 
   if (q.isLoading || !screen) {
@@ -378,6 +394,7 @@ function FermBody() {
         {s.aids.map((a) => (
           <ProcessAidRow key={a.key} line={a} lots={lots} layout={layout} readOnly={readOnly} handlers={handlers} step={s.steps.find((x) => x.id === a.step_id) ?? null} save={saves[`aid:${a.key}`]} held={held[`aid:${a.key}`]} />
         ))}
+        {s.removed.length > 0 && <RemovedLines lines={s.removed} part={handlers.part} layout={layout} onUndo={readOnly ? null : (l) => void putBack(l)} saves={saves} />}
         {crashStage(s) && (
           <Alert
             severity="warning"
@@ -682,15 +699,13 @@ function FermBody() {
           const line = removing!
           setRemoving(null)
           const r = await write((api) => api.remove(batchId, line.key))
-          if (r.error) setBanner({ severity: 'error', text: r.error })
-          else setBanner({ severity: 'success', text: `${line.added && line.recipe !== false ? `Removed the ${line.added.amount} ${line.unit ?? ''} of ${line.name} added.` : `Removed ${line.name} from this batch.`}${r.res?.stepped?.length ? ' Its step checked itself off.' : ''}`.replace('  ', ' ') })
+          if (r.error) return setBanner({ severity: 'error', text: r.error })
+          if (!r.res) return
+          needChanged()
+          setBanner({ severity: 'success', text: `${line.added && line.recipe !== false ? `Removed the ${line.added.amount} ${line.unit ?? ''} of ${line.name} added.` : `Removed ${line.name} from this ${handlers.part ? 'part' : 'batch'}.`}${r.res?.stepped?.length ? ' Its step checked itself off.' : ''}`.replace('  ', ' ') })
         }}
         title={`Remove ${removing?.name ?? ''}`}
-        message={
-          removing?.added && removing.recipe !== false
-            ? `Takes off only the ${removing.added.amount} ${removing.unit ?? ''} added to this batch; the recipe's amount stays.`.replace(' ;', ';')
-            : "It comes off this batch's own recipe, so it no longer counts as need. The recipe itself doesn't change."
-        }
+        message={removeMessage(removing, handlers.part)}
         confirmLabel="Remove"
         testId="ferm-remove-confirm"
       />
