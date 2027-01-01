@@ -1,6 +1,13 @@
 import { useState } from 'react'
 import { Box, Button, TextField, Typography } from '@mui/material'
+import useReadingText, { type EntryInfo, type RowStand } from '../pages/batches/turn/useReadingText'
 import { parseGravity, plato, platoEntry, platoText, sgEntry, sgText, typedNumber, type GravityUnit } from '../lib/gravity'
+
+/** `text` in another unit; as it is when it doesn't read in its own. */
+function inUnit(text: string, from: GravityUnit, to: GravityUnit): string {
+  const p = from === to ? null : parseGravity(text, from)
+  return p && 'sg' in p ? (to === 'sg' ? sgEntry(p.sg) : platoEntry(plato(p.sg))) : text
+}
 
 /**
  * D66 §8 (4987): a gravity typed in °P or SG, with the other beside it. The
@@ -12,32 +19,42 @@ import { parseGravity, plato, platoEntry, platoText, sgEntry, sgText, typedNumbe
  * null when the field was emptied; it runs on Enter and on leaving the field
  * when the text changed. D72 Stop 6a gap 12: it also gets what was typed and
  * the field's unit, so a caller that keeps °P as typed (7098, the turn's
- * readings) can send the °P itself.
+ * readings) can send the °P itself. D73 Stop 7d: `stand` is where the row is
+ * (a save on its way, or not saved), and the field shows that entry until it's stored.
  */
 export default function GravityField(props: {
   /** The saved SG, or null. */
   value: string | number | null
   unit: GravityUnit
   onUnitChange: (u: GravityUnit) => void
-  onCommit: (sg: number | null, typed?: { text: string; unit: GravityUnit }) => void
+  onCommit: (sg: number | null, typed: { text: string; unit: GravityUnit } | undefined, info: EntryInfo) => void
+  stand: RowStand
   label: string
   testId: string
   disabled?: boolean
 }) {
-  const { value, unit, testId } = props
+  const { value, unit, testId, stand } = props
   const saved = value == null || value === '' ? null : Number(value)
   const shown = (u: GravityUnit) => (saved == null ? '' : u === 'sg' ? sgEntry(saved) : platoEntry(plato(saved)))
-  const [text, setText] = useState(shown(unit))
+  const entered = stand.entered
+  const waiting = entered && 'value' in entered ? entered : null
   const [fieldUnit, setFieldUnit] = useState(unit)
   const [error, setError] = useState<string | null>(null)
+  const f = useReadingText(stand, waiting ? inUnit(waiting.value ?? '', waiting.unit ?? 'sg', unit) : entered === null ? '' : shown(unit), () => {
+    setFieldUnit(unit)
+    setError(null)
+  })
+  const { text } = f
   const parsed = parseGravity(text, fieldUnit)
   const preview = parsed && 'sg' in parsed ? (fieldUnit === 'sg' ? platoText(plato(parsed.sg)) : `${sgText(parsed.sg)} SG`) : ''
 
   const commit = () => {
-    if (text === shown(fieldUnit)) return
+    if (!f.typed) return
+    const info = { base: f.base, back: text.trim() === shown(fieldUnit) }
     if (parsed == null) {
       setError(null)
-      props.onCommit(null)
+      f.done()
+      props.onCommit(null, undefined, info)
       return
     }
     if ('error' in parsed) {
@@ -45,15 +62,15 @@ export default function GravityField(props: {
       return
     }
     setError(null)
-    props.onCommit(parsed.sg, { text: typedNumber(text), unit: fieldUnit })
+    f.done()
+    props.onCommit(parsed.sg, { text: typedNumber(text), unit: fieldUnit }, info)
   }
 
   const switchUnit = () => {
     const next: GravityUnit = fieldUnit === 'sg' ? 'plato' : 'sg'
     // A value that reads in the old unit is converted; one it refused (1.059
     // typed in °P) stays as typed, to be read in the new unit.
-    const p = parseGravity(text, fieldUnit)
-    setText(p && 'sg' in p ? (next === 'sg' ? sgEntry(p.sg) : platoEntry(plato(p.sg))) : text)
+    f.replace(inUnit(text, fieldUnit, next))
     setFieldUnit(next)
     setError(null)
     props.onUnitChange(next)
@@ -68,7 +85,7 @@ export default function GravityField(props: {
         disabled={props.disabled}
         error={!!error}
         helperText={error ?? undefined}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => f.type(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {

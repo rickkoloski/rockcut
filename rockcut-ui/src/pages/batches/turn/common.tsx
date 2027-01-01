@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { Box, Button, Paper, Typography } from '@mui/material'
 import type { TurnScreen } from '../../../lib/brewDay'
+import { useKeepInView } from '../../../lib/keepInView'
 import { LOST_SENTENCE } from './turnText'
 
 // D72 Stop 1: the turn screen's shared pieces, moved from TurnPage.tsx as they were.
 
 export type Write = (code: string | undefined) => Promise<{ data: { data: TurnScreen; recorded_as?: string } }>
-export type SaveState = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void }
+export type SaveState = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void; /** It never went out: the staff code was cancelled. */ unsent?: boolean }
 
 export function Section({ title, testId, children, footer, muted }: { title: string; testId: string; children: ReactNode; footer?: string | null; muted?: boolean }) {
   return (
@@ -30,7 +31,19 @@ export const Empty = () => (
   </Typography>
 )
 
+/** Stop 7b (gap 7): why a row's save was refused. Stop 7d (gap 16): brought into view. */
+export function RowNote({ text, testId }: { text?: string; testId: string }) {
+  const ref = useKeepInView<HTMLDivElement>(text)
+  if (!text) return null
+  return (
+    <Typography ref={ref} variant="caption" color="error.main" component="div" role="status" sx={{ overflowWrap: 'anywhere' }} data-testid={`${testId}-note`}>
+      {text}
+    </Typography>
+  )
+}
+
 export function SaveLine({ save }: { save?: SaveState }) {
+  const ref = useKeepInView<HTMLDivElement>(save?.state === 'failed' ? (save.error ?? 'Not saved') : null)
   if (!save) return null
   if (save.state === 'saving')
     return (
@@ -45,7 +58,7 @@ export function SaveLine({ save }: { save?: SaveState }) {
       </Typography>
     )
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+    <Box ref={ref} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
       <Typography variant="caption" color="error.main" data-testid="line-not-saved">
         Not saved{save.error && save.error !== LOST_SENTENCE ? `: ${save.error}` : ''}
       </Typography>

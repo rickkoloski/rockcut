@@ -508,7 +508,7 @@ type Answer = { data: TurnScreen; recorded_as?: string }
 export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   // The reply is the screen as this view reads it (turn 2's Aim for).
   const send = (b: Record<string, unknown>) => withCode(aim === 'recipe' ? b : { ...b, aim }, code)
-  // D73 Stop 7b (gap 10): a dialog's save ends even with no answer.
+  // D73 Stop 7b (gap 10): a dialog's save ends even with no answer; Stop 7d: a reading's too, since a newer one waits for it.
   const ends = { timeout: SAVE_TIMEOUT_MS }
   return {
   start: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/start`, send(body)),
@@ -526,9 +526,9 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   changeLine: (batchId: number, n: number, lineId: number, body: Record<string, unknown>) =>
     api.patch<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, send(body)),
   /** §5.4: one reading (`value`, or `at`: "now" / "HH:MM" with D73's `day`, or On schedule's planned time); `lock_version` as the screen had it. */
-  reading: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/readings`, send(body)),
+  reading: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/readings`, send(body), ends),
   clearReading: (batchId: number, n: number, key: string, lockVersion: number | undefined) =>
-    api.delete<Answer>(`${turnPath(batchId, n)}/readings/${encodeURIComponent(key)}`, { data: send(lockVersion == null ? {} : { lock_version: lockVersion }) }),
+    api.delete<Answer>(`${turnPath(batchId, n)}/readings/${encodeURIComponent(key)}`, { data: send(lockVersion == null ? {} : { lock_version: lockVersion }), ...ends }),
   /** L8, decision 18: a line added on brew day (this turn only). */
   addLine: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/lines`, send(body)),
   removeLine: (batchId: number, n: number, lineId: number) => api.delete<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, { data: send({}) }),

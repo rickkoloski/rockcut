@@ -442,7 +442,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
   if (phone) {
     const tg = screen.targets
     return (
-      <Paper square elevation={2} sx={{ position: 'sticky', top: 0, zIndex: 3, mb: 1.5, px: 1, pt: 0.5, pb: 1, display: 'flex', flexDirection: 'column', gap: 0.75 }} data-testid="turn-header" data-layout="phone">
+      <Paper square elevation={2} data-sticky-header sx={{ position: 'sticky', top: 0, zIndex: 3, mb: 1.5, px: 1, pt: 0.5, pb: 1, display: 'flex', flexDirection: 'column', gap: 0.75 }} data-testid="turn-header" data-layout="phone">
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0 }}>
           {back}
           <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
@@ -495,7 +495,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
   if (tablet) {
     // Decision 37: two rows, the same either way up (frames A and B2).
     return (
-      <Paper square elevation={2} sx={{ position: 'sticky', top: 0, zIndex: 3, mb: 2 }} data-testid="turn-header" data-layout="tablet">
+      <Paper square elevation={2} data-sticky-header sx={{ position: 'sticky', top: 0, zIndex: 3, mb: 2 }} data-testid="turn-header" data-layout="tablet">
         <Box sx={{ px: 2, pt: 1, pb: 0.5, display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }} data-testid="turn-header-row-1">
           {back}
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: 1 }}>
@@ -526,7 +526,7 @@ export default function TurnHeader(props: TurnHeaderProps) {
   }
 
   return (
-    <Paper square elevation={2} sx={{ position: 'sticky', top: 0, zIndex: 3, mb: 2 }} data-testid="turn-header" data-layout={layout}>
+    <Paper square elevation={2} data-sticky-header sx={{ position: 'sticky', top: 0, zIndex: 3, mb: 2 }} data-testid="turn-header" data-layout={layout}>
       <Box sx={{ px: 3, py: 1.75, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.75 }}>
         {back}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: '1 1 240px' }}>

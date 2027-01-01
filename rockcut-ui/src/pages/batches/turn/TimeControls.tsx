@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useRef, type MouseEvent } from 'react'
 import { Box, Button, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import useLayout from '../../../hooks/useLayout'
 import { clockTime } from '../../../lib/timers'
 import { clockValue, dayLabel, nowOn, type TurnClock } from '../../../lib/turnTimes'
+import { isPress } from './readingQueue'
 import useDayPick from './useDayPick'
+import useReadingText, { type EntryInfo, type RowStand } from './useReadingText'
 
 // D73 Stop 1 (spec §4.2, §4.3): a turn's time: the field, the day picker once
 // the brew date has passed, Now, and On schedule. The screen sends the day it
@@ -39,47 +41,49 @@ export interface TimeControlsProps {
   /** The row's planned time (ISO), or null. */
   planned: string | null
   canWrite: boolean
-  saving: boolean
+  stand: RowStand
   /** null clears the time. */
-  onWrite: (attrs: TimeWrite | null) => void
+  onWrite: (attrs: TimeWrite | null, info: EntryInfo) => void
 }
 
-export default function TimeControls({ readingKey, testId, clock, anchor, time, date, planned, canWrite, saving, onWrite }: TimeControlsProps) {
+export default function TimeControls({ readingKey, testId, clock, anchor, time, date, planned, canWrite, stand, onWrite }: TimeControlsProps) {
   const phone = useLayout() === 'phone'
   const initial = time ?? ''
-  const [text, setText] = useState(initial)
-  const day = useDayPick(clock, anchor, { time, day: date })
+  // The newest time typed and not stored yet, else the stored one (Now and On schedule type nothing).
+  const { entered } = stand
+  const waiting = entered !== undefined && !isPress(entered)
+  const sent = waiting ? (entered as TimeWrite | null) : null
+  const shown = waiting ? { time: sent?.at ?? '', day: sent?.day ?? date } : { time: initial, day: date }
+  const day = useDayPick(clock, anchor, shown)
+  const f = useReadingText(stand, shown.time, day.reset)
   const picker = canWrite && day.on
   const input = useRef<HTMLInputElement>(null)
 
-  // One press is one save: leaving the field after a day was pressed doesn't send the same time again.
-  const sent = useRef<string | null>(null)
-  useEffect(() => {
-    if (!saving) sent.current = null
-  }, [saving])
-  const send = (attrs: TimeWrite | null) => {
-    const what = JSON.stringify(attrs)
-    if (sent.current === what) return
-    sent.current = what
-    onWrite(attrs)
+  const typedTime = (d: string | null): TimeWrite | null => {
+    const t = f.text.trim()
+    return t === '' ? null : { at: t, ...(picker && d ? { day: d } : {}) }
   }
-
+  const send = (attrs: TimeWrite | null) => {
+    f.done()
+    onWrite(attrs, { base: f.base, back: (attrs?.at ?? '') === initial && (attrs?.day == null || attrs.day === date) })
+  }
   const commit = () => {
-    const t = text.trim()
-    if (t === initial) return
-    send(t === '' ? null : { at: t, ...(picker && day.day ? { day: day.day } : {}) })
+    if (!f.typed) return
+    // The stored time typed again, with nothing on its way: its day isn't guessed again.
+    if (entered === undefined && f.text.trim() === initial) return f.done()
+    send(typedTime(day.day))
   }
   const pickDay = (d: string) => {
     day.pick(d)
-    const t = text.trim()
     // Nothing typed yet: the day waits for the time.
-    if (!clockValue(t)) input.current?.focus()
-    else if (t !== initial || d !== date) send({ at: t, day: d })
+    if (!clockValue(f.text)) input.current?.focus()
+    else send(typedTime(d))
   }
   const press = (attrs: TimeWrite) => {
-    setText(initial)
+    const draft = f.typed && f.text.trim() !== initial ? { draft: typedTime(day.day) } : {}
+    f.done(initial)
     day.reset()
-    send(attrs)
+    onWrite(attrs, { base: f.base, back: false, ...draft })
   }
 
   const plannedMs = planned ? Date.parse(planned) : null
@@ -89,11 +93,11 @@ export default function TimeControls({ readingKey, testId, clock, anchor, time, 
       size="small"
       label="Time"
       type="time"
-      value={text}
+      value={f.text}
       disabled={!canWrite}
       inputRef={input}
       onChange={(e) => {
-        setText(e.target.value)
+        f.type(e.target.value)
         day.typed(e.target.value)
       }}
       onKeyDown={(e) => {

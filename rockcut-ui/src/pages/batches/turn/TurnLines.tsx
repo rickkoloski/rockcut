@@ -4,7 +4,7 @@ import ConfirmDialog from '../../../components/ConfirmDialog'
 import LineRow, { type LineRowMenuItem } from '../../../components/LineRow'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 import { PART_WORDS, lbToSacks, num, numEntry, sacksToLb, sourceNeededText, weightedAlpha, type ItemLot, type TurnCheck, type TurnLine, type TurnSalt, type TurnScreen } from '../../../lib/brewDay'
-import { SaveLine, type SaveState } from './common'
+import { RowNote, SaveLine, type SaveState } from './common'
 import { checkedText, hopDetail, lineWhen } from './lineText'
 import { anchorTime, lineStage, saltStage, type TurnClock } from '../../../lib/turnTimes'
 import { DayPicker } from './TimeControls'
@@ -169,15 +169,6 @@ function addedField(added: AddedAt, clock: TurnClock, testId: string, started: b
   }
 }
 
-function RefusedNote({ text, testId }: { text?: string; testId: string }) {
-  if (!text) return null
-  return (
-    <Typography variant="caption" color="error.main" component="div" role="status" sx={{ overflowWrap: 'anywhere' }} data-testid={`${testId}-note`}>
-      {text}
-    </Typography>
-  )
-}
-
 const STAFF_NOTE = 'Asks for a staff code'
 
 export function TurnLineRow(props: TurnLineRowProps) {
@@ -295,7 +286,7 @@ export function TurnLineRow(props: TurnLineRowProps) {
               </Typography>
             )}
             <SaveLine save={save} />
-            <RefusedNote text={props.note} testId={testId} />
+            <RowNote text={props.note} testId={testId} />
             {props.extra}
           </>
         }
@@ -445,7 +436,7 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
             )}
             {check && sourceNeededText(check) && <Chip size="small" color="warning" label={sourceNeededText(check)} data-testid={`${testId}-source-needed`} />}
             <SaveLine save={save} />
-            <RefusedNote text={props.note} testId={testId} />
+            <RowNote text={props.note} testId={testId} />
           </>
         }
       />

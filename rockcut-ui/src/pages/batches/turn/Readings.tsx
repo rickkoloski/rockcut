@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Box, Button, TextField, Typography } from '@mui/material'
 import GravityField from '../../../components/GravityField'
 import useGravityUnit from '../../../hooks/useGravityUnit'
@@ -7,6 +7,10 @@ import { previousTime, type TurnClock } from '../../../lib/turnTimes'
 import TimeControls, { type TimeWrite } from './TimeControls'
 import { UNIT_WORDS } from './refusedText'
 import { LOST_SENTENCE } from './turnText'
+import { RowNote } from './common'
+import { useKeepInView } from '../../../lib/keepInView'
+import type { RowEntry } from './readingQueue'
+import useReadingText, { type EntryInfo, type RowStand } from './useReadingText'
 import { numEntry, type ReadingRow, type TurnReading, type TurnScreen } from '../../../lib/brewDay'
 
 // D66 Stop 3 (spec §5.4–5.7, §8; decisions 18–21; L2, L8, L9, L11–L13):
@@ -19,7 +23,7 @@ import { numEntry, type ReadingRow, type TurnReading, type TurnScreen } from '..
 export type ReadingSave = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void }
 /** null clears the reading. */
 export type ReadingAttrs = { value?: string; unit?: 'plato' | 'sg' } | TimeWrite | null
-export type ReadingWrite = (row: ReadingRow, attrs: ReadingAttrs) => void
+export type ReadingWrite = (row: ReadingRow, attrs: ReadingAttrs, info: EntryInfo) => void
 /** D73: what a time row needs: the screen's running clock, and each row's planned time (ISO). */
 export interface TimeRows {
   clock: TurnClock
@@ -27,6 +31,7 @@ export interface TimeRows {
 }
 
 function SaveNote({ save, testId }: { save?: ReadingSave; testId: string }) {
+  const ref = useKeepInView<HTMLDivElement>(save?.state === 'failed' ? (save.error ?? 'Not saved') : null)
   if (!save) return null
   if (save.state === 'saving')
     return (
@@ -41,7 +46,7 @@ function SaveNote({ save, testId }: { save?: ReadingSave; testId: string }) {
       </Typography>
     )
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+    <Box ref={ref} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
       <Typography variant="caption" color="error.main" data-testid={`${testId}-not-saved`}>
         Not saved{save.error && save.error !== LOST_SENTENCE ? `: ${save.error}` : ''}
       </Typography>
@@ -53,18 +58,22 @@ function SaveNote({ save, testId }: { save?: ReadingSave; testId: string }) {
 }
 
 /** A field that saves on Enter or on leaving it, when its text changed. */
-function CommitField({ initial, label, unit, testId, disabled, onCommit }: { initial: string; label: string; unit?: string; testId: string; disabled: boolean; onCommit: (text: string) => void }) {
-  const [text, setText] = useState(initial)
+function CommitField({ initial, stand, label, unit, testId, disabled, onCommit }: { initial: string; stand: RowStand; label: string; unit?: string; testId: string; disabled: boolean; onCommit: (attrs: ReadingAttrs, info: EntryInfo) => void }) {
+  const entered = stand.entered
+  const f = useReadingText(stand, entered === undefined ? initial : entered && 'value' in entered ? (entered.value ?? '') : '')
   const commit = () => {
-    if (text.trim() !== initial) onCommit(text.trim())
+    if (!f.typed) return
+    const t = f.text.trim()
+    f.done()
+    onCommit(t === '' ? null : { value: t }, { base: f.base, back: t === initial })
   }
   return (
     <TextField
       size="small"
       label={label}
-      value={text}
+      value={f.text}
       disabled={disabled}
-      onChange={(e) => setText(e.target.value)}
+      onChange={(e) => f.type(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
@@ -82,10 +91,12 @@ function CommitField({ initial, label, unit, testId, disabled, onCommit }: { ini
 }
 
 /** `note`: why the last save was refused (someone else's change, a planned time that moved), until the row is written again. */
-function ReadingLine({ row, reading, canWrite, save, note, onWrite, label, times }: { row: ReadingRow; note?: string; reading: TurnReading | undefined; canWrite: boolean; times?: TimeRows; save?: ReadingSave; onWrite: ReadingWrite; label?: string }) {
+function ReadingLine({ row, reading, entry, canWrite, save, note, onWrite, label, times }: { row: ReadingRow; note?: string; reading: TurnReading | undefined; entry?: RowEntry; canWrite: boolean; times?: TimeRows; save?: ReadingSave; onWrite: ReadingWrite; label?: string }) {
   const testId = `reading-${row.key}`
   const gravity = useGravityUnit()
   const name = label ?? row.label
+  const stand: RowStand = { version: reading?.lock_version ?? null, ...entry }
+  const write = (attrs: ReadingAttrs, info: EntryInfo) => onWrite(row, attrs, info)
   let field: ReactNode
   if (row.kind === 'time' && times) {
     field = (
@@ -98,8 +109,8 @@ function ReadingLine({ row, reading, canWrite, save, note, onWrite, label, times
         date={reading?.date ?? null}
         planned={times.planned[row.key] ?? null}
         canWrite={canWrite}
-        saving={save?.state === 'saving'}
-        onWrite={(attrs) => onWrite(row, attrs)}
+        stand={stand}
+        onWrite={write}
       />
     )
   } else if (row.kind === 'gravity') {
@@ -109,7 +120,8 @@ function ReadingLine({ row, reading, canWrite, save, note, onWrite, label, times
         unit={gravity.unit}
         onUnitChange={gravity.setUnit}
         // D72 Stop 6a gap 12 (7098, L10): °P goes as typed, with its unit, so the API keeps its decimals.
-        onCommit={(sg, typed) => onWrite(row, gravityReadingBody(sg, typed))}
+        stand={stand}
+        onCommit={(sg, typed, info) => write(gravityReadingBody(sg, typed), info)}
         label="Gravity"
         testId={testId}
         disabled={!canWrite}
@@ -123,7 +135,8 @@ function ReadingLine({ row, reading, canWrite, save, note, onWrite, label, times
         unit={row.kind === 'ph' ? undefined : UNIT_WORDS[row.unit]}
         testId={testId}
         disabled={!canWrite}
-        onCommit={(t) => onWrite(row, t === '' ? null : { value: t })}
+        stand={stand}
+        onCommit={write}
       />
     )
   }
@@ -142,11 +155,7 @@ function ReadingLine({ row, reading, canWrite, save, note, onWrite, label, times
           </Typography>
         )}
         <SaveNote save={save} testId={testId} />
-        {note && (
-          <Typography variant="caption" color="error.main" component="div" role="status" data-testid={`${testId}-note`}>
-            {note}
-          </Typography>
-        )}
+        <RowNote text={note} testId={testId} />
       </Box>
       {field}
       <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto', textAlign: 'right', minWidth: 64 }} data-testid={`${testId}-target`}>
@@ -157,13 +166,12 @@ function ReadingLine({ row, reading, canWrite, save, note, onWrite, label, times
 }
 
 /** One section's readings, in the sheet's order. */
-export function Readings({ rows, screen, canWrite, saves, notes, onWrite, times }: { notes: Record<string, string>; rows: ReadingRow[]; screen: TurnScreen; canWrite: boolean; times: TimeRows; saves: Record<string, ReadingSave>; onWrite: ReadingWrite }) {
+export function Readings({ rows, screen, canWrite, saves, entries, notes, onWrite, times }: { entries: Record<string, RowEntry>; notes: Record<string, string>; rows: ReadingRow[]; screen: TurnScreen; canWrite: boolean; times: TimeRows; saves: Record<string, ReadingSave>; onWrite: ReadingWrite }) {
   return (
     <>
       {rows.map((row) => {
         const r = screen.readings[row.key]
-        // A new value from the server (or someone else) resets the field.
-        return <ReadingLine key={`${row.key}:${r?.lock_version ?? 0}:${r ? 1 : 0}`} row={row} reading={r} canWrite={canWrite} save={saves[`reading:${row.key}`]} note={notes[`reading:${row.key}`]} onWrite={onWrite} times={times} />
+        return <ReadingLine key={row.key} row={row} reading={r} entry={entries[row.key]} canWrite={canWrite} save={saves[`reading:${row.key}`]} note={notes[`reading:${row.key}`]} onWrite={onWrite} times={times} />
       })}
     </>
   )
@@ -172,7 +180,7 @@ export function Readings({ rows, screen, canWrite, saves, notes, onWrite, times 
 const FILL_WORDS: Record<string, string> = { grant_ph: 'Grant pH', grant_gravity: 'Grant gravity', kettle_ph: 'Kettle pH', kettle_gravity: 'Kettle gravity' }
 
 /** §5.4: the kettle fill readings, a block per barrel from the 3rd. */
-export function KettleFill({ rows, screen, canWrite, saves, notes, onWrite }: { notes: Record<string, string>; rows: ReadingRow[]; screen: TurnScreen; canWrite: boolean; saves: Record<string, ReadingSave>; onWrite: ReadingWrite }) {
+export function KettleFill({ rows, screen, canWrite, saves, entries, notes, onWrite }: { entries: Record<string, RowEntry>; notes: Record<string, string>; rows: ReadingRow[]; screen: TurnScreen; canWrite: boolean; saves: Record<string, ReadingSave>; onWrite: ReadingWrite }) {
   const byBbl = new Map<number, ReadingRow[]>()
   for (const row of rows) {
     const m = /^fill_(\d+)_(.+)$/.exec(row.key)
@@ -190,7 +198,7 @@ export function KettleFill({ rows, screen, canWrite, saves, notes, onWrite }: { 
           {list.map((row) => {
             const r = screen.readings[row.key]
             const part = /^fill_\d+_(.+)$/.exec(row.key)?.[1] ?? ''
-            return <ReadingLine key={`${row.key}:${r?.lock_version ?? 0}:${r ? 1 : 0}`} row={row} reading={r} canWrite={canWrite} save={saves[`reading:${row.key}`]} note={notes[`reading:${row.key}`]} onWrite={onWrite} label={FILL_WORDS[part] ?? row.label} />
+            return <ReadingLine key={row.key} row={row} reading={r} entry={entries[row.key]} canWrite={canWrite} save={saves[`reading:${row.key}`]} note={notes[`reading:${row.key}`]} onWrite={onWrite} label={FILL_WORDS[part] ?? row.label} />
           })}
         </Box>
       ))}
