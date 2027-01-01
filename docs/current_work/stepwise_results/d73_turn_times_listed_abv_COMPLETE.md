@@ -766,6 +766,7 @@ replayed with `mix test --seed N`.
 | 2027-01-01 07:44 | local | a247fa26 (committed after) | ExUnit | all, alone | 4,308 | 0 | 0 | 0 (1 excluded) | 7.3 | 940932 | Stop 7b |
 | 2027-01-01 08:08 | local | 26547226 (committed after) | 4 | `production`: the 20 specs that use Undo start | 160 | 0 | 0 | 0 | 9.6 | — | Stop 7c. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,132, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
 | 2027-01-01 08:17 | local | 26547226 (committed after) | ExUnit | all, alone | 4,309 | 0 | 0 | 0 (1 excluded) | 7.2 | 567159 | Stop 7c |
+| 2027-01-01 09:08 | local | 55921877, after a reload | 4 | `pnpm e2e --changed` (chose the full suite) | 1,500 | 0 | 0 | 0 (3 skipped) | 71.6 | — | After Stops 7b and 7c. Recorded as the last passed run. Water salts 0 → 0. `rockcut-ui/e2e-results/20270101-090845/` |
 
 ## Narrow runs
 
@@ -781,6 +782,7 @@ run didn't select.
 | 2026-12-31 16:26 | 29a98905 | 7170d059 (the last passed run, by hand) | full (`--changed` chose it: `codedApi.ts`, `authz.ex`, `authz/device.ex`, and one more) | 1,475 with `setup` | 74.8 | 0 | none: no failures |
 | 2026-12-31 17:50 | d00cf7a9 | 29a98905 (the last passed run) | narrow | 434 with `setup` | 35.6 | 4: `d66-readings.spec.ts:150`, `:201`, `:226`, `d66-yeast.spec.ts:160`; a slow API for about three minutes, and 11 of 11 on the rerun | — |
 | 2027-01-01 00:03 | 0e1faf44 | — | full (the gate) | 1,483 with `setup` | 61.4 | 4: `d72-shell.spec.ts:529`, `:561` (two), `gantt-outages.spec.ts:72` | none counted: no app fault. The 17:50 narrow run had selected `d72-shell` but not `gantt-outages`, whose cause (the new tank rows) came after it, in Stop 6 |
+| 2027-01-01 09:08 | 55921877 | c95a11c8 (the last passed run) | full (`--changed` chose it: `api.ts`, `codedApi.ts`, `seeds/synthetic.ex`, and three more) | 1,503 with `setup` | 71.6 | 0 | none: no failures |
 
 Stop 6 had no `pnpm e2e` run of the suite: named files only, as its brief says.
 
