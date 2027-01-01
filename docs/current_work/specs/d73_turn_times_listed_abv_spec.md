@@ -170,7 +170,8 @@ All numbers are rounded to one decimal first, and exactly the tolerance counts a
 - A dumped batch has no listed ABV. A split batch's parts each have their own; the parent has none.
 
 ### 5.3 Where it shows
-- **Fermentation screen:** an **ABV** box beside the FG box (below it on the tablet and phone): Actual and Listed side by
+- **Fermentation screen:** an **ABV** box under the FG box. On the desktop the two are one column to the right of the chart,
+  both the same width (about 350 px), so the chart keeps its width (Matt's decision, 2026-12-31). Actual and Listed side by
   side, the flag, the note, **Record actual…**, **Change listed…**, and **History**. "Target 5.0%" beside the title and
   both dialogs' titles: 13 px, bold, `warning.dark` (a readable warning shade in dark mode).
 - **After packaging** the rest of the Fermentation screen stays read-only; these two buttons still work.
