@@ -3,7 +3,7 @@
 **Spec:** `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`
 **Plan:** `docs/current_work/planning/d73_turn_times_listed_abv_plan.md`
 **Branch:** `d73-turn-times-listed-abv` (from `develop` @ `b7f0f33b`, PR #113 merged)
-**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, 4, and 5 built 2026-12-31. Stop 6 is built, with one open question (the new tank rows and five Gantt tests). Stop 7 to come.
+**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, 4, 5, and 6 built 2026-12-31. Stop 7 to come.
 
 ## Stop 0: carry-ins (spec §3)
 
@@ -493,7 +493,7 @@ gained tests.
 
 ## Stop 6: reseed and close-out
 
-Brief: `prompts/d73_builder_brief_stop6.md`. No app code changed. **Open: the five new tank rows break five Gantt tests (below).**
+Brief: `prompts/d73_builder_brief_stop6.md`. No app code changed.
 
 ### The new sample batches
 
@@ -516,7 +516,7 @@ removals, FG, and ABV, the steps checked off on their day, and the packaging of 
 **Kept out of the way:** own tanks (FV13–FV17), own lots, used up by the two turns, nothing on the Brewery's task list, and nothing
 due today. The split batch's open dry hops add 3 lb of need to the samples' hops.
 
-### LEAD: five new tank rows, and five Gantt tests
+### Five new tank rows, and five Gantt tests: **settled**
 
 The five rows make the Production chart taller than the 1400 px window many Gantt specs use. Before, the seed plus a test's own
 three tanks fit; now the chart is 206 px too tall and scrolls.
@@ -533,8 +533,9 @@ three tanks fit; now the chart is 206 px too tall and scrolls.
 - **The other four are likely the same extra height** (each uses a row at the bottom), but that isn't proven.
 - **Fewer rows can't fix it.** Rows 3, 4, and 8 need four tanks at once, and only FV6 is free; there was room for one more row at most.
 
-The ways out: fix the scroll limit in `useTimelineDrag.ts`, give these specs a taller window, or both. Neither was done: the brief
-rules out app changes, and test changes beyond a count or a name.
+**Matt's decision, 2026-12-31:** the scrolling bug is fixed in D76 (task 7348), not in D73. The three specs get a taller window:
+1400 → 1800 px in `batches`, `d47-qa-fixes`, and `d49-clean-not-sanitized` (`3bdc6b3d`), each with a comment naming 7348. All five
+tests pass with 4 workers (the 22:58 run), which also bears out the extra height as the other four's cause.
 
 ### Cleanup, and batch 4127
 
@@ -553,10 +554,11 @@ rules out app changes, and test changes beyond a count or a name.
 | `synthetic_test` | The sample recipes' list reads `[SEED] Sample…` only | "[SEED] Ridge Pale" is a recipe too |
 | `synthetic_test` | "Brewed batches stay without one" leaves out Ridge Pale | Its batches have a recipe |
 | `d67_setup_stages_test` | The stage list has `:scenario_d73` | The new stage |
+| `batches`, `d47-qa-fixes`, `d49-clean-not-sanitized` (Playwright) | Window 1400 → 1800 px | The five new tank rows (Matt's decision, above) |
 | `d73_seeds_test` | Rewritten: 13 tests | The brief |
 | `d73_abv_writes_test` | One test added | §11's "enter 4.8" on a batch packaged with none |
 
-The two `synthetic_test` filters are more than a count or a name.
+The two `synthetic_test` filters are more than a count or a name; the lead accepted them.
 
 ### Close-out
 
@@ -570,8 +572,10 @@ The two `synthetic_test` filters are more than a count or a name.
 | SHA | Subject |
 |---|---|
 | `0253846a` | feat: D73 sample data: turns past midnight and entered later, listed ABV, and a removal on a split part |
-| (next) | test: D73 a typed listed ABV on a batch packaged with none, and the Stop 6 coverage rows |
-| (next) | docs: D73 Stop 6 record |
+| `98d205bc` | test: D73 a typed listed ABV on a batch packaged with none, and the Stop 6 coverage rows |
+| `2cedcf44` | docs: D73 Stop 6 record |
+| `3bdc6b3d` | test: D73 a taller window for three Gantt specs, so the chart fits the new tanks (7348) |
+| (next) | docs: D73 Stop 6, the Gantt tests settled |
 
 ## Stop 7: the gate
 
@@ -657,6 +661,7 @@ replayed with `mix test --seed N`.
 | 2026-12-31 22:41 | local | 0253846a | 1 | `production`: `batches`, `d47-qa-fixes` | 25 | 1 | 0 | 0 | 2.5 | — | Stop 6, the rerun; `batches:305` again. Log `/tmp/claude-501/pwlogs/d73-stop6-pw4.log` |
 | 2026-12-31 22:44 | local | 0253846a + a throwaway spec | 1 | `production`: the throwaway spec | 3 | 0 | 0 | 0 | 0.3 | — | Stop 6, two runs to measure P32's drag (and one before them that didn't load) |
 | 2026-12-31 22:45 | local | 0253846a | 4 | `production`: the other specs with a tall window (`d48-*`, `d49-*`, `d50-*`, `flags-cips`, `gantt-outages`, `steps`, `pre-brew`, `test-results`) | 115 | 1 | 0 | 0 | 4.9 | — | Stop 6, `--no-deps`; `d49-clean-not-sanitized:214`. Log `/tmp/claude-501/pwlogs/d73-stop6-pw5.log`. No `[TEST-TEMP]` batches or live tanks left behind |
+| 2026-12-31 22:58 | local | 3bdc6b3d's tree | 4 | `production`: `batches`, `d47-qa-fixes`, `d49-clean-not-sanitized` | 35 | 0 | 0 | 0 | 1.4 | — | Stop 6, `--no-deps`, with the taller window; the five failures above pass. Log `/tmp/claude-501/pwlogs/d73-stop6-pw6.log` |
 
 ## Narrow runs
 
