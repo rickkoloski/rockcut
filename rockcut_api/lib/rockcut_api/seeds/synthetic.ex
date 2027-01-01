@@ -376,6 +376,12 @@ defmodule RockcutApi.Seeds.Synthetic do
        fn c ->
          RockcutApi.Seeds.SyntheticD69.seed(c.users, c.today)
          %{}
+       end},
+      # D73 Stop 6: turn times, listed ABV, a split part's removed line (`SyntheticD73`).
+      {:scenario_d73,
+       fn c ->
+         RockcutApi.Seeds.SyntheticD73.seed(c.users, c.today)
+         %{}
        end}
     ]
   end
@@ -472,6 +478,7 @@ defmodule RockcutApi.Seeds.Synthetic do
 
   # Everything cleanup_temp/0 removes but the throwaway people.
   defp cleanup_temp_rows do
+    reset_abv_tolerance()
     delete_temp_brew_days()
     delete_tagged(@temp_tag)
     Repo.delete_all(from(p in Position, where: like(p.name, ^"#{@temp_tag}%")))
@@ -582,6 +589,18 @@ defmodule RockcutApi.Seeds.Synthetic do
     # may have changed P-numbers.
     TaskLink.sync!()
     :ok
+  end
+
+  # D73 Stop 6: the listed ABV tolerance back to its starting 0.3, whatever a
+  # test or QA left it at (the [SEED] batches are within and outside of it).
+  defp reset_abv_tolerance do
+    alias RockcutApi.BrewerySettings.Settings
+    start = Decimal.new("0.3")
+
+    Repo.update_all(from(s in Settings, where: s.listed_abv_tolerance != ^start),
+      set: [listed_abv_tolerance: start],
+      inc: [lock_version: 1]
+    )
   end
 
   # D66 local QA gap 20: a [TEST-TEMP] batch's brew day (by brand or notes,
@@ -1558,6 +1577,12 @@ defmodule RockcutApi.Seeds.Synthetic do
     {"FV10", "unitank", 30, "brewhouse"},
     {"FV11", "unitank", 20, "brewhouse"},
     {"FV12", "unitank", 30, "brewhouse"},
+    # D73 Stop 6: turn times, listed ABV, and the split (`SyntheticD73`).
+    {"FV13", "unitank", 20, "brewhouse"},
+    {"FV14", "unitank", 20, "brewhouse"},
+    {"FV15", "unitank", 20, "brewhouse"},
+    {"FV16", "unitank", 20, "brewhouse"},
+    {"FV17", "unitank", 20, "brewhouse"},
     {"Serving 1", "serving", 30, "walk_in"},
     {"Serving 2", "serving", 30, "walk_in"},
     {"Serving 3", "serving", 30, "walk_in"},
@@ -2691,7 +2716,7 @@ defmodule RockcutApi.Seeds.Synthetic do
       Repo.insert!(%Brand{category_id: RockcutApi.Brewing.ale_id(), name: name, status: "active"})
   end
 
-  # The nine tanks with their canonical fields, first in display order and
+  # The seeded tanks with their canonical fields, first in display order and
   # active; their out-of-service periods rebuilt around today.
   defp seed_tanks(today) do
     now = now()

@@ -306,12 +306,14 @@ defmodule RockcutApi.Seeds.SyntheticTest do
                "round #{round}"
 
         # Brewed batches stay without one (but D69's fermenting Galactic
-        # batches, brewed on "[SEED] Galactic": `SyntheticD69`).
+        # batches, brewed on "[SEED] Galactic": `SyntheticD69`; and D73's on
+        # "[SEED] Ridge Pale": `SyntheticD73`).
         assert Repo.aggregate(
                  from(b in Batch,
+                   join: br in assoc(b, :brand),
                    where:
                      like(b.notes, "[SEED]%") and b.status != "planned" and
-                       not is_nil(b.recipe_version_id) and
+                       not is_nil(b.recipe_version_id) and br.name != "[SEED] Ridge Pale" and
                        b.batch_number not in ~w(44 45 46)
                  ),
                  :count
@@ -337,7 +339,7 @@ defmodule RockcutApi.Seeds.SyntheticTest do
           Repo.all(
             from(r in Recipe,
               join: b in assoc(r, :brand),
-              where: like(b.name, "[SEED]%"),
+              where: like(b.name, "[SEED] Sample%"),
               order_by: r.name,
               preload: [:brand, :versions]
             )
@@ -1169,7 +1171,7 @@ defmodule RockcutApi.Seeds.SyntheticTest do
       {tanks, templates}
     end
 
-    test "seeds sixteen tanks (D69: FV10–FV12), Serving 2's periods and three complete [SEED] templates" do
+    test "seeds twenty-one tanks (D69: FV10–FV12; D73: FV13–FV17), Serving 2's periods and three complete [SEED] templates" do
       {:ok, _} = Synthetic.setup()
       today = Tasks.today()
       tanks = Production.list_tanks()
@@ -1190,6 +1192,11 @@ defmodule RockcutApi.Seeds.SyntheticTest do
                {"FV10", "unitank", 30, "brewhouse"},
                {"FV11", "unitank", 20, "brewhouse"},
                {"FV12", "unitank", 30, "brewhouse"},
+               {"FV13", "unitank", 20, "brewhouse"},
+               {"FV14", "unitank", 20, "brewhouse"},
+               {"FV15", "unitank", 20, "brewhouse"},
+               {"FV16", "unitank", 20, "brewhouse"},
+               {"FV17", "unitank", 20, "brewhouse"},
                {"Serving 1", "serving", 30, "walk_in"},
                {"Serving 2", "serving", 30, "walk_in"},
                {"Serving 3", "serving", 30, "walk_in"},
