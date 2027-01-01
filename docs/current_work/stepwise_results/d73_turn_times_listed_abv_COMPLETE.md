@@ -725,6 +725,14 @@ says so as before.
 - **Notes:** edited again while they save, the second edit is refused as "Someone changed the notes".
 - **Retry of a lost Now** saves the time of the Retry, not of the press.
 
+**The lead's check (2027-01-01).** All the app code read; no fault found in the six fixes. Two older faults reproduced with a throwaway spec
+(not kept), and **waiting on Matt**:
+
+- **A refused value stays in its box.** First pH 55: nothing is stored, the box still shows 55, the row says nothing, and the reason ("Enter a pH
+  from 0 to 14.") is in the top banner, about 520 px above the window.
+- **Notes edited again while they save:** the second edit is lost. The box goes back to the first text, and "Someone changed the notes…" is in the
+  top banner, about 3,280 px above the window.
+
 ### Stop 7d tests
 
 - New: `d73-stop7d.spec.ts` and vitest `readingQueue.test` (12). No existing test changed. `impact.ts`, COVERAGE, and the selector log have their rows.
