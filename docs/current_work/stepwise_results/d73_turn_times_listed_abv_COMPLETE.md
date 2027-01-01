@@ -3,7 +3,7 @@
 **Spec:** `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`
 **Plan:** `docs/current_work/planning/d73_turn_times_listed_abv_plan.md`
 **Branch:** `d73-turn-times-listed-abv` (from `develop` @ `b7f0f33b`, PR #113 merged)
-**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, and 4 built 2026-12-31. Stops 5–7 to come.
+**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, 4, and 5 built 2026-12-31. Stop 6 is built, with one open question (the new tank rows and five Gantt tests). Stop 7 to come.
 
 ## Stop 0: carry-ins (spec §3)
 
@@ -493,7 +493,85 @@ gained tests.
 
 ## Stop 6: reseed and close-out
 
-Not started.
+Brief: `prompts/d73_builder_brief_stop6.md`. No app code changed. **Open: the five new tank rows break five Gantt tests (below).**
+
+### The new sample batches
+
+Stage `scenario_d73` (`seeds/synthetic_d73.ex`), after the fermenting batches. Numbers and days are for a setup on 2026-12-31; a
+number is the next free one. Open each as `brewer1`; the Taproom's people are refused. `breweryDevice` opens them too (a staff code
+to change anything). Edit the tolerance as `breweryMgr`.
+
+| Brief's row | Batch | Tank | Where to look |
+|---|---|---|---|
+| 1 and 3 | [SEED] Ridge Pale #50, brewed 12/16 | FV13 | Turn 1: started 20:10, Flame out and the 10 min hop the next day, "+1" on the Brew Log. Fermentation: 5.2 against a 5.0 target, listed 5.0, no flag |
+| 2 and 4 | [SEED] Ridge Pale #51, brewed 12/16, entered 12/18 | FV14 | Turn 1: "entered"; the 60 min hop has its planned time, the 10 min hop has none. Fermentation: 5.5, listed 5.2, flagged |
+| 5 | [SEED] Canyon Blend #49 | FV15 | 7.4 calculated, 4.2 recorded with a note |
+| 6 | [SEED] Cellar Pale #48, packaged 20 days ago | FV13 then; open it from Brewery → Batches | Listed 5.2 at packaging, changed to 5.3 by `brewer2`; both in History |
+| 7 | [SEED] Cellar Pale #47, packaged 21 days ago | FV14 then; from Brewery → Batches | "Not set" |
+| 8 | [SEED] Ridge Pale #52, split yesterday into #52.1 and #52.2 | FV16 and FV17 | #52.1: Mosaic struck through with Undo; #52.2 still has it, and its need. Both still have the Magnum |
+
+**Written directly, since no function takes a past time:** a turn's start and finish, the entry times of readings, checks, History,
+removals, FG, and ABV, the steps checked off on their day, and the packaging of #47 (packaging now would save a listed ABV).
+
+**Kept out of the way:** own tanks (FV13–FV17), own lots, used up by the two turns, nothing on the Brewery's task list, and nothing
+due today. The split batch's open dry hops add 3 lb of need to the samples' hops.
+
+### LEAD: five new tank rows, and five Gantt tests
+
+The five rows make the Production chart taller than the 1400 px window many Gantt specs use. Before, the seed plus a test's own
+three tanks fit; now the chart is 206 px too tall and scrolls.
+
+| Test | 4 workers | 1 worker |
+|---|---|---|
+| `batches:305` (P32, P33) | failed | **failed** |
+| `batches:110` (P22), `d47-qa-fixes:139` (minor 3), `d47-qa-fixes:165` (drag hint) | failed | passed |
+| `d49-clean-not-sanitized:214` (P129) | failed | not run |
+
+- **P32's cause is known, and it's an app fault older than D73** (D73 doesn't touch `pages/production`): a bar dragged to the bottom edge
+  makes the grid's content taller, so the grid scrolls past its real end (`scrollTop` 364, real limit 206). It jumps back when the
+  pointer leaves the edge, and the drop lands two rows too high. Measured frame by frame in a throwaway spec, since deleted.
+- **The other four are likely the same extra height** (each uses a row at the bottom), but that isn't proven.
+- **Fewer rows can't fix it.** Rows 3, 4, and 8 need four tanks at once, and only FV6 is free; there was room for one more row at most.
+
+The ways out: fix the scroll limit in `useTimelineDrag.ts`, give these specs a taller window, or both. Neither was done: the brief
+rules out app changes, and test changes beyond a count or a name.
+
+### Cleanup, and batch 4127
+
+- Setup and the `[TEST-TEMP]` cleanup take the removed lines, the ABV events, and the On schedule readings with their batch, and put the
+  tolerance back to 0.3 (`reset_abv_tolerance/0`).
+- **4127 isn't D73's.** `ingredients/d64-local-qa.spec.ts:127` ("gap 5: a count since…") made it in the 16:26 full run. It stays on
+  purpose: its pitch was counted afterwards, so it can't be taken back, and the spec leaves it for the next setup. It wasn't deleted by
+  hand; this stop's reload removed it, as setup does every `[TEST-TEMP]` row. The backup still has it.
+- **Backup before the reload:** `/tmp/claude-501/rockcut_api_dev-before-d73-stop6-20261231-221753.db`. The API stayed up.
+
+### Existing tests changed
+
+| Test | Change | Why |
+|---|---|---|
+| `synthetic_test` | Tanks 16 → 21 | FV13–FV17 |
+| `synthetic_test` | The sample recipes' list reads `[SEED] Sample…` only | "[SEED] Ridge Pale" is a recipe too |
+| `synthetic_test` | "Brewed batches stay without one" leaves out Ridge Pale | Its batches have a recipe |
+| `d67_setup_stages_test` | The stage list has `:scenario_d73` | The new stage |
+| `d73_seeds_test` | Rewritten: 13 tests | The brief |
+| `d73_abv_writes_test` | One test added | §11's "enter 4.8" on a batch packaged with none |
+
+The two `synthetic_test` filters are more than a count or a name.
+
+### Close-out
+
+- **`impact.ts`:** no change needed. Every D73 file maps to an entry, a trail, or `SHARED`; its self-check is empty.
+- **COVERAGE.md:** the §11 scenarios with no row have one now.
+- **§11 with no automated test, for local QA by hand:** the recipe editor is unchanged when the tolerance changes (none at all), and
+  "Not set" on a batch packaged before D73, on screen (ExUnit and vitest only).
+
+### Stop 6 commits
+
+| SHA | Subject |
+|---|---|
+| `0253846a` | feat: D73 sample data: turns past midnight and entered later, listed ABV, and a removal on a split part |
+| (next) | test: D73 a typed listed ABV on a batch packaged with none, and the Stop 6 coverage rows |
+| (next) | docs: D73 Stop 6 record |
 
 ## Stop 7: the gate
 
@@ -567,6 +645,18 @@ replayed with `mix test --seed N`.
 | 2026-12-31 20:49 | local | c91305e5 + the spec | 4 | `d69-*`, `d66-batch-page`, `d48-split-select`, `d48-fix-cycle-1` to `-7`, `d67-*` (`production`, and `ingredients/d67-planned-need`), `reorder-totals`, `orders`, `task-board-d69-warnings`, `d73-abv` | 155 | 0 | 0 | 0 | 7.5 | — | Stop 5, `--no-deps`; log `/tmp/claude-501/pwlogs/d73-stop5-pw2.log`. No batches or removal rows left behind, and every `[TEST-TEMP]` tank is retired. One older `[TEST-TEMP]` batch (id 4127, made 17:18) was there before these runs |
 | 2026-12-31 20:57 | local | 54e23b01's tree | vitest | all | 1,122 | 0 | 0 | 0 | 0.1 | — | Stop 5; `pnpm typecheck` clean, `pnpm lint` 0 errors, `pnpm e2e --dry-run` exit 0 |
 | 2026-12-31 20:58 | local | 54e23b01 | ExUnit | full `mix test` | 4,294 | 0 | 0 | 1 excluded | 5.9 | 860991 | Stop 5, the final tree, alone; log `/tmp/claude-501/pwlogs/d73-stop5-mixH.log` |
+| 2026-12-31 22:05 | local | uncommitted (before 0253846a) | ExUnit | `d73_seeds_test` | 0 | 13 | 0 | 0 | — | 849389 | Stop 6, first run; one error in the new seed module (a salt line has no `amount`) |
+| 2026-12-31 | local | uncommitted (before 0253846a) | ExUnit | `d73_seeds_test` | 9 | 4 | 0 | 0 | 0.6 | 143926 | Stop 6; the test read a step's name without its type |
+| 2026-12-31 | local | 0253846a's tree | ExUnit | `test/rockcut_api/seeds` | 133 | 0 | 0 | 0 | 2.9 | 783237 | Stop 6; log `/tmp/claude-501/pwlogs/d73-stop6-mix3.log` |
+| 2026-12-31 | local | 0253846a | ExUnit | full `mix test` | 4,306 | 0 | 0 | 1 excluded | 7.3 | 150808 | Stop 6, alone; log `/tmp/claude-501/pwlogs/d73-stop6-full.log`. After it: one test added (next row) and a moduledoc paragraph |
+| 2026-12-31 | local | uncommitted | ExUnit | `d73_abv_writes_test` | 29 | 0 | 0 | 0 | 0.0 | 398388 | Stop 6, with the added test |
+| 2026-12-31 22:18 | local | 0253846a's UI | vitest | all | 1,122 | 0 | 0 | 0 | 0.1 | — | Stop 6; `pnpm typecheck` clean, `pnpm lint` 0 errors, `pnpm e2e --dry-run` exit 0 |
+| 2026-12-31 22:19 | local | 0253846a, after the reload | 4 | `production`: `d73-*`, `d69-*`, `gantt`, `batches`, `d66-batches-list`, `d66-batch-page`, `d48-toolbar`, `d47-qa-fixes`, `d52-gantt`, `d56-gantt`, `tanks`, `d49-task-list` | 156 | 4 | 0 | 0 | 7.7 | — | Stop 6, `--no-deps`; `batches:110`, `:305`, `d47-qa-fixes:139`, `:165` (see Stop 6). Log `/tmp/claude-501/pwlogs/d73-stop6-pw1.log` |
+| 2026-12-31 22:26 | local | 0253846a | 4 | `task-board-d69-warnings`, `-dashboard`, `-d56`, `-linked`, `ingredients/d67-planned-need`, `ingredients/d64-stop2`, `recipes` | 121 | 0 | 0 | 0 | 12.9 | — | Stop 6, `--no-deps`; log `/tmp/claude-501/pwlogs/d73-stop6-pw2.log` |
+| 2026-12-31 22:39 | local | 0253846a | 4 | `ingredients-solo`: `d73-abv-tolerance`, `d63-stop-3`, `d67-locations` | 35 | 0 | 0 | 0 | 1.9 | — | Stop 6, `--no-deps`; log `/tmp/claude-501/pwlogs/d73-stop6-pw3.log` |
+| 2026-12-31 22:41 | local | 0253846a | 1 | `production`: `batches`, `d47-qa-fixes` | 25 | 1 | 0 | 0 | 2.5 | — | Stop 6, the rerun; `batches:305` again. Log `/tmp/claude-501/pwlogs/d73-stop6-pw4.log` |
+| 2026-12-31 22:44 | local | 0253846a + a throwaway spec | 1 | `production`: the throwaway spec | 3 | 0 | 0 | 0 | 0.3 | — | Stop 6, two runs to measure P32's drag (and one before them that didn't load) |
+| 2026-12-31 22:45 | local | 0253846a | 4 | `production`: the other specs with a tall window (`d48-*`, `d49-*`, `d50-*`, `flags-cips`, `gantt-outages`, `steps`, `pre-brew`, `test-results`) | 115 | 1 | 0 | 0 | 4.9 | — | Stop 6, `--no-deps`; `d49-clean-not-sanitized:214`. Log `/tmp/claude-501/pwlogs/d73-stop6-pw5.log`. No `[TEST-TEMP]` batches or live tanks left behind |
 
 ## Narrow runs
 
@@ -581,6 +671,8 @@ run didn't select.
 | 2026-12-31 13:02 | d9f78a21 | 5729fd73 (the last passed run, by hand) | full (`--changed` chose it: `scripts/e2e.mjs`, `seeds/synthetic.ex`) | 1,462 with `setup` | 67.4 | 1: `d69-batch-page.spec.ts:442`, cause not found; 20 of 20 alone | none known: the failure isn't tied to a change since the last full run |
 | 2026-12-31 16:26 | 29a98905 | 7170d059 (the last passed run, by hand) | full (`--changed` chose it: `codedApi.ts`, `authz.ex`, `authz/device.ex`, and one more) | 1,475 with `setup` | 74.8 | 0 | none: no failures |
 | 2026-12-31 17:50 | d00cf7a9 | 29a98905 (the last passed run) | narrow | 434 with `setup` | 35.6 | 4: `d66-readings.spec.ts:150`, `:201`, `:226`, `d66-yeast.spec.ts:160`; a slow API for about three minutes, and 11 of 11 on the rerun | — |
+
+Stop 6 had no `pnpm e2e` run of the suite: named files only, as its brief says. Stop 7's full gate is the next row.
 
 **Findings for the end of the trial**
 
