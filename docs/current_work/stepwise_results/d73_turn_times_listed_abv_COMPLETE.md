@@ -672,6 +672,24 @@ Commit: `26547226`.
 `6740f76b` (gap 3), `619bab77` (2), `4473fd9a` (5), `74e24dc5` (4, 7, 9, 10, 11), `b6f85658` (6, 8, 10), `a53c1aaa` (tests),
 `f81aa9f5` (midnight, the window), `a247fa26` (the selector log).
 
+## Local QA recheck (2027-01-01, 10:23–11:46)
+
+Brief: `prompts/d73_local_qa_recheck_brief.md`; report: `stepwise_results/d73_local_qa_recheck_report.md`. **Pass with gaps.** Gaps 2–5 and
+7–11 are fixed. Gap 6 is fixed on Fermentation, but the Batches list still goes stale. Six new gaps. The lead read the code for 12, 13,
+14, and 17 (not repeated); in the local DB, both QA users are inactive, its batches are gone, and the tolerance is 0.3.
+
+| Gap | QA's rating | The lead's check | New in D73? |
+|---|---|---|---|
+| 12: a time or day changed back while it's saving is dropped, and the row says "Saved" | must-fix | True: the field compares with the last answer (`initial`, `date`), not with what it just sent. `CommitField` (pH, temperature, volume) has the same comparison | the day, yes; a typed time, no |
+| 13: a second edit during a save is refused, in the person's own name | should-fix | True: the second save goes out with the old `lock_version` | older, but the day picker makes it likelier |
+| 6, the rest: the Batches list shows an old listed ABV | should-fix | Not traced | the column is |
+| 14: a turn opened again shows old times for about 13 s | should-fix | True: the turn query uses the 30 s cache until the 12 s refresh | older |
+| 17: cancelling the staff code leaves a typed value with nothing saying it isn't saved | should-fix | True: a cancelled save just drops the row's state | older |
+| 15: a press on the day already highlighted isn't kept after a reload | minor | Follows from Stop 7b: only a day that differs from the guess counts as picked | yes |
+| 16: the row's message can land below the window's edge | minor | Not checked | yes (Stop 7b) |
+
+**Waiting on Matt:** which to fix.
+
 ## Runs
 
 Every run, full or partial, local and DEV: one row per run. **ExUnit seed:** the `mix test` seed, so a failure can be
