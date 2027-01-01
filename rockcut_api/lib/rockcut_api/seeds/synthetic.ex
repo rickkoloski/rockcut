@@ -67,6 +67,9 @@ defmodule RockcutApi.Seeds.Synthetic do
   with stock ("In use"), for the read-only use order spec. Expired is a status
   set by hand, not a date, so the dates don't change it. Needs the hop
   reference data; skipped without it.
+  D73: tanks FV13–FV17 and six `[SEED]` batches: turns past midnight and
+  entered later, actual and listed ABV, and a dry hop removed on one part of a
+  split (`SyntheticD73`). Each setup puts the listed ABV tolerance back to 0.3.
     * `mint_token/1`   — short-lived session token for a persona (the default
                           way agents log in; see the credentials policy).
 

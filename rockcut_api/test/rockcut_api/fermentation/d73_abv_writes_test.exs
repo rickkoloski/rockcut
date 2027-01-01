@@ -722,6 +722,16 @@ defmodule RockcutApi.Fermentation.D73AbvWritesTest do
                "Set listed ABV 5.2 %, as suggested (actual 5.5 %)"
     end
 
+    test "packaged with nothing listed (before D73): a typed number is saved", ctx do
+      batch = brewed!(ctx)
+      package!(ctx, batch)
+      assert {nil, "Not set", nil} = listed(batch)
+
+      abv = put!(ctx.user, batch, "listed_abv", %{abv: "4.8"})
+      assert %{"value" => 4.8, "source" => "brewer"} = abv["listed"]
+      assert hd(abv["listed"]["history"])["text"] =~ "4.8 %"
+    end
+
     test "Package - Partial and the Split save nothing; a part's own Package does", ctx do
       batch = ctx |> brewed!() |> calculated!("5.5")
       package = named(batch, "Package")

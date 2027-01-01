@@ -2487,3 +2487,10 @@ Spec `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`; plan `docs/cur
 | An addition made later with the same item and day shows and counts; its own ⋮ takes only the added part | | `removed_test` "an addition made later…", "Undo of a line added again and checked…" |
 | Split, Undo split, the schedule's Undo, a moved or deleted step, a deleted batch | | `removed_test` "splits and the schedule's Undo", "a step that moves…"; `d69_seeds_test` (cleanup) |
 | A lost answer: Not saved, Retry; dark mode at 4.5:1; the brewhouse device with a staff code, 48 px; 360 × 780 | `removal` "a lost answer…", "dark mode…", tablet, phone | `removed_test` "the API"; `authz_parity/fermentation_test`; `device_route_matrix_test` |
+| **Stop 6: sample data, and the spec §11 scenarios not in a row above** (`seeds_test` = `seeds/d73_seeds_test`) | | |
+| The sample data: the eight rows of the Stop 6 brief; set up twice, for yesterday, just after midnight, and over both clock changes; nothing dated in the future; cleanup, and the tolerance back to 0.3 | | `seeds_test` |
+| A blended batch, 7.4 calculated and 4.2 recorded with a note: 4.2 Recorded everywhere, attenuation and the readings unchanged; back to 7.4 | `abv` "on target; a recorded ABV…" (other numbers) | `writes_test` "FG, attenuation, the readings…"; `seeds_test` |
+| Packaged at 5.0, then an actual of 5.6: 5.0 stays, flagged; another brewer lists 5.3, both in History; the brand's target moves and the saved number stays | `abv` "packaged…" | `writes_test` "the saved number stays…"; `seeds_test` |
+| Packaged before D73: "Not set"; 4.8 typed is saved | none: by hand | `writes_test` "packaged with nothing listed…"; `seeds_test`; vitest `batchFerm.test` |
+| `breweryMgr` sets 0.2: an open 5.5 batch suggests 5.3, a packaged one keeps its number; `brewer1` has no Edit | `tolerance` (0.3 to 0.5); `ingredients-solo/d63-stop-3` "as brewer1" | `writes_test` "the tolerance…" |
+| The tolerance leaves the recipe editor unchanged | none: by hand | none |
