@@ -10,8 +10,8 @@ import FermLog from './FermLog'
 import { abvNowText, chartData, fgBoxText, gravityShown, knockoutDay, knockoutWhen, md, platoShown, readingGravity, stepMark, tableRows, type Knockout } from './fermReadings'
 
 // D69 Stop 3 (spec §6.2–6.3; decisions 11–15, 19, L20): the Readings
-// stage's body: the chart and the FG box side by side (stacked on the phone
-// and the tablet), + Add reading, then the readings and the turns'
+// stage's body: the chart, with the FG box and the ABV box in one column
+// beside it (stacked on the phone and the tablet), + Add reading, then the readings and the turns'
 // knockouts newest first, as a table (cards on the phone). Knockout rows
 // come from the turns: not editable, "—" for ABV and attenuation. A
 // reading's ⋮ changes or removes it (both logged).
@@ -25,7 +25,7 @@ export interface ReadingsHandlers {
 
 const CHART_W: Record<Layout, number> = { phone: 330, tablet: 740, desktop: 640 }
 
-export default function ReadingsStage({ screen, unit, layout, handlers, abvBox }: { screen: FermScreen; unit: GravityUnit; layout: Layout; handlers: ReadingsHandlers; /** D73: the ABV box, beside the FG box. */ abvBox?: ReactNode }) {
+export default function ReadingsStage({ screen, unit, layout, handlers, abvBox }: { screen: FermScreen; unit: GravityUnit; layout: Layout; handlers: ReadingsHandlers; /** D73: the ABV box, under the FG box. */ abvBox?: ReactNode }) {
   const phone = layout === 'phone'
   const readings = screen.readings ?? []
   const knockouts: Knockout[] = (screen.knockouts ?? []).map((k) => ({ turn: k.turn, brew_date: k.brew_date, date: k.date, time: k.time, og: k.og, og_measured: k.og_measured, volume: k.volume }))
@@ -38,7 +38,7 @@ export default function ReadingsStage({ screen, unit, layout, handlers, abvBox }
   const dayText = (d: number | null) => (d == null ? '—' : d === 0 ? 'Brew' : String(d))
 
   const fgBox = (
-    <Paper variant="outlined" sx={{ p: 1.5, display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: phone ? undefined : 240, flex: layout === 'desktop' ? '0 0 280px' : undefined }} data-testid="ferm-fg-box" data-set={fg ? 'yes' : 'no'}>
+    <Paper variant="outlined" sx={{ p: 1.5, display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: phone ? undefined : 240 }} data-testid="ferm-fg-box" data-set={fg ? 'yes' : 'no'}>
       <Typography variant="overline" sx={{ lineHeight: 1.4, color: 'text.secondary' }}>
         FG
       </Typography>
@@ -198,8 +198,18 @@ export default function ReadingsStage({ screen, unit, layout, handlers, abvBox }
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <FermChart data={data} unit={unit} width={CHART_W[layout]} />
         </Box>
-        {fgBox}
-        {abvBox}
+        {/* Matt, 2026-12-31: one column beside the chart, so the chart keeps its width. */}
+        {layout === 'desktop' ? (
+          <Box sx={{ flex: '0 0 350px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            {fgBox}
+            {abvBox}
+          </Box>
+        ) : (
+          <>
+            {fgBox}
+            {abvBox}
+          </>
+        )}
       </Box>
       {handlers.onAdd && (
         <Box>

@@ -53,9 +53,12 @@ export function listedFrom(abv: Pick<FermAbv, 'actual' | 'listed' | 'target'>): 
   return `Suggested: ${apart(value, actual)} ${value < actual ? 'below' : 'above'} the actual`
 }
 
+/** Packaged: completed by its Package step. A split's parent is `completed` too, once its Split step is checked off, but its parts are what gets packaged. */
+export const isPackaged = (batch: Pick<FermScreen['batch'], 'status' | 'parts'>) => batch.status === 'completed' && batch.parts.length === 0
+
 /** "Packaged 1/12. Listed stays 5.0% unless a brewer changes it."; null until packaged. */
 export function packagedText(screen: Pick<FermScreen, 'batch' | 'steps' | 'abv'>): string | null {
-  if (screen.batch.status !== 'completed') return null
+  if (!isPackaged(screen.batch)) return null
   const on = (screen.steps ?? [])
     .filter((s) => s.behavior === 'package' && s.done_on)
     .map((s) => s.done_on!)

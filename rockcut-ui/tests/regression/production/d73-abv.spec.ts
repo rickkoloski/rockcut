@@ -116,6 +116,13 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(listed(page)).toHaveText(pct(sug))
     await expect(from(page)).toHaveText('Suggested: 0.3 below the actual')
     await expect(flag(page)).toHaveText(says)
+    // Matt, 2026-12-31: one column beside the chart, the ABV box under the FG box, both the same width.
+    const [fg, abv, chart] = await Promise.all([page.getByTestId('ferm-fg-box'), box(page), page.getByTestId('ferm-chart')].map(async (l) => (await l.boundingBox())!))
+    expect(abv.y).toBeGreaterThanOrEqual(fg.y + fg.height)
+    expect(Math.abs(abv.x - fg.x)).toBeLessThan(1)
+    expect(Math.abs(abv.width - fg.width)).toBeLessThan(1)
+    expect(fg.x).toBeGreaterThanOrEqual(chart.x + chart.width)
+    expect(chart.width).toBeGreaterThanOrEqual(700)
     await shot(page, 'abv-box-flagged')
 
     // The batch page and the Batches list say the same.
@@ -283,6 +290,21 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await list(page, 'save').click()
     await expect(listed(page)).toHaveText('4.4%')
     expect((await abvOf(parts[0].id)).listed.value).not.toBe(4.4)
+
+    // Split checked off: the parent is completed, but nothing was packaged.
+    await batches.checkSplit(b.id)
+    await open(page, b.id)
+    await expect(page.getByTestId('ferm-abv-listed-none')).toHaveText('Set it on each part')
+    await expect(page.getByTestId('ferm-abv-packaged')).toHaveCount(0)
+    await page.goto('/batches')
+    await page.getByPlaceholder('Search...').fill(b.brand.name)
+    const row = page.locator(`[role="row"][data-id="${b.id}"]`)
+    await expect(row.locator('[data-field="list_abv"]')).toHaveText('4.2 %')
+    await expect(row.locator('[data-field="list_listed_abv"]')).toHaveText('')
+    // A part that is packaged says so.
+    await batches.package(parts[1].id)
+    await open(page, parts[1].id)
+    await expect(page.getByTestId('ferm-abv-packaged')).toHaveText(`Packaged ${md()}. Listed stays 4.4% unless a brewer changes it.`)
   })
 
   test('dark mode: the target, the flag, and the listed number read at 4.5:1', async ({ page }) => {

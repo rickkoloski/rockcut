@@ -2,13 +2,12 @@ import { useState, type ReactNode } from 'react'
 import { Alert, Box, Button, Chip, Paper, Typography } from '@mui/material'
 import type { FermScreen } from '../../../lib/fermentation'
 import type { GravityUnit } from '../../../lib/gravity'
-import type { Layout } from '../../../hooks/useLayout'
 import FermLog from './FermLog'
 import { AbvTarget } from './AbvDialogs'
 import { abvHistory, actualUnder, listedFrom, packagedText, pct, savedText } from './fermAbv'
 
-// D73 Stop 4 (spec §5.3, the mock's Abv screen): the ABV box, beside the FG
-// box on the desktop and below it on the tablet and the phone: the actual
+// D73 Stop 4 (spec §5.3, the mock's Abv screen): the ABV box, under the FG
+// box (on the desktop, both in one column beside the chart): the actual
 // (Recorded or Calculated) and the listed ABV, the API's flag or accepted
 // sentence, and Record actual…, Change listed…, and History. `can` decides
 // the two buttons, so they work after packaging too.
@@ -32,12 +31,11 @@ function Side({ label, value, color, testId, children }: { label: string; value:
 export interface AbvBoxProps {
   screen: FermScreen
   unit: GravityUnit
-  layout: Layout
   onRecord: () => void
   onList: () => void
 }
 
-export default function AbvBox({ screen, unit, layout, onRecord, onList }: AbvBoxProps) {
+export default function AbvBox({ screen, unit, onRecord, onList }: AbvBoxProps) {
   const [open, setOpen] = useState(false)
   const abv = screen.abv
   if (!abv) return null
@@ -49,7 +47,7 @@ export default function AbvBox({ screen, unit, layout, onRecord, onList }: AbvBo
   const history = abvHistory(abv)
   const note = listed.source === 'brewer' ? listed.saved?.note : null
   return (
-    <Paper variant="outlined" sx={{ p: 1.5, display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, flex: layout === 'desktop' ? '0 0 350px' : undefined }} data-testid="ferm-abv-box">
+    <Paper variant="outlined" sx={{ p: 1.5, display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }} data-testid="ferm-abv-box">
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
         <Typography component="h3" sx={{ fontSize: 15, fontWeight: 700 }}>
           ABV

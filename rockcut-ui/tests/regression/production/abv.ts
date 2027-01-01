@@ -83,6 +83,12 @@ export class AbvBatches {
     await ok(await (await apiAs('brewer1')).post(`${P}/steps/${stepOf(await batchOf(id), 'Package').id}/uncomplete`, { data: {} }))
   }
 
+  /** Checks off a split parent's Split step, its last one: the parent is `completed` too, and was never packaged. */
+  async checkSplit(id: number) {
+    await ok(await (await apiAs('brewer1')).post(`${P}/steps/${(await batchOf(id)).steps.find((s) => s.behavior === 'split')!.id}/complete`, { data: { answer: 'move_only' } }))
+    expect((await batchOf(id)).status).toBe('completed')
+  }
+
   /** Splits a batch in two tomorrow (a Split is after brew day): the parts, in order. */
   async split(id: number, tankId: number) {
     const api = await apiAs('brewer1')

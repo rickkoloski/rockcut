@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FermAbv, FermAbvSaved, FermLogEntry, FermScreen } from '../../../lib/fermentation'
-import { abvHistory, actualUnder, backText, calculatedLines, eogAtFg, listedFrom, listedLine, noteError, nowListed, nowRecorded, offWarning, packagedText, parseAbv, pct, savedText, targetText } from './fermAbv'
+import { abvHistory, actualUnder, backText, calculatedLines, eogAtFg, isPackaged, listedFrom, listedLine, noteError, nowListed, nowRecorded, offWarning, packagedText, parseAbv, pct, savedText, targetText } from './fermAbv'
 
 // D73 Stop 4 (spec §5.1–5.3; the mock's Abv and AbvDialogs screens): the words.
 
@@ -14,7 +14,7 @@ const abv = (o: { actual?: Partial<FermAbv['actual']>; listed?: Partial<FermAbv[
   can: { record: true, list: true },
 })
 const none = { value: null, source: null, calculated: null }
-const screen = (a: FermAbv, o: object = {}) => ({ abv: a, eog: 12.9, fg: { plato: '2.6', set_at: '2027-01-10T18:00:00Z' }, batch: { status: 'conditioning' }, steps: [], ...o }) as unknown as FermScreen
+const screen = (a: FermAbv, o: object = {}) => ({ abv: a, eog: 12.9, fg: { plato: '2.6', set_at: '2027-01-10T18:00:00Z' }, batch: { status: 'conditioning', parts: [] }, steps: [], ...o }) as unknown as FermScreen
 
 describe('the box', () => {
   it('the target, or nothing', () => {
@@ -65,11 +65,15 @@ describe('the box', () => {
       { behavior: 'package', done_on: '2027-01-12' },
       { behavior: 'gravity', done_on: '2027-01-13' },
     ]
-    const done = { batch: { status: 'completed' }, steps }
+    const done = { batch: { status: 'completed', parts: [] }, steps }
     expect(packagedText(screen(abv({ listed: { value: 5 } }), done))).toBe('Packaged 1/12. Listed stays 5.0% unless a brewer changes it.')
     expect(packagedText(screen(abv({ listed: { value: null } }), done))).toBe('Packaged 1/12.')
     expect(packagedText(screen(abv({ listed: { value: 5 } }), { ...done, steps: [] }))).toBe('Packaged. Listed stays 5.0% unless a brewer changes it.')
-    expect(packagedText(screen(abv(), { ...done, batch: { status: 'conditioning' } }))).toBeNull()
+    expect(packagedText(screen(abv(), { ...done, batch: { status: 'conditioning', parts: [] } }))).toBeNull()
+    // A split's parent is completed once its Split step is checked off; nothing was packaged.
+    const parent = { status: 'completed', parts: [{ id: 2, label: '#9.1', status: 'conditioning' }] }
+    expect(packagedText(screen(abv({ listed: { value: null } }), { batch: parent, steps: [] }))).toBeNull()
+    expect(isPackaged({ ...parent, parts: [] })).toBe(true)
   })
 
   it('History: both, newest first', () => {

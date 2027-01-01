@@ -35,6 +35,7 @@ import ReadingsStage from './ReadingsStage'
 import ReadingDialog from './ReadingDialog'
 import SetFgDialog from './SetFgDialog'
 import AbvBox from './AbvBox'
+import { isPackaged } from './fermAbv'
 import { ListAbvDialog, RecordAbvDialog, type AbvSave } from './AbvDialogs'
 import AddLineDialog from '../turn/AddLineDialog'
 import { CorrectPitchDialog, LinkSourceDialog } from '../turn/TurnPitch'
@@ -362,7 +363,7 @@ function FermBody() {
               onRemove: readOnly ? null : (r) => setRemovingReading(r),
               onSetFg: readOnly ? null : () => setSettingFg(true),
             }}
-            abvBox={<AbvBox screen={screen} unit={unit} layout={layout} onRecord={() => setAbvDialog('record')} onList={() => setAbvDialog('list')} />}
+            abvBox={<AbvBox screen={screen} unit={unit} onRecord={() => setAbvDialog('record')} onList={() => setAbvDialog('list')} />}
           />
         </>
       )
@@ -519,7 +520,7 @@ function FermBody() {
         />
       )}
       {abvDialog === 'record' && screen.abv && <RecordAbvDialog abv={screen.abv} hasFg={!!screen.fg} onClose={() => setAbvDialog(null)} onSave={saveAbv} />}
-      {abvDialog === 'list' && screen.abv && <ListAbvDialog abv={screen.abv} packaged={screen.batch.status === 'completed'} onClose={() => setAbvDialog(null)} onSave={saveAbv} />}
+      {abvDialog === 'list' && screen.abv && <ListAbvDialog abv={screen.abv} packaged={isPackaged(screen.batch)} onClose={() => setAbvDialog(null)} onSave={saveAbv} />}
       {addingLine && (
         <AddLineDialog
           ferm={{ title: `Add an addition · Day ${addingLine.day}`, help: "The batch's total, in the product's unit: 40, or 8 oz" }}
