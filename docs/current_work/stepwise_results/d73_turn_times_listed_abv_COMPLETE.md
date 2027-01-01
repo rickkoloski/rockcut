@@ -3,7 +3,7 @@
 **Spec:** `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`
 **Plan:** `docs/current_work/planning/d73_turn_times_listed_abv_plan.md`
 **Branch:** `d73-turn-times-listed-abv` (from `develop` @ `b7f0f33b`, PR #113 merged)
-**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, 4, 5, and 6 built 2026-12-31. Stop 7 to come.
+**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, 4, 5, and 6 built 2026-12-31. Stop 7's local gate and local QA ran overnight; Stop 7b (the QA gaps) built 2027-01-01. The recheck and DEV to come.
 
 ## Stop 0: carry-ins (spec §3)
 
@@ -620,6 +620,45 @@ The lead checked gaps 2, 4, 7, 8, 10, and 11 against the code, not by repeating 
 Added at can't be cleared; the dialog says so, and to un-check the line and check it again. The work is Stop 7b
 (`prompts/d73_builder_brief_stop7b.md`).
 
+## Stop 7b: the local QA gaps
+
+Brief: `prompts/d73_builder_brief_stop7b.md`. All ten gaps are fixed, each with a test seen failing first (`7bt` =
+`d73-stop7b-turn.spec.ts`, `7bf` = `d73-stop7b-ferm.spec.ts`: 19 of 19 failed on `6740f76b`'s app code). No migration. The only
+API change is gap 3's.
+
+| Gap | Cause, confirmed by the failing test | The change |
+|---|---|---|
+| 2 | Retyping guesses the day again and forgets the saved one | `turnTimes.retypedDay`: a saved day that isn't the guess for its own time stays. For time rows, and Added at in Correct. **Chosen here:** if the new time is still in the future on the picked day, it's guessed again |
+| 3 | The press was written whatever the row held | `BrewDay.write_reading`: already marked and at that time, nothing is written or logged |
+| 4 | An emptied box was left out of the request, and the dialog closed | `CorrectDialog`: refused at the field, nothing sent. The Fermentation screen uses the same dialog, so it does this too |
+| 5 | The box drew the whole note | Shortened at 120 characters, with Show all; in full it scrolls inside 160 px |
+| 6 | The Fermentation query used the app's 30 s cache. The batch page's didn't | `staleTime: 0` on the Fermentation query only |
+| 7 | The turn screen put every refusal in the top banner. After Enter, the field also kept its old value and old lock | The row says who changed it and "You entered …". Correct closes and says it at its line. **Also:** correcting or un-checking a line someone un-checked said "Not found"; it now says "Someone un-checked this line since you opened it. It shows what it is now." |
+| 8 | Remove closed its dialog before it was sent, and its refusal went to the banner. Its Undo already spoke at the line | The dialog stays open with Saving and the reason, and the page under it refreshes |
+| 9 | The row put "Not saved: " before "Not saved · Retry" | Said once |
+| 10 | The dialogs closed on Escape, a tap outside, Cancel, and Back while saving; nothing ended an unanswered save | They stay open until answered. An unanswered save ends after 20 s (`SAVE_TIMEOUT_MS`, these dialogs' requests only) as "Not saved", with Retry. Leaving the page asks first; if the save is refused while it asks, the page stays |
+| 11 | The menu looked at checks, not readings | The API's rule: any reading, or notes, on the turn. A cleared reading doesn't count |
+
+Refusals that aren't about someone else's change of the same thing (a future time, no stock, a finished turn) still use the top banner.
+
+**Not in the brief, left alone:** the API also refuses Undo start once yeast is pitched, and the menu doesn't look at that.
+`d72-timers` adds 60 minutes to now, so it could fail from about 23:00 to midnight, when no full run starts.
+
+### Tests
+
+- New: the two specs above with `saving.ts`; vitest `refusedText.test`, and cases in `turnTimes.test` and `fermAbv.test`; one ExUnit test (gap 3).
+- `d73-entered-later` "…someone else checks the line": the reason is at the line, not in the banner (gap 7). It also checks what was typed.
+- `d72-shell` (`:529`, `:561`): minutes-ago times stop at 00:00 (`todayAgo`).
+- `d72-lines` (two) and `d73-ferm-chart`: the same fault, found by reading. From 23:55 to 00:05 they wait for 00:05 (`waitOutMidnight`).
+- **The midnight fixes haven't run at midnight.** `todayAgo`'s times were worked out for 00:02, 00:30, 01:10, and 12:00.
+- `gantt-outages`: the 1800 px window.
+- The selector log has reasons for the nine, and `--check` passes.
+
+### Stop 7b commits
+
+`6740f76b` (gap 3), `619bab77` (2), `4473fd9a` (5), `74e24dc5` (4, 7, 9, 10, 11), `b6f85658` (6, 8, 10), `a53c1aaa` (tests),
+`f81aa9f5` (midnight, the window), `a247fa26` (the selector log).
+
 ## Runs
 
 Every run, full or partial, local and DEV: one row per run. **ExUnit seed:** the `mix test` seed, so a failure can be
@@ -705,6 +744,13 @@ replayed with `mix test --seed N`.
 | 2026-12-31 23:17 | local | 7d884ea9 | vitest | all | 1,122 | 0 | 0 | 0 | 0.1 | — | Stop 7; `pnpm typecheck` and the build clean, `pnpm lint` 0 errors; the selector log check failed (stale) |
 | 2027-01-01 00:03 | local | 0e1faf44, after a reload | 4 | `pnpm e2e` (the full suite) | 1,466 | 4 | 0 | 0 (13 skipped) | 61.4 | — | Stop 7; `d72-shell:529`, `:561` (two), `gantt-outages:72` (see Stop 7). Not recorded as the last passed run. `rockcut-ui/e2e-results/20270101-000304/` |
 | 2027-01-01 01:12 | local | 0e1faf44 | default | `production`: `d72-shell:529`, `:561`, `gantt-outages:72` | 6 | 0 | 0 | 0 | 0.9 | — | Stop 7, the rerun (incl. `setup` and `:561`'s third shape); log `/tmp/claude-501/pwlogs/d73-gate-rerun.log` |
+| 2027-01-01 07:10 | local | 6740f76b's app code, tests uncommitted | default | `production`: the two `d73-stop7b` specs | 0 | 19 | 0 | 0 | — | — | Stop 7b, before the fixes: every one failed as meant |
+| 2027-01-01 07:15 | local | uncommitted | default | the same | 15 | 4 | 0 | 0 | 2.6 | — | One app fault (gap 7: on the tablet the code dialog gave the field its focus back, so the old value stayed), and three test faults |
+| 2027-01-01 07:19 | local | uncommitted | default | the same | 18 | 1 | 0 | 0 | 1.4 | — | The last test fault: the line was scrolled under the sticky header; fixed, and the gap 7 tests passed at 07:21. Shorter runs of single tests between these aren't listed |
+| 2027-01-01 07:23 | local | f81aa9f5 (committed after) | 4 | `production`: every `d66-*`, `d69-*`, `d72-*`, `d73-*`, and `gantt-outages` | 232 | 0 | 0 | 0 | 12.9 | — | Stop 7b; log `/tmp/claude-501/pwlogs/s7b-prod.log` |
+| 2027-01-01 07:36 | local | f81aa9f5 | 4 | `chromium`: `d66-*`; `recipes`: `d6*`, `stop*`, `slow-network` (the leave warning) | 56 | 0 | 0 | 0 | 7.4 | — | Stop 7b |
+| 2027-01-01 07:43 | local | a247fa26 (committed after) | 1, then default | `ingredients-solo`: `d73-abv-tolerance`; then `7bf` "gap 8" | 4 | 0 | 0 | 0 | 0.3 | — | Stop 7b. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,132, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
+| 2027-01-01 07:44 | local | a247fa26 (committed after) | ExUnit | all, alone | 4,308 | 0 | 0 | 0 (1 excluded) | 7.3 | 940932 | Stop 7b |
 
 ## Narrow runs
 
