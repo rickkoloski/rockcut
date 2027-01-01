@@ -76,7 +76,8 @@ export default function BatchesList() {
   );
 
   // Every batch, filtered here (the Dashboard's counts use the same rule).
-  const { data: batches = [] } = useApiQuery<Batch[]>(['batches'], '/api/batches');
+  // D73 Stop 7d (gap 6): read each time the list opens (the listed ABV, its tolerance), not a copy up to 30 s old.
+  const { data: batches = [] } = useApiQuery<Batch[]>(['batches'], '/api/batches', undefined, { staleTime: 0 });
 
   const filteredBatches = useMemo(() => {
     const shown = filterBatches(batches, statusFilter);
