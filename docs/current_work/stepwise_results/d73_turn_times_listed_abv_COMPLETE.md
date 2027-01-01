@@ -3,7 +3,7 @@
 **Spec:** `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`
 **Plan:** `docs/current_work/planning/d73_turn_times_listed_abv_plan.md`
 **Branch:** `d73-turn-times-listed-abv` (from `develop` @ `b7f0f33b`, PR #113 merged)
-**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, and 3 built 2026-12-31. Stops 4–7 to come.
+**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, and 4 built 2026-12-31. Stops 5–7 to come.
 
 ## Stop 0: carry-ins (spec §3)
 
@@ -333,11 +333,50 @@ after Stop 4 covers both stops, and is the midway run of the narrow-runs trial.
 | `56f38a17` | test: D73 ABV rules, writes, packaging, and permissions, with impact rows |
 | `02b6bdad` | docs: D73 Stop 3 record |
 | `66ec5133` | feat: D73 a split's parts start with the batch's recorded ABV (API) |
-| (next) | docs: D73 the split rule in the spec and the record |
+| `faabdca5` | docs: D73 the split rule in the spec and the record |
 
 ## Stop 4: ABV screens (spec §5.3–5.4)
 
-Not started.
+Built 2026-12-31.
+
+**API.** A listed ABV is checked against the actual the person saw, so one typed against an actual that has since moved is
+refused. The screens show one actual everywhere, with its source. The API also sends the accepted listing's sentence.
+
+**Screens.** The ABV box on the Fermentation screen with its two dialogs (record the actual, list an ABV); the Targets, the FG
+box, the batch page's Summary and Fermentation section, the Batches list (Actual ABV, and Listed ABV with a warning icon when
+it's flagged), and the listed ABV tolerance in Brewery settings. This ends Stop 3's "Reads wrongly on today's screens".
+
+**A finished turn entered later** shows its brew date and the day it was entered in the header; the separate "entered" line
+goes once the turn is finished.
+
+**The time field with a 12-hour clock.** "11:50 PM" was cut off. The value needs 106 px and the field had 92, at every width,
+not only at 360 px. `develop` has the same width, so it's older than D73. Fixed by width alone (136 px, 124 on a phone).
+
+**Beyond the brief:** "Clear the listed ABV" on an open batch that has an override and no actual; a gap between the settings
+groups and the Ready to use card; the turn header's buttons no longer shrink.
+
+**Differs from the mocks:** buttons are uppercase (the app's theme); History shows only when there is some, and wraps under the
+two buttons at 350 px; the box and dialogs say "5.0%" as the mocks do, while the older screens keep "5.0 %"; the Summary shows
+the whole flag sentence, which the mock shortened.
+
+**Existing tests changed:** `d73-entered-later` (the finished turn's new header), `d69-batch-page` (the "Actual ABV" label and
+the list's column headers), `d63-stop-3` (the new setting and its heading), and Vitest `batchFerm`, `batchListValues`,
+`fermTargets`, `fermReadings`, `turnTimes`, and `d63Stop3` (the new labels, values, and setting).
+
+**Open for the lead:** the flag's `warning.dark` text on white is about 3.8:1 in light mode (the spec's color), under 4.5:1;
+and the settings page's note still says "Used by recipes.", which the tolerance isn't.
+
+### Stop 4 commits
+
+| SHA | Subject |
+|---|---|
+| `6bf206c7` | feat: D73 a listed ABV checks the actual the person saw; one actual on every screen (API) |
+| `9b920283` | fix: D73 a turn's time field fits a 12-hour clock ("11:50 PM" was cut off) |
+| `7a0504cb` | feat: D73 a finished turn entered later shows its brew date and the day it was entered |
+| `e4ff6d02` | feat: D73 the ABV box, its two dialogs, and the listed ABV on the batch page, the Batches list, and Settings |
+| `3c1ce6b7` | test: D73 the ABV screens and the listed ABV tolerance |
+| `29a98905` | fix: D73 a gap between the settings groups and Ready to use |
+| (next) | docs: D73 Stop 4 record |
 
 ## Stop 5: removal on a split part (spec §6)
 
@@ -391,6 +430,15 @@ replayed with `mix test --seed N`.
 | 2026-12-31 15:15 | local | 66ec5133 | ExUnit | full `mix test` | 4,261 | 0 | 0 | 1 excluded | 5.7 | 911749 | Stop 3, the split rule; log `/tmp/claude-501/pwlogs/d73-stop3-mix2.log` |
 | 2026-12-31 15:21 | local | 66ec5133 | default | `production`: `d48-fix-cycle-1` to `-7`, `d48-split-select`, `d49-undo-retry`, `d67-batch-recipe`, `d67-edit-batch`, `d69-batch-page`, `d69-ferm-screen` | 73 | 0 | 0 | 0 | 4.3 | — | Stop 3, the specs that split a batch (incl. `setup`); log `/tmp/claude-501/pwlogs/d73-stop3-pw3.log` |
 | 2026-12-31 15:25 | local | 66ec5133 | default | `task-board-d69-warnings`, `d64-local-qa` | 26 | 0 | 0 | 0 | 1.4 | — | Stop 3, the same, in other projects (`--no-deps`); log `/tmp/claude-501/pwlogs/d73-stop3-pw4.log` |
+| 2026-12-31 | local | 6bf206c7 | ExUnit | the two ABV files | 41 | 0 | 0 | 0 | — | 643560 | Stop 4 |
+| 2026-12-31 | local | uncommitted (3c1ce6b7's tree, before a test fix) | default | `production`: `d73-abv` | 11 | 1 | 0 | 0 | — | — | Stop 4, first run. The test's Split was on brew day, which is refused; it splits tomorrow now |
+| 2026-12-31 | local | uncommitted (3c1ce6b7's tree) | default | `production`: `d73-abv`, `d73-entered-later`, `d73-turn-times` | 31 | 0 | 0 | 0 | 1.7 | — | Stop 4 |
+| 2026-12-31 | local | (stopped) | default | named files | 280 (about) | 0 | 0 | 696 | 16.6 | — | Stop 4; stopped by hand: without `--no-deps`, a solo spec ran its dependency projects whole. 4 interrupted. Reseeded before the full run |
+| 2026-12-31 | local | 3c1ce6b7's tree | ExUnit | full `mix test` | 4,262 | 3 | 0 | 1 excluded | — | 609013 | Stop 4; "Database busy" in `undo_cips_test:274` and `:227`, and `d69_readings_test:515`, while Playwright was running. Alone: next row but one |
+| 2026-12-31 16:14 | local | 3c1ce6b7 | default | `d73-abv`, `d73-abv-tolerance`, `d73-entered-later`, `d73-turn-times`, `d73-ferm-chart`, `d69-*`, `d66-batch-page`, `d66-batches-list`, `d63-stop-3` | 114 | 0 | 0 | 0 | 6.1 | — | Stop 4, `--no-deps` |
+| 2026-12-31 16:20 | local | 3c1ce6b7's API | ExUnit | full `mix test` | 4,265 | 0 | 0 | 1 excluded | 5.7 | 935362 | Stop 4, alone; log `/tmp/claude-501/pwlogs/d73-stop4-mix2.log` |
+| 2026-12-31 | local | 3c1ce6b7's tree | vitest | all | 1,118 | 0 | 0 | 0 | — | — | Stop 4; `pnpm typecheck` clean, `pnpm lint` 0 errors, `pnpm e2e --dry-run` exit 0 |
+| 2026-12-31 16:26 | local | 29a98905 | 4 | `pnpm e2e --changed` (chose the full suite) | 1,472 | 0 | 0 | 0 (3 skipped) | 74.8 | — | Stops 3 and 4; after a reseed. `d69-batch-page.spec.ts:442` passed. Recorded as the last passed run. Water salts 0 → 0. `rockcut-ui/e2e-results/20261231-162626/` |
 
 ## Narrow runs
 
@@ -403,3 +451,4 @@ run didn't select.
 | 2026-12-31 10:23 | e775a8b9 | b7f0f33b (`develop...HEAD`, the old rules) | full (`--changed` chose it) | 1,452 with `setup` | 65.1 | 2: `gantt.spec.ts:46`, `:64`, day-old sample data | none: no narrow run before it, and neither failure was real |
 | 2026-12-31 11:46 | 38fcd2dd (range ends at bb02f946) | b95556ef (the range given) | narrow | 466 | 26.7 | 0 | — |
 | 2026-12-31 13:02 | d9f78a21 | 5729fd73 (the last passed run, by hand) | full (`--changed` chose it: `scripts/e2e.mjs`, `seeds/synthetic.ex`) | 1,462 with `setup` | 67.4 | 1: `d69-batch-page.spec.ts:442`, cause not found; 20 of 20 alone | none known: the failure isn't tied to a change since the last full run |
+| 2026-12-31 16:26 | 29a98905 | 7170d059 (the last passed run, by hand) | full (`--changed` chose it: `codedApi.ts`, `authz.ex`, `authz/device.ex`, and one more) | 1,475 with `setup` | 74.8 | 0 | none: no failures |
