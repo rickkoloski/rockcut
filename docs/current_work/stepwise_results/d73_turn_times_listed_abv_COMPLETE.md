@@ -641,8 +641,7 @@ API change is gap 3's.
 
 Refusals that aren't about someone else's change of the same thing (a future time, no stock, a finished turn) still use the top banner.
 
-**Not in the brief, left alone:** the API also refuses Undo start once yeast is pitched, and the menu doesn't look at that.
-`d72-timers` adds 60 minutes to now, so it could fail from about 23:00 to midnight, when no full run starts.
+**Not in the brief, left alone:** `d72-timers` adds 60 minutes to now, so it could fail from about 23:00 to midnight, when no full run starts.
 
 ### Tests
 
@@ -653,6 +652,20 @@ Refusals that aren't about someone else's change of the same thing (a future tim
 - **The midnight fixes haven't run at midnight.** `todayAgo`'s times were worked out for 00:02, 00:30, 01:10, and 12:00.
 - `gantt-outages`: the 1800 px window.
 - The selector log has reasons for the nine, and `--check` passes.
+
+### Stop 7c: Undo start after a pitch
+
+Brief: `prompts/d73_builder_brief_stop7c.md`. The menu offered Undo start with yeast pitched, and the API refused it. The turn's payload
+lists its own pitches but not yeast pitched outside the turns, so the rule comes from the API: `undo_start_refused` now gives the yeast
+refusals too, from the same function `BrewDay.undo_start` uses (`yeast_refusal`). The refusals, their sentences, and their order are
+unchanged. At most three more queries per page; the query limits pass as they were.
+
+- A pitch on this turn (a "Yeast source needed" one too) hides it, and so does yeast pitched into the batch outside its turns.
+- **Another turn's pitch doesn't hide it**, because the API doesn't refuse that (D66 Stop 4).
+- Removing the pitch offers it again.
+- Tests, both seen failing first: `d72-pitch-flow` "Undo start after a pitch", and `d66_yeast_test` "the screen says why, as Undo start does…".
+
+Commit: `26547226`.
 
 ### Stop 7b commits
 
@@ -751,6 +764,8 @@ replayed with `mix test --seed N`.
 | 2027-01-01 07:36 | local | f81aa9f5 | 4 | `chromium`: `d66-*`; `recipes`: `d6*`, `stop*`, `slow-network` (the leave warning) | 56 | 0 | 0 | 0 | 7.4 | — | Stop 7b |
 | 2027-01-01 07:43 | local | a247fa26 (committed after) | 1, then default | `ingredients-solo`: `d73-abv-tolerance`; then `7bf` "gap 8" | 4 | 0 | 0 | 0 | 0.3 | — | Stop 7b. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,132, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
 | 2027-01-01 07:44 | local | a247fa26 (committed after) | ExUnit | all, alone | 4,308 | 0 | 0 | 0 (1 excluded) | 7.3 | 940932 | Stop 7b |
+| 2027-01-01 08:08 | local | 26547226 (committed after) | 4 | `production`: the 20 specs that use Undo start | 160 | 0 | 0 | 0 | 9.6 | — | Stop 7c. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,132, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
+| 2027-01-01 08:17 | local | 26547226 (committed after) | ExUnit | all, alone | 4,309 | 0 | 0 | 0 (1 excluded) | 7.2 | 567159 | Stop 7c |
 
 ## Narrow runs
 
