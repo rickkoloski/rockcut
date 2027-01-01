@@ -2498,6 +2498,7 @@ Spec `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`; plan `docs/cur
 | Offline, a time row says "Not saved" once | `7bt` "gap 9…" | |
 | Check off, Correct, Record actual, Change listed, and Remove stay open while they save: Escape, a tap outside, Cancel, and Back; slow, failed, and never answered; the leave question | `7bt` and `7bf` "gap 10…" (desktop and phone) | |
 | No Undo start with a reading or notes; a cleared reading gives it back | `7bt` "gap 11…" | |
+| No Undo start with a pitch on the turn, or yeast pitched outside the turns; another turn's pitch doesn't count; back once it's removed (Stop 7c) | `d72-pitch-flow` "Undo start after a pitch…" | `d66_yeast_test` "the screen says why…" |
 | **Stop 6: sample data, and the spec §11 scenarios not in a row above** (`seeds_test` = `seeds/d73_seeds_test`) | | |
 | The sample data: the eight rows of the Stop 6 brief; set up twice, for yesterday, just after midnight, and over both clock changes; nothing dated in the future; cleanup, and the tolerance back to 0.3 | | `seeds_test` |
 | A blended batch, 7.4 calculated and 4.2 recorded with a note: 4.2 Recorded everywhere, attenuation and the readings unchanged; back to 7.4 | `abv` "on target; a recorded ABV…" (other numbers) | `writes_test` "FG, attenuation, the readings…"; `seeds_test` |

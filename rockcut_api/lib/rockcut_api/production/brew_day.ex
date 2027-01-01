@@ -1271,7 +1271,7 @@ defmodule RockcutApi.Production.BrewDay do
         if turn.status == "not_started", do: invalid!("#{label} hasn't started.")
 
         # D72 Stop 6f gap 37: not once the turn's Brew day is checked off.
-        if refused = undo_start_refused(batch, turn), do: invalid!(refused)
+        if refused = brew_day_refusal(batch, turn), do: invalid!(refused)
 
         if Repo.exists?(from(c in BrewTurnCheck, where: c.brew_turn_id == ^turn.id)),
           do:
@@ -1282,19 +1282,7 @@ defmodule RockcutApi.Production.BrewDay do
         if readings?(turn),
           do: invalid!("#{label} has readings, so its start can't be undone. Clear them first.")
 
-        # Stop 4: a pitch on this turn, any source (a Yeast source needed
-        # one too), is something recorded.
-        if RockcutApi.Production.TurnPitches.any?(turn.id),
-          do:
-            invalid!(
-              "#{label} has a yeast pitch, so its start can't be undone. Remove the pitch first."
-            )
-
-        if pitched?(batch.id),
-          do:
-            invalid!(
-              "Yeast was pitched into this batch, so #{String.downcase(label)}'s start can't be undone. Take the pitch back first."
-            )
+        if refused = yeast_refusal(batch, turn), do: invalid!(refused)
 
         started = started_event(turn.id)
         payload = (started && started.payload) || %{}
@@ -1407,15 +1395,22 @@ defmodule RockcutApi.Production.BrewDay do
   end
 
   @doc """
-  D72 Stop 6f gap 37: why turn `turn`'s start can't be undone because its
-  day's Brew day step is checked off, as a sentence, else nil. A turn started
-  after a No brew record check-off, whose start cleared that step's approval,
-  is the exception: its Undo start puts the approval back (Stop 5, lead
-  decision 3). The turn screen hides Undo start when it's not nil.
+  Why turn `turn`'s start can't be undone, as `undo_start/4`'s own sentence,
+  else nil: its Brew day is checked off (D72 Stop 6f gap 37), or yeast is
+  pitched (D73 Stop 7c). The turn screen hides Undo start when it's not nil.
+  It reads the other refusals (checks, readings, notes) off its own lines.
   """
-  def undo_start_refused(%Batch{} = batch, %BrewTurn{id: id} = turn) when not is_nil(id) do
-    with true <- turn.status != "not_started",
-         %{checked: true, id: step_id, name: name} <- brew_day_step(batch, turn),
+  def undo_start_refused(%Batch{} = batch, %BrewTurn{id: id, status: status} = turn)
+      when not is_nil(id) and status != "not_started",
+      do: brew_day_refusal(batch, turn) || yeast_refusal(batch, turn)
+
+  def undo_start_refused(_batch, _turn), do: nil
+
+  # A turn started after a No brew record check-off, whose start cleared that
+  # step's approval, is the exception: its Undo start puts the approval back
+  # (Stop 5, lead decision 3).
+  defp brew_day_refusal(batch, turn) do
+    with %{checked: true, id: step_id, name: name} <- brew_day_step(batch, turn),
          false <- cleared_approval?(turn, step_id) do
       "#{name} is checked off, so turn #{turn.turn_number}'s start " <>
         "can't be undone. Mark #{name} not done on Brewery → Production first."
@@ -1424,7 +1419,20 @@ defmodule RockcutApi.Production.BrewDay do
     end
   end
 
-  def undo_start_refused(_batch, _turn), do: nil
+  # Stop 4: a pitch on this turn, any source (a Yeast source needed one too),
+  # is something recorded; so is yeast pitched outside the turns.
+  defp yeast_refusal(batch, turn) do
+    cond do
+      RockcutApi.Production.TurnPitches.any?(turn.id) ->
+        "Turn #{turn.turn_number} has a yeast pitch, so its start can't be undone. Remove the pitch first."
+
+      pitched?(batch.id) ->
+        "Yeast was pitched into this batch, so turn #{turn.turn_number}'s start can't be undone. Take the pitch back first."
+
+      true ->
+        nil
+    end
+  end
 
   # The No brew record approval on `step_id` that this turn's latest start cleared.
   defp cleared_approval?(%BrewTurn{} = turn, step_id) do

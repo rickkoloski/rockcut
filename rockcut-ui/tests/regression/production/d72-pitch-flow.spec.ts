@@ -459,6 +459,53 @@ test.describe('Undo start after Brew day is checked off (breweryMgr)', () => {
   })
 })
 
+// D73 Stop 7c: the menu follows the API's yeast rule too: this turn's own pitch (a Yeast source needed one counts),
+// or yeast pitched into the batch outside its turns; another turn's pitch doesn't count.
+test.describe('Undo start after a pitch (breweryMgr)', () => {
+  test.use({ storageState: authFile('breweryMgr'), viewport: { width: 1440, height: 1100 } })
+
+  test('2 turns: not offered on the turn with the pitch, nor on either with yeast pitched from the brink; back once each is removed', async ({ page }) => {
+    const { product } = await strain('D72 Undopitch')
+    const brink = await yeast.brink('YB-undopitch')
+    await fill(brink.id, product.id, '40')
+    const { id } = await batchWith('D72 Undopitch', product.id, 2)
+    await start(id, 1)
+    await start(id, 2)
+    const mgr = await apiAs('breweryMgr')
+    const offered = async (n: number, yes: boolean) => {
+      await page.goto(`/batches/${id}/turns/${n}`)
+      await page.getByTestId('turn-menu').click()
+      await expect(page.getByTestId('turn-history-open')).toBeVisible()
+      await expect(page.getByTestId('turn-undo-start')).toHaveCount(yes ? 1 : 0)
+      await page.keyboard.press('Escape')
+      if (yes) return
+      const res = await mgr.post(`${P}/batches/${id}/turns/${n}/undo_start`, { data: { lock_version: (await screenOf(id, n)).turn.lock_version } })
+      expect(res.status()).toBe(422)
+    }
+    await offered(1, true)
+
+    const pitched = await mgr.post(`${P}/batches/${id}/turns/1/pitches`, { data: { source: 'none', product_id: product.id, lb: '3' } })
+    expect(pitched.ok(), await pitched.text()).toBe(true)
+    await offered(1, false)
+    await offered(2, true)
+    const own = (await screenOf(id)).yeast.pitches[0]
+    const gone = await mgr.delete(`${P}/turn_pitches/${own.id}`, { data: { lock_version: own.lock_version } })
+    expect(gone.ok(), await gone.text()).toBe(true)
+    await offered(1, true)
+
+    const poured = await mgr.post(`/api/yeast/brinks/${brink.id}/pitch`, { data: { lb: '2', batch_id: id, occurred_on: today() } })
+    expect(poured.ok(), await poured.text()).toBe(true)
+    await offered(1, false)
+    await offered(2, false)
+    const records = (await (await mgr.get(`/api/yeast/brinks/${brink.id}/history`)).json()).data as { entries: { id: number; kind: string }[] }[]
+    const entry = records.flatMap((r) => r.entries).find((e) => e.kind === 'pitched')!
+    const back = await mgr.delete(`/api/yeast/entries/${entry.id}`)
+    expect(back.ok(), await back.text()).toBe(true)
+    await offered(1, true)
+    await offered(2, true)
+  })
+})
+
 test.describe('the brewhouse device, with a staff code', () => {
   test.use({ storageState: authFile('breweryDevice'), viewport: { width: 1280, height: 800 } })
   let ana: Coded | null = null

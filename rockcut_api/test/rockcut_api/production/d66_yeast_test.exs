@@ -1028,6 +1028,62 @@ defmodule RockcutApi.Production.D66YeastTest do
       assert sentence =~ "Yeast was pitched into this batch"
     end
 
+    # D73 Stop 7c: the turn screen hides Undo start on the API's own yeast rule.
+    test "the screen says why, as Undo start does: this turn's pitch, or one outside the turns; gone once it's removed",
+         ctx do
+      screen = fn batch, n ->
+        call(ctx.user, :get, "/api/production/batches/#{batch.id}/turns/#{n}")
+        |> json_response(200)
+        |> get_in(["data", "undo_start_refused"])
+      end
+
+      refused = fn batch, n ->
+        t = turn(batch, n)
+
+        {:error, {:invalid, %{base: [sentence]}}} =
+          BrewDay.undo_start(reload(batch), n, %{lock_version: t.lock_version}, ctx.user)
+
+        sentence
+      end
+
+      brink = filled_brink!(ctx, "[TEST] YB-U3", 40, 5)
+      batch = plan(ctx)
+      assert screen.(batch, 1) == nil
+      start!(batch, 1, ctx.user)
+      start!(batch, 2, ctx.user)
+      assert screen.(batch, 1) == nil
+
+      for attrs <- [
+            %{source: "none", product_id: ctx.us05.id, lb: "3"},
+            %{source: "brink", brink_id: brink.id, lb: "5"}
+          ] do
+        p = pitch!(batch, 1, attrs, ctx.user)
+        assert screen.(batch, 1) =~ "Turn 1 has a yeast pitch"
+        assert screen.(batch, 1) == refused.(batch, 1)
+        # The other turn's pitch doesn't count.
+        assert screen.(batch, 2) == nil
+        {:ok, _} = TurnPitches.remove(p.id, %{}, ctx.user)
+        assert screen.(batch, 1) == nil
+      end
+
+      {:ok, _} =
+        Harvests.pitch(
+          brink.id,
+          %{"lb" => "2", "batch_id" => batch.id, "occurred_on" => Date.to_iso8601(ctx.today)},
+          ctx.user
+        )
+
+      for n <- [1, 2] do
+        assert screen.(batch, n) =~ "Yeast was pitched into this batch, so turn #{n}'s"
+        assert screen.(batch, n) == refused.(batch, n)
+      end
+
+      entry = Repo.one!(from(e in Entry, where: e.batch_id == ^batch.id and e.kind == "pitched"))
+      {:ok, _} = Harvests.remove_entry(entry.id, ctx.user)
+      assert screen.(batch, 1) == nil
+      assert {:ok, _} = BrewDay.undo_start(reload(batch), 2, %{}, ctx.user)
+    end
+
     test "notes: saved, the same text again is no change, a stale save refused, History kept",
          ctx do
       batch = plan(ctx)
