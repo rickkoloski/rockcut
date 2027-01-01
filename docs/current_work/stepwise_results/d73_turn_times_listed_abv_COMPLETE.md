@@ -597,7 +597,24 @@ changed.
 
 ### Local QA
 
-Started after the gate. Findings only: no app code changes overnight (Matt, 2026-12-31).
+2027-01-01, 01:16 to 02:34, on `49eff3c8`'s app code: **pass with gaps.** All 14 scenarios ran. Report: `d73_local_qa_report.md` (gap numbers start
+at 2); brief: `prompts/d73_local_qa_brief.md`; screenshots: `~/src/rockcut-d73-qa/results/`. Findings only: no app code changed overnight
+(Matt, 2026-12-31). Both by-hand checks passed: the recipe editor is unchanged by the tolerance, and #47 says "Not set".
+
+The lead checked gaps 2, 4, 7, 8, 10, and 11 against the code, not by repeating them. Nothing is fixed yet; what to fix is Matt's call.
+
+| Gap | QA's size | What the code shows | New in D73? |
+|---|---|---|---|
+| 2: retyping a saved time drops the picked day | must-fix | True: after a reload the typed time is guessed again (`useDayPick`). The picker shows the new day before the save. It needs a guess that was wrong the first time, so a gap of about 12 hours or no step before | yes |
+| 4: clearing Added at in the Correct dialog looks saved | must-fix | True: an empty time is left out of the request (`addedBody`), and the dialog closes. Stop 2 settled that a saved time can't be cleared, but nothing says so | older; it matters more now that "no time" is a real answer |
+| 7: a refused time shows its reason only at the top of the page | must-fix | True: `TurnScreen`'s banner. The stored time is right | older |
+| 10: a dialog closed while it saves hides a failure | must-fix | True: the dialogs close on Escape, Back, or Cancel while saving | the ABV and Check off dialogs are new; Correct is older |
+| 6: Fermentation shows an old listed ABV for up to 30 s | should-fix | Not traced; the app's 30 s query cache fits | the cache is older; the number is new |
+| 8: a refused removal gives its reason off screen | should-fix | True: the same kind of banner | older |
+| 3: On schedule pressed twice logs "01:05 → 01:05" | minor | Not checked | yes |
+| 5: a long ABV note stretches the box | minor | Not checked | yes |
+| 9: "Not saved: Not saved · Retry" | minor | Not checked | not checked |
+| 11: Undo start is offered on a turn with readings | minor | True: the menu looks at checks, not readings | older |
 
 ## Runs
 
