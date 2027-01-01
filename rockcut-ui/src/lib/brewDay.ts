@@ -3,7 +3,7 @@
 // :id/turns/:n`); the writes go through `turnApi(code)` so the brewhouse
 // device sends its holder's staff code with each one (never the URL).
 
-import api from './api'
+import api, { SAVE_TIMEOUT_MS } from './api'
 import { withCode } from './acting'
 import { COUNT_WORDS } from './brewingUnits'
 
@@ -508,11 +508,13 @@ type Answer = { data: TurnScreen; recorded_as?: string }
 export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   // The reply is the screen as this view reads it (turn 2's Aim for).
   const send = (b: Record<string, unknown>) => withCode(aim === 'recipe' ? b : { ...b, aim }, code)
+  // D73 Stop 7b (gap 10): a dialog's save ends even with no answer.
+  const ends = { timeout: SAVE_TIMEOUT_MS }
   return {
   start: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/start`, send(body)),
   startPreview: (batchId: number, n: number) => api.post<{ data: { preview: StartPreview } }>(`${turnPath(batchId, n)}/start`, { preview: true }),
-  check: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/checks`, send(body)),
-  correct: (checkId: number, body: Record<string, unknown>) => api.patch<Answer>(`/api/production/turn_checks/${checkId}`, send(body)),
+  check: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/checks`, send(body), ends),
+  correct: (checkId: number, body: Record<string, unknown>) => api.patch<Answer>(`/api/production/turn_checks/${checkId}`, send(body), ends),
   uncheck: (checkId: number, lockVersion: number) =>
     api.delete<Answer>(`/api/production/turn_checks/${checkId}`, { data: send({ lock_version: lockVersion }) }),
   finishPreview: (batchId: number, n: number) => api.post<{ data: { preview: FinishPreview } }>(`${turnPath(batchId, n)}/finish`, { preview: true }),
@@ -520,7 +522,7 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   /** LEAD 4: take back the start (its holder or a manager; nothing recorded on the turn). */
   undoStart: (batchId: number, n: number, lockVersion: number) => api.post<Answer>(`${turnPath(batchId, n)}/undo_start`, send({ lock_version: lockVersion })),
   handOver: (batchId: number, n: number, lockVersion: number, join = false) =>
-    api.post<Answer>(`${turnPath(batchId, n)}/hand_over`, send(join ? { lock_version: lockVersion, join: true } : { lock_version: lockVersion })),
+    api.post<Answer>(`${turnPath(batchId, n)}/hand_over`, send(join ? { lock_version: lockVersion, join: true } : { lock_version: lockVersion }), ends),
   changeLine: (batchId: number, n: number, lineId: number, body: Record<string, unknown>) =>
     api.patch<Answer>(`${turnPath(batchId, n)}/lines/${lineId}`, send(body)),
   /** §5.4: one reading (`value`, or `at`: "now" / "HH:MM" with D73's `day`, or On schedule's planned time); `lock_version` as the screen had it. */

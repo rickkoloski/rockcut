@@ -5,6 +5,8 @@ import { checkText, num, numEntry, scaledSplit, type ItemLot, type TurnCheck } f
 import { clockTime } from '../../../lib/timers'
 import { nowOn, todayOf, type TurnClock } from '../../../lib/turnTimes'
 import { DayPicker } from './TimeControls'
+import { DialogSave } from '../fermentation/DialogSave'
+import { CANT_CLEAR } from './addedAt'
 import { addedText } from './lineText'
 import useAddedAt from './useAddedAt'
 import { AUTO, LotSelect } from './TurnLines'
@@ -43,6 +45,9 @@ export default function CorrectDialog({
   const shown = turn?.enteredLater ? { ...check, time: addedText(check, turn.clock.days[0]) || null } : check
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [emptied, setEmptied] = useState(false)
+  const blank = at.text.trim() === ''
+  const addedError = emptied && blank ? CANT_CLEAR : at.error
   const valid = amount.trim() !== '' && Number.isFinite(Number(amount)) && Number(amount) >= 0
   // D72 Stop 6c gap 25: a split check keeps its split, scaled, unless a lot is picked. Shown before Save; a lot
   // that can't cover its share (what's on hand plus what this check drew from it) asks for a pick.
@@ -57,22 +62,28 @@ export default function CorrectDialog({
     const has = available(sh.lot_id)
     return has != null && sh.amount > has + 1e-9
   })
-  usePhoneBackCloses(true, onClose)
+  // Stop 7b (gap 10): open until the save is answered.
+  usePhoneBackCloses(true, onClose, () => busy)
+  const submit = async () => {
+    if (busy || !valid || shortShare) return
+    if (shownAdded !== '' && blank) return setEmptied(true)
+    if (!at.ready()) return
+    setBusy(true)
+    const body: Record<string, unknown> = { amount }
+    if (lot !== AUTO) body.lots = [{ lot_id: Number(lot), amount }]
+    const dayChanged = at.dayOn && at.day != null && at.day !== check.added_date
+    if (at.text.trim() !== shownAdded || dayChanged) Object.assign(body, at.body())
+    const err = await onSave(body)
+    setBusy(false)
+    setError(err)
+  }
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth data-testid="turn-correct-dialog">
+    <Dialog open onClose={() => !busy && onClose()} maxWidth="xs" fullWidth data-testid="turn-correct-dialog">
       <form
         noValidate
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault()
-          if (busy || !valid || shortShare || !at.ready()) return
-          setBusy(true)
-          const body: Record<string, unknown> = { amount }
-          if (lot !== AUTO) body.lots = [{ lot_id: Number(lot), amount }]
-          const dayChanged = at.dayOn && at.day != null && at.day !== check.added_date
-          if (at.text.trim() !== shownAdded || dayChanged) Object.assign(body, at.body())
-          const err = await onSave(body)
-          setBusy(false)
-          setError(err)
+          void submit()
         }}
       >
         <DialogTitle>Change {name}</DialogTitle>
@@ -80,11 +91,7 @@ export default function CorrectDialog({
           <Typography variant="body2" color="text.secondary">
             Checked: {checkText(shown)}. Changing it puts back what it took and takes the new amount.
           </Typography>
-          {error && (
-            <Alert severity="error" data-testid="turn-correct-error">
-              {error}
-            </Alert>
-          )}
+          <DialogSave busy={busy} error={error} onRetry={() => void submit()} testId="turn-correct" />
           <TextField label={`Amount (${unit ?? ''})`} value={amount} onChange={(e) => setAmount(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', 'data-testid': 'turn-correct-amount' } }} />
           {lots.length > 0 && <LotSelect lots={lots} value={lot} onChange={setLot} testId="turn-correct-lot" unit={unit} autoLabel={splitCheck ? 'Same lots, scaled' : undefined} />}
           {shares && !shortShare && (
@@ -97,7 +104,7 @@ export default function CorrectDialog({
               Lot {shortShare.lot_number} has {num(available(shortShare.lot_id))} {unit}, less than its share of the new amount ({num(shortShare.amount)} {unit}). Pick the lot to draw from.
             </Alert>
           )}
-          <TextField label="Added at" error={!!at.error} helperText={at.error ?? added?.helper ?? 'HH:MM, when it went in'} value={at.text} onChange={(e) => at.setText(e.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'turn-correct-added-at' } }} />
+          <TextField label="Added at" error={!!addedError} helperText={addedError ?? added?.helper ?? 'HH:MM, when it went in'} value={at.text} onChange={(e) => (at.setText(e.target.value), setEmptied(false))} slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'turn-correct-added-at' } }} />
           {turn && at.dayOn && (
             <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
               <DayPicker days={turn.clock.days} value={at.day} onPick={at.pressDay} testId="turn-correct-added" />
@@ -115,7 +122,7 @@ export default function CorrectDialog({
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose} data-testid="turn-correct-cancel">
+          <Button onClick={onClose} disabled={busy} data-testid="turn-correct-cancel">
             Cancel
           </Button>
           <Button type="submit" variant="contained" disabled={busy || !valid || !!shortShare} data-testid="turn-correct-save">

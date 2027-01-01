@@ -136,6 +136,8 @@ export interface TurnLineRowProps {
   /** D73: the screen's running clock and the turn's times, for Added at's day. */
   clock: TurnClock
   save?: SaveState
+  /** Stop 7b (gap 7): why the last save was refused (someone else's change), with what was typed. */
+  note?: string
   switched: string | null
   /** D73 §4.4: a turn entered later: no "Now" (an empty Added at saves none), and `onAsk` for a boil or flame out line. */
   enteredLater: boolean
@@ -165,6 +167,15 @@ function addedField(added: AddedAt, clock: TurnClock, testId: string, started: b
     day: started && added.dayOn ? <DayPicker days={clock.days} value={added.day} onPick={added.pressDay} testId={`${testId}-added`} /> : null,
     error: added.error,
   }
+}
+
+function RefusedNote({ text, testId }: { text?: string; testId: string }) {
+  if (!text) return null
+  return (
+    <Typography variant="caption" color="error.main" component="div" role="status" sx={{ overflowWrap: 'anywhere' }} data-testid={`${testId}-note`}>
+      {text}
+    </Typography>
+  )
 }
 
 const STAFF_NOTE = 'Asks for a staff code'
@@ -284,6 +295,7 @@ export function TurnLineRow(props: TurnLineRowProps) {
               </Typography>
             )}
             <SaveLine save={save} />
+            <RefusedNote text={props.note} testId={testId} />
             {props.extra}
           </>
         }
@@ -345,6 +357,8 @@ export interface TurnSaltRowProps {
   /** D73 §4.4: a turn entered later: no "Now", and an empty Added at saves none. */
   enteredLater: boolean
   save?: SaveState
+  /** Stop 7b (gap 7): why the last save was refused (someone else's change), with what was typed. */
+  note?: string
   onCheck: (body: Record<string, unknown>) => void
   onUncheck: (c: TurnCheck) => void
   onCorrect: (c: TurnCheck) => void
@@ -431,6 +445,7 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
             )}
             {check && sourceNeededText(check) && <Chip size="small" color="warning" label={sourceNeededText(check)} data-testid={`${testId}-source-needed`} />}
             <SaveLine save={save} />
+            <RefusedNote text={props.note} testId={testId} />
           </>
         }
       />

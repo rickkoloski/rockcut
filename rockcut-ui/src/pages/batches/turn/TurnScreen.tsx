@@ -26,6 +26,7 @@ import AddLineDialog, { type AddLinePreset } from './AddLineDialog'
 import { NotesSection, PitchSection } from './TurnPitch'
 import { SaveLine, type SaveState, type Write } from './common'
 import { apiError } from './turnText'
+import { UNCHECKED, changedByOther, typedCheck, typedReading, withTyped } from './refusedText'
 import { TurnLineRow, TurnSaltRow } from './TurnLines'
 import TurnHeader from './TurnHeader'
 import useTurnTimers from '../../../hooks/useTurnTimers'
@@ -52,6 +53,7 @@ import {
   pitchSourcesKey,
   plannedPitchText,
   num,
+  sacksToLb,
   switchedText,
   turnApi,
   turnKey,
@@ -161,8 +163,8 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const [oneShot, setOneShot] = useState(false)
   const [banner, setBanner] = useState<{ severity: 'error' | 'info' | 'success'; text: string; link?: { to: string; text: string } } | null>(null)
   const [saves, setSaves] = useState<Record<string, SaveState>>({})
-  // D73 (§4.3): why On schedule didn't save, on its row, until the row is written again.
-  const [timeNotes, setTimeNotes] = useState<Record<string, string>>({})
+  // D73 (§4.3; Stop 7b gap 7): why a save was refused, on its row (by save key), until the row is written again.
+  const [rowNotes, setRowNotes] = useState<Record<string, string>>({})
   const [starting, setStarting] = useState(false)
   // §5.1 (at the gate): a Brew button opens a turn not started with Start open.
   const location = useLocation()
@@ -171,7 +173,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const [checkOff, setCheckOff] = useState<TurnScreenData['check_off']>(null)
   const { checkOffNow } = useCheckOff()
   const [changing, setChanging] = useState<TurnLine | null>(null)
-  const [correcting, setCorrecting] = useState<{ name: string; unit: string | null; check: TurnCheck; lots: ItemLot[]; stage: string } | null>(null)
+  const [correcting, setCorrecting] = useState<{ key: string; name: string; unit: string | null; check: TurnCheck; lots: ItemLot[]; stage: string } | null>(null)
   // D73 §4.4: a boil or flame out line being checked on a turn entered later, with its row's amount and lot.
   const [asked, setAsked] = useState<{ line: TurnLine; body: Record<string, unknown>; amount: string } | null>(null)
   const askedId = useRef<{ sent: string; id: string } | null>(null)
@@ -182,8 +184,13 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const [adding, setAdding] = useState(false)
   const [addPreset, setAddPreset] = useState<AddLinePreset | null>(null)
 
-  const unsaved = Object.values(saves).some((s) => s.state !== 'saved')
-  const unsavedDialog = useUnsavedWarning(unsaved)
+  // D73 Stop 7b (gap 10): the Check off or Correct dialog's save is out, or it failed and the dialog is still open.
+  const [dialogUnsaved, setDialogUnsaved] = useState(false)
+  // The last save to end was refused, so leaving (asked while it was out) would lose its reason.
+  const refusedRef = useRef(false)
+  const wasRefused = useCallback(() => refusedRef.current, [])
+  const unsaved = dialogUnsaved || Object.values(saves).some((s) => s.state !== 'saved')
+  const unsavedDialog = useUnsavedWarning(unsaved, wasRefused)
 
   // The edit guard (L11): focus in a dialog or an open dialog holds a refetch back. Stop 6a gap 9 (§9): the
   // reading being typed in and each Saving / Not saved line or reading are pinned instead (`pinTurn`): a
@@ -346,6 +353,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const refused = useCallback(
     (err: unknown) => {
       const e = apiError(err)
+      refusedRef.current = true
       setBanner({ severity: 'error', text: e.message })
       if (e.status === 409 || e.status === 404) void q.refetch()
       return e
@@ -389,8 +397,22 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const linesEditable = canWrite && (turn.status !== 'finished' || editing) && (started || turn.id != null)
   const holderName = isDevice ? (hold?.name ?? null) : null
 
-  const save = (lineKey: string, write: Write, after?: (s: TurnScreenData) => void, onRefused?: (e: ReturnType<typeof apiError>, err: unknown) => boolean) => {
+  const setRowNote = (k: string, text: string | null) => setRowNotes((m) => withEntry(m, k, text))
+
+  /** Gap 7: someone else changed it: the row says so, with what was typed here, and shows what it is now. */
+  const sayAtRow = (k: string, message: string, typed: string | null) => {
+    refusedRef.current = true
+    setBanner(null)
+    setRowNote(k, withTyped(message, typed))
+    // Saved with Enter (or given back the focus by the code dialog), the field would keep its old value (`livePins`).
+    void q.refetch().then(() => setFocusedReading((f) => (k === `reading:${f}` ? null : f)))
+  }
+
+  /** `typed`: what was entered, for the row's reason when someone else changed it first. */
+  const save = (lineKey: string, write: Write, after?: (s: TurnScreenData) => void, onRefused?: (e: ReturnType<typeof apiError>, err: unknown) => boolean, typed: string | null = null) => {
     const attempt = async () => {
+      refusedRef.current = false
+      setRowNote(lineKey, null)
       setSaves((s) => ({ ...s, [lineKey]: { state: 'saving' } }))
       try {
         const res = await run(write)
@@ -414,7 +436,9 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
             delete next[lineKey]
             return next
           })
-          if (!onRefused?.(e, err)) refused(err)
+          if (onRefused?.(e, err)) return
+          if (changedByOther(e)) sayAtRow(lineKey, e.message, typed)
+          else refused(err)
         } else {
           setSaves((s) => ({ ...s, [lineKey]: { state: 'failed', error: e.message, retry: attempt } }))
         }
@@ -425,15 +449,23 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
 
   const api = (code: string | undefined) => turnApi(code, aim)
 
+  /** Gap 10: a dialog's save, which the leave warning covers until it's saved or the dialog closes. Null: saved, or the code dialog was cancelled. */
+  const dialogSave = async (write: () => Promise<string | null>): Promise<string | null> => {
+    refusedRef.current = false
+    setDialogUnsaved(true)
+    const refusal = await write()
+    setDialogUnsaved(refusal != null)
+    return refusal
+  }
+
   // §5.4: one reading, saved on its own (Saving / Saved / Not saved + Retry; the leave guard counts it).
   const writeReading: ReadingWrite = (row, attrs) => {
     const r = screen.readings[row.key]
     const k = `reading:${row.key}`
-    const note = (text: string | null) => setTimeNotes((m) => withEntry(m, row.key, text))
-    note(null)
+    const typed = typedReading(row, attrs, clock.days[0])
     if (attrs == null) {
-      if (!r) return
-      save(k, (code) => api(code).clearReading(batchId, n, row.key, r.lock_version))
+      if (r) save(k, (code) => api(code).clearReading(batchId, n, row.key, r.lock_version), undefined, undefined, typed)
+      else setRowNote(k, null)
       return
     }
     const clientId = newClientId()
@@ -441,14 +473,15 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       if (e.code !== 'stale_schedule') return false
       // §4.3: a step before it changed. The row says so and its button takes the new time; nothing saves by itself.
       const planned = (err as { response?: { data?: { planned_at?: string | null } } }).response?.data?.planned_at ?? null
-      note(e.message)
+      refusedRef.current = true
+      setRowNote(k, e.message)
       qc.setQueryData<TurnScreenData>(key, (d) => {
         if (!d) return d
         return { ...d, planned_times: withEntry(d.planned_times ?? {}, row.key, planned) }
       })
       void q.refetch()
       return true
-    })
+    }, typed)
   }
 
   /** L8, decision 18: a line added on brew day. Null when added, else the refusal. */
@@ -554,11 +587,15 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   }
 
   const readingsOn = canWrite && (turn.status === 'in_progress' || (turn.status === 'finished' && editing))
-  const readings = (rows: ReadingRow[]) => (rows.length ? <Readings rows={rows} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} times={{ clock, planned: screen.planned_times ?? {}, notes: timeNotes }} /> : null)
+  const readings = (rows: ReadingRow[]) => (rows.length ? <Readings rows={rows} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} times={{ clock, planned: screen.planned_times ?? {} }} notes={rowNotes} /> : null)
+
+  const lotsOf = (item: string | null | undefined) => (item ? (screen.lots[item] ?? []) : [])
 
   const checkLine = (line: TurnLine | TurnSalt, body: Record<string, unknown>) => {
     unlockAlarmSound()
     const clientId = newClientId()
+    const amount = body.amount ?? sacksToLb(String(body.sacks ?? ''), String(body.loose ?? ''), 'pack_size' in line ? line.pack_size : null)
+    const typed = typedCheck(body, `${num(amount as string)} ${line.unit ?? ''}`.trim(), lotsOf(line.item), clock.days[0])
     const target = 'salt_id' in line ? { salt_id: line.salt_id, salt_part: line.salt_part } : { line_id: line.id }
     save(
       line.key,
@@ -567,6 +604,8 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         const text = switchedText(s.switched, line.unit)
         setSwitched((m) => ({ ...m, [line.key]: text ?? '' }))
       },
+      undefined,
+      typed,
     )
   }
 
@@ -579,6 +618,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
     const sent = JSON.stringify(data)
     if (askedId.current?.sent !== sent) askedId.current = { sent, id: newClientId() }
     const { id } = askedId.current
+    setRowNote(line.key, null)
     try {
       const res = await run((code) => api(code).check(batchId, n, { ...data, client_id: id }))
       if (!res) return null
@@ -590,14 +630,39 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
     } catch (err) {
       const e = apiError(err)
       if (e.status !== 409) return e.message
-      // Someone else checked it: the banner says who, and the line shows it.
+      // Someone else checked it: the line says who, and shows it.
       setAsked(null)
-      refused(err)
+      if (changedByOther(e)) sayAtRow(line.key, e.message, typedCheck(data, asked.amount, lotsOf(line.item), clock.days[0]))
+      else refused(err)
       return null
     }
   }
 
-  const uncheck = (lineKey: string, check: TurnCheck) => save(lineKey, (code) => api(code).uncheck(check.id, check.lock_version))
+  const uncheck = (lineKey: string, check: TurnCheck) =>
+    save(lineKey, (code) => api(code).uncheck(check.id, check.lock_version), undefined, (e) => {
+      if (e.status !== 404) return false
+      sayAtRow(lineKey, UNCHECKED, null)
+      return true
+    })
+
+  /** Correct's save. Null when saved (or the code dialog was cancelled), else the refusal, shown there. */
+  const correctCheck = async (body: Record<string, unknown>): Promise<string | null> => {
+    if (!correcting) return null
+    const { key: lineKey, check, unit, lots } = correcting
+    setRowNote(lineKey, null)
+    try {
+      const res = await run((code) => api(code).correct(check.id, { ...body, lock_version: check.lock_version }))
+      if (res) setCorrecting(null)
+      return null
+    } catch (err) {
+      const e = apiError(err)
+      if (e.status !== 409 && e.status !== 404) return e.message
+      setCorrecting(null)
+      if (changedByOther(e) || e.status === 404) sayAtRow(lineKey, e.status === 404 ? UNCHECKED : e.message, typedCheck(body, `${num(body.amount as string)} ${unit ?? ''}`.trim(), lots, clock.days[0]))
+      else refused(err)
+      return null
+    }
+  }
 
   /** Null when started (or the code dialog was cancelled: `cancelled`); else the refusal, shown in the dialog. */
   const startTurn = async (body: Record<string, unknown>): Promise<string | null> => {
@@ -673,6 +738,9 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
     await handOver(true)
   }
 
+  // Stop 7b (gap 11): the API's own rule (`BrewDay.undo_start`): any reading, or notes, on the turn.
+  const hasReadings = Object.keys(screen.readings).length > 0 || !!screen.notes?.trim()
+
   const later = screen.lines.filter((l) => l.group === 'later' && !l.skipped)
   const gristOf = (b: StageBlock) => b.lines.filter((l) => l.unit === 'lb')
   const gristTotal = (b: StageBlock) => gristOf(b).reduce((t, l) => t + Number(l.check?.amount ?? l.planned ?? 0), 0)
@@ -706,10 +774,11 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       enteredLater={enteredLater}
       onAsk={(body, amount) => setAsked({ line, body, amount })}
       save={saves[line.key]}
+      note={rowNotes[line.key]}
       switched={switched[line.key] || null}
       onCheck={(body) => checkLine(line, body)}
       onUncheck={(c) => uncheck(line.key, c)}
-      onCorrect={(c) => setCorrecting({ name: line.name, unit: line.unit, check: c, lots: line.item ? (screen.lots[line.item] ?? []) : [], stage: lineStage(line) })}
+      onCorrect={(c) => setCorrecting({ key: line.key, name: line.name, unit: line.unit, check: c, lots: line.item ? (screen.lots[line.item] ?? []) : [], stage: lineStage(line) })}
       extra={bitteringLine && line.key === bitteringLine.key ? bitteringPrompt : null}
     />
   )
@@ -726,10 +795,11 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       clock={clock}
       enteredLater={enteredLater}
       save={saves[salt.key]}
+      note={rowNotes[salt.key]}
       onRemove={linesEditable && salt.added_on_brew_day && !salt.check ? () => void removeSalt(salt) : null}
       onCheck={(body) => checkLine(salt, body)}
       onUncheck={(c) => uncheck(salt.key, c)}
-      onCorrect={(c) => setCorrecting({ name: `${salt.name} (${PART_WORDS[salt.salt_part]})`, unit: salt.unit, check: c, lots: screen.lots[salt.item] ?? [], stage: saltStage(salt.salt_part, c.salt_timing) })}
+      onCorrect={(c) => setCorrecting({ key: salt.key, name: `${salt.name} (${PART_WORDS[salt.salt_part]})`, unit: salt.unit, check: c, lots: screen.lots[salt.item] ?? [], stage: saltStage(salt.salt_part, c.salt_timing) })}
     />
   )
 
@@ -863,7 +933,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
                   data-testid="turn-kettle-fill-grid"
                   sx={phone ? { display: 'flex', gap: 1.5, overflowX: 'auto', pb: 1, '& > *': { flex: '0 0 250px' } } : { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', columnGap: 2 }}
                 >
-                  <KettleFill rows={s.fill} screen={screen} canWrite={readingsOn} saves={saves} onWrite={writeReading} />
+                  <KettleFill rows={s.fill} screen={screen} canWrite={readingsOn} saves={saves} notes={rowNotes} onWrite={writeReading} />
                 </Box>
               </Box>
             )}
@@ -920,7 +990,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         onJoin={() => void join()}
         onEdit={() => setEditing((e) => !e)}
         onHistory={() => setHistory(true)}
-        onUndoStart={started && canWrite && screen.viewer.can_undo_start !== false && !screen.undo_start_refused && !screen.lines.some((l) => l.check) && !screen.salts.some((x) => x.check) ? () => setUndoing(true) : null}
+        onUndoStart={started && canWrite && screen.viewer.can_undo_start !== false && !screen.undo_start_refused && !screen.lines.some((l) => l.check) && !screen.salts.some((x) => x.check) && !hasReadings ? () => setUndoing(true) : null}
         timers={turn.status === 'finished' || enteredLater ? null : timers}
         bell={
           <AlarmBell
@@ -1068,27 +1138,16 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
           }}
         />
       )}
-      {askedReady && asked && <AskedCheck key={asked.line.key} asked={asked} newest={() => qc.getQueryData<TurnScreenData>(key) ?? screen} now={timers.now} onClose={() => setAsked(null)} onSave={checkAsked} />}
+      {askedReady && asked && <AskedCheck key={asked.line.key} asked={asked} newest={() => qc.getQueryData<TurnScreenData>(key) ?? screen} now={timers.now} onClose={() => (setAsked(null), setDialogUnsaved(false))} onSave={(added) => dialogSave(() => checkAsked(added))} />}
       {correcting && (
         <CorrectDialog
-          {...correcting}
-          onClose={() => setCorrecting(null)}
+          name={correcting.name}
+          unit={correcting.unit}
+          check={correcting.check}
+          lots={correcting.lots}
+          onClose={() => (setCorrecting(null), setDialogUnsaved(false))}
           turn={{ clock, anchor: anchorTime(correcting.stage, clock.times), enteredLater }}
-          onSave={async (body) => {
-            try {
-              const res = await run((code) => api(code).correct(correcting.check.id, { ...body, lock_version: correcting.check.lock_version }))
-              if (res) setCorrecting(null)
-            } catch (err) {
-              const e = apiError(err)
-              if (e.status === 409) {
-                setCorrecting(null)
-                refused(err)
-                return null
-              }
-              return e.message
-            }
-            return null
-          }}
+          onSave={(body) => dialogSave(() => correctCheck(body))}
         />
       )}
       {history && <HistoryDialog screen={screen} onClose={() => setHistory(false)} />}

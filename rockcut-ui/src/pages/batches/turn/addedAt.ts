@@ -7,6 +7,9 @@ import { num, type TurnLine } from '../../../lib/brewDay'
 
 export const DAY_NEEDS_TIME = 'Enter the time, or press the day again to clear it.'
 
+/** Stop 7b (gap 4, Matt): Correct on a line with a saved Added at, its box emptied. */
+export const CANT_CLEAR = "Added at can't be cleared. Enter a time, or un-check the line and check it again."
+
 const blank = (text: string) => text.trim() === ''
 
 /** The day picked after `day` is pressed: pressed again with no time typed, it's cleared. With a time, it stays. */

@@ -5,6 +5,8 @@ import useGravityUnit from '../../../hooks/useGravityUnit'
 import { gravityReadingBody, sgText } from '../../../lib/gravity'
 import { previousTime, type TurnClock } from '../../../lib/turnTimes'
 import TimeControls, { type TimeWrite } from './TimeControls'
+import { UNIT_WORDS } from './refusedText'
+import { LOST_SENTENCE } from './turnText'
 import { numEntry, type ReadingRow, type TurnReading, type TurnScreen } from '../../../lib/brewDay'
 
 // D66 Stop 3 (spec §5.4–5.7, §8; decisions 18–21; L2, L8, L9, L11–L13):
@@ -16,15 +18,13 @@ import { numEntry, type ReadingRow, type TurnReading, type TurnScreen } from '..
 
 export type ReadingSave = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void }
 /** null clears the reading. */
-export type ReadingWrite = (row: ReadingRow, attrs: { value?: string; unit?: 'plato' | 'sg' } | TimeWrite | null) => void
-/** D73: what a time row needs: the screen's running clock, each row's planned time (ISO), and why a press didn't save. */
+export type ReadingAttrs = { value?: string; unit?: 'plato' | 'sg' } | TimeWrite | null
+export type ReadingWrite = (row: ReadingRow, attrs: ReadingAttrs) => void
+/** D73: what a time row needs: the screen's running clock, and each row's planned time (ISO). */
 export interface TimeRows {
   clock: TurnClock
   planned: Record<string, string>
-  notes: Record<string, string>
 }
-
-const UNIT_WORDS: Record<string, string> = { f: '°F', bbl: 'bbl', ph: 'pH' }
 
 function SaveNote({ save, testId }: { save?: ReadingSave; testId: string }) {
   if (!save) return null
@@ -43,7 +43,7 @@ function SaveNote({ save, testId }: { save?: ReadingSave; testId: string }) {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
       <Typography variant="caption" color="error.main" data-testid={`${testId}-not-saved`}>
-        Not saved{save.error ? `: ${save.error}` : ''}
+        Not saved{save.error && save.error !== LOST_SENTENCE ? `: ${save.error}` : ''}
       </Typography>
       <Button size="small" onClick={save.retry} data-testid={`${testId}-retry`}>
         Retry
@@ -81,7 +81,8 @@ function CommitField({ initial, label, unit, testId, disabled, onCommit }: { ini
   )
 }
 
-function ReadingLine({ row, reading, canWrite, save, onWrite, label, times }: { row: ReadingRow; reading: TurnReading | undefined; canWrite: boolean; times?: TimeRows; save?: ReadingSave; onWrite: ReadingWrite; label?: string }) {
+/** `note`: why the last save was refused (someone else's change, a planned time that moved), until the row is written again. */
+function ReadingLine({ row, reading, canWrite, save, note, onWrite, label, times }: { row: ReadingRow; note?: string; reading: TurnReading | undefined; canWrite: boolean; times?: TimeRows; save?: ReadingSave; onWrite: ReadingWrite; label?: string }) {
   const testId = `reading-${row.key}`
   const gravity = useGravityUnit()
   const name = label ?? row.label
@@ -141,9 +142,9 @@ function ReadingLine({ row, reading, canWrite, save, onWrite, label, times }: { 
           </Typography>
         )}
         <SaveNote save={save} testId={testId} />
-        {times?.notes[row.key] && (
+        {note && (
           <Typography variant="caption" color="error.main" component="div" role="status" data-testid={`${testId}-note`}>
-            {times.notes[row.key]}
+            {note}
           </Typography>
         )}
       </Box>
@@ -156,13 +157,13 @@ function ReadingLine({ row, reading, canWrite, save, onWrite, label, times }: { 
 }
 
 /** One section's readings, in the sheet's order. */
-export function Readings({ rows, screen, canWrite, saves, onWrite, times }: { rows: ReadingRow[]; screen: TurnScreen; canWrite: boolean; times: TimeRows; saves: Record<string, ReadingSave>; onWrite: ReadingWrite }) {
+export function Readings({ rows, screen, canWrite, saves, notes, onWrite, times }: { notes: Record<string, string>; rows: ReadingRow[]; screen: TurnScreen; canWrite: boolean; times: TimeRows; saves: Record<string, ReadingSave>; onWrite: ReadingWrite }) {
   return (
     <>
       {rows.map((row) => {
         const r = screen.readings[row.key]
         // A new value from the server (or someone else) resets the field.
-        return <ReadingLine key={`${row.key}:${r?.lock_version ?? 0}:${r ? 1 : 0}`} row={row} reading={r} canWrite={canWrite} save={saves[`reading:${row.key}`]} onWrite={onWrite} times={times} />
+        return <ReadingLine key={`${row.key}:${r?.lock_version ?? 0}:${r ? 1 : 0}`} row={row} reading={r} canWrite={canWrite} save={saves[`reading:${row.key}`]} note={notes[`reading:${row.key}`]} onWrite={onWrite} times={times} />
       })}
     </>
   )
@@ -171,7 +172,7 @@ export function Readings({ rows, screen, canWrite, saves, onWrite, times }: { ro
 const FILL_WORDS: Record<string, string> = { grant_ph: 'Grant pH', grant_gravity: 'Grant gravity', kettle_ph: 'Kettle pH', kettle_gravity: 'Kettle gravity' }
 
 /** §5.4: the kettle fill readings, a block per barrel from the 3rd. */
-export function KettleFill({ rows, screen, canWrite, saves, onWrite }: { rows: ReadingRow[]; screen: TurnScreen; canWrite: boolean; saves: Record<string, ReadingSave>; onWrite: ReadingWrite }) {
+export function KettleFill({ rows, screen, canWrite, saves, notes, onWrite }: { notes: Record<string, string>; rows: ReadingRow[]; screen: TurnScreen; canWrite: boolean; saves: Record<string, ReadingSave>; onWrite: ReadingWrite }) {
   const byBbl = new Map<number, ReadingRow[]>()
   for (const row of rows) {
     const m = /^fill_(\d+)_(.+)$/.exec(row.key)
@@ -189,7 +190,7 @@ export function KettleFill({ rows, screen, canWrite, saves, onWrite }: { rows: R
           {list.map((row) => {
             const r = screen.readings[row.key]
             const part = /^fill_\d+_(.+)$/.exec(row.key)?.[1] ?? ''
-            return <ReadingLine key={`${row.key}:${r?.lock_version ?? 0}:${r ? 1 : 0}`} row={row} reading={r} canWrite={canWrite} save={saves[`reading:${row.key}`]} onWrite={onWrite} label={FILL_WORDS[part] ?? row.label} />
+            return <ReadingLine key={`${row.key}:${r?.lock_version ?? 0}:${r ? 1 : 0}`} row={row} reading={r} canWrite={canWrite} save={saves[`reading:${row.key}`]} note={notes[`reading:${row.key}`]} onWrite={onWrite} label={FILL_WORDS[part] ?? row.label} />
           })}
         </Box>
       ))}

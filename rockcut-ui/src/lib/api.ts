@@ -5,6 +5,9 @@ const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '',
 })
 
+/** D73 Stop 7b (gap 10): a save with no answer after this long is "Not saved", so a dialog that waits for it lets go. */
+export const SAVE_TIMEOUT_MS = 20_000
+
 // Attach bearer token to every request
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('rockcut_token')

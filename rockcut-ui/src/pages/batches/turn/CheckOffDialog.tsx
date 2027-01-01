@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from '@mui/material'
+import { Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from '@mui/material'
 import { usePhoneBackCloses } from '../../../hooks/useBackCloses'
 import type { TurnLine } from '../../../lib/brewDay'
 import type { TurnClock } from '../../../lib/turnTimes'
+import { DialogSave } from '../fermentation/DialogSave'
 import { checkOffHelp, plannedStart } from './addedAt'
 import { DayPicker } from './TimeControls'
 import useAddedAt from './useAddedAt'
@@ -35,19 +36,23 @@ export default function CheckOffDialog({
   const added = useAddedAt(clock, anchor, start)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  usePhoneBackCloses(true, onClose)
+  // Stop 7b (gap 10): open until the save is answered.
+  usePhoneBackCloses(true, onClose, () => busy)
+  const submit = async () => {
+    if (busy || !added.ready()) return
+    setBusy(true)
+    setError(null)
+    const refusal = await onSave(added.body())
+    setBusy(false)
+    setError(refusal)
+  }
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth data-testid="turn-check-dialog">
+    <Dialog open onClose={() => !busy && onClose()} maxWidth="xs" fullWidth data-testid="turn-check-dialog">
       <form
         noValidate
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault()
-          if (busy || !added.ready()) return
-          setBusy(true)
-          setError(null)
-          const refusal = await onSave(added.body())
-          setBusy(false)
-          setError(refusal)
+          void submit()
         }}
       >
         <DialogTitle sx={{ pb: 0.5 }}>
@@ -57,11 +62,7 @@ export default function CheckOffDialog({
           <Typography variant="body2" color="text.secondary" data-testid="turn-check-help">
             {help}
           </Typography>
-          {error && (
-            <Alert severity="error" data-testid="turn-check-error">
-              {error}
-            </Alert>
-          )}
+          <DialogSave busy={busy} error={error} onRetry={() => void submit()} testId="turn-check" />
           <Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               <TextField
@@ -85,7 +86,7 @@ export default function CheckOffDialog({
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose} data-testid="turn-check-cancel">
+          <Button onClick={onClose} disabled={busy} data-testid="turn-check-cancel">
             Cancel
           </Button>
           <Button type="submit" variant="contained" autoFocus={start.text !== ''} disabled={busy} data-testid="turn-check-save">

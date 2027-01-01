@@ -1,6 +1,7 @@
 // Kept apart from lib/production.ts, which the Playwright specs import (it
 // mustn't load the axios client).
 
+import type { AxiosRequestConfig } from 'axios'
 import api from './api'
 import { deleteWithCode, withCode } from './acting'
 
@@ -11,9 +12,9 @@ import { deleteWithCode, withCode } from './acting'
  * `flows.write`, the out-of-service dialog).
  */
 export const codedApi = (code: string | undefined) => ({
-  post: <T = unknown>(url: string, body?: object) => api.post<T>(url, withCode(body ?? {}, code)),
-  patch: <T = unknown>(url: string, body?: object) => api.patch<T>(url, withCode(body ?? {}, code)),
-  put: <T = unknown>(url: string, body?: object) => api.put<T>(url, withCode(body ?? {}, code)),
-  delete: <T = unknown>(url: string) => api.delete<T>(url, deleteWithCode(undefined, code)),
+  post: <T = unknown>(url: string, body?: object, config?: AxiosRequestConfig) => api.post<T>(url, withCode(body ?? {}, code), config),
+  patch: <T = unknown>(url: string, body?: object, config?: AxiosRequestConfig) => api.patch<T>(url, withCode(body ?? {}, code), config),
+  put: <T = unknown>(url: string, body?: object, config?: AxiosRequestConfig) => api.put<T>(url, withCode(body ?? {}, code), config),
+  delete: <T = unknown>(url: string, config?: AxiosRequestConfig) => api.delete<T>(url, { ...deleteWithCode(undefined, code), ...config }),
 })
 export type CodedApi = ReturnType<typeof codedApi>

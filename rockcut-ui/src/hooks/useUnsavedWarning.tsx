@@ -8,7 +8,8 @@ import ConfirmDialog from '../components/ConfirmDialog'
 // Back inside the app by a "Not saved" dialog (`useBlocker`). Staying keeps
 // the page; Leave anyway goes, and what didn't save is lost.
 
-export default function useUnsavedWarning(unsaved: boolean) {
+/** D73 Stop 7b: `refused` true: the save ended refused, not saved, so the page stays (it says why) instead of going. */
+export default function useUnsavedWarning(unsaved: boolean, refused?: () => boolean) {
   useEffect(() => {
     if (!unsaved) return
     const warn = (e: BeforeUnloadEvent) => {
@@ -25,8 +26,10 @@ export default function useUnsavedWarning(unsaved: boolean) {
 
   // Saved while the question was open: nothing is lost, so go.
   useEffect(() => {
-    if (blocker.state === 'blocked' && !unsaved) blocker.proceed()
-  }, [blocker, unsaved])
+    if (blocker.state !== 'blocked' || unsaved) return
+    if (refused?.()) blocker.reset()
+    else blocker.proceed()
+  }, [blocker, unsaved, refused])
 
   // D72 Stop 6a gap 6: a blocked Back is undone by the router with an async
   // `history.go`. On a phone the dialog pushes its own Back entry
