@@ -538,6 +538,7 @@ defmodule RockcutApi.Fermentation.Checks do
 
     * **Unsplit batch:** it's skipped in the batch's own recipe (every recipe
       line it sums, `BatchCopy.skip_line/3`; the recipe itself is unchanged).
+      A line that a turn's own value still uses after that is refused.
     * **A split's part** (D73 §6): the row alone takes it off that part. The
       parent, its recipe, and the other parts don't change.
     * A line with a + Add addition part loses only that part, with no row.
@@ -590,8 +591,9 @@ defmodule RockcutApi.Fermentation.Checks do
     end
   end
 
-  # The line's `RemovedLine`; nil when nothing came off (an unsplit batch's
-  # line that only some turns use is skipped on the batch already).
+  # The line's `RemovedLine`. A skip on the batch doesn't reach a turn whose
+  # own value uses the line, so a line still there after it is refused, with
+  # nothing changed (lead, Stop 5).
   defp take_off!(%Batch{split_parent_id: nil} = batch, line, actor) do
     was_skipped = batch |> skipped_ids() |> MapSet.new()
 
@@ -604,10 +606,12 @@ defmodule RockcutApi.Fermentation.Checks do
       end
     end
 
-    case Enum.reject(skipped_ids(batch), &MapSet.member?(was_skipped, &1)) do
-      [] -> nil
-      ids -> removed_row!(batch, line, ids, actor)
-    end
+    if Enum.any?(Lines.own_lines(batch), &(&1.key == line.key)),
+      do:
+        invalid!("Only some turns use #{line.name}, so it can't be removed from the whole batch.")
+
+    ids = Enum.reject(skipped_ids(batch), &MapSet.member?(was_skipped, &1))
+    removed_row!(batch, line, ids, actor)
   end
 
   defp take_off!(%Batch{} = part, line, actor) do
