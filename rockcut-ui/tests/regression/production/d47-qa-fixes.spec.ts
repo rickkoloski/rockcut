@@ -9,7 +9,8 @@ import { addDays, addProcess, batchOf, clearTooltips, dayPx, dragBy, followToLan
 // minors that live in the UI (3, 9); `qa-fixes.spec.ts` is D46's fix cycle 2. Minors 4, 5 and the P32 refetch are in
 // batches.spec.ts; 2 and 6 in gantt.spec.ts; 8 in followups-4650.spec.ts.
 
-test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1400 } })
+// Tall enough for every seeded tank's row plus a test's own, so the chart doesn't scroll: a drag to its bottom edge scrolls past its end (task 7348, D76).
+test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1800 } })
 
 const made = new Made()
 // Each test cleans up after itself, failed or not: tanks left over make the grid taller for the next.

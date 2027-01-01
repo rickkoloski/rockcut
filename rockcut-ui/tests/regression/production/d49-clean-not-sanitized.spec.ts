@@ -8,7 +8,8 @@ import { addDays, addProcess, clearTooltips, Made, openGantt, pickOption, saying
 // tank that isn't sanitized" flag: P122–P129. The rules in full are in
 // ExUnit (clean_not_sanitized_test). The board title (P125) is D49 task 3.
 
-test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1400 } })
+// Tall enough for every seeded tank's row plus a test's own, so the chart doesn't scroll: a drag to its bottom edge scrolls past its end (task 7348, D76).
+test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1800 } })
 
 const ALE = '[SEED] Standard ale'
 const P = '/api/production'

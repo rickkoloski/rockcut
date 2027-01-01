@@ -10,7 +10,8 @@ import { addDays, addProcess, batchOf, clearTooltips, dayPx, dragBy, dragToLane,
 // P-number assertions are relative: other planned batches exist, and another
 // worker's can shift a number at any moment (D70 §3.6: `said`, `renumberings`).
 
-test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1400 } })
+// Tall enough for every seeded tank's row plus a test's own, so the chart doesn't scroll: a drag to its bottom edge scrolls past its end (task 7348, D76).
+test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1800 } })
 
 const made = new Made()
 const templatesMade: number[] = []
