@@ -393,16 +393,25 @@ Built 2026-12-31.
 - **The settings note:** "Used by recipes and listed ABV." (`d63-stop-3` and `recipes/carry-ins` changed to match).
 - The flag's `warning.dark` stays (the lead: it's the spec's color).
 
-`pnpm e2e --changed` has not run: its dry run picked 434 tests, over the lead's limit of about 300. Of those, 239 are
-`production` (`area-brew-day` takes any file in `pages/batches/fermentation/`), and 80 are all of `recipes` (`brewery-settings`
-takes any change to the settings page, here one sentence).
+**The narrow run** (`pnpm e2e --changed`, the lead's go-ahead after a dry run of 434 tests): 427 passed, 4 failed, 3 skipped.
+The four are `d66-readings.spec.ts:150`, `:201`, and `:226`, and `d66-yeast.spec.ts:160`. Each stopped at Start turn, on a 5 s wait.
+Rerun once, both files whole: 11 of 11 passed.
+
+- **Cause: a slow API for about three minutes (17:52 to 17:55), not a wrong answer.** Start turn and the batch's recipe took 3 to
+  6 s in the browser, and all answered 200. Two tests were waiting for "Brewing" with the turn already in the Turn log, and two
+  for the Start dialog's number.
+- The API's request timing, against the same tests in the 16:26 full run: a start ran 13 queries both times, but its median went
+  from 11 to 132 ms. The wait for the one database connection went from 5.2 to 18.7 s in all, with fewer requests. By 17:57 the
+  times were back to the full run's, with more rows in the database, so it isn't the rows left behind.
+- **What slowed the Mac then isn't known.** Stop 4b changed no API file, and the turn screen imports none of the files it changed.
 
 | SHA | Subject |
 |---|---|
 | `adcbec00` | docs: D73 the ABV box goes under the FG box on the desktop (Matt's decision) |
 | `99ea1161` | fix: D73 the settings note says "Used by recipes and listed ABV." |
 | `70cb4e92` | fix: D73 the ABV box sits under the FG box on the desktop, and a split's parent never says "Packaged" |
-| (next) | docs: D73 Stop 4b record |
+| `d00cf7a9` | docs: D73 Stop 4b record |
+| (next) | docs: D73 Stop 4b's narrow run |
 
 ## Stop 5: removal on a split part (spec §6)
 
@@ -471,6 +480,8 @@ replayed with `mix test --seed N`.
 | 2026-12-31 17:47 | local | uncommitted (70cb4e92's tree) | default | `ingredients-solo`: `d63-stop-3`, `d73-abv-tolerance` | 21 | 0 | 0 | 0 | 1.2 | — | Stop 4b, `--no-deps`; log `/tmp/claude-501/pwlogs/d73-stop4b-pw2.log` |
 | 2026-12-31 17:48 | local | uncommitted (70cb4e92's tree) | default | `production`: `d73-abv`, desktop | 9 | 0 | 0 | 0 | 0.6 | — | Stop 4b, for the desktop screenshots; log `/tmp/claude-501/pwlogs/d73-stop4b-pw3.log` |
 | 2026-12-31 17:49 | local | 70cb4e92 | default | `recipes`: `carry-ins` | 6 | 0 | 0 | 0 | 0.5 | — | Stop 4b, `--no-deps` (its settings note changed); log `/tmp/claude-501/pwlogs/d73-stop4b-pw4.log` |
+| 2026-12-31 17:50 | local | d00cf7a9 | 4 | `pnpm e2e --changed` (narrow) | 427 | 4 | 0 | 0 (3 skipped) | 35.6 | — | Stop 4b; `d66-readings:150`, `:201`, `:226`, and `d66-yeast:160`, all at Start turn while the API was slow (see Stop 4b). Next row. Not recorded as the last passed run. Water salts 0 → 0. `rockcut-ui/e2e-results/20261231-175044/` |
+| 2026-12-31 18:27 | local | d00cf7a9 | default | `production`: `d66-readings`, `d66-yeast` | 11 | 0 | 0 | 0 | 0.9 | — | Stop 4b, the one rerun, `--no-deps`; log `/tmp/claude-501/pwlogs/d73-stop4b-rerun.log` |
 
 ## Narrow runs
 
@@ -484,4 +495,10 @@ run didn't select.
 | 2026-12-31 11:46 | 38fcd2dd (range ends at bb02f946) | b95556ef (the range given) | narrow | 466 | 26.7 | 0 | — |
 | 2026-12-31 13:02 | d9f78a21 | 5729fd73 (the last passed run, by hand) | full (`--changed` chose it: `scripts/e2e.mjs`, `seeds/synthetic.ex`) | 1,462 with `setup` | 67.4 | 1: `d69-batch-page.spec.ts:442`, cause not found; 20 of 20 alone | none known: the failure isn't tied to a change since the last full run |
 | 2026-12-31 16:26 | 29a98905 | 7170d059 (the last passed run, by hand) | full (`--changed` chose it: `codedApi.ts`, `authz.ex`, `authz/device.ex`, and one more) | 1,475 with `setup` | 74.8 | 0 | none: no failures |
-| 2026-12-31 17:49 | 70cb4e92 | 29a98905 (the last passed run) | narrow, dry run only | 434 with `setup` | — | — | not run: over the lead's limit of about 300 |
+| 2026-12-31 17:50 | d00cf7a9 | 29a98905 (the last passed run) | narrow | 434 with `setup` | 35.6 | 4: `d66-readings.spec.ts:150`, `:201`, `:226`, `d66-yeast.spec.ts:160`; a slow API for about three minutes, and 11 of 11 on the rerun | — |
+
+**Findings for the end of the trial**
+
+- **`area-brew-day` takes any change under `pages/batches/fermentation/`.** In the 17:50 run, moving one box on the Fermentation screen
+  selected 239 `production` tests, many of them about the turn screen, which imports none of the changed files. `impact.ts` is
+  left as it is until the trial ends (the lead, 2026-12-31).
