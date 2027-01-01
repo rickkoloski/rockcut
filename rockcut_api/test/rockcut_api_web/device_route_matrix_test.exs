@@ -542,6 +542,8 @@ defmodule RockcutApiWeb.DeviceRouteMatrixTest do
     {:delete, "/api/production/fermentation_checks/:id"},
     # D69 Stop 2: ⋮ → Remove from this batch.
     {:delete, "/api/production/batches/:id/fermentation/lines/:key"},
+    # D73 Stop 5: its Undo.
+    {:post, "/api/production/batches/:id/fermentation/lines/:key/put_back"},
     # D69 Stop 3: readings, Set FG and + Add addition.
     {:post, "/api/production/batches/:id/fermentation/readings"},
     {:patch, "/api/production/fermentation_readings/:id"},

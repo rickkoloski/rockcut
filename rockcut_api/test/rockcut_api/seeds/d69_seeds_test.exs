@@ -22,7 +22,7 @@ defmodule RockcutApi.Seeds.D69SeedsTest do
   alias RockcutApi.Accounts.{Department, User}
   alias RockcutApi.Brewing.{Batch, BrewTurn, Ingredient, IngredientLot}
   alias RockcutApi.Fermentation.{Added, AddedLine, Check, Checks, Link, Lines, Og}
-  alias RockcutApi.Fermentation.{Reading, Readings, Warnings, Yeast}
+  alias RockcutApi.Fermentation.{Reading, Readings, RemovedLine, Warnings, Yeast}
   alias RockcutApi.Ingredients.{Movement, Product}
   alias RockcutApi.Production.{BatchEvent, BrewDay, BrewTurnPitch, Step, Steps, Template}
   alias RockcutApi.Seeds.Synthetic
@@ -263,6 +263,11 @@ defmodule RockcutApi.Seeds.D69SeedsTest do
           by
         )
 
+      # D73: a line taken off the batch.
+      [hop | _] = for l <- Checks.lines(batch), l.kind == "dry_hop", do: l
+      {:ok, _} = Checks.remove(batch, hop.key, by)
+      assert count(from(r in RemovedLine, where: r.batch_id == ^batch.id)) == 1
+
       check_ids = Repo.all(from(c in Check, where: c.batch_id == ^batch.id, select: c.id))
       assert check_ids != []
       assert count(from(m in Movement, where: m.fermentation_check_id in ^check_ids)) == 1
@@ -273,7 +278,16 @@ defmodule RockcutApi.Seeds.D69SeedsTest do
 
       refute Repo.get(Batch, batch.id)
 
-      for schema <- [Check, AddedLine, Reading, Link, BatchEvent, BrewTurnPitch, BrewTurn],
+      for schema <- [
+            Check,
+            AddedLine,
+            RemovedLine,
+            Reading,
+            Link,
+            BatchEvent,
+            BrewTurnPitch,
+            BrewTurn
+          ],
           do:
             assert(count(from(x in schema, where: x.batch_id == ^batch.id)) == 0, inspect(schema))
 

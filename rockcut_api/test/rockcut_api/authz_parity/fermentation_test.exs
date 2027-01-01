@@ -74,6 +74,10 @@ defmodule RockcutApi.AuthzParity.FermentationTest do
       assert status(user, :delete, base <> "/lines/dry_hop:7:x", %{}) ==
                if(unquote(ok), do: 422, else: 403)
 
+      # D73 Stop 5: its Undo (the same).
+      assert status(user, :post, base <> "/lines/dry_hop:7:x/put_back", %{}) ==
+               if(unquote(ok), do: 422, else: 403)
+
       # A member reaches the batch's own rule (not brewed yet: 422).
       assert status(user, :post, base <> "/checks", %{lines: [%{key: "x"}]}) ==
                if(unquote(ok), do: 422, else: 403)
@@ -160,6 +164,7 @@ defmodule RockcutApi.AuthzParity.FermentationTest do
           {:put, base <> "/recorded_abv", %{abv: "4.2"}},
           {:put, base <> "/listed_abv", %{abv: "5"}},
           {:post, base <> "/added_lines", %{day: 3}},
+          {:post, base <> "/lines/dry_hop:7:x/put_back", %{}},
           {:post, base <> "/pitches", %{source: "none"}},
           {:post, base <> "/plug_dumps", %{}},
           {:patch, "/api/production/fermentation_pitches/1", %{}},
