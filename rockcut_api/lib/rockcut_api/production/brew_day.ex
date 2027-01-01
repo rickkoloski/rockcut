@@ -273,12 +273,15 @@ defmodule RockcutApi.Production.BrewDay do
   the turn's recipe (`BatchCopy.view/2` through `CalcInput`) without the
   lines added on brew day: the same calculation and input the Brew Log's
   additions and planned need use (`Calc`'s `auto_amount`). Empty when the
-  turn has no auto line.
+  turn has no auto line. `unskip` (D73): the ids of skipped copy lines to
+  work out as if they weren't (`BatchCopy.view/2`).
   """
-  def auto_amounts(%Batch{} = batch, n, lines) do
+  def auto_amounts(%Batch{} = batch, n, lines, opts \\ []) do
+    unskip = Enum.sort(Keyword.get(opts, :unskip, []))
+
     if Enum.any?(lines, &(&1.auto && not &1.skipped)) do
-      RockcutApi.ReadMemo.fetch({:turn_autos, batch.id, n}, fn ->
-        case BatchCopy.view(batch, turn: n) do
+      RockcutApi.ReadMemo.fetch({:turn_autos, batch.id, n, unskip}, fn ->
+        case BatchCopy.view(batch, turn: n, unskip: unskip) do
           {nil, _} ->
             %{}
 

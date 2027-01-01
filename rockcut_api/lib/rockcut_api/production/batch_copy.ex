@@ -473,11 +473,14 @@ defmodule RockcutApi.Production.BatchCopy do
   batch's set), skipped lines at 0 for the numbers. `{version, extras}` with
   `extras` = `%{copied, lines: %{id => %{skipped, source_line_id,
   batch_line_id, planned_amount, overridden, added_on_brew_day}}}`; nil
-  version when the batch has no recipe.
+  version when the batch has no recipe. `opts[:unskip]` (D73): the ids of
+  skipped copy lines to read as if they weren't.
   """
   def view(%Batch{} = batch, opts \\ []) do
     turn = opts[:turn]
-    read = lines_for_turn(batch, turn, Keyword.take(opts, [:overrides]))
+
+    read =
+      batch |> lines_for_turn(turn, Keyword.take(opts, [:overrides])) |> unskip(opts[:unskip])
 
     case read.version_id && Recipes.get_version(read.version_id) do
       nil ->
@@ -546,6 +549,14 @@ defmodule RockcutApi.Production.BatchCopy do
          %{copied: copied, lines: extras, version_id: read.version_id}}
     end
   end
+
+  defp unskip(read, ids) when ids in [nil, []], do: read
+
+  defp unskip(read, ids),
+    do: %{
+      read
+      | lines: Enum.map(read.lines, &if(&1.id in ids, do: %{&1 | skipped: false}, else: &1))
+    }
 
   # D66 Stop 5: the view's lines with their products and ingredients, read
   # once per batch page for the same products (`ReadMemo`); a plain preload

@@ -20,6 +20,8 @@ defmodule RockcutApi.Fermentation.Screen do
       group (`dry_hop`, `fermentables`, `spices`, `process_aid`), its step
       (`attached` false: "Not on the Gantt", L5), per-turn amounts, the draw
       it would make as planned, its check, and `state`.
+    * `removed_lines` (D73 §6): the lines taken off the batch or this part,
+      each with its amount, day, step, who, and when (`Lines.removed/1`).
     * `lots`: each line item's lots for the lot picker.
     * `targets`: Brand target, Recipe expected and This batch (OG, eOG and
       volume from `Fermentation.Og`'s ledger, Stop 5; FG and ABV from Set FG
@@ -120,6 +122,8 @@ defmodule RockcutApi.Fermentation.Screen do
         |> Enum.map(&line_json(&1, ferm_links, brew_on, today))
         |> with_no_extract(ledger)
         |> with_before_split(batch),
+      # D73 (§6): the lines taken off the batch (or this part), each with Undo.
+      removed_lines: Enum.map(Lines.removed(batch), &removed_json(&1, ferm_links, brew_on)),
       lots: if(Keyword.get(opts, :lots, true), do: lots_json(lines), else: %{}),
       targets: targets,
       # D69 Stop 3 (§6): readings with ABV and attenuation, the FG, the expected FG.
@@ -644,6 +648,27 @@ defmodule RockcutApi.Fermentation.Screen do
       added: Map.get(l, :added) && %{id: l.added.id, amount: fmt(l.added.amount)},
       recipe: l.refs != [],
       read_only: Map.get(l, :read_only, false)
+    }
+  end
+
+  defp removed_json(%{removed: row} = l, links, brew_on) do
+    at = DateTime.shift_zone!(row.removed_at, RockcutApi.Scheduling.Recurrence.zone())
+
+    %{
+      key: l.key,
+      recipe_day: l.recipe_day,
+      day: Links.effective_day(links, brew_on, l.recipe_day, l.kind),
+      on: Links.effective_on(links, brew_on, l.recipe_day, l.kind),
+      kind: l.kind,
+      group: group(l),
+      name: l.name,
+      amount: fmt(l.amount),
+      unit: l.unit,
+      step_id: l.step_id,
+      date: DateTime.to_date(at),
+      time: Calendar.strftime(at, "%H:%M"),
+      by: row.removed_by && %{id: row.removed_by.id, name: row.removed_by.name},
+      device: row.device && row.device.name
     }
   end
 

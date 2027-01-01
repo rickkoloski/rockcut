@@ -297,12 +297,15 @@ defmodule RockcutApi.Planning.NeedInput do
         auto: false
       }
 
-      {a.batch_id, line(raw, Map.get(inames, a.ingredient_id), products, nil)}
+      need_line = line(raw, Map.get(inames, a.ingredient_id), products, nil)
+      # D73: a part's removed recipe line never hides one added since.
+      {a.batch_id, Map.put(need_line, :ferm_added, true)}
     end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
-  # D69: `%{links, checked, brewed}` per batch (three queries).
+  # D69: `%{links, checked, brewed}` per batch (three queries), and D73's
+  # `removed` (one more when a batch is split).
   defp ferm(ids, batches) do
     links = RockcutApi.Fermentation.Links.by_batch(ids)
 
@@ -346,7 +349,29 @@ defmodule RockcutApi.Planning.NeedInput do
           end)
           |> Map.new()
 
-    %{links: links, checked: checked, brewed: turns}
+    %{links: links, checked: checked, brewed: turns, removed: ferm_removed(batches)}
+  end
+
+  # D73 (§6): the lines taken off each split part, in one query. An unsplit
+  # batch's rows aren't read: its need goes by the skip in its own recipe.
+  defp ferm_removed(batches) do
+    case for(b <- batches, b.split_parent_id, do: b.id) do
+      [] ->
+        %{}
+
+      part_ids ->
+        Repo.all(
+          from(r in RockcutApi.Fermentation.RemovedLine,
+            where: r.batch_id in ^part_ids,
+            select: map(r, [:batch_id, :recipe_day, :kind, :product_id, :ingredient_id, :form])
+          )
+        )
+        |> Enum.group_by(
+          & &1.batch_id,
+          &{&1.recipe_day, &1.kind, RockcutApi.Fermentation.RemovedLine.item(&1)}
+        )
+        |> Map.new(fn {id, keys} -> {id, MapSet.new(keys)} end)
+    end
   end
 
   defp put_ferm(batch, ferm) do
@@ -366,6 +391,7 @@ defmodule RockcutApi.Planning.NeedInput do
         )
       )
     )
+    |> Map.put(:ferm_removed, Map.get(ferm.removed, batch.id, MapSet.new()))
     |> Map.put(:brewed_turns, Map.get(ferm.brewed, root))
   end
 

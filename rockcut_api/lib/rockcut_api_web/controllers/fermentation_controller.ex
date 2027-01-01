@@ -102,6 +102,27 @@ defmodule RockcutApiWeb.FermentationController do
     |> errors(conn)
   end
 
+  @doc """
+  D73 (§6): `POST …/fermentation/lines/:key/put_back`, the removed line's
+  **Undo** (`Checks.put_back/3`; the same people as Remove). `reopened`: the
+  step the removal had checked off; `repeat`: the line was back already.
+  """
+  def put_back_line(conn, %{"id" => id, "key" => key}) do
+    with :ok <- allow(conn, :remove),
+         {:ok, actor} <- StaffCodeActing.actor(conn, :fermentation, :remove),
+         :ok <- FermNumbers.check(conn.params),
+         {:ok, batch} <- fetch(id),
+         {:ok, result} <- Checks.put_back(batch, key, actor) do
+      reply(conn, actor, %{
+        data: lines_json(Repo.get!(Batch, batch.id)),
+        put_back: result.put_back,
+        reopened: result.reopened,
+        repeat: result.repeat
+      })
+    end
+    |> errors(conn)
+  end
+
   def lines(conn, %{"id" => id}) do
     with :ok <- allow(conn, :read),
          {:ok, batch} <- fetch(id) do

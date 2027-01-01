@@ -525,6 +525,8 @@ defmodule RockcutApiWeb.Router do
     # from this batch (a staff code on the brewhouse device).
     get "/batches/:id/fermentation", FermentationController, :screen
     delete "/batches/:id/fermentation/lines/:key", FermentationController, :remove_line
+    # D73 (§6): Undo of a removal.
+    post "/batches/:id/fermentation/lines/:key/put_back", FermentationController, :put_back_line
     post "/batches/:id/fermentation/checks", FermentationController, :check
     patch "/fermentation_checks/:id", FermentationController, :correct
     delete "/fermentation_checks/:id", FermentationController, :uncheck

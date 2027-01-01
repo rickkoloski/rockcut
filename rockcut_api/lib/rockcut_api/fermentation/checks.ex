@@ -31,13 +31,12 @@ defmodule RockcutApi.Fermentation.Checks do
   alias RockcutApi.{Repo, Tasks}
   alias RockcutApi.Accounts.User
   alias RockcutApi.Brewing.Batch
-  alias RockcutApi.Fermentation.{Check, Lines, Links}
+  alias RockcutApi.Fermentation.{Check, Lines, Links, RemovedLine}
   alias RockcutApi.Ingredients.Movement
 
   alias RockcutApi.Production.{
     BatchCopy,
     BatchEvent,
-    BatchRecipe,
     Batches,
     Draw,
     Step,
@@ -346,7 +345,7 @@ defmodule RockcutApi.Fermentation.Checks do
 
             picked =
               for {key, spec} <- requested do
-                line = by_key[key] || invalid!("That line isn't on this batch any more.")
+                line = by_key[key] || invalid!(gone_sentence(batch, key))
                 if line.check, do: Repo.rollback({:stale_ferm_check, line.check})
                 {line, spec}
               end
@@ -459,7 +458,8 @@ defmodule RockcutApi.Fermentation.Checks do
 
   # Each due step checks itself off today (`move_only`), in its own
   # transaction, after the lines are saved: a refusal leaves it open.
-  defp auto_check_off(batch, due, actor) do
+  # `also`: what the caller writes with a step's check-off, in its transaction.
+  defp auto_check_off(batch, due, actor, also \\ fn _step_id -> :ok end) do
     today = Tasks.today()
 
     Enum.reduce(due, {[], []}, fn link, {stepped, held} ->
@@ -471,8 +471,12 @@ defmodule RockcutApi.Fermentation.Checks do
                  actor,
                  today: today
                ) do
-            {:ok, _} -> synced!(batch, link.step_id)
-            {:error, reason} -> Repo.rollback(reason)
+            {:ok, _} ->
+              also.(link.step_id)
+              synced!(batch, link.step_id)
+
+            {:error, reason} ->
+              Repo.rollback(reason)
           end
         end,
         mode: :immediate
@@ -529,11 +533,18 @@ defmodule RockcutApi.Fermentation.Checks do
 
   @doc """
   ⋮ → **Remove from this batch** on the Fermentation screen: the summed line
-  `key` (not checked) is skipped in the batch's own recipe (every recipe
-  line it sums, `BatchCopy.skip_line/3`; the recipe itself is unchanged),
-  so it stops counting as need. An open step whose other lines are all
-  checked then checks itself off (L7, as `check/3` does; a refusal leaves it
-  open, in `held`). `{:ok, %{removed, stepped, held}}`.
+  `key` (not checked) stops counting as need, and a `RemovedLine` keeps who,
+  when, and what Undo (`put_back/3`) needs.
+
+    * **Unsplit batch:** it's skipped in the batch's own recipe (every recipe
+      line it sums, `BatchCopy.skip_line/3`; the recipe itself is unchanged).
+    * **A split's part** (D73 §6): the row alone takes it off that part. The
+      parent, its recipe, and the other parts don't change.
+    * A line with a + Add addition part loses only that part, with no row.
+
+  An open step whose other lines are all checked then checks itself off (L7,
+  as `check/3` does; a refusal leaves it open, in `held`), and the row keeps
+  that step. `{:ok, %{removed, stepped, held}}`.
   """
   def remove(%Batch{} = batch, key, %User{} = actor) do
     Repo.transaction(
@@ -541,46 +552,196 @@ defmodule RockcutApi.Fermentation.Checks do
         batch = writable!(batch)
 
         line =
-          Enum.find(lines(batch), &(&1.key == key)) ||
-            invalid!("That line isn't on this batch any more.")
+          Enum.find(lines(batch), &(&1.key == key)) || invalid!(gone_sentence(batch, key))
 
         if line.check, do: invalid!("#{line.name} is checked. Un-check it first.")
 
         # D69 Stop 3 (lead decisions 3_1 #2): a line with a + Add addition
         # part loses only that part; the recipe's part stays.
-        if Map.get(line, :added) do
-          RockcutApi.Fermentation.Added.remove!(batch, line, actor)
-        else
-          if batch.split_parent_id, do: invalid!(BatchRecipe.part_sentence())
+        row =
+          if Map.get(line, :added) do
+            RockcutApi.Fermentation.Added.remove!(batch, line, actor)
+            nil
+          else
+            row = take_off!(batch, line, actor)
 
-          for ref <- line.refs do
-            opts = [actor: actor] ++ if(ref.of, do: [of: ref.of], else: [])
+            event!(batch, "ferm_removed", actor, %{
+              line: line.name,
+              amount: fmt(line.amount),
+              unit: line.unit,
+              day: line.recipe_day,
+              part: batch.split_parent_id != nil
+            })
 
-            case BatchCopy.skip_line(batch, ref.id, opts) do
-              {:ok, _} -> :ok
-              {:error, reason} -> Repo.rollback(reason)
-            end
+            row
           end
 
-          event!(batch, "ferm_removed", actor, %{
-            line: line.name,
-            amount: fmt(line.amount),
-            unit: line.unit,
-            day: line.recipe_day
-          })
-        end
-
-        %{line: line, due: if(line.step_id, do: due_steps(batch, [line]), else: [])}
+        %{line: line, row: row, due: if(line.step_id, do: due_steps(batch, [line]), else: [])}
       end,
       mode: :immediate
     )
     |> case do
-      {:ok, %{line: line, due: due}} ->
-        {stepped, held} = auto_check_off(batch, due, actor)
+      {:ok, %{line: line, row: row, due: due}} ->
+        {stepped, held} = auto_check_off(batch, due, actor, &keep_step!(row, &1))
         {:ok, %{removed: line.key, stepped: stepped, held: held}}
 
       other ->
         other
+    end
+  end
+
+  # The line's `RemovedLine`; nil when nothing came off (an unsplit batch's
+  # line that only some turns use is skipped on the batch already).
+  defp take_off!(%Batch{split_parent_id: nil} = batch, line, actor) do
+    was_skipped = batch |> skipped_ids() |> MapSet.new()
+
+    for ref <- line.refs do
+      opts = [actor: actor] ++ if(ref.of, do: [of: ref.of], else: [])
+
+      case BatchCopy.skip_line(batch, ref.id, opts) do
+        {:ok, _} -> :ok
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end
+
+    case Enum.reject(skipped_ids(batch), &MapSet.member?(was_skipped, &1)) do
+      [] -> nil
+      ids -> removed_row!(batch, line, ids, actor)
+    end
+  end
+
+  defp take_off!(%Batch{} = part, line, actor) do
+    row = removed_row!(part, line, [], actor)
+    Batches.bump_versions!([part.id])
+    row
+  end
+
+  defp skipped_ids(batch) do
+    Repo.all(
+      from(l in RockcutApi.Production.BatchRecipeLine,
+        where: l.batch_id == ^batch.id and l.skipped,
+        order_by: l.id,
+        select: l.id
+      )
+    )
+  end
+
+  # One row per line: a line put back in the batch recipe editor and removed
+  # here again takes its old row's place.
+  defp removed_row!(batch, line, copy_line_ids, actor) do
+    old = removed_row(batch.id, line.key)
+    if old, do: Repo.delete!(old)
+
+    Repo.insert!(%RemovedLine{
+      batch_id: batch.id,
+      kind: line.kind,
+      recipe_day: line.recipe_day,
+      product_id: line.product_id,
+      ingredient_id: if(line.product_id, do: nil, else: line.ingredient_id),
+      form: line.form,
+      copy_line_ids: Enum.uniq(((old && old.copy_line_ids) || []) ++ copy_line_ids),
+      removed_at: DateTime.utc_now(:second),
+      removed_by_id: actor.id,
+      device_id: actor.on_device_id
+    })
+  end
+
+  defp removed_row(batch_id, key) do
+    Repo.all(from(r in RemovedLine, where: r.batch_id == ^batch_id))
+    |> Enum.find(&(Lines.key(&1.kind, &1.recipe_day, RemovedLine.item(&1)) == key))
+  end
+
+  defp keep_step!(nil, _step_id), do: :ok
+
+  defp keep_step!(%RemovedLine{id: id}, step_id) do
+    Repo.update_all(from(r in RemovedLine, where: r.id == ^id),
+      set: [production_step_id: step_id]
+    )
+
+    :ok
+  end
+
+  @doc """
+  D73 (§6, L9): **Undo** of `remove/3`, until the batch or part is packaged
+  or dumped. In one transaction: the row goes (on an unsplit batch its copy
+  lines come back, and only those, so a turn's own amount and lot do too),
+  need returns, and a step the removal checked off, and still is, opens
+  again (a refusal of that refuses the whole Undo). Undo of a line that is
+  back already changes nothing. `{:ok, %{put_back, reopened, repeat}}`.
+  """
+  def put_back(%Batch{} = batch, key, %User{} = actor) do
+    Repo.transaction(
+      fn ->
+        batch = writable!(batch)
+
+        if is_nil(batch.split_parent_id) and Lines.has_parts?(batch),
+          do: invalid!("This batch was split, so its additions are on its parts.")
+
+        on_batch = Enum.find(lines(batch), &(&1.key == key))
+
+        case Enum.find(Lines.removed(batch), &(&1.key == key)) do
+          nil ->
+            unless on_batch, do: invalid!("That line isn't on this batch any more.")
+            %{put_back: key, reopened: nil, repeat: true}
+
+          line ->
+            # Added again since, and that one checked: its check is for the whole line.
+            if on_batch && on_batch.check,
+              do: invalid!("#{line.name} is checked. Un-check it first.")
+
+            put_back!(batch, line, actor)
+        end
+      end,
+      mode: :immediate
+    )
+  end
+
+  defp put_back!(batch, %{removed: row} = line, actor) do
+    skipped = batch |> skipped_ids() |> MapSet.new()
+
+    for id <- row.copy_line_ids, MapSet.member?(skipped, id) do
+      case BatchCopy.change_line(batch, id, %{"skipped" => false}, actor: actor) do
+        {:ok, _} -> :ok
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end
+
+    Repo.delete!(row)
+
+    event!(batch, "ferm_put_back", actor, %{
+      line: line.name,
+      amount: fmt(line.amount),
+      unit: line.unit,
+      day: line.recipe_day
+    })
+
+    step = row.production_step_id && Repo.get(Step, row.production_step_id)
+    reopened = if step && step.done_on, do: reopen!(batch, step.id, actor)
+
+    Links.sync!(batch.id)
+    Batches.bump_versions!([batch.id])
+    %{put_back: line.key, reopened: reopened, repeat: false}
+  end
+
+  defp reopen!(batch, step_id, actor) do
+    case Steps.uncomplete(step_id, actor) do
+      {:ok, _} -> synced!(batch, step_id)
+      {:error, reason} -> Repo.rollback(reason)
+    end
+
+    step_id
+  end
+
+  # Why `key` isn't one of the batch's lines: someone took it off, or it's gone.
+  defp gone_sentence(batch, key) do
+    case Enum.find(Lines.removed(batch), &(&1.key == key)) do
+      nil ->
+        "That line isn't on this batch any more."
+
+      %{removed: row} = line ->
+        who = (row.removed_by && row.removed_by.name) || "Someone"
+
+        "#{who} removed #{line.name} from this #{if batch.split_parent_id, do: "part", else: "batch"}."
     end
   end
 
@@ -789,14 +950,7 @@ defmodule RockcutApi.Fermentation.Checks do
           )
 
         reopened =
-          if link && link.done_on do
-            case Steps.uncomplete(link.step_id, actor) do
-              {:ok, _} -> synced!(batch, link.step_id)
-              {:error, reason} -> Repo.rollback(reason)
-            end
-
-            link.step_id
-          end
+          if link && link.done_on, do: reopen!(batch, link.step_id, actor)
 
         %{batch_id: batch.id, reopened: reopened}
       end,

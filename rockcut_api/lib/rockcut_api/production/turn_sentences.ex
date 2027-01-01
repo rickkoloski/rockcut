@@ -205,7 +205,14 @@ defmodule RockcutApi.Production.TurnSentences do
 
   defp sentence("ferm_removed", p) do
     what = if p["amount"], do: " #{amount(p["amount"], p["unit"])}", else: ""
-    "Removed #{p["line"]}#{what} from this batch (day #{p["day"]})"
+    from = if p["part"], do: "part", else: "batch"
+    "Removed #{p["line"]}#{what} from this #{from} (day #{p["day"]})"
+  end
+
+  # D73 (§6): Undo of a removal.
+  defp sentence("ferm_put_back", p) do
+    what = if p["amount"], do: " #{amount(p["amount"], p["unit"])}", else: ""
+    "Put back #{p["line"]}#{what} (day #{p["day"]})"
   end
 
   # D69 Stop 3 (decision 43): + Add addition, and Remove of its part.

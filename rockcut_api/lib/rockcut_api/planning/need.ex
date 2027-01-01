@@ -366,7 +366,15 @@ defmodule RockcutApi.Planning.Need do
 
   defp added_entries(_batch, _items, _today), do: []
 
+  # D73 (§6): a line taken off a split's part is no entry of that part's, as
+  # a skipped line is none of its batch's.
   defp own(batch, line, kind, days, share, items, today, on_parent) do
+    if ferm_removed?(batch, line, kind),
+      do: [],
+      else: entries(batch, line, kind, days, share, items, today, on_parent)
+  end
+
+  defp entries(batch, line, kind, days, share, items, today, on_parent) do
     # D67 Stop 5: a substitute takes the line's place for this batch (L10).
     # D66: a copy line has its substitute on it already.
     subs = if Map.get(line, :batch_line_id), do: %{}, else: Map.get(batch, :substitutions, %{})
@@ -475,6 +483,18 @@ defmodule RockcutApi.Planning.Need do
       )
 
   defp ferm_checked?(_batch, _line, _kind), do: false
+
+  # By the recipe line's own item (a substitute stands in for it), never a
+  # + Add addition line: one added after the removal counts.
+  defp ferm_removed?(batch, line, :later) do
+    not Map.get(line, :ferm_added, false) and
+      MapSet.member?(
+        Map.get(batch, :ferm_removed, MapSet.new()),
+        {line.day || 0, ferm_kind(line), line.item}
+      )
+  end
+
+  defp ferm_removed?(_batch, _line, _kind), do: false
 
   # D66: `done` is `%{turn => :all | MapSet of line keys}` (a copy line's
   # `batch_line_id`; a salt's negative id) for a brewing batch's turns.

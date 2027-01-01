@@ -659,10 +659,11 @@ defmodule RockcutApi.Seeds.Synthetic do
   # readings (the batch's FG reading id nilifies), links and events. A
   # pitch saved on the batch (Add to pitch) went with the turns above.
   defp delete_fermentation_rows(batch_ids) do
-    alias RockcutApi.Fermentation.{AddedLine, Check, Link, Reading}
+    alias RockcutApi.Fermentation.{AddedLine, Check, Link, Reading, RemovedLine}
 
     delete_ferm_checks(from(c in Check, where: c.batch_id in subquery(batch_ids), select: c.id))
     Repo.delete_all(from(l in AddedLine, where: l.batch_id in subquery(batch_ids)))
+    Repo.delete_all(from(l in RemovedLine, where: l.batch_id in subquery(batch_ids)))
     Repo.delete_all(from(r in Reading, where: r.batch_id in subquery(batch_ids)))
     Repo.delete_all(from(l in Link, where: l.batch_id in subquery(batch_ids)))
 
@@ -1359,6 +1360,12 @@ defmodule RockcutApi.Seeds.Synthetic do
 
     Repo.delete_all(
       from(l in RockcutApi.Fermentation.AddedLine,
+        where: l.product_id in ^product_ids or l.ingredient_id in subquery(grain_ids)
+      )
+    )
+
+    Repo.delete_all(
+      from(l in RockcutApi.Fermentation.RemovedLine,
         where: l.product_id in ^product_ids or l.ingredient_id in subquery(grain_ids)
       )
     )

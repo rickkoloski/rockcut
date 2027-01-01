@@ -30,12 +30,18 @@ defmodule RockcutApi.Fermentation.Lines do
   (`%{id, amount, amount_text}`, the batch's total; nil: none). An added
   line of the same item, day and kind as a recipe line is summed into it;
   any other is its own line with no turns. Read-only.
+
+  D73 (spec §6): a **part's** removed lines (`RemovedLine`) are left out
+  before the added ones are summed in, so a line added later with the same
+  item, day, and kind is its own and shows. `removed/1` gives the removed
+  ones, for the screen and Undo. An unsplit batch's are skipped in its own
+  recipe; its rows take nothing off here.
   """
   import Ecto.Query
 
   alias RockcutApi.Repo
   alias RockcutApi.Brewing.{Batch, BrewTurn}
-  alias RockcutApi.Fermentation.AddedLine
+  alias RockcutApi.Fermentation.{AddedLine, Links, RemovedLine}
   alias RockcutApi.Ingredients.{Product, Products}
   alias RockcutApi.Planning.NeedInput
   alias RockcutApi.Production.{BatchCopy, BatchRecipe, BrewDay}
@@ -88,6 +94,19 @@ defmodule RockcutApi.Fermentation.Lines do
   is its record: `Checks.parent_checked/1` reads those here.
   """
   def own_lines(%Batch{} = batch) do
+    batch
+    |> recipe_lines(&if(Map.get(&1, :skipped, false), do: nil, else: &1))
+    |> drop_removed(batch)
+    |> merge_added(added(batch.id))
+    |> drop_parent_checked(batch)
+    |> sort()
+  end
+
+  defp sort(lines), do: Enum.sort_by(lines, &{&1.recipe_day, &1.kind, &1.name})
+
+  # The recipe lines `pick` keeps (the line, or nil), summed. `unskip`: the
+  # copy lines it keeps though they're skipped (their auto amounts).
+  defp recipe_lines(%Batch{} = batch, pick, unskip \\ []) do
     root = root(batch)
 
     share =
@@ -98,9 +117,9 @@ defmodule RockcutApi.Fermentation.Lines do
     per_turn =
       for n <- counted_turns(batch),
           read = BatchCopy.lines_for_turn(root, n),
-          autos = BrewDay.auto_amounts(root, n, read.lines),
-          line <- read.lines,
-          not Map.get(line, :skipped, false),
+          kept = read.lines |> Enum.map(pick) |> Enum.reject(&is_nil/1),
+          autos = BrewDay.auto_amounts(root, n, kept, unskip: unskip),
+          line <- kept,
           kind = kind(line),
           kind != nil,
           item = item(line),
@@ -114,10 +133,79 @@ defmodule RockcutApi.Fermentation.Lines do
     |> Enum.map(fn {{day, kind, item}, rows} ->
       summed(day, kind, item, rows, products, share)
     end)
-    |> merge_added(added(batch.id))
-    |> drop_parent_checked(batch)
-    |> Enum.sort_by(&{&1.recipe_day, &1.kind, &1.name})
   end
+
+  ## Removed lines (D73 §6)
+
+  # A part's removed lines. An unsplit batch's are skipped in its recipe.
+  defp drop_removed(lines, %Batch{split_parent_id: nil}), do: lines
+
+  defp drop_removed(lines, %Batch{id: id}) do
+    removed = MapSet.new(removed_rows(id), &row_key/1)
+    Enum.reject(lines, &MapSet.member?(removed, &1.key))
+  end
+
+  @doc """
+  The lines taken off `batch` and not put back, as `lines/1` gives a line
+  (its amount is what Undo brings back), with `removed` (the `RemovedLine`,
+  who and device loaded) and `step_id` (the step its day is tied to). A
+  part's own only; none on a split's parent. A row whose line is gone from
+  the recipe, or back in it (someone put it back in the batch recipe
+  editor), isn't listed.
+  """
+  def removed(%Batch{} = batch) do
+    rows = Map.new(removed_rows(batch.id), &{row_key(&1), &1})
+
+    cond do
+      rows == %{} ->
+        []
+
+      batch.split_parent_id ->
+        batch
+        |> recipe_lines(&if(Map.get(&1, :skipped, false), do: nil, else: &1))
+        |> drop_parent_checked(batch)
+        |> with_rows(rows, batch)
+
+      has_parts?(batch) ->
+        []
+
+      true ->
+        ids = Enum.flat_map(rows, fn {_key, r} -> r.copy_line_ids end)
+        batch |> recipe_lines(&skipped_by(&1, rows), ids) |> with_rows(rows, batch)
+    end
+  end
+
+  # An unsplit batch's line that its row skipped and still is (a turn's own
+  # skip isn't the row's, so that turn has none to bring back).
+  defp skipped_by(line, rows) do
+    with true <- Map.get(line, :skipped, false),
+         false <- :skipped in Map.get(line, :overridden, []),
+         kind when kind != nil <- kind(line),
+         item when item != nil <- item(line),
+         %RemovedLine{copy_line_ids: ids} <- rows[key(kind, recipe_day(line), item)],
+         true <- line.batch_line_id in ids do
+      %{line | skipped: false}
+    else
+      _ -> nil
+    end
+  end
+
+  defp with_rows(lines, rows, batch) do
+    links = Map.get(Links.by_batch([batch.id]), batch.id, %{})
+
+    for l <- sort(lines), row = rows[l.key] do
+      link = Map.get(links, {l.recipe_day, l.kind})
+      Map.merge(l, %{removed: row, step_id: link && link.step_id})
+    end
+  end
+
+  defp removed_rows(batch_id) do
+    Repo.all(
+      from(r in RemovedLine, where: r.batch_id == ^batch_id, preload: [:removed_by, :device])
+    )
+  end
+
+  defp row_key(%RemovedLine{} = r), do: key(r.kind, r.recipe_day, RemovedLine.item(r))
 
   # D69 QA fix 2 (GAP 19): a line checked on the parent before the split
   # stays on the parent's record (its check, the Log); a part has none of it
