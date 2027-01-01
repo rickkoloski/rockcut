@@ -688,7 +688,8 @@ Brief: `prompts/d73_local_qa_recheck_brief.md`; report: `stepwise_results/d73_lo
 | 15: a press on the day already highlighted isn't kept after a reload | minor | Follows from Stop 7b: only a day that differs from the guess counts as picked | yes |
 | 16: the row's message can land below the window's edge | minor | Not checked | yes (Stop 7b) |
 
-**Waiting on Matt:** which to fix.
+**Matt (2027-01-01):** fix 12, 13, the rest of 6, 14, 16, and 17 (Stop 7d). 17: the typed value stays, with "Not saved" and Retry. 15 goes to
+the backlog (task 7365).
 
 ## Runs
 
