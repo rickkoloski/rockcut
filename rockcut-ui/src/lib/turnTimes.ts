@@ -97,6 +97,18 @@ export function guessDay(c: TurnClock, anchor: number | null, text: string): str
   return open.reduce((best, d) => (Math.abs(instantOf(d, clock) - from) < Math.abs(instantOf(best, clock) - from) ? d : best))
 }
 
+/**
+ * Stop 7b (gap 2): the day shown as a saved time is retyped. A saved day that
+ * isn't the guess for its own time was picked by a person, so it stays (unless
+ * the new time would be in the future there); else the new time is guessed.
+ */
+export function retypedDay(c: TurnClock, anchor: number | null, saved: { time: string | null; day: string | null }, text: string): string | null {
+  const clock = clockValue(text)
+  const was = saved.time && saved.day && c.days.includes(saved.day) ? guessDay(c, anchor, saved.time) : null
+  const keep = clock != null && was != null && was !== saved.day && instantOf(saved.day!, clock) <= c.now + GRACE_MS
+  return keep ? saved.day : guessDay(c, anchor, text)
+}
+
 export const todayOf = (c: TurnClock): string => localDayKey(new Date(c.now).toISOString())
 
 /** Spec §4.2: the picker shows once today is later than the brew date. */

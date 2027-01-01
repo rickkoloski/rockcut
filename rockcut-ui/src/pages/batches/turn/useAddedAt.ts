@@ -24,7 +24,7 @@ export interface AddedAt {
 
 export default function useAddedAt(clock: TurnClock, anchor: number | null, start: { text: string; day: string | null } = { text: '', day: null }): AddedAt {
   const [text, setText] = useState(start.text)
-  const day = useDayPick(clock, anchor, start.day)
+  const day = useDayPick(clock, anchor, { time: start.text, day: start.day })
   const [asked, setAsked] = useState(false)
   const missing = day.on && dayNeedsTime(day.picked, text)
   return {

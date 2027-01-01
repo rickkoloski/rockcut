@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import fixture from '../../../rockcut_api/test/fixtures/turn_times.json'
-import { anchorTime, brewedLaterText, dayLabel, emptyDay, guessDay, instantOf, lineStage, nowOn, pickerOn, previousTime, saltStage, turnTimeText, type TurnClock } from './turnTimes'
+import { anchorTime, brewedLaterText, dayLabel, emptyDay, guessDay, instantOf, lineStage, nowOn, pickerOn, previousTime, retypedDay, saltStage, turnTimeText, type TurnClock } from './turnTimes'
 
 // D73 Stop 1: the picker's guess, on the cases the API's `TurnTimes` runs
 // (`d73_turn_times_test.exs`). Only the day is the screen's to work out: the
@@ -81,5 +81,32 @@ describe('the picker', () => {
     expect(turnTimeText('23:50', '2027-01-07', '2027-01-07')).toBe('23:50')
     expect(turnTimeText('23:50', null, null)).toBe('23:50')
     expect(turnTimeText(null, '2027-01-08', '2027-01-07')).toBe('')
+  })
+})
+
+// D73 Stop 7b (gap 2).
+describe('a saved time retyped', () => {
+  const k: TurnClock = { days: ['2027-01-07', '2027-01-08'], startedAt: null, times: {}, now: Date.parse('2027-01-08T12:00:00-07:00') }
+  const at = (d: string) => Date.parse(`${d}:00-07:00`)
+  const noon = at('2027-01-07T12:00')
+
+  it('a day that differs from the guess for its own time was picked: it stays', () => {
+    expect(guessDay(k, noon, '00:10')).toBe('2027-01-07')
+    expect(retypedDay(k, noon, { time: '00:10', day: '2027-01-08' }, '00:20')).toBe('2027-01-08')
+  })
+
+  it('a day that is the guess for its own time is guessed again', () => {
+    const late = at('2027-01-07T22:50')
+    expect(retypedDay(k, late, { time: '23:50', day: '2027-01-07' }, '00:10')).toBe('2027-01-08')
+    expect(retypedDay(k, late, { time: '00:10', day: '2027-01-08' }, '23:50')).toBe('2027-01-07')
+  })
+
+  it('a picked day the new time is still ahead of on is guessed again', () => {
+    expect(retypedDay(k, noon, { time: '00:10', day: '2027-01-08' }, '23:50')).toBe('2027-01-07')
+  })
+
+  it('nothing saved, or not a time yet: as guessDay', () => {
+    expect(retypedDay(k, noon, { time: null, day: null }, '00:20')).toBe('2027-01-07')
+    expect(retypedDay(k, noon, { time: '00:10', day: '2027-01-08' }, '00:')).toBeNull()
   })
 })

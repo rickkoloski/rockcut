@@ -48,7 +48,7 @@ export default function TimeControls({ readingKey, testId, clock, anchor, time, 
   const phone = useLayout() === 'phone'
   const initial = time ?? ''
   const [text, setText] = useState(initial)
-  const day = useDayPick(clock, anchor, date)
+  const day = useDayPick(clock, anchor, { time, day: date })
   const picker = canWrite && day.on
   const input = useRef<HTMLInputElement>(null)
 
