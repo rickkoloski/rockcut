@@ -123,7 +123,7 @@ test.describe('breweryMgr', () => {
   test('e: Brewery settings no longer says "Recipes start using these in an upcoming release."', async ({ page }) => {
     await openNavItem(page, 'Brewery', 'Settings', { from: '/' })
     await expect(page).toHaveURL(/\/brewery\/settings$/)
-    await expect(page.getByTestId('brewery-settings-notes')).toHaveText('Used by recipes.')
+    await expect(page.getByTestId('brewery-settings-notes')).toHaveText('Used by recipes and listed ABV.')
     await expect(page.getByText('upcoming release')).toHaveCount(0)
   })
 })
