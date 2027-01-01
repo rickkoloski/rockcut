@@ -616,6 +616,10 @@ The lead checked gaps 2, 4, 7, 8, 10, and 11 against the code, not by repeating 
 | 9: "Not saved: Not saved · Retry" | minor | Not checked | not checked |
 | 11: Undo start is offered on a turn with readings | minor | True: the menu looks at checks, not readings | older |
 
+**Matt's decisions (2027-01-01):** fix all ten gaps before DEV, 9 and 11 included. Gap 2: keep the picked day. Gap 4: a saved
+Added at can't be cleared; the dialog says so, and to un-check the line and check it again. The work is Stop 7b
+(`prompts/d73_builder_brief_stop7b.md`).
+
 ## Runs
 
 Every run, full or partial, local and DEV: one row per run. **ExUnit seed:** the `mix test` seed, so a failure can be
