@@ -267,7 +267,10 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await expect(addedAt(page)).toHaveValue('10:30')
     await page.getByTestId('turn-check-save').click()
     await expect(dialog(page)).toHaveCount(0)
-    await expect(page.getByTestId('turn-banner')).toContainText(name)
+    // Stop 7b (gap 7): said at the line, with what was typed, not at the top.
+    await expect(page.getByTestId(`${s.hop}-note`)).toContainText(name)
+    await expect(page.getByTestId(`${s.hop}-note`)).toContainText('added at 10:30')
+    await expect(page.getByTestId('turn-banner')).toHaveCount(0)
     await expect(page.getByTestId(`${s.hop}-checked`)).toContainText(`✓ ${dayText(s.days[0])} · ${name.split(' ')[0]}`)
     expect((await lineOf(s.batchId, s.hopId)).check!.added_at).toBeNull()
   })

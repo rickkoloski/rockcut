@@ -2487,6 +2487,17 @@ Spec `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`; plan `docs/cur
 | An addition made later with the same item and day shows and counts; its own ⋮ takes only the added part | | `removed_test` "an addition made later…", "Undo of a line added again and checked…" |
 | Split, Undo split, the schedule's Undo, a moved or deleted step, a deleted batch | | `removed_test` "splits and the schedule's Undo", "a step that moves…"; `d69_seeds_test` (cleanup) |
 | A lost answer: Not saved, Retry; dark mode at 4.5:1; the brewhouse device with a staff code, 48 px; 360 × 780 | `removal` "a lost answer…", "dark mode…", tablet, phone | `removed_test` "the API"; `authz_parity/fermentation_test`; `device_route_matrix_test` |
+| **Stop 7b: the local QA gaps** (`7bt` = `d73-stop7b-turn`; `7bf` = `d73-stop7b-ferm`; both hold, cut, or never answer a save with `saving.ts`) | | |
+| A saved time retyped after a reload keeps the picked day (a time row, and Added at in Correct); a guessed day is guessed again; the other day still wins | `7bt` "gap 2…" | vitest `turnTimes.test` "a saved time retyped" |
+| On schedule pressed again on the time it already holds: nothing written or logged; on the same time typed by hand it still marks | | `api_test` "pressed again on the same time…" |
+| Correct refuses an emptied Added at, at the field; with no saved time the box can stay empty | `7bt` "gap 4…" | |
+| A long ABV note: shortened, Show all, the buttons in reach at 360 px | `7bf` "gap 5…" | vitest `fermAbv.test` "a long note…" |
+| Fermentation opened again within seconds shows the listed ABV someone else changed | `7bf` "gap 6…" | |
+| Two people on a time, another reading, a check-off, and a correction: the reason and what was typed at the row, no banner (1440, the tablet with a staff code, 360) | `7bt` "gap 7…" (three), "gaps 7 and 10…" | vitest `refusedText.test` |
+| Remove: Saving, and its refusal in its dialog (1440 and 360); a refused Undo at its line | `7bf` "gap 8…" (two), "gaps 8 and 10…" | |
+| Offline, a time row says "Not saved" once | `7bt` "gap 9…" | |
+| Check off, Correct, Record actual, Change listed, and Remove stay open while they save: Escape, a tap outside, Cancel, and Back; slow, failed, and never answered; the leave question | `7bt` and `7bf` "gap 10…" (desktop and phone) | |
+| No Undo start with a reading or notes; a cleared reading gives it back | `7bt` "gap 11…" | |
 | **Stop 6: sample data, and the spec §11 scenarios not in a row above** (`seeds_test` = `seeds/d73_seeds_test`) | | |
 | The sample data: the eight rows of the Stop 6 brief; set up twice, for yesterday, just after midnight, and over both clock changes; nothing dated in the future; cleanup, and the tolerance back to 0.3 | | `seeds_test` |
 | A blended batch, 7.4 calculated and 4.2 recorded with a note: 4.2 Recorded everywhere, attenuation and the readings unchanged; back to 7.4 | `abv` "on target; a recorded ABV…" (other numbers) | `writes_test` "FG, attenuation, the readings…"; `seeds_test` |
