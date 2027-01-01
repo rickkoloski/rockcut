@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FermAbv, FermAbvSaved, FermLogEntry, FermScreen } from '../../../lib/fermentation'
-import { abvHistory, actualUnder, backText, calculatedLines, eogAtFg, isPackaged, listedFrom, listedLine, noteError, nowListed, nowRecorded, offWarning, packagedText, parseAbv, pct, savedText, targetText } from './fermAbv'
+import { abvHistory, actualUnder, backText, calculatedLines, eogAtFg, isPackaged, listedFrom, listedLine, noteError, nowListed, nowRecorded, offWarning, packagedText, parseAbv, pct, savedText, shortNote, targetText } from './fermAbv'
 
 // D73 Stop 4 (spec §5.1–5.3; the mock's Abv and AbvDialogs screens): the words.
 
@@ -47,6 +47,12 @@ describe('the box', () => {
   it('the note with who and when', () => {
     expect(savedText({ ...jake, note: 'Blended with water and another beer.' })).toBe('“Blended with water and another beer.” Jake Brewer, 1/12')
     expect(savedText(jake)).toBe('Jake Brewer, 1/12')
+  })
+
+  it('a long note is shortened, an emoji never cut in half (Stop 7b gap 5)', () => {
+    expect(shortNote('a'.repeat(120))).toBeNull()
+    expect(shortNote('a'.repeat(121))).toBe(`${'a'.repeat(120)}…`)
+    expect(shortNote(`${'a'.repeat(119)}🍺🍺`)).toBe(`${'a'.repeat(119)}🍺…`)
   })
 
   it('where the listed number came from', () => {

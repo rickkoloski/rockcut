@@ -4,7 +4,7 @@ import type { FermScreen } from '../../../lib/fermentation'
 import type { GravityUnit } from '../../../lib/gravity'
 import FermLog from './FermLog'
 import { AbvTarget } from './AbvDialogs'
-import { abvHistory, actualUnder, listedFrom, packagedText, pct, savedText } from './fermAbv'
+import { abvHistory, actualUnder, listedFrom, packagedText, pct, savedText, shortNote } from './fermAbv'
 
 // D73 Stop 4 (spec §5.3, the mock's Abv screen): the ABV box, under the FG
 // box (on the desktop, both in one column beside the chart): the actual
@@ -24,6 +24,24 @@ function Side({ label, value, color, testId, children }: { label: string; value:
         </Typography>
       )}
       {children}
+    </Box>
+  )
+}
+
+/** Stop 7b (gap 5): a note, shortened with Show all when it's long. In full it scrolls in its own place, so the box's buttons stay in reach. */
+function Note({ note, words, testId }: { note?: string | null; words: (note: string | null) => string; testId: string }) {
+  const [all, setAll] = useState(false)
+  const short = note ? shortNote(note) : null
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <Typography sx={{ ...SUB, ...(short && all ? { maxHeight: 160, overflowY: 'auto' } : {}) }} tabIndex={short && all ? 0 : undefined} data-testid={testId}>
+        {words(short && !all ? short : (note ?? null))}
+      </Typography>
+      {short && (
+        <Button size="small" onClick={() => setAll((a) => !a)} aria-expanded={all} sx={{ px: 0.5, minWidth: 0 }} data-testid={`${testId}-more`}>
+          {all ? 'Show less' : 'Show all'}
+        </Button>
+      )}
     </Box>
   )
 }
@@ -78,18 +96,10 @@ export default function AbvBox({ screen, unit, onRecord, onList }: AbvBoxProps) 
               {from}
             </Typography>
           )}
-          {note && (
-            <Typography sx={SUB} data-testid="ferm-abv-listed-note">
-              &ldquo;{note}&rdquo;
-            </Typography>
-          )}
+          {note && <Note note={note} words={(n) => `“${n}”`} testId="ferm-abv-listed-note" />}
         </Side>
       </Box>
-      {actual.recorded && (
-        <Typography sx={SUB} data-testid="ferm-abv-recorded-note">
-          {savedText(actual.recorded)}
-        </Typography>
-      )}
+      {actual.recorded && <Note note={actual.recorded.note} words={(n) => savedText({ ...actual.recorded!, note: n })} testId="ferm-abv-recorded-note" />}
       {(listed.flag || listed.accepted_text) && (
         <Alert icon={false} severity={listed.flag ? 'warning' : 'success'} sx={{ py: 0.25, fontWeight: 500 }} data-testid={listed.flag ? 'ferm-abv-flag' : 'ferm-abv-accepted'}>
           {listed.flag ?? listed.accepted_text}

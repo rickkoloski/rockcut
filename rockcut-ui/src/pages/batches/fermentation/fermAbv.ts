@@ -20,6 +20,15 @@ export const targetText = (abv: Pick<FermAbv, 'target'>) => (abv.target == null 
 /** "Jake Brewer, 1/12". */
 export const whoWhen = (s: FermAbvSaved) => [s.by?.name ?? s.device, md(s.date)].filter(Boolean).join(', ')
 
+/** Stop 7b (gap 5): a note longer than this is shortened in the box. */
+const NOTE_SHOWN = 120
+
+/** The note as the box first shows it, or null when all of it fits. */
+export function shortNote(note: string): string | null {
+  const chars = [...note]
+  return chars.length > NOTE_SHOWN ? `${chars.slice(0, NOTE_SHOWN).join('').trimEnd()}…` : null
+}
+
 /** The recorded ABV's note with who and when: "“Blended.” Jake Brewer, 1/12". */
 export const savedText = (s: FermAbvSaved) => [s.note ? `“${s.note}”` : null, whoWhen(s)].filter(Boolean).join(' ')
 
