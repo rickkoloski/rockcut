@@ -6,7 +6,8 @@ import { addDays, clearTooltips, Made, openGantt, saying, schedule, snack, today
 // D47 §3.6 out of service on the Gantt (D46 tested the Tanks page): P6–P10.
 // The tank ⋯ panel, a tap on an empty spot, the band.
 
-test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1400 } })
+// Tall enough for every seeded tank's row plus a test's own, so the chart doesn't scroll: a drag to its bottom edge scrolls past its end (task 7348, D76).
+test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 1800 } })
 
 const made = new Made()
 test.afterAll(() => made.cleanup())

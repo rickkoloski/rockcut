@@ -5,7 +5,7 @@ import { today, templateId } from './schedule'
 import { NeedRecipes } from './need'
 import { cleanupIngredients, expectNoSidewaysScroll, makeHopLot, makeHopProduct, makeLot, makeProduct } from '../ingredients/helpers'
 import { retireCoded, staffWithCode, type Coded } from './device'
-import { lineAction, stage } from './turn'
+import { lineAction, stage, waitOutMidnight } from './turn'
 
 // D72 Stop 2 (spec §4.4, §5, decisions 10–12, 37; L4, L5): the turn's lines.
 //   * the shared line row in its three forms: one row (desktop 1440 × 900),
@@ -377,6 +377,7 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
   })
 
   test('option B: a boil hop checked before the boil starts shows its plan; then the full form', async ({ page }) => {
+    await waitOutMidnight()
     const s = await setup('D72 Lines plan')
     await start(s.batchId)
     await page.goto(turnUrl(s.batchId))
@@ -395,6 +396,7 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
   })
 
   test('Check with Added at a few minutes back: the minutes to flame out and the IBU; Correct Added at; the Turn log sentence', async ({ page }) => {
+    await waitOutMidnight()
     const s = await setup('D72 Lines added')
     await start(s.batchId)
     // Start can't be backdated, and Added at can't be before the start or more than 2 minutes ahead (L4):

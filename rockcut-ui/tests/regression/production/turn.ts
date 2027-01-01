@@ -1,9 +1,25 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 // D72 Stop 1: the turn screen's stages (spec §4.3). D66's specs check lines
 // and readings across the whole turn; the redesign shows them in collapsible
 // stages, so those specs open every stage first (kept open for the browser
 // session, L2, so a reload keeps them open).
+
+const denverClock = (ms: number) => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Denver', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms))
+
+/** D73 Stop 7b: "HH:MM" in Denver `minutes` ago, or 00:00 when that was yesterday: a turn brewed today can't have yesterday's times. */
+export function todayAgo(minutes: number, now = Date.now()): string {
+  const at = denverClock(now - minutes * 60_000)
+  return at > denverClock(now) ? '00:00' : at
+}
+
+/** D73 Stop 7b: for a test that needs its last few minutes, and its next few, on one Denver day: from 23:55 to 00:05 it waits for 00:05. */
+export async function waitOutMidnight() {
+  const near = () => ((at) => at >= '23:55' || at < '00:05')(denverClock(Date.now()))
+  if (!near()) return
+  test.setTimeout(test.info().timeout + 11 * 60_000)
+  await expect.poll(near, { timeout: 11 * 60_000, intervals: [5_000] }).toBe(false)
+}
 
 export const stage = (page: Page, id: string) => page.getByTestId(`turn-stage-${id}`)
 

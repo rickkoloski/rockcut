@@ -4,7 +4,7 @@ import { apiAs } from './helpers'
 import { today, templateId } from './schedule'
 import { NeedRecipes } from './need'
 import { cleanupIngredients, expectNoSidewaysScroll, makeHopLot, makeHopProduct, makeLot, makeProduct } from '../ingredients/helpers'
-import { lineAction, openTurnStages, stage, stageOrder } from './turn'
+import { lineAction, openTurnStages, stage, stageOrder, todayAgo } from './turn'
 import { retireCoded, staffWithCode } from './device'
 
 // D72 Stop 1 (spec §4.1–4.3, §9; L1, L2, L11, L12): the turn screen's shell.
@@ -101,7 +101,6 @@ async function setup(label: string) {
   return batchId
 }
 
-const hhmm = (ms: number) => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Denver', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms))
 const turnUrl = (batchId: number, n = 1) => `/batches/${batchId}/turns/${n}`
 const base = (batchId: number, n = 1) => `${P}/batches/${batchId}/turns/${n}`
 
@@ -529,7 +528,7 @@ test.describe('phone (360 × 780, brewer2)', () => {
   test('when someone moves Now on, the stage that was Now stays open and their check in it shows', async ({ page }) => {
     const batchId = await setup('D72 Shell now moves')
     await start(batchId)
-    await reading(batchId, { key: 'boil', at: hhmm(Date.now() - 70 * 60_000) })
+    await reading(batchId, { key: 'boil', at: todayAgo(70) })
     const hop = (await screenOf(batchId)).lines.filter((l) => l.id != null)[1]
     await page.goto(turnUrl(batchId))
     await expect(stage(page, 'boil')).toHaveAttribute('data-chip', 'now')
@@ -539,7 +538,7 @@ test.describe('phone (360 × 780, brewer2)', () => {
     await ph.click()
     await ph.pressSequentially('5.')
     // brewer1 records flame out (Now → Post Boil), then checks the boil hop.
-    await reading(batchId, { key: 'flame_out', at: hhmm(Date.now() - 2 * 60_000) })
+    await reading(batchId, { key: 'flame_out', at: todayAgo(2) })
     await ok(await (await apiAs('brewer1')).post(`${base(batchId)}/checks`, { data: { line_id: hop.id, amount: '2' } }))
     await expect(stage(page, 'post_boil')).toHaveAttribute('data-chip', 'now', { timeout: 15_000 })
     await expect(stage(page, 'post_boil')).toHaveAttribute('data-open', 'true')
@@ -561,8 +560,8 @@ test.describe('phone (360 × 780, brewer2)', () => {
     test(`the device's checks show on the phone within 15 s, all stages open, ${shape}: typing, Saving, Not saved`, async ({ page, browser }) => {
       const batchId = await setup('D72 Shell live')
       await start(batchId)
-      if (shape !== 'not boiling') await reading(batchId, { key: 'boil', at: hhmm(Date.now() - (shape === 'boil running' ? 20 : 70) * 60_000) })
-      if (shape === 'after flame out') await reading(batchId, { key: 'flame_out', at: hhmm(Date.now() - 5 * 60_000) })
+      if (shape !== 'not boiling') await reading(batchId, { key: 'boil', at: todayAgo(shape === 'boil running' ? 20 : 70) })
+      if (shape === 'after flame out') await reading(batchId, { key: 'flame_out', at: todayAgo(5) })
       const [grain, hop] = (await screenOf(batchId)).lines.filter((l) => l.id != null)
       const ana = await staffWithCode('D72 Shell live Ana')
       const device = await browser.newContext({ storageState: authFile('breweryDevice'), viewport: { width: 800, height: 1154 }, hasTouch: true })

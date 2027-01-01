@@ -3,6 +3,7 @@ import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
 import { Made, batchOf, stepOf, templateId, today, type SBatch } from './schedule'
 import { NeedRecipes } from './need'
+import { waitOutMidnight } from './turn'
 import { cleanupIngredients, makeHopLot, makeHopProduct } from '../ingredients/helpers'
 
 // D73 Stop 0, task 7248 (spec §3): the Readings chart's hover and tap.
@@ -68,6 +69,7 @@ const denverAgo = (minutes: number) =>
  * today: 6.0 °P at 66°F, 5.0 at 68, 4.0 at 70 (oldest first).
  */
 async function threeReadings(label: string): Promise<{ batch: SBatch; readings: Reading[] }> {
+  await waitOutMidnight()
   const hop = await makeHopProduct(`${label} hop`)
   await makeHopLot(hop, '30', 30, '12')
   const brand = await recipes.brand(label)
