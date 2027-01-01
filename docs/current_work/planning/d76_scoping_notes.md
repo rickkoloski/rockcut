@@ -21,6 +21,9 @@ done.
 - **7165:** 48 px touch targets on the brewhouse device outside the turn screen (side nav, task board, Production).
 - **7105 (optional):** DEV's changed-range board fetch takes 6.5–7 s (`GET /api/boards/:dept/tasks` was the top
   route by total time in D74's DEV gate 1).
+- **7348 (Matt, 2026-12-31):** dragging a batch to the bottom edge of the Production chart scrolls it past its real end, so the
+  batch can land in the wrong tank. On prod, older than D73. Likely in `useTimelineDrag.ts`. Its test needs a window short
+  enough to scroll: D73 made the window taller in the specs that hit it.
 
 ## Open questions (for scoping)
 
