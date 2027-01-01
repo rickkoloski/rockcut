@@ -415,7 +415,81 @@ Rerun once, both files whole: 11 of 11 passed.
 
 ## Stop 5: removal on a split part (spec §6)
 
-Not started.
+Built 2026-12-31.
+
+**What changed.** On a split's part, ⋮ → Remove from this part takes an unchecked dry hop or fermenter line off that part only.
+On an unsplit batch Remove skips the line in the batch's own recipe, as before. Either way the line stays in its day stage,
+struck through, with who, when, and **Undo**, until the batch or part is packaged or dumped.
+
+**Table** `fermentation_removed_lines` (`20261231140000`): one row per batch and line, keyed as `fermentation_checks` keys it,
+with the step the removal checked off and, on an unsplit batch, the copy lines it skipped. Additive, nothing filled in. Tried up,
+down, and up on a copy of the dev DB: the same row counts, and the same schema after rolling back. Dev DB migrated at 20:46; its
+backup is `/tmp/claude-501/rockcut_api_dev-before-d73-stop5-20261231-204631.db`.
+
+**Each reader, checked for a part, its sibling, and the parent** (`d73_removed_lines_test`):
+
+| Reader | A part's removed line |
+|---|---|
+| `Lines`, `Need`, `NeedInput` | Gone from both, and their open lines and amounts agree. One more query when a batch is split, however many there are |
+| The Gantt step's lines, Check all as planned, the move prompt | Leave it out |
+| Short, Not ready to use (the Gantt's flags and the board's cards) | Gone for that part; back after Undo |
+| To order | Planned need drops by the part's amount |
+| The batch page's Recipe, Need, and Fermentation sections | Need and Fermentation leave it out. The parent's Recipe keeps the recipe's planned amount, and sums what the parts used |
+| The OG / eOG ledger, `stay_checked` | Unchanged: they read checks, and a checked line can't be removed |
+| `Links` | A removal stays when its step moves, and the removed line shows on the step's new day |
+
+An addition made later with the same item, day, and kind is its own line: it shows and counts.
+
+**Undo.** One transaction. It opens the step again only if the removal checked it off and it is still checked. A second Undo
+changes nothing. It is refused when the same line was added again since and that one is checked.
+
+**Lines removed before D73 have no row, so they have no Undo.** They can still be put back in the batch recipe editor.
+
+**Lead's decisions, 2026-12-31:**
+
+- **A line only some turns use is refused:** "Only some turns use Mosaic T90 Pellet, so it can't be removed from the whole batch."
+  Before, Remove changed nothing and still said "Removed" in the banner and the Log. The same when a hop is on the whole batch
+  with more on one turn, since part of it would stay. The sentence gives no way out because no screen has one: the batch recipe
+  editor skips for the whole batch only, and the turn screen shows these lines as text. No screen can make such a line either.
+- **A line put back onto a step that another line's check has since checked off** stays open on a checked-off step. It shows,
+  counts as need, and can be checked (tested).
+
+**Also fixed:** cancelling the staff code dialog on Remove no longer says "Removed …"; Remove and Undo refresh the Gantt and the
+batch page.
+
+**Backlog candidate (not fixed): removing one turn's swapped hop takes the recipe's hop off the other turns.** Older than D73.
+Only the API can set it up:
+
+1. An unsplit batch of two turns, brewed, with a Citra dry hop on day 7 (2 lb a turn), not checked.
+2. `GET /api/production/batches/:id/recipe` for the Citra line's id and the batch's `lock_version`.
+3. `PATCH /api/batches/:id/recipe/lines/:line_id` with `{ "scope": "turn", "turn": 1, "ingredient_id": <Mosaic>, "form": "T90
+   Pellet", "lock_version": … }` (and `"of": "version"` if the batch has no recipe of its own yet). The Fermentation screen now
+   shows Mosaic 2 lb and Citra 2 lb.
+4. Remove Mosaic (⋮, or `DELETE /api/production/batches/:id/fermentation/lines/:key`).
+
+Result: Citra goes too, and only Mosaic is listed as removed. Undo brings both back. The cause: both are one copy line, and
+Remove skips that line for the whole batch. Confirmed in a throwaway ExUnit test through the same functions, not over HTTP.
+
+**Existing tests changed:** `authz_parity/fermentation_test` and `device_route_matrix_test` (the new route), `d69_seeds_test` (the
+cleanup takes the new rows), and `abv.ts` (`recipes` is no longer private, so the new spec can share it). `fermStages.test` only
+gained tests.
+
+**Not run: `pnpm e2e --changed`.** The new route, and Stop 6's sample data, force the full suite; the local gate runs it after Stop 6.
+
+**Screenshots:** `/tmp/claude-501/d73-stop5-shots/` (`removed-desktop.png`, `removed-tablet.png`, `removed-phone.png`,
+`removed-dark.png`). The header in mid-page is the sticky one, in a full-page picture.
+
+### Stop 5 commits
+
+| SHA | Subject |
+|---|---|
+| `9403f918` | fix: D73 Remove from this batch works on a split part, with Undo (API) |
+| `515f5c89` | test: D73 removed lines and their Undo (ExUnit) |
+| `79d148f8` | fix: D73 a removed line stays on the Fermentation screen, struck through, with Undo |
+| `06f1bd6d` | fix: D73 Remove refuses a line only some turns use |
+| `c91305e5` | test: D73 the refusal, and a line put back onto a step that stays checked off |
+| `54e23b01` | test: D73 Remove from this part and its Undo (Playwright) |
+| (next) | docs: D73 Stop 5 record |
 
 ## Stop 6: reseed and close-out
 
@@ -482,6 +556,17 @@ replayed with `mix test --seed N`.
 | 2026-12-31 17:49 | local | 70cb4e92 | default | `recipes`: `carry-ins` | 6 | 0 | 0 | 0 | 0.5 | — | Stop 4b, `--no-deps` (its settings note changed); log `/tmp/claude-501/pwlogs/d73-stop4b-pw4.log` |
 | 2026-12-31 17:50 | local | d00cf7a9 | 4 | `pnpm e2e --changed` (narrow) | 427 | 4 | 0 | 0 (3 skipped) | 35.6 | — | Stop 4b; `d66-readings:150`, `:201`, `:226`, and `d66-yeast:160`, all at Start turn while the API was slow (see Stop 4b). Next row. Not recorded as the last passed run. Water salts 0 → 0. `rockcut-ui/e2e-results/20261231-175044/` |
 | 2026-12-31 18:27 | local | d00cf7a9 | default | `production`: `d66-readings`, `d66-yeast` | 11 | 0 | 0 | 0 | 0.9 | — | Stop 4b, the one rerun, `--no-deps`; log `/tmp/claude-501/pwlogs/d73-stop4b-rerun.log` |
+| 2026-12-31 20:33 | local | uncommitted (9403f918's tree) | ExUnit | `d73_removed_lines_test` | 12 | 15 | 0 | 0 | 0.1 | 400529 | Stop 5, first run; all 15 in the test's own helper (it looked for the Split step by the wrong name) |
+| 2026-12-31 20:34 | local | the same | ExUnit | `d73_removed_lines_test` | 22 | 5 | 0 | 0 | 0.1 | 107659 | Stop 5; mistakes in the test (URL encoding, the move answer, a day, the shape of `planned_need`) |
+| 2026-12-31 20:34 | local | the same | ExUnit | `fermentation`, `planning`, parity, device routes, `d69_seeds_test` | 276 | 0 | 0 | 0 | 0.5 | 834099 | Stop 5; log `/tmp/claude-501/pwlogs/d73-stop5-mixC.log` |
+| 2026-12-31 20:36 | local | uncommitted (515f5c89's tree) | ExUnit | `d73_removed_lines_test` | 27 | 1 | 0 | 0 | 0.1 | 129275 | Stop 5; the new auto-amount test made its catalog twice, fixed |
+| 2026-12-31 20:36 | local | 515f5c89's tree | ExUnit | full `mix test` | 4,293 | 0 | 0 | 1 excluded | 5.7 | 424737 | Stop 5; log `/tmp/claude-501/pwlogs/d73-stop5-mixE.log` |
+| 2026-12-31 20:47 | local | uncommitted (c91305e5's tree, with a throwaway test) | ExUnit | `d73_removed_lines_test` | 30 | 0 | 0 | 0 | 0.1 | 217248 | Stop 5; the throwaway test is the backlog candidate's |
+| 2026-12-31 20:47 | local | uncommitted (c91305e5's tree) | ExUnit | the same files as 20:34 (276) | 278 | 0 | 0 | 0 | 0.5 | 554116 | Stop 5, after the refusal; log `/tmp/claude-501/pwlogs/d73-stop5-mixG.log` |
+| 2026-12-31 20:48 | local | c91305e5 + the spec | 2 | `production`: `d73-part-removal` | 8 | 0 | 0 | 0 | 0.8 | — | Stop 5, `--no-deps`; log `/tmp/claude-501/pwlogs/d73-stop5-pw1.log` |
+| 2026-12-31 20:49 | local | c91305e5 + the spec | 4 | `d69-*`, `d66-batch-page`, `d48-split-select`, `d48-fix-cycle-1` to `-7`, `d67-*` (`production`, and `ingredients/d67-planned-need`), `reorder-totals`, `orders`, `task-board-d69-warnings`, `d73-abv` | 155 | 0 | 0 | 0 | 7.5 | — | Stop 5, `--no-deps`; log `/tmp/claude-501/pwlogs/d73-stop5-pw2.log`. No batches or removal rows left behind, and every `[TEST-TEMP]` tank is retired. One older `[TEST-TEMP]` batch (id 4127, made 17:18) was there before these runs |
+| 2026-12-31 20:57 | local | 54e23b01's tree | vitest | all | 1,122 | 0 | 0 | 0 | 0.1 | — | Stop 5; `pnpm typecheck` clean, `pnpm lint` 0 errors, `pnpm e2e --dry-run` exit 0 |
+| 2026-12-31 20:58 | local | 54e23b01 | ExUnit | full `mix test` | 4,294 | 0 | 0 | 1 excluded | 5.9 | 860991 | Stop 5, the final tree, alone; log `/tmp/claude-501/pwlogs/d73-stop5-mixH.log` |
 
 ## Narrow runs
 
