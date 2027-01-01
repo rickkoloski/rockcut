@@ -3,7 +3,7 @@
 **Spec:** `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`
 **Plan:** `docs/current_work/planning/d73_turn_times_listed_abv_plan.md`
 **Branch:** `d73-turn-times-listed-abv` (from `develop` @ `b7f0f33b`, PR #113 merged)
-**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, 4, 5, and 6 built 2026-12-31. Stop 7's local gate and local QA ran overnight; Stop 7b (the QA gaps) built 2027-01-01. The recheck and DEV to come.
+**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, 4, 5, and 6 built 2026-12-31. Stop 7's local gate and local QA ran overnight; Stops 7b and 7c (the QA gaps) and 7d (the recheck's gaps) built 2027-01-01. The lead's full run and DEV to come.
 
 ## Stop 0: carry-ins (spec §3)
 
@@ -691,6 +691,50 @@ Brief: `prompts/d73_local_qa_recheck_brief.md`; report: `stepwise_results/d73_lo
 **Matt (2027-01-01):** fix 12, 13, the rest of 6, 14, 16, and 17 (Stop 7d). 17: the typed value stays, with "Not saved" and Retry. 15 goes to
 the backlog (task 7365).
 
+## Stop 7d: the recheck's gaps
+
+Brief: `prompts/d73_builder_brief_stop7d.md`. Gaps 12, 13, 6 (the rest), 14, 16, and 17 are fixed, all in the UI: no API change, so no `mix test`.
+Tests: `d73-stop7d.spec.ts` (14). On the old code 12 failed as meant; the other two (someone else's change in between, and On schedule
+cancelled) check behavior that had to stay.
+
+| Gap | Cause, confirmed by the failing test | The change |
+|---|---|---|
+| 12, 13 | As the lead read it: the field compared with the last answer, and the next save took the last render's `lock_version` | `turn/readingQueue.ts`: each reading row sends one save at a time; the newest entry waits and goes out on top of the answer. `turn/useReadingText.ts`: the row is no longer rebuilt when a save is answered, so what's being typed stays. Times, pH, temperature, volume, and gravity |
+| 17 | `run` answered null and the row's state was dropped | The typed value stays, "Not saved" with Retry, until it's saved or put back. Now and On schedule leave the row as it was |
+| 6 | The list's query used the app's 30 s cache | `staleTime: 0` on the Batches list's query only |
+| 14 | The turn's query did too | `staleTime: 0` on the turn's query only |
+| 16 | Nothing scrolled to the message | `lib/keepInView.ts`: scrolls just enough, clear of the sticky header and anything fixed at the bottom, and follows the re-read that moves the rows until the person does something |
+
+**A lost save that had reached the API.** The next entry would be refused in the person's own name. The row then sends the lost one again with its
+own `client_id`, which the API answers without writing if it has it; the newest entry goes on top. If it's really someone else's change, it
+says so as before.
+
+**Chosen here**
+
+- A reading's save ends after 20 s with no answer (`SAVE_TIMEOUT_MS`), as the dialogs' do: a newer entry waits for it.
+- After "Not saved", leaving the field no longer sends it again by itself. Retry or a new entry does.
+- Gap 17 covers the turn's notes too: the same cancel, the same lost text.
+- Gap 16 covers "Not saved" at a row or line too, and the Fermentation screen's lines.
+- A save's answer cancels a read of the turn that was still out. Opening a turn now always starts one, and it could have put old values back.
+- If the first save is refused for its own reason and the newer one is saved, the first one's message stays in the top banner.
+
+**Seen in the code, not repeated, and left alone**
+
+- **Check-offs:** the fault of 12 and 13 isn't there (Check is off while it saves). But after a check's answer is lost, changing the amount and
+  pressing Check again is refused in the person's own name.
+- **Notes:** edited again while they save, the second edit is refused as "Someone changed the notes".
+- **Retry of a lost Now** saves the time of the Retry, not of the press.
+
+### Stop 7d tests
+
+- New: `d73-stop7d.spec.ts` and vitest `readingQueue.test` (12). No existing test changed. `impact.ts`, COVERAGE, and the selector log have their rows.
+- `d69-batch-page:321` failed once in the named run and passed alone. Very likely the Dashboard's Active Batches grid, which shows the five
+  newest: other workers' newer batches push the test's own to page 2. The grid isn't in this stop's changes. Left alone.
+
+### Stop 7d commits
+
+`9729821e` (6), `895b409a` (12, 13, 14, 16, 17), `7b19004e` (tests).
+
 ## Runs
 
 Every run, full or partial, local and DEV: one row per run. **ExUnit seed:** the `mix test` seed, so a failure can be
@@ -786,6 +830,14 @@ replayed with `mix test --seed N`.
 | 2027-01-01 08:08 | local | 26547226 (committed after) | 4 | `production`: the 20 specs that use Undo start | 160 | 0 | 0 | 0 | 9.6 | — | Stop 7c. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,132, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
 | 2027-01-01 08:17 | local | 26547226 (committed after) | ExUnit | all, alone | 4,309 | 0 | 0 | 0 (1 excluded) | 7.2 | 567159 | Stop 7c |
 | 2027-01-01 09:08 | local | 55921877, after a reload | 4 | `pnpm e2e --changed` (chose the full suite) | 1,500 | 0 | 0 | 0 (3 skipped) | 71.6 | — | After Stops 7b and 7c. Recorded as the last passed run. Water salts 0 → 0. `rockcut-ui/e2e-results/20270101-090845/` |
+| 2027-01-01 12:13 | local | 794a145a's app code, tests uncommitted | default | `production`: `d73-stop7d` | 2 | 12 | 0 | 0 | 0.9 | — | Stop 7d, before the fixes: the 12 failed as meant |
+| 2027-01-01 12:14 | local | uncommitted (895b409a's tree) | default | the same | 11 | 3 | 0 | 0 | 2.1 | — | Three test faults: a value typed that was already stored (two), and a field filled before the leave question had closed |
+| 2027-01-01 12:16 | local | uncommitted (895b409a's tree) | default | the same, "gap 16" and "gap 17" | 4 | 0 | 0 | 0 | 0.2 | — | |
+| 2027-01-01 12:18 | local | 895b409a | 4 | (stopped) | — | — | — | — | — | — | Stopped by hand in its first minute: its log wasn't being kept. No `[TEST-TEMP]` batches left behind |
+| 2027-01-01 12:18 | local | 895b409a, tests as 7b19004e | 4 | `production`: every `d66-*`, `d69-*`, `d72-*`, `d73-*`, and `batches` | 259 | 1 | 0 | 0 | 15.9 | — | Stop 7d, `--no-deps`; `d69-batch-page:321` (see Stop 7d). Log `/tmp/claude-501/pwlogs/s7d-named.log`, with the next two |
+| 2027-01-01 | local | 895b409a | 4 | `recipes`; `d66-*` in `app` and `devices`; `task-board-d69-warnings`, `route_gating`, `d63-fix-1`, `d63-stop-0`, `d64` | 164 | 0 | 0 | 0 | 14.0 | — | Stop 7d, the others that open a turn or the list |
+| 2027-01-01 | local | 895b409a | default | `ingredients-solo`: `d73-abv-tolerance` | 2 | 0 | 0 | 0 | 0.1 | — | Stop 7d |
+| 2027-01-01 12:48 | local | 895b409a | 1 | `production`: `d69-batch-page:321` | 1 | 0 | 0 | 0 | 0.2 | — | Stop 7d, the one rerun. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,144, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
 
 ## Narrow runs
 
