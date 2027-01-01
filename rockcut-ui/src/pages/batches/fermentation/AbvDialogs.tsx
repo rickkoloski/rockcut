@@ -63,9 +63,10 @@ function useAbvSave(opened: FermAbv, onSave: AbvSave) {
 }
 
 function Shell({ title, abv, busy, error, onRetry, onClose, onSubmit, save, testId, children }: { title: string; abv: FermAbv; busy: boolean; error: string | null; onRetry: () => void; onClose: () => void; onSubmit: () => void; save: string; testId: string; children: ReactNode }) {
-  usePhoneBackCloses(true, onClose)
+  // Stop 7b (gap 10): open until the save is answered.
+  usePhoneBackCloses(true, onClose, () => busy)
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth data-testid={`${testId}-dialog`}>
+    <Dialog open onClose={() => !busy && onClose()} maxWidth="xs" fullWidth data-testid={`${testId}-dialog`}>
       <Box
         component="form"
         noValidate
@@ -83,7 +84,7 @@ function Shell({ title, abv, busy, error, onRetry, onClose, onSubmit, save, test
           {children}
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose} data-testid={`${testId}-cancel`}>
+          <Button onClick={onClose} disabled={busy} data-testid={`${testId}-cancel`}>
             Cancel
           </Button>
           <Button type="submit" variant="contained" disabled={busy} data-testid={`${testId}-save`}>

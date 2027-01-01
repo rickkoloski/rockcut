@@ -24,6 +24,7 @@ import { coloradoToday } from '../../../lib/tasks'
 import type { FermYeastPitch, FermYeastStep } from '../../../lib/fermentation'
 import { touchTheme } from '../turn/touchTheme'
 import { keptOnMove, openNow } from '../turn/stages'
+import useUnsavedWarning from '../../../hooks/useUnsavedWarning'
 import { inDialog } from '../turn/livePins'
 import { apiError } from '../turn/turnText'
 import CorrectDialog from '../turn/CorrectDialog'
@@ -33,6 +34,7 @@ import FermLog, { AddNoteButton, FermNoteDialog } from './FermLog'
 import { AdditionGroup, ProcessAidRow, RemovedLines, type GroupHandlers, type LineEdit } from './AdditionGroup'
 import ReadingsStage from './ReadingsStage'
 import ReadingDialog from './ReadingDialog'
+import { DialogSave } from './DialogSave'
 import SetFgDialog from './SetFgDialog'
 import AbvBox from './AbvBox'
 import { isPackaged } from './fermAbv'
@@ -96,7 +98,8 @@ function FermBody() {
   const { unit, setUnit } = useGravityUnit()
   const key = fermKey(batchId)
   const refetchInterval = useLiveInterval<FermScreen>(isLive)
-  const q = useQuery({ queryKey: key, queryFn: () => fetchFerm(batchId), enabled: Number.isInteger(batchId), placeholderData: (prev) => prev, refetchInterval })
+  // Stop 7b (gap 6): read again each time the screen opens, as the batch page is, so both have the same listed ABV.
+  const q = useQuery({ queryKey: key, queryFn: () => fetchFerm(batchId), enabled: Number.isInteger(batchId), placeholderData: (prev) => prev, refetchInterval, staleTime: 0 })
 
   // L2: Targets open on desktop, minimized on the tablet and phone; the person's pick kept for the session.
   const [targetsPick, setTargetsPick] = useSessionState<boolean | null>(`rockcut:ferm-targets:${isDevice ? 'device' : 'user'}:${userId}:${layout}`, null)
@@ -106,6 +109,10 @@ function FermBody() {
   const [focusHeld, setFocusHeld] = useState(false)
   const [correcting, setCorrecting] = useState<Correcting | null>(null)
   const [removing, setRemoving] = useState<FermLine | null>(null)
+  const [removeSave, setRemoveSave] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
+  // Stop 7b (gap 10): a dialog's save (ABV, Correct, Remove) is out, or it failed and the dialog is still open.
+  const [dialogUnsaved, setDialogUnsaved] = useState(false)
+  const unsavedDialog = useUnsavedWarning(dialogUnsaved)
   const [unchecking, setUnchecking] = useState<FermLine | null>(null)
   const [adding, setAdding] = useState<FermLine[] | null>(null)
   // D69 Stop 3: the reading form (new, or a reading's ⋮ Change…), its Remove, Set FG…, and a day's + Add addition.
@@ -172,8 +179,16 @@ function FermBody() {
     [reload],
   )
 
+  /** Gap 10: a dialog's save, which the leave warning covers until it's saved or the dialog closes. */
+  const dialogSave = async <T extends { error: string | null }>(save: () => Promise<T>): Promise<T> => {
+    setDialogUnsaved(true)
+    const r = await save()
+    setDialogUnsaved(r.error != null)
+    return r
+  }
+
   // D73 §5: after a stale save the dialog gets the numbers as they are now, and stays open.
-  const saveAbv: AbvSave = async (body) => {
+  const saveAbv: AbvSave = (body) => dialogSave(async () => {
     const r = await write((api) => (abvDialog === 'record' ? api.recordAbv(batchId, body) : api.listAbv(batchId, body)), 'abv')
     if (r.status === 409) return { error: r.error, abv: (await qc.fetchQuery({ queryKey: key, queryFn: () => fetchFerm(batchId), staleTime: 0 }).catch(() => undefined))?.abv }
     if (r.res) {
@@ -181,6 +196,10 @@ function FermBody() {
       for (const queryKey of [['batches'], ['batch', batchId]]) void qc.invalidateQueries({ queryKey })
     }
     return { error: r.error }
+  })
+  const closeAbv = () => {
+    setAbvDialog(null)
+    setDialogUnsaved(false)
   }
 
   const showHeld = (groupKey: string, res?: FermWrite) => {
@@ -217,6 +236,26 @@ function FermBody() {
   // D73 §6: the lines' need changed: the Gantt's flags and the batch page read it again.
   const needChanged = () => {
     for (const queryKey of [['production'], ['batch', batchId]]) void qc.invalidateQueries({ queryKey })
+  }
+
+  // Stop 7b (gap 8): Remove's save and its refusal are in its dialog, which stays open until the line is off.
+  const closeRemove = () => {
+    setRemoving(null)
+    setRemoveSave({ busy: false, error: null })
+    setDialogUnsaved(false)
+  }
+  const removeLine = async () => {
+    const line = removing
+    if (!line || removeSave.busy) return
+    setRemoveSave({ busy: true, error: null })
+    const r = await dialogSave(() => write((api) => api.remove(batchId, line.key)))
+    setRemoveSave({ busy: false, error: r.error })
+    // Refused: the line as it is now, under the dialog.
+    if (r.error) return void reload()
+    if (!r.res) return
+    closeRemove()
+    needChanged()
+    setBanner({ severity: 'success', text: `${line.added && line.recipe !== false ? `Removed the ${line.added.amount} ${line.unit ?? ''} of ${line.name} added.` : `Removed ${line.name} from this ${handlers.part ? 'part' : 'batch'}.`}${r.res.stepped?.length ? ' Its step checked itself off.' : ''}`.replace('  ', ' ') })
   }
 
   // D73 §6: a removed line's Undo. Not saved keeps its row, with Retry.
@@ -435,6 +474,7 @@ function FermBody() {
       onFocusCapture={(e) => setFocusHeld(holds(e.target))}
       onBlurCapture={(e) => setFocusHeld(holds(e.relatedTarget))}
     >
+      {unsavedDialog}
       <FermHeader
         screen={screen}
         layout={layout}
@@ -536,8 +576,8 @@ function FermBody() {
           }}
         />
       )}
-      {abvDialog === 'record' && screen.abv && <RecordAbvDialog abv={screen.abv} hasFg={!!screen.fg} onClose={() => setAbvDialog(null)} onSave={saveAbv} />}
-      {abvDialog === 'list' && screen.abv && <ListAbvDialog abv={screen.abv} packaged={isPackaged(screen.batch)} onClose={() => setAbvDialog(null)} onSave={saveAbv} />}
+      {abvDialog === 'record' && screen.abv && <RecordAbvDialog abv={screen.abv} hasFg={!!screen.fg} onClose={closeAbv} onSave={saveAbv} />}
+      {abvDialog === 'list' && screen.abv && <ListAbvDialog abv={screen.abv} packaged={isPackaged(screen.batch)} onClose={closeAbv} onSave={saveAbv} />}
       {addingLine && (
         <AddLineDialog
           ferm={{ title: `Add an addition · Day ${addingLine.day}`, help: "The batch's total, in the product's unit: 40, or 8 oz" }}
@@ -674,11 +714,12 @@ function FermBody() {
           onClose={() => {
             ids.drop(`correct:${correcting.line.check!.id}`)
             setCorrecting(null)
+            setDialogUnsaved(false)
           }}
           onSave={async (body) => {
             const checkId = correcting.line.check!.id
             // QA fix 2 (GAP 1): one client_id per open Correct…, so a save sent again after a lost answer is the first.
-            const r = await write((api) => api.correct(checkId, { ...body, lock_version: correcting.line.check!.lock_version, client_id: ids.get(`correct:${checkId}`) }))
+            const r = await dialogSave(() => write((api) => api.correct(checkId, { ...body, lock_version: correcting.line.check!.lock_version, client_id: ids.get(`correct:${checkId}`) })))
             if (!r.error) {
               ids.drop(`correct:${checkId}`)
               setCorrecting(null)
@@ -694,21 +735,18 @@ function FermBody() {
       )}
       <ConfirmDialog
         open={!!removing}
-        onClose={() => setRemoving(null)}
-        onConfirm={async () => {
-          const line = removing!
-          setRemoving(null)
-          const r = await write((api) => api.remove(batchId, line.key))
-          if (r.error) return setBanner({ severity: 'error', text: r.error })
-          if (!r.res) return
-          needChanged()
-          setBanner({ severity: 'success', text: `${line.added && line.recipe !== false ? `Removed the ${line.added.amount} ${line.unit ?? ''} of ${line.name} added.` : `Removed ${line.name} from this ${handlers.part ? 'part' : 'batch'}.`}${r.res?.stepped?.length ? ' Its step checked itself off.' : ''}`.replace('  ', ' ') })
-        }}
+        onClose={() => !removeSave.busy && closeRemove()}
+        onConfirm={removeLine}
+        loading={removeSave.busy}
         title={`Remove ${removing?.name ?? ''}`}
         message={removeMessage(removing, handlers.part)}
         confirmLabel="Remove"
         testId="ferm-remove-confirm"
-      />
+      >
+        <Box sx={{ mt: 1.5, '&:empty': { display: 'none' } }}>
+          <DialogSave busy={removeSave.busy} error={removeSave.error} onRetry={() => void removeLine()} testId="ferm-remove" />
+        </Box>
+      </ConfirmDialog>
       <ConfirmDialog
         open={!!unchecking}
         onClose={() => setUnchecking(null)}

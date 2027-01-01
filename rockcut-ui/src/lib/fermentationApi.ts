@@ -1,14 +1,17 @@
 // D69 Stop 2: the Fermentation screen's reads and writes. Kept apart from
 // lib/fermentation.ts (the Gantt's prompt imports its words; no axios there).
 
-import api from './api'
+import api, { SAVE_TIMEOUT_MS } from './api'
 import { codedApi } from './codedApi'
 import { prodPath } from './production'
 import type { FermReadings, FermScreen, FermWrite, FermYeastPitch } from './fermentation'
 import type { TurnYeast } from './brewDay'
 
+/** Stop 7b (gap 10): a dialog's save. It ends even with no answer; the re-read after it too. */
+const ENDS = { timeout: SAVE_TIMEOUT_MS }
+
 export async function fetchFerm(batchId: number): Promise<FermScreen> {
-  const res = await api.get<{ data: FermScreen }>(prodPath('batches', batchId, 'fermentation'))
+  const res = await api.get<{ data: FermScreen }>(prodPath('batches', batchId, 'fermentation'), ENDS)
   return res.data.data
 }
 
@@ -44,12 +47,12 @@ export const fermApi = (code: string | undefined) => {
   return {
     check: (batchId: number, body: { lines: { key: string; amount?: string; lots?: { lot_id: number; amount: string }[] }[]; added_at?: string; client_id: string; group?: string }) =>
       a.post<FermWrite>(prodPath('batches', batchId, 'fermentation', 'checks'), body),
-    correct: (checkId: number, body: Record<string, unknown>) => a.patch<FermWrite>(prodPath('fermentation_checks', checkId), body),
+    correct: (checkId: number, body: Record<string, unknown>) => a.patch<FermWrite>(prodPath('fermentation_checks', checkId), body, ENDS),
     uncheck: (checkId: number, lockVersion: number) =>
       api.delete<FermWrite>(prodPath('fermentation_checks', checkId), { data: { lock_version: lockVersion, ...(code ? { staff_code: code } : {}) } }),
-    remove: (batchId: number, key: string) => a.delete<FermWrite>(prodPath('batches', batchId, 'fermentation', 'lines', encodeURIComponent(key))),
+    remove: (batchId: number, key: string) => a.delete<FermWrite>(prodPath('batches', batchId, 'fermentation', 'lines', encodeURIComponent(key)), ENDS),
     /** D73 §6: a removed line's Undo. */
-    putBack: (batchId: number, key: string) => a.post<FermWrite>(prodPath('batches', batchId, 'fermentation', 'lines', encodeURIComponent(key), 'put_back'), {}),
+    putBack: (batchId: number, key: string) => a.post<FermWrite>(prodPath('batches', batchId, 'fermentation', 'lines', encodeURIComponent(key), 'put_back'), {}, ENDS),
     /** L5: + Add to the Gantt: D48's add step (a Dry hop or Addition step that day; Undo as on the Gantt). */
     addStep: (batchId: number, stepTypeId: number, dueOn: string) =>
       a.post<{ data: unknown; undo_token?: string; recorded_as?: string }>(prodPath('batches', batchId, 'steps'), { step_type_id: stepTypeId, due_on: dueOn }),
@@ -63,8 +66,8 @@ export const fermApi = (code: string | undefined) => {
     setFg: (batchId: number, body: { reading_id?: number; gravity?: string; gravity_unit?: 'plato' | 'sg'; note?: string }) =>
       a.post<FermWrite>(prodPath('batches', batchId, 'fermentation', 'fg'), body),
     // D73 §5: the actual and the listed ABV, after packaging too.
-    recordAbv: (batchId: number, body: object) => a.put<FermWrite>(prodPath('batches', batchId, 'fermentation', 'recorded_abv'), body),
-    listAbv: (batchId: number, body: object) => a.put<FermWrite>(prodPath('batches', batchId, 'fermentation', 'listed_abv'), body),
+    recordAbv: (batchId: number, body: object) => a.put<FermWrite>(prodPath('batches', batchId, 'fermentation', 'recorded_abv'), body, ENDS),
+    listAbv: (batchId: number, body: object) => a.put<FermWrite>(prodPath('batches', batchId, 'fermentation', 'listed_abv'), body, ENDS),
     addLine: (batchId: number, body: Record<string, unknown>) => a.post<FermWrite & { key: string }>(prodPath('batches', batchId, 'fermentation', 'added_lines'), body),
     // D69 Stop 4 (§8): Add to pitch, its change, removal and Link a source.
     addPitch: (batchId: number, body: Record<string, unknown>) => a.post<FermWrite & { data: { pitch: FermYeastPitch } }>(prodPath('batches', batchId, 'fermentation', 'pitches'), body),
