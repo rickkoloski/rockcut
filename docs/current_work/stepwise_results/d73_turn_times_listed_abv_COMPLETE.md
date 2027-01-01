@@ -579,7 +579,25 @@ The two `synthetic_test` filters are more than a count or a name; the lead accep
 
 ## Stop 7: the gate
 
-Not started.
+### The local gate (overnight, 2026-12-31 to 2027-01-01)
+
+Everything passed but two things: 4 Playwright tests, which passed alone, and the selector log, which is out of date. No app code
+changed.
+
+| Failed in the full run | Cause | Alone |
+|---|---|---|
+| `d72-shell.spec.ts:529`, and `:561` (boil running, after flame out) | **The time of day.** They ran at 00:17, on turns started that minute, and sent a boil time of 70 or 20 minutes ago (23:07, 23:57). Those times were yesterday, before the turn's brew date, so the day rule read them as today and refused them: "Boil can't be in the future. It's 00:17 now." That is what §4.1 and L2 ask for. Before D73 a future reading was accepted, so they passed at any hour. They fail from 00:00 to 01:10 | passed at 01:12 |
+| `gantt-outages.spec.ts:72` (P7) | **The window's height, very likely** (as in Stop 6). Its window is 1400 px, and it clicked its tank's row at y = 1398, where the row ran past the window's bottom edge, so no menu opened. Other workers' tanks make the chart taller. This file wasn't one of the three that got the taller window | passed |
+
+**To do, both in test files (not done overnight):**
+
+- `d72-shell`: times that don't cross midnight, or a start time of 01:15 or later for full runs.
+- `gantt-outages`: the 1800 px window.
+- **The selector log is stale** (`node scripts/selector-log.mjs`): 9 selectors in `d73-abv-tolerance` and `d73-abv` need their reasons.
+
+### Local QA
+
+Started after the gate. Findings only: no app code changes overnight (Matt, 2026-12-31).
 
 ## Runs
 
@@ -662,6 +680,10 @@ replayed with `mix test --seed N`.
 | 2026-12-31 22:44 | local | 0253846a + a throwaway spec | 1 | `production`: the throwaway spec | 3 | 0 | 0 | 0 | 0.3 | — | Stop 6, two runs to measure P32's drag (and one before them that didn't load) |
 | 2026-12-31 22:45 | local | 0253846a | 4 | `production`: the other specs with a tall window (`d48-*`, `d49-*`, `d50-*`, `flags-cips`, `gantt-outages`, `steps`, `pre-brew`, `test-results`) | 115 | 1 | 0 | 0 | 4.9 | — | Stop 6, `--no-deps`; `d49-clean-not-sanitized:214`. Log `/tmp/claude-501/pwlogs/d73-stop6-pw5.log`. No `[TEST-TEMP]` batches or live tanks left behind |
 | 2026-12-31 22:58 | local | 3bdc6b3d's tree | 4 | `production`: `batches`, `d47-qa-fixes`, `d49-clean-not-sanitized` | 35 | 0 | 0 | 0 | 1.4 | — | Stop 6, `--no-deps`, with the taller window; the five failures above pass. Log `/tmp/claude-501/pwlogs/d73-stop6-pw6.log` |
+| 2026-12-31 23:02 | local | 7d884ea9 | ExUnit | full `mix test`, twice | 4,307 each | 0 | 0 | 1 excluded | 7.3 each | 407865, 141198 | Stop 7, the gate; logs `/tmp/claude-501/pwlogs/d73-gate-mix1.log` and `-mix2.log` |
+| 2026-12-31 23:17 | local | 7d884ea9 | vitest | all | 1,122 | 0 | 0 | 0 | 0.1 | — | Stop 7; `pnpm typecheck` and the build clean, `pnpm lint` 0 errors; the selector log check failed (stale) |
+| 2027-01-01 00:03 | local | 0e1faf44, after a reload | 4 | `pnpm e2e` (the full suite) | 1,466 | 4 | 0 | 0 (13 skipped) | 61.4 | — | Stop 7; `d72-shell:529`, `:561` (two), `gantt-outages:72` (see Stop 7). Not recorded as the last passed run. `rockcut-ui/e2e-results/20270101-000304/` |
+| 2027-01-01 01:12 | local | 0e1faf44 | default | `production`: `d72-shell:529`, `:561`, `gantt-outages:72` | 6 | 0 | 0 | 0 | 0.9 | — | Stop 7, the rerun (incl. `setup` and `:561`'s third shape); log `/tmp/claude-501/pwlogs/d73-gate-rerun.log` |
 
 ## Narrow runs
 
@@ -676,8 +698,9 @@ run didn't select.
 | 2026-12-31 13:02 | d9f78a21 | 5729fd73 (the last passed run, by hand) | full (`--changed` chose it: `scripts/e2e.mjs`, `seeds/synthetic.ex`) | 1,462 with `setup` | 67.4 | 1: `d69-batch-page.spec.ts:442`, cause not found; 20 of 20 alone | none known: the failure isn't tied to a change since the last full run |
 | 2026-12-31 16:26 | 29a98905 | 7170d059 (the last passed run, by hand) | full (`--changed` chose it: `codedApi.ts`, `authz.ex`, `authz/device.ex`, and one more) | 1,475 with `setup` | 74.8 | 0 | none: no failures |
 | 2026-12-31 17:50 | d00cf7a9 | 29a98905 (the last passed run) | narrow | 434 with `setup` | 35.6 | 4: `d66-readings.spec.ts:150`, `:201`, `:226`, `d66-yeast.spec.ts:160`; a slow API for about three minutes, and 11 of 11 on the rerun | — |
+| 2027-01-01 00:03 | 0e1faf44 | — | full (the gate) | 1,483 with `setup` | 61.4 | 4: `d72-shell.spec.ts:529`, `:561` (two), `gantt-outages.spec.ts:72` | none counted: no app fault. The 17:50 narrow run had selected `d72-shell` but not `gantt-outages`, whose cause (the new tank rows) came after it, in Stop 6 |
 
-Stop 6 had no `pnpm e2e` run of the suite: named files only, as its brief says. Stop 7's full gate is the next row.
+Stop 6 had no `pnpm e2e` run of the suite: named files only, as its brief says.
 
 **Findings for the end of the trial**
 
