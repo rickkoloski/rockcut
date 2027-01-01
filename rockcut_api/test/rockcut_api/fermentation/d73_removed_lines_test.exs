@@ -349,6 +349,25 @@ defmodule RockcutApi.Fermentation.D73RemovedLinesTest do
       assert fdh(one).done_on
     end
 
+    test "put back onto a step another line checked off: open on a done step, it shows, counts, and can be checked",
+         ctx do
+      %{one: one} = parts!(ctx)
+      remove!(one, ctx.citra, ctx.user)
+      assert %{stepped: [step_id]} = check!(one, [ctx.sugar], ctx.user)
+      put_back!(one, ctx.citra, ctx.user)
+      assert Repo.get!(Step, step_id).done_on
+
+      assert agree!(one) == %{ctx.citra => 1.0}
+      shown = Enum.find(Screen.build(reload(one)).lines, &(&1.key == ctx.citra))
+      assert %{check: nil, step_id: ^step_id} = shown
+      refute shown.state == "done"
+
+      assert %{stepped: [], held: []} = check!(one, [ctx.citra], ctx.user)
+      assert Enum.all?(Checks.lines(reload(one)), & &1.check)
+      assert agree!(one) == %{}
+      assert Repo.get!(Step, step_id).done_on
+    end
+
     test "the step rules refuse: the whole Undo is refused with their sentence", ctx do
       %{parent: parent, one: one} = parts!(ctx)
       remove!(one, ctx.citra, ctx.user)
@@ -719,9 +738,8 @@ defmodule RockcutApi.Fermentation.D73RemovedLinesTest do
       )
     end
 
-    # LEAD (Stop 5): as it was before D73. The batch line is skipped already, so
-    # the turn's own value keeps it, and Remove changes nothing.
-    test "a line only some turns use stays: no row, so no Undo", ctx do
+    # Before D73 Stop 5 this changed nothing and still said "Removed".
+    test "a line only some turns use is refused: nothing changes, and nothing is logged", ctx do
       batch = brewed!(ctx)
 
       [hop] =
@@ -739,11 +757,29 @@ defmodule RockcutApi.Fermentation.D73RemovedLinesTest do
         )
 
       key = "dry_hop:7:hop-#{mosaic!(ctx).id}-#{@form}"
-      assert amounts(batch)[key] == 0.5
-      assert %{stepped: []} = remove!(batch, key, ctx.user)
-      assert amounts(batch)[key] == 0.5
-      assert rows(batch) == [] and Lines.removed(reload(batch)) == []
+      before = {amounts(batch), skipped(batch), reload(batch).lock_version, all_events(batch)}
+      assert elem(before, 0)[key] == 0.5
+
+      assert refused(Checks.remove(reload(batch), key, ctx.user)) ==
+               "Only some turns use Mosaic T90 Pellet, so it can't be removed from the whole batch."
+
+      assert {amounts(batch), skipped(batch), reload(batch).lock_version, all_events(batch)} ==
+               before
+
+      assert rows(batch) == []
+      agree!(batch)
+
+      # The same hop on the batch too: some of it would stay on turn 1, so all of it does.
+      [part] = Repo.all(from(l in BatchRecipeLine, where: l.batch_id == ^batch.id and l.skipped))
+      {:ok, _} = BatchCopy.change_line(batch, hop.id, %{"ingredient_id" => part.ingredient_id})
+      before = {amounts(batch), skipped(batch)}
+      assert refused(Checks.remove(reload(batch), key, ctx.user)) =~ "Only some turns use"
+      assert {amounts(batch), skipped(batch)} == before
+      assert rows(batch) == []
     end
+
+    defp all_events(batch),
+      do: Repo.aggregate(from(e in BatchEvent, where: e.batch_id == ^batch.id), :count)
 
     defp mosaic!(ctx) do
       alias RockcutApi.Brewing.Ingredient
