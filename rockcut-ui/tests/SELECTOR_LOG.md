@@ -13,11 +13,11 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 
 ## Counts
 
-**725 items: 135 stand-in, 590 intentional, 0 unmarked.**
+**734 items: 136 stand-in, 598 intentional, 0 unmarked.**
 
 | kind | items |
 |---|---|
-| css | 479 |
+| css | 488 |
 | first | 188 |
 | nth | 26 |
 | xpath | 13 |
@@ -27,8 +27,8 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 | project | items |
 |---|---|
 | recipes | 184 |
-| chromium | 144 |
-| production | 119 |
+| chromium | 148 |
+| production | 124 |
 | ingredients | 105 |
 | brewery-board | 69 |
 | idea-boards | 45 |
@@ -51,7 +51,7 @@ Stand-ins by the component that would carry the test id:
 
 | component | items |
 |---|---|
-| App.tsx | 60 |
+| App.tsx | 61 |
 | PageTitle.tsx | 12 |
 | pages/ingredients (yeast products table) | 6 |
 | pages/timeoff/TimeOff.tsx | 6 |
@@ -221,27 +221,31 @@ Stand-ins by the component that would carry the test id:
 | `36391959` | regression/ideas/idea-boards-smoke.spec.ts:185 | idea-boards | css | `locator('[data-testid^="idea-history-entry-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | History lists newest first |
 | `01d6277d` | regression/ideas/idea-boards-smoke.spec.ts:221 | idea-boards | css | `locator('[data-testid^="idea-list-"][data-list-name]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | lists in order (data-list-name marks a list column) |
 | `0b326099` | regression/ideas/list-drag.spec.ts:41 | idea-boards | css | `locator('[data-testid^="idea-list-"][data-list-name]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | lists in order (data-list-name marks a list column) |
-| `c19e30c5` | regression/ingredients-solo/d63-stop-3.spec.ts:33 | chromium | css | `locator('input')` |  |  | intentional: the native input inside a test-id'd MUI field (value, type and focus live on it) |  |
-| `25a623d5` | regression/ingredients-solo/d63-stop-3.spec.ts:34 | chromium | css | `locator('.MuiFormHelperText-root')` |  |  | intentional: MUI's helper text inside a test-id'd field |  |
-| `207d239e` | regression/ingredients-solo/d63-stop-3.spec.ts:77 | chromium | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `a1b95f85` | regression/ingredients-solo/d63-stop-3.spec.ts:81 | chromium | css | `locator('main')` |  |  | intentional: no text box anywhere in the page's main area (read-only view) |  |
-| `d6fb73b3` | regression/ingredients-solo/d63-stop-3.spec.ts:247 | chromium | css | `locator('.MuiDialogContent-root')` | settings-dialog-content | Brewery settings page | stand-in | DialogContent; measured for sideways scroll |
-| `73e8d772` | regression/ingredients-solo/d63-stop-3.spec.ts:302 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `d520f39d` | regression/ingredients-solo/d63-stop-3.spec.ts:302 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `62a4c53c` | regression/ingredients-solo/d63-stop-3.spec.ts:303 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `7d7e50ce` | regression/ingredients-solo/d63-stop-3.spec.ts:303 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `3391a55f` | regression/ingredients-solo/d63-stop-3.spec.ts:316 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `f022f4c0` | regression/ingredients-solo/d63-stop-3.spec.ts:316 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
-| `5bd5a354` | regression/ingredients-solo/d63-stop-3.spec.ts:344 | chromium | css | `locator(`[data-testid^="${LIST}-row-"]`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
-| `f63c1916` | regression/ingredients-solo/d63-stop-3.spec.ts:349 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `6b22ccc7` | regression/ingredients-solo/d63-stop-3.spec.ts:350 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `ab3be42e` | regression/ingredients-solo/d63-stop-3.spec.ts:351 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `2d38612b` | regression/ingredients-solo/d63-stop-3.spec.ts:352 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `7c5e0568` | regression/ingredients-solo/d63-stop-3.spec.ts:353 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `1831b8a4` | regression/ingredients-solo/d63-stop-3.spec.ts:354 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `ec55e2be` | regression/ingredients-solo/d63-stop-3.spec.ts:364 | chromium | first | `page.getByTestId('quantity-toggle').first()` | quantity-toggle | QuantityToggle.tsx | stand-in | two toggles on the hop page; the first is the lots section's |
-| `e932e59b` | regression/ingredients-solo/d63-stop-3.spec.ts:370 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
-| `69017342` | regression/ingredients-solo/d63-stop-3.spec.ts:377 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `c19e30c5` | regression/ingredients-solo/d63-stop-3.spec.ts:35 | chromium | css | `locator('input')` |  |  | intentional: the native input inside a test-id'd MUI field (value, type and focus live on it) |  |
+| `25a623d5` | regression/ingredients-solo/d63-stop-3.spec.ts:36 | chromium | css | `locator('.MuiFormHelperText-root')` |  |  | intentional: MUI's helper text inside a test-id'd field |  |
+| `207d239e` | regression/ingredients-solo/d63-stop-3.spec.ts:79 | chromium | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `a1b95f85` | regression/ingredients-solo/d63-stop-3.spec.ts:83 | chromium | css | `locator('main')` |  |  | intentional: no text box anywhere in the page's main area (read-only view) |  |
+| `d6fb73b3` | regression/ingredients-solo/d63-stop-3.spec.ts:249 | chromium | css | `locator('.MuiDialogContent-root')` | settings-dialog-content | Brewery settings page | stand-in | DialogContent; measured for sideways scroll |
+| `73e8d772` | regression/ingredients-solo/d63-stop-3.spec.ts:304 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `d520f39d` | regression/ingredients-solo/d63-stop-3.spec.ts:304 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `62a4c53c` | regression/ingredients-solo/d63-stop-3.spec.ts:305 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `7d7e50ce` | regression/ingredients-solo/d63-stop-3.spec.ts:305 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `3391a55f` | regression/ingredients-solo/d63-stop-3.spec.ts:318 | chromium | first | `page.locator('.MuiDrawer-paper').first()` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `f022f4c0` | regression/ingredients-solo/d63-stop-3.spec.ts:318 | chromium | css | `locator('.MuiDrawer-paper')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `5bd5a354` | regression/ingredients-solo/d63-stop-3.spec.ts:346 | chromium | css | `locator(`[data-testid^="${LIST}-row-"]`)` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set |  |
+| `f63c1916` | regression/ingredients-solo/d63-stop-3.spec.ts:351 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `6b22ccc7` | regression/ingredients-solo/d63-stop-3.spec.ts:352 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `ab3be42e` | regression/ingredients-solo/d63-stop-3.spec.ts:353 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `2d38612b` | regression/ingredients-solo/d63-stop-3.spec.ts:354 | chromium | nth | `rows(page).nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `7c5e0568` | regression/ingredients-solo/d63-stop-3.spec.ts:355 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `1831b8a4` | regression/ingredients-solo/d63-stop-3.spec.ts:356 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `ec55e2be` | regression/ingredients-solo/d63-stop-3.spec.ts:366 | chromium | first | `page.getByTestId('quantity-toggle').first()` | quantity-toggle | QuantityToggle.tsx | stand-in | two toggles on the hop page; the first is the lots section's |
+| `e932e59b` | regression/ingredients-solo/d63-stop-3.spec.ts:372 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `69017342` | regression/ingredients-solo/d63-stop-3.spec.ts:379 | chromium | nth | `rows(page).nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | use order: the oldest lot first |
+| `bd6beb2d` | regression/ingredients-solo/d73-abv-tolerance.spec.ts:39 | chromium | css | `locator('.MuiDrawer-paper:visible')` | nav-drawer | App.tsx | stand-in | nav Drawer paper |
+| `514971ff` | regression/ingredients-solo/d73-abv-tolerance.spec.ts:57 | chromium | css | `locator('input')` |  |  | intentional: the native input inside a test-id'd MUI field (value, type and focus live on it) | Brewery settings' ABV tolerance |
+| `44f29161` | regression/ingredients-solo/d73-abv-tolerance.spec.ts:59 | chromium | css | `locator('input')` |  |  | intentional: the native input inside a test-id'd MUI field (value, type and focus live on it) | Brewery settings' ABV tolerance |
+| `2386690d` | regression/ingredients-solo/d73-abv-tolerance.spec.ts:66 | chromium | css | `locator('[data-field="list_listed_abv"]')` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | the batch's Listed ABV cell |
 | `65d4e6ad` | regression/ingredients/brewer.spec.ts:112 | ingredients | nth | `rows.nth(0)` |  |  | intentional: the n-th item by design (the test checks order or position) | price history, newest first |
 | `b4ede625` | regression/ingredients/brewer.spec.ts:113 | ingredients | nth | `rows.nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | price history, newest first |
 | `30493829` | regression/ingredients/brewer.spec.ts:114 | ingredients | nth | `rows.nth(1)` |  |  | intentional: the n-th item by design (the test checks order or position) | price history, newest first |
@@ -417,22 +421,27 @@ Stand-ins by the component that would carry the test id:
 | `fc261009` | regression/production/d72-finished.spec.ts:177 | production | css | `locator('input:not([disabled]):not([readonly])')` |  |  | intentional: a native element the test checks as such (input type, checkbox, svg, meta) | editable inputs in the stage, by element state |
 | `36daa459` | regression/production/d72-finished.spec.ts:187 | production | first | `page.getByTestId('turn-log-row').first()` |  |  | intentional: the newest of a newest-first list (the note just written) | the Turn log, newest first: the correction just made |
 | `dd4d7915` | regression/production/d72-lines.spec.ts:365 | production | first | `page.getByRole('option', { name: /D72 Lines row hop/ }).first()` |  |  | intentional: any one of identical items; which one doesn't matter | the add-line pull-down's match for the test's hop |
-| `9d46c19d` | regression/production/d72-lines.spec.ts:433 | production | first | `page.getByTestId('turn-log-row').first()` |  |  | intentional: the newest of a newest-first list (the note just written) | the Turn log, newest first: the correction just made |
+| `9d46c19d` | regression/production/d72-lines.spec.ts:435 | production | first | `page.getByTestId('turn-log-row').first()` |  |  | intentional: the newest of a newest-first list (the note just written) | the Turn log, newest first: the correction just made |
 | `dbe73118` | regression/production/d72-pitch-flow.spec.ts:199 | production | first | `page.getByTestId('turn-targets-toggle').first()` |  |  | intentional: the visible copy of an element rendered twice (desktop and phone layouts) | the Targets toggle |
 | `d2aacb49` | regression/production/d72-pitch-flow.spec.ts:200 | production | first | `page.getByTestId('turn-targets-toggle').first()` |  |  | intentional: the visible copy of an element rendered twice (desktop and phone layouts) | the Targets toggle |
 | `6306ecef` | regression/production/d72-pitch-flow.spec.ts:246 | production | css | `locator('tr')` |  |  | intentional: the rows/cells of a test-id'd table, counted or read in order | the Brew Log is a printed table: rows and columns are its layout |
 | `76470b2b` | regression/production/d72-pitch-flow.spec.ts:394 | production | first | `page.getByTestId('batch-log-text').filter({ hasText: 'No brew record approved by' }).first()` |  |  | intentional: the newest of a newest-first list (the note just written) | the batch Log, newest first: the latest No brew record entry |
 | `9b27fc2f` | regression/production/d72-pitch-flow.spec.ts:407 | production | first | `page.getByRole('option', { name: /Calcium Sulfate \(Gypsum\)/ }).first()` |  |  | intentional: any one of identical items; which one doesn't matter | the add-line pull-down's match for gypsum |
 | `3a4bb41f` | regression/production/d72-pitch-flow.spec.ts:411 | production | css | `locator('[data-testid^="turn-salt-"][data-testid$="-kettle"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the kettle salt row in the stage (the full id carries the line id) |
-| `87e96aef` | regression/production/d72-shell.spec.ts:122 | production | css | `locator('section[data-testid^="turn-stage-"][data-open="true"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | open stages, read in order |
-| `2dab6c70` | regression/production/d72-shell.spec.ts:149 | production | css (dynamic) | `locator(scope)` |  |  | intentional: the caller passes a test-id selector; reads the id from the first match | the 48 px target check's scope |
-| `08c1dd61` | regression/production/d72-shell.spec.ts:241 | production | first | `rows.first()` |  |  | intentional: the newest of a newest-first list (the note just written) | the Turn log, newest first |
+| `87e96aef` | regression/production/d72-shell.spec.ts:121 | production | css | `locator('section[data-testid^="turn-stage-"][data-open="true"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | open stages, read in order |
+| `2dab6c70` | regression/production/d72-shell.spec.ts:148 | production | css (dynamic) | `locator(scope)` |  |  | intentional: the caller passes a test-id selector; reads the id from the first match | the 48 px target check's scope |
+| `08c1dd61` | regression/production/d72-shell.spec.ts:240 | production | first | `rows.first()` |  |  | intentional: the newest of a newest-first list (the note just written) | the Turn log, newest first |
 | `a76c1835` | regression/production/d72-timers.spec.ts:297 | production | first | `page.getByRole('option', { name: /Calcium Sulfate \(Gypsum\)/ }).first()` |  |  | intentional: any one of identical items; which one doesn't matter | the add-line pull-down's match for gypsum |
+| `e6642eca` | regression/production/d73-abv.spec.ts:138 | production | css | `locator('[data-field="list_abv"]')` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | the batch's ABV cell |
+| `c36be4b8` | regression/production/d73-abv.spec.ts:139 | production | css | `locator('[data-field="list_listed_abv"]')` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | the batch's Listed ABV cell |
+| `11591002` | regression/production/d73-abv.spec.ts:301 | production | css | `locator(`[role="row"][data-id="${b.id}"]`)` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | the batch's row by its id |
+| `3850c173` | regression/production/d73-abv.spec.ts:302 | production | css | `locator('[data-field="list_abv"]')` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | the batch's ABV cell |
+| `fe4455f4` | regression/production/d73-abv.spec.ts:303 | production | css | `locator('[data-field="list_listed_abv"]')` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | the batch's Listed ABV cell |
 | `0b12e77f` | regression/production/followups-4650.spec.ts:264 | production | css | `locator('[role="button"] button')` |  |  | intentional: an accessibility check: no button nested in a role=button |  |
 | `263f1dab` | regression/production/followups-4650.spec.ts:274 | production | css | `locator('[id^="DndLiveRegion"]')` |  |  | intentional: dnd-kit's own live region (the screen-reader text under test) |  |
 | `f252080e` | regression/production/followups-4650.spec.ts:281 | production | css | `locator('[data-testid^="tanks-list-row-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the rows in order |
 | `1afa6062` | regression/production/followups-4650.spec.ts:296 | production | css | `locator('[data-testid^="tanks-list-row-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the rows in order |
-| `600bc19c` | regression/production/gantt-outages.spec.ts:25 | production | css | `locator('[data-testid^="gantt-band-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | counted against the template |
+| `600bc19c` | regression/production/gantt-outages.spec.ts:26 | production | css | `locator('[data-testid^="gantt-band-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | counted against the template |
 | `8ea5ce23` | regression/production/gantt.spec.ts:24 | production | css | `locator('[data-testid^="gantt-row-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the rows in order |
 | `06548c7f` | regression/production/gantt.spec.ts:41 | production | css | `locator('[data-testid^="gantt-status-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | D71: every status line, against the schedule the page drew; P20 |
 | `f4e151c2` | regression/production/gantt.spec.ts:80 | production | first | `page.locator('[data-testid^="gantt-link-"][data-answer="move_all"]').first()` |  |  | intentional: any one of identical items; which one doesn't matter |  |
@@ -475,10 +484,10 @@ Stand-ins by the component that would carry the test id:
 | `46739642` | regression/production/templates.spec.ts:214 | production | first | `page.getByRole('option').first()` |  |  | intentional: any one of identical items; which one doesn't matter | the link menu has opened |
 | `be9e1945` | regression/production/test-results.spec.ts:71 | production | xpath | `locator('..')` |  |  | intentional: the parent of a test-id'd element, whose wrapper carries the state under test | the row line around a test-id'd name |
 | `ced285fb` | regression/production/test-results.spec.ts:72 | production | xpath | `locator('..')` |  |  | intentional: the parent of a test-id'd element, whose wrapper carries the state under test | the row line around a test-id'd name |
-| `cea7c9df` | regression/production/turn.ts:13 | production | css | `locator('section[data-testid^="turn-stage-"][data-open="false"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | closed stages, opened in turn (openTurnStages) |
-| `337a4513` | regression/production/turn.ts:16 | production | first | `closed.first().getByRole('button', { expanded: false }).first()` |  |  | intentional: any one of identical items; which one doesn't matter | the first closed stage's toggle; the loop opens them all |
-| `21faf63a` | regression/production/turn.ts:16 | production | first | `closed.first()` |  |  | intentional: any one of identical items; which one doesn't matter | the first closed stage; the loop opens them all |
-| `b97dc5fe` | regression/production/turn.ts:23 | production | css | `locator('section[data-testid^="turn-stage-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | every stage, read in order (stageOrder) |
+| `cea7c9df` | regression/production/turn.ts:29 | production | css | `locator('section[data-testid^="turn-stage-"][data-open="false"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | closed stages, opened in turn (openTurnStages) |
+| `337a4513` | regression/production/turn.ts:32 | production | first | `closed.first().getByRole('button', { expanded: false }).first()` |  |  | intentional: any one of identical items; which one doesn't matter | the first closed stage's toggle; the loop opens them all |
+| `21faf63a` | regression/production/turn.ts:32 | production | first | `closed.first()` |  |  | intentional: any one of identical items; which one doesn't matter | the first closed stage; the loop opens them all |
+| `b97dc5fe` | regression/production/turn.ts:39 | production | css | `locator('section[data-testid^="turn-stage-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | every stage, read in order (stageOrder) |
 | `0a7e018e` | regression/recipes/brands-settings.spec.ts:29 | recipes | first | `page.getByText(name, { exact: true }).first()` | brand-row-<id> | Brands list page | stand-in | row; a brand name may also be in the nav or a filter |
 | `591c6e9c` | regression/recipes/brands-settings.spec.ts:76 | recipes | css | `locator('tr')` |  |  | intentional: the rows/cells of a test-id'd table, counted or read in order | the Brew Log is a printed table: rows and columns are its layout |
 | `cb9c4e89` | regression/recipes/brands-settings.spec.ts:111 | recipes | css | `locator('tr')` |  |  | intentional: the rows/cells of a test-id'd table, counted or read in order | the Brew Log is a printed table: rows and columns are its layout |

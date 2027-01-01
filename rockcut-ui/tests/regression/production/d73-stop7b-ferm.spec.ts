@@ -86,7 +86,7 @@ async function refusedRemoval(page: Page, s: Awaited<ReturnType<typeof withDryHo
   await shot(page, 'remove-refused')
   await remove(page).getByRole('button', { name: 'Cancel' }).click()
   await expect(remove(page)).toHaveCount(0)
-  await expect(page.getByTestId('ferm-group-7-dry_hop-done').or(page.getByTestId(`ferm-line-${s.line.key}-done`)).first()).toBeVisible()
+  await expect(page.getByTestId(`ferm-line-${s.line.key}-done`)).toBeVisible()
 }
 
 test.describe('desktop (1440 × 900, brewer1)', () => {
