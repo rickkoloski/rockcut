@@ -1593,50 +1593,64 @@ defmodule RockcutApi.Production.BrewDay do
               do: {nil, scheduled!(batch, turn, key, attrs["at"], now)},
               else: reading_value!(spec, key, attrs, turn, now)
 
-          old = existing && reading_text(existing)
-          decimals = typed_decimals(spec, attrs)
-          typed_unit = typed_unit(spec, attrs)
-
-          reading =
-            (existing || %BrewTurnReading{brew_turn_id: turn.id, key: key, lock_version: 0})
-            |> Ecto.Changeset.change(
-              value: value,
-              at: at,
-              unit: spec.unit,
-              entered_by_id: actor.id,
-              device_id: actor.on_device_id,
-              entered_at: now,
-              client_id: client_id,
-              decimals: decimals,
-              typed_unit: typed_unit,
-              on_schedule: scheduled?,
-              lock_version: ((existing && existing.lock_version) || 0) + 1
-            )
-            |> Repo.insert_or_update!()
-
-          payload = %{
-            key: key,
-            old: old,
-            old_decimals: existing && existing.decimals,
-            old_typed_unit: existing && existing.typed_unit,
-            new: reading_text(reading),
-            decimals: decimals,
-            typed_unit: typed_unit,
-            unit: spec.unit
-          }
-
-          event!(
-            turn,
-            "reading",
-            actor,
-            Map.merge(payload, time_payload(spec, turn, existing, reading))
-          )
-
-          %{reading: reading, repeat: false}
+          # Stop 7b (gap 3): On schedule again on the time it already entered: nothing changes, nothing is logged.
+          if scheduled? and on_schedule_at?(existing, at),
+            do: %{reading: existing, repeat: true},
+            else: put_reading!(turn, spec, existing, attrs, {value, at, scheduled?}, now, actor)
         end
       end,
       mode: :immediate
     )
+  end
+
+  defp on_schedule_at?(%BrewTurnReading{on_schedule: true, at: %DateTime{} = was}, at),
+    do: DateTime.compare(was, at) == :eq
+
+  defp on_schedule_at?(_existing, _at), do: false
+
+  defp put_reading!(turn, spec, existing, attrs, {value, at, scheduled?}, now, actor) do
+    key = to_string(attrs["key"])
+    client_id = blank(attrs["client_id"])
+    old = existing && reading_text(existing)
+    decimals = typed_decimals(spec, attrs)
+    typed_unit = typed_unit(spec, attrs)
+
+    reading =
+      (existing || %BrewTurnReading{brew_turn_id: turn.id, key: key, lock_version: 0})
+      |> Ecto.Changeset.change(
+        value: value,
+        at: at,
+        unit: spec.unit,
+        entered_by_id: actor.id,
+        device_id: actor.on_device_id,
+        entered_at: now,
+        client_id: client_id,
+        decimals: decimals,
+        typed_unit: typed_unit,
+        on_schedule: scheduled?,
+        lock_version: ((existing && existing.lock_version) || 0) + 1
+      )
+      |> Repo.insert_or_update!()
+
+    payload = %{
+      key: key,
+      old: old,
+      old_decimals: existing && existing.decimals,
+      old_typed_unit: existing && existing.typed_unit,
+      new: reading_text(reading),
+      decimals: decimals,
+      typed_unit: typed_unit,
+      unit: spec.unit
+    }
+
+    event!(
+      turn,
+      "reading",
+      actor,
+      Map.merge(payload, time_payload(spec, turn, existing, reading))
+    )
+
+    %{reading: reading, repeat: false}
   end
 
   @doc """

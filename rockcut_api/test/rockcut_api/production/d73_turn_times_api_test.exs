@@ -413,6 +413,58 @@ defmodule RockcutApi.Production.D73TurnTimesApiTest do
       refute set!(batch, "vorlauf", "21:15", ctx.user).on_schedule
     end
 
+    # Stop 7b (gap 3).
+    test "pressed again on the same time: nothing is written or logged; a typed time still gets the mark",
+         ctx do
+      batch = turn!(ctx)
+      set!(batch, "mash_in", "20:15", ctx.user)
+      run_on_schedule(batch, ["vorlauf"], ctx.user)
+      id = turn(batch).id
+      vorlauf = fn -> Repo.get_by(BrewTurnReading, brew_turn_id: id, key: "vorlauf") end
+      logged = fn -> length(screen(batch, ctx.user)["history"]) end
+      {first, lines} = {vorlauf.(), logged.()}
+
+      # Another person's press too: the first person's entry stays.
+      for who <- [ctx.user, ctx.p["brewer2"]], do: run_on_schedule(batch, ["vorlauf"], who)
+      assert vorlauf.() == first
+      assert logged.() == lines
+
+      # A stale lock, and a planned time that moved, answer as before.
+      press = %{key: "vorlauf", at: iso(first.at), on_schedule: true, lock_version: 99}
+
+      assert %{"error" => "stale_reading"} =
+               call(ctx.user, :post, base(batch) <> "/readings", press) |> json_response(409)
+
+      set!(batch, "mash_in", "20:25", ctx.user)
+
+      assert %{"error" => "stale_schedule"} =
+               schedule(batch, "vorlauf", iso(first.at), ctx.user) |> json_response(409)
+
+      set!(batch, "mash_in", "20:15", ctx.user)
+      assert vorlauf.() == first
+
+      # The same time typed by hand: the press marks it, and logs that.
+      set!(batch, "vorlauf", "21:15", ctx.user)
+      refute vorlauf.().on_schedule
+      lines = logged.()
+      run_on_schedule(batch, ["vorlauf"], ctx.user)
+      assert vorlauf.().on_schedule
+      assert logged.() == lines + 1
+      assert last_text(batch, ctx.user) == "Vorlauf: 21:15 → 21:15 · on schedule"
+
+      # A replayed press (its client_id) is still the first one.
+      cid = Ecto.UUID.generate()
+      press = %{press | lock_version: vorlauf.().lock_version} |> Map.put(:client_id, cid)
+      set!(batch, "vorlauf", "21:16", ctx.user)
+      press = %{press | lock_version: vorlauf.().lock_version}
+
+      for _ <- 1..2,
+          do: call(ctx.user, :post, base(batch) <> "/readings", press) |> json_response(200)
+
+      assert vorlauf.().client_id == cid
+      assert last_text(batch, ctx.user) == "Vorlauf: 21:16 → 21:15 · on schedule"
+    end
+
     test "a stale one: 409 with the new time, nothing saved; the new one saves", ctx do
       batch = turn!(ctx)
       set!(batch, "mash_in", "20:15", ctx.user)
