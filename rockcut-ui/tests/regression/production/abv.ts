@@ -51,7 +51,7 @@ export const setFg = async (id: number, gravity: string, api?: Api) => ok(await 
 
 export class AbvBatches {
   readonly made = new Made()
-  private recipes = new NeedRecipes()
+  readonly recipes = new NeedRecipes()
 
   /** `over`: the FG is set, and the brand's target is the actual minus this. null: no FG, and a target of 5.0. */
   async brewed(label: string, over: number | null, tankIds: number[] = []) {
