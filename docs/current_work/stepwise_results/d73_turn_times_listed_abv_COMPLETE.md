@@ -733,6 +733,8 @@ says so as before.
 - **Notes edited again while they save:** the second edit is lost. The box goes back to the first text, and "Someone changed the notes…" is in the
   top banner, about 3,280 px above the window.
 
+**Matt (2027-01-01):** fix both now (Stop 7e). The check-off after a lost reply and Retry of a lost Now go to the backlog (7366, 7367).
+
 ### Stop 7d tests
 
 - New: `d73-stop7d.spec.ts` and vitest `readingQueue.test` (12). No existing test changed. `impact.ts`, COVERAGE, and the selector log have their rows.
