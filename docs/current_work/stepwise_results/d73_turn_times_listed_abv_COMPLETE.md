@@ -928,6 +928,8 @@ Fermentation screen's steps are unchanged.
 planned, with a step before brew day checked off after the brew date ("Prep grain was done Sat Jan 2; brew day can't be before it."). The turn screen now shows the reason on top, and
 the batch page under the link. Brew day can still be checked off on another day from the Gantt.
 
+**The lead's check (2027-01-02):** all the app code read; no fault found. The six `mix test` failures from the hour are to be run again after 04:30.
+
 ### Stop 7g tests
 
 - New: `d73-stop7g.spec.ts` (9) and `d73_brew_day_date_test.exs` (6). Seven of the 9 were seen failing first. "Planned and brewed today" passes on the old code, as it should. "Refused…" was
