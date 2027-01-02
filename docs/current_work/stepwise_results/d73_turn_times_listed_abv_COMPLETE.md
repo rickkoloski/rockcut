@@ -844,7 +844,7 @@ gap.** The day buttons appeared by 00:00:10 without a reload, the timers and the
 |---|---|---|
 | 20: after midnight, "Check off now" stores Brew day as Saturday, "1 day late", and by default moves the 13 later steps a day | should-fix | From the code and the screenshot: the turn screen calls `checkOffNow`, which is always today. Older than D73, but against decision 3 (spec §2: the turn stays on its brew date, on the Gantt too). `useCheckOff`'s `checkOff` already takes a date |
 
-**Waiting on Matt:** fix 20 before DEV (recommended: the turn's brew date, on the turn screen and the batch page).
+**Matt (2027-01-02):** fix 20 before DEV (Stop 7g). The half-filled times outside the turn screen (Stop 7f's list) go to the backlog: 7378 (Add note), 7379 (Events and time off).
 
 ## Stop 7f: a half-filled time, and a long notes message
 
