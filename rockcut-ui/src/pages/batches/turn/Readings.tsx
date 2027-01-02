@@ -28,6 +28,8 @@ export type ReadingWrite = (row: ReadingRow, attrs: ReadingAttrs, info: EntryInf
 export interface TimeRows {
   clock: TurnClock
   planned: Record<string, string>
+  /** Stop 7f: a row's box was left half filled, or it no longer is. */
+  onHalf: (key: string, half: boolean) => void
 }
 
 function SaveNote({ save, testId }: { save?: ReadingSave; testId: string }) {
@@ -113,6 +115,7 @@ function ReadingLine({ row, reading, entry, canWrite, save, note, onWrite, label
         canWrite={canWrite}
         stand={stand}
         onWrite={write}
+        onHalf={(half) => times.onHalf(row.key, half)}
       />
     )
   } else if (row.kind === 'gravity') {

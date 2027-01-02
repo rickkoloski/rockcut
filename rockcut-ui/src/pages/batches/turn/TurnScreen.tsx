@@ -119,6 +119,9 @@ export default function TurnScreen() {
   )
 }
 
+/** Stop 7f: a time left half filled, at its row. */
+const HALF_TIME: SaveState = { state: 'failed', refused: true, error: 'Enter the whole time, or clear it.' }
+
 /** `m` with `key` set to `value`, or taken out when there's none. */
 function withEntry(m: Record<string, string>, key: string, value: string | null): Record<string, string> {
   const next = { ...m }
@@ -171,7 +174,21 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const [asking, setAsking] = useState<Asking | null>(null)
   const [oneShot, setOneShot] = useState(false)
   const [banner, setBanner] = useState<{ severity: 'error' | 'info' | 'success'; text: string; link?: { to: string; text: string } } | null>(null)
-  const [saves, setSaves] = useState<Record<string, SaveState>>({})
+  const [saveStates, setSaves] = useState<Record<string, SaveState>>({})
+  // D73 Stop 7f (gap 18): the time rows left half filled. Nothing was sent, and until they're completed or cleared
+  // they're unsaved, pinned, and say so, whatever their last save did.
+  const [halves, setHalves] = useState<Record<string, SaveState>>({})
+  const saves = useMemo(() => ({ ...saveStates, ...halves }), [saveStates, halves])
+  const setHalf = useCallback((row: string, half: boolean) => {
+    const k = `reading:${row}`
+    setHalves((m) => {
+      if (half === k in m) return m
+      const next = { ...m }
+      if (half) next[k] = HALF_TIME
+      else delete next[k]
+      return next
+    })
+  }, [])
   // D73 (§4.3; Stop 7b gap 7): why a save was refused, on its row (by save key), until the row is written again.
   const [rowNotes, setRowNotes] = useState<Record<string, string>>({})
   // D73 Stop 7d (gaps 12, 13): each reading row's newest entry that isn't stored yet (`readingQueue`).
@@ -211,7 +228,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   // reading being typed in and each Saving / Not saved line or reading are pinned instead (`pinTurn`): a
   // refresh applies everything else, so another person's check shows while the typed value is kept.
   // D73: a Boil or Flame out time still being saved (typed, then Check pressed) is waited for, since the dialog starts from it.
-  const askedReady = asked != null && !['reading:boil', 'reading:flame_out'].some((k) => saves[k]?.state === 'saving')
+  const askedReady = asked != null && !['reading:boil', 'reading:flame_out'].some((k) => saveStates[k]?.state === 'saving')
   const held = countHeld(focusHeld, !!asking, starting, autoStart, !!finishing, !!checkOff, !!changing, !!correcting, askedReady, history, adding, undoing)
   const pins = pinsOf(saves, focusedReading)
   const pinsRef = useRef(pins)
@@ -672,7 +689,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   }
 
   const readingsOn = canWrite && (turn.status === 'in_progress' || (turn.status === 'finished' && editing))
-  const readings = (rows: ReadingRow[]) => (rows.length ? <Readings rows={rows} screen={screen} canWrite={readingsOn} saves={saves} entries={entries} onWrite={writeReading} times={{ clock, planned: screen.planned_times ?? {} }} notes={rowNotes} /> : null)
+  const readings = (rows: ReadingRow[]) => (rows.length ? <Readings rows={rows} screen={screen} canWrite={readingsOn} saves={saves} entries={entries} onWrite={writeReading} times={{ clock, planned: screen.planned_times ?? {}, onHalf: setHalf }} notes={rowNotes} /> : null)
 
   const lotsOf = (item: string | null | undefined) => (item ? (screen.lots[item] ?? []) : [])
 

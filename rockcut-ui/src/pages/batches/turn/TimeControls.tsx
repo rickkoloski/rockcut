@@ -1,4 +1,4 @@
-import { useRef, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, type MouseEvent } from 'react'
 import { Box, Button, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import useLayout from '../../../hooks/useLayout'
 import { clockTime } from '../../../lib/timers'
@@ -44,9 +44,11 @@ export interface TimeControlsProps {
   stand: RowStand
   /** null clears the time. */
   onWrite: (attrs: TimeWrite | null, info: EntryInfo) => void
+  /** Stop 7f: the box was left with part of a time in it, or it no longer has one. */
+  onHalf: (half: boolean) => void
 }
 
-export default function TimeControls({ readingKey, testId, clock, anchor, time, date, planned, canWrite, stand, onWrite }: TimeControlsProps) {
+export default function TimeControls({ readingKey, testId, clock, anchor, time, date, planned, canWrite, stand, onWrite, onHalf }: TimeControlsProps) {
   const phone = useLayout() === 'phone'
   const initial = time ?? ''
   // The newest time typed and not stored yet, else the stored one (Now and On schedule type nothing).
@@ -57,7 +59,17 @@ export default function TimeControls({ readingKey, testId, clock, anchor, time, 
   const day = useDayPick(clock, anchor, shown)
   const f = useReadingText(stand, shown.time, day.reset)
   const picker = canWrite && day.on
+  const stacked = phone && picker
   const input = useRef<HTMLInputElement>(null)
+  // Stop 7f (gap 18): the browser gives a half-filled time (10:20 with no AM or PM) as '', as it does an emptied box,
+  // and says nothing when the box was empty before. Only the box itself knows.
+  const isHalf = () => input.current?.validity.badInput === true
+  const latest = useRef(onHalf)
+  useLayoutEffect(() => {
+    latest.current = onHalf
+  })
+  // The row closes with its stage, and what was half typed goes with it.
+  useEffect(() => () => latest.current(false), [])
 
   const typedTime = (d: string | null): TimeWrite | null => {
     const t = f.text.trim()
@@ -68,9 +80,15 @@ export default function TimeControls({ readingKey, testId, clock, anchor, time, 
     onWrite(attrs, { base: f.base, back: (attrs?.at ?? '') === initial && (attrs?.day == null || attrs.day === date) })
   }
   const commit = () => {
+    const half = isHalf()
+    onHalf(half)
+    // Never sent, and it stays in the box: typing, for the live refresh.
+    if (half) return f.type('')
     if (!f.typed) return
-    // The stored time typed again, with nothing on its way: its day isn't guessed again.
-    if (entered === undefined && f.text.trim() === initial) return f.done()
+    const text = f.text.trim()
+    // Nothing on its way, and the stored time typed again (its day isn't guessed again, but one pressed counts), or a
+    // box emptied that had nothing stored.
+    if (entered === undefined && ((text === initial && (day.picked == null || day.picked === date)) || (text === '' && f.base == null))) return f.done()
     send(typedTime(day.day))
   }
   const pickDay = (d: string) => {
@@ -80,7 +98,11 @@ export default function TimeControls({ readingKey, testId, clock, anchor, time, 
     else send(typedTime(d))
   }
   const press = (attrs: TimeWrite) => {
-    const draft = f.typed && f.text.trim() !== initial ? { draft: typedTime(day.day) } : {}
+    // Part of a time isn't a draft to come back to; React doesn't redraw a box that reads '' before and after.
+    const half = isHalf()
+    if (half && input.current) input.current.value = ''
+    onHalf(false)
+    const draft = !half && f.typed && f.text.trim() !== initial ? { draft: typedTime(day.day) } : {}
     f.done(initial)
     day.reset()
     onWrite(attrs, { base: f.base, back: false, ...draft })
@@ -99,6 +121,9 @@ export default function TimeControls({ readingKey, testId, clock, anchor, time, 
       onChange={(e) => {
         f.type(e.target.value)
         day.typed(e.target.value)
+      }}
+      onKeyUp={() => {
+        if (!f.typed && isHalf()) f.type('')
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
@@ -142,24 +167,15 @@ export default function TimeControls({ readingKey, testId, clock, anchor, time, 
         if (to instanceof HTMLElement && to.dataset.readingDay === readingKey) return
         commit()
       }}
-      sx={{ display: 'flex', flexDirection: phone && picker ? 'column' : 'row', alignItems: phone && picker ? 'flex-start' : 'center', gap: phone && picker ? 0.75 : 0.5, flexWrap: 'wrap' }}
+      sx={{ display: 'flex', flexDirection: stacked ? 'column' : 'row', alignItems: stacked ? 'flex-start' : 'center', gap: stacked ? 0.75 : 0.5, flexWrap: 'wrap' }}
       data-testid={`${testId}-controls`}
     >
-      {phone && picker ? (
-        <>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-            {field}
-            {days}
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, '&:empty': { display: 'none' } }}>{buttons}</Box>
-        </>
-      ) : (
-        <>
-          {field}
-          {days}
-          {buttons}
-        </>
-      )}
+      {/* One tree for both, so the field (and what's half typed in it) stays when the day buttons appear at midnight. */}
+      <Box sx={stacked ? { display: 'flex', alignItems: 'center', gap: 0.5 } : { display: 'contents' }}>
+        {field}
+        {days}
+      </Box>
+      <Box sx={stacked ? { display: 'flex', alignItems: 'center', gap: 0.5, '&:empty': { display: 'none' } } : { display: 'contents' }}>{buttons}</Box>
     </Box>
   )
 }
