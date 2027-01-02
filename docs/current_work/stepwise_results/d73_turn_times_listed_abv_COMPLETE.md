@@ -899,6 +899,50 @@ and 23:42:08, and a fresh open at 23:42 worked. Not reproduced; a built app can'
 
 `40eac8dc` (the fix), `89a9dc2d` (tests).
 
+## Stop 7g: Brew day is checked off on its brew date
+
+Brief: `prompts/d73_builder_brief_stop7g.md`. Gap 20 is fixed. On the old code 7 of the spec's first 8 tests failed as meant; the other is the same-day brew.
+
+| Part | The change |
+|---|---|
+| The API, `production/brew_day.ex` | `check_off`, `brew_day_step`, and `unchecked_brew_days` each give `brewed_on`: the brew date of that day's first turn (by turn number; on a two-day brew, day 2's own). Null with no turn or no brew date |
+| `useCheckOff` | `checkOffBrewDay` checks off on `brewed_on`, or today when it's null. The turn screen (after Finish, and the header's link) and the batch page use it |
+| The words | "Check off Brew day as done today?" when the brew date is today, else "… as done Fri 1/1?" |
+
+The late or early question, the staff code, the batch-number and No brew record questions, and Undo are the same flow as before, given another date. The Gantt, Tasks, and the
+Fermentation screen's steps are unchanged.
+
+**What follows from the step's date**
+
+| What | Found | How |
+|---|---|---|
+| The later steps (Lag and the rest) | They keep their dates when Brew day was brewed as planned | Tests |
+| Fermentation day 0, and Ferm Start on the Batches list | The brew date. Both read the step's day | Tests |
+| The Brewery board's card | Done on the brew date | ExUnit |
+| Who, and when it was pressed | The person, and the moment it was pressed | Tests |
+| The first day a reading or Added at is allowed on the Fermentation screen | The brew date. It was the day after, which refused anything from the brewing night | The code only |
+| Turn 1's knockout with no time typed, in the OG ledger | The start of the brew date, as meant | The code only |
+| Stock | Not affected: what a turn draws is dated by the turn | The code only |
+
+**Added here: a refused check-off says why.** Both screens did nothing at all when the check-off was refused. The brew date makes one refusal easier to reach: brewed on another day than
+planned, with a step before brew day checked off after the brew date ("Prep grain was done Sat Jan 2; brew day can't be before it."). The turn screen now shows the reason on top, and
+the batch page under the link. Brew day can still be checked off on another day from the Gantt.
+
+### Stop 7g tests
+
+- New: `d73-stop7g.spec.ts` (9) and `d73_brew_day_date_test.exs` (6). Seven of the 9 were seen failing first. "Planned and brewed today" passes on the old code, as it should. "Refused…" was
+  written after the fix and not seen failing.
+- No existing test expected today where it's now the brew date, so none was changed for that.
+- `d73-ferm-chart.spec.ts` now sets its gravity unit to °P. It failed in the named run and again alone: `d73-stop7e` leaves that worker's brewer1 on SG, and the chart then says "1.024 SG".
+  Not an app fault, and not from this stop.
+- **`mix test` had 6 failures, all from the hour (it ran from 00:57 to 01:05):** `d69_og_test` `:317`, `:349`, `d69_batch_page_test` `:156`, `:387`, and `d72_added_at_test` `:223`, `:294`. They
+  enter times 1 to 4 hours ago and expect them to be today. The same six fail on `f92da53d`, without this stop's change. They weren't changed, and haven't been run again later in the day.
+- `impact.ts`, COVERAGE, and the selector log have their rows.
+
+### Stop 7g commits
+
+`0c855495` (the fix), `81fad05e` (tests), `27311b0d` (the chart spec).
+
 ## Runs
 
 Every run, full or partial, local and DEV: one row per run. **ExUnit seed:** the `mix test` seed, so a failure can be
@@ -1025,6 +1069,12 @@ replayed with `mix test --seed N`.
 | 2027-01-02 00:12 | local | 89a9dc2d | 4 | `production`: every `d73-*` and `d72-*`, `d66-readings`, and `d66-brew-turn` | 191 | 0 | 0 | 0 | 11.3 | — | Stop 7f, `--no-deps`; log `/tmp/claude-501/pwlogs/s7f-named.log` |
 | 2027-01-02 00:24 | local | ead0a7bc, after a reload | 4 | `pnpm e2e --changed` (narrow: 448 tests) | 442 | 0 | 0 | 0 (7 skipped) | 22.5 | — | After Stop 7f. Recorded as the last passed run. Four `d69-batch-page` tests skipped themselves: they need 30 minutes of the day. Run alone at 00:48, see the next row. `rockcut-ui/e2e-results/20270102-002450/` |
 | 2027-01-02 00:48 | local | ead0a7bc | 2 | `production`: `d69-batch-page:201`, `:241`, `:257`, `:321` | 4 | 0 | 0 | 0 | 0.3 | — | `--no-deps`; the four that had skipped |
+| 2027-01-02 00:51 | local | f92da53d's app code, tests uncommitted | default | `production`: `d73-stop7g` | 1 | 7 | 0 | 0 | 0.4 | — | Stop 7g, before the fix: 6 failed as meant; the tablet's batch page one first on the test's own check, then, run alone, as meant |
+| 2027-01-02 00:56 | local | uncommitted (0c855495's tree) | default | the same, "refused" added | 9 | 0 | 0 | 0 | 0.4 | — | `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,150, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
+| 2027-01-02 00:57 | local | 81fad05e | ExUnit | all, alone | 4,309 | 6 | 0 | 0 (1 excluded) | 7.5 | 287095 | Stop 7g; the 6 are from the hour (see Stop 7g). Log `/tmp/claude-501/pwlogs/s7g-mix.log` |
+| 2027-01-02 01:05 | local | f92da53d, in a worktree of its own | ExUnit | the 6 | 0 | 6 | 0 | 0 | — | 451322 | The same 6 fail without the change |
+| 2027-01-02 01:06 | local | 81fad05e | 4 | `production`: every `d73-*` and `d72-*`, `d66-brew-turn`, `d66-batch-page`, `d66-brew-entry`, and `d69-batch-page` | 216 | 1 | 0 | 0 | 12.4 | — | Stop 7g, `--no-deps`; `d73-ferm-chart:139`, and again alone (see Stop 7g). Log `/tmp/claude-501/pwlogs/s7g-named.log` |
+| 2027-01-02 01:19 | local | 27311b0d (committed after) | 1, then default | `production`: `d73-ferm-chart`, then `d73-stop7g` | 11 | 0 | 0 | 0 | 0.5 | — | The chart spec fixed; the worker's brewer1 was still on SG. `pnpm typecheck` clean, eslint 0 errors, the selector log check |
 
 ## Narrow runs
 
