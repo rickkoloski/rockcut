@@ -1077,6 +1077,7 @@ replayed with `mix test --seed N`.
 | 2027-01-02 01:05 | local | f92da53d, in a worktree of its own | ExUnit | the 6 | 0 | 6 | 0 | 0 | — | 451322 | The same 6 fail without the change |
 | 2027-01-02 01:06 | local | 81fad05e | 4 | `production`: every `d73-*` and `d72-*`, `d66-brew-turn`, `d66-batch-page`, `d66-brew-entry`, and `d69-batch-page` | 216 | 1 | 0 | 0 | 12.4 | — | Stop 7g, `--no-deps`; `d73-ferm-chart:139`, and again alone (see Stop 7g). Log `/tmp/claude-501/pwlogs/s7g-named.log` |
 | 2027-01-02 01:19 | local | 27311b0d (committed after) | 1, then default | `production`: `d73-ferm-chart`, then `d73-stop7g` | 11 | 0 | 0 | 0 | 0.5 | — | The chart spec fixed; the worker's brewer1 was still on SG. `pnpm typecheck` clean, eslint 0 errors, the selector log check |
+| 2027-01-02 01:23 | local | 66eeea1d, after a reload | 4 | `pnpm e2e --changed` (narrow: 569 tests) | 567 | 0 | 0 | 0 (3 skipped) | 26.4 | — | After Stop 7g. Recorded as the last passed run. Water salts 0 → 0. `rockcut-ui/e2e-results/20270102-012302/` |
 
 ## Narrow runs
 
@@ -1095,6 +1096,7 @@ run didn't select.
 | 2027-01-01 09:08 | 55921877 | c95a11c8 (the last passed run) | full (`--changed` chose it: `api.ts`, `codedApi.ts`, `seeds/synthetic.ex`, and three more) | 1,503 with `setup` | 71.6 | 0 | none: no failures |
 | 2027-01-01 21:14 | bcc58f8d | 55921877 (the last passed run) | narrow | 1,215 with `setup` | 54.3 | 0 | — |
 | 2027-01-02 00:24 | ead0a7bc | bcc58f8d (the last passed run) | narrow | 449 with `setup` | 22.5 | 0 | — |
+| 2027-01-02 01:23 | 66eeea1d | ead0a7bc (the last passed run) | narrow | 570 with `setup` | 26.4 | 0 | — |
 
 Stop 6 had no `pnpm e2e` run of the suite: named files only, as its brief says.
 
