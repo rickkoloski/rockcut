@@ -1023,6 +1023,8 @@ replayed with `mix test --seed N`.
 | 2027-01-01 23:42 | local | uncommitted (40eac8dc's tree) | default | the same | 10 | 0 | 0 | 0 | 0.8 | — | |
 | 2027-01-01 23:44 | local | uncommitted (40eac8dc's tree) | default | the same, "midnight" (new) | 1 | 0 | 0 | 0 | 0.1 | — | `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,150, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
 | 2027-01-02 00:12 | local | 89a9dc2d | 4 | `production`: every `d73-*` and `d72-*`, `d66-readings`, and `d66-brew-turn` | 191 | 0 | 0 | 0 | 11.3 | — | Stop 7f, `--no-deps`; log `/tmp/claude-501/pwlogs/s7f-named.log` |
+| 2027-01-02 00:24 | local | ead0a7bc, after a reload | 4 | `pnpm e2e --changed` (narrow: 448 tests) | 442 | 0 | 0 | 0 (7 skipped) | 22.5 | — | After Stop 7f. Recorded as the last passed run. Four `d69-batch-page` tests skipped themselves: they need 30 minutes of the day. Run alone at 00:48, see the next row. `rockcut-ui/e2e-results/20270102-002450/` |
+| 2027-01-02 00:48 | local | ead0a7bc | 2 | `production`: `d69-batch-page:201`, `:241`, `:257`, `:321` | 4 | 0 | 0 | 0 | 0.3 | — | `--no-deps`; the four that had skipped |
 
 ## Narrow runs
 
@@ -1040,6 +1042,7 @@ run didn't select.
 | 2027-01-01 00:03 | 0e1faf44 | — | full (the gate) | 1,483 with `setup` | 61.4 | 4: `d72-shell.spec.ts:529`, `:561` (two), `gantt-outages.spec.ts:72` | none counted: no app fault. The 17:50 narrow run had selected `d72-shell` but not `gantt-outages`, whose cause (the new tank rows) came after it, in Stop 6 |
 | 2027-01-01 09:08 | 55921877 | c95a11c8 (the last passed run) | full (`--changed` chose it: `api.ts`, `codedApi.ts`, `seeds/synthetic.ex`, and three more) | 1,503 with `setup` | 71.6 | 0 | none: no failures |
 | 2027-01-01 21:14 | bcc58f8d | 55921877 (the last passed run) | narrow | 1,215 with `setup` | 54.3 | 0 | — |
+| 2027-01-02 00:24 | ead0a7bc | bcc58f8d (the last passed run) | narrow | 449 with `setup` | 22.5 | 0 | — |
 
 Stop 6 had no `pnpm e2e` run of the suite: named files only, as its brief says.
 
