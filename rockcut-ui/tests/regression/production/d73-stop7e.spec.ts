@@ -18,6 +18,7 @@ import { NOTES, SAVES, base, checksLogged, cleanUp, done, enter, expectInView, e
 // Any hour: the turns are brewed two days ago (or today, for a future time).
 // Worker-safe (D71): the test's own [TEST-TEMP] rows (abv.ts).
 
+const P = '/api/production'
 const batches = new AbvBatches()
 const setup = (label: string, daysAgo?: number) => begin(batches, label, daysAgo)
 
@@ -579,6 +580,46 @@ test.describe('C: a refused check-off (1440 × 900, brewer1)', () => {
     await lineChecked(page, s.hop)
     expect((await screenOf(s.id)).lines.find((l) => l.section === 'hop_brew_day' && !l.added_on_brew_day)!.check!.added_time).toBe('00:00')
     expect(await checksLogged(s.id)).toBe(1)
+  })
+
+  test('C: a refused line someone else checks: nothing is said or asked about the old amount, and un-checked it starts over', async ({ page }) => {
+    const s = await checkOffs('D73 Theirs')
+    await open(page, s.id)
+    const fields = [
+      [s.grain, 'loose'],
+      [s.salt, 'amount'],
+      [s.extra, 'amount'],
+    ]
+    const was: string[] = []
+    for (const [id, field] of fields) {
+      was.push(await cell(page, id, field).inputValue())
+      await cell(page, id, field).fill('2000000')
+      await cell(page, id, 'check').click()
+      await lineRefused(page, id, LARGE)
+    }
+    const now = await screenOf(s.id)
+    const salt = now.salts.find((x) => x.salt_part === 'mash')!
+    const ben = await apiAs('brewer2')
+    for (const data of [
+      { line_id: now.lines.find((l) => l.section === 'grist')!.id, amount: '200' },
+      { salt_id: salt.salt_id, salt_part: 'mash', amount: '2' },
+      { line_id: now.lines.find((l) => l.added_on_brew_day)!.id, amount: '1' },
+    ])
+      await ok(await ben.post(`${base(s.id)}/checks`, { data }))
+    // The answer to a save of this screen's own brings the checks.
+    await enter(page, 'first_ph', '5.4')
+    for (const [id] of fields) {
+      await expect(cell(page, id, 'checked')).toBeVisible()
+      await expect(lineSaid(page, id)).toHaveCount(0)
+    }
+    const after = await screenOf(s.id)
+    for (const { check } of [...after.lines, ...after.salts]) if (check) await ok(await ben.delete(`${P}/turn_checks/${check.id}`, { data: { lock_version: check.lock_version } }))
+    await enter(page, 'first_ph', '5.5')
+    for (const [i, [id, field]] of fields.entries()) {
+      await expect(cell(page, id, field)).toHaveValue(was[i])
+      await expect(lineSaid(page, id)).toHaveCount(0)
+    }
+    await leavesAtOnce(page)
   })
 
   test('C: a stage closed on a refused line: its amount is the planned one again, and leaving doesn’t ask', async ({ page }) => {
