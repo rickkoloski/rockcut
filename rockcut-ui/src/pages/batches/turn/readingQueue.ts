@@ -36,6 +36,8 @@ export interface Entry<B = Version> {
 /** What a row shows: the newest entry not stored yet (undefined: none), and the version this screen last wrote. */
 export interface RowEntry<B = Version> {
   entered?: ReadingAttrs
+  /** The version `entered` was typed over. */
+  over?: B
   own?: B
 }
 
@@ -129,7 +131,7 @@ export class ReadingQueue<B = Version> {
   private show(key: string, save: QueueSave | null) {
     const r = this.row(key)
     const newest = r.next ?? r.sending ?? r.unsaved
-    this.deps.show(key, { ...(newest ? { entered: newest.attrs } : {}), own: r.own }, save)
+    this.deps.show(key, { ...(newest ? { entered: newest.attrs, over: newest.base } : {}), own: r.own }, save)
   }
 
   private async run(key: string, r: Row<B>, first: Entry<B>) {

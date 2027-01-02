@@ -23,19 +23,22 @@ export interface EntryInfo<B = Version> {
 }
 
 /** `shown`: the row's text with nothing being typed. `onShow`: the text went back to it. */
-export default function useReadingText<B = Version>({ version, own, entered }: RowStand<B>, shown: string, onShow?: () => void) {
+export default function useReadingText<B = Version>({ version, own, entered, over }: RowStand<B>, shown: string, onShow?: () => void) {
   const [text, setText] = useState(shown)
   const [typed, setTyped] = useState(false)
-  const [base, setBase] = useState(version)
+  // The stored version this text was, or was typed over. (A stage opened again can have an entry on an older one.)
+  const [base, setBase] = useState(entered === undefined || over === undefined ? version : over)
   const [was, setWas] = useState(entered)
   const show = () => {
     setText(shown)
     onShow?.()
   }
-  // Someone else's version isn't taken while this is being typed: the save then says who changed it.
-  if (base !== version && (!typed || version === own)) {
+  // Someone else's version isn't taken while this is being typed, or an entry isn't stored: the save then says who
+  // changed it, and the text goes to theirs once the entry is gone, whichever came first (Stop 7e).
+  const free = !typed && entered === undefined
+  if (base !== version && (free || version === own)) {
     setBase(version)
-    if (!typed) show()
+    if (free) show()
   }
   if (was !== entered) {
     setWas(entered)
