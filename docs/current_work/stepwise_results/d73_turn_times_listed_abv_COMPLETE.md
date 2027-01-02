@@ -835,6 +835,17 @@ must-fix. The seeded data and the tolerance (0.3) are unchanged; the lead checke
 
 **Matt:** fix both now (Stop 7f), then the `--changed` run.
 
+## Live check over midnight (2027-01-01 23:38 to 2027-01-02 00:05)
+
+Asked for by Matt. Report: `d73_local_qa_midnight_report.md`. Real clock, one turn open on a computer and the emulated tablet, and a Thursday turn beside it. **Pass with one
+gap.** The day buttons appeared by 00:00:10 without a reload, the timers and the typed pH carried on, and all 15 entries after midnight were stored on the right day.
+
+| Gap | Size | The lead's check |
+|---|---|---|
+| 20: after midnight, "Check off now" stores Brew day as Saturday, "1 day late", and by default moves the 13 later steps a day | should-fix | From the code and the screenshot: the turn screen calls `checkOffNow`, which is always today. Older than D73, but against decision 3 (spec §2: the turn stays on its brew date, on the Gantt too). `useCheckOff`'s `checkOff` already takes a date |
+
+**Waiting on Matt:** fix 20 before DEV (recommended: the turn's brew date, on the turn screen and the batch page).
+
 ## Stop 7f: a half-filled time, and a long notes message
 
 Brief: `prompts/d73_builder_brief_stop7f.md`. Gaps 18 and 19 are fixed, all in the UI: no API change, so no `mix test`. On the old code 8 of the new
@@ -876,6 +887,8 @@ refuses part of a time. None has the fault, and none was changed.
 **QA's crash at about 23:41 (`d73_local_qa_midnight_report.md`) was very likely my edit.** I copied the four changed files in at 23:41:12 while QA was setting up, and the dev server
 hot-reloaded them one by one. The new `TimeControls` calls a handler that the old `Readings` didn't pass yet, which throws as its row is redrawn. The crash was between 23:41:07
 and 23:42:08, and a fresh open at 23:42 worked. Not reproduced; a built app can't have that mix.
+
+**The lead's check (2027-01-02):** all the app code read; no fault found.
 
 ### Stop 7f tests
 
