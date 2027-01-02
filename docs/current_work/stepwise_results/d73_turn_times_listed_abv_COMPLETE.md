@@ -785,8 +785,8 @@ text never go out (Check is off). From the code only: a future Added at is refus
 - What's being typed when the refusal comes stays. If it's then saved, it's refused too, since it was typed over the old text.
 
 **The lead's check (2027-01-01, 18:04).** All the app code read. A throwaway spec (not kept) found the notes box still showing the person's own text when
-Retry met someone else's change; the follow-up fixed it (`0a4bd7e4`), and the same spec then showed what's stored, for notes and a pH. **Waiting on
-Matt:** whether check-off lines get fault A's fix.
+Retry met someone else's change; the follow-up fixed it (`0a4bd7e4`), and the same spec then showed what's stored, for notes and a pH. **Matt:**
+check-off lines get fault A's fix too (`prompts/d73_builder_brief_stop7e3.md`); then the `--changed` run and, if it passes, the short QA check.
 
 ### Stop 7e tests
 
