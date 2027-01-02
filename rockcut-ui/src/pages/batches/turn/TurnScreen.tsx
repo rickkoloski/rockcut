@@ -178,6 +178,8 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const [entries, setEntries] = useState<Record<string, RowEntry>>({})
   // Stop 7e: the turn's notes, the same way; their version is the stored text.
   const [notesEntry, setNotesEntry] = useState<RowEntry<string>>({})
+  // Stop 7e: a refused line someone else checked starts over (a new row), so un-checked it isn't what was typed.
+  const [restarts, setRestarts] = useState<Record<string, number>>({})
   const [starting, setStarting] = useState(false)
   // §5.1 (at the gate): a Brew button opens a turn not started with Start open.
   const location = useLocation()
@@ -702,7 +704,8 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   }
 
   /** A refused line changed: its reason goes, and with what was there before, all of it. */
-  const editedLine = (k: string, back: boolean) =>
+  const editedLine = (k: string, back: boolean, checked = false) => {
+    if (checked) setRestarts((m) => ({ ...m, [k]: (m[k] ?? 0) + 1 }))
     setSaves((s) => {
       if (!s[k]?.refused || (!back && s[k].error === undefined)) return s
       const next = { ...s }
@@ -710,6 +713,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       else next[k] = { ...s[k], error: undefined }
       return next
     })
+  }
 
   /** D73 §4.4: the Check off dialog's save. Null when saved (or the code dialog was cancelled), else the refusal, shown there. */
   const checkAsked = async (added: Record<string, unknown>): Promise<string | null> => {
@@ -860,7 +864,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
 
   const lineRow = (line: TurnLine) => (
     <TurnLineRow
-      key={`${line.key}:${suggested[String(line.id ?? line.version_line_id)] ?? ''}`}
+      key={`${line.key}:${suggested[String(line.id ?? line.version_line_id)] ?? ''}:${restarts[line.key] ?? 0}`}
       line={line}
       lots={line.item ? (screen.lots[line.item] ?? []) : []}
       hop={line.id != null ? screen.hops?.[String(line.id)] : undefined}
@@ -879,7 +883,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       note={rowNotes[line.key]}
       switched={switched[line.key] || null}
       onCheck={(body) => checkLine(line, body)}
-      onEdited={(back) => editedLine(line.key, back)}
+      onEdited={(back, checked) => editedLine(line.key, back, checked)}
       onUncheck={(c) => uncheck(line.key, c)}
       onCorrect={(c) => setCorrecting({ key: line.key, name: line.name, unit: line.unit, check: c, lots: line.item ? (screen.lots[line.item] ?? []) : [], stage: lineStage(line) })}
       extra={bitteringLine && line.key === bitteringLine.key ? bitteringPrompt : null}
@@ -888,7 +892,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
 
   const saltRow = (salt: TurnSalt) => (
     <TurnSaltRow
-      key={salt.key}
+      key={`${salt.key}:${restarts[salt.key] ?? 0}`}
       salt={salt}
       lots={screen.lots[salt.item] ?? []}
       started={started}
@@ -901,7 +905,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       note={rowNotes[salt.key]}
       onRemove={linesEditable && salt.added_on_brew_day && !salt.check ? () => void removeSalt(salt) : null}
       onCheck={(body) => checkLine(salt, body)}
-      onEdited={(back) => editedLine(salt.key, back)}
+      onEdited={(back, checked) => editedLine(salt.key, back, checked)}
       onUncheck={(c) => uncheck(salt.key, c)}
       onCorrect={(c) => setCorrecting({ key: salt.key, name: `${salt.name} (${PART_WORDS[salt.salt_part]})`, unit: salt.unit, check: c, lots: screen.lots[salt.item] ?? [], stage: saltStage(salt.salt_part, c.salt_timing) })}
     />

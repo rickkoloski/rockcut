@@ -213,7 +213,7 @@ export function TurnLineRow(props: TurnLineRowProps) {
   const unit = line.unit ?? ''
   const check = line.check
   const entryOf = (amounts: string[], p: LotPick, when: object) => JSON.stringify([amounts, p, when])
-  const sending = useRefusedCheck(save, entryOf([amount, sacks, loose], pick, added.body()), entryOf([plannedEntry, String(first.sacks), numEntry(first.loose, 2)], preferredPick(), {}), props.onEdited)
+  const sending = useRefusedCheck(save, check != null, entryOf([amount, sacks, loose], pick, added.body()), entryOf([plannedEntry, String(first.sacks), numEntry(first.loose, 2)], preferredPick(), {}), props.onEdited)
 
   const submit = () => {
     if (!valid || busy) return
@@ -386,7 +386,7 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
   const busy = save?.state === 'saving'
   const valid = amount.trim() !== '' && Number.isFinite(Number(amount)) && Number(amount) >= 0
   const check = salt.check
-  const sending = useRefusedCheck(save, JSON.stringify([amount, timing, added.body()]), JSON.stringify([plannedEntry, salt.kettle_timing ?? 'kettle_fill', {}]), props.onEdited)
+  const sending = useRefusedCheck(save, check != null, JSON.stringify([amount, timing, added.body()]), JSON.stringify([plannedEntry, salt.kettle_timing ?? 'kettle_fill', {}]), props.onEdited)
 
   const menu: LineRowMenuItem[] =
     props.menuOn && check && canCheck
