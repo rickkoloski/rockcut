@@ -22,7 +22,11 @@ const ALE = '[SEED] Standard ale'
 const recipes = new NeedRecipes()
 const made = new Made()
 
-test.beforeEach(() => test.slow())
+test.beforeEach(async () => {
+  test.slow()
+  // The chart says °P here; another spec may have left this worker's brewer1 on SG (the unit is kept on the account).
+  await ok(await (await apiAs('brewer1')).put('/api/me/board_settings/ingredients', { data: { gravity_unit: 'plato' } }))
+})
 test.afterEach(async () => {
   const undo = async () => {
     const api = await apiAs('brewer1')
