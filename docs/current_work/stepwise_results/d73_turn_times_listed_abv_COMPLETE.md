@@ -773,16 +773,27 @@ of Log lines was added to it after), and "the turn is gone…" was written after
 banner, and the row says nothing. It doesn't look saved: Check is still there and the amount stays. Leaving doesn't ask. Negative amounts and
 text never go out (Check is off). From the code only: a future Added at is refused the same way.
 
+**Follow-up: the box after Retry meets someone else's change** (`prompts/d73_builder_brief_stop7e2.md`; the lead's find)
+
+- **Cause, confirmed:** `useReadingText` took the stored version in while the unsaved entry was shown, so nothing was left to show once the entry
+  was gone. It now keeps the version its text stands for until the entry is gone, then shows what's stored.
+- **Readings had it too.** An unsaved reading is pinned against the 12 s refresh, which is why the lead's pH probe came out right. The answer to
+  another reading's save on the same screen isn't pinned, and brought theirs in early. Seen failing with a temperature; a time and a gravity
+  share the hook and are covered.
+- **Also covered:** a slow first save. One more case found: the Notes stage closed and opened again while "Not saved". The entry now carries the
+  version it was typed over.
+- What's being typed when the refusal comes stays. If it's then saved, it's refused too, since it was typed over the old text.
+
 ### Stop 7e tests
 
-- New: `d73-stop7e.spec.ts` (12) and seven in vitest `readingQueue.test`. The two Stop 7d and 7e specs share `production/readings.ts` (moved out of
+- New: `d73-stop7e.spec.ts` (12, and 3 in the follow-up: two failed first; "the old text never comes back" passed before and after, as it should) and seven in vitest `readingQueue.test`. The two Stop 7d and 7e specs share `production/readings.ts` (moved out of
   `d73-stop7d`). `impact.ts`, COVERAGE, and the selector log have their rows.
 - Changed: `d73-stop7d` "a first save refused for its own reason" and its vitest twin expected the banner; the brief replaces that.
   `gravity.test` calls `gravityReadingBody` with the typed text and its unit, its new arguments.
 
 ### Stop 7e commits
 
-`53b11d8e` (the fix), `97d86969` (tests).
+`53b11d8e` (the fix), `97d86969` (tests). Follow-up: `0a4bd7e4` (the fix), `b47b7655` (tests).
 
 ## Runs
 
@@ -893,6 +904,9 @@ replayed with `mix test --seed N`.
 | 2027-01-01 17:21 | local | 97d86969 | 4 | `production`: every `d66-*`, `d69-*`, `d72-*`, `d73-*`, and `batches` | 272 | 0 | 0 | 0 | 16.5 | — | Stop 7e, `--no-deps`; log `/tmp/claude-501/pwlogs/s7e-named.log`, with the next two |
 | 2027-01-01 | local | 97d86969 | 4 | `recipes`; `d66-*` in `app` and `devices`; `task-board-d69-warnings`, `route_gating`, `d64` | 167 | 0 | 0 | 0 | 15.2 | — | Stop 7e, the others that open a turn or use a changed file |
 | 2027-01-01 | local | 97d86969 | default | `ingredients-solo`: `d73-abv-tolerance`, `d63-stop-3` | 21 | 0 | 0 | 0 | 1.0 | — | Stop 7e. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,150, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
+| 2027-01-01 | local | 8ac90302's app code, tests uncommitted | default | `production`: `d73-stop7e`, the 3 new | 1 | 2 | 0 | 0 | 0.4 | — | Stop 7e follow-up, before the fix: the 2 failed as meant |
+| 2027-01-01 | local | uncommitted (0a4bd7e4's tree) | default | the same | 3 | 0 | 0 | 0 | 0.9 | — | |
+| 2027-01-01 18:00 | local | b47b7655 | 4 | `production`: `d73-stop7e`, `d73-stop7d`, `d66-readings`, `d73-turn-times`, `d73-stop7b-turn` | 54 | 0 | 0 | 0 | 3.4 | — | Stop 7e follow-up, `--no-deps`; log `/tmp/claude-501/pwlogs/s7e2-named.log`. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,150, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
 
 ## Narrow runs
 
