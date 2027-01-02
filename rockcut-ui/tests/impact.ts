@@ -891,7 +891,7 @@ export const ENTRIES: Entry[] = [
     },
     run: {
       specs: [
-        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b,d73-turn-times,d73-entered-later,d73-stop7b-turn,d73-stop7d,d73-stop7e,d69-ferm-screen}.spec.ts`,
+        `${T}/production/{d66-brew-turn,d66-readings,d66-yeast,d66-batch-page,d66-brew-entry,d72-carry-ins,d72-shell,d72-lines,d72-timers,d72-pitch-flow,d72-finished,d72-stop7b,d73-turn-times,d73-entered-later,d73-stop7b-turn,d73-stop7d,d73-stop7e,d73-stop7f,d69-ferm-screen}.spec.ts`,
       ],
     },
     why: "the turn screen split into turn/ with three layouts, the stages, the targets table, the live refresh, and (Stop 3) the timers and the alarm; every D66 turn spec opens it. D69 Stop 2: the Fermentation screen reuses Stage, LineRow, the targets frame, the black boxes, CorrectDialog and the live refresh",
@@ -920,7 +920,7 @@ export const ENTRIES: Entry[] = [
         `${CTL}/brew_day_controller.ex`,
       ],
     },
-    run: { specs: [`${T}/production/{d73-turn-times,d73-entered-later,d73-stop7b-turn,d73-stop7d,d73-stop7e,d66-readings,d72-lines,d72-timers,d72-brew-log}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
+    run: { specs: [`${T}/production/{d73-turn-times,d73-entered-later,d73-stop7b-turn,d73-stop7d,d73-stop7e,d73-stop7f,d66-readings,d72-lines,d72-timers,d72-brew-log}.spec.ts`, `${T}/recipes/brew-log.spec.ts`] },
     why: "a turn's typed time falls on its brew date or the day after (readings and Added at), and On schedule saves a planned time: the turn screen, its timers and hop minutes, History, and the Brew Log's +1",
     source: 'D73 Stop 1',
   },
