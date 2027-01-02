@@ -3,7 +3,7 @@
 **Spec:** `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`
 **Plan:** `docs/current_work/planning/d73_turn_times_listed_abv_plan.md`
 **Branch:** `d73-turn-times-listed-abv` (from `develop` @ `b7f0f33b`, PR #113 merged)
-**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, 4, 5, and 6 built 2026-12-31. Stop 7's local gate and local QA ran overnight; Stops 7b and 7c (the QA gaps) 7d (the recheck's gaps), and 7e (a refused value, and notes changed while they save) built 2027-01-01. The lead's full run and DEV to come.
+**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, 4, 5, and 6 built 2026-12-31. Stop 7's local gate and local QA ran overnight; Stops 7b and 7c (the QA gaps), 7d (the recheck's gaps), and 7e (a refused value, and notes changed while they save) built 2027-01-01. The lead's full run and DEV to come.
 
 ## Stop 0: carry-ins (spec §3)
 
