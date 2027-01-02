@@ -262,6 +262,157 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     await notesDone(page)
     expect((await screenOf(s.id)).notes).toBe('Ben’s, and mine')
   })
+
+  test('someone else’s notes arrive before the refusal: after Retry, in a stage opened again, and during a slow save, the box shows them', async ({ page }) => {
+    const s = await setup('D73 Notes arrived')
+    await open(page, s.id)
+    const stage = page.getByTestId('turn-stage-notes')
+    const said = notesPart(page, 'turn-notes-note')
+    /** brewer2's notes, brought by the screen's own 12 s refresh: the stage's summary names them. */
+    const theirs = async (text: string) => {
+      await writeNotes(s.id, text, 'brewer2')
+      await expect(stage).toContainText(text, { timeout: 20_000 })
+    }
+    const told = async (mine: string, text: string) => {
+      await expect(said).toContainText(`You wrote: ${mine}`)
+      await expect(notes(page)).toHaveValue(text)
+      expect((await screenOf(s.id)).notes).toBe(text)
+    }
+    let answer = await saveRoute(page, NOTES)
+    answer('cut')
+    await writeIn(page, 'Mine')
+    await expect(notesPart(page, 'line-not-saved')).toBeVisible()
+    await theirs('Theirs')
+    await expect(notes(page)).toHaveValue('Mine')
+    answer('pass')
+    await notesPart(page, 'line-retry').click()
+    await told('Mine', 'Theirs')
+
+    answer('cut')
+    await writeIn(page, 'Mine again')
+    await expect(notesPart(page, 'line-not-saved')).toBeVisible()
+    await stage.getByRole('button', { expanded: true }).click()
+    await expect(notes(page)).toHaveCount(0)
+    await theirs('Theirs again')
+    await stage.getByRole('button', { expanded: false }).click()
+    await expect(notes(page)).toHaveValue('Mine again')
+    answer('pass')
+    await notesPart(page, 'line-retry').click()
+    await told('Mine again', 'Theirs again')
+
+    await page.unroute(NOTES)
+    answer = await saveRoute(page, NOTES)
+    await writeIn(page, 'Slow')
+    await theirs('Theirs first')
+    answer('pass')
+    await told('Slow', 'Theirs first')
+
+    // Typing when it's refused: that stays, and is refused in turn, since it was typed over the old notes.
+    await page.unroute(NOTES)
+    answer = await saveRoute(page, NOTES)
+    await writeIn(page, 'Slow again')
+    await theirs('Theirs last')
+    await notes(page).fill('Still typing')
+    answer('pass')
+    await expect(said).toContainText('You wrote: Slow again')
+    await expect(notes(page)).toHaveValue('Still typing')
+    await notes(page).blur()
+    await told('Still typing', 'Theirs last')
+  })
+
+  test('a reading changed by someone else, brought by another reading’s save before its own refusal: the field shows theirs', async ({ page }) => {
+    const s = await setup('D73 Readings arrived')
+    await open(page, s.id)
+    if ((await part(page, 'og', 'unit').textContent()) !== 'SG') await part(page, 'og', 'unit').click()
+    const rows = [
+      { key: 'strike_temp', mine: '166', theirs: '150' },
+      { key: 'lauter_end', mine: '22:40', theirs: '21:10' },
+      { key: 'og', mine: '1.061', theirs: '1.052' },
+    ]
+    const hold = /"key":"(strike_temp|lauter_end|og)"/
+    let mode: 'cut' | 'hold' | 'pass' = 'cut'
+    let waiting: (() => void)[] = []
+    await page.route(SAVES, async (route) => {
+      if (!hold.test(route.request().postData() ?? '')) return route.fallback()
+      if (mode === 'hold') await new Promise<void>((r) => waiting.push(r))
+      return mode === 'cut' ? route.abort('connectionreset') : route.fallback()
+    })
+    const others = async (ph: string) => {
+      for (const r of rows) await record(s.id, r.key === 'lauter_end' ? { key: r.key, at: r.theirs, day: s.days[0] } : { key: r.key, value: r.theirs }, 'brewer2')
+      // The answer to a save of this screen's own is shown whole.
+      await enter(page, 'first_ph', ph)
+      await expect(part(page, 'first_ph', 'saved')).toBeVisible()
+      await expect(part(page, 'strike_temp', 'by')).toBeVisible()
+    }
+    const told = async () => {
+      for (const r of rows) {
+        await expect(part(page, r.key, 'note')).toContainText(`You entered ${r.mine}`)
+        await expect(field(page, r.key)).toHaveValue(r.theirs)
+      }
+    }
+    for (const r of rows) {
+      await enter(page, r.key, r.mine)
+      await expect(part(page, r.key, 'not-saved')).toBeVisible()
+    }
+    await others('5.4')
+    mode = 'pass'
+    for (const r of rows) {
+      await expect(field(page, r.key)).toHaveValue(r.mine)
+      await part(page, r.key, 'retry').click()
+    }
+    await told()
+
+    mode = 'hold'
+    for (const [i, r] of rows.entries()) {
+      r.mine = ['170', '22:50', '1.065'][i]
+      await enter(page, r.key, r.mine)
+      r.theirs = ['155', '21:20', '1.055'][i]
+    }
+    await expect(part(page, 'og', 'saving')).toBeVisible()
+    await others('5.5')
+    mode = 'pass'
+    for (const go of waiting) go()
+    waiting = []
+    await told()
+  })
+
+  test('a normal save, and two in a row: the old text never comes back on the way', async ({ page }) => {
+    const s = await setup('D73 No flash')
+    await record(s.id, { key: 'strike_temp', value: '165' })
+    await writeNotes(s.id, 'Old')
+    await open(page, s.id)
+    /** Every value the box has, frame by frame. */
+    const watch = (id: string) =>
+      page.getByTestId(id).evaluate((e) => {
+        const seen: string[] = []
+        Object.assign(window, { seen })
+        const look = () => {
+          const v = (e as HTMLInputElement).value
+          if (seen.at(-1) !== v) seen.push(v)
+          requestAnimationFrame(look)
+        }
+        look()
+      })
+    const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen)
+    await watch('reading-strike_temp')
+    await enter(page, 'strike_temp', '166')
+    await done(page, 'strike_temp')
+    let answer = await saveRoute(page, SAVES)
+    await enter(page, 'strike_temp', '167')
+    await enter(page, 'strike_temp', '168')
+    answer('pass')
+    await done(page, 'strike_temp')
+    await expect.poll(async () => Number((await reading(s.id, 'strike_temp')).value)).toBe(168)
+    expect((await seen()).join()).toMatch(/^165,166,(167,)?168$/)
+
+    await watch('turn-notes-text')
+    answer = await saveRoute(page, NOTES)
+    await writeIn(page, 'One')
+    await writeIn(page, 'Two')
+    answer('pass')
+    await notesDone(page)
+    expect((await seen()).join()).toMatch(/^Old,(One,)?Two$/)
+  })
 })
 
 /** Two quick edits, with brewer2's notes saved before the first one arrives. */

@@ -2515,6 +2515,8 @@ Spec `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`; plan `docs/cur
 | Refused because the turn was un-started or is gone: said on top, and the box says "Not saved" | `7e` "A: refused because the turn…", "A: the turn is gone…" | |
 | Notes changed again during a slow save, a third time, back to the old text, and cleared; what's being typed stays; leaving asks | `7e` "B: notes changed again…", "B: what is being typed…", "A and B: with a staff code…" | `queue` "the notes…" |
 | A first save of the notes lost, before or after it reached the API; someone else's change in between, said at the box with what was typed (1440 and 360) | `7e` "B: a first save lost…", "B: someone else's change…", "A and B at 360 px…" | `queue` "the notes…" |
+| Someone else's change arrives before the refusal (Retry, a slow save, the Notes stage closed and opened again): the box shows theirs; what's being typed stays (a temperature, a time, a gravity, and notes) | `7e` "someone else's notes arrive…", "a reading changed by someone else…" | |
+| After a normal save, and two in a row, the old text never comes back on the way | `7e` "a normal save…" | |
 | **Stop 6: sample data, and the spec §11 scenarios not in a row above** (`seeds_test` = `seeds/d73_seeds_test`) | | |
 | The sample data: the eight rows of the Stop 6 brief; set up twice, for yesterday, just after midnight, and over both clock changes; nothing dated in the future; cleanup, and the tolerance back to 0.3 | | `seeds_test` |
 | A blended batch, 7.4 calculated and 4.2 recorded with a note: 4.2 Recorded everywhere, attenuation and the readings unchanged; back to 7.4 | `abv` "on target; a recorded ABV…" (other numbers) | `writes_test` "FG, attenuation, the readings…"; `seeds_test` |
