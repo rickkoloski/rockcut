@@ -393,6 +393,15 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   useLayoutEffect(() => {
     latest.current = { run, aim, key, refused, setRowNote, sayAtRow, refetch: q.refetch }
   })
+  /** Stop 7e: a reason said at a row moves on top when the turn itself was closed meanwhile (its start undone, the batch packaged). */
+  const sayIfClosed = (k: string, message: string) => {
+    void latest.current.refetch().then(({ data }) => {
+      if (!data || !closedTurn(data)) return
+      setBanner({ severity: 'error', text: message })
+      latest.current.setRowNote(k, null)
+      setSaves((s) => (s[k]?.error === message ? { ...s, [k]: { ...s[k], error: undefined } } : s))
+    })
+  }
   /** What both queues do with a row. `saveKey`: the row's key in `saves` and `rowNotes`. */
   const queueOf = <B,>(saveKey: (row: string) => string, put: (row: string, entry: RowEntry<B>) => void, own: Pick<QueueDeps<B>, 'send' | 'after'>) => {
     const queue: ReadingQueue<B> = new ReadingQueue<B>({
@@ -425,13 +434,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         }
         // Stop 7e: the row says why, beside what was typed (`show`); after Now or On schedule nothing was.
         if (press) latest.current.setRowNote(k, message)
-        // Unless the turn itself was closed meanwhile (its start undone, the batch packaged): that's said on top.
-        void latest.current.refetch().then(({ data }) => {
-          if (!data || !closedTurn(data)) return
-          setBanner({ severity: 'error', text: message })
-          latest.current.setRowNote(k, null)
-          setSaves((s) => (s[k]?.error === message ? { ...s, [k]: { ...s[k], error: undefined } } : s))
-        })
+        sayIfClosed(k, message)
       },
       conflict: (row, message, newest) => latest.current.sayAtRow(saveKey(row), message, newest.typed),
       saved: () => setBanner(null),
@@ -684,10 +687,29 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         const text = switchedText(s.switched, line.unit)
         setSwitched((m) => ({ ...m, [line.key]: text ?? '' }))
       },
-      undefined,
+      // Stop 7e: refused, what was typed stays on the line with the reason, as a reading's does.
+      (e, err) => {
+        if (changedByOther(e)) return false
+        const value = e.status === 422
+        setSaves((s) => ({ ...s, [line.key]: { state: 'failed', refused: true, ...(value ? { error: e.message } : {}) } }))
+        refusedRef.current = true
+        if (value) sayIfClosed(line.key, e.message)
+        else refused(err)
+        return true
+      },
       typed,
     )
   }
+
+  /** A refused line changed: its reason goes, and with what was there before, all of it. */
+  const editedLine = (k: string, back: boolean) =>
+    setSaves((s) => {
+      if (!s[k]?.refused || (!back && s[k].error === undefined)) return s
+      const next = { ...s }
+      if (back) delete next[k]
+      else next[k] = { ...s[k], error: undefined }
+      return next
+    })
 
   /** D73 §4.4: the Check off dialog's save. Null when saved (or the code dialog was cancelled), else the refusal, shown there. */
   const checkAsked = async (added: Record<string, unknown>): Promise<string | null> => {
@@ -857,6 +879,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       note={rowNotes[line.key]}
       switched={switched[line.key] || null}
       onCheck={(body) => checkLine(line, body)}
+      onEdited={(back) => editedLine(line.key, back)}
       onUncheck={(c) => uncheck(line.key, c)}
       onCorrect={(c) => setCorrecting({ key: line.key, name: line.name, unit: line.unit, check: c, lots: line.item ? (screen.lots[line.item] ?? []) : [], stage: lineStage(line) })}
       extra={bitteringLine && line.key === bitteringLine.key ? bitteringPrompt : null}
@@ -878,6 +901,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       note={rowNotes[salt.key]}
       onRemove={linesEditable && salt.added_on_brew_day && !salt.check ? () => void removeSalt(salt) : null}
       onCheck={(body) => checkLine(salt, body)}
+      onEdited={(back) => editedLine(salt.key, back)}
       onUncheck={(c) => uncheck(salt.key, c)}
       onCorrect={(c) => setCorrecting({ key: salt.key, name: `${salt.name} (${PART_WORDS[salt.salt_part]})`, unit: salt.unit, check: c, lots: screen.lots[salt.item] ?? [], stage: saltStage(salt.salt_part, c.salt_timing) })}
     />

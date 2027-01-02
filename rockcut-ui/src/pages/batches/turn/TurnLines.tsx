@@ -10,6 +10,7 @@ import { anchorTime, lineStage, saltStage, type TurnClock } from '../../../lib/t
 import { DayPicker } from './TimeControls'
 import { asksWhenAdded } from './addedAt'
 import useAddedAt, { type AddedAt } from './useAddedAt'
+import useRefusedCheck, { type OnEdited } from './useRefusedCheck'
 
 // D72 Stop 2 (spec §4.4, decisions 10–12): the turn's lines and salts on the
 // shared `LineRow`. This file holds what is brew-day specific: the amount
@@ -152,6 +153,8 @@ export interface TurnLineRowProps {
   onRemove?: (() => void) | null
   /** Decision 19: the hop swap's amount, set by its prompt. */
   suggested?: number
+  /** Stop 7e: a refused check-off's line was changed. */
+  onEdited: OnEdited
   /** Under the line (the bittering prompt, decision 25). */
   extra?: ReactNode
   /** D72 Stop 3: a timed line's countdown ("in 27:10") in place of its "when". */
@@ -209,6 +212,8 @@ export function TurnLineRow(props: TurnLineRowProps) {
   const valid = total != null && Number.isFinite(total) && total >= 0
   const unit = line.unit ?? ''
   const check = line.check
+  const entryOf = (amounts: string[], p: LotPick, when: object) => JSON.stringify([amounts, p, when])
+  const sending = useRefusedCheck(save, entryOf([amount, sacks, loose], pick, added.body()), entryOf([plannedEntry, String(first.sacks), numEntry(first.loose, 2)], preferredPick(), {}), props.onEdited)
 
   const submit = () => {
     if (!valid || busy) return
@@ -218,7 +223,10 @@ export function TurnLineRow(props: TurnLineRowProps) {
       body.lots = chosen.map(([id, v]) => ({ lot_id: Number(id), amount: v }))
     } else if (pick.lot !== AUTO) body.lot_id = Number(pick.lot)
     if (asks) props.onAsk(body, `${num(total)} ${unit}`.trim())
-    else if (added.ready()) props.onCheck({ ...body, ...added.body() })
+    else if (added.ready()) {
+      sending()
+      props.onCheck({ ...body, ...added.body() })
+    }
   }
 
   const menu: LineRowMenuItem[] = []
@@ -353,6 +361,8 @@ export interface TurnSaltRowProps {
   onCheck: (body: Record<string, unknown>) => void
   onUncheck: (c: TurnCheck) => void
   onCorrect: (c: TurnCheck) => void
+  /** Stop 7e: a refused check-off's line was changed. */
+  onEdited: OnEdited
   /** D72 Stop 4: an unchecked salt added on brew day can be taken off again. */
   onRemove?: (() => void) | null
 }
@@ -376,6 +386,7 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
   const busy = save?.state === 'saving'
   const valid = amount.trim() !== '' && Number.isFinite(Number(amount)) && Number(amount) >= 0
   const check = salt.check
+  const sending = useRefusedCheck(save, JSON.stringify([amount, timing, added.body()]), JSON.stringify([plannedEntry, salt.kettle_timing ?? 'kettle_fill', {}]), props.onEdited)
 
   const menu: LineRowMenuItem[] =
     props.menuOn && check && canCheck
@@ -416,6 +427,7 @@ export function TurnSaltRow(props: TurnSaltRowProps) {
                 ...addedField(added, props.clock, testId, started, props.enteredLater),
                 onCheck: () => {
                   if (!valid || busy || !added.ready()) return
+                  sending()
                   props.onCheck({ amount, ...(salt.salt_part === 'kettle' ? { salt_timing: timing } : {}), ...added.body() })
                 },
                 disabledReason: started ? null : 'Start the turn to check lines off.',
