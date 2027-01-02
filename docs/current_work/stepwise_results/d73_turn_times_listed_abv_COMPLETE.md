@@ -3,7 +3,7 @@
 **Spec:** `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`
 **Plan:** `docs/current_work/planning/d73_turn_times_listed_abv_plan.md`
 **Branch:** `d73-turn-times-listed-abv` (from `develop` @ `b7f0f33b`, PR #113 merged)
-**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, 4, 5, and 6 built 2026-12-31. Stop 7's local gate and local QA ran overnight; Stops 7b and 7c (the QA gaps) and 7d (the recheck's gaps) built 2027-01-01. The lead's full run and DEV to come.
+**Status:** **IN PROGRESS.** Stops 0, 1, 1b (test tooling), 2, 3, 4, 5, and 6 built 2026-12-31. Stop 7's local gate and local QA ran overnight; Stops 7b and 7c (the QA gaps) 7d (the recheck's gaps), and 7e (a refused value, and notes changed while they save) built 2027-01-01. The lead's full run and DEV to come.
 
 ## Stop 0: carry-ins (spec §3)
 
@@ -745,6 +745,45 @@ says so as before.
 
 `9729821e` (6), `895b409a` (12, 13, 14, 16, 17), `7b19004e` (tests).
 
+## Stop 7e: a refused value, and notes changed again while they save
+
+Brief: `prompts/d73_builder_brief_stop7e.md`. Both are fixed, all in the UI: no API change, so no `mix test`. On the old code, 10 of the new
+spec's first 11 tests failed as meant. Two checks were **not** seen failing first: "what is being typed…" passed on the old code (a count
+of Log lines was added to it after), and "the turn is gone…" was written after the fix, for a fault the fix would have caused.
+
+| Fault | Cause, confirmed by the failing test | The change |
+|---|---|---|
+| A | As the lead read it: a refused entry was dropped from the queue, and the reason went to the banner. A future time did the same. A gravity out of range never reached the queue: the field refused it itself, so leaving didn't ask | `turn/readingQueue.ts` keeps a refused entry with its reason: "Not saved: …" at the row, in view, no Retry. A newer entry is tried, and nothing is said about the first. A gravity now goes to the API like the others |
+| B | As the lead read it: the second edit went out with the last render's text as `previous` | The notes use the same queue, with the stored text as their version, and the readings' text hook. Someone else's change is said at the box, with "You wrote: …" |
+
+**`ReadingQueue` for the notes:** it fitted with a type parameter for the version and one function for what a save leaves stored.
+
+**Chosen here**
+
+- **About the value or not:** the API answers 422 for both, so after one the screen reads the turn again. If its start was undone or the batch is
+  packaged, the reason moves to the banner. The row still says "Not saved", and what was typed stays.
+- **Switching the unit on a refused gravity** (1.059 typed in °P) tries it again at once, if it reads in the other unit.
+- **The stored value put back while the refused one is still saving** sends nothing.
+- **Now or On schedule refused** brings back what was typed before it, if anything was. `stale_schedule` drops it, as before.
+- On a tablet with no brewer's code held, a gravity out of range now asks for the code before it's refused, as a pH does.
+- The notes' save ends after 20 s with no answer, as the readings' does.
+- A turn that's gone shows its "not found" page. Leaving it with something unsaved would have been blocked with no question shown; it asks now.
+
+**LEAD: a check-off line has part of fault A** (tried with 2,000,000 lb; left alone). The reason ("That amount is too large.") is only in the top
+banner, and the row says nothing. It doesn't look saved: Check is still there and the amount stays. Leaving doesn't ask. Negative amounts and
+text never go out (Check is off). From the code only: a future Added at is refused the same way.
+
+### Stop 7e tests
+
+- New: `d73-stop7e.spec.ts` (12) and seven in vitest `readingQueue.test`. The two Stop 7d and 7e specs share `production/readings.ts` (moved out of
+  `d73-stop7d`). `impact.ts`, COVERAGE, and the selector log have their rows.
+- Changed: `d73-stop7d` "a first save refused for its own reason" and its vitest twin expected the banner; the brief replaces that.
+  `gravity.test` calls `gravityReadingBody` with the typed text and its unit, its new arguments.
+
+### Stop 7e commits
+
+`53b11d8e` (the fix), `97d86969` (tests).
+
 ## Runs
 
 Every run, full or partial, local and DEV: one row per run. **ExUnit seed:** the `mix test` seed, so a failure can be
@@ -848,6 +887,12 @@ replayed with `mix test --seed N`.
 | 2027-01-01 | local | 895b409a | 4 | `recipes`; `d66-*` in `app` and `devices`; `task-board-d69-warnings`, `route_gating`, `d63-fix-1`, `d63-stop-0`, `d64` | 164 | 0 | 0 | 0 | 14.0 | — | Stop 7d, the others that open a turn or the list |
 | 2027-01-01 | local | 895b409a | default | `ingredients-solo`: `d73-abv-tolerance` | 2 | 0 | 0 | 0 | 0.1 | — | Stop 7d |
 | 2027-01-01 12:48 | local | 895b409a | 1 | `production`: `d69-batch-page:321` | 1 | 0 | 0 | 0 | 0.2 | — | Stop 7d, the one rerun. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,144, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
+| 2027-01-01 17:14 | local | 309d5317's app code, tests uncommitted | default | `production`: `d73-stop7e` | 1 | 10 | 0 | 0 | 0.7 | — | Stop 7e, before the fixes: the 10 failed as meant |
+| 2027-01-01 17:17 | local | uncommitted (53b11d8e's tree) | default | `production`: `d73-stop7e`, `d73-stop7d`, `d66-readings` | 30 | 0 | 0 | 0 | 1.6 | — | Stop 7e, `--no-deps` |
+| 2027-01-01 17:19 | local | uncommitted | default | `production`: `d73-stop7e`, and a throwaway spec | 13 | 0 | 0 | 0 | 0.7 | — | Stop 7e; "the turn is gone" added. The throwaway spec looked at a refused check-off |
+| 2027-01-01 17:21 | local | 97d86969 | 4 | `production`: every `d66-*`, `d69-*`, `d72-*`, `d73-*`, and `batches` | 272 | 0 | 0 | 0 | 16.5 | — | Stop 7e, `--no-deps`; log `/tmp/claude-501/pwlogs/s7e-named.log`, with the next two |
+| 2027-01-01 | local | 97d86969 | 4 | `recipes`; `d66-*` in `app` and `devices`; `task-board-d69-warnings`, `route_gating`, `d64` | 167 | 0 | 0 | 0 | 15.2 | — | Stop 7e, the others that open a turn or use a changed file |
+| 2027-01-01 | local | 97d86969 | default | `ingredients-solo`: `d73-abv-tolerance`, `d63-stop-3` | 21 | 0 | 0 | 0 | 1.0 | — | Stop 7e. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,150, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
 
 ## Narrow runs
 
