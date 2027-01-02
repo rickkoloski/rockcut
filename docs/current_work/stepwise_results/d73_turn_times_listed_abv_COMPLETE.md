@@ -808,6 +808,9 @@ The same emptying happens before a lost save, but its Retry still sends what was
 - **The change:** `useRefusedCheck` is told whether the line has a check. Once it does, the refusal is gone and the row starts over, so un-checked
   later it shows the planned amount, not the one typed. A line gone from the turn was covered already (its row closes). A lost save is unchanged.
 
+**The lead's check of parts 3 and 4 (2027-01-01, 21:14).** All the app code read. A throwaway spec found a refused line keeping "Not saved" after someone else
+checked it; part 4 fixed it, and the same spec then passed. The pitch has part of fault A too (from the code only): left alone, and a question for Matt.
+
 ### Stop 7e tests
 
 - New: `d73-stop7e.spec.ts` (12, and 3 in the follow-up: two failed first; "the old text never comes back" passed before and after, as it should) and seven in vitest `readingQueue.test`. Part 3 added 8. Seven were seen failing first as meant; "put back" failed on the test's own field name, and wasn't run again on the old code (the un-started turn's was then rewritten to match what it shows, with a no-permission case). Part 4 added 1 (a grain line, a salt, and an added line), seen failing first. The two Stop 7d and 7e specs share `production/readings.ts` (moved out of
