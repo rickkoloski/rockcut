@@ -802,16 +802,22 @@ check-off lines get fault A's fix too (`prompts/d73_builder_brief_stop7e3.md`); 
 reach the API. From the code only: one that does goes to the top banner, and the form was emptied when Pitch was pressed, so what was entered is gone.
 The same emptying happens before a lost save, but its Retry still sends what was entered.
 
+**Part 4: a refused line someone else checks** (`prompts/d73_builder_brief_stop7e4.md`; the lead's find, caused by part 3)
+
+- **Cause, confirmed:** the refusal was cleared only by a change to the line's inputs, and a checked line has none.
+- **The change:** `useRefusedCheck` is told whether the line has a check. Once it does, the refusal is gone and the row starts over, so un-checked
+  later it shows the planned amount, not the one typed. A line gone from the turn was covered already (its row closes). A lost save is unchanged.
+
 ### Stop 7e tests
 
-- New: `d73-stop7e.spec.ts` (12, and 3 in the follow-up: two failed first; "the old text never comes back" passed before and after, as it should) and seven in vitest `readingQueue.test`. Part 3 added 8. Seven were seen failing first as meant; "put back" failed on the test's own field name, and wasn't run again on the old code (the un-started turn's was then rewritten to match what it shows, with a no-permission case). The two Stop 7d and 7e specs share `production/readings.ts` (moved out of
+- New: `d73-stop7e.spec.ts` (12, and 3 in the follow-up: two failed first; "the old text never comes back" passed before and after, as it should) and seven in vitest `readingQueue.test`. Part 3 added 8. Seven were seen failing first as meant; "put back" failed on the test's own field name, and wasn't run again on the old code (the un-started turn's was then rewritten to match what it shows, with a no-permission case). Part 4 added 1 (a grain line, a salt, and an added line), seen failing first. The two Stop 7d and 7e specs share `production/readings.ts` (moved out of
   `d73-stop7d`). `impact.ts`, COVERAGE, and the selector log have their rows.
 - Changed: `d73-stop7d` "a first save refused for its own reason" and its vitest twin expected the banner; the brief replaces that.
   `gravity.test` calls `gravityReadingBody` with the typed text and its unit, its new arguments.
 
 ### Stop 7e commits
 
-`53b11d8e` (the fix), `97d86969` (tests). Follow-up: `0a4bd7e4` (the fix), `b47b7655` (tests). Part 3: `45166673` (the fix), `5fa24f16` (tests).
+`53b11d8e` (the fix), `97d86969` (tests). Follow-up: `0a4bd7e4` (the fix), `b47b7655` (tests). Part 3: `45166673` (the fix), `5fa24f16` (tests). Part 4: `20881fe2` (the fix), `16aaccc1` (tests).
 
 ## Runs
 
@@ -929,6 +935,8 @@ replayed with `mix test --seed N`.
 | 2027-01-01 | local | uncommitted (45166673's tree) | default | `production`: `d73-stop7e` | 22 | 1 | 0 | 0 | 1.4 | — | The un-started turn: the test looked for a line that goes with the start |
 | 2027-01-01 | local | uncommitted (45166673's tree) | default | the 8, and a throwaway spec | 9 | 0 | 0 | 0 | 0.7 | — | The throwaway spec looked at a refused pitch |
 | 2027-01-01 20:54 | local | 5fa24f16 | 4 | `production`: every `d73-*`, `d72-*`, and `d66-*` | 214 | 0 | 0 | 0 | 12.3 | — | Stop 7e part 3, `--no-deps`; log `/tmp/claude-501/pwlogs/s7e3-named.log`. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,150, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
+| 2027-01-01 | local | fa8b2c47's app code, tests uncommitted | default | `production`: `d73-stop7e`, the new one | 0 | 1 | 0 | 0 | — | — | Stop 7e part 4, before the fix: failed as meant |
+| 2027-01-01 21:10 | local | uncommitted (16aaccc1's tree) | 4 | `production`: `d73-stop7e`, `d73-stop7b-turn`, `d72-lines` | 45 | 0 | 0 | 0 | 3.0 | — | Stop 7e part 4, `--no-deps`; log `/tmp/claude-501/pwlogs/s7e4-named.log`. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,150, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
 
 ## Narrow runs
 
