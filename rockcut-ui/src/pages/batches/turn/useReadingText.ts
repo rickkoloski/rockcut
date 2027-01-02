@@ -5,16 +5,17 @@ import type { RowEntry, Version } from './readingQueue'
 // D73 Stop 7d (gaps 12, 13): a reading row's text. It follows what's stored
 // (or the newest entry that isn't yet) unless someone is typing in it: what
 // they type stays when a save is answered or someone else's change arrives.
+// The turn's notes too (Stop 7e), whose version is the stored text.
 
 /** Where a row stands: the stored reading's version, and its entry not stored yet. */
-export interface RowStand extends RowEntry {
-  version: Version
+export interface RowStand<B = Version> extends RowEntry<B> {
+  version: B
 }
 
 /** How an entry goes to the screen. */
-export interface EntryInfo {
+export interface EntryInfo<B = Version> {
   /** The version the field showed when it was typed. */
-  base: Version
+  base: B
   /** It's what's stored. */
   back: boolean
   /** Typed and not sent yet when Now or On schedule was pressed. */
@@ -22,7 +23,7 @@ export interface EntryInfo {
 }
 
 /** `shown`: the row's text with nothing being typed. `onShow`: the text went back to it. */
-export default function useReadingText({ version, own, entered }: RowStand, shown: string, onShow?: () => void) {
+export default function useReadingText<B = Version>({ version, own, entered }: RowStand<B>, shown: string, onShow?: () => void) {
   const [text, setText] = useState(shown)
   const [typed, setTyped] = useState(false)
   const [base, setBase] = useState(version)

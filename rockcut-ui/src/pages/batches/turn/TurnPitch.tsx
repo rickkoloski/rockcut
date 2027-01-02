@@ -18,6 +18,9 @@ import api from '../../../lib/api'
 import { readLb } from '../../../lib/yeast'
 import { countUnit, linkRecordsText, num, numEntry, pitchBrinkText, pitchText, plannedPitchText, type PitchBrink, type PitchLot, type TurnPitch, type TurnScreen, type TurnYeast } from '../../../lib/brewDay'
 import type { YeastBrink } from '../../../lib/types'
+import { RowNote } from './common'
+import type { RowEntry } from './readingQueue'
+import useReadingText, { type EntryInfo } from './useReadingText'
 import { usePitchForm } from './usePitchForm'
 import { parseSource } from '../../../lib/pitchSource'
 import AddYeastDialog, { type AddYeastLot, type AddYeastStrain } from '../../ingredients/AddYeastDialog'
@@ -347,18 +350,11 @@ export function LinkSourceDialog({
 }
 
 /** §5.4-style notes for the turn: saved when the box loses focus (Saving / Saved / Not saved + Retry), with History. */
-export function NotesSection({ screen, canWrite, unsaved, saveLine, onSave, onHistory }: { screen: TurnScreen; canWrite: boolean; /** Saving or Not saved: what was typed stays. */ unsaved: boolean; saveLine: ReactNode; onSave: (text: string, previous: string | null) => void; onHistory: () => void }) {
+export function NotesSection({ screen, canWrite, entry, saveLine, note, onSave, onHistory }: { screen: TurnScreen; canWrite: boolean; /** The notes' entry not stored yet. */ entry?: RowEntry<string>; saveLine: ReactNode; note?: string; onSave: (text: string, info: EntryInfo<string>) => void; onHistory: () => void }) {
   const saved = screen.notes ?? ''
-  const [text, setText] = useState(saved)
-  const [focused, setFocused] = useState(false)
-  // Stop 7d (gap 17): notes that didn't save are sent again by Retry or a change, not by leaving the box.
-  const [typed, setTyped] = useState(false)
-  const [seen, setSeen] = useState(saved)
-  // Someone else's save shows unless this box is being typed in.
-  if (saved !== seen && !unsaved) {
-    setSeen(saved)
-    if (!focused) setText(saved)
-  }
+  const entered = entry?.entered
+  // D73 Stop 7e: as a reading's text; what didn't save is sent again by Retry or a change, not by leaving the box.
+  const f = useReadingText<string>({ version: saved, ...entry }, entered && 'value' in entered ? (entered.value ?? '') : saved)
   return (
     <>
       <TextField
@@ -366,21 +362,17 @@ export function NotesSection({ screen, canWrite, unsaved, saveLine, onSave, onHi
         minRows={2}
         fullWidth
         placeholder={canWrite ? 'Anything to remember about this turn' : 'No notes'}
-        value={text}
+        value={f.text}
         disabled={!canWrite}
-        onFocus={() => setFocused(true)}
-        onChange={(e) => {
-          setText(e.target.value)
-          setTyped(true)
-        }}
+        onChange={(e) => f.type(e.target.value)}
         onBlur={() => {
-          setFocused(false)
-          if (!typed) return
-          setTyped(false)
-          onSave(text, text.trim() === saved.trim() ? null : saved)
+          if (!f.typed) return
+          f.done()
+          onSave(f.text, { base: f.base, back: f.text.trim() === saved.trim() })
         }}
         slotProps={{ htmlInput: { maxLength: 4000, 'data-testid': 'turn-notes-text' } }}
       />
+      <RowNote text={note} testId="turn-notes" />
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5, flexWrap: 'wrap' }}>
         {saveLine}
         <Box sx={{ flex: 1 }} />

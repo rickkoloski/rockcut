@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReadingAttrs } from './Readings'
-import { ReadingQueue, type Entry, type QueueSave, type RowEntry, type Version } from './readingQueue'
+import { ReadingQueue, versionAfter, type Entry, type QueueSave, type RowEntry, type Version } from './readingQueue'
 
 // D73 Stop 7d: a reading row's saves against a small stand-in for the API
 // (`BrewDay.set_reading` and `clear_reading`: the lock, the client id, one
@@ -10,10 +10,13 @@ type Stored = { attrs: ReadingAttrs; version: number; clientId: string } | null
 const LOST = new Error('lost')
 const REFUSED = new Error('refused')
 const STALE = new Error('stale')
+// Not about the value: no permission, or On schedule's time isn't that any more.
+const DENIED = new Error('denied')
+const MOVED = new Error('moved')
 
 function rig(stored: Stored = null) {
-  const s = { stored, log: [] as string[], sent: 0, row: {} as RowEntry, save: null as QueueSave | null, refused: 0, conflicts: [] as string[], quiet: [] as boolean[] }
-  const waiting: ((how: 'ok' | 'unreached' | 'unanswered' | 'refuse' | 'cancel') => void)[] = []
+  const s = { stored, log: [] as string[], sent: 0, row: {} as RowEntry, save: null as QueueSave | null, refused: [] as string[], conflicts: [] as string[] }
+  const waiting: ((how: 'ok' | 'unreached' | 'unanswered' | 'refuse' | 'deny' | 'moved' | 'cancel') => void)[] = []
   const write = (e: Entry): Version => {
     const now = s.stored
     if (e.attrs == null) {
@@ -37,6 +40,8 @@ function rig(stored: Stored = null) {
           if (how === 'cancel') return resolve(null)
           if (how === 'unreached') return reject(LOST)
           if (how === 'refuse') return reject(REFUSED)
+          if (how === 'deny') return reject(DENIED)
+          if (how === 'moved') return reject(MOVED)
           try {
             const version = write(e)
             return how === 'unanswered' ? reject(LOST) : resolve({ version })
@@ -45,11 +50,12 @@ function rig(stored: Stored = null) {
           }
         })
       }),
-    outcome: (err) => ({ kind: err === LOST ? 'lost' : err === STALE ? 'stale' : 'refused', message: (err as Error).message }),
+    after: versionAfter,
+    outcome: (err) => ({ kind: err === LOST ? 'lost' : err === STALE ? 'stale' : err === DENIED ? 'refused' : err === MOVED ? 'moved' : 'value', message: (err as Error).message }),
     show: (_key, row, save) => Object.assign(s, { row, save }),
-    refused: () => s.refused++,
+    refused: (_key, _err, kind, press) => s.refused.push(press ? `${kind}, press` : kind),
     conflict: (_key, _message, newest) => s.conflicts.push(newest.typed),
-    saved: (quiet) => s.quiet.push(quiet),
+    saved: () => {},
   })
   let id = 0
   const at = (t: string | null): ReadingAttrs => (t == null ? null : { at: t })
@@ -218,15 +224,161 @@ describe('refused', () => {
     expect(late.s.conflicts).toEqual(['3'])
   })
 
-  it('for another reason: said, and the newer entry is still tried', async () => {
+  const why = { state: 'failed', refused: true, error: 'refused' }
+
+  it('a refused value stays with its reason and no Retry; a new one is tried; the stored one put back sends nothing', async () => {
+    const r = rig(saved('1'))
+    r.enter('2')
+    await r.answer('refuse')
+    expect(r.s.save).toEqual(why)
+    expect(r.s.row.entered).toEqual({ at: '2' })
+    r.retry()
+    expect(r.s.sent).toBe(1)
+    expect(r.enter('1', { back: true })).toBe(true)
+    expect(r.s.save).toBeNull()
+    expect(r.s.row.entered).toBeUndefined()
+    expect(r.s.sent).toBe(1)
+    r.enter('2')
+    await r.answer('refuse')
+    r.enter('3')
+    await r.answer()
+    expect(r.s.save).toEqual({ state: 'saved' })
+    expect(r.s.log).toEqual(logged('3'))
+  })
+
+  it('the newer entry is still tried, and nothing is said about the first', async () => {
     const r = rig(saved('1'))
     r.enter('2')
     r.enter('3')
     await r.answer('refuse')
-    expect(r.s.refused).toBe(1)
     await r.answer()
     expect(r.s.log).toEqual(logged('3'))
-    expect(r.s.quiet).toEqual([true])
+    expect(r.s.save).toEqual({ state: 'saved' })
+    expect(r.s.refused).toEqual([])
+    // Put back to the stored value meanwhile: nothing more goes out.
+    r.enter('4')
+    r.enter('3', { back: true })
+    await r.answer('refuse')
+    r.idle()
+    expect(r.s.save).toBeNull()
+    expect(r.s.log).toEqual(logged('3'))
+  })
+
+  it("not about the value: it stays too, with its reason said on top; lost after a refusal, it's Retry again", async () => {
+    const r = rig(saved('1'))
+    r.enter('2')
+    await r.answer('deny')
+    expect(r.s.save).toEqual({ state: 'failed', refused: true })
+    expect(r.s.refused).toEqual(['refused'])
+    r.enter('2')
+    await r.answer('unreached')
+    expect(r.s.save).toEqual({ state: 'failed', error: 'lost' })
+    r.retry()
+    await r.answer()
+    expect(r.s.log).toEqual(logged('2'))
+  })
+
+  it('a lost save, then a refused value: the lost one is found first, and is what "put back" means', async () => {
+    const r = rig(saved('1'))
+    r.enter('2')
+    await r.answer('unanswered')
+    r.enter('99', { base: 3 })
+    await r.answer() // stale: the lost one is there
+    await r.answer() // asked for again
+    await r.answer('refuse')
+    expect(r.s.save).toEqual(why)
+    expect(r.s.conflicts).toEqual([])
+    r.enter('2', { back: true })
+    r.idle()
+    expect(r.s.save).toBeNull()
+    expect(r.s.log).toEqual(logged('2'))
+  })
+
+  it('Now leaves the row as it was: nothing, what was typed, or the value refused before it', async () => {
+    const r = rig(saved('1'))
+    r.enter('now')
+    await r.answer('refuse')
+    expect(r.s.save).toBeNull()
+    expect(r.s.row.entered).toBeUndefined()
+    expect(r.s.refused).toEqual(['value, press'])
+    r.enter('2')
+    await r.answer('refuse')
+    r.enter('now')
+    await r.answer('refuse')
+    expect(r.s.save).toEqual(why)
+    expect(r.s.row.entered).toEqual({ at: '2' })
+    // Typed while another save was out, then Now: back on top of that save, in no one else's name.
+    r.enter('3')
+    r.enter('now', { under: '4' })
+    await r.answer()
+    await r.answer('refuse')
+    expect(r.s.save).toEqual({ state: 'failed' })
+    r.retry()
+    await r.answer()
+    expect(r.s.log).toEqual(logged('3', '4'))
+    expect(r.s.conflicts).toEqual([])
+  })
+
+  it("On schedule's time moved: the row is as stored, and it's said even with a newer entry", async () => {
+    const r = rig(saved('1'))
+    r.enter('now')
+    await r.answer('moved')
+    expect(r.s.save).toBeNull()
+    r.enter('now')
+    r.enter('2')
+    await r.answer('moved')
+    await r.answer()
+    expect(r.s.refused).toEqual(['moved, press', 'moved, press'])
+    expect(r.s.log).toEqual(logged('2'))
+  })
+})
+
+describe('the notes, whose version is their text', () => {
+  it('each goes out with the text before it, and a lost one that was stored is found', async () => {
+    let stored = 'old'
+    let lose = false
+    const sent: string[] = []
+    const saves: (QueueSave | null)[] = []
+    const conflicts: string[] = []
+    const textOf = (e: Entry<string>) => (e.attrs as { value: string }).value
+    const queue = new ReadingQueue<string>({
+      // `BrewDay.set_notes`: the same text again is no change; else `previous` must be what's stored.
+      send: async (_key, e) => {
+        sent.push(`${e.base}>${textOf(e)}`)
+        if (textOf(e) !== stored && e.base !== stored) throw STALE
+        stored = textOf(e)
+        if (lose) throw LOST
+        return { version: stored }
+      },
+      after: textOf,
+      outcome: (err) => ({ kind: err === LOST ? 'lost' : 'stale', message: '' }),
+      show: (_key, _row, save) => saves.push(save),
+      refused: () => {},
+      conflict: (_key, _message, newest) => conflicts.push(textOf(newest)),
+      saved: () => {},
+    })
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+    }
+    const write = (value: string, base: string) => queue.enter('notes', { attrs: { value }, typed: value, clientId: value, base }, value === base)
+    write('first', 'old')
+    write('old', 'old')
+    await settle()
+    expect(sent).toEqual(['old>first', 'first>old'])
+    lose = true
+    write('second', 'old')
+    await settle()
+    lose = false
+    write('third', 'old')
+    await settle()
+    expect(stored).toBe('third')
+    expect(saves.at(-1)).toEqual({ state: 'saved' })
+    expect(conflicts).toEqual([])
+    stored = 'someone else'
+    write('fourth', 'third')
+    await settle()
+    expect(conflicts).toEqual(['fourth'])
+    expect(stored).toBe('someone else')
   })
 })
 

@@ -85,14 +85,14 @@ describe('weightedAlpha agrees with the API on the fixture', () => {
 // D72 Stop 6a gap 12: the turn's gravity readings send °P as typed.
 describe('gravityReadingBody', () => {
   it('°P goes as typed, with its unit', () => {
-    expect(gravityReadingBody(1.05777, { text: '14.22', unit: 'plato' })).toEqual({ value: '14.22', unit: 'plato' })
-    expect(gravityReadingBody(1.0577, { text: '14.2', unit: 'plato' })).toEqual({ value: '14.2', unit: 'plato' })
+    expect(gravityReadingBody('14.22', 'plato')).toEqual({ value: '14.22', unit: 'plato' })
+    expect(gravityReadingBody('14.2', 'plato')).toEqual({ value: '14.2', unit: 'plato' })
   })
   it('SG goes as typed, with its unit (Stop 6b gap 12); nothing typed: the SG; empty clears', () => {
-    expect(gravityReadingBody(1.0577, { text: '1.0577', unit: 'sg' })).toEqual({ value: '1.0577', unit: 'sg' })
-    expect(gravityReadingBody(1.059, { text: '1.059', unit: 'sg' })).toEqual({ value: '1.059', unit: 'sg' })
-    expect(gravityReadingBody(1.059)).toEqual({ value: '1.059000' })
-    expect(gravityReadingBody(null)).toBeNull()
+    expect(gravityReadingBody('1.0577', 'sg')).toEqual({ value: '1.0577', unit: 'sg' })
+    expect(gravityReadingBody(' 1.059', 'sg')).toEqual({ value: '1.059', unit: 'sg' })
+    expect(gravityReadingBody('1.059', 'plato')).toEqual({ value: '1.059', unit: 'plato' })
+    expect(gravityReadingBody(' ', 'sg')).toBeNull()
   })
 })
 

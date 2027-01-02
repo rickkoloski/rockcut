@@ -508,7 +508,7 @@ type Answer = { data: TurnScreen; recorded_as?: string }
 export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   // The reply is the screen as this view reads it (turn 2's Aim for).
   const send = (b: Record<string, unknown>) => withCode(aim === 'recipe' ? b : { ...b, aim }, code)
-  // D73 Stop 7b (gap 10): a dialog's save ends even with no answer; Stop 7d: a reading's too, since a newer one waits for it.
+  // D73 Stop 7b (gap 10): a dialog's save ends even with no answer; Stops 7d and 7e: a reading's and the notes' too, since a newer one waits for it.
   const ends = { timeout: SAVE_TIMEOUT_MS }
   return {
   start: (batchId: number, n: number, body: Record<string, unknown>) => api.post<Answer>(`${turnPath(batchId, n)}/start`, send(body)),
@@ -542,7 +542,7 @@ export const turnApi = (code: string | undefined, aim: Aim = 'recipe') => {
   correctPitch: (pitchId: number, body: Record<string, unknown>) => api.patch<Answer>(`/api/production/turn_pitches/${pitchId}`, send(body)),
   removePitch: (pitchId: number, lockVersion: number) => api.delete<Answer>(`/api/production/turn_pitches/${pitchId}`, { data: send({ lock_version: lockVersion }) }),
   linkSource: (pitchId: number, body: Record<string, unknown>) => api.post<Answer>(`/api/production/turn_pitches/${pitchId}/link`, send(body)),
-  notes: (batchId: number, n: number, notes: string, previous: string) => api.post<Answer>(`${turnPath(batchId, n)}/notes`, send({ notes, previous })),
+  notes: (batchId: number, n: number, notes: string, previous: string) => api.post<Answer>(`${turnPath(batchId, n)}/notes`, send({ notes, previous }), ends),
   }
 }
 

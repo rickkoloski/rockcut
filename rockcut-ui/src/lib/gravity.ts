@@ -112,13 +112,11 @@ export function parseGravity(text: string, unit: GravityUnit): { sg: number } | 
  * field's commit. °P goes as typed with `unit: 'plato'` (the API converts
  * it and keeps the decimals typed, so 14.22 stays 14.22 and 14.2 stays
  * 14.2 in every log). Stop 6b gap 12: SG goes as typed with `unit: 'sg'`
- * (1.0577 stays 1.0577 in every log); with nothing typed, the SG. Null clears
- * the reading.
+ * (1.0577 stays 1.0577 in every log). Null (an empty field) clears the
+ * reading. D73 Stop 7e: a number out of range goes too; the API says why not.
  */
-export function gravityReadingBody(sgValue: number | null, typed?: { text: string; unit: GravityUnit }): { value: string; unit?: GravityUnit } | null {
-  if (sgValue == null) return null
-  if (typed) return { value: typed.text, unit: typed.unit }
-  return { value: sgToSend(sgValue) }
+export function gravityReadingBody(text: string, unit: GravityUnit): { value: string; unit: GravityUnit } | null {
+  return text.trim() === '' ? null : { value: typedNumber(text), unit }
 }
 
 /** "14.22" as typed; ".5" → "0.5" and "-.5" → "-0.5" (a whole number before the point). D72 Stop 6a gap 12. */

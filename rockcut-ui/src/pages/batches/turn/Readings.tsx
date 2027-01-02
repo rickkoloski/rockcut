@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Box, Button, TextField, Typography } from '@mui/material'
 import GravityField from '../../../components/GravityField'
 import useGravityUnit from '../../../hooks/useGravityUnit'
-import { gravityReadingBody, sgText } from '../../../lib/gravity'
+import { sgText } from '../../../lib/gravity'
 import { previousTime, type TurnClock } from '../../../lib/turnTimes'
 import TimeControls, { type TimeWrite } from './TimeControls'
 import { UNIT_WORDS } from './refusedText'
@@ -20,7 +20,7 @@ import { numEntry, type ReadingRow, type TurnReading, type TurnScreen } from '..
 // so the leave guard and Retry cover it); nothing here calculates beyond
 // showing °P beside SG.
 
-export type ReadingSave = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void }
+export type ReadingSave = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void; /** The API refused it: no Retry. */ refused?: true }
 /** null clears the reading. */
 export type ReadingAttrs = { value?: string; unit?: 'plato' | 'sg' } | TimeWrite | null
 export type ReadingWrite = (row: ReadingRow, attrs: ReadingAttrs, info: EntryInfo) => void
@@ -50,9 +50,11 @@ function SaveNote({ save, testId }: { save?: ReadingSave; testId: string }) {
       <Typography variant="caption" color="error.main" data-testid={`${testId}-not-saved`}>
         Not saved{save.error && save.error !== LOST_SENTENCE ? `: ${save.error}` : ''}
       </Typography>
-      <Button size="small" onClick={save.retry} data-testid={`${testId}-retry`}>
-        Retry
-      </Button>
+      {!save.refused && (
+        <Button size="small" onClick={save.retry} data-testid={`${testId}-retry`}>
+          Retry
+        </Button>
+      )}
     </Box>
   )
 }
@@ -121,7 +123,7 @@ function ReadingLine({ row, reading, entry, canWrite, save, note, onWrite, label
         onUnitChange={gravity.setUnit}
         // D72 Stop 6a gap 12 (7098, L10): °P goes as typed, with its unit, so the API keeps its decimals.
         stand={stand}
-        onCommit={(sg, typed, info) => write(gravityReadingBody(sg, typed), info)}
+        onCommit={write}
         label="Gravity"
         testId={testId}
         disabled={!canWrite}

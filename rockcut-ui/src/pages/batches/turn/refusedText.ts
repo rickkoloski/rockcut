@@ -10,7 +10,7 @@ import type { ReadingAttrs } from './Readings'
 
 export const UNIT_WORDS: Record<string, string> = { f: '°F', bbl: 'bbl', ph: 'pH' }
 
-const STALE = ['stale_reading', 'stale_check']
+const STALE = ['stale_reading', 'stale_check', 'stale_notes']
 export const changedByOther = (e: { status?: number; code?: string }) => e.status === 409 && STALE.includes(e.code ?? '')
 
 /** The check someone is correcting or un-checking is gone (the API's 404). */
@@ -29,6 +29,9 @@ export function typedReading(row: Pick<ReadingRow, 'kind' | 'unit'>, attrs: Read
   const unit = row.kind === 'gravity' ? (attrs.unit === 'plato' ? '°P' : 'SG') : row.kind === 'ph' ? '' : (UNIT_WORDS[row.unit] ?? '')
   return `You entered ${[attrs.value, unit].filter(Boolean).join(' ')}.`
 }
+
+/** What someone wrote in the turn's notes, whole: the box shows someone else's now. */
+export const typedNotes = (text: string) => (text.trim() ? `You wrote: ${text.trim()}` : 'You cleared them.')
 
 /** "You entered 2 lb, lot H-12, added at 10:20." `body`: what the check or the correction sent. */
 export function typedCheck(body: Record<string, unknown>, amount: string, lots: ItemLot[], brewDate: string | undefined): string {

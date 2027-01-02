@@ -16,8 +16,9 @@ import { ActingCancelled, recordedAs, staffCodeFailure } from '../../../lib/acti
 import { FlowsProvider, type CodeRun } from '../../production/Gantt/flows'
 import useCheckOff from '../../../hooks/useCheckOff'
 import { firstName } from '../../../lib/tasks'
-import { KettleFill, Readings, type ReadingWrite } from './Readings'
-import { ReadingQueue, type RowEntry } from './readingQueue'
+import { KettleFill, Readings, type ReadingAttrs, type ReadingWrite } from './Readings'
+import { ReadingQueue, versionAfter, type QueueDeps, type RowEntry, type Version } from './readingQueue'
+import type { EntryInfo } from './useReadingText'
 import TargetsTable from './TargetsTable'
 import TurnLog from './TurnLog'
 import { ADD_PRESETS, buildStages, defaultOpen, keptOnMove, nowStage, openNow, stagesStorageKey, type StageBlock, type StageId } from './stages'
@@ -27,7 +28,7 @@ import AddLineDialog, { type AddLinePreset } from './AddLineDialog'
 import { NotesSection, PitchSection } from './TurnPitch'
 import { SaveLine, type SaveState, type Write } from './common'
 import { apiError } from './turnText'
-import { UNCHECKED, changedByOther, typedCheck, typedReading, withTyped } from './refusedText'
+import { UNCHECKED, changedByOther, typedCheck, typedNotes, typedReading, withTyped } from './refusedText'
 import { TurnLineRow, TurnSaltRow } from './TurnLines'
 import TurnHeader from './TurnHeader'
 import useTurnTimers from '../../../hooks/useTurnTimers'
@@ -129,6 +130,9 @@ function withEntry(m: Record<string, string>, key: string, value: string | null)
 /** A save that may or may not have been stored: no answer, a timeout, or the server's own error. */
 const lostSave = (e: { status?: number }) => !e.status || e.status >= 500 || e.status === 408
 
+/** Nothing on the turn can be written any more: a refusal then isn't about the value. */
+const closedTurn = (s: TurnScreenData) => !s.editable || s.batch.packaged || s.turn.status === 'not_started'
+
 const sameTheme = (outer: Theme) => outer
 
 // A staff code given for a check-off is kept this long, so its preview, the write and an Undo ask once.
@@ -172,6 +176,8 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const [rowNotes, setRowNotes] = useState<Record<string, string>>({})
   // D73 Stop 7d (gaps 12, 13): each reading row's newest entry that isn't stored yet (`readingQueue`).
   const [entries, setEntries] = useState<Record<string, RowEntry>>({})
+  // Stop 7e: the turn's notes, the same way; their version is the stored text.
+  const [notesEntry, setNotesEntry] = useState<RowEntry<string>>({})
   const [starting, setStarting] = useState(false)
   // §5.1 (at the gate): a Brew button opens a turn not started with Start open.
   const location = useLocation()
@@ -387,49 +393,78 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   useLayoutEffect(() => {
     latest.current = { run, aim, key, refused, setRowNote, sayAtRow, refetch: q.refetch }
   })
-  const [readingQueue] = useState(
-    () =>
-      new ReadingQueue({
-        send: async (rowKey, e) => {
-          const res = await latest.current.run((code) => {
-            const api = turnApi(code, latest.current.aim)
-            // No reading there (0): a clear is refused if someone has entered one since.
-            if (e.attrs == null) return api.clearReading(batchId, n, rowKey, e.base ?? 0)
-            return api.reading(batchId, n, { key: rowKey, ...e.attrs, ...(e.base == null ? {} : { lock_version: e.base }), client_id: e.clientId })
-          })
-          return res && { version: res.readings[rowKey]?.lock_version ?? null }
-        },
-        outcome: (err) => {
-          const e = apiError(err)
-          return { kind: lostSave(e) ? 'lost' : changedByOther(e) ? 'stale' : 'refused', message: e.message }
-        },
-        show: (rowKey, row, save) => {
-          const k = `reading:${rowKey}`
-          setEntries((m) => ({ ...m, [rowKey]: row }))
-          setSaves((s) => {
-            const next = { ...s }
-            if (save == null) delete next[k]
-            else next[k] = save.state === 'failed' ? { ...save, retry: () => (startReading(k), readingQueue.retry(rowKey)) } : save
-            return next
-          })
-        },
-        refused: (rowKey, err) => {
-          if (apiError(err).code !== 'stale_schedule') return void latest.current.refused(err)
+  /** What both queues do with a row. `saveKey`: the row's key in `saves` and `rowNotes`. */
+  const queueOf = <B,>(saveKey: (row: string) => string, put: (row: string, entry: RowEntry<B>) => void, own: Pick<QueueDeps<B>, 'send' | 'after'>) => {
+    const queue: ReadingQueue<B> = new ReadingQueue<B>({
+      ...own,
+      outcome: (err) => {
+        const e = apiError(err)
+        return { kind: lostSave(e) ? 'lost' : changedByOther(e) ? 'stale' : e.code === 'stale_schedule' ? 'moved' : e.status === 422 ? 'value' : 'refused', message: e.message }
+      },
+      show: (row, entry, save) => {
+        const k = saveKey(row)
+        put(row, entry)
+        setSaves((s) => {
+          const next = { ...s }
+          if (save == null) delete next[k]
+          else next[k] = save.state === 'failed' ? { ...save, retry: () => (startEntry(k), queue.retry(row)) } : save
+          return next
+        })
+      },
+      refused: (row, err, kind, press) => {
+        const k = saveKey(row)
+        const { message } = apiError(err)
+        if (kind === 'refused') return void latest.current.refused(err)
+        refusedRef.current = true
+        if (kind === 'moved') {
           // §4.3: a step before it changed. The row says so and its button takes the new time; nothing saves by itself.
           const planned = (err as { response?: { data?: { planned_at?: string | null } } }).response?.data?.planned_at ?? null
-          refusedRef.current = true
-          latest.current.setRowNote(`reading:${rowKey}`, apiError(err).message)
-          qc.setQueryData<TurnScreenData>(latest.current.key, (d) => d && { ...d, planned_times: withEntry(d.planned_times ?? {}, rowKey, planned) })
-          void latest.current.refetch()
-        },
-        conflict: (rowKey, message, newest) => latest.current.sayAtRow(`reading:${rowKey}`, message, newest.typed),
-        saved: (quiet) => {
-          if (!quiet) setBanner(null)
-        },
-      }),
+          latest.current.setRowNote(k, message)
+          qc.setQueryData<TurnScreenData>(latest.current.key, (d) => d && { ...d, planned_times: withEntry(d.planned_times ?? {}, row, planned) })
+          return void latest.current.refetch()
+        }
+        // Stop 7e: the row says why, beside what was typed (`show`); after Now or On schedule nothing was.
+        if (press) latest.current.setRowNote(k, message)
+        // Unless the turn itself was closed meanwhile (its start undone, the batch packaged): that's said on top.
+        void latest.current.refetch().then(({ data }) => {
+          if (!data || !closedTurn(data)) return
+          setBanner({ severity: 'error', text: message })
+          latest.current.setRowNote(k, null)
+          setSaves((s) => (s[k]?.error === message ? { ...s, [k]: { ...s[k], error: undefined } } : s))
+        })
+      },
+      conflict: (row, message, newest) => latest.current.sayAtRow(saveKey(row), message, newest.typed),
+      saved: () => setBanner(null),
+    })
+    return queue
+  }
+  const [readingQueue] = useState(() =>
+    queueOf<Version>((row) => `reading:${row}`, (row, entry) => setEntries((m) => ({ ...m, [row]: entry })), {
+      send: async (row, e) => {
+        const res = await latest.current.run((code) => {
+          const api = turnApi(code, latest.current.aim)
+          // No reading there (0): a clear is refused if someone has entered one since.
+          if (e.attrs == null) return api.clearReading(batchId, n, row, e.base ?? 0)
+          return api.reading(batchId, n, { key: row, ...e.attrs, ...(e.base == null ? {} : { lock_version: e.base }), client_id: e.clientId })
+        })
+        return res && { version: res.readings[row]?.lock_version ?? null }
+      },
+      after: versionAfter,
+    }),
   )
-  /** A reading entered or tried again: what was said about the last one goes. */
-  const startReading = (k: string) => {
+  // Stop 7e: the notes' saves. The API answers the same text again without writing, as it does a reading's `client_id`.
+  const [notesQueue] = useState(() => {
+    const textOf = (e: { attrs: ReadingAttrs }) => (e.attrs && 'value' in e.attrs ? (e.attrs.value ?? '') : '')
+    return queueOf<string>((row) => row, (_row, entry) => setNotesEntry(entry), {
+      send: async (_row, e) => {
+        const res = await latest.current.run((code) => turnApi(code, latest.current.aim).notes(batchId, n, textOf(e), e.base))
+        return res && { version: res.notes ?? '' }
+      },
+      after: (e) => textOf(e).trim(),
+    })
+  })
+  /** A reading or the notes entered or tried again: what was said about the last one goes. */
+  const startEntry = (k: string) => {
     refusedRef.current = false
     latest.current.setRowNote(k, null)
   }
@@ -444,6 +479,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   if (q.isError || !screen || !clock) {
     return (
       <Box sx={{ p: 2 }}>
+        {unsavedDialog}
         <Alert severity="error" data-testid="turn-load-error">
           {q.error ? apiError(q.error).message : 'Turn not found.'}
         </Alert>
@@ -470,11 +506,8 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const linesEditable = canWrite && (turn.status !== 'finished' || editing) && (started || turn.id != null)
   const holderName = isDevice ? (hold?.name ?? null) : null
 
-  /**
-   * `typed`: what was entered, for the row's reason when someone else changed it first. `onCancel`: the staff code
-   * was cancelled; given `attempt`, for a row that keeps what was typed (gap 17).
-   */
-  const save = (lineKey: string, write: Write, after?: (s: TurnScreenData) => void, onRefused?: (e: ReturnType<typeof apiError>, err: unknown) => boolean, typed: string | null = null, onCancel?: (attempt: () => Promise<void>) => void) => {
+  /** `typed`: what was entered, for the row's reason when someone else changed it first. */
+  const save = (lineKey: string, write: Write, after?: (s: TurnScreenData) => void, onRefused?: (e: ReturnType<typeof apiError>, err: unknown) => boolean, typed: string | null = null) => {
     const attempt = async () => {
       refusedRef.current = false
       setRowNote(lineKey, null)
@@ -482,7 +515,6 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       try {
         const res = await run(write)
         if (!res) {
-          if (onCancel) return onCancel(attempt)
           setSaves((s) => {
             const next = { ...s }
             delete next[lineKey]
@@ -527,7 +559,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   // §5.4: one reading, saved on its own (Saving / Saved / Not saved + Retry; the leave guard counts it).
   const writeReading: ReadingWrite = (row, attrs, { base, back, draft }) => {
     const entry = (a: typeof attrs) => ({ attrs: a, typed: typedReading(row, a, clock.days[0]), clientId: newClientId(), base })
-    if (readingQueue.enter(row.key, { ...entry(attrs), ...(draft === undefined ? {} : { under: entry(draft) }) }, back)) startReading(`reading:${row.key}`)
+    if (readingQueue.enter(row.key, { ...entry(attrs), ...(draft === undefined ? {} : { under: entry(draft) }) }, back)) startEntry(`reading:${row.key}`)
   }
 
   /** L8, decision 18: a line added on brew day. Null when added, else the refusal. */
@@ -620,18 +652,8 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
     }
   }
 
-  // Stop 7d (gap 17): notes typed and then the staff code cancelled stay, "Not saved", until they're saved or put back (`previous` null).
-  const saveNotes = (text: string, previous: string | null) => {
-    if (previous != null) {
-      const cancelled = (retry: () => Promise<void>) => setSaves((s) => ({ ...s, notes: { state: 'failed', unsent: true, retry: () => void retry() } }))
-      return save('notes', (code) => api(code).notes(batchId, n, text, previous), undefined, undefined, null, cancelled)
-    }
-    if (!saves.notes?.unsent) return
-    setSaves((s) => {
-      const next = { ...s }
-      delete next.notes
-      return next
-    })
+  const saveNotes = (text: string, { base, back }: EntryInfo<string>) => {
+    if (notesQueue.enter('notes', { attrs: { value: text }, typed: typedNotes(text), clientId: newClientId(), base }, back)) startEntry('notes')
   }
 
   // D72 7094: the answer is kept on the server; the refetched screen shows "Draft … made · Open".
@@ -963,7 +985,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
       case 'notes':
         return (
           <Box data-testid="turn-section-notes">
-            <NotesSection screen={screen} canWrite={readingsOn} unsaved={saves.notes != null && saves.notes.state !== 'saved'} saveLine={<SaveLine save={saves.notes} />} onSave={saveNotes} onHistory={() => setHistory(true)} />
+            <NotesSection screen={screen} canWrite={readingsOn} entry={notesEntry} note={rowNotes.notes} saveLine={<SaveLine save={saves.notes} />} onSave={saveNotes} onHistory={() => setHistory(true)} />
           </Box>
         )
       case 'later':

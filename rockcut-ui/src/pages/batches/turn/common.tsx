@@ -7,7 +7,7 @@ import { LOST_SENTENCE } from './turnText'
 // D72 Stop 1: the turn screen's shared pieces, moved from TurnPage.tsx as they were.
 
 export type Write = (code: string | undefined) => Promise<{ data: { data: TurnScreen; recorded_as?: string } }>
-export type SaveState = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void; /** It never went out: the staff code was cancelled. */ unsent?: boolean }
+export type SaveState = { state: 'saving' | 'saved' | 'failed'; error?: string; retry?: () => void; /** The API refused it: no Retry. */ refused?: true }
 
 export function Section({ title, testId, children, footer, muted }: { title: string; testId: string; children: ReactNode; footer?: string | null; muted?: boolean }) {
   return (
@@ -36,7 +36,7 @@ export function RowNote({ text, testId }: { text?: string; testId: string }) {
   const ref = useKeepInView<HTMLDivElement>(text)
   if (!text) return null
   return (
-    <Typography ref={ref} variant="caption" color="error.main" component="div" role="status" sx={{ overflowWrap: 'anywhere' }} data-testid={`${testId}-note`}>
+    <Typography ref={ref} variant="caption" color="error.main" component="div" role="status" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }} data-testid={`${testId}-note`}>
       {text}
     </Typography>
   )
@@ -62,9 +62,11 @@ export function SaveLine({ save }: { save?: SaveState }) {
       <Typography variant="caption" color="error.main" data-testid="line-not-saved">
         Not saved{save.error && save.error !== LOST_SENTENCE ? `: ${save.error}` : ''}
       </Typography>
-      <Button size="small" onClick={save.retry} data-testid="line-retry">
-        Retry
-      </Button>
+      {!save.refused && (
+        <Button size="small" onClick={save.retry} data-testid="line-retry">
+          Retry
+        </Button>
+      )}
     </Box>
   )
 }
