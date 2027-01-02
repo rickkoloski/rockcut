@@ -835,6 +835,57 @@ must-fix. The seeded data and the tolerance (0.3) are unchanged; the lead checke
 
 **Matt:** fix both now (Stop 7f), then the `--changed` run.
 
+## Stop 7f: a half-filled time, and a long notes message
+
+Brief: `prompts/d73_builder_brief_stop7f.md`. Gaps 18 and 19 are fixed, all in the UI: no API change, so no `mix test`. On the old code 8 of the new
+spec's first 10 tests failed as meant; the other two are Added at's, which doesn't have the fault.
+
+| Gap | Cause, confirmed by the failing test | The change |
+|---|---|---|
+| 18 | As the lead read it: Chromium gives a half-filled time as `''`, which `TimeControls` took as a clear (a saved row) or as nothing typed (an empty one, where no change event fires) | `turn/TimeControls.tsx` asks the box itself (`validity.badInput`) when it's left and on Enter. Half filled: nothing is sent, it stays, and `TurnScreen` counts the row as not saved, with the sentence, so leaving asks and the refresh leaves it alone |
+| 19 | As the lead read it: `block: 'nearest'` picks the end of a message taller than the space | `lib/keepInView.ts` uses the start for those. Shorter ones are as they were |
+
+**Added at, each tried with `10`, `10:`, `10:2`, `:20`, and `1020`:** it's a plain text box, not the browser's time box, so what's typed is always sent and the API
+refuses part of a time. None has the fault, and none was changed.
+
+| Where | What happens |
+|---|---|
+| A grain line, a hop, and a salt | "Not saved: Enter the time as HH:MM." on the line; what was typed stays; nothing is checked; leaving asks |
+| The Check off dialog (a turn entered later) | The same reason in the dialog, which stays open; nothing is checked |
+| The Correct dialog | The same; the stored time stays. Emptied, it's refused already (Stop 7b) |
+| The Change dialog | It has no Added at |
+
+**Chosen here**
+
+- The message comes when the box is left or on Enter, not while typing, and goes the same way.
+- Now or On schedule refused (or its staff code cancelled) from a half-filled box: the box goes back to what was stored, not to the half-typed time.
+- Closing the stage drops what was half typed, and its "Not saved", as on a refused line.
+- **The stored time typed again with another day pressed now saves that day.** It sent nothing before, and a half-filled time made that easy to reach.
+- Emptying a half-filled box that had nothing stored, after someone else entered a time there, sends nothing and shows theirs.
+- At 360 px the field was rebuilt when the day buttons appeared at midnight, which would have dropped what was typed. It's one layout now.
+
+**Time boxes outside this stop (from the code only; none was tried).** None can delete a stored time:
+
+- **Add note (Fermentation and the batch page):** a half-filled time saves the note as **now**, without saying so. New notes only.
+- **Shift:** refused with "Position, start, and end are required".
+- **Events and time off:** turning it into a date fails before anything is sent, so Save seems to do nothing, with no message.
+- **Availability and a position's hours:** sent as ":00", which the API refuses.
+
+**Not tried:** Safari and Firefox. The fix relies on the browser saying that the box is half filled.
+
+**QA's crash at about 23:41 (`d73_local_qa_midnight_report.md`) was very likely my edit.** I copied the four changed files in at 23:41:12 while QA was setting up, and the dev server
+hot-reloaded them one by one. The new `TimeControls` calls a handler that the old `Readings` didn't pass yet, which throws as its row is redrawn. The crash was between 23:41:07
+and 23:42:08, and a fresh open at 23:42 worked. Not reproduced; a built app can't have that mix.
+
+### Stop 7f tests
+
+- New: `d73-stop7f.spec.ts` (11), with real keys in Chromium's 12-hour box. "The day buttons appear at midnight" was written after the fix and not seen failing. No existing
+  test changed. `impact.ts` and COVERAGE have their rows; the selector log has nothing new.
+
+### Stop 7f commits
+
+`40eac8dc` (the fix), `89a9dc2d` (tests).
+
 ## Runs
 
 Every run, full or partial, local and DEV: one row per run. **ExUnit seed:** the `mix test` seed, so a failure can be
@@ -954,6 +1005,11 @@ replayed with `mix test --seed N`.
 | 2027-01-01 | local | fa8b2c47's app code, tests uncommitted | default | `production`: `d73-stop7e`, the new one | 0 | 1 | 0 | 0 | — | — | Stop 7e part 4, before the fix: failed as meant |
 | 2027-01-01 21:10 | local | uncommitted (16aaccc1's tree) | 4 | `production`: `d73-stop7e`, `d73-stop7b-turn`, `d72-lines` | 45 | 0 | 0 | 0 | 3.0 | — | Stop 7e part 4, `--no-deps`; log `/tmp/claude-501/pwlogs/s7e4-named.log`. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,150, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
 | 2027-01-01 21:14 | local | bcc58f8d, after a reload | 4 | `pnpm e2e --changed` (narrow: 1,214 tests) | 1,212 | 0 | 0 | 0 (3 skipped) | 54.3 | — | After Stops 7d and 7e. Recorded as the last passed run. Water salts 0 → 0. `rockcut-ui/e2e-results/20270101-211416/` |
+| 2027-01-01 23:38 | local | 8d50ca8b's app code, tests uncommitted | default | `production`: `d73-stop7f` | 2 | 8 | 0 | 0 | 0.8 | — | Stop 7f, before the fixes: the 8 failed as meant; the 2 are Added at's |
+| 2027-01-01 23:41 | local | uncommitted (40eac8dc's tree) | default | the same | 8 | 2 | 0 | 0 | 0.7 | — | Test faults: a row's message expected in view after another row was worked on |
+| 2027-01-01 23:42 | local | uncommitted (40eac8dc's tree) | default | the same | 10 | 0 | 0 | 0 | 0.8 | — | |
+| 2027-01-01 23:44 | local | uncommitted (40eac8dc's tree) | default | the same, "midnight" (new) | 1 | 0 | 0 | 0 | 0.1 | — | `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,150, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
+| 2027-01-02 00:12 | local | 89a9dc2d | 4 | `production`: every `d73-*` and `d72-*`, `d66-readings`, and `d66-brew-turn` | 191 | 0 | 0 | 0 | 11.3 | — | Stop 7f, `--no-deps`; log `/tmp/claude-501/pwlogs/s7f-named.log` |
 
 ## Narrow runs
 
