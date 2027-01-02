@@ -51,11 +51,12 @@ function Field({ label, children, testId }: { label: string; children: React.Rea
 /**
  * D72 Stop 4 (§10, L15): "Brew day not checked off · Check off" until the
  * step is checked, through the Gantt's check-off (`useCheckOff`; the page
- * sits in a `FlowsProvider`). The device checks off with a staff code.
+ * sits in a `FlowsProvider`), on its brew date (D73 Stop 7g). The device checks off with a staff code.
  */
 function BrewDayUnchecked({ page }: { page: BatchPage }) {
-  const { checkOffNow } = useCheckOff()
+  const { checkOffBrewDay } = useCheckOff()
   const qc = useQueryClient()
+  const [error, setError] = useState<string | null>(null)
   const steps = page.batch.brew_day_unchecked ?? []
   if (steps.length === 0) return null
   return (
@@ -72,7 +73,8 @@ function BrewDayUnchecked({ page }: { page: BatchPage }) {
                 variant="body2"
                 sx={{ fontWeight: 600, verticalAlign: 'baseline' }}
                 onClick={async () => {
-                  const r = await checkOffNow({ id: s.step_id, name: s.name, batch_id: page.batch.id }, page.batch.label)
+                  const r = await checkOffBrewDay({ id: s.step_id, name: s.name, batch_id: page.batch.id, brewed_on: s.brewed_on }, page.batch.label)
+                  setError(r && !r.ok && r.error ? r.error : null)
                   if (r?.ok) void qc.invalidateQueries({ queryKey: batchPageKey(page.batch.id) })
                 }}
                 data-testid="batch-brew-day-check-off"
@@ -83,6 +85,11 @@ function BrewDayUnchecked({ page }: { page: BatchPage }) {
           )}
         </Typography>
       ))}
+      {error && (
+        <Typography variant="body2" color="error" role="alert" data-testid="batch-brew-day-error">
+          {error}
+        </Typography>
+      )}
     </Box>
   )
 }

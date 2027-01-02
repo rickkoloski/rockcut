@@ -157,8 +157,8 @@ export interface BatchPage {
     source_needed: boolean
     packaged: boolean
     part: boolean
-    /** D72 Stop 4 (§10, L15): Brew day steps whose turns are all finished, not checked off. */
-    brew_day_unchecked?: { step_id: number; name: string }[]
+    /** D72 Stop 4 (§10, L15): Brew day steps whose turns are all finished, not checked off; `brewed_on` (D73 Stop 7g): the brew date of its day's first turn. */
+    brew_day_unchecked?: { step_id: number; name: string; brewed_on?: string | null }[]
     /** D72 Stop 4 (§7.1): the Yeast section's planned source (null on a split's part). */
     planned_pitch_source?: PlannedSource | null
   }

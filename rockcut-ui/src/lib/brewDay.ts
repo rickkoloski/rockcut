@@ -160,9 +160,10 @@ export interface TurnScreen {
   lines: TurnLine[]
   salts: TurnSalt[]
   lots: Record<string, ItemLot[]>
-  check_off: { step_id: number; name: string } | null
-  /** D72 Stop 4 (§10, L15): the day's Brew day step; `day_finished`: every turn of that day is finished. */
-  brew_day_step?: { id: number; name: string; checked: boolean; day_finished: boolean } | null
+  /** The day's Brew day step to offer after Finish; `brewed_on` (D73 Stop 7g): the brew date of that day's first turn. */
+  check_off: { step_id: number; name: string; brewed_on?: string | null } | null
+  /** D72 Stop 4 (§10, L15): the day's Brew day step; `day_finished`: every turn of that day is finished; `brewed_on` as in `check_off`. */
+  brew_day_step?: { id: number; name: string; checked: boolean; day_finished: boolean; brewed_on?: string | null } | null
   /** Why Undo start is refused once the turn's Brew day is checked off (D72 Stop 6f gap 37) or yeast is pitched (D73 Stop 7c); else null. */
   undo_start_refused?: string | null
   history: TurnEvent[]

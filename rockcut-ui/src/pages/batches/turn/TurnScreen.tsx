@@ -14,8 +14,8 @@ import useUnsavedWarning from '../../../hooks/useUnsavedWarning'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import { ActingCancelled, recordedAs, staffCodeFailure } from '../../../lib/acting'
 import { FlowsProvider, type CodeRun } from '../../production/Gantt/flows'
-import useCheckOff from '../../../hooks/useCheckOff'
-import { firstName } from '../../../lib/tasks'
+import useCheckOff, { brewDayDoneOn } from '../../../hooks/useCheckOff'
+import { coloradoToday, firstName } from '../../../lib/tasks'
 import { KettleFill, Readings, type ReadingAttrs, type ReadingWrite } from './Readings'
 import { ReadingQueue, versionAfter, type QueueDeps, type RowEntry, type Version } from './readingQueue'
 import type { EntryInfo } from './useReadingText'
@@ -37,7 +37,7 @@ import AlarmBell from '../../../components/AlarmBell'
 import { nextTurnAlarm } from '../../../lib/alarmBell'
 import AlarmBanner from '../../../components/AlarmBanner'
 import { lineCountdowns, timerSource } from './turnTimers'
-import { anchorTime, lineStage, saltStage, turnClock } from '../../../lib/turnTimes'
+import { anchorTime, dayLabel, lineStage, saltStage, turnClock } from '../../../lib/turnTimes'
 import CodeDialog, { type Asking } from './CodeDialog'
 import StartDialog from './StartDialog'
 import FinishDialog from './FinishDialog'
@@ -203,7 +203,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const [autoStart, setAutoStart] = useState(() => !!(location.state as TurnLinkState | null)?.start)
   const [finishing, setFinishing] = useState<FinishPreview | null>(null)
   const [checkOff, setCheckOff] = useState<TurnScreenData['check_off']>(null)
-  const { checkOffNow } = useCheckOff()
+  const { checkOffBrewDay } = useCheckOff()
   const [changing, setChanging] = useState<TurnLine | null>(null)
   const [correcting, setCorrecting] = useState<{ key: string; name: string; unit: string | null; check: TurnCheck; lots: ItemLot[]; stage: string } | null>(null)
   // D73 §4.4: a boil or flame out line being checked on a turn entered later, with its row's amount and lot.
@@ -375,13 +375,13 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
     runRef.current = codeRun
   })
 
-  // D72 Stop 4 (§10, L15): Check off now (today), through the Gantt's flow.
-  const checkOffDay = async (step: { step_id: number; name: string }) => {
-    const r = await checkOffNow({ id: step.step_id, name: step.name, batch_id: batchId }, screen?.batch.label ?? null)
+  // D72 Stop 4 (§10, L15): Check off now, through the Gantt's flow, on the day's brew date (D73 Stop 7g).
+  const checkOffDay = async (step: NonNullable<TurnScreenData['check_off']>) => {
+    const r = await checkOffBrewDay({ id: step.step_id, name: step.name, batch_id: batchId, brewed_on: step.brewed_on }, screen?.batch.label ?? null)
     if (r?.ok) {
       void qc.invalidateQueries({ queryKey: ['turn', batchId] })
       void qc.invalidateQueries({ queryKey: ['batch', batchId] })
-    }
+    } else if (r && !r.ok && r.error) setBanner({ severity: 'error', text: r.error })
   }
 
   /** A refusal: the sentence on top; a stale one reloads the turn. */
@@ -516,6 +516,8 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
   const started = turn.status !== 'not_started'
   const enteredLater = !!turn.entered_later
   const canWrite = screen.editable && !batch.packaged
+  // D73 Stop 7g: the day Check off now asks about (the header's step is the same one, so it stays as the question closes).
+  const checkOffOn = brewDayDoneOn(checkOff ?? screen.brew_day_step ?? {})
   // Once Start closes, a reload or Back doesn't open it again.
   const endAutoStart = () => {
     if (!autoStart) return
@@ -1110,7 +1112,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
         onBack={() => (isDevice ? navigate(-1) : navigate(`/batches/${batchId}`))}
         onStart={() => setStarting(true)}
         onFinish={() => void askFinish()}
-        onCheckOffDay={screen.brew_day_step && screen.editable ? () => void checkOffDay({ step_id: screen.brew_day_step!.id, name: screen.brew_day_step!.name }) : null}
+        onCheckOffDay={screen.brew_day_step && screen.editable ? () => void checkOffDay({ step_id: screen.brew_day_step!.id, name: screen.brew_day_step!.name, brewed_on: screen.brew_day_step!.brewed_on }) : null}
         onHandOver={() => void handOver()}
         onJoin={() => void join()}
         onEdit={() => setEditing((e) => !e)}
@@ -1227,7 +1229,7 @@ function TurnScreenBody({ runRef }: { runRef: MutableRefObject<CodeRun | null> }
           if (step) void checkOffDay(step)
         }}
         title={`Check off ${checkOff?.name ?? 'Brew day'}?`}
-        message={`That was the day's last turn. Check off ${checkOff?.name ?? 'Brew day'} as done today?`}
+        message={`That was the day's last turn. Check off ${checkOff?.name ?? 'Brew day'} as done ${checkOffOn === coloradoToday() ? 'today' : dayLabel(checkOffOn)}?`}
         confirmLabel="Check off now"
         confirmColor="primary"
         cancelLabel="Not now"

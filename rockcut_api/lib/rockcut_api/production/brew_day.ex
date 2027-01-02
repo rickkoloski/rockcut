@@ -1053,7 +1053,7 @@ defmodule RockcutApi.Production.BrewDay do
   Finish turn `n` as `actor`. `preview: true`: `%{missing_lines, missing}`
   (the unchecked brew-day lines' names, and "OG" / "Knockout volume" when
   empty) without writing. Otherwise the turn is finished (`lock_version`
-  checked) and the answer adds `check_off` (`%{step_id, name}`) after the
+  checked) and the answer adds `check_off` (`check_off/2`) after the
   day's last turn when that day's brew-day step isn't done.
   """
   def finish_turn(%Batch{} = batch, n, attrs, %User{} = actor) do
@@ -1121,8 +1121,9 @@ defmodule RockcutApi.Production.BrewDay do
 
   @doc """
   The brew-day step to offer after `turn` (§5.8): when every turn of its day
-  is finished and that day's step isn't done, `%{step_id, name}`; else nil.
-  A two-day brew's day 2 is the second Brew day step.
+  is finished and that day's step isn't done, `%{step_id, name, brewed_on}`
+  (the day to check it off on); else nil. A two-day brew's day 2 is the
+  second Brew day step.
   """
   def check_off(%Batch{} = batch, %BrewTurn{} = turn) do
     day = turn_day(batch, turn.turn_number)
@@ -1132,7 +1133,11 @@ defmodule RockcutApi.Production.BrewDay do
     if Enum.all?(of_day, &(&1.status == "finished")) do
       case Enum.at(brew_steps(batch.id), day - 1) do
         %Step{done_on: nil} = step ->
-          %{step_id: step.id, name: RockcutApi.Production.Steps.name(step)}
+          %{
+            step_id: step.id,
+            name: RockcutApi.Production.Steps.name(step),
+            brewed_on: brewed_on(of_day)
+          }
 
         _ ->
           nil
@@ -1140,11 +1145,19 @@ defmodule RockcutApi.Production.BrewDay do
     end
   end
 
+  # D73 Stop 7g (gap 20, spec §2 decision 3): the day a Brew day step is
+  # checked off on from the turn screen and the batch page: the brew date of
+  # its day's first turn (`of_day` in turn order), whenever it's pressed. Nil
+  # with no turn or no brew date: the screen then uses today.
+  defp brewed_on([%BrewTurn{brew_date: date} | _]), do: date
+  defp brewed_on([]), do: nil
+
   @doc """
   D72 Stop 4 (§10, L15): the brew-day step of `turn`'s day for the turn
-  screen: `%{id, name, checked, day_finished}` (`day_finished`: every turn of
-  that day is finished); nil when the batch has no such step (a split's
-  part, a batch with no Brew day step).
+  screen: `%{id, name, checked, day_finished, brewed_on}` (`day_finished`:
+  every turn of that day is finished; `brewed_on` as in `check_off/2`); nil
+  when the batch has no such step (a split's part, a batch with no Brew day
+  step).
   """
   def brew_day_step(%Batch{split_parent_id: p}, _turn) when not is_nil(p), do: nil
 
@@ -1165,7 +1178,8 @@ defmodule RockcutApi.Production.BrewDay do
           id: step.id,
           name: RockcutApi.Production.Steps.name(step),
           checked: not is_nil(step.done_on),
-          day_finished: of_day != [] and Enum.all?(of_day, &(&1.status == "finished"))
+          day_finished: of_day != [] and Enum.all?(of_day, &(&1.status == "finished")),
+          brewed_on: brewed_on(of_day)
         }
     end
   end
@@ -1173,7 +1187,8 @@ defmodule RockcutApi.Production.BrewDay do
   @doc """
   D72 Stop 4 (§10, L15): the batch page's "Brew day not checked off · Check
   off": each Brew day step whose day's turns are all finished and which
-  isn't checked, `[%{step_id, name}]` in order.
+  isn't checked, `[%{step_id, name, brewed_on}]` in order (`brewed_on` as in
+  `check_off/2`).
   """
   def unchecked_brew_days(%Batch{split_parent_id: p}) when not is_nil(p), do: []
 
@@ -1187,7 +1202,13 @@ defmodule RockcutApi.Production.BrewDay do
       of_day = Enum.filter(turns, &(turn_day(batch, &1.turn_number) == day))
 
       if is_nil(step.done_on) and of_day != [] and Enum.all?(of_day, &(&1.status == "finished")),
-        do: [%{step_id: step.id, name: RockcutApi.Production.Steps.name(step)}],
+        do: [
+          %{
+            step_id: step.id,
+            name: RockcutApi.Production.Steps.name(step),
+            brewed_on: brewed_on(of_day)
+          }
+        ],
         else: []
     end)
   end
