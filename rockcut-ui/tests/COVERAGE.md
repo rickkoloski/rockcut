@@ -2527,6 +2527,12 @@ Spec `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`; plan `docs/cur
 | No staff code is asked for a half-filled time on the tablet | `7f` "18: no staff code…" | |
 | Part of a time in Added at (a grain line, a hop, a salt, and the Check off and Correct dialogs) is refused, and nothing is checked or changed | `7f` "Added at on a grain line…", "Added at in the Check off…" | |
 | A message taller than the window shows its start, clear of the header; a short one is brought up just enough (360) | `7f` "19: 2,000 characters…" | |
+| **Stop 7g: Brew day is checked off on its brew date** (`7g` = `d73-stop7g`, `date_test` = `d73_brew_day_date_test`) | | |
+| A turn brewed yesterday as planned and finished today: Check off now asks "as done Fri 1/1?", no late question, Brew day and the later steps keep their dates, Undo takes it back; the same from the header and the batch page; the Batches list shows the brew date | `7g` "Finish → Check off now…", "the header's Check off…", "the batch page's Check off…" | `date_test` "no question, nothing moves…" |
+| Brewed on another day than planned: 1 day late, 1 day early, from the brew date; brewed today as before | `7g` "planned two days ago…", "planned today and brewed yesterday…", "planned and brewed today…" | `date_test` "brewed a day after the plan…" |
+| Two turns on different dates (the first turn's), a two-day brew (each day's own), no turn or no date (today) | | `date_test` "brewed_on" |
+| The brewhouse device with a staff code, after Finish and on the batch page: done by that person (800) | `7g` tablet, both | |
+| A refused check-off says why on the turn screen and the batch page | `7g` "refused…" | |
 | **Stop 6: sample data, and the spec §11 scenarios not in a row above** (`seeds_test` = `seeds/d73_seeds_test`) | | |
 | The sample data: the eight rows of the Stop 6 brief; set up twice, for yesterday, just after midnight, and over both clock changes; nothing dated in the future; cleanup, and the tolerance back to 0.3 | | `seeds_test` |
 | A blended batch, 7.4 calculated and 4.2 recorded with a note: 4.2 Recorded everywhere, attenuation and the readings unchanged; back to 7.4 | `abv` "on target; a recorded ABV…" (other numbers) | `writes_test` "FG, attenuation, the readings…"; `seeds_test` |

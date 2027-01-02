@@ -13,11 +13,11 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 
 ## Counts
 
-**735 items: 136 stand-in, 599 intentional, 0 unmarked.**
+**737 items: 136 stand-in, 601 intentional, 0 unmarked.**
 
 | kind | items |
 |---|---|
-| css | 489 |
+| css | 491 |
 | first | 188 |
 | nth | 26 |
 | xpath | 13 |
@@ -28,7 +28,7 @@ Marks: **stand-in** (a test id should replace it; the testid and component cells
 |---|---|
 | recipes | 184 |
 | chromium | 148 |
-| production | 125 |
+| production | 127 |
 | ingredients | 105 |
 | brewery-board | 69 |
 | idea-boards | 45 |
@@ -438,6 +438,8 @@ Stand-ins by the component that would carry the test id:
 | `3850c173` | regression/production/d73-abv.spec.ts:302 | production | css | `locator('[data-field="list_abv"]')` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | the batch's ABV cell |
 | `fe4455f4` | regression/production/d73-abv.spec.ts:303 | production | css | `locator('[data-field="list_listed_abv"]')` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | the batch's Listed ABV cell |
 | `bfdf9f3b` | regression/production/d73-stop7d.spec.ts:209 | production | css | `locator('[data-field="list_listed_abv"]')` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | the batch's Listed ABV cell |
+| `faa16ffc` | regression/production/d73-stop7g.spec.ts:95 | production | css | `locator('[data-field="list_ferm_start"]')` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | the batch's Ferm Start cell |
+| `a8d83301` | regression/production/d73-stop7g.spec.ts:95 | production | css | `locator(`[role="row"][data-id="${b.id}"]`)` |  |  | intentional: MUI DataGrid's own data-field / role attributes (the grid's API) | the batch's row by its id |
 | `0b12e77f` | regression/production/followups-4650.spec.ts:264 | production | css | `locator('[role="button"] button')` |  |  | intentional: an accessibility check: no button nested in a role=button |  |
 | `263f1dab` | regression/production/followups-4650.spec.ts:274 | production | css | `locator('[id^="DndLiveRegion"]')` |  |  | intentional: dnd-kit's own live region (the screen-reader text under test) |  |
 | `f252080e` | regression/production/followups-4650.spec.ts:281 | production | css | `locator('[data-testid^="tanks-list-row-"]')` |  |  | intentional: a test-id family (prefix or suffix), narrowed by its own text or counted as a set | the rows in order |
