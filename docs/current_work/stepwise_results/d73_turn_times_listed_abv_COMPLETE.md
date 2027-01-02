@@ -928,7 +928,7 @@ Fermentation screen's steps are unchanged.
 planned, with a step before brew day checked off after the brew date ("Prep grain was done Sat Jan 2; brew day can't be before it."). The turn screen now shows the reason on top, and
 the batch page under the link. Brew day can still be checked off on another day from the Gantt.
 
-**The lead's check (2027-01-02):** all the app code read; no fault found. The six `mix test` failures from the hour are to be run again after 04:30.
+**The lead's check (2027-01-02):** all the app code read; no fault found. The full `mix test` was run again at 04:30, for the six failures from the hour: **4,315 passed, 0 failed** (seed 107008).
 
 ### Stop 7g tests
 
@@ -938,7 +938,7 @@ the batch page under the link. Brew day can still be checked off on another day 
 - `d73-ferm-chart.spec.ts` now sets its gravity unit to °P. It failed in the named run and again alone: `d73-stop7e` leaves that worker's brewer1 on SG, and the chart then says "1.024 SG".
   Not an app fault, and not from this stop.
 - **`mix test` had 6 failures, all from the hour (it ran from 00:57 to 01:05):** `d69_og_test` `:317`, `:349`, `d69_batch_page_test` `:156`, `:387`, and `d72_added_at_test` `:223`, `:294`. They
-  enter times 1 to 4 hours ago and expect them to be today. The same six fail on `f92da53d`, without this stop's change. They weren't changed, and haven't been run again later in the day.
+  enter times 1 to 4 hours ago and expect them to be today. The same six fail on `f92da53d`, without this stop's change. They weren't changed, and passed at 04:30.
 - `impact.ts`, COVERAGE, and the selector log have their rows.
 
 ### Stop 7g commits
