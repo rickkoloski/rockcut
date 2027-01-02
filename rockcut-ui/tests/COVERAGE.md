@@ -2503,11 +2503,18 @@ Spec `docs/current_work/specs/d73_turn_times_listed_abv_spec.md`; plan `docs/cur
 | A reading changed again while it saves (a time, its day, a third change, a clear, On schedule, a temperature, a pH, a gravity): the last one is stored, with one Log line per write; a double tap writes once | `7d` "gap 12…", "gap 13…", "gaps 12 and 13…" (desktop, and the tablet with a staff code) | `queue` "one save at a time" |
 | What's being typed when a save is answered stays | `7d` "what is being typed…" | |
 | A first save lost (never arrived, or only its answer lost): "Not saved", and Retry or another entry saves the newest, in no one else's name; leaving asks | `7d` "a first save lost…" | `queue` "lost" |
-| Someone else's change in between: the newest entry is refused, with what was typed; a first save refused for its own reason: said, and the newer one is saved | `7d` "someone else's change…", "a first save refused…" | `queue` "refused" |
+| Someone else's change in between: the newest entry is refused, with what was typed; a first save refused for its own reason: the newer one is saved, and nothing is said about the first (Stop 7e) | `7d` "someone else's change…", "a first save refused…" | `queue` "refused" |
 | A cancelled staff code: the typed value (and notes) stays, "Not saved" with Retry, until saved or put back; Now and On schedule leave the row as it was | `7d` "gap 17…" (two) | `queue` "the staff code cancelled" |
 | The Batches list opened again shows the listed ABV someone else changed | `7d` "gap 6…" | |
 | A turn opened again shows what's stored at once, and keeps what's being typed | `7d` "gap 14…" | |
 | A row's reason at the bottom edge or under the header is brought into view; in the middle, nothing moves (1440 and 360) | `7d` "gap 16…" (two) | |
+| **Stop 7e: a refused value, and notes changed again while they save** (`7e` = `d73-stop7e`) | | |
+| A refused pH, temperature, volume, gravity (each unit), or future time: it stays, "Not saved" with the reason at the row, in view (1440, the tablet with a staff code, 360), no Retry, no banner; a new value is tried, the stored one put back sends nothing; leaving asks | `7e` "A: pH 55…", "A: a temperature…", "A: a time still to come…", "A and B…" (two) | `queue` "refused" |
+| A good value entered while the refused one saves; the stored one put back meanwhile | `7e` "A: a good value entered…" | `queue` "the newer entry is still tried…" |
+| Now refused: the row as it was, with the reason; On schedule refused | `7e` "A: a time still to come…" (Now) | `queue` "Now leaves the row…", "On schedule's time moved…" |
+| Refused because the turn was un-started or is gone: said on top, and the box says "Not saved" | `7e` "A: refused because the turn…", "A: the turn is gone…" | |
+| Notes changed again during a slow save, a third time, back to the old text, and cleared; what's being typed stays; leaving asks | `7e` "B: notes changed again…", "B: what is being typed…", "A and B: with a staff code…" | `queue` "the notes…" |
+| A first save of the notes lost, before or after it reached the API; someone else's change in between, said at the box with what was typed (1440 and 360) | `7e` "B: a first save lost…", "B: someone else's change…", "A and B at 360 px…" | `queue` "the notes…" |
 | **Stop 6: sample data, and the spec §11 scenarios not in a row above** (`seeds_test` = `seeds/d73_seeds_test`) | | |
 | The sample data: the eight rows of the Stop 6 brief; set up twice, for yesterday, just after midnight, and over both clock changes; nothing dated in the future; cleanup, and the tolerance back to 0.3 | | `seeds_test` |
 | A blended batch, 7.4 calculated and 4.2 recorded with a note: 4.2 Recorded everywhere, attenuation and the readings unchanged; back to 7.4 | `abv` "on target; a recorded ABV…" (other numbers) | `writes_test` "FG, attenuation, the readings…"; `seeds_test` |

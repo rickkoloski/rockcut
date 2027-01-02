@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
 import { authFile } from '../../config/test-env'
 import { apiAs } from './helpers'
-import { addDays, templateId, today } from './schedule'
-import { AbvBatches, abvOf, nameOf, ok, plus, putAbv } from './abv'
+import { AbvBatches, abvOf, nameOf, plus, putAbv } from './abv'
 import { retireCoded, staffWithCode, type Coded } from './device'
 import { openTurnStages } from './turn'
+import { SAVES, base, cleanUp, done, enter, expectInView, expectLeaveAsks, field, logged, loseAnswer, open, part, pressed, reading, record, screenOf, setup as begin } from './readings'
 import { saveRoute } from './saving'
 
 // D73 Stop 7d: the gaps from the local QA recheck.
@@ -18,78 +18,11 @@ import { saveRoute } from './saving'
 // Any hour: the turns are brewed two days ago. Worker-safe (D71): the test's
 // own [TEST-TEMP] rows (abv.ts); clean-up by exact id.
 
-const P = '/api/production'
 const batches = new AbvBatches()
-const SAVES = /\/turns\/1\/readings/
-
-interface Screen {
-  turn: { days: string[] }
-  readings: Record<string, { time: string | null; date: string | null; value: string | null; on_schedule: boolean; lock_version: number }>
-  history: { kind: string; payload: { key?: string } }[]
-  notes: string | null
-}
+const setup = (label: string) => begin(batches, label)
 
 test.beforeEach(() => test.slow())
-test.afterEach(async () => {
-  const api = await apiAs('brewer1')
-  for (const id of batches.made.batches) {
-    const notes = (await screenOf(id)).notes
-    if (notes) await ok(await api.post(`${base(id)}/notes`, { data: { notes: '', previous: notes } }))
-  }
-  await batches.cleanup()
-})
-
-const base = (id: number) => `${P}/batches/${id}/turns/1`
-const turnUrl = (id: number) => `/batches/${id}/turns/1`
-const screenOf = async (id: number) => (await ok(await (await apiAs('brewer1')).get(base(id)))).data as Screen
-const reading = async (id: number, key: string) => (await screenOf(id)).readings[key]
-/** How many Log lines a reading has. */
-const logged = async (id: number, key: string) => (await screenOf(id)).history.filter((e) => e.kind.startsWith('reading') && e.payload.key === key).length
-
-/** Turn 1 of a new batch, brewed two days ago and started now. */
-async function setup(label: string) {
-  const brand = await batches.recipes.brand(label)
-  const r = await batches.recipes.recipe(brand.id, `${label} recipe`, [])
-  const api = await apiAs('brewer1')
-  const made = await ok(
-    await api.post(`${P}/batches`, { data: { brand_id: brand.id, template_id: await templateId('[SEED] Standard ale'), brew_on: today(), volume_bbl: 7, tank_ids: [], recipe_version_id: r.v10, turns: 1 } }),
-    201,
-  )
-  const id = (made.data as { batches: { id: number }[] }).batches[0].id
-  batches.made.batches.push(id)
-  await ok(await api.post(`${base(id)}/start`, { data: { brew_date: addDays(today(), -2) } }))
-  return { id, days: (await screenOf(id)).turn.days }
-}
-
-/** A reading saved by API, as `who`. */
-async function record(id: number, body: { key: string; at?: string; day?: string; value?: string }, who: 'brewer1' | 'brewer2' = 'brewer1') {
-  const r = await reading(id, body.key)
-  await ok(await (await apiAs(who)).post(`${base(id)}/readings`, { data: { ...body, ...(r ? { lock_version: r.lock_version } : {}) } }))
-}
-
-const field = (page: Page, key: string) => page.getByTestId(`reading-${key}`)
-const part = (page: Page, key: string, p: string) => page.getByTestId(`reading-${key}-${p}`)
-const pressed = (page: Page, key: string, day: 0 | 1) => expect(part(page, key, `day-${day}`)).toHaveAttribute('aria-pressed', 'true')
-async function enter(page: Page, key: string, text: string) {
-  await field(page, key).fill(text)
-  await field(page, key).press('Enter')
-}
-async function open(page: Page, id: number) {
-  await page.goto(turnUrl(id))
-  await openTurnStages(page)
-}
-/** Saved, and nothing else is said. */
-async function done(page: Page, key: string) {
-  await expect(part(page, key, 'saved')).toBeVisible()
-  await expect(part(page, key, 'note')).toHaveCount(0)
-  await expect(page.getByTestId('turn-banner')).toHaveCount(0)
-}
-/** The save reaches the API and its answer doesn't come back. */
-const loseAnswer = (page: Page) =>
-  page.route(SAVES, async (route) => {
-    await route.fetch()
-    await route.abort('connectionreset')
-  })
+test.afterEach(() => cleanUp(batches))
 
 test.describe('desktop (1440 × 900, brewer1)', () => {
   test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 900 } })
@@ -219,10 +152,7 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     answer('cut')
     await expect(part(page, 'lauter_end', 'not-saved')).toHaveText('Not saved')
     await expect(field(page, 'lauter_end')).toHaveValue('22:45')
-    await page.getByTestId('turn-back').click()
-    await expect(page.getByTestId('unsaved-warning')).toBeVisible()
-    await page.getByTestId('unsaved-warning').getByRole('button', { name: 'Stay' }).click()
-    await expect(page.getByTestId('unsaved-warning')).toHaveCount(0)
+    await expectLeaveAsks(page)
     answer('pass')
     await part(page, 'lauter_end', 'retry').click()
     await done(page, 'lauter_end')
@@ -257,15 +187,14 @@ test.describe('desktop (1440 × 900, brewer1)', () => {
     expect(Number((await reading(s.id, 'strike_temp')).value)).toBe(150)
   })
 
-  test('a first save refused for its own reason: the message shows, and the newer entry is saved', async ({ page }) => {
+  test('a first save refused for its own reason: the newer entry is saved, and nothing is said about the first', async ({ page }) => {
     const s = await setup('D73 Refused')
     await open(page, s.id)
     const answer = await saveRoute(page, SAVES)
     await enter(page, 'first_ph', '55')
     await enter(page, 'first_ph', '5.5')
     answer('pass')
-    await expect(part(page, 'first_ph', 'saved')).toBeVisible()
-    await expect(page.getByTestId('turn-banner')).toBeVisible()
+    await done(page, 'first_ph')
     expect(Number((await reading(s.id, 'first_ph')).value)).toBe(5.5)
     expect(await logged(s.id, 'first_ph')).toBe(1)
   })
@@ -347,15 +276,7 @@ async function edges(page: Page, id: number) {
     const note = part(page, key, 'note')
     await expect(note).toContainText('changed this reading')
     await expect(field(page, key)).toHaveValue(value)
-    await expect
-      .poll(() =>
-        note.evaluate((e) => {
-          const r = e.getBoundingClientRect()
-          const top = document.querySelector('[data-testid="turn-header"]')!.getBoundingClientRect().bottom
-          return r.height > 0 && r.top >= top && r.bottom <= window.innerHeight
-        }),
-      )
-      .toBe(true)
+    await expectInView(note)
     return Math.abs((await field(page, key).boundingBox())!.y - before)
   }
   await conflict('strike_temp', '160', 'bottom')
@@ -414,10 +335,7 @@ test.describe('tablet (800 × 1154, breweryDevice)', () => {
     // Leaving the field doesn't ask again; leaving the page does.
     await field(page, 'flame_out').blur()
     await expect(page.getByTestId('turn-code-dialog')).toHaveCount(0)
-    await page.getByTestId('turn-back').click()
-    await expect(page.getByTestId('unsaved-warning')).toBeVisible()
-    await page.getByTestId('unsaved-warning').getByRole('button', { name: 'Stay' }).click()
-    await expect(page.getByTestId('unsaved-warning')).toHaveCount(0)
+    await expectLeaveAsks(page)
 
     // Put back to what's stored (nothing): nothing is unsaved.
     await enter(page, 'flame_out', '')
