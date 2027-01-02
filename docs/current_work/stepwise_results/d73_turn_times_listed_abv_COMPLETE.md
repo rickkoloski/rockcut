@@ -784,6 +784,10 @@ text never go out (Check is off). From the code only: a future Added at is refus
   version it was typed over.
 - What's being typed when the refusal comes stays. If it's then saved, it's refused too, since it was typed over the old text.
 
+**The lead's check (2027-01-01, 18:04).** All the app code read. A throwaway spec (not kept) found the notes box still showing the person's own text when
+Retry met someone else's change; the follow-up fixed it (`0a4bd7e4`), and the same spec then showed what's stored, for notes and a pH. **Waiting on
+Matt:** whether check-off lines get fault A's fix.
+
 ### Stop 7e tests
 
 - New: `d73-stop7e.spec.ts` (12, and 3 in the follow-up: two failed first; "the old text never comes back" passed before and after, as it should) and seven in vitest `readingQueue.test`. The two Stop 7d and 7e specs share `production/readings.ts` (moved out of
