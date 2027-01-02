@@ -5,13 +5,16 @@ import { addDays, today } from './schedule'
 import { AbvBatches, ok } from './abv'
 import { retireCoded, staffWithCode, type Coded } from './device'
 import { saveRoute } from './saving'
-import { NOTES, SAVES, base, cleanUp, done, enter, expectInView, expectLeaveAsks, field, logged, loseAnswer, notesLogged, open, part, reading, record, screenOf, setup as begin, writeNotes } from './readings'
+import { cleanupIngredients, makeD65Ingredient, makeHopLot, makeHopProduct, makeLot, makeProduct } from '../ingredients/helpers'
+import { NOTES, SAVES, base, checksLogged, cleanUp, done, enter, expectInView, expectLeaveAsks, field, logged, loseAnswer, notesLogged, open, part, reading, record, screenOf, setup as begin, writeNotes } from './readings'
 
 // D73 Stop 7e:
 //   * A: a refused reading keeps what was typed, with "Not saved" and the
 //     API's reason at its row, in view, and no Retry; a new value tries again,
 //     and the stored one put back clears it;
-//   * B: the turn's notes save one at a time, and the last text is stored.
+//   * B: the turn's notes save one at a time, and the last text is stored;
+//   * C: a refused check-off says so on its line, as a reading does, and keeps
+//     what was typed until the line is checked or put back.
 // Any hour: the turns are brewed two days ago (or today, for a future time).
 // Worker-safe (D71): the test's own [TEST-TEMP] rows (abv.ts).
 
@@ -19,7 +22,10 @@ const batches = new AbvBatches()
 const setup = (label: string, daysAgo?: number) => begin(batches, label, daysAgo)
 
 test.beforeEach(() => test.slow())
-test.afterEach(() => cleanUp(batches))
+test.afterEach(async () => {
+  await cleanUp(batches)
+  await cleanupIngredients()
+})
 
 const PH = 'Not saved: Enter a pH from 0 to 14.'
 /** Refused: the value stays, the row says why, in view, with no Retry, and nothing on top. */
@@ -431,6 +437,189 @@ async function othersNotes(page: Page, id: number) {
   expect((await screenOf(id)).notes).toBe('Ben’s')
 }
 
+/** A turn brewed today: 200 lb grain, a 2 lb boil hop, the same hop added on brew day, and a mash and a kettle salt. */
+async function checkOffs(label: string) {
+  const grain = await makeProduct(`${label} malt`)
+  await makeLot(grain, 8, 30)
+  const hop = await makeHopProduct(`${label} hop`)
+  await makeHopLot(hop, '20', 30, '12')
+  const gypsum = await makeD65Ingredient(`${label} gypsum`, 'Water Salts')
+  const s = await begin(
+    batches,
+    label,
+    0,
+    [
+      { section: 'grist', product_id: grain.id, amount: 200 },
+      { section: 'hop_brew_day', ingredient_id: hop.ingredient_id!, form: 'T90 Pellet', amount: 2, minutes: 30 },
+    ],
+    [{ ingredient_id: gypsum.id, mash_oz: '2', lauter_oz: '', kettle_oz: '1' }],
+  )
+  await ok(await (await apiAs('brewer1')).post(`${base(s.id)}/lines`, { data: { section: 'hop_brew_day', ingredient_id: hop.ingredient_id, form: 'T90 Pellet', amount_text: '1', use: 'boil', minutes: 10 } }))
+  const { lines, salts } = await screenOf(s.id)
+  const line = (l: { id: number | null }) => `turn-line-${l.id}`
+  const salt = (part: string) => `turn-salt-${salts.find((x) => x.salt_part === part)!.salt_id}-${part}`
+  return {
+    id: s.id,
+    grain: line(lines.find((l) => l.section === 'grist')!),
+    hop: line(lines.find((l) => l.section === 'hop_brew_day' && !l.added_on_brew_day)!),
+    extra: line(lines.find((l) => l.added_on_brew_day)!),
+    salt: salt('mash'),
+    kettle: salt('kettle'),
+  }
+}
+const LARGE = 'Not saved: That amount is too large.'
+const row = (page: Page, id: string) => page.getByTestId(id)
+const cell = (page: Page, id: string, p: string) => page.getByTestId(`${id}-${p}`)
+const lineSaid = (page: Page, id: string) => row(page, id).getByTestId('line-not-saved')
+/** The line says why, in view, with Check to try again, no Retry, and nothing on top. */
+async function lineRefused(page: Page, id: string, reason: string | RegExp) {
+  await expect(lineSaid(page, id)).toHaveText(reason)
+  await expectInView(lineSaid(page, id))
+  await expect(row(page, id).getByTestId('line-retry')).toHaveCount(0)
+  await expect(cell(page, id, 'check')).toBeEnabled()
+  await expect(page.getByTestId('turn-banner')).toHaveCount(0)
+}
+async function lineChecked(page: Page, id: string) {
+  await expect(row(page, id).getByTestId('line-saved')).toBeVisible()
+  await expect(lineSaid(page, id)).toHaveCount(0)
+  await expect(page.getByTestId('turn-banner')).toHaveCount(0)
+}
+const leavesAtOnce = async (page: Page) => {
+  await page.getByTestId('turn-back').click()
+  await expect(page.getByTestId('batch-page-turn-brew-1')).toBeVisible()
+}
+
+test.describe('C: a refused check-off (1440 × 900, brewer1)', () => {
+  test.use({ storageState: authFile('brewer1'), viewport: { width: 1440, height: 900 } })
+
+  test('C: too much grain: the line says why and keeps it; changed, the reason goes; leaving asks; a good amount checks it, once', async ({ page }) => {
+    const s = await checkOffs('D73 Grain')
+    await open(page, s.id)
+    await row(page, s.grain).evaluate((e) => window.scrollBy(0, e.getBoundingClientRect().bottom - window.innerHeight))
+    await cell(page, s.grain, 'sacks').fill('1')
+    await cell(page, s.grain, 'loose').fill('2000000')
+    await cell(page, s.grain, 'check').click()
+    await lineRefused(page, s.grain, LARGE)
+    await page.screenshot({ path: test.info().outputPath('line-1440.png') })
+    await expect(cell(page, s.grain, 'sacks')).toHaveValue('1')
+    await expect(cell(page, s.grain, 'loose')).toHaveValue('2000000')
+    await expectLeaveAsks(page)
+    await lineRefused(page, s.grain, LARGE)
+    // Changed: the reason was about the old amount. It's still not saved.
+    await cell(page, s.grain, 'loose').fill('5')
+    await expect(lineSaid(page, s.grain)).toHaveText('Not saved')
+    await expectLeaveAsks(page)
+    await cell(page, s.grain, 'check').click()
+    await lineChecked(page, s.grain)
+    expect(Number((await screenOf(s.id)).lines.find((l) => l.section === 'grist')!.check!.amount)).toBe(60)
+    expect(await checksLogged(s.id)).toBe(1)
+    await leavesAtOnce(page)
+  })
+
+  test('C: put back to what it was: nothing is said, sent, or asked; the amount, the sacks, Added at, and a salt’s timing', async ({ page }) => {
+    const s = await checkOffs('D73 Put back')
+    await open(page, s.id)
+    let sent = 0
+    page.on('request', (r) => void (/\/turns\/1\/checks/.test(r.url()) && sent++))
+    const inputs = async (id: string, field: string, typed: string) => {
+      const was = await cell(page, id, field).inputValue()
+      await cell(page, id, field).fill(typed)
+      return () => cell(page, id, field).fill(was)
+    }
+    const undo = [await inputs(s.grain, 'loose', '2000000'), await inputs(s.hop, 'amount', '2000000'), await inputs(s.kettle, 'amount', '2000000')]
+    await row(page, s.kettle).getByRole('radio', { name: 'Flame out' }).check()
+    for (const id of [s.grain, s.hop, s.kettle]) {
+      await cell(page, id, 'check').click()
+      await lineRefused(page, id, LARGE)
+    }
+    for (const back of undo) await back()
+    for (const id of [s.grain, s.hop]) await expect(lineSaid(page, id)).toHaveCount(0)
+    await expect(lineSaid(page, s.kettle)).toHaveText('Not saved')
+    await row(page, s.kettle).getByRole('radio', { name: 'Kettle fill' }).check()
+    await expect(lineSaid(page, s.kettle)).toHaveCount(0)
+    expect(sent).toBe(3)
+    expect(await checksLogged(s.id)).toBe(0)
+    await leavesAtOnce(page)
+  })
+
+  test('C: a salt, and a line added on brew day, too large, then good', async ({ page }) => {
+    const s = await checkOffs('D73 Salt')
+    await open(page, s.id)
+    for (const id of [s.salt, s.extra]) {
+      await cell(page, id, 'amount').fill('2000000')
+      await cell(page, id, 'check').click()
+      await lineRefused(page, id, LARGE)
+      await expect(cell(page, id, 'amount')).toHaveValue('2000000')
+      await cell(page, id, 'amount').fill('1.5')
+      await cell(page, id, 'check').click()
+      await lineChecked(page, id)
+    }
+    const now = await screenOf(s.id)
+    expect(Number(now.salts.find((x) => x.salt_part === 'mash')!.check!.amount)).toBe(1.5)
+    expect(Number(now.lines.find((l) => l.added_on_brew_day)!.check!.amount)).toBe(1.5)
+    expect(await checksLogged(s.id)).toBe(2)
+  })
+
+  test('C: an Added at still to come: the line says so; put back clears it, and one that has come checks it', async ({ page }) => {
+    const s = await checkOffs('D73 Added')
+    await open(page, s.id)
+    const added = cell(page, s.hop, 'added-at')
+    // 23:59 today: to come, unless it's 23:57 or later (the API's 2 minutes' grace).
+    await added.fill('23:59')
+    await cell(page, s.hop, 'check').click()
+    await lineRefused(page, s.hop, /^Not saved: .*can't be in the future\. It's \d\d:\d\d now\.$/)
+    await expect(added).toHaveValue('23:59')
+    await added.fill('')
+    await expect(lineSaid(page, s.hop)).toHaveCount(0)
+    await added.fill('23:59')
+    await cell(page, s.hop, 'check').click()
+    await lineRefused(page, s.hop, /can't be in the future/)
+    await added.fill('00:00')
+    await cell(page, s.hop, 'check').click()
+    await lineChecked(page, s.hop)
+    expect((await screenOf(s.id)).lines.find((l) => l.section === 'hop_brew_day' && !l.added_on_brew_day)!.check!.added_time).toBe('00:00')
+    expect(await checksLogged(s.id)).toBe(1)
+  })
+
+  test('C: a stage closed on a refused line: its amount is the planned one again, and leaving doesn’t ask', async ({ page }) => {
+    const s = await checkOffs('D73 Closed')
+    await open(page, s.id)
+    await cell(page, s.grain, 'loose').fill('2000000')
+    await cell(page, s.grain, 'check').click()
+    await lineRefused(page, s.grain, LARGE)
+    const mash = page.getByTestId('turn-stage-mash')
+    await mash.getByRole('button', { expanded: true }).click()
+    await expect(row(page, s.grain)).toHaveCount(0)
+    await mash.getByRole('button', { expanded: false }).click()
+    await expect(cell(page, s.grain, 'loose')).not.toHaveValue('2000000')
+    await expect(lineSaid(page, s.grain)).toHaveCount(0)
+    await leavesAtOnce(page)
+  })
+
+  test('C: refused, but not for what was typed: no permission, and the turn no longer started, are said on top', async ({ page }) => {
+    const s = await checkOffs('D73 Line undone')
+    await open(page, s.id)
+    const CHECKS = /\/turns\/1\/checks/
+    await page.route(CHECKS, (route) => route.fulfill({ status: 403, json: { error: 'Forbidden' } }))
+    await cell(page, s.grain, 'loose').fill('7')
+    await cell(page, s.grain, 'check').click()
+    await expect(page.getByTestId('turn-banner')).toHaveText("You can't do that on this turn. Ask a Brewery manager.")
+    await expect(lineSaid(page, s.grain)).toHaveText('Not saved')
+    await expect(cell(page, s.grain, 'loose')).toHaveValue('7')
+    await expectLeaveAsks(page)
+
+    await page.unroute(CHECKS)
+    await ok(await (await apiAs('brewer1')).post(`${base(s.id)}/undo_start`, { data: {} }))
+    await cell(page, s.grain, 'check').click()
+    await expect(page.getByTestId('turn-banner')).toHaveText('Start turn 1 first.')
+    // The turn's own lines are gone with its start: there's nothing left to save.
+    await expect(row(page, s.grain)).toHaveCount(0)
+    await expect(page.getByTestId('line-not-saved')).toHaveCount(0)
+    expect(await checksLogged(s.id)).toBe(0)
+    await leavesAtOnce(page)
+  })
+})
+
 test.describe('tablet (800 × 1154, breweryDevice)', () => {
   test.use({ storageState: authFile('breweryDevice'), viewport: { width: 800, height: 1154 } })
   let ana: Coded | null = null
@@ -467,6 +656,22 @@ test.describe('tablet (800 × 1154, breweryDevice)', () => {
     expect(await logged(s.id, 'first_ph')).toBe(1)
     expect(await notesLogged(s.id)).toBe(2)
   })
+
+  test('C: with a staff code: too much grain, then a good amount', async ({ page }) => {
+    const s = await checkOffs('D73 Line tablet')
+    await open(page, s.id)
+    await cell(page, s.grain, 'loose').fill('2000000')
+    await cell(page, s.grain, 'check').click()
+    await giveCode(page)
+    await lineRefused(page, s.grain, LARGE)
+    await page.screenshot({ path: test.info().outputPath('line-800.png') })
+    await expect(cell(page, s.grain, 'loose')).toHaveValue('2000000')
+    await cell(page, s.grain, 'loose').fill('5')
+    await cell(page, s.grain, 'check').click()
+    await giveCode(page)
+    await lineChecked(page, s.grain)
+    expect(await checksLogged(s.id)).toBe(1)
+  })
 })
 
 test.describe('phone (360 × 780, brewer1)', () => {
@@ -481,5 +686,14 @@ test.describe('phone (360 × 780, brewer1)', () => {
     await page.screenshot({ path: test.info().outputPath('refused-360.png') })
     await othersNotes(page, s.id)
     await page.screenshot({ path: test.info().outputPath('notes-360.png') })
+  })
+
+  test('C at 360 px: a refused check-off’s reason is in view on its line', async ({ page }) => {
+    const s = await checkOffs('D73 Line phone')
+    await open(page, s.id)
+    await cell(page, s.salt, 'amount').fill('2000000')
+    await cell(page, s.salt, 'check').click()
+    await lineRefused(page, s.salt, LARGE)
+    await page.screenshot({ path: test.info().outputPath('line-360.png') })
   })
 })

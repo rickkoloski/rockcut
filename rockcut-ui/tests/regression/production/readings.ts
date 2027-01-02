@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import { apiAs } from './helpers'
 import { addDays, templateId, today } from './schedule'
 import { ok, type AbvBatches } from './abv'
+import type { NeedLine, NeedSalt } from './need'
 import { openTurnStages } from './turn'
 
 // D73 Stops 7d and 7e: a turn's readings and notes, entered on the screen and
@@ -11,7 +12,15 @@ const P = '/api/production'
 export const SAVES = /\/turns\/1\/readings/
 export const NOTES = /\/turns\/1\/notes/
 
+export interface Check {
+  id: number
+  amount: string
+  lock_version: number
+  added_time: string | null
+}
 export interface Screen {
+  lines: { key: string; id: number | null; section: string; added_on_brew_day: boolean; check: Check | null }[]
+  salts: { salt_id: number; salt_part: string; check: Check | null }[]
   turn: { days: string[] }
   readings: Record<string, { time: string | null; date: string | null; value: string | null; on_schedule: boolean; lock_version: number }>
   history: { kind: string; payload: { key?: string } }[]
@@ -27,10 +36,13 @@ export const logged = async (id: number, key: string) => (await screenOf(id)).hi
 /** How many Log lines the notes have. */
 export const notesLogged = async (id: number) => (await screenOf(id)).history.filter((e) => e.kind === 'notes').length
 
+/** How many checks the Log has. */
+export const checksLogged = async (id: number) => (await screenOf(id)).history.filter((e) => e.kind === 'checked').length
+
 /** Turn 1 of a new batch, brewed `daysAgo` and started now. */
-export async function setup(batches: AbvBatches, label: string, daysAgo = 2) {
+export async function setup(batches: AbvBatches, label: string, daysAgo = 2, lines: NeedLine[] = [], salts: NeedSalt[] = []) {
   const brand = await batches.recipes.brand(label)
-  const r = await batches.recipes.recipe(brand.id, `${label} recipe`, [])
+  const r = await batches.recipes.recipe(brand.id, `${label} recipe`, lines, salts)
   const api = await apiAs('brewer1')
   const made = await ok(
     await api.post(`${P}/batches`, { data: { brand_id: brand.id, template_id: await templateId('[SEED] Standard ale'), brew_on: today(), volume_bbl: 7, tank_ids: [], recipe_version_id: r.v10, turns: 1 } }),
@@ -42,9 +54,16 @@ export async function setup(batches: AbvBatches, label: string, daysAgo = 2) {
   return { id, days: (await screenOf(id)).turn.days }
 }
 
-/** The test's batches, their notes cleared first. */
+/** The test's batches, their notes cleared and their lines un-checked first. */
 export async function cleanUp(batches: AbvBatches) {
-  for (const id of batches.made.batches) await writeNotes(id, '')
+  const api = await apiAs('brewer1')
+  for (const id of batches.made.batches) {
+    await writeNotes(id, '')
+    const s = await screenOf(id)
+    for (const { check } of [...s.lines, ...s.salts]) {
+      if (check) await ok(await api.delete(`${P}/turn_checks/${check.id}`, { data: { lock_version: check.lock_version } }))
+    }
+  }
   await batches.cleanup()
 }
 
