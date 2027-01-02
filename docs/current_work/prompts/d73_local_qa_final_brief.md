@@ -26,7 +26,7 @@ in a file in `results/`, and don't print codes or temporary passwords. Deactivat
   the turn itself (its start undone, the batch packaged) still shows at the top.
 - **A gravity typed in the wrong unit** is refused at the row. Switching the unit then saves it, if it reads in that unit.
 - **Known, don't report:** gap 15 (7365); a check-off changed after a lost reply is refused under the person's own name (7366); Retry of a lost
-  Now records the Retry's time (7367).
+  Now records the Retry's time (7367); a refused yeast pitch shows its reason only at the top, and the form empties (7368).
 
 ## Scenarios
 

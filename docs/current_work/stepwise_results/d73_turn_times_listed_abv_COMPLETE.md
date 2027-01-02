@@ -809,7 +809,8 @@ The same emptying happens before a lost save, but its Retry still sends what was
   later it shows the planned amount, not the one typed. A line gone from the turn was covered already (its row closes). A lost save is unchanged.
 
 **The lead's check of parts 3 and 4 (2027-01-01, 21:14).** All the app code read. A throwaway spec found a refused line keeping "Not saved" after someone else
-checked it; part 4 fixed it, and the same spec then passed. The pitch has part of fault A too (from the code only): left alone, and a question for Matt.
+checked it; part 4 fixed it, and the same spec then passed. The pitch has part of fault A too (from the code only).
+Matt: backlog (7368).
 
 ### Stop 7e tests
 
@@ -940,6 +941,7 @@ replayed with `mix test --seed N`.
 | 2027-01-01 20:54 | local | 5fa24f16 | 4 | `production`: every `d73-*`, `d72-*`, and `d66-*` | 214 | 0 | 0 | 0 | 12.3 | — | Stop 7e part 3, `--no-deps`; log `/tmp/claude-501/pwlogs/s7e3-named.log`. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,150, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
 | 2027-01-01 | local | fa8b2c47's app code, tests uncommitted | default | `production`: `d73-stop7e`, the new one | 0 | 1 | 0 | 0 | — | — | Stop 7e part 4, before the fix: failed as meant |
 | 2027-01-01 21:10 | local | uncommitted (16aaccc1's tree) | 4 | `production`: `d73-stop7e`, `d73-stop7b-turn`, `d72-lines` | 45 | 0 | 0 | 0 | 3.0 | — | Stop 7e part 4, `--no-deps`; log `/tmp/claude-501/pwlogs/s7e4-named.log`. `pnpm typecheck` clean, `pnpm lint` 0 errors, vitest 1,150, `pnpm build`, the selector log check, and `pnpm e2e --dry-run` (exit 0) |
+| 2027-01-01 21:14 | local | bcc58f8d, after a reload | 4 | `pnpm e2e --changed` (narrow: 1,214 tests) | 1,212 | 0 | 0 | 0 (3 skipped) | 54.3 | — | After Stops 7d and 7e. Recorded as the last passed run. Water salts 0 → 0. `rockcut-ui/e2e-results/20270101-211416/` |
 
 ## Narrow runs
 
@@ -956,6 +958,7 @@ run didn't select.
 | 2026-12-31 17:50 | d00cf7a9 | 29a98905 (the last passed run) | narrow | 434 with `setup` | 35.6 | 4: `d66-readings.spec.ts:150`, `:201`, `:226`, `d66-yeast.spec.ts:160`; a slow API for about three minutes, and 11 of 11 on the rerun | — |
 | 2027-01-01 00:03 | 0e1faf44 | — | full (the gate) | 1,483 with `setup` | 61.4 | 4: `d72-shell.spec.ts:529`, `:561` (two), `gantt-outages.spec.ts:72` | none counted: no app fault. The 17:50 narrow run had selected `d72-shell` but not `gantt-outages`, whose cause (the new tank rows) came after it, in Stop 6 |
 | 2027-01-01 09:08 | 55921877 | c95a11c8 (the last passed run) | full (`--changed` chose it: `api.ts`, `codedApi.ts`, `seeds/synthetic.ex`, and three more) | 1,503 with `setup` | 71.6 | 0 | none: no failures |
+| 2027-01-01 21:14 | bcc58f8d | 55921877 (the last passed run) | narrow | 1,215 with `setup` | 54.3 | 0 | — |
 
 Stop 6 had no `pnpm e2e` run of the suite: named files only, as its brief says.
 
