@@ -823,6 +823,18 @@ Matt: backlog (7368).
 
 `53b11d8e` (the fix), `97d86969` (tests). Follow-up: `0a4bd7e4` (the fix), `b47b7655` (tests). Part 3: `45166673` (the fix), `5fa24f16` (tests). Part 4: `20881fe2` (the fix), `16aaccc1` (tests).
 
+## Short local QA check (2027-01-01, 22:09–23:31)
+
+Brief: `prompts/d73_local_qa_final_brief.md`. Report: `d73_local_qa_final_report.md`. **Pass with gaps:** 6, 12, 13, 14, 16, 17, and the Stop 7e cases are fixed. No
+must-fix. The seeded data and the tolerance (0.3) are unchanged; the lead checked in the database that the tester's users are inactive and its batches gone.
+
+| Gap | Size | The lead's check |
+|---|---|---|
+| 18: a half-filled time (no AM or PM) isn't saved and says nothing; on a saved row it clears the stored time and says "Saved" | should-fix | From the code and the screenshots: the browser gives a half-filled time as empty, and `TimeControls` takes that as a clear. Older than D73: `CommitField` at `b7f0f33b` did the same |
+| 19: at 360 px, someone else's change to notes of about 1,200 characters or more shows the end of the message, its reason behind the header | minor | From the code: `keepInView` scrolls to the nearest edge, which is the end when the message is taller than the space. From Stop 7e's "You wrote: …" |
+
+**Waiting on Matt:** fix 18 and 19 now, or backlog.
+
 ## Runs
 
 Every run, full or partial, local and DEV: one row per run. **ExUnit seed:** the `mix test` seed, so a failure can be
