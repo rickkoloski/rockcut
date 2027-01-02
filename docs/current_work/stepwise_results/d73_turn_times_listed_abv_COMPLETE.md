@@ -833,7 +833,7 @@ must-fix. The seeded data and the tolerance (0.3) are unchanged; the lead checke
 | 18: a half-filled time (no AM or PM) isn't saved and says nothing; on a saved row it clears the stored time and says "Saved" | should-fix | From the code and the screenshots: the browser gives a half-filled time as empty, and `TimeControls` takes that as a clear. Older than D73: `CommitField` at `b7f0f33b` did the same |
 | 19: at 360 px, someone else's change to notes of about 1,200 characters or more shows the end of the message, its reason behind the header | minor | From the code: `keepInView` scrolls to the nearest edge, which is the end when the message is taller than the space. From Stop 7e's "You wrote: …" |
 
-**Waiting on Matt:** fix 18 and 19 now, or backlog.
+**Matt:** fix both now (Stop 7f), then the `--changed` run.
 
 ## Runs
 
